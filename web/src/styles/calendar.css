@@ -757,3 +757,20 @@
 .cal-details .pg-fold > button b { width: auto; }
 @media (min-width: 768px) { :root[data-cal-side] .fr-body > .ss-content { margin-inline-end: var(--ss-panel); } }
 .cal-details .pg-fold { margin-top: var(--ss-8); }
+
+/* The entry's form is one column: who, what, when, where; the rest opens. */
+.cal-editor-one { display: grid; gap: var(--ss-8); padding-bottom: var(--ss-24); }
+.cal-editor-one .cal-editor-field { grid-template-columns: 1fr; border-bottom: 0; padding: var(--ss-8) 0; }
+.cal-editor-one .cal-editor-field-label { text-transform: none; letter-spacing: 0; font-size: inherit; font-weight: 500; color: var(--ss-ink); }
+.cal-editor-one .cal-editor-field-icon { display: none; }
+.cal-editor-one .cal-editor-field-body { grid-column: 1; }
+.cal-editor-more { border-top: 1px solid var(--ss-line); }
+.cal-editor-more > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; font-weight: 500; }
+.cal-editor-more > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box { padding-inline: 0; }
+.cal-editor-name.ant-typography { flex: 1; margin: 0; }
+.cal-editor-drawer .cal-editor-kinds { padding-inline-start: var(--ss-16); }
+.cal-editor-kinds > .cal-editor-kind.ant-segmented { width: max-content; }
+.cal-editor-more > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body, .cal-editor-more .ant-collapse-body { padding-inline: 0; }
+@media (min-width: 768px) { .cal-editor-kinds .cal-editor-kind .ant-segmented-group { flex-wrap: nowrap; } }
+.cal-sheet .cal-quick-date.ant-picker { width: 100%; }
+@media (max-width: 767px) { .cal-editor-one .cal-editor-when .cal-editor-date.ant-picker { width: 100%; } }

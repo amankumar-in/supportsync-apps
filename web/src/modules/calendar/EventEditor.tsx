@@ -113,7 +113,7 @@ export function EventEditor({ target, onClose }: { target: EditorTarget; onClose
     <EditorForm initial={initial} event={isEdit ? loaded?.event ?? null : null} duplicateOf={'duplicate' in target && target.duplicate ? loaded?.event ?? null : null} noTime={'draft' in target && !(target.draft as Record<string, unknown>).start_at && !(target.draft as Record<string, unknown>).all_day} startTab={'draft' in target && ((target.draft as Record<string, unknown>)._tab === 'find' || target.tab === 'find') ? 'find' : 'details'} memberLabel={'draft' in target ? (target.draft as Record<string, unknown>)._memberName as string | undefined : undefined} onClose={onClose} />
   );
   return (
-    <Drawer open placement="right" size={screens.lg ? 860 : screens.md ? '90%' : '100%'} closable={false} onClose={() => document.dispatchEvent(new CustomEvent('cal-editor-close'))} destroyOnHidden className="cal-editor-drawer" title={null}>
+    <Drawer open placement="right" size={screens.lg ? 640 : screens.md ? '90%' : '100%'} closable={false} onClose={() => document.dispatchEvent(new CustomEvent('cal-editor-close'))} destroyOnHidden className="cal-editor-drawer" title={null}>
       {body}
     </Drawer>
   );
@@ -130,6 +130,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
   const endTyped = useRef(false);
   const [v, setV] = useState<Values>(initial);
   const [tab, setTab] = useState<'details' | 'find'>(startTab);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [otherDay, setOtherDay] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notify, setNotify] = useState(false);
@@ -144,7 +146,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
   useEffect(() => setError(null), [v]);
   const patch = useCallback((p: Partial<Values>) => setV((old) => ({ ...old, ...p })), []);
   const titleRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (!event) window.setTimeout(() => titleRef.current?.focus(), 120); }, [event]);
+  // An appointment begins with its member, an entry of another kind with its title.
+  useEffect(() => { if (!event && initial.kind !== 'appointment') window.setTimeout(() => titleRef.current?.focus(), 120); }, [event, initial.kind]);
 
   const shownTz = v.time_zone ?? tz;
   const startAt = instantAt(v.start_day, v.start_min, shownTz);
@@ -217,7 +220,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
     if (v.kind === 'out_of_office' && !v.time_off_type) { setError('Time off type is required.'); return; }
     if (isAppt && !v.member_id && !v.is_group) { setError('Member is required for an appointment. Use Event for a meeting without a member.'); return; }
     const empty = missingField([...(isAppt ? fields.billing : []), ...fields.custom], v.more) ?? (isAppt ? missingField(fields.required, v as unknown as Record<string, unknown>) : undefined);
-    if (empty) { setTab('details'); setError(`${empty.label} is required.`); window.setTimeout(() => document.getElementById(`ev-${empty.key}`)?.scrollIntoView({ block: 'center' }), 50); return; }
+    if (empty) { setTab('details'); setMoreOpen(true); setError(`${empty.label} is required.`); window.setTimeout(() => document.getElementById(`ev-${empty.key}`)?.scrollIntoView({ block: 'center' }), 50); return; }
     // A new appointment in the past, or one moved into the past, is usually a wrong date. Ask once; late entries are still allowed.
     const movedIntoPast = isAppt && !v.all_day && startAt.getTime() < Date.now() && (!event || new Date(String(event.start_at)).getTime() !== startAt.getTime());
     if (movedIntoPast && !(await confirmPast(modal, whenLabel(startAt, shownTz, format)))) return;
@@ -289,47 +292,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
   const hasMemberOrGuests = Boolean(v.member_id) || v.attendees.length > 0;
 
   const details = (
-    <div className="cal-editor-grid">
+    <div className="cal-editor-one">
       <div className="cal-editor-main">
-        <Field icon={<CalendarOutlined />} label="Date and time">
-          <div className="cal-editor-when">
-            <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: addDays(d, Math.max(0, diffDays(v.start_day, v.end_day))) }) : setStart(d, v.start_min))} className="cal-editor-date" ariaLabel="Start date" />
-            {!v.all_day && <TimeSelect label="Start time" format={format} day={v.start_day} tz={shownTz} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
-            <span className="cal-editor-to">to</span>
-            {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={endsWithinADay && v.end_day !== v.start_day ? v.end_min + 1440 : v.end_min} from={endsWithinADay ? v.start_min : undefined} onChange={(m) => { endTyped.current = true; patch({ end_min: m % 1440, ...(endsWithinADay ? { end_day: m >= 1440 ? addDays(v.start_day, 1) : v.start_day } : {}) }); }} />}
-            <DayPicker value={v.end_day} min={v.start_day} onChange={(d) => d && set('end_day', d)} className="cal-editor-date" ariaLabel="End date" />
-          </div>
-          <Space wrap className="cal-editor-when-opts">
-            {v.kind !== 'appointment' && <Checkbox checked={v.all_day} onChange={(e) => patch(e.target.checked ? { all_day: true } : { all_day: false, start_min: 9 * 60, end_min: 10 * 60, end_day: v.start_day })}>All day</Checkbox>}
-            {!v.all_day && <Button type="link" size="small" icon={<GlobalOutlined />} className="cal-link-button" onClick={() => setZones(!zones)}>{zones ? 'Hide time zones' : 'Time zone'}</Button>}
-            <Select
-              aria-label="Repeat" className="cal-editor-repeat" value={v.rrule ?? ''} options={repeatOptions} popupMatchSelectWidth={false}
-              onChange={(value) => { if (value === '__custom') setCustomOpen(true); else set('rrule', value || null); }} disabled={Boolean(event && !isRepeating(event) && event.is_exception)}
-              prefix={<RetweetOutlined />}
-            />
-          </Space>
-          {backwards && <Typography.Text type="danger">End must be after start.</Typography.Text>}
-          {!v.all_day && clockNote(v.start_day, v.start_min, startAt, shownTz, format) && <Typography.Text type="warning" className="cal-note">{clockNote(v.start_day, v.start_min, startAt, shownTz, format)}</Typography.Text>}
-          {!v.all_day && (v.time_zone ?? tz) !== tz && <Typography.Text type="secondary" className="cal-note">Times are in {zoneLabel(shownTz, startAt)}. Your time: {shortDate(dayOf(startAt, tz))}, {timeRange(startAt, endAt, tz, format)}</Typography.Text>}
-          {zones && !v.all_day && (
-            <div className="cal-editor-zones">
-              <label className="cal-editor-zone"><span>Start time zone</span><ZoneSelect value={v.time_zone ?? tz} onChange={(z) => patch({ time_zone: z === tz ? null : z })} /></label>
-              <label className="cal-editor-zone"><span>End time zone</span><ZoneSelect value={v.end_time_zone ?? v.time_zone ?? tz} onChange={(z) => patch({ end_time_zone: z === (v.time_zone ?? tz) ? null : z })} /></label>
-            </div>
-          )}
-          {v.rrule && (
-            <div className="cal-editor-repeat-preview">
-              <Typography.Text type="secondary">{preview.data?.description ?? describe(v.rrule, v.start_day)}{preview.data?.occurrences?.length ? `. Next: ${preview.data.occurrences.slice(0, 4).map((o) => shortDate(dayOf(o.start_at, shownTz))).join(', ')}${preview.data.ends ? '' : '…'}` : ''}</Typography.Text>
-              {seriesCheck.data?.skipped && <Typography.Text type="secondary" className="cal-note">{seriesCheck.data.skipped}</Typography.Text>}
-              {seriesCheck.data?.fit && <Typography.Text type={seriesCheck.data.fit.stopped_by ? 'warning' : 'secondary'} className="cal-note">{seriesCheck.data.fit.text}{seriesCheck.data.fit.stopped_by && seriesCheck.data.fit.last_day ? <> <Button type="link" size="small" className="cal-link-button" onClick={() => { const r = parseRule(v.rrule); if (r) set('rrule', buildRule({ ...r, ends: 'until', until: seriesCheck.data!.fit!.last_day, count: null } as Rule)); }}>End on {shortDate(seriesCheck.data.fit.last_day, true)}</Button></> : null}</Typography.Text>}
-              <Space wrap>
-                <Checkbox checked={v.skip_holidays} onChange={(e) => set('skip_holidays', e.target.checked)}>Skip agency holidays</Checkbox>
-                {isAppt && v.rrule && v.authorization_id && <Typography.Text type="secondary" className="cal-note">Visits stop when the authorization ends.</Typography.Text>}
-              </Space>
-            </div>
-          )}
-        </Field>
-
         {isAppt && (
           <Field icon={<UserOutlined />} label="Member">
             {canSeeMembers ? (
@@ -348,7 +312,6 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
             ) : <Typography.Text type="secondary">No access to member records</Typography.Text>}
           </Field>
         )}
-
         {isAppt && (
           <Field icon={<FileTextOutlined />} label="Appointment type">
             <Select
@@ -387,37 +350,52 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
             )}
           </Field>
         )}
-
-        {isAppt && !event && !hidden('status') && (
-          <Field icon={<CheckCircleOutlined />} label={named('status', 'Status')}>
-            <Segmented aria-label={named('status', 'Status')} value={v.status} onChange={(s) => set('status', String(s))} options={listOpts('appointment_status').filter((o) => o.value === 'scheduled' || o.value === 'confirmed' || o.value === v.status)} />
-          </Field>
-        )}
-
-        {isAppt && fields.billing.length > 0 && (
-          <Field icon={<DollarOutlined />} label="Billing">
-            <Collapse ghost size="small" className="cal-editor-collapse" defaultActiveKey={fields.billing.some((f) => f.required) ? ['billing'] : []} items={[{ key: 'billing', forceRender: true, label: 'Payer, code and copay', children: <EditorFields fields={fields.billing.filter((f) => !(f.key === 'copay' && v.more.self_pay))} values={v.more} labels={event?._labels as Record<string, unknown> | undefined} onChange={(key, value) => set('more', { ...v.more, [key]: value, ...(key === 'self_pay' && value ? { copay: null } : {}) })} /> }]} />
-          </Field>
-        )}
-        {fields.custom.length > 0 && (
-          <Field icon={<FileTextOutlined />} label="More details">
-            <EditorFields fields={fields.custom} values={v.more} labels={event?._labels as Record<string, unknown> | undefined} onChange={(key, value) => set('more', { ...v.more, [key]: value })} />
-          </Field>
-        )}
-
-        {(isAppt || v.kind === 'out_of_office' || v.kind === 'focus_time' || v.kind === 'blocked') && (boot?.me.is_scheduler || boot?.me.can_manage_others) && (
-          <Field icon={<UserOutlined />} label="Staff">
-            <StaffSelect value={v.staff_id} onChange={(id: never) => patch(forStaff(id))} allowClear={false} exclude={isAppt && type?.allowed_staff?.length ? (boot?.staff ?? []).filter((p) => !allowed(type.allowed_staff, p.id, v.staff_id)).map((p) => p.id) : undefined} />
-          </Field>
-        )}
-
+        <Field icon={<CalendarOutlined />} label="Date and time">
+          <div className="cal-editor-when">
+            <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: addDays(d, Math.max(0, diffDays(v.start_day, v.end_day))) }) : setStart(d, v.start_min))} className="cal-editor-date" ariaLabel="Start date" />
+            {!v.all_day && <TimeSelect label="Start time" format={format} day={v.start_day} tz={shownTz} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
+            <span className="cal-editor-to">to</span>
+            {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={endsWithinADay && v.end_day !== v.start_day ? v.end_min + 1440 : v.end_min} from={endsWithinADay ? v.start_min : undefined} onChange={(m) => { endTyped.current = true; patch({ end_min: m % 1440, ...(endsWithinADay ? { end_day: m >= 1440 ? addDays(v.start_day, 1) : v.start_day } : {}) }); }} />}
+            {(v.all_day || v.end_day !== v.start_day || otherDay) && <DayPicker value={v.end_day} min={v.start_day} onChange={(d) => d && set('end_day', d)} className="cal-editor-date" ariaLabel="End date" />}
+          </div>
+          <Space wrap className="cal-editor-when-opts">
+            {v.kind !== 'appointment' && <Checkbox checked={v.all_day} onChange={(e) => patch(e.target.checked ? { all_day: true } : { all_day: false, start_min: 9 * 60, end_min: 10 * 60, end_day: v.start_day })}>All day</Checkbox>}
+            {!isAppt && !v.all_day && v.end_day === v.start_day && !otherDay && <Button type="link" size="small" className="cal-link-button" onClick={() => setOtherDay(true)}>Ends on another day</Button>}
+            {!v.all_day && <Button type="link" size="small" icon={<GlobalOutlined />} className="cal-link-button" onClick={() => setZones(!zones)}>{zones ? 'Hide time zones' : 'Time zone'}</Button>}
+            <Select
+              aria-label="Repeat" className="cal-editor-repeat" value={v.rrule ?? ''} options={repeatOptions} popupMatchSelectWidth={false}
+              onChange={(value) => { if (value === '__custom') setCustomOpen(true); else set('rrule', value || null); }} disabled={Boolean(event && !isRepeating(event) && event.is_exception)}
+              prefix={<RetweetOutlined />}
+            />
+          </Space>
+          {backwards && <Typography.Text type="danger">End must be after start.</Typography.Text>}
+          {!v.all_day && clockNote(v.start_day, v.start_min, startAt, shownTz, format) && <Typography.Text type="warning" className="cal-note">{clockNote(v.start_day, v.start_min, startAt, shownTz, format)}</Typography.Text>}
+          {!v.all_day && (v.time_zone ?? tz) !== tz && <Typography.Text type="secondary" className="cal-note">Times are in {zoneLabel(shownTz, startAt)}. Your time: {shortDate(dayOf(startAt, tz))}, {timeRange(startAt, endAt, tz, format)}</Typography.Text>}
+          {zones && !v.all_day && (
+            <div className="cal-editor-zones">
+              <label className="cal-editor-zone"><span>Start time zone</span><ZoneSelect value={v.time_zone ?? tz} onChange={(z) => patch({ time_zone: z === tz ? null : z })} /></label>
+              <label className="cal-editor-zone"><span>End time zone</span><ZoneSelect value={v.end_time_zone ?? v.time_zone ?? tz} onChange={(z) => patch({ end_time_zone: z === (v.time_zone ?? tz) ? null : z })} /></label>
+            </div>
+          )}
+          {v.rrule && (
+            <div className="cal-editor-repeat-preview">
+              <Typography.Text type="secondary">{preview.data?.description ?? describe(v.rrule, v.start_day)}{preview.data?.occurrences?.length ? `. Next: ${preview.data.occurrences.slice(0, 4).map((o) => shortDate(dayOf(o.start_at, shownTz))).join(', ')}${preview.data.ends ? '' : '…'}` : ''}</Typography.Text>
+              {seriesCheck.data?.skipped && <Typography.Text type="secondary" className="cal-note">{seriesCheck.data.skipped}</Typography.Text>}
+              {seriesCheck.data?.fit && <Typography.Text type={seriesCheck.data.fit.stopped_by ? 'warning' : 'secondary'} className="cal-note">{seriesCheck.data.fit.text}{seriesCheck.data.fit.stopped_by && seriesCheck.data.fit.last_day ? <> <Button type="link" size="small" className="cal-link-button" onClick={() => { const r = parseRule(v.rrule); if (r) set('rrule', buildRule({ ...r, ends: 'until', until: seriesCheck.data!.fit!.last_day, count: null } as Rule)); }}>End on {shortDate(seriesCheck.data.fit.last_day, true)}</Button></> : null}</Typography.Text>}
+              <Space wrap>
+                <Checkbox checked={v.skip_holidays} onChange={(e) => set('skip_holidays', e.target.checked)}>Skip agency holidays</Checkbox>
+                {isAppt && v.rrule && v.authorization_id && <Typography.Text type="secondary" className="cal-note">Visits stop when the authorization ends.</Typography.Text>}
+              </Space>
+            </div>
+          )}
+        </Field>
         {(isAppt || v.kind === 'event') && (
           <Field icon={<EnvironmentOutlined />} label="Location">
             <Segmented
               className="cal-editor-where" value={v.location_type ?? 'none'} onChange={(val) => set('location_type', val === 'none' ? null : String(val))} aria-label="Location type"
               options={[{ value: 'none', label: 'Not set' }, ...listOpts('event_location_type').filter((o) => isAppt || ['site', 'telehealth', 'phone', 'address'].includes(o.value))]}
             />
-            {(v.location_type === 'site' || (!v.location_type && (boot?.sites ?? []).length > 0)) && (
+            {(v.location_type === 'site' || (!v.location_type && Boolean(v.site_id || v.room_id))) && (
               <div className="cal-editor-pair">
                 <Select className="ss-full" allowClear placeholder="Site" value={v.site_id ?? undefined} onChange={(id) => patch({ site_id: id ?? null, room_id: null })} options={(boot?.sites ?? []).filter((s) => allowed(type?.allowed_sites, s.id, v.site_id)).map((s) => ({ value: s.id, label: s.name }))} aria-label="Site" />
                 <Select className="ss-full" allowClear placeholder="Room" value={v.room_id ?? undefined} onChange={(id) => set('room_id', id ?? null)} options={rooms.filter((r) => allowed(type?.allowed_rooms, r.id, v.room_id)).map((r) => ({ value: r.id, label: `${r.name}${r.capacity ? ` (${r.capacity})` : ''}` }))} aria-label="Room" />
@@ -444,7 +422,11 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
             )}
           </Field>
         )}
-
+        {(isAppt || v.kind === 'out_of_office' || v.kind === 'focus_time' || v.kind === 'blocked') && (boot?.me.is_scheduler || boot?.me.can_manage_others) && (
+          <Field icon={<UserOutlined />} label="Staff">
+            <StaffSelect value={v.staff_id} onChange={(id: never) => patch(forStaff(id))} allowClear={false} exclude={isAppt && type?.allowed_staff?.length ? (boot?.staff ?? []).filter((p) => !allowed(type.allowed_staff, p.id, v.staff_id)).map((p) => p.id) : undefined} />
+          </Field>
+        )}
         {v.kind === 'out_of_office' && (
           <Field icon={<ClockCircleOutlined />} label="Time off">
             <Select className="ss-full" allowClear placeholder="Time off type" value={v.time_off_type ?? undefined} onChange={(t) => set('time_off_type', t ?? null)} options={listOpts('time_off_type')} aria-label="Time off type" />
@@ -453,18 +435,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
             {boot?.agency_settings.time_off_needs_approval && <Typography.Text type="secondary" className="cal-note">Requires supervisor approval.</Typography.Text>}
           </Field>
         )}
-
-        {!hidden('description') && <Field icon={<FileTextOutlined />} label={named('description', 'Description')}>
-          <RichTextEditor value={v.description} onChange={(html) => set('description', html)} placeholder="Description" ariaLabel="Description" />
-          {isAppt && <Typography.Text type="secondary" className="cal-note">Don’t enter clinical details here. Everyone who can see the entry’s details sees the description.</Typography.Text>}
-        </Field>}
-        <Field icon={<PaperClipOutlined />} label="Attachments">
-          <Attachments value={v.attachments} onChange={(list) => set('attachments', list)} memberId={v.member_id} />
-        </Field>
-      </div>
-
-      <div className="cal-editor-side">
-        {(v.kind === 'event' || isAppt) && (
+        {v.kind === 'event' && (
           <Field icon={<TeamOutlined />} label="Guests" compact>
             <StaffSelect multiple value={staffGuests} placeholder="Add staff" exclude={v.staff_id ? [v.staff_id] : []} onChange={(ids: never) => {
               const list = ids as string[];
@@ -499,7 +470,71 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
             {v.attendees.length > 0 && <Button type="link" size="small" className="cal-link-button" onClick={() => setTab('find')}>Find a time</Button>}
           </Field>
         )}
-
+      </div>
+      {/* What most appointments never change stands in one part that opens: precedent Front's "More options". It is open when one of its fields must be answered. */}
+      <Collapse ghost className="cal-editor-more" activeKey={moreOpen ? ['more'] : []} onChange={(k) => setMoreOpen(k.length > 0)} items={[{ key: 'more', forceRender: true, label: isAppt ? 'Title, billing, guests and reminders' : 'Description, calendar and reminders', children: <div className="cal-editor-main">
+        {isAppt && (
+          <Field icon={<FileTextOutlined />} label="Title" compact>
+            <Input ref={titleRef as never} placeholder={type ? type.name : 'Appointment'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />
+          </Field>
+        )}
+        {isAppt && !event && !hidden('status') && (
+          <Field icon={<CheckCircleOutlined />} label={named('status', 'Status')}>
+            <Segmented aria-label={named('status', 'Status')} value={v.status} onChange={(s) => set('status', String(s))} options={listOpts('appointment_status').filter((o) => o.value === 'scheduled' || o.value === 'confirmed' || o.value === v.status)} />
+          </Field>
+        )}
+        {isAppt && fields.billing.length > 0 && (
+          <Field icon={<DollarOutlined />} label="Billing">
+            <Collapse ghost size="small" className="cal-editor-collapse" defaultActiveKey={fields.billing.some((f) => f.required) ? ['billing'] : []} items={[{ key: 'billing', forceRender: true, label: 'Payer, code and copay', children: <EditorFields fields={fields.billing.filter((f) => !(f.key === 'copay' && v.more.self_pay))} values={v.more} labels={event?._labels as Record<string, unknown> | undefined} onChange={(key, value) => set('more', { ...v.more, [key]: value, ...(key === 'self_pay' && value ? { copay: null } : {}) })} /> }]} />
+          </Field>
+        )}
+        {fields.custom.length > 0 && (
+          <Field icon={<FileTextOutlined />} label="More details">
+            <EditorFields fields={fields.custom} values={v.more} labels={event?._labels as Record<string, unknown> | undefined} onChange={(key, value) => set('more', { ...v.more, [key]: value })} />
+          </Field>
+        )}
+        {!hidden('description') && <Field icon={<FileTextOutlined />} label={named('description', 'Description')}>
+          <RichTextEditor value={v.description} onChange={(html) => set('description', html)} placeholder="Description" ariaLabel="Description" />
+          {isAppt && <Typography.Text type="secondary" className="cal-note">Don’t enter clinical details here. Everyone who can see the entry’s details sees the description.</Typography.Text>}
+        </Field>}
+        <Field icon={<PaperClipOutlined />} label="Attachments">
+          <Attachments value={v.attachments} onChange={(list) => set('attachments', list)} memberId={v.member_id} />
+        </Field>
+        {isAppt && (
+          <Field icon={<TeamOutlined />} label="Guests" compact>
+            <StaffSelect multiple value={staffGuests} placeholder="Add staff" exclude={v.staff_id ? [v.staff_id] : []} onChange={(ids: never) => {
+              const list = ids as string[];
+              const kept = v.attendees.filter((a) => a.type !== 'staff' || list.includes(a.user_id!));
+              const added = list.filter((id) => !kept.some((a) => a.user_id === id)).map((id) => ({ type: 'staff' as const, user_id: id, rsvp: null, optional: false }));
+              set('attendees', [...kept, ...added]);
+            }} />
+            <Space.Compact className="ss-full ss-gap-top">
+              <Input placeholder="Guest email" value={guestEmail} onChange={(e) => setGuestEmail(e.target.value)} onPressEnter={addEmailGuest} aria-label="Guest email" />
+              <Button icon={<PlusOutlined />} onClick={addEmailGuest} aria-label="Add guest" />
+            </Space.Compact>
+            {v.attendees.length > 0 && (
+              <List size="small" className="cal-editor-guests" dataSource={v.attendees} renderItem={(a, i) => (
+                <List.Item actions={[
+                  a.type === 'staff' ? <Select key="role" size="small" allowClear variant="borderless" className="cal-editor-role" placeholder="Role" aria-label="Role" value={a.role ?? undefined} options={staffRoles} onChange={(role?: string) => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, role: role ?? undefined } : x)))} /> : null,
+                  <Tooltip key="o" title={a.optional ? 'Make required' : 'Make optional'}><Button size="small" type="text" onClick={() => set('attendees', v.attendees.map((x, j) => (j === i ? { ...x, optional: !x.optional } : x)))}>{a.optional ? 'Optional' : 'Required'}</Button></Tooltip>,
+                  <Button key="r" size="small" type="text" icon={<CloseOutlined />} aria-label="Remove guest" onClick={() => set('attendees', v.attendees.filter((_, j) => j !== i))} />,
+                ].filter(Boolean)}>
+                  <Space size={6}>{a.user_id ? <StaffAvatar person={boot?.staff.find((s) => s.id === a.user_id)} size={20} /> : null}<span>{a.name ?? (a.user_id ? boot?.staff.find((s) => s.id === a.user_id)?.name : a.email)}</span>{a.rsvp && <Tag>{a.rsvp === 'yes' ? 'Going' : a.rsvp === 'no' ? 'Not going' : 'Maybe'}</Tag>}</Space>
+                </List.Item>
+              )} />
+            )}
+            {v.attendees.length > 0 && (
+              <div className="cal-editor-perms">
+                <Typography.Text type="secondary">Guest permissions</Typography.Text>
+                <Checkbox checked={v.guest_permissions.modify} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, modify: e.target.checked })}>Edit entry</Checkbox>
+                <Checkbox checked={v.guest_permissions.invite} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, invite: e.target.checked })}>Invite others</Checkbox>
+                <Checkbox checked={v.guest_permissions.see_guests} onChange={(e) => set('guest_permissions', { ...v.guest_permissions, see_guests: e.target.checked })}>See guest list</Checkbox>
+              </div>
+            )}
+            {v.attendees.some((a) => a.type === 'guest') && isAppt && <Typography.Text type="secondary" className="cal-note">Outside guests get a neutral invitation with no member name or details.</Typography.Text>}
+            {v.attendees.length > 0 && <Button type="link" size="small" className="cal-link-button" onClick={() => setTab('find')}>Find a time</Button>}
+          </Field>
+        )}
         <Field icon={<CalendarOutlined />} label="Calendar" compact>
           <Select className="ss-full" value={v.calendar_id ?? undefined} onChange={(id) => set('calendar_id', id)} options={[...writable, ...(boot?.calendars ?? []).filter((c) => c.id === v.calendar_id && !writable.includes(c))].map((c) => ({ value: c.id, label: c.is_mine ? `${c.name} (mine)` : c.name }))} aria-label="Calendar" disabled={Boolean(event?.external_source)} />
           <ColorSwatches value={v.color} allowNone noneLabel={isAppt ? 'Default color' : 'Calendar color'} onChange={(c) => set('color', c)} />
@@ -517,18 +552,21 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
           {!v.use_default_reminders && <RemindersEditor value={v.reminders} onChange={(r) => set('reminders', r)} channels={isAppt ? ['in_app', 'email', 'sms'] : ['in_app', 'email']} />}
           {v.use_default_reminders && isAppt && <Typography.Text type="secondary" className="cal-note">Members get the appointment type’s reminders if they agreed to be contacted.</Typography.Text>}
         </Field>
-      </div>
+      </div> }]} />
     </div>
   );
 
+  const saveWord = isAppt && (!event || duplicateOf) ? 'Book appointment' : 'Save';
   const resourceIds = [v.room_id, ...v.resource_ids].filter(Boolean) as string[];
   return (
     <div className="cal-editor">
       <div className="cal-editor-head">
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={close} />
-        <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />
+        {isAppt
+          ? <Typography.Title level={4} className="cal-editor-name">{event && !duplicateOf ? 'Appointment' : 'New appointment'}</Typography.Title>
+          : <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />}
         {event && event.can_edit && !event.external_source && (boot?.permissions.calendar_event.delete || event.organizer_id === boot?.me.id) && <Tooltip title="Delete"><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={isLocked(event)} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
-        {screens.md && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>Save</Button>}
+        {screens.md && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button>}
       </div>
       <div className="cal-editor-kinds">
         {event && event.kind === 'appointment'
@@ -559,7 +597,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
         </div>
       )}
       {customOpen && <CustomRepeat day={v.start_day} value={v.rrule} onClose={() => setCustomOpen(false)} onSave={(rule) => { set('rrule', rule); setCustomOpen(false); }} />}
-      {!screens.md && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving} disabled={backwards}>Save</Button></div>}
+      {!screens.md && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button></div>}
       <Typography.Text className="ss-sr-only">Times are in {shownTz}. {longDate(v.start_day)}.</Typography.Text>
     </div>
   );
