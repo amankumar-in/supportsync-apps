@@ -181,7 +181,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const brandName = meta.agency.branding.appName || 'SupportSync';
 
   const agencies = meta.agencies.length > 1 ? meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) : null;
-  const createMenu = quickCreate.length > 0 && (
+  // On the list of one record type the page's own New button is the one way to start a record: the top bar does not repeat it there.
+  const ownNew = Boolean(kindKey && !kindId && mayMake.some((o) => o.key === kindKey));
+  const createMenu = quickCreate.length > 0 && !ownNew && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );
   const mine = usePlaces();
