@@ -16,10 +16,10 @@ const MOVED: Record<string, string> = { credits: paths.unapplied, batches: paths
 const SHOW: Record<PaymentsView, () => React.ReactNode> = { remittances: () => <RemittancesView />, batches: () => <PaymentBatchesPage />, deposits: () => <DepositsPage />, unapplied: () => <UnappliedPage />, posted: () => <PostingsPage />, overpayments: () => <OverpaymentsPage /> };
 
 export function PaymentsPage() {
-  const [params] = useSearchParams(); const { view } = usePaymentsView(); const batch = params.get('batch'); const moved = MOVED[params.get('show') ?? ''];
+  const [params] = useSearchParams(); const { view, closed } = usePaymentsView(); const batch = params.get('batch'); const moved = MOVED[params.get('show') ?? ''];
   if (batch) return <Navigate replace to={paths.paymentBatch(batch)} />;
   if (moved) return <Navigate replace to={moved} />;
   // Adding a remittance needs only the right to post, as before.
-  return <><RemitAddPanel />{view ? SHOW[view]() : <Page><NoAccess what="see payments" /></Page>}</>;
+  return <><RemitAddPanel />{view ? SHOW[view]() : <Page><NoAccess what={`see ${closed ?? 'payments'}`} /></Page>}</>;
 }
 

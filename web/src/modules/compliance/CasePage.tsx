@@ -35,7 +35,7 @@ import '../../styles/compliance.css';
 
 const SLUG: Record<string, Register> = { grievances: 'grievance', incidents: 'incident_report', privacy: 'privacy_incident', records: 'records_request', plans: 'corrective_plan', audits: 'chart_audit', holds: 'legal_hold', retention: 'retention_rule' };
 /** The list this item came from. */
-const listOf = (slug: string | undefined) => (['holds', 'retention', 'plans', 'audits'].includes(slug ?? '') ? `/compliance/program?tab=${slug}` : `/compliance?tab=${slug}`);
+const listOf = (slug: string | undefined) => (['holds', 'retention', 'plans', 'audits'].includes(slug ?? '') ? `/compliance?view=program&tab=${slug}` : `/compliance?tab=${slug}`);
 /** Each deadline, and the field that shows it was met. */
 const DATES: Record<string, Array<[string, string]>> = {
   grievance: [['send_by', 'plan_filed_on'], ['appeal_by', 'plan_filed_on'], ['continue_by', 'continue_asked_on'], ['ack_due', 'acknowledged_on'], ['resolution_due', 'resolved_on'], ['hearing_by', 'next_level']],

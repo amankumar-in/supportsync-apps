@@ -1,5 +1,6 @@
 // One claim: where it stands, what is in its way and where that is fixed, the next step, then its services, forms, sending, payments and history.
 // Follows the claim detail of the leading clearinghouses: one line of state, one list of findings that lead to their field, one real next step.
+import { withQuery } from '../../platform/Views';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Select, Skeleton, Tabs, type MenuProps } from 'antd';
 import { useState } from 'react';
@@ -88,7 +89,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const blocked = Boolean(findings && !findings.passed); const unchecked = draft && !findings;
   const electronic = way.way === 'edi_837p';
   const main = draft ? (!blocked && !unchecked && !canSubmit ? null : blocked || unchecked ? <Button type="primary" loading={busy === 'check'} onClick={() => void check()}>{unchecked ? 'Check claim' : 'Check again'}</Button> : ownWork ? null : <Button type="primary" onClick={() => setAsk('approve')}>Approve</Button>)
-    : approved && canSubmit ? (electronic ? (claim.batch_id ? <Button type="primary" onClick={() => navigate(`${paths.batches}&q=${claim.batch_id}`)}>Go to batch {claim.batch_id}</Button> : <Button type="primary" loading={busy === 'batch'} onClick={() => void batch()}>Create batch</Button>) : <Button type="primary" onClick={() => setAsk('submission')}>Record submission</Button>)
+    : approved && canSubmit ? (electronic ? (claim.batch_id ? <Button type="primary" onClick={() => navigate(withQuery(paths.batches, `q=${claim.batch_id}`))}>Go to batch {claim.batch_id}</Button> : <Button type="primary" loading={busy === 'batch'} onClick={() => void batch()}>Create batch</Button>) : <Button type="primary" onClick={() => setAsk('submission')}>Record submission</Button>)
       : rejected && canReturn ? <Button type="primary" onClick={toDraft}>Return to draft</Button> : noAnswer && canSubmit ? <Button type="primary" onClick={() => setAsk('answer')}>Record payer’s answer</Button> : null;
   const beside = approved && !electronic ? (way.way === 'paper' ? <Button onClick={print}>Print form</Button> : way.way === 'invoice' ? <Button loading={busy === 'invoice'} onClick={() => void invoice()}>Download invoice</Button> : <Button onClick={() => go('forms')}>Website worksheet</Button>)
     : waiting && !byHand ? <Button loading={busy === 'inquire'} onClick={() => void inquire()}>Check status with payer</Button> : null;

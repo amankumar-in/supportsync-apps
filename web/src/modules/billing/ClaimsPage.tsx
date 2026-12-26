@@ -4,7 +4,7 @@
 import { BatchList } from './BatchesPage';
 import { PayerFiles } from './PayerFilesPage';
 import { CLAIM_VIEWS, ClaimsFrame, States, type ClaimsView } from './PaymentsFrame';
-import { useViews } from './Views';
+import { useViews } from '../../platform/Views';
 import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -55,8 +55,8 @@ interface Asked { claimId?: string; tone: string }
 const SHOW: Record<ClaimsView, () => React.ReactNode> = { claims: () => <ClaimList />, batches: () => <BatchList />, files: () => <PayerFiles /> };
 /** Claims, with the batches they are sent in and the files that went to and came from payers as views of the same page. */
 export function ClaimsPage() {
-  const { view } = useViews(CLAIM_VIEWS);
-  return view ? SHOW[view]() : <Page><NoAccess what="see claims" /></Page>;
+  const { view, closed } = useViews(CLAIM_VIEWS);
+  return view ? SHOW[view]() : <Page><NoAccess what={`see ${closed ?? 'claims'}`} /></Page>;
 }
 
 function ClaimList() {

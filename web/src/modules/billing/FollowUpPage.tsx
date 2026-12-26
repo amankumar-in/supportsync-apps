@@ -1,5 +1,6 @@
 // Denials and follow-up: what payers turned back, denied, underpaid or did not answer, split by kind. Follows the denial worklists of the leading
 // claim products: rejections stand grouped by reason, so that claims with the same fault are put right together.
+import { withQuery } from '../../platform/Views';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, Tabs, type MenuProps, type TableProps } from 'antd';
 import { useEffect, useState } from 'react';
@@ -26,7 +27,7 @@ import { PayerFilter, usePayers } from './payerFilter';
 
 const EMPTY: Record<FollowUpTab, string> = { open: 'Nothing to follow up', rejection: 'No rejected claims', denial: 'No denials', underpayment: 'No underpayments', no_response: 'No claims without an answer', appealed: 'Nothing under appeal', closed: 'No closed items' };
 /** Older links: the queues that now have a page of their own. */
-const MOVED: Record<string, string> = { balances: paths.balances, 'write-offs': `${paths.balances}&tab=approve`, overpayments: paths.overpayments };
+const MOVED: Record<string, string> = { balances: paths.balances, 'write-offs': withQuery(paths.balances, 'tab=approve'), overpayments: paths.overpayments };
 interface ViewState { tab: FollowUpTab; filters: FollowUpFilters; sort: string }
 
 export function FollowUpPage() {

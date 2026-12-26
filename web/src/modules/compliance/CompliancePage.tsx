@@ -1,7 +1,11 @@
 // Compliance: what is due first, then each register. Precedent: the work queue and registers of RLDatix and Symplr.
-import { PageSwitch } from '../../shell/PageSwitch';
+import { Stopped } from '../../platform/Stopped';
+import { States, useViews, ViewTabs } from '../../platform/Views';
+import { COMPLIANCE_VIEWS } from './views';
+import { DisclosuresPage } from './Disclosures';
+import { ProgramPage } from './ProgramPage';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Segmented, Tabs } from 'antd';
+import { Button, Segmented } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -38,13 +42,20 @@ function OpenItems({ items, loading, show, setShow, manages }: { items: Item[]; 
 
 const REGISTERS: Array<[string, string, string]> = [['grievances', 'Grievances', 'grievance'], ['incidents', 'Incidents', 'incident_report'], ['privacy', 'Privacy', 'privacy_incident'], ['records', 'Records requests', 'records_request']];
 
+/** Compliance: the items and registers, the disclosure log and the program are views of one page. */
 export function CompliancePage() {
-  const { slug } = useParams(); const [params, setParams] = useSearchParams(); const { can } = useMeta();
+  const { view, closed } = useViews(COMPLIANCE_VIEWS); const { slug } = useParams();
+  if (closed && !slug) return <Stopped kind="refused" title={`Your role cannot open the ${closed}`} />;
+  return slug || view === 'items' || !view ? <Items /> : view === 'disclosures' ? <DisclosuresPage /> : <ProgramPage />;
+}
+
+function Items() {
+  const { slug } = useParams(); const [params] = useSearchParams(); const { can } = useMeta();
   const [show, setShow] = useState<Show>('all'); const mine = show === 'mine'; const [reporting, setReporting] = useState(false);
   const q = useQuery({ queryKey: ['compliance', 'items', mine], queryFn: () => api<{ items: Item[]; manages: boolean }>(`/api/compliance/items?mine=${mine}`) });
   // A grievance without limits has no clock: whoever runs compliance is told until the agency's own limits are entered.
   const limits = useQuery({ queryKey: ['compliance', 'settings', 'limits'], enabled: can('compliance.manage'), queryFn: () => api<{ settings: { ack_days: number | null; resolution_days: number | null; privacy_officer_id: string | null } }>('/api/compliance/settings') });
-  if (['holds', 'retention', 'plans', 'audits'].includes(slug ?? '') || params.get('tab') === 'program') { const old: Record<string, string> = { policy: 'policies', corrective_action: 'actions', corrective_plan: 'plans', chart_audit: 'audits', access_review: 'access', legal_hold: 'holds', retention_rule: 'retention' }; return <Navigate to={`/compliance/program?tab=${slug ?? old[params.get('list') ?? ''] ?? 'duties'}`} replace />; }
+  if (['holds', 'retention', 'plans', 'audits'].includes(slug ?? '') || params.get('tab') === 'program') { const old: Record<string, string> = { policy: 'policies', corrective_action: 'actions', corrective_plan: 'plans', chart_audit: 'audits', access_review: 'access', legal_hold: 'holds', retention_rule: 'retention' }; return <Navigate to={`/compliance?view=program&tab=${slug ?? old[params.get('list') ?? ''] ?? 'duties'}`} replace />; }
   if (slug) return <Navigate to={`/compliance?tab=${slug}`} replace />;
   const manages = can('compliance.manage');
   const items = [
@@ -61,9 +72,11 @@ export function CompliancePage() {
   const lacking = limits.data && [!limits.data.settings.ack_days || !limits.data.settings.resolution_days ? 'the time limits for grievances' : null, !limits.data.settings.privacy_officer_id ? 'a privacy officer' : null].filter(Boolean);
   return (
     <Page>
-      <Head title="Compliance" tab="Compliance" status={<TestData />} about={<PageSwitch path="/compliance" />} actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
+      <Head title="Compliance" tab="Compliance" status={<TestData />} actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
+      <ViewTabs views={COMPLIANCE_VIEWS} />
       <Notice of={[lacking?.length ? { tone: 'warn', title: `Not set: ${lacking.join(' and ')}`, why: 'A grievance of a member whose health plan gives no limits gets no due date, and new items have nobody to go to by name.', action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'open' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={items} />
+      <States value={tab} options={items.map((i) => ({ value: i.key, label: i.label }))} />
+      {items.find((i) => i.key === tab)?.children}
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}
     </Page>
   );

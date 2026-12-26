@@ -1,7 +1,7 @@
 // Charges: every service on its way to a claim, one list split by state. Follows the charge review queues of the leading practice systems: what holds a
 // charge stands in its row, the oldest hold first, and steps work on one charge or many. Older links with ?show= or ?status= still open the right tab.
 import { ProgramOverlapsPage } from './ProgramOverlapsPage';
-import { useViews } from './Views';
+import { useViews } from '../../platform/Views';
 import { CHARGE_VIEWS, ChargesFrame, States } from './PaymentsFrame';
 import { App, Button, Dropdown, Input, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';

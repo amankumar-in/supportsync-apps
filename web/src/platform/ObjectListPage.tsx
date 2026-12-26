@@ -106,7 +106,7 @@ const parts = (def: ObjectDef): FieldDef[] => [...def.fields.filter((f) => ['pic
 /** What says who a member is, besides the name: hidden with it while privacy mode is on. */
 const PRIVATE = /^(date_of_birth|cin|ssn|mbi|medicare|plan_member_id|phone|email|street|unit|city|zip|address|preferred_name|also_known|policy_numbers|family_names)/;
 
-export function ObjectListPage({ object, fixedFilters, fixedWithin, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, meetings, words = '' }: { /** Calendar entries of a contact or an organization are its meetings. */ meetings?: boolean } &  { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; /** More that the list is bound to, as sets (the case chosen on a member's page, or no case). */ fixedWithin?: FilterSet[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, meetings, words = '' }: { /** Calendar entries of a contact or an organization are its meetings. */ meetings?: boolean; /** Words of the address that belong to the page around the list and stay when the list writes its own. */ keep?: string[] } &  { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; /** More that the list is bound to, as sets (the case chosen on a member's page, or no case). */ fixedWithin?: FilterSet[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta, option } = useMeta();
   const def = meetings ? { ...getObject(object)!, label: 'Meeting', plural: 'Meetings', items: 'meetings' } : getObject(object)!;
   const navigate = useNavigate();
@@ -189,7 +189,7 @@ export function ObjectListPage({ object, fixedFilters, fixedWithin, embedded, de
 
   useEffect(() => {
     if (!urlState) return;
-    const next = new URLSearchParams();
+    const next = new URLSearchParams(); for (const k of keep ?? []) { const v = urlParams.get(k); if (v) next.set(k, v); }
     if (viewId !== firstView && viewId !== 'linked') next.set('view', viewId);
     if (page > 1) next.set('page', String(page));
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b); const put = filters.filter((f) => filterIsComplete(f) && !asked.some((a) => same(a, f))); const words = put.filter((f) => keepsWords(def, f));

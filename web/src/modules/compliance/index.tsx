@@ -1,4 +1,5 @@
 // Compliance screens: registers with a case page each, the program, and what other screens show from them.
+import { ToView } from '../../platform/Views';
 import { later, lazy } from '../../lib/ahead';
 import { registerListAction, registerListColumn, registerListViews, registerModule, registerRecordExtras } from '../registry';
 import { DisclosureActions, DisclosureNotice, useEntryStates } from './Disclosures';
@@ -16,8 +17,8 @@ const MemberTab = later(() => import('./MemberCompliance'), 'MemberTab');
 
 const Page = lazy(() => import('./CompliancePage').then((m) => ({ default: m.CompliancePage })));
 registerModule({ routes: [
-  { path: '/compliance/disclosures', element: lazy(() => import('./Disclosures').then((m) => ({ default: m.DisclosuresPage }))) },
-  { path: '/compliance/program', element: lazy(() => import('./ProgramPage').then((m) => ({ default: m.ProgramPage }))) },
+  { path: '/compliance/disclosures', element: function Old() { return <ToView base="/compliance" first="items" view="disclosures" />; } },
+  { path: '/compliance/program', element: function Old() { return <ToView base="/compliance" first="items" view="program" />; } },
   { path: '/compliance', element: Page }, { path: '/compliance/:slug', element: Page },
   { path: '/compliance/:slug/:id', element: lazy(() => import('./CasePage').then((m) => ({ default: m.CasePage }))) },
   { path: '/admin/compliance', element: lazy(() => import('./SettingsPage').then((m) => ({ default: m.SettingsPage }))) },

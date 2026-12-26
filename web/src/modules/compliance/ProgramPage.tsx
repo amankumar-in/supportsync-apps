@@ -1,7 +1,8 @@
 // The compliance program: what is due and when, policies, corrective action plans, chart audits, access reviews, legal holds and the retention
 // schedule, each a list of its own. Precedent: Compliancy Group's program pages, and Box Governance for holds and the retention schedule.
-import { PageSwitch } from '../../shell/PageSwitch';
-import { App, Button, Segmented, Tabs } from 'antd';
+import { States, ViewTabs } from '../../platform/Views';
+import { COMPLIANCE_VIEWS } from './views';
+import { App, Button, Segmented } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
@@ -29,7 +30,7 @@ export function ProgramPage() {
   // The single corrective actions had a tab of their own before there were plans.
   const asked = params.get('tab') === 'actions' ? 'plans' : params.get('tab'); const tab = lists.find((l) => l.key === asked)?.key ?? lists[0]?.key;
   const part = (options: typeof AUDITS) => options.find((o) => o.value === (params.get('tab') === 'actions' ? 'actions' : params.get('show')))?.value ?? options[0]!.value;
-  const choose = (options: typeof AUDITS) => <div className="cp-bar"><Segmented value={part(options)} onChange={(v) => setParams({ tab: tab!, ...(v === options[0]!.value ? {} : { show: String(v) }) }, { replace: true })} options={options} /></div>;
+  const choose = (options: typeof AUDITS) => <div className="cp-bar"><Segmented value={part(options)} onChange={(v) => setParams((now) => { const next = new URLSearchParams(now); next.set('tab', tab!); if (v === options[0]!.value) next.delete('show'); else next.set('show', String(v)); return next; }, { replace: true })} options={options} /></div>;
   const body = (key: string, object: string): ReactNode => key === 'calendar' ? <ComplianceCalendar adding={adding} onAdded={() => setAdding(false)} />
     : key === 'auditors' ? <Auditors adding={adding} onAdded={() => setAdding(false)} /> : key === 'agreements' ? <Agreements /> : key === 'downtime' ? <Downtime /> : key === 'audits' ? <>{manages && choose(AUDITS)}{!manages || part(AUDITS) === 'audits' ? <ObjectListPage object="chart_audit" embedded noCreate /> : part(AUDITS) === 'checklists' ? <ObjectListPage object="chart_checklist" embedded /> : <AuditResults />}</>
       : key === 'plans' ? <>{choose(PLANS)}<ObjectListPage key={part(PLANS)} object={part(PLANS) === 'plans' ? 'corrective_plan' : 'corrective_action'} embedded openCreated={part(PLANS) === 'plans'} /></>
@@ -40,8 +41,9 @@ export function ProgramPage() {
   const action = tab === 'access' ? <Button type="primary" loading={busy} onClick={start}>Start access review</Button> : tab === 'audits' && manages && part(AUDITS) === 'audits' ? <Button type="primary" onClick={() => setStarting(true)}>Start chart audit</Button> : tab === 'auditors' ? <Button type="primary" onClick={() => setAdding(true)}>Approve an auditor</Button> : tab === 'calendar' ? <Button onClick={() => setAdding(true)}>Add standard duties</Button> : undefined;
   return (
     <Page>
-      <Head title="Compliance program" tab="Compliance program" status={<TestData />} about={<PageSwitch path="/compliance/program" />} actions={action} />
-      {!tab ? <Nothing title="Your role can’t open anything on this page" /> : <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams(key === lists[0]!.key ? {} : { tab: key }, { replace: true }); }} destroyOnHidden items={lists.map((l) => ({ key: l.key, label: l.label, children: body(l.key, l.object) }))} />}
+      <Head title="Compliance" tab="Compliance program" status={<TestData />} actions={action} />
+      <ViewTabs views={COMPLIANCE_VIEWS} />
+      {!tab ? <Nothing title="Your role can’t open anything on this page" /> : <><States value={tab} onChange={() => setAdding(false)} options={lists.map((l) => ({ value: l.key, label: l.label }))} />{body(tab, lists.find((l) => l.key === tab)!.object)}</>}
       {starting && <StartAudit onClose={() => setStarting(false)} />}
     </Page>
   );

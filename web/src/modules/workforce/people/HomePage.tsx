@@ -70,7 +70,9 @@ function boxes(h: Home, me: string) {
 export function StaffFigures() {
   const home = useWorkforce<Home>('home');
   const { meta } = useMeta();
-  const h = home.data; if (!h) return null;
+  const h = home.data;
+  if (home.error) return <div className="ss-gap-bottom"><Notice of={[{ tone: 'bad', title: 'Could not load what needs attention', why: (home.error as Error).message }]} /></div>;
+  if (!h) return null;
   const shown = boxes(h, meta.user.id); const unconfirmed = h.canManage ? h.notConfirmed : [];
   if (!Object.values(shown).some((list) => list.length) && !unconfirmed.length) return null;
   return (

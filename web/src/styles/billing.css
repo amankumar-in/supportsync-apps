@@ -400,8 +400,3 @@ td .bl-needs { min-width: 16rem; }
 /* Naming a second person, inside a notice. */
 .bl-second { display: grid; gap: var(--ant-margin-xs); }
 .bl-second .bl-row > .ant-select { flex: 0 1 auto; min-width: min(100%, 50%); }
-/* The states of a view (Drafts, Rejected, To post), above its list. On a phone they stay on one line and slide. */
-.bl-states { display: flex; margin-bottom: var(--ss-8); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.bl-states .ant-radio-button-wrapper { flex: none; white-space: nowrap; }
-.bl-states .pg-count { margin-left: var(--ss-8); }
-.ss-list-toolbar > .bl-states { margin-bottom: 0; }

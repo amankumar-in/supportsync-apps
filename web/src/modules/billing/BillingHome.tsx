@@ -3,7 +3,7 @@
 // oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
 import { BalancesPage } from './BalancesPage';
 import { MonthClosePage } from './MonthClose';
-import { useViews } from './Views';
+import { useViews, withQuery } from '../../platform/Views';
 import { HOME_VIEWS, HomeFrame, States, type HomeView } from './PaymentsFrame';
 import { formatNumber } from '../../lib/format';
 import { useState } from 'react';
@@ -22,14 +22,14 @@ interface Row { id: string; key: string; stage: string; label: string; count: nu
 
 const STAGES: Record<string, string> = { charges: 'Charges', claims: 'Claims', payer: 'Payer response', payments: 'Payments', follow_up: 'Follow-up' };
 const LINKS: Record<string, string> = {
-  held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft&checks=passed`, draft_errors: `${paths.claims}?tab=draft&checks=errors`, approved: `${paths.claims}?tab=approved`, batches: `${paths.batches}&tab=ready`, batch_problems: `${paths.batches}&tab=problems`,
-  waiting999: `${paths.batches}&tab=waiting&unanswered=1`, rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
-  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: `${paths.balances}&tab=approve`, overpayments: paths.overpayments,
+  held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft&checks=passed`, draft_errors: `${paths.claims}?tab=draft&checks=errors`, approved: `${paths.claims}?tab=approved`, batches: withQuery(paths.batches, 'tab=ready'), batch_problems: withQuery(paths.batches, 'tab=problems'),
+  waiting999: withQuery(paths.batches, 'tab=waiting&unanswered=1'), rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
+  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: withQuery(paths.balances, 'tab=approve'), overpayments: paths.overpayments,
 };
 
 const SHOW: Record<HomeView, () => React.ReactNode> = { home: () => <Overview />, balances: () => <BalancesPage />, close: () => <MonthClosePage /> };
 /** Billing: the work queues and figures, with open balances and the month close as views of the same page. */
-export function BillingHome() { const { view } = useViews(HOME_VIEWS); return view ? SHOW[view]() : <Page><NoAccess what="see billing" /></Page>; }
+export function BillingHome() { const { view, closed } = useViews(HOME_VIEWS); return view ? SHOW[view]() : <Page><NoAccess what={`see ${closed ?? 'billing'}`} /></Page>; }
 
 function Overview() {
   const { can } = useMeta(); const navigate = useNavigate(); const [params] = useSearchParams(); const [empty, setEmpty] = useState(false);

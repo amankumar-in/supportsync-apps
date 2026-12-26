@@ -2,9 +2,9 @@
 // unapplied money, posted payments and overpayments are views of one page, under one head (`Views.tsx`).
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
-import { useViews, viewPath, ViewsFrame, type ViewDef } from './Views';
+import { useViews, viewPath, ViewsFrame, type ViewDef } from '../../platform/Views';
 
-export { States } from './Views';
+export { States } from '../../platform/Views';
 export type PaymentsView = 'remittances' | 'batches' | 'deposits' | 'unapplied' | 'posted' | 'overpayments';
 export const PAYMENT_VIEWS: Array<ViewDef<PaymentsView>> = [
   { key: 'remittances', label: 'Remittances', may: 'remittance.view' }, { key: 'batches', label: 'Batches', may: 'payment_batch.view' }, { key: 'deposits', label: 'Bank deposits', may: 'bank_deposit.view' },

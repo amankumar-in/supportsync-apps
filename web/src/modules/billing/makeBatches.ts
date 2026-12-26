@@ -1,4 +1,5 @@
 // Making batches from approved claims, the same way from the list of claims and the list of batches.
+import { withQuery } from '../../platform/Views';
 import { App } from 'antd';
 import { useNavigate } from 'react-router';
 import { billingPost, listAll } from './data';
@@ -15,7 +16,7 @@ export function useMakeBatches(work: (key: string, run: () => Promise<unknown>) 
   const makeBatches = (claims: Claim[]) => work('batch', async () => {
     const made: Batch[] = []; const groups = [...new Set(claims.map(groupOf))];
     for (const g of groups) made.push((await billingPost<{ batch: Batch }>('/batches', { claimIds: claims.filter((c) => groupOf(c) === g).map((c) => c.id) })).batch);
-    done?.(); message.success(`${count(made.length, 'batch', 'batches')} created`); navigate(made.length === 1 ? paths.batch(made[0]!.id) : `${paths.batches}?tab=ready`);
+    done?.(); message.success(`${count(made.length, 'batch', 'batches')} created`); navigate(made.length === 1 ? paths.batch(made[0]!.id) : withQuery(paths.batches, 'tab=ready'));
   });
   /** All approved claims that go electronically and are in no batch yet. Claims for a website, paper or an invoice stay where they are. */
   const batchAll = () => work('batch', async () => {
