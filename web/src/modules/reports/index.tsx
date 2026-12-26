@@ -21,6 +21,7 @@ registerModule({
     { path: 'dashboards/:id', element: lazy(() => import('./DashboardPage').then((m) => ({ default: m.DashboardPage }))) },
   ],
   nav: [
-    { key: 'reports-home', label: 'Reports', path: '/reports', group: 'reports', permission: 'reports.view', order: 1 },
+    // No right here: the page opens for whoever may open one of its views (`REPORT_VIEWS`), and the menu entry in `shell/nav.tsx` names both rights.
+    { key: 'reports-home', label: 'Reports', path: '/reports', group: 'reports', order: 1 },
   ],
 });
