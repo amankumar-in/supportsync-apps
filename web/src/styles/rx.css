@@ -11,7 +11,7 @@
 @media (max-width: 600px) {
   .rxd-two { grid-template-columns: minmax(0, 1fr); }
   .rxd-step { grid-template-columns: minmax(0, 1fr) auto; }
-  .rx-find { width: 100%; }
+  .rx-find { flex: 1 1 0; width: auto; min-width: 0; }
 }
 .rx-unchecked { display: flex; align-items: flex-start; gap: var(--ss-8); margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
 .rx-unchecked .ss-icon { flex: none; margin-top: 3px; }
