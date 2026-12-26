@@ -4,11 +4,12 @@ import {
   CalendarOutlined, CheckCircleOutlined, CheckOutlined, CloseCircleOutlined, EditOutlined, EyeOutlined, FileTextOutlined, LoginOutlined, MoreOutlined,
   PlayCircleOutlined, RollbackOutlined, StopOutlined, UserDeleteOutlined,
 } from '@ant-design/icons';
-import { Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography, Segmented } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography, Segmented } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRowOpens, type RowOpens } from '../../../platform/DataTable';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { openVisitFor } from '../../visits/api';
 import { useMeta } from '../../../lib/meta';
 import { formatPhone } from '../../../lib/format';
 import { SlotPicker, type Slot } from '../../../platform/SlotPicker';
@@ -100,7 +101,9 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
   const actions = useCalActions();
   const host = useCalHost();
   const { boot, tz } = useCalContext();
-  const { can } = useMeta();
+  const { can } = useMeta(); const navigate = useNavigate(); const { message } = App.useApp();
+  // A home visit with one member is held on its own page, as in the appointment's panel.
+  const toVisit = (event: CalEvent) => void openVisitFor(event.instance_id).then((v) => navigate(`/visits/${v.id}`)).catch((e: unknown) => void message.error(e instanceof Error ? e.message : 'The visit could not be opened'));
   return (event) => {
     const more: RowAction[] = [];
     let primary: RowAction | null = null;
@@ -115,7 +118,9 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
       const list: RowAction[] = [];
       if (s === 'requested' && allowed('approve')) list.push(status('approve', 'Approve', <CheckOutlined />));
       if (!future && ['scheduled', 'confirmed'].includes(s) && event.location_type !== 'member_home' && allowed('check_in')) list.push(status('check_in', 'Check in', <LoginOutlined />));
-      if (!future && ['scheduled', 'confirmed', 'checked_in'].includes(s) && allowed('start')) list.push(status('start', event.location_type === 'member_home' ? 'Start visit' : 'Start', <PlayCircleOutlined />));
+      const visitPage = event.location_type === 'member_home' && Boolean(event.member_id) && !event.is_group;
+      if (visitPage && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && mayEdit) list.push({ key: 'visit', label: 'Open visit', icon: <PlayCircleOutlined />, onClick: () => toVisit(event) });
+      else if (!future && ['scheduled', 'confirmed', 'checked_in'].includes(s) && allowed('start')) list.push(status('start', event.location_type === 'member_home' ? 'Start visit' : 'Start', <PlayCircleOutlined />));
       if (!future && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && allowed('complete')) list.push(status('complete', 'Complete', <CheckCircleOutlined />));
       if ((s === 'completed' || s === 'in_session') && (event.note_id || (mayEdit && can('note.create'))) && (event.member_id || event.note_id)) {
         list.push({ key: 'note', label: event.note_id ? 'Open note' : 'Write note', icon: <FileTextOutlined />, onClick: () => void actions.startNote(event) });

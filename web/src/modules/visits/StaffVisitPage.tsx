@@ -6,7 +6,9 @@ import { App, Button, Skeleton } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
-import { formatClock, formatDate, formatDateTime } from '../../lib/format';
+import { agencyToday, formatClock, formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { useSize } from '../../ui/size';
+import { CallNumber } from './CallNumber';
 import { useMeta } from '../../lib/meta';
 import '../../styles/visits.css';
 import { Icon } from '../../ui/Icon';
@@ -27,7 +29,7 @@ import { MemberSummary } from './MemberSummary';
 import { NoteDraft } from './NoteDraft';
 import { Outcome } from './Outcome';
 import { LiveWords, RecordingRows, useLiveLines, useRecordings } from './Recordings';
-import { EnterByHand, lengthOf, RunningSession, StartSession } from './Session';
+import { EnterByHand, expected, lengthOf, RunningSession, StartSession } from './Session';
 import { getDraft, getVisit, isConsentStop, kindOf, logFallback, noteStatusLabel, setModality, setOutcome, startVisitNote, takeSeat, type DraftPassage, type NoteDraft as Draft, type Seat, type VisitView } from './api';
 import { useLocalMedia } from './devices';
 import { Precall } from './parts';
@@ -40,7 +42,7 @@ const t = visitStrings('en'); type Dialog = 'outcome' | 'start' | 'byHand' | 'di
 export function StaffVisitPage() { const { id = '' } = useParams(); return <Visit key={id} id={id} />; }
 
 function Visit({ id }: { id: string }) {
-  const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const [params] = useSearchParams(); const media = useLocalMedia();
+  const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const [params] = useSearchParams(); const media = useLocalMedia(); const phone = useSize() === 'phone';
   const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState<Dialog>(null); const [spoken, setSpoken] = useState<{ id: string; name: string; why?: string; after?: () => void } | null>(null); const [first, setFirst] = useState<{ again: () => Promise<void> } | null>(null); const [now, setNow] = useState(() => Date.now());
   const q = useQuery({ queryKey: ['visit', id], queryFn: () => getVisit(id), refetchInterval: (x) => (x.state.data?.status === 'ended' ? 30_000 : seat ? 15_000 : 5_000), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 }); const v = q.data;
   const set = useCallback((next: VisitView) => { client.setQueryData(['visit', id], next); void client.invalidateQueries({ queryKey: ['visit-recordings', id] }); }, [id, client]); const refresh = useCallback(() => { void client.invalidateQueries({ queryKey: ['visit', id] }); void client.invalidateQueries({ queryKey: ['visit-recordings', id] }); }, [id, client]);
@@ -63,15 +65,19 @@ function Visit({ id }: { id: string }) {
   const tools: Tools = { v, set, refresh, run, busy }; const video = v.place === 'video';
   const enter = async (later: boolean) => { setSeat(await takeSeat(id, later)); refresh(); };
   const start = async () => { setBusy(true); try { await enter(false); } catch (e) { if (isConsentStop(e)) setFirst({ again: () => enter(true) }); else void message.error(errorText(e)); } finally { setBusy(false); } };
+  const here = v.place === 'in_person';
+  const startHere = () => run(() => act<VisitView>('start_session', { visit_id: v.id, people: expected(v) })).then((n) => { if (n) set(n); });
   const writeNote = () => run(() => startVisitNote(v.id)).then((n) => { if (n) navigate(`/notes/${n.id}`); });
   const groupNote = () => run(() => act<{ id: string }>('start_group_note', { visit_id: v.id })).then((n) => { if (n) navigate(`/notes/groups/${n.id}`); });
   const mayNote = Boolean(v.member && (v.note || can('note.create')) && held); const open = openChecks(v);
   const mayDictate = Boolean(voice.data && !voice.data.stops.length && v.can.host && v.member && !(draft.data?.group));
+  // In person and on the phone the visit goes on in its note: what was typed here is its first words. A recording waits for its draft on this page.
+  const toNote = (next: VisitView) => next.place !== 'video' && !next.group && Boolean(next.member) && !next.note && can('note.create') && next.can.host && ['completed', 'interrupted'].includes(next.outcome?.value ?? '') && !(recs.data?.recordings.length) && !next.here;
   const dialogs = (
     <>
       {ask === 'attendance' && <GroupAttendance v={v} refresh={refresh} onClose={() => setAsk(null)} />}
       {ask === 'dictate' && v.member && <NewDictation visit={{ id: v.id, name: v.member.name }} templates={voice.data?.templates ?? []} onClose={() => setAsk(null)} />}
-      {ask === 'outcome' && <Outcome v={v} set={(next) => { set(next); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); }} onClose={() => setAsk(null)} onConsent={(o) => { const m = v.checks.consent.missing.find((x) => !x.waiting && (!v.group || v.group.members.some((g) => g.id === x.id && g.came))) ?? v.checks.consent.missing[0]; if (m) setSpoken({ id: m.id, name: m.name, why: `The outcome “${o.label}” needs the consent of ${m.name}. It is set as soon as the consent is recorded.`, after: () => void run(() => setOutcome(v.id, o.value, o.note)).then((n) => { if (n) { set(n); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); } }) }); }} />}
+      {ask === 'outcome' && <Outcome v={v} set={(next) => { set(next); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); if (toNote(next)) void run(() => startVisitNote(next.id)).then((n) => { if (n) navigate(`/notes/${n.id}`); }); }} onClose={() => setAsk(null)} onConsent={(o) => { const m = v.checks.consent.missing.find((x) => !x.waiting && (!v.group || v.group.members.some((g) => g.id === x.id && g.came))) ?? v.checks.consent.missing[0]; if (m) setSpoken({ id: m.id, name: m.name, why: `The outcome “${o.label}” needs the consent of ${m.name}. It is set as soon as the consent is recorded.`, after: () => void run(() => setOutcome(v.id, o.value, o.note)).then((n) => { if (n) { set(n); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); } }) }); }} />}
       {ask === 'start' && <StartSession v={v} set={set} onClose={() => setAsk(null)} onConsent={(again) => setFirst({ again })} />}{ask === 'byHand' && <EnterByHand v={v} set={set} onClose={() => setAsk(null)} onConsent={(again) => setFirst({ again })} />}
       {first && <ConsentFirst v={v} askLater={v.place === 'phone' && v.byHand ? 'Save without consent' : 'Start and record consent'} again={first.again} onClose={() => setFirst(null)} onSpoken={setSpoken} />}{spoken && <SpokenConsent v={v} set={set} member={spoken} why={spoken.why} after={spoken.after} onClose={() => setSpoken(null)} />}
     </>
@@ -80,11 +86,19 @@ function Visit({ id }: { id: string }) {
 
   const state = ended ? (v.outcome ? <Status tone={v.outcome.value === 'completed' ? 'good' : 'none'}>{v.outcome.label}</Status> : <Status tone="warn">Outcome not set</Status>) : v.status === 'open' ? <Status tone="good">In progress</Status> : <Status tone="info">Not started</Status>;
   const menu = [
-    ...(v.member ? [{ key: 'chart', label: 'Open member', icon: <Icon name="person" />, onClick: () => navigate(`/o/member/${v.member!.id}`) }] : []), ...(v.can.host && video && !ended ? [{ key: 'kind', label: v.modality === 'video' ? 'Switch to audio only' : 'Switch to video', icon: <Icon name={v.modality === 'video' ? 'phone' : 'video'} />, onClick: () => void run(() => setModality(v.id, v.modality === 'video' ? 'audio_only' : 'video').then(set)) }] : []),
+    ...(v.member ? [{ key: 'chart', label: `${v.member.name}’s record`, icon: <Icon name="person" />, onClick: () => navigate(`/o/member/${v.member!.id}`) }] : []), ...(v.can.host && video && !ended ? [{ key: 'kind', label: v.modality === 'video' ? 'Switch to audio only' : 'Switch to video', icon: <Icon name={v.modality === 'video' ? 'phone' : 'video'} />, onClick: () => void run(() => setModality(v.id, v.modality === 'video' ? 'audio_only' : 'video').then(set)) }] : []),
     ...(v.can.host && v.place === 'phone' && v.status === 'not_started' ? [{ key: 'hand', label: 'Log phone visit', icon: <Icon name="edit" />, onClick: () => setAsk('byHand') }] : []), ...(v.can.host && (v.outcome || !ended) ? [{ key: 'outcome', label: v.outcome ? 'Change outcome' : 'Set outcome', icon: <Icon name="flag" />, onClick: () => setAsk('outcome') }] : []),
   ];
   const noteReady = status === 'ready' || status === 'making' || status === 'failed';
-  const head = <Head title={v.group ? v.appointment.title : kindOf(v)} tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} status={state} about={<>{v.group && <span>{kindOf(v)}, {v.group.members.length + v.group.hidden} members</span>}{v.member && <><b>{v.member.name}</b> <MemberFacts id={v.member.id} /> </>}<span>{[formatDateTime(v.appointment.start), v.appointment.staffName && `with ${v.appointment.staffName}`, ended && lengthOf(v), v.byHand && 'entered manually'].filter(Boolean).join(', ')}</span></>} actions={menu.length > 0 && <MoreActions items={menu} />} />;
+  // The title says whose visit it is and what kind, from the appointment; the line under it carries the day and how the visit stands.
+  const title = v.group ? v.appointment.title : v.member ? `${v.member.name}’s ${v.place === 'video' && v.modality === 'audio_only' ? 'video visit, sound only' : v.appointment.kind}` : kindOf(v);
+  const stands = ended ? [formatDate(v.byHand?.start ?? v.startedAt ?? v.appointment.start), lengthOf(v), v.byHand && 'entered manually'].filter(Boolean).join(', ') : v.status === 'open' && v.startedAt ? `Started ${formatClock(v.startedAt)}` : formatDateTime(v.appointment.start);
+  const back = here ? { to: `/calendar?event=${v.appointment.occurrence ? `${v.appointment.id}_${v.appointment.occurrence}` : v.appointment.id}`, label: 'Calendar' } : { to: '/visits', label: 'Video and phone visits' };
+  const endHere = () => run(() => act<VisitView>('end_session', { visit_id: v.id })).then((n) => { if (n) { set(n); setAsk('outcome'); } });
+  // A visit starts on its own day, as on the calendar.
+  const notYet = new Intl.DateTimeFormat('en-CA', { timeZone: v.appointment.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(v.appointment.start)) > agencyToday();
+  const step = !v.can.host || !here || ended || (notYet && v.status !== 'open') ? null : v.status === 'open' ? <Button type="primary" loading={busy} onClick={() => void endHere()}>End visit</Button> : <Button type="primary" loading={busy} onClick={() => void startHere()}>Start visit</Button>;
+  const head = <Head title={title} tab="Visit" back={back} status={state} reach={phone ? step : undefined} about={<>{v.group && <span>{kindOf(v)}, {v.group.members.length + v.group.hidden} members</span>}<span>{[stands, v.appointment.staffName && !v.can.host && `with ${v.appointment.staffName}`].filter(Boolean).join(', ')}</span>{v.member && <MemberFacts id={v.member.id} />}</>} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{!phone && step}</>} />;
 
   // The one next step of a visit that is over. A draft that waits brings its own.
   const next = !ended ? null : !v.outcome ? (v.can.host ? <Lead icon="flag" tone="warn" title="Set outcome" actions={<Button type="primary" onClick={() => setAsk('outcome')}>Set outcome</Button>}>The visit ended without an outcome.</Lead> : null)
@@ -126,11 +140,22 @@ function Visit({ id }: { id: string }) {
         {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
         {video ? <Section title="Camera and audio"><Precall quiet backgrounds={v.settings.backgrounds} media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
-          : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
-          : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <>{v.place === 'phone' && <Button type={v.line && v.line.mode !== 'off' ? 'default' : 'primary'} onClick={() => setAsk('start')}>Start phone visit</Button>}{v.place === 'phone' ? <LineCall primary v={v} set={set} onConsent={(again) => setFirst({ again })} /> : <Button type="primary" onClick={() => setAsk('start')}>Start session</Button>}</>}>{v.member && <>Language: <MemberLanguage v={v} />. </>}{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
-        {v.member && <Section title="Pre-visit brief" extra={<Link to={`/o/member/${v.member.id}`}>Open member</Link>}><Brief memberId={v.member.id} /></Section>}
-        {v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}
+          : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} first={here && v.can.host ? <Section title="Notes"><Notes {...tools} /></Section> : undefined} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
+          : here ? <Where v={v} open={open} />
+          : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <>{v.place === 'phone' && <Button type={v.line && v.line.mode !== 'off' ? 'default' : 'primary'} onClick={() => setAsk('start')}>Start phone visit</Button>}{v.place === 'phone' && <LineCall primary v={v} set={set} onConsent={(again) => setFirst({ again })} />}</>}>{v.member && <>Language: <MemberLanguage v={v} />. </>}{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
+        {v.member && <Section title="Pre-visit brief" extra={<Link to={`/o/member/${v.member.id}`}>{v.member.name}’s record</Link>}><Brief memberId={v.member.id} /></Section>}
+        {v.can.host && !(here && live) && <Section title="Notes"><Notes {...tools} /></Section>}
         {live && <Folds><Fold title="Visit log" summary={logSummary(v)}><VisitLog {...tools} /></Fold></Folds>}
       </Columns>{dialogs}</Page>
+  );
+}
+
+/** Before a visit in person: where it is and how to reach the member. The address is the appointment's, else the home on file, never a confidential one. */
+function Where({ v, open }: { v: VisitView; open: number }) {
+  const m = v.member; const w = v.appointment.where; const home = v.appointment.kind === 'home visit' && m?.homeOnFile ? [m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ') : null;
+  return (
+    <Section title="Where">
+      <Facts items={[['Address', w?.address ?? home ?? 'Not on file'], w?.notes && ['Location notes', w.notes], m && ['Number to call', <CallNumber key="c" v={v} />], m && ['Language', <MemberLanguage key="l" v={v} />], ...(m?.emergencyContacts ?? []).map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]), open > 0 && ['Visit checks', `${open} open, confirm ${open === 1 ? 'it' : 'them'} during the visit`]]} />
+    </Section>
   );
 }

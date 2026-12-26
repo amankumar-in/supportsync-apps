@@ -190,14 +190,14 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   // Under it: the day and where the note stands, then the way to the appointment or visit, so that neither page is taken for the other.
   const day = note.service_date ? formatDate(note.service_date) : null;
   const stands = note.signed_at ? `Signed ${formatDate(note.signed_at)}` : [day, draft ? 'note not signed' : lower(label('note_status', note.status))].filter(Boolean).join(', ');
-  const about = note.visit_id ? <Link to={`/visits/${note.visit_id}`}>Open visit</Link> : note.appointment_id && can('calendar_event.view') ? <Link to={`/calendar?event=${note.appointment_id}`}>Open appointment</Link> : null;
+  const about = note.visit_id ? <Link to={`/visits/${note.visit_id}`}>Visit{note.service_date ? ` on ${formatDate(note.service_date)}` : ''}</Link> : note.appointment_id && can('calendar_event.view') ? <Link to={`/calendar?event=${note.appointment_id}`}>Appointment{note.service_date ? ` on ${formatDate(note.service_date)}` : ''}</Link> : null;
   const root = { object: 'note', record_id: id }; const formatName = template ? tr(template.title) : templates.data?.forms.find((f) => f.id === note.template_form_id)?.name ?? null;
   const formatPick = edit ? <Dropdown trigger={['click']} menu={{ className: 'nt-menu', selectedKeys: [note.template_form_id ?? '-'], items: [{ key: '-', label: 'No template', onClick: () => changeTemplate(null) }, ...(templates.data?.forms ?? []).map((f) => ({ key: f.id, label: f.name, onClick: () => changeTemplate(f.id) }))] }}><Button type="link" size="small">Change</Button></Dropdown> : undefined;
   const comment = can('note.view') && (edit || !mayEdit);
   return (
     <div className="pl nt">
       <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions} reach={phone ? main : undefined}
-        tab="Note" about={<span className="pg-who"><span>{stands} · {note.number}</span>{note.member_id && <MemberFacts id={note.member_id} />}{about}{note.member_id && <Link to={memberPath(note.member_id)}>Open member</Link>}{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
+        tab="Note" about={<span className="pg-who"><span>{stands} · {note.number}</span>{note.member_id && <MemberFacts id={note.member_id} />}{about}{note.member_id && <Link to={memberPath(note.member_id)}>{who ? `${who}’s record` : 'Member’s record'}</Link>}{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       <Notice of={situations} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       <input ref={picker} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { void files(e.target.files); e.target.value = ''; }} />

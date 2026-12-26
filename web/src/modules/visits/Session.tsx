@@ -78,7 +78,7 @@ function RecordAsk({ v, names, resume, onClose, onDone }: { v: VisitView; names:
 
 type Dialog = 'record' | 'resume' | 'withdraw' | 'people';
 /** The session while it runs: its time, who is here, and the recording on this device. */
-export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, checks }: Tools & { recs: Recs | undefined; onEnded: () => void; checks: ReactNode }) {
+export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, checks, first }: Tools & { recs: Recs | undefined; onEnded: () => void; checks: ReactNode; /** What stands first: the place to write during a visit in person, whose head says when it started and ends it. */ first?: ReactNode }) {
   const { message } = App.useApp(); const [ask, setAsk] = useState<Dialog | null>(null); const [mic, setMic] = useState<MediaStream | null>(null); const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   useEffect(() => () => { mic?.getTracks().forEach((t) => t.stop()); }, [mic]);
@@ -92,8 +92,9 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
   const end = async () => { const next = await run(() => act<VisitView>('end_session', { visit_id: v.id })); if (next) { set(next); onEnded(); } };
   return (
     <>
-      <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <>{v.place === 'phone' && <LineCall v={v} set={set} />}<Button type="primary" loading={busy} onClick={() => void end()}>{v.place === 'phone' ? 'End phone visit' : 'End session'}</Button></>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}{v.place === 'phone' && <><br /><CallNumber v={v} /></>}</Lead>
+      {v.place !== 'in_person' && <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <>{v.place === 'phone' && <LineCall v={v} set={set} />}<Button type="primary" loading={busy} onClick={() => void end()}>{v.place === 'phone' ? 'End phone visit' : 'End session'}</Button></>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}{v.place === 'phone' && <><br /><CallNumber v={v} /></>}</Lead>}
       {v.place === 'phone' && <LineCalls v={v} />}
+      {first}
       {checks}
       {(here || !canRecord() || stops.length > 0 || (recs && !recs.enabled) || v.can.host || Boolean(recs?.recordings.length) || sound.saving || sound.problem) && <Section title="Recording" extra={here && v.can.host ? <Button type="text" size="small" onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : undefined}>
         {!here && (stops.length > 0 || (recs && !recs.enabled) ? (
