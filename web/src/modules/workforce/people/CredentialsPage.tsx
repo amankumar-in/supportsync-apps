@@ -46,10 +46,11 @@ export function CredentialsPage() {
   const { can } = useMeta();
   const tab = params.get('tab') ?? 'credentials';
   const manage = can('credentialing.manage');
+  const [adding, setAdding] = useState(false);
   return (
-    <StaffPageFrame title="Credentials">
+    <StaffPageFrame title="Credentials" actions={tab === 'credentials' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>}>
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'credentials' ? {} : { tab: key }, { replace: true })} items={[
-        { key: 'credentials', label: 'Licenses and certifications', children: <CredentialList manage={manage} /> },
+        { key: 'credentials', label: 'Licenses and certifications', children: <CredentialList manage={manage} adding={adding} setAdding={setAdding} /> },
         { key: 'screening', label: 'Exclusion checks', children: <ScreeningTab manage={manage} /> },
         { key: 'enrollment', label: 'Payer enrollment', children: <EnrollmentTab manage={manage} /> },
         ...(manage || can('workforce.manage') ? [{ key: 'rosters', label: 'Provider rosters', children: <Rosters /> }] : []),
@@ -58,13 +59,12 @@ export function CredentialsPage() {
   );
 }
 
-function CredentialList({ manage }: { manage: boolean }) {
+function CredentialList({ manage, adding, setAdding }: { manage: boolean; adding: boolean; setAdding: (on: boolean) => void }) {
   const pick = usePick();
   const { message } = App.useApp();
   const [params, setParams] = useSearchParams();
   const refresh = useWorkforceRefresh();
   const board = useWorkforce<Dashboard>('credentials');
-  const [adding, setAdding] = useState(false);
   const [verifying, setVerifying] = useState<Credential | null>(null);
   const [q, setQ] = useState('');
   const [type, setType] = useState<string>();
@@ -102,7 +102,6 @@ function CredentialList({ manage }: { manage: boolean }) {
           { value: 'incomplete', label: `Incomplete licenses (${d.counts.incomplete})` }, { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
         ]} />
         <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: pick('wf_credential_type', t) }))} />
-        <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>
       </div>
       <DataTable<Credential> opens={{ to: (c) => `/o/staff_credential/${c.id}` }} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} cards={[]} scroll={{ x: 'max-content' }} />
       {d.hidden > 0 && <Typography.Text type="secondary">{d.hidden === 1 ? '1 health item is not shown. HR keeps it.' : `${d.hidden} health items are not shown. HR keeps them.`}</Typography.Text>}

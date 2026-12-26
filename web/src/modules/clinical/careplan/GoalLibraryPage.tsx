@@ -1,7 +1,7 @@
 // The agency's library of goal and action templates for care plans (/care-plans/library).
 import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Dropdown, Empty, Form, Input, Radio, Segmented, Select, Space, Tabs } from 'antd';
+import { App, Button, Drawer, Dropdown, Empty, Form, Input, Radio, Segmented, Select, Tabs } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
@@ -77,7 +77,7 @@ export function GoalLibraryPage() {
   return (
     <Page>
       <Head title="Care plan library" actions={<>{can('setup.customize') && <MoreActions items={[{ key: 'settings', label: 'Care plan settings', onClick: () => setSettings(true) }]} />}{canCreate && plans ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => void navigate('/care-plans/templates/new')}>Add plan template</Button> : canCreate ? (
-        <Space.Compact><Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing({ template: null, kind: 'goal' })}>Add template</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'goal', label: 'Add goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}><Button type="primary" icon={<Icon name="down" size={12} />} aria-label="Template type" /></Dropdown></Space.Compact>
+        <Dropdown trigger={['click']} menu={{ items: [{ key: 'goal', label: 'Goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}><Button type="primary" icon={<Icon name="plus" />}>Add template</Button></Dropdown>
       ) : null}</>} />
       {settings && <PlanSettings onClose={() => setSettings(false)} />}
       <Tabs activeKey={plans ? 'plans' : 'goals'} onChange={(k) => setParams(k === 'plans' ? { tab: 'plans' } : {}, { replace: true })} items={[{ key: 'goals', label: 'Goals and actions' }, { key: 'plans', label: 'Plan templates' }]} />
