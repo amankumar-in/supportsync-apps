@@ -363,10 +363,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         <span className="rs-count">{done} of {total} answered</span>
       </>}
       <span className="rs-bar-end">
-        {step === 'missing' && <Button size="small" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>}
-        {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small">Sections</Button></Dropdown>}
+        {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small" type="text" icon={<Icon name="list" />}>Sections</Button></Dropdown>}
         {drafting && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
-        {saveState === 'failed' && <Button size="small" onClick={() => void flush()}>Try again</Button>}
+        {saveState === 'failed' && <Button size="small" type="link" onClick={() => void flush()}>Try again</Button>}
         {languages}
       </span>
     </div>
@@ -413,9 +412,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       <Page className="rs">
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
         {inError.dialog}
-        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
-          about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
-          actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={[...menu, ...(r.status === 'draft' ? [] : inError.items)]}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
+        <Head title={memberName ? `${memberName}’s ${/^[A-Z][a-z]/.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title}` : title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
+          about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName ? `${memberName}’s record` : undefined} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
+          actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={[...menu, ...(r.status === 'draft' ? [] : inError.items)]}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{narrow ? null : main}</ConfigProvider>} reach={narrow && main ? <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>{main}</ConfigProvider> : undefined} />
         <Notice of={[penSituation]} />{sensitive.dialog}<Notice of={notices} />
         <Columns document side={side}>
           {bar}
