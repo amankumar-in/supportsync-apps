@@ -226,6 +226,9 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   if (patch.endsOn !== undefined && patch.endsOn !== info.trialEndsOn) said.push(patch.endsOn ? `end date set to ${patch.endsOn}` : 'end date removed');
   if (patch.graceDays !== undefined && patch.graceDays !== info.graceDays) said.push(patch.graceDays === null ? 'ended packages stay readable' : `ended packages are hidden after ${patch.graceDays} days`);
   if (patch.status && patch.status !== agency.status) {
+    // While a closing is open it owns the status: changed here, the closing and the agency would say different things.
+    const [closing] = await query(`select 1 from pc_closing where agency_id = $1 and state = 'open'`, [agencyId]);
+    if (closing) throw badRequest('This agency is being closed. Change its last day, or stop the closing, under Closing.');
     if (patch.status !== 'active' && !reason) throw badRequest('Reason is required.');
     said.push(patch.status === 'active' ? 'access restored' : `status set to ${STATUSES[patch.status].toLowerCase()}`);
   }
