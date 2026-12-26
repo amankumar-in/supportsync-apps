@@ -1,7 +1,7 @@
 // What every calendar screen shares: the actions (move, cancel, undo, conflict dialog), the full
 // editor and the details panel. Wrap a screen in <CalHost> and use useCalHost() to open them.
 import { Drawer, Grid, Spin } from 'antd';
-import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode, useEffect } from 'react';
 import { CalActionsProvider } from './actions';
 import type { CalEvent, Draft } from './types';
 
@@ -39,13 +39,16 @@ function Inner({ children }: { children: ReactNode }) {
   const value = useMemo<CalHostApi>(() => ({ newEntry, editEvent, duplicateInEditor, showEvent: setDetails, closeDetails, editorOpen: Boolean(editor) }), [newEntry, editEvent, duplicateInEditor, closeDetails, editor]);
   // On a desk the entry opens beside the calendar, which stays in sight and in use (precedent: Calendly's meeting panel); on a phone it is a sheet.
   const phone = !screens.md;
+  // The calendar gives the panel its width, so the entry that was opened stays in sight beside it.
+  const beside = Boolean(details) && !phone;
+  useEffect(() => { if (!beside) return; document.documentElement.dataset.calSide = 'open'; return () => { delete document.documentElement.dataset.calSide; }; }, [beside]);
   const body = details ? <Suspense fallback={<div className="ss-center-block"><Spin /></div>}><EventDetails event={details} onClose={closeDetails} /></Suspense> : null;
   return (
     <Context.Provider value={value}>
       {children}
       {phone
         ? <Drawer open={Boolean(details)} placement="bottom" onClose={closeDetails} closable={false} className="cal-sheet" size="auto" destroyOnHidden>{body}</Drawer>
-        : <Drawer open={Boolean(details)} placement="right" onClose={closeDetails} closable={false} mask={false} size={460} className="cal-details-side" destroyOnHidden>{body}</Drawer>}
+        : <Drawer open={Boolean(details)} placement="right" onClose={closeDetails} closable={false} mask={false} size="var(--ss-panel)" className="cal-details-side" rootClassName="cal-side-root" destroyOnHidden>{body}</Drawer>}
       <Suspense fallback={null}>{editor && <EventEditor target={editor} onClose={() => setEditor(null)} />}</Suspense>
     </Context.Provider>
   );
