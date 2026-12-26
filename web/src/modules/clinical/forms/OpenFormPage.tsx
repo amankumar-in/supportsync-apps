@@ -9,7 +9,7 @@ import { api, ApiError } from '../../../lib/api';
 import { solving, type Challenge } from '../../../lib/challenge';
 import { BirthDate } from '../../../platform/BirthDate';
 import { Icon } from '../../../ui/Icon';
-import { Nothing } from '../../../ui/Page';
+import { LinkStopped } from '../../../ui/heading';
 import { PublicFrame } from '../../calendar/public/PublicFrame';
 import { LanguageChoice } from '../LanguageChoice';
 import { directionOf, languageTag, tr, type Answers, type Lang } from '../forms-eval';
@@ -61,7 +61,7 @@ export function OpenFormPage() {
     <PublicFrame agency={{ name: view?.agency ?? '', branding: view?.theme?.logo ? { logoUrl: view.theme.logo } : null }} embedded={embedded} lang={lang === 'es' ? 'es' : 'en'} tools={langs.length > 1 && step !== 'sent' && <LanguageChoice langs={langs} value={lang} onChange={setChosen} label={t.language} />}>
       <div className={`cl-public ${themeClass(view?.theme)}`}>
         {q.isPending ? <Skeleton active />
-          : !view ? <Nothing title={status === 410 ? t.gone : status === 404 ? t.wrong : t.failed} action={status === 410 || status === 404 ? undefined : <Button onClick={() => void q.refetch()}>{t.retry}</Button>} />
+          : !view ? <LinkStopped title={status === 410 ? t.gone : status === 404 ? t.wrong : t.failed} action={status === 410 || status === 404 ? undefined : <Button onClick={() => void q.refetch()}>{t.retry}</Button>} />
             : <>
               <h1 className="cl-fill-title" lang={languageTag(lang)} dir={directionOf(lang)}>{tr(view.definition.title, lang)}</h1>
               {step === 'who' && <WhoForm lang={lang} notice={view.noticeUrl} value={who} refusal={refusal} onDone={(v) => { setWho(v); setRefusal([]); setStep('form'); window.scrollTo({ top: 0 }); }} />}

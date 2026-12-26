@@ -7,9 +7,12 @@ import { API_URL } from '../../../config';
 import { hearSpanish } from '../../../lib/spanish';
 import { setPageTitle } from '../../../lib/title';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
-import { Nothing } from '../../../ui/Page';
+import { LinkStopped } from '../../../ui/heading';
 import '../../../styles/documents-files.css';
 import { dayWords, useLinkWords } from './words';
+
+/** The server's own sentence about a link it refused (ended, taken back, never there); nothing when it did not answer at all. */
+const said = (error: unknown) => (error instanceof Error && !(error instanceof TypeError) && error.message ? error.message : undefined);
 
 export function UploadRequestPage() {
   const { token } = useParams();
@@ -43,7 +46,7 @@ export function UploadRequestPage() {
   return (
     <PublicFrame agency={{ name: info.data?.agency ?? '' }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
       <div className="dx-public">
-        {info.isLoading ? <Skeleton active /> : info.error || !info.data ? <Nothing title={info.error ? info.error.message || t.notLoaded : t.ended} /> : (
+        {info.isLoading ? <Skeleton active /> : info.error || !info.data ? <LinkStopped title={said(info.error) || !info.error ? t.ended : t.notLoaded} why={said(info.error)} /> : (
           <>
             <h1>{info.data.title}</h1>
             <p>{t.asks.replace('{agency}', info.data.agency).replace('{date}', dayWords(info.data.expires_at, lang))}</p>

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { API_URL } from '../config';
 import { ApiError } from '../lib/api';
+import { LinkStopped } from '../ui/heading';
 import { formatDate, formatPhone } from '../lib/format';
 import { setPageTitle } from '../lib/title';
 import { PublicFrame } from '../modules/calendar/public/PublicFrame';
@@ -26,7 +27,7 @@ export function SharedRecordPage() {
   const place = useQuery({ queryKey: ['shared-record', slug], queryFn: async () => (await ask(encodeURIComponent(slug))).json() as Promise<{ agency: { name: string; branding?: { logoUrl?: string | null } | null } | string }>, retry: false });
   const view = useQuery({ queryKey: ['shared-record-view', slug, token], queryFn: async () => (await ask(`${encodeURIComponent(slug)}/view`, { token: token! })).json() as Promise<View>, enabled: Boolean(token), retry: false, gcTime: 0, refetchOnWindowFocus: false });
   if (place.isLoading) return <main className="hx-gate"><div className="hx-gate-card"><Skeleton active /></div></main>;
-  if (!place.data) return <main className="hx-gate"><div className="hx-gate-card"><Result status="info" title="Page not found" /></div></main>;
+  if (!place.data) return <main className="hx-gate"><div className="hx-gate-card"><LinkStopped title="This link does not work" why="Ask the person who sent it for a new one." /></div></main>;
   const agency = typeof place.data.agency === 'string' ? { name: place.data.agency } : place.data.agency;
   const open = async (v: Entry) => { setBusy(true); setProblem(null); try { const r = await (await ask(`${encodeURIComponent(slug)}/open`, { json: { code: v.code, date_of_birth: dayOf(v.dob), name: v.name.trim(), organization: v.organization.trim() } })).json() as { token: string }; setToken(r.token); } catch (e) { setProblem(said(e)); } finally { setBusy(false); } };
   const save = async (format: string) => { try { const r = await ask(`${encodeURIComponent(slug)}/file?format=${format}`, { token: token! }); const url = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = url; a.download = /filename\*=UTF-8''([^;]+)/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? `health-summary.${format === 'pdf' ? 'pdf' : format === 'fhir' ? 'json' : 'xml'}`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000); } catch (e) { setProblem(said(e)); } };

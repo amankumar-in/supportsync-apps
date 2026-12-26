@@ -1,9 +1,14 @@
 // The client's private onboarding page, opened from a link before anyone at the agency can sign in.
-import { Alert, Button, Form, Input, Result, Spin, Tabs, Typography } from 'antd';
+import { Alert, Button, Form, Input, Spin, Tabs, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { capi, errorText } from '../console/api';
+import { ApiError } from '../lib/api';
+import { LinkStopped } from '../ui/heading';
+
+/** A link that names nothing: whom to ask, without the server's own word for what it looked for. */
+const gone = (error: unknown) => (!error || (error instanceof ApiError && error.status === 404) ? 'Ask SupportSync for a new one.' : errorText(error));
 import { BrandLogo } from '../shell/Brand';
 import '../styles/onboarding.css';
 import { Comments, PlanBoard, PlanSummary } from './PlanBoard';
@@ -45,7 +50,7 @@ export function OnboardingPublicPage() {
   const query = useQuery({ queryKey: ['onboarding', token], queryFn: () => capi<ProjectView & { questionnaire: QuestionnaireView }>(base), retry: false });
   const refresh = () => client.invalidateQueries({ queryKey: ['onboarding', token] });
   if (query.isLoading) return <Frame><div className="ss-center-block"><Spin size="large" /></div></Frame>;
-  if (query.error || !query.data) return <Frame><Result status="warning" title="This link doesn’t work" subTitle={errorText(query.error)} /></Frame>;
+  if (query.error || !query.data) return <Frame><LinkStopped title="This link doesn’t work" why={gone(query.error)} /></Frame>;
   const view = query.data;
   const send = async (path: string, method: string, json: Record<string, unknown>) => { await capi(`${base}${path}`, { method, json: { ...json, name } }); await refresh(); };
   if (!name) return <Frame title={`${view.project.agency_name} onboarding`}><NameForm onSave={save} /></Frame>;
@@ -68,7 +73,7 @@ export function QuestionnairePublicPage() {
   const { name, save } = useName();
   const query = useQuery({ queryKey: ['questionnaire', token], queryFn: () => capi<QuestionnaireView & { agency: string }>(base), retry: false });
   if (query.isLoading) return <Frame><div className="ss-center-block"><Spin size="large" /></div></Frame>;
-  if (query.error || !query.data) return <Frame><Result status="warning" title="This link doesn’t work" subTitle={errorText(query.error)} /></Frame>;
+  if (query.error || !query.data) return <Frame><LinkStopped title="This link doesn’t work" why={gone(query.error)} /></Frame>;
   const view = query.data;
   const send = async (path: string, json: Record<string, unknown>) => { await capi(`${base}/${path}`, { method: 'PUT', json: { ...json, name } }); await client.invalidateQueries({ queryKey: ['questionnaire', token] }); };
   if (!name) return <Frame title={`${view.agency} questionnaire`}><NameForm onSave={save} /></Frame>;
