@@ -33,7 +33,11 @@ export function noteDoc(note: NoteRow, words: NoteWords, look: NoteLook, /** Wha
     out.push({ type: 'part', attrs: { key, look: o.look ?? 'text', line: false, hint: o.hint ?? '', before: '' }, content: typed(field) ?? (edit ? (x: JSONContent[]) => x : trimmed)(kept ? tidy(kept, look.comments) : fromPlain(plainField(note, field))) });
   };
   const has = (field: string) => text(plainField(note, field));
-  if (note.member_id && (edit || (note.goal_links ?? []).length)) { slot('h', 'Care plan goals addressed'); slot('goals'); }
+  const goals = () => { if (note.member_id && (edit || (note.goal_links ?? []).length)) { slot('h', 'Care plan goals addressed'); slot('goals'); } };
+  // While the note is written its text leads: the facts of the contact and what was done follow the first text, then the goals. A note that is
+  // read keeps the facts in its head (NotePaper.tsx) and the goals on top.
+  let placed = !edit; const afterText = () => { if (placed) return; placed = true; slot('details'); slot('done'); goals(); };
+  if (!edit) goals();
   if (note.shared_section) { slot('h', 'Shared group section'); slot('shared'); }
   if (template) {
     for (const page of template.pages) {
@@ -46,14 +50,17 @@ export function noteDoc(note: NoteRow, words: NoteWords, look: NoteLook, /** Wha
         for (const f of fields) {
           if (!isWords(f)) { run.push(f.key); continue; }
           flush(); slot(only ? 'words' : 'question', f.key); if (edit || has(`content.${f.key}`)) part(`content.${f.key}`, { hint: tr(f.placeholder) || 'Type here' }); else slot('none', 'Not answered');
+          afterText();
         }
         flush();
       }
     }
   } else {
     if (edit || has('narrative') || !note.shared_section) { slot('text', 'narrative'); if (edit || has('narrative')) part('narrative', { hint: 'What happened, what you saw and what you did' }); else slot('none', 'Not recorded'); }
+    afterText();
     if (edit || has('member_response')) { slot('text', 'member_response'); part('member_response', { look: 'own', hint: 'What the member said, in their own words' }); if (edit) slot('own'); }
   }
+  afterText();
   if (!templateHas(template, 'plan') && (look.plan || has('plan'))) { slot('text', 'plan'); part('plan', { hint: 'What was agreed for the time until the next contact' }); }
   if (edit || (note.next_steps ?? []).length) { slot('h', 'Next steps'); slot('steps'); }
   if (edit || look.removed || (note.attached ?? []).length) { if (look.removed || (note.attached ?? []).length) slot('h', 'Attached'); slot('attached'); }

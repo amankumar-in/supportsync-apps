@@ -19,15 +19,16 @@ import { usePickLabel } from '../shared';
 import type { Attached, GoalLink, GoalOption, NextStep, NoteRow, NoteView } from './data';
 import { RemovedLines } from '../../documents/files/Misfiled';
 import { fromPlain, partKey, plainOf } from './note-doc';
+import { NoteDetails, NoteDone } from './NoteDetails';
 
 export type Writer = Omit<ComponentProps<typeof WriteWithAi>, 'label' | 'name' | 'children' | 'field' | 'value' | 'onChange'>;
 export interface Idea { key: string; text: string; from: 'note' | 'goal'; source: string }
 export interface NoteTools {
-  view: NoteView; note: NoteRow; edit: boolean; set: (patch: Partial<NoteRow>) => void; template: FormDefinition | null; evaluation: FormEvaluation | null; showErrors: boolean; today: string; goals: GoalOption[] | undefined;
+  view: NoteView; note: NoteRow; edit: boolean; set: (patch: Partial<NoteRow>) => void; /** Facts that signing asks for and that are missing. */ needed: Set<string>; template: FormDefinition | null; evaluation: FormEvaluation | null; showErrors: boolean; today: string; goals: GoalOption[] | undefined;
   /** Carried over from an earlier note, or filled in by the assistant: said where it stands. */ marks: Record<string, ReactNode>; writer: Writer | null; ideas: Idea[]; suggest: (() => void) | null; suggesting: boolean; attach: { file: () => void; assessment: () => void }; stepFocus: string | null;
 }
 export const NoteToolsContext = createContext<NoteTools | null>(null);
-const useTools = () => useContext(NoteToolsContext)!;
+export const useTools = () => useContext(NoteToolsContext)!;
 export const Down = () => <Icon name="down" size={12} />;
 /** A value that opens what changes it; plain text for everyone who may not. */
 export function Chip({ label, children, on, menu, content, open, onOpen, id }: { label: string; children: ReactNode; on: boolean; menu?: MenuProps['items']; content?: ReactNode; open?: boolean; onOpen?: (open: boolean) => void; id?: string }) {
@@ -140,6 +141,8 @@ function SlotBody({ kind, id, editor }: { kind: string; id: string; editor: Core
     case 'h': return <h2>{id}</h2>;
     case 'say': return <p className="nt-hint">{id}</p>;
     case 'none': return <p className="pl-none">{id}</p>;
+    case 'details': return <NoteDetails />;
+    case 'done': return <NoteDone />;
     case 'goals': return <Goals />;
     case 'steps': return <Steps />;
     case 'attached': return <AttachedList />;
