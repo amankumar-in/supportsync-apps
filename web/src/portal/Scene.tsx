@@ -20,3 +20,34 @@ export function HomeScene() {
     </svg>
   );
 }
+
+/** The picture beside the member sign-in: the same house, seen from further away, in a whole morning landscape that fills its side to the edges
+ *  (on a phone its lower part is the band above the form). Decoration only, in the page's own colors (`.pt-vista` in `styles/portal.css`). */
+export function WelcomeScene() {
+  const tree = (x: number, y: number, s: number) => <g transform={`translate(${x} ${y}) scale(${s})`}><rect className="v-deep" x="-4" y="0" width="8" height="34" rx="3" /><circle className="v-deep" cx="0" cy="-12" r="26" /><circle className="v-deep" cx="-18" cy="4" r="16" /><circle className="v-deep" cx="18" cy="4" r="16" /></g>;
+  const pine = (x: number, y: number, s: number) => <g transform={`translate(${x} ${y}) scale(${s})`} fillOpacity="0.55"><rect className="v-deep" x="-3" y="0" width="6" height="16" /><path className="v-deep" d="M0-64l22 34h-12l18 30h-56l18-30h-12z" /></g>;
+  return (
+    <svg className="pt-vista" viewBox="0 0 800 900" preserveAspectRatio="xMidYMax slice" aria-hidden focusable="false">
+      <circle className="v-sun" cx="590" cy="470" r="230" fillOpacity="0.1" /><circle className="v-sun" cx="590" cy="470" r="160" fillOpacity="0.16" /><circle className="v-sun" cx="590" cy="470" r="96" />
+      <g className="v-ink" fillOpacity="0.9"><path d="M96 250a30 30 0 0 1 56-12 25 25 0 0 1 42 15 21 21 0 0 1-4 42H92a23 23 0 0 1 4-45z" /></g>
+      <g className="v-ink" fillOpacity="0.55"><path d="M470 150a24 24 0 0 1 45-10 20 20 0 0 1 34 12 17 17 0 0 1-3 34h-79a18 18 0 0 1 3-36z" /><path d="M250 520a18 18 0 0 1 34-7 15 15 0 0 1 25 9 13 13 0 0 1-2 25h-59a14 14 0 0 1 2-27z" /></g>
+      <g className="v-line" fill="none"><path d="M300 330q10-12 20 0q10-12 20 0" /><path d="M360 372q8-10 16 0q8-10 16 0" /><path d="M660 250q9-11 18 0q9-11 18 0" /></g>
+      <path className="v-deep" fillOpacity="0.2" d="M0 640C140 560 300 590 420 640S680 560 800 610V900H0z" />
+      {pine(96, 612, 0.9)}{pine(140, 606, 0.65)}{pine(700, 590, 0.8)}{pine(742, 596, 1.05)}
+      <path className="v-deep" fillOpacity="0.34" d="M0 726C160 640 340 650 480 716S720 706 800 676V900H0z" />
+      {tree(226, 664, 1.25)}{tree(520, 690, 0.8)}{tree(566, 700, 0.55)}
+      <g>
+        <rect className="v-roof" x="398" y="584" width="16" height="36" rx="3" />
+        <path className="v-roof" d="M276 634l84-70 84 70z" />
+        <rect className="v-ink" x="294" y="630" width="132" height="88" rx="4" />
+        <rect className="v-door" x="344" y="662" width="32" height="56" rx="4" />
+        <rect className="v-sun" x="308" y="648" width="24" height="24" rx="3" /><rect className="v-sun" x="388" y="648" width="24" height="24" rx="3" />
+        <circle className="v-sun" cx="369" cy="692" r="2.5" />
+      </g>
+      <path className="v-ink" fillOpacity="0.4" d="M344 718h32c6 40 60 62 44 104s-30 50-26 78h-70c2-34 40-52 44-86s-24-52-24-96z" />
+      <path className="v-deep" fillOpacity="0.5" d="M0 812C200 736 420 762 560 806S740 794 800 772V900H0z" />
+      <g className="v-sun"><circle cx="120" cy="842" r="5" /><circle cx="150" cy="856" r="4" /><circle cx="96" cy="866" r="4" /><circle cx="640" cy="842" r="5" /><circle cx="672" cy="856" r="4" /><circle cx="706" cy="838" r="4" /></g>
+      <g className="v-ink"><circle cx="186" cy="850" r="4" /><circle cx="612" cy="866" r="4" /><circle cx="64" cy="842" r="3" /></g>
+    </svg>
+  );
+}

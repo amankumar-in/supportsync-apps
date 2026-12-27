@@ -149,7 +149,10 @@ export const InputNumber = OneNumber as unknown as typeof Numbers;
 
 /** 14. Every text box is ui/text.tsx: a paste is never cut at the limit. */
 const counted = (box: unknown) => { const One = (props: Record<string, unknown>) => <CheckedText {...props} box={box as never} />; return One; };
-export const Input = Object.assign(counted(Text), Text, { TextArea: counted(Text.TextArea), Search: counted(Text.Search) }) as unknown as typeof Text;
+/** 15. A text box that sizes itself never stands lower than its fewest lines: the measuring now and then runs before the box has its width and leaves it one line high. Its floor is said in lines (`data-least`, styles/app.css). */
+const least = (props: Record<string, unknown>) => { const size = props.autoSize; const rows = typeof size === 'object' && size ? (size as { minRows?: number }).minRows : undefined; return rows && rows > 1 ? { 'data-least': Math.min(rows, 10) } : {}; };
+const sized = (box: unknown) => { const One = (props: Record<string, unknown>) => <CheckedText {...props} {...least(props)} box={box as never} />; return One; };
+export const Input = Object.assign(counted(Text), Text, { TextArea: sized(Text.TextArea), Search: counted(Text.Search) }) as unknown as typeof Text;
 
 /** 9. A message that fills a page has a heading like any page. */
 const OneResult = ({ title, ...rest }: ResultProps): ReactElement => <Told {...rest} title={title ? <PageMessageTitle>{title}</PageMessageTitle> : undefined} />;

@@ -3,7 +3,7 @@
 :root {
   color-scheme: light;
   /* Ink and surfaces */
-  --ss-ink: #18212f; --ss-canvas: #f4f5f7; --ss-warm: #faf5f0; --ss-warm-1: #b84a32; --ss-warm-2: #a85f2a; --ss-warm-3: #8c5a4a; --ss-warm-4: #9c4a5c; --ss-warm-5: #7a6248; --ss-warm-6: #b0503c; --ss-face-large: 88px;
+  --ss-ink: #18212f; --ss-canvas: #f4f5f7; --ss-warm: #faf5f0; --ss-warm-1: #b84a32; --ss-warm-2: #a85f2a; --ss-warm-3: #a3475f; --ss-warm-4: #9c4a5c; --ss-warm-5: #b5562f; --ss-warm-6: #b0503c; --ss-face-large: 88px;
   --ss-hero-a: #e9634a; --ss-hero-b: #f29a5c; --ss-hero-deep: #a8321f; --ss-hero-ink: #ffffff; --ss-hero-sun: #ffc56b; --ss-surface: #ffffff; --ss-surface-sunken: #f5f6f8; --ss-surface-raised: #ffffff; --ss-hover: #f6f7f9; --ss-selected: #e8eaee; --ss-line: #e6e8ec; --ss-rule: #d9dce2; --ss-edge: #cdd2da;
   --ss-nav: #f4f5f7; --ss-nav-text: #414a59; --ss-avatar: #e1e4e9; --ss-avatar-text: #3a4352;
   /* A person's initials: six quiet colors, chosen by the name (ui/Face.tsx). Never a status. */
