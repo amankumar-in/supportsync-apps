@@ -34,7 +34,7 @@ export function GoalChoices<T extends Choice>({ goals, own, keep, start, lead, o
               {on && <GoalTasks goal={g} ideas={g.ideas ?? []} start={start} onChange={(interventions) => onChange(g.key, interventions)} />}
             </li>); })}</ul>
         </section>))}
-      <p className="gc-when">Tasks go on {lead ? `${lead}’s` : 'the care manager’s'} list when the plan is approved.</p>
+      <p className="gc-when">Tasks go on {lead ? `${lead}’s` : 'the care manager’s'} list when the plan is approved. Needs you leave out stay on the plan for later.</p>
     </div>
   );
 }

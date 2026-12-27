@@ -23,7 +23,7 @@ import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { stepsMadeFor } from './goal-steps.js';
 import { FIRST, FIRST_DAYS, FIRST_GOALS, FIRST_TASKS, HEALTH_GOALS, OWN_GOALS, URGENT_DAYS } from './own-goals.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
-import { addDays, carePlanDomains, planArea, saysNoNeed, toDay } from './rules.js';
+import { addDays, carePlanDomains, NOT_NOW, planArea, saysNoNeed, toDay } from './rules.js';
 import { assistantScope } from '../assistant/scope.js';
 
 type Row = Record<string, any>;
@@ -259,7 +259,7 @@ defineAction({
 });
 defineAction({
   name: 'start_care_plan', title: 'Start a care plan', effect: 'draft', permission: ['care_plan.create'], description: 'Makes a draft care plan with the goals the person kept, or adds them to a draft that is open. The draft still needs a supervisor’s approval.',
-  input: z.object({ episode_id: z.uuid().describe('The case.'), care_plan_id: z.uuid().nullish().describe('A draft to add the goals to.'), assessment_id: z.uuid().nullish().describe('The signed assessment.'), start_date: z.iso.date().nullish().describe('Plan start.'), review_cycle_months: z.number().int().min(1).max(36).nullish().describe('Months between reviews.'), started_from: z.string().trim().max(300).nullish().describe('What it was started from.'), goals: z.array(Goal).max(30).default([]).describe('The goals to keep, as edited.'), no_need: z.array(z.string().max(60)).max(9).default([]).describe('Areas where the assessment found no need.') }),
+  input: z.object({ episode_id: z.uuid().describe('The case.'), care_plan_id: z.uuid().nullish().describe('A draft to add the goals to.'), assessment_id: z.uuid().nullish().describe('The signed assessment.'), start_date: z.iso.date().nullish().describe('Plan start.'), review_cycle_months: z.number().int().min(1).max(36).nullish().describe('Months between reviews.'), started_from: z.string().trim().max(300).nullish().describe('What it was started from.'), goals: z.array(Goal).max(30).default([]).describe('The goals to keep, as edited.'), no_need: z.array(z.string().max(60)).max(9).default([]).describe('Areas where the assessment found no need.'), later: z.array(z.string().max(60)).max(20).default([]).describe('Areas with a need that the member leaves for later. They stay on the plan without a goal.') }),
   run: async (ctx, i) => {
     const episode = await getRecord(ctx, 'episode', i.episode_id); let plan: Row;
     // "No need" is a finding. The assistant may pass on only what the signed assessment found; a person marks the rest on the plan.
@@ -272,7 +272,7 @@ defineAction({
     if (i.care_plan_id) { plan = await getRecord(ctx, 'care_plan', i.care_plan_id); if (plan.episode_id !== i.episode_id) throw notFound('Care plan'); if (!['draft', 'returned'].includes(String(plan.status))) throw conflict('This care plan is no longer a draft. Start a new version to change it.'); }
     else plan = (await createCarePlan(ctx, { episodeId: i.episode_id, assessmentId: i.assessment_id ?? null, ...(i.start_date ? { startDate: i.start_date } : {}), ...(i.review_cycle_months ? { reviewCycleMonths: i.review_cycle_months } : {}) })).plan as Row;
     await addGoals(ctx, String(plan.id), String(episode.member_id), i.goals, (episode.care_manager_id as string | null) ?? null);
-    const covered = new Set((await query<{ domain: string }>(`select distinct domain from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [plan.id])).map((g) => g.domain)); const domains = { ...((plan.domains ?? {}) as Row) }; for (const d of i.no_need) if (areaName.has(d) && !covered.has(d) && !kept.has(d) && !open.has(d)) domains[d] = 'no_need'; for (const d of covered) delete domains[d];
+    const covered = new Set((await query<{ domain: string }>(`select distinct domain from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [plan.id])).map((g) => g.domain)); const domains = { ...((plan.domains ?? {}) as Row) }; for (const d of i.no_need) if (areaName.has(d) && !covered.has(d) && !kept.has(d) && !open.has(d)) domains[d] = 'no_need'; for (const d of i.later.map((x) => planArea(x))) if (areaName.has(d) && !covered.has(d) && domains[d] !== 'no_need') domains[d] = NOT_NOW; for (const d of covered) delete domains[d];
     // What the member said in the assessment stands in the plan too, also when it starts from a template. Words already in the plan stay.
     const said = i.assessment_id ? await signedAssessment(ctx, episode, i.assessment_id) : null; const carried = (field: string, key: string) => (!plan[field] && said?.mayRead && typeof said.answers[key] === 'string' && String(said.answers[key]).trim() ? { [field]: String(said.answers[key]).trim() } : {});
     await sysUpdate(ctx, 'care_plan', String(plan.id), { domains, ...carried('strengths', 'strengths'), ...carried('member_words', 'member_goals'), ...(i.started_from ? { started_from: [plan.started_from, i.started_from].filter(Boolean).join('; ').slice(0, 300) } : {}) });

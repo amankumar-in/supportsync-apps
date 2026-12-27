@@ -21,7 +21,7 @@ function useShow() {
     label: (object: string, key: string) => PLAN_LABELS[key] ?? field(object, key)?.label ?? key,
     value: (object: string, key: string, value: unknown): string => {
       if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) return 'Empty';
-      if (key === 'domains') { const keys = Object.entries(value as Record<string, string>).filter(([, v]) => v === 'no_need').map(([k]) => domainLabel(k)); return keys.length ? keys.join(', ') : 'Empty'; }
+      if (key === 'domains') { const keys = Object.entries(value as Record<string, string>).filter(([, v]) => v === 'no_need' || v === 'later').map(([k, v]) => (v === 'later' ? `${domainLabel(k)} (for later)` : domainLabel(k))); return keys.length ? keys.join(', ') : 'Empty'; }
       if (key === 'objectives') return (value as Array<{ text?: string; target?: string; status?: string }>).map((o, i) => `${i + 1}. ${o.text ?? ''}${o.target ? ` (target: ${o.target})` : ''}${o.status ? ` [${o.status.replace(/_/g, ' ')}]` : ''}`).join('\n');
       if (key === 'goal_lineage_id') return 'Moved to another goal';
       const def = field(object, key);

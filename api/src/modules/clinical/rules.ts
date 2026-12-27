@@ -655,6 +655,8 @@ export function diffCarePlans(before: PlanSnapshot, after: PlanSnapshot): PlanDi
 /** `areas`: the program asks for every one of the state's areas (ECM); a plan of another program has goals only. */
 /** Words that say an area has no need. That is an answer about the area, never a goal. "No longer needs a walker" is a goal. */
 export const saysNoNeed = (text: unknown): boolean => /^(there (is|are) )?(no|none)( (known|current|identified|unmet|additional|new)| [\p{L}-]+( [\p{L}-]+){0,3}?)? needs?( (was|were|is|are|has been|have been))?( (identified|found|reported|noted|known))?( (at this time|now|currently|today))?[.\s]*$|^(none|n\/a|not applicable|no goals?|no_need)[.\s]*$/iu.test(String(text ?? '').trim());
+/** The mark on an area with a need that the member puts off: it stays on the plan without a goal, so that it is not lost. */
+export const NOT_NOW = 'later';
 /** A goal named in a sentence: cut after a whole word. The page finds the goal again by this name. */
 export const shortGoal = (goal: unknown): string => { const g = String(goal ?? '').trim(); return g.length <= 60 ? g : `${g.slice(0, 60).replace(/\s+\S*$/, '')}…`; };
 export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[] {
@@ -670,7 +672,7 @@ export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[]
   }
   const domains = (snapshot.plan.domains ?? {}) as Record<string, string>;
   const covered = new Set(snapshot.goals.map((g) => planArea(g.domain)));
-  const missing = carePlanDomains.filter(([key]) => !covered.has(key) && domains[key] !== 'no_need').map(([, label]) => label);
+  const missing = carePlanDomains.filter(([key]) => !covered.has(key) && domains[key] !== 'no_need' && domains[key] !== NOT_NOW).map(([, label]) => label);
   if (areas && missing.length) problems.push(`For each area, add a goal or record “No need identified”: ${missing.join(', ')}.`);
   return [...new Set(problems)];
 }

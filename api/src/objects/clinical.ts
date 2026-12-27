@@ -16,7 +16,7 @@ import { authorityFor, helperProblem, type HelperFacts, type MemberFacts } from 
 import { rules as minorRules } from '../modules/documents/minor-rules.js';
 import { checkDefinition, type FormDefinition } from '../modules/clinical/forms-eval.js';
 import {
-  addDays, ageOn, ascmiForms, ascmiProblems, bmi, consentExpiry, consentStatus, dayIn, isAscmi, isDay, resolveClinicalSettings, revocationEffective, saysNoNeed, toDay,
+  addDays, ageOn, ascmiForms, ascmiProblems, bmi, consentExpiry, consentStatus, dayIn, isAscmi, isDay, resolveClinicalSettings, revocationEffective, NOT_NOW, saysNoNeed, toDay,
   type ClinicalSettings, type ConsentFacts,
 } from '../modules/clinical/rules.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
@@ -379,9 +379,9 @@ defineObject({
         if (open.length) throw badRequest('This episode already has a care plan. Open it, or start a new version to change an approved plan.');
       }
       // An area without a need is a mark on the area. Its words, however they were written, become that mark.
-      if (next.domains && typeof next.domains === 'object') next.domains = Object.fromEntries(Object.entries(next.domains as Record<string, unknown>).filter(([, v]) => v).map(([area, v]) => { if (!saysNoNeed(v)) throw badRequest('You can only mark an area as having no need. Add needs as goals.'); return [area, 'no_need']; }));
+      if (next.domains && typeof next.domains === 'object') next.domains = Object.fromEntries(Object.entries(next.domains as Record<string, unknown>).filter(([, v]) => v).map(([area, v]) => { if (v === NOT_NOW) return [area, NOT_NOW]; if (!saysNoNeed(v)) throw badRequest('You can only mark an area as having no need. Add needs as goals.'); return [area, 'no_need']; }));
       // A mark against what the member answered needs its reason, which the care plan page asks for.
-      if (next.domains && !isSystemWrite(next)) { const had = (existing?.domains ?? {}) as Record<string, unknown>; const added = Object.keys(next.domains as object).filter((area) => had[area] !== 'no_need'); const episode = next.episode_id ?? existing?.episode_id; if (added.length && episode) await (await import('../modules/clinical/plan-start.js')).refuseNoNeed(ctx.agencyId, String(episode), existing ? String(existing.id) : null, added); }
+      if (next.domains && !isSystemWrite(next)) { const had = (existing?.domains ?? {}) as Record<string, unknown>; const added = Object.entries(next.domains as Record<string, unknown>).filter(([area, v]) => v === 'no_need' && had[area] !== 'no_need').map(([area]) => area); const episode = next.episode_id ?? existing?.episode_id; if (added.length && episode) await (await import('../modules/clinical/plan-start.js')).refuseNoNeed(ctx.agencyId, String(episode), existing ? String(existing.id) : null, added); }
       if (next.participation_date && next.participation_date !== existing?.participation_date && !isSystemWrite(next) && String(next.participation_date).slice(0, 10) > (await agencyToday(ctx))) throw badRequest('The participation date cannot be in the future.');
       if (existing && planLocked(existing.status) && !isSystemWrite(next)) {
         const touched = changed(next, existing, new Set(['reviewer_id']));
