@@ -107,8 +107,9 @@ jobs:
     timeout-minutes: 45
     environment: look
     permissions: { contents: read, pull-requests: write, actions: write }
-    env: { MAIN: "${{ needs.plan.outputs.main }}", CHANGE: "${{ needs.plan.outputs.change }}", NUMBER: "${{ needs.plan.outputs.number }}", VISIBLE: "${{ needs.plan.outputs.visible }}", TITLE: "${{ needs.plan.outputs.title }}", ANSWER: "${{ runner.temp }}/shots/answer.md" }
+    env: { MAIN: "${{ needs.plan.outputs.main }}", CHANGE: "${{ needs.plan.outputs.change }}", NUMBER: "${{ needs.plan.outputs.number }}", VISIBLE: "${{ needs.plan.outputs.visible }}", TITLE: "${{ needs.plan.outputs.title }}" }
     steps:
+      - run: echo "ANSWER=$RUNNER_TEMP/shots/answer.md" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main, fetch-depth: 0, ssh-key: "${{ secrets.LOOK_PUSH_KEY }}" }
       - run: mkdir "$RUNNER_TEMP/lock" "$RUNNER_TEMP/record" "$RUNNER_TEMP/shots"; git archive "$MAIN" look | tar x -C "$RUNNER_TEMP/lock"; if git fetch -q origin look-record; then git show FETCH_HEAD:record.json > "$RUNNER_TEMP/record/record.json" || rm "$RUNNER_TEMP/record/record.json"; fi
