@@ -433,3 +433,69 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 .pt-home:not(:has(> .pt-home-side:empty)) .pt-team-body { flex-direction: column; align-items: stretch; }
 .pt-home:not(:has(> .pt-home-side:empty)) .pt-team .pt-person { flex: 1; }
 .pt-team .pt-people { margin: 0; padding: 0; }
+/* Writing to the care team for the first time: their faces on the agency's coral head the card, so the page is a place to talk and not a form. */
+.pt-msgs-pane.is-new { overflow: hidden; }
+.pt-msgs-pane.is-new .pt-msgs-head { margin: calc(var(--ss-24) * -1) calc(var(--ss-24) * -1) 0; padding: var(--ss-32) var(--ss-24); background: linear-gradient(120deg, var(--ss-hero-a), var(--ss-hero-b)); color: var(--ss-hero-ink); }
+.pt-msgs-pane.is-new .pt-msgs-head :is(.pt-hello, span) { color: inherit; }
+.pt-msgs-pane.is-new .pt-msgs-head .pt-hello { font-family: var(--ss-font-display); font-size: var(--ss-text-title); }
+.pt-msgs-pane.is-new .pt-msgs-head .ss-face { box-shadow: 0 0 0 3px var(--ss-hero-ink); }
+@media (max-width: 899px) { .pt-msgs-pane.is-new .pt-msgs-head { margin: calc(var(--ss-16) * -1) calc(var(--ss-16) * -1) 0; padding: var(--ss-24) var(--ss-16); } }
+.pt-msgs-pane.is-new .pt-compose { padding-top: 0; border-top: 0; }
+
+/* A page of parts (Health, Documents, Care plan): each part is a card with its mark; a part with little in it is half as wide, so two stand side by side on a computer. */
+.pt-main:has(> .pt-page) { max-width: 60rem; }
+.pt-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-24); align-items: start; }
+.pt-page > * { grid-column: 1 / -1; min-width: 0; }
+.pt-page > .pt-card.is-small { grid-column: auto; align-self: stretch; }
+.pt-page > .pt-card { align-content: start; gap: var(--ss-16); padding: var(--ss-24); border: 0; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.pt-page > .pt-card > .pt-card-title { gap: var(--ss-12); color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-title); font-weight: 650; }
+.pt-page > .pt-card.is-small > .pt-card-title { font-size: var(--ss-text-lead); }
+.pt-page > .pt-card > .pt-card-title > .pt-row-icon { width: var(--ss-48); height: var(--ss-48); border-radius: var(--ss-radius-pill); background: var(--ss-coral-soft); color: var(--ss-coral-text); }
+.pt-page > .pt-card > .pt-list { gap: 0; }
+.pt-page > .pt-card > .pt-list > li { padding-block: var(--ss-16); border-bottom: 0; border-top: 1px solid var(--ss-line); }
+.pt-page > .pt-card > .pt-list > li:first-child { padding-top: 0; border-top: 0; }
+.pt-page > .pt-card > .pt-list > li:last-child { padding-bottom: 0; }
+.pt-page .pt-list-main > strong { font-size: var(--ss-text-section); }
+@media (max-width: 899px) { .pt-page { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } .pt-page > .pt-card { padding: var(--ss-16); } .pt-page > .pt-card > .pt-card-title { font-size: var(--ss-text-lead); } }
+/* Health: what a medication is asked for (a refill) stands beside it on a computer. */
+@media (min-width: 900px) { .pt-health .pt-list-main:has(> span > .ant-btn) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--ss-24); } .pt-health .pt-list-main:has(> span > .ant-btn) > * { grid-column: 1; } .pt-health .pt-list-main > span:has(> .ant-btn) { grid-column: 2; grid-row: 1 / span 3; align-self: center; } .pt-health .pt-list > li > .pt-list-main { flex: 1; } }
+/* The member's sign-in pages: links in the page's own color. */
+.ss-auth:has(.pt-welcome) .ss-auth-main :is(a, .ant-btn-link) { color: var(--ss-coral-text); }
+.ss-auth:has(.pt-welcome) .ss-auth-forgot { top: var(--ss-4); }
+/* A part with nothing in it is one line: its mark, its name, and that there is nothing. Several of them are one white list, not empty boxes. */
+.pt-page > .pt-card.is-small:not(.is-none) { order: 1; }
+.pt-page > .pt-card.is-none { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-8) var(--ss-24); padding: var(--ss-16) var(--ss-24); box-shadow: none; border-radius: 0; margin-top: calc(-1 * var(--ss-24)); background-image: linear-gradient(var(--ss-line), var(--ss-line)); background-size: calc(100% - 2 * var(--ss-24)) 1px; background-repeat: no-repeat; background-position: top center; }
+.pt-page > .pt-card.is-none > .pt-card-title { font-family: inherit; font-size: var(--ss-text-section); font-weight: 600; }
+.pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon { width: var(--ss-32); height: var(--ss-32); background: var(--ss-coral-tint); } .pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon svg { width: var(--ss-20); height: var(--ss-20); }
+.pt-page > .pt-card.is-none > :not(.pt-card-title) { color: var(--ant-color-text-secondary); }
+.pt-page > :not(.is-none) + .pt-card.is-none { margin-top: 0; background-image: none; border-start-start-radius: var(--ss-radius-tray); border-start-end-radius: var(--ss-radius-tray); }
+.pt-page > .pt-card.is-none:not(:has(+ .is-none)) { border-end-start-radius: var(--ss-radius-tray); border-end-end-radius: var(--ss-radius-tray); }
+@media (max-width: 899px) { .pt-page > .pt-card.is-none { grid-template-columns: minmax(0, 1fr); padding-inline: var(--ss-16); margin-top: calc(-1 * var(--ss-16)); gap: 0; } .pt-page > .pt-card.is-none > :not(.pt-card-title) { padding-inline-start: calc(var(--ss-32) + var(--ss-12)); } .pt-page > :not(.is-none) + .pt-card.is-none { margin-top: 0; } }
+.pt-app:not(.is-earlier) .pt-history > summary { color: var(--ss-coral-text); }
+
+/* The first message: the box to write in, and beside it who reads it. No colored band: the people are the picture. */
+.pt-main:has(> .pt-msgs.is-first) { max-width: 64rem; }
+.pt-msgs.is-first { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--ss-24); align-items: start; }
+.pt-msgs.is-first > .pt-page-head { grid-column: 1 / -1; }
+.pt-write > header p { margin: 0; font-size: var(--ss-text-lead); font-weight: 600; color: var(--ss-ink); }
+.pt-write > header .pt-row-icon { border-radius: var(--ss-radius-pill); background: var(--ss-coral-soft); color: var(--ss-coral-text); }
+.pt-msgs .pt-write textarea.ant-input { min-height: 9rem !important; }
+.pt-write-side { display: grid; gap: var(--ss-16); }
+.pt-msgs .pt-compose .ant-input { border-color: transparent; padding: var(--ss-12) var(--ss-16); font-size: var(--ss-text-section); }
+.pt-msgs .pt-compose .ant-input:is(:hover, :focus) { border-color: var(--ss-coral); background: var(--ss-surface-raised); }
+.pt-msgs .pt-write .pt-compose { padding-top: 0; border-top: 0; }
+.pt-msgs .pt-compose .pt-attach { padding-inline: 0; color: var(--ant-color-text-secondary); font-weight: 600; } .pt-msgs .pt-compose .pt-attach:hover { background: none; color: var(--ss-ink); }
+.pt-write-side .pt-emergency { margin: 0; padding: var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.pt-write-side .pt-emergency a { color: var(--ss-coral-text); }
+@media (max-width: 899px) { .pt-msgs.is-first { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } .pt-write-side .pt-emergency { padding: var(--ss-16); } .pt-write > header p { font-size: var(--ss-text-section); } }
+/* Visits on a phone: the person's box is as wide as its card, and the button stands under the drawing. */
+@media (max-width: 899px) { .pt-team .pt-people { display: grid; width: 100%; } .pt-team .pt-person { box-sizing: border-box; } .pt-hero.is-none .pt-hero-words > h2 { min-height: 5rem; padding-inline-end: 9.5rem; } .pt-hero.is-none .pt-hero-words { padding-inline-end: 0; } }
+/* A phone has its menu at the bottom: what stood loose above it (the call line, Accessibility) is in the menu's sheet. */
+@media (max-width: 899px) { .pt-app:not(.is-earlier) .pt-foot { display: none; } }
+.pt-sheet-foot { display: grid; margin-top: var(--ss-16); font-size: var(--ss-text-body); color: var(--ant-color-text-secondary); } .pt-sheet-foot a { display: flex; align-items: center; min-height: var(--ss-48); color: inherit; font-weight: 600; }
+
+/* The member sign-in's picture: a whole landscape to the edges of its side, never a small drawing on a flat field. */
+.pt-welcome { display: block; padding: 0; overflow: hidden; background: linear-gradient(170deg, var(--ss-hero-a), var(--ss-hero-b) 70%); }
+.pt-vista { display: block; width: 100%; height: 100%; }
+.pt-vista .v-deep { fill: var(--ss-hero-deep); } .pt-vista .v-ink { fill: var(--ss-hero-ink); } .pt-vista .v-sun { fill: var(--ss-hero-sun); } .pt-vista .v-roof { fill: var(--ss-hero-deep); } .pt-vista .v-door { fill: var(--ss-hero-a); }
+.pt-vista .v-line { stroke: var(--ss-hero-ink); stroke-width: 3; stroke-linecap: round; opacity: 0.7; }

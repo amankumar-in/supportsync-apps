@@ -1121,3 +1121,6 @@ main.ss-content > .ant-alert.ant-alert-banner { margin-block-end: var(--ss-16) !
   .ant-tabs-top > .ant-tabs-nav > .ant-tabs-extra-content:has(.ant-select, .ant-input-affix-wrapper) { display: contents; }
   .ant-tabs-top > .ant-tabs-nav > .ant-tabs-extra-content > :is(.ant-select, .ant-input-affix-wrapper) { flex: 1 1 100%; margin-block-start: var(--ss-12); }
 }
+
+/* A self-sizing text box keeps at least its fewest lines, whatever the measuring says (ui/antd.tsx, 15). The floor is the lines alone, so a box that was measured right is not changed by it. */
+textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'] { min-height: 3lh !important; } textarea[data-least='4'] { min-height: 4lh !important; } textarea[data-least='5'] { min-height: 5lh !important; } textarea[data-least='6'] { min-height: 6lh !important; } textarea[data-least='7'] { min-height: 7lh !important; } textarea[data-least='8'] { min-height: 8lh !important; } textarea[data-least='9'] { min-height: 9lh !important; } textarea[data-least='10'] { min-height: 10lh !important; }

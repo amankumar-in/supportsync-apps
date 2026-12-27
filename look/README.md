@@ -26,6 +26,7 @@ A changed page is judged as it now stands as a whole. A corrected word or number
 | The judge cannot be asked | Nothing visible goes online until they can |
 
 ## What it does not see
+- A fault that shows only sometimes. A page that differs is photographed up to four times, and is unchanged when one picture of it is the same in both versions. The pictures of both versions are kept with the run for 30 days (`was/` holds those of the version online).
 - Dialogs, side panels and menus that open on a page, the dark look, and the public website (`site/`).
 - A page without demonstration data that would show its faults, and a visible change that comes from the server alone (`api/`).
 - Whoever signs in on GitHub as the owner can take the rule off, and whoever has the hosting account can put another version online there. The check writes an issue, which GitHub mails to the owner, when main changed on another way.

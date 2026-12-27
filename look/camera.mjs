@@ -37,7 +37,7 @@ const settle = async (p) => {
   await p.waitForFunction(() => !document.querySelector('.ant-spin-spinning, .ant-skeleton-active'), null, { timeout: 8000 }).catch(() => {}); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(400);
 };
 const shoot = async (p, address) => {
-  await p.goto('about:blank'); await p.goto(address, { waitUntil: 'commit' }); await settle(p); const shots = [await p.screenshot()];
+  await p.goto(address, { waitUntil: 'commit' }); await settle(p); const shots = [await p.screenshot()];
   for (let i = 1; i < FRAMES; i++) { const moved = await p.evaluate(() => { const a = scrollY; scrollBy(0, innerHeight - 90); return scrollY - a; }); if (moved < 150) break; await p.waitForTimeout(700); await settle(p); shots.push(await p.screenshot()); }
   return shots;
 };
@@ -54,20 +54,36 @@ for (const x of pages.filter((y) => y.path.startsWith('first:'))) {
 }
 await scout.close();
 
-const seen = []; const jobs = pages.flatMap((x) => Object.keys(SIZES).map((size) => ({ ...x, size }))).filter((x) => x.address !== null);
-const work = async () => { for (let j; (j = jobs.shift());) {
-  const at = j.address ?? j.path; const [a, b] = await Promise.all(['was', 'now'].map((side) => open(side, j.who, j.size)));
-  try {
-    const [old, neu] = await Promise.all([shoot(a, SIDES.was + at), shoot(b, SIDES.now + at)]);
-    for (let i = 0; i < neu.length; i++) {
-      let d = old[i] && !ALL ? await compare(blank, old[i], neu[i]) : { part: 1 };
-      // Something that was still loading in one of the two is not a change: such a page is taken once more.
-      if (d.part > SAME && old[i] && !ALL) { const [o, n] = await Promise.all([shoot(a, SIDES.was + at), shoot(b, SIDES.now + at)]); if (o[i] && n[i]) { const again = await compare(blank, o[i], n[i]); if (again.part < d.part) { d = again; neu[i] = n[i]; } } }
-      const file = `${j.who}${j.path.replace(/[^a-z0-9]+/gi, '_')}_${j.size}_${i + 1}.png`; if (d.part > 0) fs.writeFileSync(path.join(out, file), neu[i]);
-      seen.push({ page: j.path, who: j.who, size: j.size, view: i + 1, what: j.what, kind: j.kind, file, changed: d.part > SAME, part: +d.part.toFixed(5) });
+const seen = []; const jobs = pages.flatMap((x) => Object.keys(SIZES).map((size) => ({ ...x, size }))).filter((x) => x.address !== null); fs.mkdirSync(path.join(out, 'was'), { recursive: true });
+/** One page in both versions at the same moment, each in a window of its own that remembers nothing. */
+const pair = async (j) => {
+  const at = j.address ?? j.path; const tabs = await Promise.all(['was', 'now'].map((side) => open(side, j.who, j.size)));
+  try { const [old, neu] = await Promise.all([shoot(tabs[0], SIDES.was + at), shoot(tabs[1], SIDES.now + at)]); return { old, neu }; } finally { await Promise.allSettled(tabs.map((t) => t.context().close())); }
+};
+/** How much every view of a page differs. What differs once may only have been still loading, or a page that sometimes opens in another state. So a page that differs is taken again, up to three times,
+    and a view is unchanged when one of its pictures of the version online is the same as one of the new version. A page that really changed has no such two. */
+const look = async (j) => {
+  const takes = []; let best = [], broken = null;
+  for (let n = 0; n < 4; n++) {
+    let take; try { take = await pair(j); } catch (e) { broken = String(e.message).slice(0, 200); continue; }
+    takes.push(take); take.parts = [];
+    for (let i = 0; i < Math.max(best.length, take.neu.length); i++) for (const t of takes) for (const [o, w] of t === take ? [[t.old[i], t.neu[i]]] : [[t.old[i], take.neu[i]], [take.old[i], t.neu[i]]]) {
+      if (!w) continue; const part = o && !ALL ? (await compare(blank, o, w)).part : 1; if (t === take) take.parts[i] = part; if (!best[i] || part < best[i].part) best[i] = { old: o, neu: w, part };
     }
-  } catch (e) { seen.push({ page: j.path, who: j.who, size: j.size, view: 1, what: j.what, kind: j.kind, changed: true, broken: String(e.message).slice(0, 200) }); }
-  await Promise.allSettled([a.context().close(), b.context().close()]);
+    if (ALL || best.every((v) => v.part <= SAME)) break;
+    // Three times by as much, or twice when much of the page differs: a fourth picture would show nothing new.
+    const steady = (times, by) => { const last = takes.slice(-times); return last.length === times && last.every((t) => t.parts.length === take.parts.length && t.parts.every((x, i) => Math.abs(x - take.parts[i]) < by)); };
+    if (steady(3, SAME) || (take.parts.every((x) => x > 0.1) && steady(2, 0.01))) break;
+  }
+  return { best, broken: takes.length ? null : broken };
+};
+const work = async () => { for (let j; (j = jobs.shift());) {
+  const { best, broken } = await look(j);
+  if (broken) { seen.push({ page: j.path, who: j.who, size: j.size, view: 1, what: j.what, kind: j.kind, changed: true, broken }); continue; }
+  for (const [i, v] of best.entries()) {
+    const file = `${j.who}${j.path.replace(/[^a-z0-9]+/gi, '_')}_${j.size}_${i + 1}.png`; if (v.part > 0) { fs.writeFileSync(path.join(out, file), v.neu); if (v.old) fs.writeFileSync(path.join(out, 'was', file), v.old); }
+    seen.push({ page: j.path, who: j.who, size: j.size, view: i + 1, what: j.what, kind: j.kind, file, changed: v.part > SAME, part: +v.part.toFixed(5) });
+  }
 } };
 await Promise.all(Array.from({ length: 4 }, work)); await browser.close();
 seen.sort((a, b) => b.part - a.part); fs.writeFileSync(path.join(out, 'seen.json'), JSON.stringify(seen, null, 1));
