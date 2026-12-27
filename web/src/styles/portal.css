@@ -462,15 +462,19 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 /* The member's sign-in pages: links in the page's own color. */
 .ss-auth:has(.pt-welcome) .ss-auth-main :is(a, .ant-btn-link) { color: var(--ss-coral-text); }
 .ss-auth:has(.pt-welcome) .ss-auth-forgot { top: var(--ss-4); }
-/* A part with nothing in it is one line: its mark, its name, and that there is nothing. Several of them are one white list, not empty boxes. */
+/* A part with nothing in it is one line with its mark; the parts of a page with nothing on file stand together in one card, two across on a computer. */
 .pt-page > .pt-card.is-small:not(.is-none) { order: 1; }
-.pt-page > .pt-card.is-none { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-8) var(--ss-24); padding: var(--ss-16) var(--ss-24); box-shadow: none; border-radius: 0; margin-top: calc(-1 * var(--ss-24)); background-image: linear-gradient(var(--ss-line), var(--ss-line)); background-size: calc(100% - 2 * var(--ss-24)) 1px; background-repeat: no-repeat; background-position: top center; }
+.pt-page > .pt-card.is-none { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); gap: var(--ss-4); padding-block: var(--ss-16); }
 .pt-page > .pt-card.is-none > .pt-card-title { font-family: inherit; font-size: var(--ss-text-section); font-weight: 600; }
-.pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon { width: var(--ss-32); height: var(--ss-32); background: var(--ss-coral-tint); } .pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon svg { width: var(--ss-20); height: var(--ss-20); }
-.pt-page > .pt-card.is-none > :not(.pt-card-title) { color: var(--ant-color-text-secondary); }
-.pt-page > :not(.is-none) + .pt-card.is-none { margin-top: 0; background-image: none; border-start-start-radius: var(--ss-radius-tray); border-start-end-radius: var(--ss-radius-tray); }
-.pt-page > .pt-card.is-none:not(:has(+ .is-none)) { border-end-start-radius: var(--ss-radius-tray); border-end-end-radius: var(--ss-radius-tray); }
-@media (max-width: 899px) { .pt-page > .pt-card.is-none { grid-template-columns: minmax(0, 1fr); padding-inline: var(--ss-16); margin-top: calc(-1 * var(--ss-16)); gap: 0; } .pt-page > .pt-card.is-none > :not(.pt-card-title) { padding-inline-start: calc(var(--ss-32) + var(--ss-12)); } .pt-page > :not(.is-none) + .pt-card.is-none { margin-top: 0; } }
+.pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon, .pt-nones .pt-row-icon { width: var(--ss-32); height: var(--ss-32); border-radius: var(--ss-radius-pill); background: var(--ss-coral-tint); color: var(--ss-coral-text); } .pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon svg { width: var(--ss-20); height: var(--ss-20); }
+.pt-page > .pt-card.is-none > :not(.pt-card-title) { padding-inline-start: calc(var(--ss-32) + var(--ss-12)); color: var(--ant-color-text-secondary); }
+.pt-nones > ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-24) var(--ss-32); width: 100%; }
+.pt-nones > ul > li { display: flex; align-items: center; gap: var(--ss-12); }
+.pt-nones .pt-row-words > strong { font-size: var(--ss-text-section); }
+@media (max-width: 899px) { .pt-nones > ul { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } }
+/* Choices in a card stand under each other, and a label stands close to its box. */
+.pt-page > .pt-card > .ant-radio-group { display: grid; gap: var(--ss-12); }
+.pt-page > .pt-card > .pt-label { margin-bottom: calc(-1 * var(--ss-8)); }
 .pt-app:not(.is-earlier) .pt-history > summary { color: var(--ss-coral-text); }
 
 /* The first message: the box to write in, and beside it who reads it. No colored band: the people are the picture. */
@@ -499,3 +503,17 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 .pt-vista { display: block; width: 100%; height: 100%; }
 .pt-vista .v-deep { fill: var(--ss-hero-deep); } .pt-vista .v-ink { fill: var(--ss-hero-ink); } .pt-vista .v-sun { fill: var(--ss-hero-sun); } .pt-vista .v-roof { fill: var(--ss-hero-deep); } .pt-vista .v-door { fill: var(--ss-hero-a); }
 .pt-vista .v-line { stroke: var(--ss-hero-ink); stroke-width: 3; stroke-linecap: round; opacity: 0.7; }
+
+/* Rows inside a card of a page: lines, not boxes in a box. */
+.pt-page > .pt-card > .pt-rows { justify-self: stretch; gap: 0; }
+.pt-page > .pt-card > .pt-rows > li + li { border-top: 1px solid var(--ss-line); }
+.pt-page > .pt-card > .pt-rows .pt-row-link { padding: var(--ss-16) 0; border: 0; border-radius: 0; background: none; }
+.pt-page > .pt-card > .pt-rows > li:first-child .pt-row-link { padding-top: 0; } .pt-page > .pt-card > .pt-rows > li:last-child .pt-row-link { padding-bottom: 0; }
+.pt-page > .pt-card > .pt-rows .pt-row-words > strong { font-size: var(--ss-text-section); }
+.pt-page > .pt-section { margin: var(--ss-8) 0 calc(-1 * var(--ss-8)); padding: 0; border: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); font-weight: 650; }
+.pt-page .pt-rows .pt-row-icon { color: var(--ss-coral-text); }
+.pt-app:not(.is-earlier) .pt-main summary { color: var(--ss-coral-text); }
+.pt-page > .pt-typed { margin: 0; }
+.pt-plan .pt-list > li > .pt-list-main { flex: 1; } .pt-plan .pt-list > li > .pt-row-icon { border-radius: var(--ss-radius-pill); }
+.pt-page > .pt-card.is-none > :not(.pt-card-title) { font-size: var(--ss-text-body); }
+.pt-page > .pt-card > .ant-radio-group { gap: 0; }

@@ -30,16 +30,17 @@ let prover: ((strong: boolean) => Promise<boolean>) | null = null;
 // Several requests of one page are refused together: they wait on one dialog.
 let asking: Promise<boolean> | null = null;
 export const setProver = (ask: (strong: boolean) => Promise<boolean>) => { prover = (strong) => (asking ??= ask(strong).finally(() => { asking = null; })); return () => { prover = null; }; };
-async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
+async function sendingAgain(send: () => Promise<Response>, asks = true): Promise<Response> {
   const response = await send();
-  if (response.status !== 403 || !prover) return response;
+  if (response.status !== 403 || !prover || !asks) return response;
   const body = await response.clone().json().catch(() => null);
   // `strong`: a texted code will not do (changing how one is reached or signs in).
   const strong = body?.code === 'prove_again_strong';
   return (strong || body?.code === 'prove_again') && await prover(strong) ? send() : response;
 }
 
-type Init = { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> };
+/** `quiet`: a question beside the page's own (a note for a visit) never opens the "confirm it is you" dialog; refused, it simply has no answer. */
+type Init = { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string>; quiet?: boolean };
 export function papi<T>(path: string, init: Init = {}): Promise<T> {
   const method = init.method ?? (init.json !== undefined ? 'POST' : 'GET'); if (method === 'GET') return send<T>(path, init);
   // A file carries a key of its own, so that it waits for a new version like every save.
@@ -53,7 +54,7 @@ async function send<T>(path: string, init: Init): Promise<T> {
       credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
       headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing(), ...init.headers },
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
-    }));
+    }), !init.quiet);
   } catch { throw new PortalError(0, 'offline', ''); }
   hearSpanish(response); hearSupport(response);
   const body = response.status === 204 ? null : await response.json().catch(() => null);
