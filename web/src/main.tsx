@@ -1,3 +1,4 @@
+import './lib/who';
 import { installCrashHandlers } from './lib/crash';
 import { keepChoicesOnTab } from './lib/multi-select-tab';
 import { submitByKey } from './lib/submit-key';

@@ -16,6 +16,7 @@ import { CARRIES_AMOUNTS, hideRates, mayHoldRates } from './modules/billing/rate
 import { supportAnswers } from './modules/platform-console/support-access.js';
 import { registerPens } from './modules/clinical/pen.js';
 import { errorIn as sentenceIn, spanishFor, wantsSpanish } from './lib/spanish.js';
+import { PERSON_HEADER, refuseOtherPerson, registerTabPerson, TAB_HEADER } from './lib/tab-person.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
@@ -54,7 +55,7 @@ const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWi
 
 /** The headers our own pages send. They stand on another address than the server, so the browser asks first whether each is allowed; one that is missing here stops the whole request. */
 export const OWN_HEADERS = ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-medication-reason', 'x-portal-account', 'x-portal-member', 'x-share-view',
-  'x-form-proof', 'x-partner-session', 'x-pay-check', 'x-remember-device', 'x-request-reference', 'x-visit-ticket'];
+  'x-form-proof', 'x-partner-session', 'x-pay-check', 'x-remember-device', 'x-request-reference', 'x-visit-ticket', TAB_HEADER];
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
 const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|sso\/|ok$|error)/;
 
@@ -95,7 +96,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
       // The agency's API is called with a key, never with a cookie. From a browser only our own explorer calls it: a key does not belong in a web page.
       : (request.url ?? '').startsWith('/api/v1/') ? { origin: env.WEB_ORIGINS, credentials: false, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'Retry-After', 'X-Request-Id', 'X-API-Version'], maxAge: 86400 }
-      : { origin: (request.url ?? '').startsWith('/api/learning/') ? [...env.WEB_ORIGINS, ...SITE_ORIGINS] : env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access', 'x-conversation', 'x-file-sha256', 'x-thumbnail-wanted', 'x-spanish', 'x-support-now', 'x-support-line'], maxAge: 86400 }),
+      : { origin: (request.url ?? '').startsWith('/api/learning/') ? [...env.WEB_ORIGINS, ...SITE_ORIGINS] : env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access', 'x-conversation', 'x-file-sha256', 'x-thumbnail-wanted', 'x-spanish', 'x-support-now', 'x-support-line', PERSON_HEADER], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -148,7 +149,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   app.addHook('preHandler', async (request) => { await refuseWhileReadOnly(request, null); });
   // The same change sent twice is made once. A kept answer is read again only by a sign-in that is still open.
   registerRequestKeys(app, async (request) => {
-    const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); if (!found) { if (openWay(request.url)) return; throw new HttpError(401, 'unauthenticated', 'Sign in to continue.'); }
+    const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); if (!found) { if (openWay(request.url)) return; throw new HttpError(401, 'unauthenticated', 'Sign in to continue.'); } refuseOtherPerson(request, found.user.id);
     const v = await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, request.headers['x-activity-at'])); // A page without a sign-in (a booking page, a form) is not behind the staff member's locked screen in the same browser.
     if (!v.ok) { if (openWay(request.url)) return; throw new HttpError(v.code === 'session_locked' ? 423 : 401, v.code, v.message); }
     enterWay('sign-in');
@@ -181,7 +182,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       if (request.url.startsWith('/api/auth/sign-up')) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
       const url = new URL(request.url, env.BETTER_AUTH_URL);
       // Behind a locked screen, or after the time of a sign-in, nothing about the account can be read or changed here either.
-      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined, request.headers['user-agent'])) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
+      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); if (found) { try { refuseOtherPerson(request, found.user.id); } catch (e) { const refused = e as HttpError; return reply.code(409).send({ code: refused.code, message: refused.message }); } } const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined, request.headers['user-agent'])) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
       const response = await auth.handler(
         new Request(url, {
           method: request.method,
@@ -216,6 +217,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     if (reply.statusCode < 400 && request.url.startsWith('/api/') && !openWay(request.url) && !request.staff && !scope?.agency && !scope?.way) { reply.code(401); throw unauthenticated(); }
   });
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.
+  registerTabPerson(app);
   supportAnswers(app);
   registerPens(app);
   // A staff sign-in handed to a signer reaches nothing else until it is unlocked.
