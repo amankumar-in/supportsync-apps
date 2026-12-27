@@ -17,8 +17,8 @@ const lastSql = (e: string): string => `greatest(${provenContactSql(e)}, ${e}.pr
 const nextSql = (e: string): string => `case when ${e}.stage = 'closed' or exists (select 1 from o_member gone where gone.id = ${e}.member_id and gone.agency_id = ${e}.agency_id and gone.date_of_death is not null) then null when ${e}.next_contact_set > coalesce(${lastSql(e)}, '-infinity'::date) then ${e}.next_contact_set else ${lastSql(e)} + ${contactDaysSql(e)} end`;
 const open = (e: string) => `coalesce(${e}.stage, 'referral') <> 'closed'`;
 
-/** Whether a signed form of the agency still needs a reviewer: one was asked or returned it, the agency named who reviews assessments, or somebody in training signed it. Without any of these a signed form is finished ("Review status: Not needed"). */
-export const needsReviewSql = (r: string): string => `(coalesce(${r}.review_status, 'not_needed') in ('pending', 'returned') or (coalesce(${r}.review_status, 'not_needed') = 'not_needed' and (
+/** Whether a signed form of the agency still needs a reviewer: one was asked or returned it, the agency named who reviews assessments, or somebody in training signed it, or the form is final only with a clinician's signature. Without any of these a signed form is finished ("Review status: Not needed"). */
+export const needsReviewSql = (r: string): string => `(coalesce(${r}.review_status, 'not_needed') in ('pending', 'returned') or (coalesce(${r}.review_status, 'not_needed') = 'not_needed' and (${r}.clinician_signs is true or
   exists (select 1 from agency a, jsonb_array_elements(case when jsonb_typeof(a.settings #> '{clinical,reviewers}') = 'array' then a.settings #> '{clinical,reviewers}' else '[]'::jsonb end) l where a.id = ${r}.agency_id and l ->> 'type' = 'assessment')
   or coalesce('trainee' = any(held_role_keys(${r}.agency_id, ${r}.signed_by)), false))))`;
 /** The first assessment of the case that is finished: the agency's own form once a reviewer approved it, or once it is signed where no review is needed, or the plan's form once it is final. A form without a case belongs to the case that was open that day. */

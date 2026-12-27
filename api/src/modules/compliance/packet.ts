@@ -26,6 +26,7 @@ import { HOLD_REASONS } from '../portal/release.js';
 import { publishedForm } from '../clinical/forms.js';
 import { readableItems, type RecItem } from '../clinical/reconciliation-items.js';
 import { renderContent } from '../clinical/notes.js';
+import { formContext } from '../clinical/common.js';
 import type { Answers } from '../clinical/forms-eval.js';
 import { imageToPdf, textToPdf } from '../documents/pdf.js';
 import { readBlob } from '../documents/storage.js';
@@ -203,6 +204,8 @@ function guard(member: RecordRow, own: boolean): (text: string) => string {
 const GRIEVANCE_FIELDS = new Set(['number', 'kind', 'received_on', 'category', 'own_words', 'wanted_outcome', 'decision_type', 'service_appealed', 'notice_on', 'outcome', 'resolved_on', 'resolution', 'plan_filed_on', 'plan_reference']);
 /** The member's grievances that are not in the packet yet. One about the person asking is left out without a word. */
 export const grievancesToAdd = (ctx: Ctx, r: RecordRow) => query<{ id: string; number: string; kind: string; category: string | null; received_on: string }>(`select g.id, g.number, g.kind, g.category, g.received_on::text as received_on from o_grievance g where g.agency_id = $1 and g.member_id = $2 and g.deleted_at is null and g.subject_user_id is distinct from $4 and not exists (select 1 from records_request_item i where i.request_id = $3 and i.object = 'grievance' and i.record_id = g.id) order by g.received_on desc`, [ctx.agency.id, r.member_id, r.id, ctx.user.id]);
+/** Whose age decides what stays off a copy, and the facts that decide which questions were asked. */
+const copyOf = async (ctx: Ctx, r: RecordRow) => { const { facts, age } = await formContext(ctx, String(r.member_id), r.episode_id as string | null); return { facts, minor: age !== null && age < 18 }; };
 export async function addGrievances(ctx: Ctx, r: RecordRow, ids: string[], reason: string): Promise<string[]> {
   const chosen = (await grievancesToAdd(ctx, r)).filter((g) => ids.includes(g.id));
   for (const g of chosen) await query(`insert into records_request_item (agency_id, request_id, object, record_id, section, label, item_date, sensitive, state, state_reason, decided_at) values ($1,$2,'grievance',$3,'document',$4,$5,true,'included',$6,$7) on conflict do nothing`, [ctx.agency.id, r.id, g.id, `${g.kind === 'appeal' ? 'Appeal' : 'Grievance'} ${g.number}`, g.received_on, reason, now()]);
@@ -241,7 +244,7 @@ async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, 
   }
   if (item.object === 'form_response') {
     const { definition } = await publishedForm(ctx, String(r.form_id), Number(r.version) || undefined);
-    lines.push('## Answers', plain(renderContent(definition, (r.answers ?? {}) as Answers)));
+    lines.push('## Answers', plain(renderContent(definition, (r.answers ?? {}) as Answers, await copyOf(ctx, r))));
   }
   if (item.object === 'care_plan') {
     const goalDef = await resolveObject(ctx.agency.id, 'care_plan_goal');

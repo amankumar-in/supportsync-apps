@@ -23,7 +23,7 @@ import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, openSql, resolveObject, updateRecord, registerPresenter } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
+import { allFields, displayValue, evaluateForm, labelOf, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { listForms, publishedForm } from './forms.js';
 import { assertChecked, assertMaySee, closeReview, createTask, logEvent, namedReviewer, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
 import { buildAmendment, clampPercent, copyForward, cosignRequirement, noteAging, noteContentHash, signedNoteFields, signingProblems, timesOverlap, toDay, type Amendment } from './rules.js';
@@ -39,10 +39,10 @@ export async function noteTemplatesFor(ctx: Ctx, noteType?: string, q: TemplateQ
 }
 
 /** The template's answers as plain text, so lists, search and printing work for templated notes too. */
-export function renderContent(def: FormDefinition, content: Answers): string {
-  const evaluation = evaluateForm(def, content);
-  return allFields(def).filter((f) => isInput(f) && evaluation.visible[f.key] && !isEmpty(evaluation.values[f.key]))
-    .map((f) => `${tr(f.label)}:\n${displayValue(f, evaluation.values[f.key])}`).join('\n\n');
+export function renderContent(def: FormDefinition, content: Answers, copy: { facts?: Record<string, unknown>; /** Under 18: what was asked in private stays off. */ minor?: boolean } = {}): string {
+  const evaluation = evaluateForm(def, content, copy.facts ? { ctx: copy.facts } : {});
+  return allFields(def).filter((f) => isInput(f) && !(copy.minor && f.private) && evaluation.visible[f.key] && !isEmpty(evaluation.values[f.key]))
+    .map((f) => `${tr(labelOf(f, evaluation))}:\n${displayValue(f, evaluation.values[f.key])}`).join('\n\n');
 }
 
 async function templateOf(ctx: Ctx, note: Record<string, unknown>): Promise<{ def: FormDefinition; version: number } | null> {

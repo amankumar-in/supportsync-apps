@@ -19,22 +19,22 @@ const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v)
 
 /** The agency's own comprehensive assessment, where the plan has no form of its own. */
 const ECM_ASSESSMENT = 'ecm_comprehensive_assessment';
-export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null; /** A draft with every answer given, which only waits for its signature. */ toSign?: boolean; /** Who was asked to review or approve it. */ reviewer?: string | null }
+export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null; /** A draft with every answer given, which only waits for its signature. */ toSign?: boolean; /** Who was asked to review or approve it. */ reviewer?: string | null; /** Final only with a clinician's signature, so the care plan waits for it. */ clinician?: boolean; /** Staff may use our own assessment or the plan's form (assessment-choice.ts). */ chosen?: boolean }
 /** Where the assessment stands, from the signed forms. The agency's own form counts as done once a reviewer approved it, or once it is signed where no review is needed (needsReviewSql); the plan's form once it is final. */
 export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work & { planName: string | null }> {
-  const A = ctx.agency.id; const source = await assessmentSource(A, { episodeId: String(episode.id) }); const planName = source.source === 'plan' ? source.planName : null;
+  const A = ctx.agency.id; const source = await assessmentSource(A, { episodeId: String(episode.id) }); const planName = source.source === 'plan' ? source.planName : null; const chosen = source.choice ? { chosen: true } : {};
   const stored = day(episode.assessment_done); if (stored) return { state: 'done', on: stored, link: null, planName };
   if (source.source === 'plan') {
     if (await finalPlanAssessment(A, String(episode.id))) return { state: 'done', on: null, link: null, planName };
     const [form] = await query<{ id: string; status: string }>(`select id, status from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and deleted_at is null and status not in ('superseded', 'cancelled', 'rejected') order by created_at desc limit 1`, [A, episode.id]);
-    return { state: form ? 'draft' : 'none', on: null, link: form ? `/plan-forms/${form.id}` : null, planName };
+    return { state: form ? 'draft' : 'none', on: null, link: form ? `/plan-forms/${form.id}` : null, planName, ...chosen };
   }
-  const [r] = await query<{ id: string; status: string; review_status: string | null; needs: boolean; on: string | null }>(
-    `select id, status, review_status, ${needsReviewSql('o_form_response')} as needs, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
+  const [r] = await query<{ id: string; status: string; review_status: string | null; needs: boolean; on: string | null; clinician: boolean }>(
+    `select id, status, review_status, ${needsReviewSql('o_form_response')} as needs, clinician_signs is true as clinician, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
       and status in ('draft', 'completed', 'signed', 'amended') order by (status in ('signed', 'amended')) desc, created_at desc limit 1`, [A, episode.member_id, episode.id]);
-  if (!r) return { state: 'none', on: null, link: null, planName };
-  const link = `/forms/responses/${r.id}`; if (!['signed', 'amended'].includes(r.status)) return { state: 'draft', on: null, link, planName, toSign: r.status === 'completed' };
-  return { state: r.review_status === 'approved' || !r.needs ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName };
+  if (!r) return { state: 'none', on: null, link: null, planName, ...chosen };
+  const link = `/forms/responses/${r.id}`; if (!['signed', 'amended'].includes(r.status)) return { state: r.review_status === 'returned' && r.clinician ? 'returned' : 'draft', on: null, link, planName, clinician: r.clinician, toSign: r.status === 'completed' };
+  return { state: r.review_status === 'approved' || !r.needs ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName, clinician: r.clinician };
 }
 /** Where the care plan stands. An approved version in effect is a care plan, whatever the episode's copied date says. */
 export async function planWork(ctx: Ctx, episode: RecordRow): Promise<Work> {
@@ -112,13 +112,13 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     }
   }
   if (rules.planClocks && a.state !== 'done' && seesForms) {
-    const tone: Tone = late(episode.assessment_due) ? 'bad' : 'warn'; const link = a.link ?? `/o/member/${member}?tab=chart-assessments&start=${ECM_ASSESSMENT}&episode=${id}`;
+    const tone: Tone = late(episode.assessment_due) ? 'bad' : 'warn'; const link = a.link ?? (a.chosen ? `/o/member/${member}?tab=chart-assessments` : `/o/member/${member}?tab=chart-assessments&start=${ECM_ASSESSMENT}&episode=${id}`);
     const say: Record<string, [string, string]> = {
-      none: [a.planName ? `Complete ${a.planName}’s assessment form` : 'Complete the assessment', a.planName ? 'Open assessments' : 'Start assessment'], draft: ['Finish the assessment', 'Open assessment'], signed: ['Send the signed assessment for review', 'Open assessment'],
-      review: ['Assessment waiting for review', 'Open assessment'], returned: ['Correct the returned assessment', 'Open assessment'],
+      none: [a.planName ? `Complete ${a.planName}’s assessment form` : 'Complete the assessment', a.planName ? 'Open assessments' : 'Start assessment'], draft: ['Finish the assessment', 'Open assessment'], signed: [a.clinician ? 'Send the assessment to the clinician' : 'Send the signed assessment for review', 'Open assessment'],
+      review: [a.clinician ? 'Assessment waiting for the clinician’s signature' : 'Assessment waiting for review', 'Open assessment'], returned: ['Correct the returned assessment', 'Open assessment'],
     };
     // A signed assessment lets the care plan start, so the plan is not held up by the review.
-    if (!(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: a.state === 'draft' && a.toSign ? 'Sign the assessment' : say[a.state]![0], detail: by(episode.assessment_due), due: day(episode.assessment_due), link: a.state === 'none' && a.planName ? '#plan-forms' : link, action: a.state === 'none' && a.planName ? 'Open plan forms' : say[a.state]![1] };
+    if (a.clinician || !(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: a.state === 'draft' && a.toSign ? 'Sign the assessment' : say[a.state]![0], detail: by(episode.assessment_due), due: day(episode.assessment_due), link: a.state === 'none' && a.planName && !a.chosen ? '#plan-forms' : link, action: a.state === 'none' && a.planName && !a.chosen ? 'Open plan forms' : say[a.state]![1] };
   }
   if (rules.planClocks && p.state !== 'done' && seesPlans) {
     const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };

@@ -23,10 +23,11 @@ import { queryRows } from './data';
 import '../../../styles/ai.css';
 import '../../../styles/careplan.css';
 import { Head, Nothing, Page } from '../../../ui/Page';
+import { Icon } from '../../../ui/Icon';
 
 type From = 'assessment' | 'template' | 'ai' | 'blank';
 interface Source { kind: string; label: string; quote?: string | null; path?: string | null }
-type Proposed = GoalDraft & { key: string; sources: Source[]; /** The wording its steps were made for, once it was reworded. */ steps_for?: string | null };
+type Proposed = GoalDraft & { key: string; /** What the member said about help with it, in our own assessment. */ wants?: 'now' | 'later' | 'no' | null; next?: string | null; private?: boolean; sources: Source[]; /** The wording its steps were made for, once it was reworded. */ steps_for?: string | null };
 interface Proposal { from: From; made_from: string; goals: Proposed[]; no_need: Array<{ domain: string; label: string; source: string }>; ask: Array<{ domain: string; label: string }> }
 export interface PlanSet extends RecordRow { name: string; version: number; status: string; program_type: string | null; population: string | null; condition: string | null; summary: string | null; source: string | null; goals: GoalDraft[]; consider: string[] | null; reviewed_by_name: string | null; reviewed_on: string | null; published_on: string | null; retired_on: string | null; lineage_id: string; change_note: string | null; library_key: string | null }
 
@@ -36,14 +37,17 @@ export function StartPlanPage() {
   return <Start episode={episode.data} planId={planId} />;
 }
 
+/** The title that the server gives a goal the member named (plan-start.ts). */
+const OWN_GOAL = 'The member’s own goal';
+const WANTS = { now: 'Wants help now', later: 'Later', no: 'No thanks' } as const;
 function Start({ episode, planId }: { episode: RecordRow; planId: string | null }) {
   const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const label = usePickLabel(); const [form] = Form.useForm(); const [edit] = Form.useForm(); const settings = useClinicalSettings(); const ai = useAiButtons(); const aiAway = useAiAway(); const aiOn = useAiSettings().data?.drafts.care_plan === true;
   const memberId = String(episode.member_id); const [chosen, setFrom] = useState<From | null>(planId ? 'template' : null); const [busy, setBusy] = useState(false); const [proposal, setProposal] = useState<Proposal | null>(null); const [goals, setGoals] = useState<Proposed[]>([]); const [keep, setKeep] = useState<string[]>([]); const [editing, setEditing] = useState<Proposed | null>(null); const [error, setError] = useState<string | null>(null);
   const assessments = useQuery({ queryKey: ['records', 'form_response', 'signed-assessments', memberId], queryFn: () => queryRows<RecordRow>('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['signed', 'amended'] }], sort: [{ field: 'signed_at', dir: 'desc' }] }) });
-  const usable = (assessments.data ?? []).filter((a) => !a.episode_id || a.episode_id === episode.id); const planForm = useQuery({ queryKey: ['assessment-source', 'episode', episode.id], queryFn: () => getAssessmentSource({ episodeId: String(episode.id) }) }); const ownForm = planForm.data?.source === 'plan';
+  const usable = (assessments.data ?? []).filter((a) => (!a.episode_id || a.episode_id === episode.id) && (a.clinician_signs !== true || a.review_status === 'approved')); const planForm = useQuery({ queryKey: ['assessment-source', 'episode', episode.id], queryFn: () => getAssessmentSource({ episodeId: String(episode.id) }) }); const ownForm = planForm.data?.source === 'plan';
   const sets = useQuery({ queryKey: ['records', 'care_plan_set', 'active'], queryFn: () => queryRows<PlanSet>('care_plan_set', { filters: [{ field: 'status', op: 'eq', value: 'active' }], sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }) }); const populations = (episode.populations as string[] | null) ?? []; const fits = (t: PlanSet) => Boolean(t.population && populations.includes(t.population));
   const needs = settings.data?.settings.carePlanRequiresAssessment !== false; const signed = ownForm ? Boolean(planForm.data?.done) : usable.length > 0; const missing = !planId && needs && !signed; const from: From = chosen ?? (signed ? 'assessment' : 'template'); const ready = !settings.isLoading && !assessments.isLoading && !planForm.isLoading && !sets.isLoading;
-  const show = (p: Proposal) => { setProposal(p); setGoals(p.goals); setKeep(p.goals.map((g) => g.key)); };
+  const show = (p: Proposal) => { setProposal(p); setGoals(p.goals); /* What the member wants later or not at all, and what was told in private, is offered and left to the person. */ setKeep(p.goals.filter((g) => !g.private && g.wants !== 'later' && g.wants !== 'no').map((g) => g.key)); };
   const next = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; const enrolled = episode.enrolled_on ? String(episode.enrolled_on).slice(0, 10) : null; if (enrolled && startsFarBefore(v.start_date, enrolled) && !(await askStart(modal, v.start_date, enrolled))) return; setBusy(true); setError(null);
     try { if (from === 'blank') await make([], [], null); else show(await act<Proposal>('propose_care_plan', { episode_id: episode.id, from, assessment_id: v.assessment_id ?? null, template_id: from === 'template' ? v.template_id : null })); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -82,10 +86,11 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
         <ul className="ai-changes">{goals.map((g) => (
           <li key={g.key}>
             <span className="ai-tick"><Checkbox aria-label={`Keep: ${g.text}`} checked={keep.includes(g.key)} onChange={(e) => setKeep(e.target.checked ? [...keep, g.key] : keep.filter((k) => k !== g.key))} /></span>
-            <div className="ai-change l-grow l-min0"><div><strong>{g.text}</strong> <span className="pl-none">{label('care_domain', g.domain)}</span></div>
+            <div className="ai-change l-grow l-min0"><div><strong>{g.text}</strong> {g.title !== OWN_GOAL && <span className="pl-none">{label('care_domain', g.domain)}</span>}</div>
+              {(g.wants || g.private) && <p className="pl-wants">{g.wants && <b>{g.title === OWN_GOAL ? 'In the member’s own words' : WANTS[g.wants]}</b>}{g.next && <span>Next: {g.next}</span>}{g.private && <span><Icon name="lock" size={12} /> Told in private</span>}</p>}
               {g.problem && <p>Need: {g.problem}</p>}{g.measurable && <p className="ai-more">Measure: {g.measurable}</p>}
               <p className="ai-more">{[g.objectives.length ? `${g.objectives.length} ${g.objectives.length === 1 ? 'objective' : 'objectives'}` : '', g.interventions.length ? `${g.interventions.length} ${g.interventions.length === 1 ? 'action' : 'actions'}` : ''].filter(Boolean).join(', ')}</p>
-              {g.sources.map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}{s.quote && proposal.from !== 'ai' && !g.problem?.includes(s.quote) && `: ${s.quote}`}</p>)}</div>
+              {g.sources.filter((s, i, all) => all.findIndex((o) => o.label === s.label && o.path === s.path && o.quote === s.quote) === i).map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}{s.quote && proposal.from !== 'ai' && s.quote !== g.text && !g.problem?.includes(s.quote) && `: ${s.quote}`}</p>)}</div>
             <div className="l-mid l-flex l-wrap l-g8">{g.steps_for && <Button size="small" onClick={() => setStepping(g)}>Review steps</Button>}<Button size="small" onClick={() => open(g)}>Edit</Button></div>
           </li>))}</ul>
         {proposal.no_need.length > 0 && <><Typography.Title level={5} className="clp-form-title">No need identified</Typography.Title><Typography.Paragraph>{proposal.no_need.map((n) => n.label).join(', ')}</Typography.Paragraph></>}

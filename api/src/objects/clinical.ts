@@ -244,6 +244,8 @@ defineObject({
     // A safety or crisis plan the member agreed to see on the member website (CLIN-159).
     datetime('shared_to_member_at', 'Shared with the member on', { readOnly: true }), user('shared_to_member_by', 'Shared by', { readOnly: true }),
     text('link_token_hash', 'Member link', { readOnly: true, sensitive: true }), datetime('link_expires_at', 'Link expiration', { readOnly: true }), datetime('link_used_at', 'Member submitted date', { readOnly: true }),
+    // An assessment that a licensed clinician signs last (own-assessment.ts), and a screening that was opened inside one.
+    bool('clinician_signs', 'Needs a clinician’s signature', { readOnly: true }), text('clinician_name', 'Clinician', { readOnly: true }), text('clinician_license', 'Clinician license', { readOnly: true }), ref('asked_in_id', 'Asked in assessment', 'form_response', { readOnly: true }), text('asked_in_field', 'Question in the assessment', { readOnly: true }),
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],
   sections: [

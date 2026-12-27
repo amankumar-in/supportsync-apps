@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
-import type { Answers, DefinitionDiff, FormDefinition, FormEvaluation, PrintPayload } from './forms-eval';
+import type { Answers, ContactTiers, DefinitionDiff, FormDefinition, FormEvaluation, PrintPayload } from './forms-eval';
 
 const BASE = '/api/clinical';
 export const cGet = <T,>(path: string) => api<T>(`${BASE}${path}`);
@@ -63,7 +63,7 @@ export interface ResponseRow extends RecordRow {
   override: Record<string, unknown> | null; unanswered?: unknown;
 }
 export interface TaskRef { id: string; subject?: string; priority?: string; due_date?: string | null; owner_id?: string | null; _name?: string | null }
-export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow; crisisProtocol?: string | null; /** The tasks a flagged answer made. */ followUps?: Array<{ id: string; subject: string; status: string; assignee_id: string | null }> }
+export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow; tier?: { suggested: string | null; reasons: Array<{ tier: string; key: string; label: string }>; open: Array<{ label: string; fields: string[] }>; set: ContactTiers }; /** Who has a signed assessment that waits for the clinician. */ clinician?: { name: string | null; licensed: boolean }; crisisProtocol?: string | null; /** The tasks a flagged answer made. */ followUps?: Array<{ id: string; subject: string; status: string; assignee_id: string | null }> }
 export interface ScorePoint { id?: string; administered_on: string; total_score: number | null; score_band: string | null; outcome: string | null }
 export type ResponsePrint = PrintPayload;
 

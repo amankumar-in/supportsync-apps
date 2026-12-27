@@ -35,10 +35,11 @@ import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useR
 import { formWords, languageName, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormEvaluation, type FormField, type Lang, type Unanswered } from '../forms-eval';
 import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation, withHiddenAnswers } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
-import { MemberLink, SeverityTag, useAsk } from '../shared';
+import { MemberLink, memberPath, SeverityTag, useAsk } from '../shared';
 import { OpenQuestions } from './OpenQuestions';
 import { Comments, SendDialog } from './ResponseParts';
 import { ResponseStatus } from './status';
+import { Interview, type Carried } from '../interview/Interview';
 import '../../../styles/assessment.css';
 import { OrRestricted } from '../../../modules/security/RestrictedRecords';
 import { AskAdmin } from '../../../platform/denied';
@@ -86,7 +87,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const [correcting, setCorrecting] = useState(false);
   const drafting = r.status === 'draft' && can('form_response.edit') && !reading;
   const editable = drafting || correcting;
-  const extra = r as unknown as { signature_status?: string | null; signature_request_id?: string | null; answer_source?: string | null; carried?: { from: string; values: Answers } | null };
+  const extra = r as unknown as { signature_status?: string | null; signature_request_id?: string | null; answer_source?: string | null; carried?: Carried | null; clinician_signs?: boolean | null; clinician_name?: string | null; clinician_license?: string | null; reviewed_at?: string | null };
   const correctable = Boolean((view as unknown as { correctable?: boolean }).correctable) && can('form_response.edit');
   const [answers, setAnswers] = useState<Answers>(r.answers ?? {});
   const [lang, setLang] = useState<Lang>((r.language as Lang) ?? 'en');
@@ -146,8 +147,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   }, []);
 
   /** To a question, wherever it stands, with the keyboard in it. */
+  const interview = drafting && def.settings?.layout === 'interview'; const [asked, setAsked] = useState<{ field: string; n: number } | null>(null);
   const goTo = (field: string) => {
-    const key = field.split('.')[0]!;
+    const key = field.split('.')[0]!; if (interview) { setAsked((old) => ({ field: key, n: (old?.n ?? 0) + 1 })); return; }
     window.setTimeout(() => {
       const el = document.getElementById(key === 'answer_source' ? 'rs-given' : fieldDomId('ff', key)) ?? document.querySelector<HTMLElement>(`.rs-paper [data-field="${CSS.escape(key)}"]`);
       if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -205,12 +207,15 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     }
     const result = await act('complete', () => cPost<ResponseView>(`/responses/${r.id}/complete`, { answers, unanswered: unanswered ?? [] }), 'Form completed');
     if (result) setListing(false);
+    if (result && interview) await signNow();
     if (result && 'tasks' in result && result.tasks?.length) void message.info(`${result.tasks.length} follow-up ${result.tasks.length === 1 ? 'task' : 'tasks'} created`);
   };
+  /** Signed, and where a licensed clinician signs too, on its way to them. */
+  const signNow = () => act('sign', async () => { const signed = await cPost<ResponseView>(`/responses/${r.id}/sign`); if (!extra.clinician_signs) return signed; await cPost(`/responses/${r.id}/submit-for-review`, {}); return cGet<ResponseView>(`/responses/${r.id}`); }, extra.clinician_signs ? 'Signed, and sent to the clinician' : 'Signed');
   const sign = () => modal.confirm({
     title: 'Sign form?', okText: 'Sign form',
     content: <span>Signing as <strong>{meta.user.name}</strong>. After signing, changes require an amendment.</span>,
-    onOk: () => act('sign', () => cPost<ResponseView>(`/responses/${r.id}/sign`), 'Signed'),
+    onOk: signNow,
   });
   const amend = async () => {
     const reason = await ask({ title: 'Amend signed form', label: 'Reason', required: true, okText: 'Next' });
@@ -225,9 +230,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   };
   const submitReview = async () => { await act('review', async () => { await cPost(`/responses/${r.id}/submit-for-review`, {}); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Submitted for review'); };
   const decide = async (decision: 'approved' | 'returned') => {
-    const comment = await ask({ title: decision === 'approved' ? 'Approve form' : 'Return form', label: decision === 'approved' ? 'Comment' : 'Comments', required: decision === 'returned', okText: decision === 'approved' ? 'Approve' : 'Return' });
+    const comment = await ask({ title: decision === 'approved' ? (extra.clinician_signs ? 'Sign as the clinician' : 'Approve form') : 'Return form', label: decision === 'approved' ? 'Comment' : 'Comments', required: decision === 'returned', okText: decision === 'approved' ? (extra.clinician_signs ? 'Sign' : 'Approve') : 'Return' });
     if (comment === null) return;
-    await act('decide', async () => { await cPost(`/responses/${r.id}/review`, { decision, comment }); return cGet<ResponseView>(`/responses/${r.id}`); }, decision === 'approved' ? 'Approved' : 'Returned');
+    await act('decide', async () => { await cPost(`/responses/${r.id}/review`, { decision, comment }); return cGet<ResponseView>(`/responses/${r.id}`); }, decision === 'approved' ? (extra.clinician_signs ? 'Signed' : 'Approved') : 'Returned');
   };
   const saveCorrection = async () => {
     const reason = await ask({ title: 'Save correction', label: 'Reason', required: true, okText: 'Save correction' });
@@ -260,7 +265,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
 
   const written = useAssistantAnswers('form_response', r.status === 'signed' ? undefined : r.id, r.updated_at as string);
   const marks = Object.fromEntries([
-    ...stillCarried.map((k) => [k, <span key={k}>Carried from {extra.carried!.from}{drafting && <Button type="link" size="small" onClick={() => confirm([k])}>Confirm</Button>}</span>] as const),
+    ...(interview ? [] : stillCarried).map((k) => [k, <span key={k}>Carried from {extra.carried!.from}{drafting && <Button type="link" size="small" onClick={() => confirm([k])}>Confirm</Button>}</span>] as const),
     ...[...written].map((k) => [k, ASSISTANT_MARK] as const),
   ]);
   const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
@@ -295,7 +300,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>
       : step === 'verify' ? <Button type="primary" onClick={() => setVerifying(true)}>Verify answers</Button>
-        : step === 'approve' ? <Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved')}>Approve</Button>
+        : step === 'approve' ? <Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved')}>{extra.clinician_signs ? 'Sign as clinician' : 'Approve'}</Button>
           : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button>
             : step === 'member' ? <Button type="primary" onClick={() => void signHere()}>Sign in person</Button> : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button>
               // A signed assessment hands over to the care plan when that is what the case asks for next (the same answer as the member's page).
@@ -310,7 +315,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const menu = [
     ...(plan && can('form_response.edit') ? [{ key: 'share', label: sharedOn ? 'Take off member website' : 'Share with member', onClick: () => void share(!sharedOn) }] : []),
     ...(step === 'missing' ? [{ key: 'complete', label: 'Complete form', onClick: () => void complete() }] : []),
-    ...(drafting && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
+    ...(drafting && !interview && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
     ...(correctable && !correcting ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
     ...(maySign && step !== 'sign' ? [{ key: 'sign', label: 'Sign form', onClick: sign }] : []),
     ...(screening && !r.override && can('notes.sign') ? [{ key: 'override', label: 'Override result', onClick: () => setOverriding(true) }] : []),
@@ -337,27 +342,29 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     proposedSituation(written.size),
     ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
     evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="l-block l-pre"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span>}</> },
-    ...grave.map((a): Situation => (a.flag === 'suicide_risk'
+    ...(interview ? [] : grave).map((a): Situation => (a.flag === 'suicide_risk'
       ? { tone: 'bad', title: a.message, why: <>{follow(a)}<span className="l-block l-pre"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span></>,
         action: openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}><Button type="primary" danger>Open the follow-up task</Button></Link> : !view.crisisProtocol && can('setup.customize') ? <Link to="/setup/screening"><Button>Add the crisis protocol</Button></Link> : undefined }
       : { tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
-    drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button data-saves onClick={() => confirm(stillCarried)}>Confirm all</Button> },
+    drafting && !interview && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button data-saves onClick={() => confirm(stillCarried)}>Confirm all</Button> },
     waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
     extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
     view.watermark && { tone: 'info', title: practice ? 'Practice only, not for referral' : view.watermark, why: 'Do not refer anyone from the result until the plan has designated your agency to use this tool.' },
   ];
 
+  const saveWords = <><span className={saveState === 'failed' ? 'l-warn l-strong' : undefined}>{{ saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState]}</span>{saveState === 'failed' && <Button size="small" type="link" onClick={() => void flush()}>Try again</Button>}</>;
   const saved = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState];
   const languages = def.languages.length > 1 && <ConfigProvider componentDisabled={false}><LanguageChoice own={false} langs={def.languages} value={lang} onChange={setLang} /></ConfigProvider>;
   const locked = correcting ? null : r.status === 'signed' || r.status === 'amended' ? `Locked when signed on ${formatDateTime(r.signed_at)}.` : r.status === 'completed' ? `Completed${r.completed_at ? ` ${formatDateTime(r.completed_at as string)}` : ''}. The answers can’t be changed.` : null;
   const missingIn = (u: (typeof units)[number]) => needed.filter((e) => u.fields.some((f) => f.key === e.field.split('.')[0])).length;
   const unitWords = (u: (typeof units)[number]) => { const miss = missingIn(u); return miss ? `${miss} missing` : `${u.fields.filter(answered).length} of ${u.fields.length}`; };
+  const crisisButton = crisis ? <Popover open={crisisShown} onOpenChange={setCrisisShown} trigger="click" placement="bottomLeft" title={crisis} content={<div className="rs-crisis"><p><b>Crisis protocol: </b><Calls>{protocol}</Calls></p>{openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link> : null}</div>}><Button size="small" danger type="primary">Safety: crisis protocol</Button></Popover> : null;
   const bar = (
     <div className={`rs-bar${needed.length && showErrors ? ' is-bad' : ''}`} role="status">
       {locked ? <><Icon name="lock" /><span>{locked}</span></> : <>
         <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
-        {crisis && <Popover open={crisisShown} onOpenChange={setCrisisShown} trigger="click" placement="bottomLeft" title={crisis} content={<div className="rs-crisis"><p><b>Crisis protocol: </b><Calls>{protocol}</Calls></p>{openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link> : null}</div>}><Button size="small" danger type="primary">Safety: crisis protocol</Button></Popover>}
+        {crisisButton}
         {correcting && <b>Correcting answers</b>}
         {drafting && needed.length > 0 && <b>{missing === needed.length ? `${needed.length} required ${needed.length === 1 ? 'answer is' : 'answers are'} missing` : `${answers_(needed.length)} to correct or add`}</b>}
         <span className="rs-count">{done} of {total} answered</span>
@@ -386,12 +393,12 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const source = def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null;
 
   // The button at the top is the next step; words beside the paper only where somebody else is asked.
-  const next = pendingReview && step !== 'approve' ? 'A reviewer approves or returns it' : null;
+  const next = pendingReview && step !== 'approve' ? (extra.clinician_signs ? (view.clinician?.licensed ? `${view.clinician.name} reviews and signs it` : 'No licensed clinician can open this case') : 'A reviewer approves or returns it') : null;
   const level = (r as unknown as { level_of_care?: LevelOfCare | null }).level_of_care;
   const sud = r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer');
   const side = (
     <>
-      {next && <Side title="Next step"><p className="l-strong">{next}</p></Side>}
+      {next && <Side title="Next step"><p className="l-strong">{next}</p>{view.clinician && !view.clinician.licensed && <p><Link to={`/o/member/${r.member_id}`}>Add one to the care team</Link>, then <Button size="small" type="link" loading={busy === 'review'} onClick={() => void submitReview()}>send it again</Button></p>}</Side>}
       {!narrow && units.length > 1 && <Side title="Sections"><ul className="rs-sections">{units.map((u) => {
         const miss = missingIn(u); const count = u.fields.filter(answered).length;
         const state = miss ? 'is-miss' : count === u.fields.length ? 'is-done' : '';
@@ -406,6 +413,22 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       {screening && <ScreeningOverride open={overriding} onClose={() => setOverriding(false)} responseId={r.id} override={r.override} onDone={patched} />}
     </>
   );
+
+  // An assessment with an interview is held topic by topic while it is open; completed, it is read as the document below.
+  if (interview && evaluation) {
+    const others = grave.filter((a) => a.flag !== 'suicide_risk' || !crisis);
+    return (
+      <Page className="iv-page">
+        <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />
+        <Head title={narrow ? 'Assessment' : memberName ? `${memberName}’s ${title.charAt(0).toLowerCase() + title.slice(1)}` : title} tab={title} back={back} about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName ? `${memberName}’s record` : undefined} />{!narrow && <MemberFacts id={r.member_id} />}</span>} actions={<MoreActions items={menu} />} />
+        <Notice of={[proposedSituation(written.size), ...general.map((e): Situation => ({ tone: 'bad', title: e.message })), r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined }]} />{sensitive.dialog}
+        <Interview view={view} def={def} answers={answers} evaluation={evaluation} ctx={ctx} carried={extra.carried ?? null} memberName={memberName ?? 'The member'} onChange={onChange} confirm={confirm} save={async () => { window.clearTimeout(timer.current); await flush(); }}
+          reload={async () => { const next = await cGet<ResponseView>(`/responses/${r.id}`); versionRef.current = next.response.updated_at as string | undefined; setView(next); setAnswers(next.response.answers ?? {}); }}
+          showErrors={showErrors} marks={marks} saved={saveWords} busy={busy === 'complete' || busy === 'sign'} goTo={asked} onStop={() => void navigate(memberPath(r.member_id))} onFinish={() => void complete()}
+          safety={crisis || others.length ? <>{crisisButton}{others.map((a, i) => <p key={i}><Icon name="harm" /><span>{a.message}</span>{openFollowUp && <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link>}</p>)}</> : null} />
+      </Page>
+    );
+  }
 
   return (
     <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
@@ -434,6 +457,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
               <section className="rs-part l-mt32">
                 <h2>Signature</h2>
                 {r.signed_at ? <p><b>{r.signer_name}{r.signer_credentials ? `, ${r.signer_credentials}` : ''}</b><span className="rs-quiet">Signed {formatDateTime(r.signed_at)}</span></p> : <p className="rs-quiet">Not signed</p>}
+                {extra.clinician_name && <p className="ss-gap-top"><b>{extra.clinician_name}{extra.clinician_license ? `, ${extra.clinician_license}` : ''}</b><span className="rs-quiet">Signed as the clinician {formatDateTime(extra.reviewed_at)}</span></p>}
               </section>
             )}
             {(source || def.license?.attribution) && <footer className="rs-source">{source && <p>Source: {source}</p>}{def.license?.attribution && <p>{def.license.attribution}</p>}</footer>}
