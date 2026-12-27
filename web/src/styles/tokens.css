@@ -18,7 +18,7 @@
   --ss-focus: #2258c9; --ss-mask: rgba(16, 28, 48, 0.5);
   --ss-shadow: 0 0 0 1px rgba(24, 33, 47, 0.06), 0 4px 10px rgba(24, 33, 47, 0.06), 0 14px 32px rgba(24, 33, 47, 0.1);
   /* A panel lies on the page: a hairline and almost no shadow. */
-  --ss-shadow-card: 0 1px 2px rgba(24, 33, 47, 0.04);
+  --ss-shadow-card: 0 1px 2px rgba(24, 33, 47, 0.04); --ss-shadow-lift: 0 1px 2px rgba(24, 33, 47, 0.05), 0 8px 24px rgba(24, 33, 47, 0.07);
   /* Text: six sizes on screens, one more in a document */
   --ss-font: 'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-greeting: 30px; --ss-line-greeting: 38px; --ss-text-title: 26px; --ss-line-title: 34px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
@@ -44,7 +44,7 @@
   --ss-chart-1: #4f86ee; --ss-chart-2: #e8694e; --ss-chart-3: #22a897; --ss-chart-4: #c79320; --ss-chart-5: #a87bd0; --ss-chart-6: #7ba83a; --ss-chart-7: #e067a0; --ss-chart-rest: #7c8aa0; --ss-chart-grid: #2c3848; --ss-chart-base: #6b7890;
   --ss-chart-step-1: #2f5296; --ss-chart-step-2: #4676d3; --ss-chart-step-3: #6f9cf3; --ss-chart-step-4: #a9c5f8; --ss-chart-step-5: #e3edff;
   --ss-focus: #86adf5; --ss-mask: rgba(4, 6, 10, 0.66); --ss-frame: #121417;
-  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5); --ss-shadow-card: none;
+  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5); --ss-shadow-card: none; --ss-shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 /* Tablet sideways */
 @media (max-width: 1220px) { :root { --ss-menu: 208px; --ss-pad: 20px; --ss-side: 288px; --ss-col: 20px; --ss-sheet: 20px; --ss-touch: 40px; } }
