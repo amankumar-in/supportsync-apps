@@ -69,7 +69,7 @@ const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG
 
 /** `ask`: one question stands in front of every page (contact check, changed terms). The pages are not offered then: a menu that changes nothing looked broken. */
 /** The member pages that are redesigned and stand in the new frame: the person's face and name, and on a computer the pages down the side. */
-const FRESH = ['/my'];
+const FRESH = ['/my', '/my/messages'];
 
 function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask?: boolean }) {
   const { t, setLang, lang, wanted } = usePortal();
@@ -179,6 +179,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
         <nav aria-label={t.more}>{rest.map((tab) => page(tab, 20))}</nav>
         <nav aria-label={t.recordsPart} onClick={() => setMore(false)}><Link to="/my/settings/records" className="pt-link">{t.records}</Link><Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link></nav>
         <div className="pt-sheet-own">{language}{out}</div>
+        <div className="pt-sheet-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : null}<a href="/accessibility?for=member">{t.accessibility}</a></div>
       </Drawer>
     </div>
   );

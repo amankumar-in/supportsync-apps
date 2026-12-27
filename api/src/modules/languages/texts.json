@@ -1911,6 +1911,7 @@
  {"key":"site.stepTold","part":"site","en":"You told us. Your care team will check it.","es":"Usted nos avisó. Su equipo de atención lo revisará.","file":"web/src/portal/strings.ts"},
  {"key":"site.notes","part":"site","en":"Visit notes","es":"Notas de sus citas","file":"web/src/portal/strings.ts"},
  {"key":"site.noteRead","part":"site","en":"Read","es":"Leer","file":"web/src/portal/strings.ts"},
+ {"key":"site.visitNote","part":"site","en":"Read the visit note","es":"Leer la nota de la cita","file":"web/src/portal/strings.ts"},
  {"key":"site.noteHeld","part":"site","en":"This note is not shown here. You can ask us to look at that again.","es":"Esta nota no se muestra aquí. Puede pedirnos que revisemos esa decisión.","file":"web/src/portal/strings.ts"},
  {"key":"site.noteAsk","part":"site","en":"Ask us","es":"Pedirlo","file":"web/src/portal/strings.ts"},
  {"key":"site.noteAsked","part":"site","en":"We got your request.","es":"Recibimos su solicitud.","file":"web/src/portal/strings.ts"},
