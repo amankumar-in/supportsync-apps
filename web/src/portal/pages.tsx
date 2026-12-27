@@ -8,7 +8,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
+import { Row } from './todos';
 import { Face } from '../ui/Face';
 import { PaymentPlan, Receipts, Superbill, usePlan } from './bills';
 import { useChoices } from './booking';
@@ -438,24 +439,27 @@ export function SettingsPage({ me }: { me: Me }) {
   const helpers = useQuery({ queryKey: ['portal-helpers'], queryFn: () => papi<{ helpers: Helper[]; can_stop: boolean }>('/api/portal/helpers'), enabled: self && part === 'helpers' });
   const save = (patch: Partial<Prefs> & { app_language?: string }) => papi<Prefs>('/api/portal/prefs', { method: 'PUT', json: patch }).then(() => { void message.success(t.saved); return prefs.refetch(); }).catch((e: unknown) => void message.error(say(e, t)));
   const p = prefs.data;
-  const rows: Array<[string, string, boolean]> = [
-    ['/my/profile', t.profile, self], ['/my/settings/reach', t.reachMe, self], ['/my/settings/language', t.readLanguage, true], ['/my/settings/helpers', t.helpers, self],
-    ['/my/settings/sign-in', t.signInPart, true], ['/my/settings/records', t.recordsPart, true], ['/my/settings/grievance', t.grievancePart, true], ['/my/settings/refer', t.referPart, self], ['/my/settings/leave', t.leavePart, true],
+  const rows: Array<[string, string, boolean, IconName]> = [
+    ['/my/profile', t.profile, self, 'person'], ['/my/settings/reach', t.reachMe, self, 'bell'], ['/my/settings/language', t.readLanguage, true, 'translate'], ['/my/settings/helpers', t.helpers, self, 'group'],
+    ['/my/settings/sign-in', t.signInPart, true, 'lock'], ['/my/settings/records', t.recordsPart, true, 'shield'], ['/my/settings/grievance', t.grievancePart, true, 'flag'], ['/my/settings/refer', t.referPart, self, 'send'], ['/my/settings/leave', t.leavePart, true, 'signout'],
   ];
   if (!part) {
+    const who = me.acting?.name;
     return (
-      <>
-        <h1 className="pt-hello">{t.settings}</h1>
-        <ul className="pt-index">{rows.filter(([, , shown]) => shown).map(([to, label]) => <li key={to}><Link to={to} className="pt-row"><span>{label}</span><Icon name="right" /></Link></li>)}</ul>
-      </>
+      <div className="pt-page pt-settings">
+        <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.settings}</h1></header>
+        {/* Whose settings these are stands first, as on every page (a helper may act for several people). */}
+        {who && <section className="pt-card pt-whose-card"><Face name={who} size="head" /><span className="pt-row-words"><strong>{who}</strong><span>{self ? t.yourAccount : t.youHelp}</span></span></section>}
+        <Card><ul className="pt-rows">{rows.filter(([, , shown]) => shown).map(([to, label, , icon]) => <Row key={to} to={to} icon={icon} title={label} />)}</ul></Card>
+      </div>
     );
   }
   const title = rows.find(([to]) => to === `/my/settings/${part}`)?.[1];
   if (!title) return <Navigate to="/my/settings" replace />;
   return (
-    <>
+    <div className="pt-page pt-settings">
       <BackLink to="/my/settings" label={t.backSettings} />
-      <h1 className="pt-hello">{title}</h1>
+      <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{title}</h1></header>
       {part === 'language' && (
         <Card>
           <Radio.Group value={lang} onChange={(e) => { setLang(e.target.value as 'en' | 'es'); if (self) void papi('/api/portal/prefs', { method: 'PUT', json: { app_language: e.target.value } }).catch(() => undefined); }} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} className="pt-choices" />
@@ -512,7 +516,7 @@ export function SettingsPage({ me }: { me: Me }) {
       </Card>
         </>
       )}
-    </>
+    </div>
   );
 }
 
