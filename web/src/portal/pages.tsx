@@ -218,9 +218,9 @@ export function AppointmentsPage() {
       {q.data.upcoming.length > 1 && (
         <section className="pt-tile">
           <h2>{t.upcoming}</h2>
-          <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
+          <Collapse ghost className="pt-later" expandIconPlacement="end" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
             key: a.id,
-            label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
+            label: <div className="l-flex l-mid l-g16"><VisitDay a={a} /><div className="pt-row-words"><VisitLines a={a} /></div></div>,
             children: <VisitCard a={a} main={false} joinMinutes={q.data.join_minutes ?? 10} onDone={() => void q.refetch()} />,
           }))} />
           {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}

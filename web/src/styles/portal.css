@@ -539,3 +539,15 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 .pt-app:not(.is-earlier) .pt-main .ant-btn-primary:disabled { border-color: transparent; background: var(--ss-coral-soft); color: var(--ss-coral-text); }
 @media (max-width: 899px) { .pt-nones > ul { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-24) var(--ss-12); } .pt-nones > ul > li { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; } }
 .pt-app:not(.is-earlier) .pt-main .ant-radio-wrapper .ant-radio.ant-radio-checked { border-color: var(--ss-coral-fill); background: var(--ss-coral-fill); }
+/* Later visits: the same dated rows as past ones, each opens to its own steps. */
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item { border-top: 1px solid var(--ss-line); border-bottom: 0; border-radius: 0; }
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item:first-child { border-top: 0; }
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item > .ant-collapse-header { align-items: center; padding: var(--ss-16) 0; }
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item:first-child > .ant-collapse-header { padding-top: 0; }
+.pt-tile .pt-later .ant-collapse-content > .ant-collapse-content-box, .pt-tile .pt-later .ant-collapse-panel > .ant-collapse-body { padding: 0 0 var(--ss-16); }
+.pt-later .ant-collapse-header p { margin: 0; }
+.pt-later .ant-collapse-header .pt-when { font-size: var(--ss-text-body); font-weight: 600; }
+.pt-later .ant-collapse-header .pt-row-words { flex: 1; min-width: 0; }
+/* In a conversation the offer of a call stands on the left edge of the writing box, and the emergency numbers are in the page's color. */
+.pt-msgs .pt-call-me { align-self: flex-start; margin-inline-end: auto; width: auto; }
+.pt-msgs .pt-emergency a { color: var(--ss-coral-text); }
