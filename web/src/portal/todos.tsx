@@ -9,6 +9,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { formatMoney } from '../lib/format';
 import { ReadAloud } from '../platform/ReadAloud';
 import { Icon, type IconName } from '../ui/Icon';
+import { HomeScene } from './Scene';
 import { Face } from '../ui/Face';
 import { formatPhone } from '../lib/format';
 import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
@@ -64,7 +65,7 @@ function CareTeamTile() {
   return (
     <section className="pt-tile">
       <h2>{t.team}</h2>
-      <ul className="l-list">{team.people.map((x) => <li key={x.name + (x.role ?? '')} className="pt-person-row l-flex l-mid l-g12"><Face name={x.name} /><span className="pt-row-words"><strong>{x.name}</strong>{x.role && <span>{x.role}</span>}</span></li>)}</ul>
+      <ul className="l-list">{team.people.map((x) => <li key={x.name + (x.role ?? '')} className="pt-person-row l-flex l-mid l-g12"><Face name={x.name} size="head" /><span className="pt-row-words"><strong>{x.name}</strong>{x.role && <span>{x.role}</span>}</span></li>)}</ul>
       {team.office?.phone && <a href={`tel:${team.office.phone}`} className="pt-link"><Icon name="phone" size={20} /> {t.callUs(formatPhone(team.office.phone))}</a>}
     </section>
   );
@@ -99,8 +100,11 @@ export function HomePage({ me }: { me: Me }) {
   return (
     <div className="pt-home">
       <header className="pt-hero">
-        <h1>{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
-        <p>{count > 0 ? t.todoCount(count) : <><Icon name="ok" size={20} /> {t.todoNone}</>}</p>
+        <HomeScene />
+        <div className="pt-hero-words">
+          <h1>{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
+          {count > 0 ? <a href="#todo" className="pt-hero-do">{t.todoCount(count)} <Icon name="down" size={20} /></a> : <p><Icon name="ok" size={20} /> {t.todoNone}</p>}
+        </div>
       {d.appointmentsAvailable && (
         <section className="pt-tile is-visit">
           <h2>{t.nextVisit}</h2>
@@ -114,8 +118,8 @@ export function HomePage({ me }: { me: Me }) {
       <div className="pt-home-main">
         {me.welcome_text && <p className="pt-notice">{me.welcome_text}</p>}
         {count > 0 && (
-          <section>
-            <h2 className="pt-section">{t.todo}<b className="pt-count">{count}</b></h2>
+          <section className="pt-tile" id="todo">
+            <h2>{t.todo}<b className="pt-count">{count}</b></h2>
         <ul className="pt-rows">
           {signVisit && <Row onClick={openVisitConsent} busy={busy} icon="video" title={t.videoSign} line={`${longDate(signVisit.start, lang, signVisit.time_zone)}, ${clockTime(signVisit.start, lang, signVisit.time_zone)}`} />}
           {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" tone="sign" title={s.title} line={[s.paper ? t.paperComing : t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
@@ -127,27 +131,27 @@ export function HomePage({ me }: { me: Me }) {
           </section>
         )}
       {Boolean(d.news?.length) && (
-        <>
-          <h2 className="pt-section">{t.newTitle}</h2>
+        <section className="pt-tile">
+          <h2>{t.newTitle}</h2>
           <ul className="pt-rows">{d.news!.map((x) => (
             <Row key={`${x.kind}:${x.id}`} to={x.kind === 'message' ? `/my/messages?t=${x.id}` : x.kind === 'document' ? `/my/documents/${x.id}` : '/my/health'}
               icon={x.kind === 'message' ? 'chat' : x.kind === 'document' ? 'file' : 'vitals'}
               title={x.kind === 'message' ? t.newMessages(x.n) : x.kind === 'document' ? plainName(x.name, t) : t.newResults(x.n)}
               line={[x.kind === 'message' ? t.newFrom(x.name) : x.kind === 'document' ? t.newDocument : '', longDate(x.at, lang)].filter(Boolean).join(' · ')} />
           ))}</ul>
-        </>
+        </section>
       )}
       {d.sent.length > 0 && (
-        <>
-          <h2 className="pt-section">{t.sentTitle}</h2>
+        <section className="pt-tile">
+          <h2>{t.sentTitle}</h2>
           <ul className="pt-rows">{d.sent.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={todo.status === 'reported' ? 'clock' : 'ok'} title={todo.title} line={todo.status === 'reported' ? t.checking : t.checked} />)}</ul>
-        </>
+        </section>
       )}
       </div>
       <aside className="pt-home-side">
         {mayWrite && (
           <Link to={d.unread > 0 ? '/my/messages' : '/my/messages?new=1'} className="pt-tile is-write">
-            <Icon name="chat" size={24} />
+            <span className="pt-row-icon"><Icon name="chat" size={24} /></span>
             <span><strong>{d.unread > 0 ? t.newMessages(d.unread) : t.writeMessage}</strong><small>{t.team}</small></span>
             <Icon name="right" size={20} />
           </Link>

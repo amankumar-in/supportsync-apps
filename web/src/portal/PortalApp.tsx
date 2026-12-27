@@ -38,7 +38,7 @@ import { MessagesPage } from './messages';
 import { AppointmentsPage, BillsPage, CarePlanPage, ContactCheck, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
-import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
+import { CantSignInPage, ForgotPage, Frame, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 import { useSpanish } from '../lib/spanish';
@@ -50,8 +50,18 @@ const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPa
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
 
 function Elsewhere({ children }: { children: ReactNode }) {
+  const { t } = usePortal(); const navigate = useNavigate(); const queries = useQueryClient();
   const other = usePlaces().find((p) => p !== 'member');
-  return other ? <Navigate to={HOME[other]} replace /> : <>{children}</>;
+  if (!other) return <>{children}</>;
+  // Somebody who works here opened the member website: they are told so, and choose. Nobody is moved to another side without a word.
+  const asMember = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); queries.clear(); navigate('/my/sign-in'); };
+  return (
+    <Frame title={t.staffHere}>
+      <p className="ss-auth-lede">{t.staffHereWhy}</p>
+      <Button type="primary" size="large" block onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>
+      <Button size="large" block className="pt-gate-alt" onClick={() => void asMember()}>{t.asMember}</Button>
+    </Frame>
+  );
 }
 
 /** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
