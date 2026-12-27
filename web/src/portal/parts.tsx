@@ -11,6 +11,13 @@ export function Card({ title, icon, children, tone, mark, small, none }: { title
   return <section className={`pt-card${tone === 'do' ? ' is-do' : ''}${none ? ' is-none' : small ? ' is-small' : ''}`}>{title && <h2 className="pt-card-title">{mark ? <span className="pt-row-icon"><Icon name={mark} size={24} /></span> : icon}{title}</h2>}{children}</section>;
 }
 
+/** The parts of a page that have nothing on file, said together in one card: each with its mark, its name and that there is nothing. */
+export function Nones({ items }: { items: Array<{ mark: IconName; title: string; text: string } | false | null | undefined> }) {
+  const list = items.filter((x): x is { mark: IconName; title: string; text: string } => Boolean(x));
+  if (!list.length) return null;
+  return <section className="pt-card pt-nones"><ul className="l-list">{list.map((x) => <li key={x.title}><span className="pt-row-icon"><Icon name={x.mark} size={20} /></span><span className="pt-row-words"><strong>{x.title}</strong><span>{x.text}</span></span></li>)}</ul></section>;
+}
+
 /** The one way back on every page: an arrow and where it goes. A step inside a page gives `onClick` instead of `to`. */
 export function BackLink({ label, to, onClick }: { label: string; to?: string; onClick?: () => void }) {
   const words = <><Icon name="back" size={20} /> {label}</>;

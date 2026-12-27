@@ -19,14 +19,15 @@ export function AuthLanguage({ lang, label, onChange }: { lang: 'en' | 'es'; lab
   );
 }
 
-/** `picture` is an agency's own picture; `null` shows ours, and `undefined` none yet, so that ours does not flash before theirs. No words stand on it. */
-export function AuthShell({ brand, tools, footer, picture, children }: { brand: ReactNode; tools?: ReactNode; footer?: ReactNode; picture?: string | null; children: ReactNode }) {
+/** `picture` is an agency's own picture; `null` shows ours, and `undefined` none yet, so that ours does not flash before theirs. No words stand on it.
+ *  `art` stands in the photograph's place where a side has a face of its own (the member website's drawing), so that nobody takes one sign-in for the other. */
+export function AuthShell({ brand, tools, footer, picture, art, children }: { brand: ReactNode; tools?: ReactNode; footer?: ReactNode; picture?: string | null; art?: ReactNode; children: ReactNode }) {
   return (
     <ConfigProvider theme={SIZES}>
       <div className="ss-auth">
         <header className="ss-auth-top">{brand}<div className="ss-auth-tools">{tools}</div></header>
         <div className="ss-auth-panel" aria-hidden="true">
-          {picture ? <img src={picture} alt="" className="ss-auth-art" data-own /> : picture === null && <img {...AUTH_PHOTO} alt="" className="ss-auth-art" fetchPriority="high" />}
+          {picture ? <img src={picture} alt="" className="ss-auth-art" data-own /> : art ? art : picture === null && <img {...AUTH_PHOTO} alt="" className="ss-auth-art" fetchPriority="high" />}
         </div>
         <main className="ss-auth-main"><div className="ss-auth-form-wrap">{children}</div></main>
         <footer className="ss-auth-footer">{footer}</footer>

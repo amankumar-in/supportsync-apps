@@ -1,3 +1,4 @@
+import { WelcomeScene } from './Scene';
 import { enter as openSite } from '../lib/sign-in';
 // Getting in: setting the account up from an invitation link, and signing in afterwards.
 import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
@@ -26,9 +27,10 @@ export function Frame({ title, intro, children, agency, onLanguage }: { title: s
   useEffect(() => { document.title = `${title} · ${t.appName}`; }, [title, t.appName]); useEffect(() => { agencyHint.set(face?.slug); }, [face?.slug]);
   return (
     <AuthShell
-      brand={<div className="ss-auth-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div>}
+      brand={<div className="ss-auth-face l-flex l-mid l-g8">{!face?.logo && !asked.isLoading && <span className="pt-mark" aria-hidden><Icon name="home" size={20} /></span>}<OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div>}
       tools={<><AuthLanguage lang={lang} label={t.language} onChange={(value: Lang) => { onLanguage?.(); setLang(value); }} /></>}
       picture={null}
+      art={<div className="pt-welcome"><WelcomeScene /></div>}
       footer={<>
         {face?.phone ? <a href={`tel:${face.phone}`}>{t.callUs(formatPhone(face.phone))}</a> : <span />}
         <nav aria-label="SupportSync" className="ss-auth-links"><Link to="/accessibility">{t.accessibility}</Link></nav>
