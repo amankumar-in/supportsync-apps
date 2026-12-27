@@ -1,4 +1,5 @@
 // Beside a lead: whether the plan covers the person. The score is not on the screen for now; what counts toward it is kept.
+import { LoadError } from '../clinical/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, Modal } from 'antd';
 import { useState } from 'react';
@@ -14,6 +15,7 @@ import { Facts, Side, Status } from '../../ui/Page';
 
 export function LeadScore({ lead }: { lead: RecordRow }) {
   const q = useQuery({ queryKey: ['lead-score', lead.id, lead.updated_at], queryFn: () => act<{ on: boolean; total: number | null; lines: Array<{ label: string; points: number }> }>('get_lead_score', { lead_id: lead.id }) });
+  if (q.error && !(q.error instanceof ApiError && q.error.status === 403)) return <Side title="Score"><LoadError error={q.error} onRetry={() => void q.refetch()} /></Side>;
   if (!q.data?.on || !q.data.lines.length) return null;
   return <Side title={`Score ${q.data.total}`}><Facts items={q.data.lines.map((l) => [l.label, l.points > 0 ? `+${l.points}` : l.points])} /></Side>;
 }

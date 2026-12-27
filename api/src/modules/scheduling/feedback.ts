@@ -30,7 +30,7 @@ export async function feedbackPage(token: string) {
 }
 export async function giveFeedback(token: string, input: { rating: number; comment: string | null; language: 'en' | 'es' }) {
   const { row, agency } = await visitOf(token);
-  wroteHere({ memberId: row.member_id, where: 'Feedback after a visit', link: { open: 'Open member', to: `/o/member/${row.member_id}` }, staffId: row.staff_id });
+  wroteHere({ memberId: row.member_id, where: 'Feedback after a visit', link: { open: 'Open the member’s record', to: `/o/member/${row.member_id}` }, staffId: row.staff_id });
   if (await given(row)) throw conflict('You already answered. Thank you.');
   await createRecord(systemCtxFor(agency), 'visit_feedback', { event_id: row.id, member_id: row.member_id, staff_id: row.staff_id, appointment_type_id: row.appointment_type_id, booking_page_id: row.booking_page_id ?? null, rating: input.rating, comment: input.comment, language: input.language === 'es' ? 'spanish' : 'english', given_at: now().toISOString() }, { system: true });
   return { ok: true };

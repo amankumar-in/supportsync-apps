@@ -4,6 +4,7 @@ import { Alert, App, Button, Space, Switch, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../lib/api';
+import { LoadError } from '../clinical/shared';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
@@ -21,6 +22,7 @@ function Matches({ id, canAsk, manages, asked }: { id: string; canAsk: boolean; 
   const why = [...rows.flatMap((m) => m.stops).reduce((n, x) => n.set(x, (n.get(x) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 3);
   const none = <div className="fc-none"><strong>{rows.length ? 'No home can take the child now' : 'No homes on file'}</strong>{why.map(([x, n]) => <div key={x}>{x}: {n} {n === 1 ? 'home' : 'homes'}</div>)}<Link to={rows.length ? '/foster-care?tab=homes' : '/foster-care?tab=homes&new=1'}>{rows.length ? 'Open homes' : 'Add a home'}</Link></div>;
   const ask = (m: Match) => setDialog({ label: `Contact ${m.name}`, warning: m.conflicts.length ? `Does not match: ${m.conflicts.join('; ')}.` : null, asks: [{ key: 'reason', label: m.conflicts.length ? 'Reason for asking this home' : 'Note', type: 'textarea', required: m.conflicts.length > 0 }], run: async (v) => { await api(`/api/foster/requests/${id}/ask`, { json: { home_id: m.home_id, reason: v.reason ?? null } }); void message.success(`${m.name} added to calls`); } });
+  if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <>
       {rows.length > possible.length && <div className="cp-bar"><label className="cp-inline"><Switch size="small" checked={all} onChange={setAll} /> Show homes that cannot take the child ({rows.length - possible.length})</label></div>}

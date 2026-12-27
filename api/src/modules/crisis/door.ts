@@ -44,5 +44,5 @@ export function registerDoor(app: FastifyInstance, scopeOf: (request: FastifyReq
 }
 async function writerOf(request: FastifyRequest): Promise<Heard | null> {
   const { viewOn } = await import('../portal/service.js'); const v = viewOn(request); if (!v || v.preview) return null;
-  return { memberId: v.member.id, name: v.self ? null : v.actorName, where: 'Member website', link: { open: 'Open member', to: `/o/member/${v.member.id}` } };
+  return { memberId: v.member.id, name: v.self ? null : v.actorName, where: 'Member website', link: { open: 'Open the member’s record', to: `/o/member/${v.member.id}` } };
 }

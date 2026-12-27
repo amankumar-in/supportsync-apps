@@ -1,4 +1,6 @@
 // What plan files add to other records: the state's population flags on a case, and on a member which values a plan's file gave.
+import { ApiError } from '../../lib/api';
+import { LoadError } from '../clinical/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input } from 'antd';
 import { useState } from 'react';
@@ -17,6 +19,7 @@ const WORD: Record<string, string> = { yes: 'Yes', no: 'No', unknown: 'Not recor
 /** The populations a return file reports for a case. A person records them; a file never guesses. */
 export function CasePopulations({ episode }: { episode: RecordRow }) {
   const { can } = useMeta(); const client = useQueryClient(); const [open, setOpen] = useState(false); const key = ['exchange', 'populations', episode.id, episode.updated_at]; const query = useQuery({ queryKey: key, queryFn: () => act<Flags>('show_population_flags', { episode_id: episode.id }) }); const d = query.data;
+  if (query.error && !(query.error instanceof ApiError && query.error.status === 403)) return <Side title="Populations in plan files"><LoadError error={query.error} onRetry={() => void query.refetch()} /></Side>;
   if (!d?.applies) return null;
   const missing = d.flags.filter((f) => !f.answer).length; const yes = d.flags.filter((f) => f.answer === 'yes').map((f) => f.label);
   return (
@@ -33,7 +36,9 @@ export function CasePopulations({ episode }: { episode: RecordRow }) {
 
 interface Source { field: string; value: string; plan: string | null; file_id: string; file: string; on: string; row: number | null }
 export function PlanValues({ memberId }: { memberId: string }) {
-  const { field, option } = useMeta(); const query = useQuery({ queryKey: ['exchange', 'sources', memberId], queryFn: () => act<{ values: Source[]; may_open: boolean }>('show_plan_file_sources', { member_id: memberId }) }); const d = query.data; if (!d?.values.length) return null;
+  const { field, option } = useMeta(); const query = useQuery({ queryKey: ['exchange', 'sources', memberId], queryFn: () => act<{ values: Source[]; may_open: boolean }>('show_plan_file_sources', { member_id: memberId }) }); const d = query.data;
+  if (query.error && !(query.error instanceof ApiError && query.error.status === 403)) return <Side title="From plan files"><LoadError error={query.error} onRetry={() => void query.refetch()} /></Side>;
+  if (!d?.values.length) return null;
   const files = [...new Map(d.values.map((v) => [v.file_id, v])).values()];
   return <Side title="From plan files"><Facts items={files.map((f) => [<span key={f.file_id}>{f.plan ?? 'Health plan'}, {formatDate(f.on)}</span>, <span key="v">{d.values.filter((v) => v.file_id === f.file_id).map((v) => { const f2 = field('member', v.field); const name = f2?.label ?? 'Last primary care visit'; const said = !v.value ? '' : /^\d{4}-\d{2}-\d{2}/.test(v.value) ? formatDate(v.value) : option(f2?.picklist, v.value)?.label ?? v.value; return said ? `${name}: ${said}` : name; }).join('; ')}{d.may_open && <span className="bl-under"><Link to={paths.file(f.file_id)}>{f.file}</Link>{f.row ? `, row ${f.row}` : ''}</span>}</span>] as [React.ReactNode, React.ReactNode])} /></Side>;
 }
