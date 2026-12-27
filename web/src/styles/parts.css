@@ -534,6 +534,9 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* A line with an email address takes two rows, the same for every line; without one it is one row. */
 @media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: calc(var(--ss-48) * 3) minmax(0, 1fr); gap: 0 var(--ss-12); } }
 .rc-short li > * { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+/* What a cell holds never reaches past it: a day and time may wrap, a cut line is cut at the cell. */
+.rc-short li > * .ss-keep { white-space: normal; }
+.rc-short li > * .ant-typography-ellipsis { max-width: 100%; }
 .ss-details.rd-beside td.ant-descriptions-item { padding-block: var(--ss-4) 0 !important; }
 .rc-whole .at-next .at-planned { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .rc-whole .pg-main > .rc-tabs .pg-panel + .pg-panel, .rc-whole .rc-around { margin-top: var(--ss-8); }

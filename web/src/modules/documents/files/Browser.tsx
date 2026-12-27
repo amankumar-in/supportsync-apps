@@ -383,7 +383,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       {layout === 'list' ? (
         <RowMenus.Provider value={(key) => { const row = rows.find((r) => r.id === key); return row ? menuOf(row) ?? null : null; }}>
           <DataTable<BrowserRow> opens={{ run: openRow }} cards={[]}
-            className="dx-table" scroll={{ x: 'max-content' }} size={compact ? 'small' : 'middle'} rowKey="id" columns={phone ? [columns[0]!, ...(compact ? [columns[1]!] : []), columns.at(-1)!] : columns} dataSource={rows} loading={list.isLoading}
+            className="dx-table" scroll={phone ? undefined : { x: 'max-content' }} tableLayout={phone ? 'fixed' : undefined} size={compact ? 'small' : 'middle'} rowKey="id" columns={phone ? [columns[0]!, ...(compact ? [columns[1]!] : []), columns.at(-1)!] : columns} dataSource={rows} loading={list.isLoading}
             components={{ body: { row: MenuRow } }} onRow={(row) => drag(row)}
             onChange={onTable} showSorterTooltip={false}
             rowSelection={phone ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), getCheckboxProps: (row) => ({ disabled: row.rowType === 'folder', 'aria-label': `Select ${row.name}` }) }}
