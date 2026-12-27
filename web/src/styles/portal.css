@@ -551,3 +551,40 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 /* In a conversation the offer of a call stands on the left edge of the writing box, and the emergency numbers are in the page's color. */
 .pt-msgs .pt-call-me { align-self: flex-start; margin-inline-end: auto; width: auto; }
 .pt-msgs .pt-emergency a { color: var(--ss-coral-text); }
+/* Care plan: the member's own words lead on a warm panel; each goal is a card with a ring for how far it is and a checklist under it, the member's own steps with their button at the row's end; the team as even rows. */
+.pt-plan-top { display: grid; gap: var(--ss-16); padding: var(--ss-32); border-radius: var(--ss-radius-card); background: radial-gradient(120% 140% at 100% 0%, var(--ss-coral-soft) 0%, transparent 55%), var(--ss-coral-tint); }
+.pt-plan-words { margin: 0; display: grid; gap: var(--ss-8); }
+.pt-plan-words figcaption { color: var(--ss-coral-text); font-size: var(--ss-text-small); font-weight: 650; }
+.pt-plan-words blockquote { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); font-weight: 650; line-height: 1.2; color: var(--ss-ink); }
+.pt-plan-sum { margin: 0; max-width: 44rem; font-size: var(--ss-text-section); }
+.pt-plan-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--ss-12); }
+.pt-plan-facts > div { display: flex; align-items: flex-start; gap: var(--ss-12); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
+.pt-plan-facts > div > span:last-child { display: grid; gap: 2px; align-self: center; }
+.pt-plan-mark, .pt-reach-mark, .pt-todo-mark { flex: none; display: grid; place-items: center; border-radius: var(--ss-radius-pill); background: var(--ss-coral-soft); color: var(--ss-coral-text); }
+.pt-plan-mark { width: var(--ss-touch); height: var(--ss-touch); }
+.pt-reach-mark { width: var(--ss-face-large); height: var(--ss-face-large); }
+.pt-goal-head { display: flex; align-items: center; gap: var(--ss-16); }
+.pt-goal-head h3 { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-lead); font-weight: 650; line-height: 1.25; }
+.pt-goal-head p { margin: var(--ss-4) 0 0; color: var(--ant-color-text-secondary); }
+.pt-goal-head .ant-progress-text { color: var(--ss-ink); font-weight: 650; }
+.pt-todo, .pt-reach { list-style: none; margin: 0; padding: 0; justify-self: stretch; display: grid; }
+:is(.pt-todo, .pt-reach) > li { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-12) 0; }
+:is(.pt-todo, .pt-reach) > li + li { border-top: 1px solid var(--ss-line); }
+:is(.pt-todo, .pt-reach) > li:last-child { padding-bottom: 0; }
+.pt-todo-mark { width: var(--ss-touch); height: var(--ss-touch); background: var(--ss-coral-tint); }
+.pt-todo > li.is-yours > .pt-todo-mark { background: none; border: 2px solid var(--ss-coral-fill); }
+.pt-todo > li.is-yours > .pt-todo-mark.is-done { background: var(--ss-coral-fill); color: var(--ss-surface-raised); }
+.pt-todo-words { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pt-todo-words > span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pt-app:not(.is-earlier) .pt-main .pt-todo-do.ant-btn { flex: none; border-color: transparent; background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: 600; }
+.pt-reach .pt-link { flex: none; display: inline-flex; align-items: center; gap: var(--ss-4); white-space: nowrap; }
+@media (max-width: 600px) {
+  .pt-plan-top { padding: var(--ss-20) var(--ss-16); } .pt-plan-words blockquote { font-size: var(--ss-text-title); }
+  .pt-reach > li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--ss-12); row-gap: var(--ss-4); } .pt-reach > li > .pt-link { grid-column: 2; }
+  .pt-goal-head { align-items: flex-start; }
+}
+@media (max-width: 600px) {
+  .pt-todo > li.is-yours { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--ss-12); row-gap: var(--ss-12); padding-block: var(--ss-16); }
+  .pt-app:not(.is-earlier) .pt-main .pt-todo-do.ant-btn { grid-column: 2; justify-self: start; }
+  .pt-plan-facts > div { align-items: flex-start; }
+}
