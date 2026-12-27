@@ -9,10 +9,13 @@ import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { Icon } from '../ui/Icon';
+import { Face } from '../ui/Face';
 import { PaymentPlan, Receipts, Superbill, usePlan } from './bills';
 import { useChoices } from './booking';
 import { forgetPlan } from './offline';
 import { BackLink, Card, Typed } from './parts';
+import { HomeScene } from './Scene';
+import { CareTeamTile } from './team';
 import { GrievanceCard, RecordsCard } from './rights';
 import { PasskeyCard, SecurityCard, StopServiceCard } from './security';
 import { say } from './say';
@@ -54,6 +57,13 @@ export function VisitLines({ a }: { a: Appointment }) {
       <p className="pt-quiet">{[a.kind_name, a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · ')}</p>
     </>
   );
+}
+
+/** The day of a visit as a small calendar leaf, so that a list of visits is read by its days. */
+export function VisitDay({ a, past }: { a: Appointment; past?: boolean }) {
+  const { lang } = usePortal();
+  const part = (what: 'month' | 'day') => new Intl.DateTimeFormat(lang, { [what]: what === 'month' ? 'short' : 'numeric', timeZone: a.time_zone }).format(new Date(a.start));
+  return <span className={past ? 'pt-day is-past' : 'pt-day'} aria-hidden><small>{part('month')}</small><b>{part('day')}</b></span>;
 }
 
 // ---------- Messages ----------
@@ -99,7 +109,7 @@ function VisitCard({ a, main, onDone, joinMinutes }: { a: Appointment; joinMinut
   const run = async (work: () => Promise<unknown>, done: string) => { setBusy(true); try { await work(); void message.success(done); setAsking(null); setNote(''); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
   return (
     <Card>
-      <VisitLines a={a} />
+      <div className="pt-visit-top l-flex l-g16"><VisitDay a={a} /><div><VisitLines a={a} /></div></div>
       {a.place_locked && <Button type="link" className="pt-link" icon={<EnvironmentOutlined />} onClick={() => void papi('/api/portal/appointments/unlock', { json: {} }).then(() => queries.invalidateQueries()).catch((e: unknown) => void message.error(say(e, t)))}>{t.showPlace}</Button>}
       {a.offered && <Tag color="blue" variant="filled">{t.offered}</Tag>}
       {a.waiting_for_approval && <Tag color="gold" variant="filled">{t.waitingApproval}</Tag>}
@@ -174,27 +184,66 @@ export function AppointmentsPage() {
   const [all, setAll] = useState(false);
   const q = useQuery({ queryKey: ['portal-appointments'], queryFn: () => papi<{ available: boolean; upcoming: Appointment[]; past: Appointment[]; join_minutes?: number; offers?: Array<{ id: string; start: string; time_zone: string }> }>('/api/portal/appointments') });
   const choices = useChoices();
+  // Asked only for a person who may read their notes here; a helper without that part simply sees no note.
+  const notes = useQuery({ queryKey: ['portal-notes', 'quiet'], queryFn: () => papi<{ notes: Array<{ id: string; date: string; kind: string | null }> }>('/api/portal/notes', { quiet: true }), retry: false });
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
   const books = Boolean(choices.data && (choices.data.on || choices.data.groups.length > 0));
+  const next = q.data.upcoming[0];
+  // A signed note the member may read is offered with the visit of its day: what was done stands with the visit, not only under Health.
+  // Each note is offered once: with two visits on one day and one note, only the first of them carries it.
+  const dayOf = (a: Appointment) => new Intl.DateTimeFormat('en-CA', { timeZone: a.time_zone }).format(new Date(a.start));
+  const left = [...(notes.data?.notes ?? [])];
+  const noteFor = new Map(q.data.past.slice(0, 10).map((a) => { const i = left.findIndex((n) => n.date === dayOf(a)); return [a.id, i < 0 ? undefined : left.splice(i, 1)[0]] as const; }));
+  const noteOf = (a: Appointment) => noteFor.get(a.id);
+  // After Zocdoc (the next visit as the one large card, past ones as a dated list), One Medical and Headspace Care (the day as a leaf, one coral way to get a visit).
   return (
-    <>
-      <h1 className="pt-hello">{t.appointments}</h1>
-      {/* One way to get a visit: choose an open time. Asking the care team is for when no time fits, or when booking is off. */}
-      {books && <div className="pt-actions"><Link to="/my/appointments/book"><Button size="large" block>{t.bookVisit}</Button></Link></div>}
-      {q.data.available && <AskForVisit after={books} />}
+    <div className="pt-visits">
+      <header className="pt-page-head l-flex l-mid l-g16">
+        <h1 className="pt-hello">{t.appointments}</h1>
+        {/* One way to get a visit: choose an open time. Asking the care team is for when no time fits, or when booking is off. */}
+        {books && <Link to="/my/appointments/book"><Button type="primary" size="large" icon={<Icon name="edit" />}>{t.bookVisit}</Button></Link>}
+      </header>
+      {next && q.data.available && <AskForVisit after={books} />}
       {(q.data.offers ?? []).map((o) => <OfferCard key={o.id} offer={o} onDone={() => void q.refetch()} />)}
-      <h2 className="pt-section">{t.upcoming}</h2>
       {/* The next visit is the one open card. Later ones are a line each that opens (PORT-128). */}
-      {q.data.upcoming.length === 0 ? <Card><p className="pt-quiet">{t.noVisit}</p></Card> : <VisitCard key={q.data.upcoming[0]!.id} a={q.data.upcoming[0]!} main={!q.data.offers?.length} joinMinutes={q.data.join_minutes ?? 10} onDone={() => void q.refetch()} />}
-      {q.data.upcoming.length > 1 && <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
-        key: a.id,
-        label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
-        children: <VisitCard a={a} main={false} joinMinutes={q.data.join_minutes ?? 10} onDone={() => void q.refetch()} />,
-      }))} />}
-      {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
-      {q.data.past.length > 0 && <Collapse className="pt-past" items={[{ key: 'past', label: t.pastVisits(q.data.past.length), children: q.data.past.slice(0, 10).map((a) => <Card key={a.id}><VisitLines a={a} />{a.again && <div className="pt-actions"><Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button size="large">{t.bookAgain}</Button></Link></div>}</Card>) }]} />}
-    </>
+      {next ? <section className="pt-tile is-next"><h2>{t.nextVisit}</h2><VisitCard key={next.id} a={next} main={!q.data.offers?.length} joinMinutes={q.data.join_minutes ?? 10} onDone={() => void q.refetch()} /></section> : (
+        // With no visit planned the page is not left bare: the same warm panel as Home says so and offers the way to get one.
+        <section className="pt-hero is-none">
+          <HomeScene />
+          <div className="pt-hero-words"><h2>{t.noVisit}</h2>{q.data.available && <AskForVisit after={books} />}</div>
+        </section>
+      )}
+      {!next && q.data.past.length === 0 && <CareTeamTile lead />}
+      {q.data.upcoming.length > 1 && (
+        <section className="pt-tile">
+          <h2>{t.upcoming}</h2>
+          <Collapse className="pt-past pt-later" items={q.data.upcoming.slice(1, all ? undefined : 4).map((a) => ({
+            key: a.id,
+            label: [nearDay(a, t), longDate(a.start, lang, a.time_zone), clockTime(a.start, lang, a.time_zone), a.with_name ? t.with([a.with_name, a.with_role].filter(Boolean).join(', ')) : null, a.where ?? howText(a.how, t)].filter(Boolean).join(' · '),
+            children: <VisitCard a={a} main={false} joinMinutes={q.data.join_minutes ?? 10} onDone={() => void q.refetch()} />,
+          }))} />
+          {!all && q.data.upcoming.length > 4 && <Button size="large" block onClick={() => setAll(true)}>{t.showAllVisits(q.data.upcoming.length)}</Button>}
+        </section>
+      )}
+      {q.data.past.length > 0 && (
+        <section className="pt-tile">
+          <h2>{t.pastVisits(q.data.past.length)}</h2>
+          <ul className="pt-visit-list">
+            {q.data.past.slice(0, 10).map((a) => { const note = noteOf(a); return (
+              <li key={a.id} className="l-flex l-mid l-g16">
+                <VisitDay a={a} past />
+                <div className="pt-row-words"><VisitLines a={a} /></div>
+                <div className="pt-visit-after l-flex l-mid l-g8">
+                  {note && <Link to={`/my/file/note/${note.id}`} state={{ title: [note.kind, longDate(note.date, lang)].filter(Boolean).join(', ') }}><Button icon={<Icon name="file" />}>{t.visitNote}</Button></Link>}
+                  {a.again && <Link to={`/my/appointments/book?again=${encodeURIComponent(a.id)}`}><Button type="link">{t.bookAgain}</Button></Link>}
+                </div>
+              </li>
+            ); })}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -214,7 +263,7 @@ function AskForVisit({ after }: { after: boolean }) {
     finally { setBusy(false); }
   };
   if (done) return <Card><p className="pt-ok"><CheckCircleFilled /> {t.askVisitDone}</p></Card>;
-  if (!open) return after ? <Button type="link" className="pt-link pt-ask-us" onClick={() => setOpen(true)}>{t.askVisitInstead}</Button> : <div className="pt-actions"><Button size="large" block onClick={() => setOpen(true)}>{t.askVisit}</Button></div>;
+  if (!open) return after ? <Button type="link" className="pt-link pt-ask-us" onClick={() => setOpen(true)}>{t.askVisitInstead}</Button> : <div className="pt-actions"><Button type="primary" size="large" icon={<Icon name="edit" />} onClick={() => setOpen(true)}>{t.askVisit}</Button></div>;
   return (
     <Card>
       <h2 className="pt-section">{t.askVisit}</h2>
@@ -250,9 +299,9 @@ export function CarePlanPage() {
   if (plan.isLoading || team.isLoading) return <Loading />;
   const p = plan.data;
   return (
-    <>
-      <h1 className="pt-hello">{t.carePlan}</h1>
-      {plan.error ? <Trouble error={plan.error} retry={() => void plan.refetch()} /> : !p?.available ? <Card><p className="pt-quiet">{t.planOff}</p></Card> : !p.shared ? <Card><p className="pt-quiet">{t.planNone}</p></Card> : (
+    <div className="pt-page pt-plan">
+      <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.carePlan}</h1></header>
+      {plan.error ? <Trouble error={plan.error} retry={() => void plan.refetch()} /> : !p?.available ? <Card mark="tasks" title={t.planOff} none>{null}</Card> : !p.shared ? <Card mark="tasks" title={t.planNone} none>{null}</Card> : (
         <>
           {/* What the team typed stays as written; said once for the whole page. */}
           <Typed />
@@ -273,28 +322,28 @@ export function CarePlanPage() {
             </Card>
           ))}
           {oncePerPlan(p.goals ?? []).shared.length > 0 && (
-            <Card title={t.wholePlan}>
+            <Card title={t.wholePlan} mark="tasks">
               <ul className="pt-steps">{oncePerPlan(p.goals ?? []).shared.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who, a.how_often].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
             </Card>
           )}
         </>
       )}
       {Boolean(p?.referrals?.length) && (
-        <Card title={t.referralsTitle}>
+        <Card title={t.referralsTitle} mark="referrals">
           <ul className="pt-list">
             {p!.referrals!.map((r) => <li key={r.id}><span className="pt-list-main"><strong>{t.referralService[r.service] ?? t.referralService.other}</strong><span className="pt-meta">{[r.organization, longDate(r.sent_on, lang)].filter(Boolean).join(' · ')}</span><span>{t.referralStatus[r.status]}</span></span></li>)}
           </ul>
         </Card>
       )}
       {team.data && (team.data.office || team.data.people.length > 0) && (
-        <Card title={t.yourTeam}>
+        <Card title={t.yourTeam} mark="group">
           <ul className="pt-list">
-            {team.data.people.map((person) => <li key={person.name}><span className="pt-list-main"><strong>{person.name}</strong><span className="pt-meta">{[person.lead ? t.lead : null, person.role].filter(Boolean).join(' · ')}</span></span>{person.phone && <a className="pt-link" href={`tel:${person.phone}`}><PhoneOutlined /> {formatPhone(person.phone)}</a>}</li>)}
-            {team.data.office && <li><span className="pt-list-main"><strong>{team.data.office.name}</strong><span className="pt-meta">{t.office}</span></span>{team.data.office.phone && <a className="pt-link" href={`tel:${team.data.office.phone}`}><PhoneOutlined /> {formatPhone(team.data.office.phone)}</a>}</li>}
+            {team.data.people.map((person) => <li key={person.name}><Face name={person.name} size="head" /><span className="pt-list-main"><strong>{person.name}</strong><span className="pt-meta">{[person.lead ? t.lead : null, person.role].filter(Boolean).join(' · ')}</span></span>{person.phone && <a className="pt-link" href={`tel:${person.phone}`}><PhoneOutlined /> {formatPhone(person.phone)}</a>}</li>)}
+            {team.data.office && <li><span className="pt-row-icon"><Icon name="office" size={24} /></span><span className="pt-list-main"><strong>{team.data.office.name}</strong><span className="pt-meta">{t.office}</span></span>{team.data.office.phone && <a className="pt-link" href={`tel:${team.data.office.phone}`}><PhoneOutlined /> {formatPhone(team.data.office.phone)}</a>}</li>}
           </ul>
         </Card>
       )}
-    </>
+    </div>
   );
 }
 
