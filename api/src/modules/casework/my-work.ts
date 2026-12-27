@@ -12,6 +12,9 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { authEndingSql, caseOfAuthSql, contactsSql, lastContactSql, noContactSql } from './standing.js';
 import { isEcmSql } from './program-rules.js';
+import { contactDaysSql } from './case-facts.js';
+import { ownAssessmentOn } from '../planforms/assessment-choice.js';
+import { count } from '../../lib/words.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { restrictedReferrals } from '../intake/restricted.js';
@@ -41,6 +44,27 @@ async function weekOf(ctx: Ctx, weekStart: string): Promise<Array<Record<string,
   const names = memberIds.length ? await query<{ id: string; first_name: string; last_name: string }>(`select id, ${goesBySql('o_member')} as first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, memberIds]) : [];
   return mine.map((i) => { const open = rowOpened(i.row); const who = open && i.row.member_id ? names.find((n) => n.id === i.row.member_id) : undefined;
     return { id: i.row.id, title: open ? i.row.title : i.row.kind === 'appointment' ? 'Restricted appointment' : 'Restricted entry', start_at: i.start, end_at: i.end, member_id: who && seen.has(i.row.member_id!) ? i.row.member_id : null, kind: i.row.kind, status: i.row.status, first_name: who?.first_name ?? null, last_name: who?.last_name ?? null }; });
+}
+
+/** Whom to contact and when, at an agency with our own assessment: every member of the caseload whose contact is late, due today or due in the next seven days, with the reason in words, the goal to talk
+ *  about and a visit that is booked already. How often follows the signed contact tier (`contact_days`, case-facts.ts). It holds the members of `noContact` too, so a page shows one of the two lists. */
+async function contactsOf(ctx: Ctx, caseload: string, today: string, monthStart: string): Promise<Array<Record<string, unknown>>> {
+  const days = contactDaysSql('e'); const rows = await query<Record<string, unknown>>(
+    `select x.* from (select e.id as episode_id, e.member_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}, e.stage, e.acuity, e.contact_days as tier_days, ${days} as every_days, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time,
+            to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as last_contact_on, (${noContactSql('e', '$3::date')}) as none_this_month,
+            to_char(coalesce(e.next_contact_due, case when e.stage = 'outreach' then $4::date else e.acuity_set_on + ${days} end, $4::date), 'YYYY-MM-DD') as due_on
+       from o_episode e join o_member m on m.id = e.member_id where e.id in (${caseload}) and e.stage in ('outreach', 'enrolled') and m.date_of_death is null and $2::text is not null) x
+      where x.due_on <= $5 or (x.none_this_month and $6::boolean) order by x.due_on, x.last_name`, [ctx.agency.id, ctx.user.id, monthStart, today, addDays(today, 7), monthStart !== today]);
+  if (!rows.length) return []; const cases = rows.map((r) => r.episode_id); const people = rows.map((r) => r.member_id);
+  const goals = ctx.can('care_plan.view') ? await query<{ episode_id: string; id: string; goal: string }>(`select distinct on (p.episode_id) p.episode_id, g.id, g.goal from o_care_plan p join o_care_plan_goal g on g.agency_id = p.agency_id and g.care_plan_id = p.id and g.deleted_at is null and coalesce(g.status, '') not in ('met', 'discontinued')
+      where p.agency_id = $1 and p.episode_id = any($2::uuid[]) and p.status = 'active' and p.deleted_at is null order by p.episode_id, (select min(i.due_date) from o_care_plan_intervention i where i.agency_id = g.agency_id and i.goal_id = g.id and i.deleted_at is null and i.responsible_type = 'staff' and i.status in ('planned', 'in_progress')) nulls last, g.position nulls last`, [ctx.agency.id, cases]) : [];
+  const visits = ctx.can('calendar_event.view') ? await query<{ member_id: string; day: string }>(`select v.member_id, to_char(min(agency_day(v.agency_id, v.start_at)), 'YYYY-MM-DD') as day from o_calendar_event v where v.agency_id = $1 and v.member_id = any($2::uuid[]) and v.deleted_at is null and v.kind = 'appointment' and coalesce(v.status, '') !~ '^cancel|^rescheduled|^no_show|^completed' and agency_day(v.agency_id, v.start_at) between $3::date and $4::date group by 1`, [ctx.agency.id, people, today, addDays(today, 14)]) : [];
+  const TIER: Record<string, string> = { high: 'High tier', normal: 'Moderate tier', low: 'Low tier' }; const words = (day: unknown) => new Date(`${String(day)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return rows.map((r) => {
+    const every = Number(r.every_days); const byTier = Number(r.tier_days ?? 0) === every ? TIER[String(r.acuity)] : undefined; const goal = goals.find((g) => g.episode_id === r.episode_id); const visit = visits.find((v) => v.member_id === r.member_id)?.day ?? null; const late = String(r.due_on) < today;
+    const why = [r.stage === 'outreach' ? 'Outreach' : `${byTier ? `${byTier}: every` : 'Every'} ${count(every, 'day')}`, r.last_contact_on ? `last contact ${words(r.last_contact_on)}` : 'not reached yet', visit && `visit booked ${words(visit)}`].filter(Boolean).join(', ');
+    return { ...r, due_on: String(r.due_on), days_late: late ? Math.round((Date.parse(today) - Date.parse(String(r.due_on))) / 86_400_000) : 0, why, goal_id: goal?.id ?? null, goal: goal?.goal ?? null, visit_on: visit };
+  });
 }
 
 /** Every list is whole: the page shows its first lines, and its count is that of all of them. */
@@ -121,6 +145,7 @@ export async function myWork(ctx: Ctx) {
           and g.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))
         order by g.expires_on`, [A, me, today, addDays(today, consentDays)]),
   ]);
+  const contacts = (await ownAssessmentOn(A)) ? await contactsOf(ctx, caseload, today, monthStart) : null;
   // The state expects an average of three or more encounters a month across members: one figure for the caseload, never a mark on one member (TASK-228).
   const enrolled = await query<Record<string, unknown>>(
     `select e.id as episode_id, ${contactsSql('e', '$3::date', '$4::date')}::int as contacts from o_episode e join o_program p on p.id = e.program_id
@@ -143,6 +168,7 @@ export async function myWork(ctx: Ctx) {
     sections: {
       tasks: due.map((t) => { const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
       noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
+      ...(contacts ? { contacts: await openOnly('episode', contacts, 'episode_id') } : {}),
       missed: await openOnly('calendar_event', missed), proxies: await openOnly('member', proxies, 'member_id'),
     },
     week,

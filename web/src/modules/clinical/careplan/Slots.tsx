@@ -4,7 +4,7 @@ import { Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { Button, Checkbox, Dropdown, Popover, Select, type MenuProps } from 'antd';
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { quoted } from '../../../lib/quote';
@@ -38,6 +38,7 @@ function DateChip({ label, value, empty, on, late, save }: { label: string; valu
 const More = ({ items, label }: { items: MenuProps['items']; label: string }) => (items?.length ? <Dropdown trigger={['click']} menu={{ items }} placement="bottomRight"><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={label} /></Dropdown> : null);
 
 function GoalLine({ goal }: { goal: GoalRow }) {
+  const navigate = useNavigate();
   const t = useTools(); const { can, picklist } = useMeta(); const label = usePickLabel(); const today = useToday(); const index = t.view.goals.indexOf(goal); const open = isOpenGoal(goal); const late = open && overdue(goal.target_date, today);
   const set = (v: Record<string, unknown>) => void t.run(() => saveRow('care_plan_goal', goal.id, v)); const list = (key: string, pick: (v: string) => void): MenuProps['items'] => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label, onClick: () => pick(o.value) }));
   const ai = t.proposals.statusOf(goal.id); const pct = Math.round(Number(goal.progress_pct ?? 0));
@@ -54,6 +55,7 @@ function GoalLine({ goal }: { goal: GoalRow }) {
       {goal.withheld && <span className="pl-pair l-mid l-iflex l-g4"><Icon name="lock" />Not in the member’s copy</span>}
       {goal.met_on && <span>Met {formatDate(goal.met_on)}</span>}
       <More label={`More actions for goal ${index + 1}`} items={[
+        ...(can('release.own_assessment') && can('note.create') && open && t.view.plan.status === 'active' ? [{ key: 'n', label: 'Write note', onClick: () => navigate(`/notes/new?member=${String(t.view.plan.member_id)}&episode=${String(t.view.plan.episode_id)}&goal=${goal.id}`) }] : []),
         ...(t.progress ? [{ key: 'p', label: 'Record progress', onClick: () => t.record(goal) }] : []), ...(can('referral_out.create') && open ? [{ key: 'r', label: 'Refer out', onClick: () => t.refer(goal) }] : []),
         ...(t.edit ? [{ key: 'e', label: 'Edit all details', onClick: () => t.goalForm(goal) }, { key: 'w', label: goal.withheld ? 'Put in the member’s copy' : 'Leave out of the member’s copy', onClick: () => set({ withheld: !goal.withheld }) }, { key: 'pr', label: 'Priority', children: list('priority', (priority) => set({ priority })) }, { key: 'u', label: 'Move up', disabled: index === 0, onClick: () => t.move(goal, -1) }, { key: 'd', label: 'Move down', disabled: index === t.view.goals.length - 1, onClick: () => t.move(goal, 1) }, { type: 'divider' as const }, { key: 'x', label: 'Remove goal', danger: true, onClick: () => t.remove({ goal }) }] : []),
       ]} />

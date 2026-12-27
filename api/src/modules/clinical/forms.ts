@@ -35,7 +35,8 @@ import { formSettings, translationHash, type TranslationReview } from '../forms/
 import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
-import { EARLIER_EDITIONS, noteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
+import { EARLIER_EDITIONS, noteTemplates, ownNoteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
+import { ownAssessmentOn } from '../planforms/assessment-choice.js';
 import { assertChecked, assertMaySee, careManagerOf, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
@@ -64,10 +65,10 @@ const licenseText = (def: FormDefinition) => [def.license?.attribution, def.lice
 const seeded = new Set<string>();
 /** Adds the standard forms an agency does not have yet. Safe to run again: forms the agency already has are left alone. */
 export async function seedStandardForms(ctx: Ctx, force = false): Promise<{ created: string[] }> {
-  if (seeded.has(ctx.agency.id) && !force) return { created: [] };
+  const own = await ownAssessmentOn(ctx.agency.id); const mark = `${ctx.agency.id}:${own}`; if (seeded.has(mark) && !force) return { created: [] };
   const have = new Set((await query<{ key: string }>(`select key from o_form_definition where agency_id = $1`, [ctx.agency.id])).map((r) => r.key));
   const created: string[] = []; const as = asShipped(ctx);
-  for (const form of standardForms) {
+  for (const form of own ? [...standardForms, ...ownNoteTemplates] : standardForms) {
     const def = form.definition;
     if (have.has(def.key)) continue;
     const problems = checkDefinition(def);
@@ -83,7 +84,7 @@ export async function seedStandardForms(ctx: Ctx, force = false): Promise<{ crea
     created.push(def.key);
   }
   await newEditions(as);
-  seeded.add(ctx.agency.id);
+  seeded.add(mark);
   return { created };
 }
 

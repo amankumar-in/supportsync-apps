@@ -136,7 +136,7 @@ export async function answersWithFindings(ctx: Ctx, response: RecordRow): Promis
   for (const f of fields.values()) if (f.type === 'tool' && e.visible[f.key]) screens[f.tools?.some((t) => ['cage_aid', 'audit_c', 'dast10'].includes(t)) ? 'substance' : 'behavioral']!.push(f);
   const clear = new Set([...new Set(def.findings.map((f) => f.area))].filter((area) => { const keys = [...new Set(def.findings!.filter((f) => f.area === area).flatMap((f) => conditionFields(f.when).map((k) => k.split('.')[0]!)))].filter((k) => fields.has(k) && e.visible[k] && isInput(fields.get(k)!) && fields.get(k)!.type !== 'calculated' && !fields.get(k)!.optional).concat((screens[area] ?? []).map((f) => f.key)); return keys.length > 0 && keys.every(real) && !e.findings.some((f) => f.area === area); }));
   const said = (k: string) => (typeof e.values[k] === 'string' ? String(e.values[k]).trim() : ''); const own = ((Array.isArray(e.values.goals_top) ? e.values.goals_top : []) as Row[]).map((g) => String(g.goal ?? '').trim()).filter(Boolean);
-  const answers: Answers = { ...Object.fromEntries(Object.entries(given).filter(([k]) => e.visible[k] !== false)), strengths: [said('strengths_good_at'), said('strengths_coping')].filter(Boolean).join('\n'), member_goals: [...own, said('goals_one_thing'), said('goals_work_together')].filter(Boolean).join('\n') };
+  const answers: Answers = { ...Object.fromEntries(Object.entries(given).filter(([k]) => e.visible[k] !== false)), strengths: [said('strengths_good_at'), said('strengths_coping')].filter(Boolean).join('\n'), member_goals: [...new Set([...own, said('goals_one_thing'), said('goals_work_together')].filter(Boolean))].join('\n') };
   return { answers, closed: new Set([...fields.values()].filter((f) => f.sensitive).map((f) => f.key)), found: { list: e.findings, clear, minor: age !== null && age < 18 } };
 }
 
@@ -155,10 +155,12 @@ export async function clinicianFor(ctx: Ctx, episodeId: string | null): Promise<
   const types = setupOf(ctx.agency.settings).signers; const first = await supervisorOf(ctx, ctx.user.id, episodeId); const may = async (id: string) => id !== ctx.user.id && Boolean((await licenseOf(ctx, id, { types })).license) && (!episodeId || await opensRecord(ctx.agency.id, id, 'episode', episodeId));
   if (first && await may(first)) return first; for (const id of await ableTo(ctx.agency.id, 'notes.cosign')) { if (id !== first && await may(id)) return id; } return first === ctx.user.id ? null : first;
 }
-/** The tier that the clinician signed becomes the case's priority, with the reasons. */
+/** The longest time between contacts that a tier allows, by the case's acuity: once a week, three times a month and once a month (Form C, July 2026, page 18). */
+const TIER_DAYS: Record<string, number> = { high: 7, normal: 10, low: 30 };
+/** The tier that the clinician signed becomes the case's priority, with the reasons, and says how often to be in contact. */
 export async function tierToCase(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation, facts: Record<string, unknown>): Promise<void> {
   if (!response.episode_id || !def.contactTiers?.length) return; const s = await tierFor(ctx, String(response.episode_id), def, evaluation, facts); const t = s?.set.tiers.find((x) => x.key === evaluation.values.acuity_tier); if (!s || !t) return;
   const why = String(evaluation.values.acuity_why ?? '').trim(); const reasons = s.reasons.filter((r) => r.tier === t.key).map((r) => r.label); const words = [String(typeof t.label === 'string' ? t.label : t.label.en), ...(why ? [why] : reasons)].join('. ').slice(0, 300);
-  const [e] = await query<{ acuity: string | null; acuity_reason: string | null }>(`select acuity, acuity_reason from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, response.episode_id]); if (e?.acuity === t.acuity && e.acuity_reason === words) return;
-  await updateRecord(ctx, 'episode', String(response.episode_id), { acuity: t.acuity, acuity_reason: words, acuity_set_on: todayOf(ctx) }, { system: true, reason: `From ${String(response.form_name)} ${String(response.number)}` });
+  const days = TIER_DAYS[t.acuity] ?? null; const [e] = await query<{ acuity: string | null; acuity_reason: string | null; contact_days: number | null }>(`select acuity, acuity_reason, contact_days from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, response.episode_id]); if (e?.acuity === t.acuity && e.acuity_reason === words && Number(e.contact_days ?? 0) === (days ?? 0)) return;
+  await updateRecord(ctx, 'episode', String(response.episode_id), { acuity: t.acuity, acuity_reason: words, contact_days: days, acuity_set_on: todayOf(ctx) }, { system: true, reason: `From ${String(response.form_name)} ${String(response.number)}` });
 }

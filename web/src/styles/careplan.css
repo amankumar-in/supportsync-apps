@@ -175,6 +175,36 @@
 .pl-about dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .pl-about dd { margin: 0; color: var(--ss-ink); }
 
+/* The goals that the assessment suggests (GoalChoices): the goal at the left, its first tasks at the right; under each other on a phone. */
+.gc-when { margin: var(--ss-24) 0 0; color: var(--ant-color-text-secondary); }
+.gc h2 { display: flex; align-items: center; gap: var(--ss-12); margin: var(--ss-32) 0 var(--ss-12); font-size: var(--ss-text-lead); font-weight: 600; color: var(--ss-ink); }
+.gc section:first-child h2 { margin-top: var(--ss-16); }
+.gc-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--ss-coral-soft); color: var(--ss-coral-text); }
+.gc ul { list-style: none; margin: 0; padding: 0; }
+.gc section > ul > li { display: grid; grid-template-columns: 24px minmax(0, 5fr) 32px minmax(0, 6fr); gap: 0 var(--ss-12); padding: var(--ss-20) 0; border-top: 1px solid var(--ss-line); }
+.gc section > ul > li > .ant-checkbox-wrapper { align-self: start; margin-top: 2px; }
+.gc h3 { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; color: var(--ss-ink); }
+.gc-goal > p { margin: var(--ss-4) 0 0; }
+.gc-from { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.gc .pl-tasks { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: start; gap: var(--ss-4); }
+.gc .pl-tasks li:last-child { margin-bottom: 0; }
+.pl-drop.ant-btn { float: inline-start; }
+.gc .pl-first { justify-self: start; grid-column: 1 / -1; }
+.gc .is-off h3 { font-weight: 400; }
+.gc-edit.ant-btn { margin-top: -4px; }
+.gc .pl-tasks li { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; margin-bottom: var(--ss-4); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.pl-task { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-12); padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.pl-task > span { flex: 1 1 16rem; }
+.pl-task time { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }
+@media (hover: hover) { .pl-task:hover > span { text-decoration: underline; } }
+@media (max-width: 767px) {
+  .gc section > ul > li { grid-template-columns: 24px minmax(0, 1fr) 32px; }
+  .gc .pl-tasks { grid-column: 2 / -1; margin-top: var(--ss-12); }
+  /* A task is removed in its own window here: fewer signs on a small screen. */
+  .gc .pl-tasks .pl-x { display: none; }
+  .gc .pl-tasks li { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* The steps of a reworded goal, to be looked at once more. */
 .pl-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: 0; }
 .pl-steps > span { flex: 1 1 60%; }

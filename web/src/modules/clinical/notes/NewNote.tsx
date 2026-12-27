@@ -44,6 +44,8 @@ export function NewNote() {
   const templates = useClinical<{ forms: FormRow[]; default_template_id: string | null }>(['note-templates', type ?? '', programId], !quick && type ? `/note-templates?noteType=${encodeURIComponent(type)}${programId ? `&programId=${programId}` : ''}` : null);
   const authorizations = useRecords('authorization', { filters: [{ field: 'episode_id', op: 'eq', value: episodeId }, { field: 'status', op: 'in', value: ['approved', 'partial'] }], pageSize: 20 }, Boolean(episodeId) && !quick && can('authorization.view'));
   const settings = useClinicalSettings(); const sites = useRecords('site', { sort: [{ field: 'name', dir: 'asc' }], pageSize: 100 }, !quick && can('site.view')).data?.records ?? [];
+  // A note that is opened from a goal is about it, and starts in the DIRT format (offered with our own assessment).
+  const goalId = params.get('goal'); const goal = useRecord('care_plan_goal', goalId ?? undefined); const about = goalId && goal.data?.member_id === memberId ? goal.data : null;
   const [busy, setBusy] = useState<'new' | 'copy' | null>(null); const [problem, setProblem] = useState<string | null>(null); const started = useRef(false);
   const [mustBook, setMustBook] = useState<string | null>(null);
 
@@ -63,7 +65,7 @@ export function NewNote() {
   // The template: the one asked for, then the type's own, then the one used last for this type.
   useEffect(() => {
     if (!templates.data) return; const offered = (id: string | null | undefined) => (id && templates.data.forms.some((f) => f.id === id) ? id : undefined);
-    form.setFieldsValue({ template_form_id: offered(params.get('template')) ?? offered(templates.data.default_template_id) ?? offered(last.templates?.[type ?? '']) ?? '' });
+    form.setFieldsValue({ template_form_id: offered(params.get('template')) ?? (goalId ? templates.data.forms.find((f) => f.key === 'note_dirt')?.id : undefined) ?? offered(templates.data.default_template_id) ?? offered(last.templates?.[type ?? '']) ?? '' });
   }, [templates.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (values: Values) => {
@@ -72,6 +74,7 @@ export function NewNote() {
       const { template_form_id, narrative, ...rest } = values;
       const body: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && v !== ''));
       if (template_form_id) body.template_form_id = template_form_id;
+      if (about) body.goal_id = about.id;
       // The task this note does the work of is completed when the note is signed.
       if (task.data && (!task.data.member_id || task.data.member_id === body.member_id)) body.from_task_id = task.data.id;
       if (quick) Object.assign(body, { narrative: narrative?.trim() || null, ...(values.encounter_status !== 'completed' ? { billable: false, start_time: undefined, end_time: undefined, duration_minutes: undefined } : {}) });
@@ -133,6 +136,7 @@ export function NewNote() {
             <Select allowClear={!open.length} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: episodeLabel(e) }))} />
           </Form.Item>
         )}
+        {about && <p className="nt-provider">Goal: <b>{String(about.goal)}</b></p>}
         <div className="nt-pair">
           <Form.Item name="type" label="Note type" rules={[{ required: true, message: 'Note type is required.' }]}><PicklistInput picklist="note_type" /></Form.Item>
           <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>

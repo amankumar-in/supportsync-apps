@@ -4,9 +4,9 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, Form, Input, InputNumber, Typography } from 'antd';
 import { ListWords, PicklistInput } from '../../../platform/FieldInput';
 
-export interface GoalDraft { title?: string | null; text: string; domain: string; problem?: string | null; measurable?: string | null; target_days?: number | null; objectives: Array<{ text: string; days?: number | null }>; interventions: Array<{ description: string; responsible_type?: string | null; frequency?: string | null }>; core_services: string[] }
+export interface GoalDraft { title?: string | null; text: string; domain: string; problem?: string | null; measurable?: string | null; target_days?: number | null; objectives: Array<{ text: string; days?: number | null }>; interventions: Array<{ description: string; responsible_type?: string | null; frequency?: string | null; /** Days until it is due: an action of staff with a date becomes a task at approval. */ days?: number | null }>; core_services: string[] }
 /** Takes the empty rows of the form away. */
-export const cleanGoal = (v: Partial<GoalDraft>): GoalDraft => ({ title: v.title?.trim() || null, text: (v.text ?? '').trim(), domain: v.domain ?? 'other', problem: v.problem?.trim() || null, measurable: v.measurable?.trim() || null, target_days: v.target_days ?? null, objectives: (v.objectives ?? []).filter((o) => o?.text?.trim()).map((o) => ({ text: o.text.trim(), days: o.days ?? null })), interventions: (v.interventions ?? []).filter((a) => a?.description?.trim()).map((a) => ({ description: a.description.trim(), responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency?.trim() || null })), core_services: v.core_services ?? [] });
+export const cleanGoal = (v: Partial<GoalDraft>): GoalDraft => ({ title: v.title?.trim() || null, text: (v.text ?? '').trim(), domain: v.domain ?? 'other', problem: v.problem?.trim() || null, measurable: v.measurable?.trim() || null, target_days: v.target_days ?? null, objectives: (v.objectives ?? []).filter((o) => o?.text?.trim()).map((o) => ({ text: o.text.trim(), days: o.days ?? null })), interventions: (v.interventions ?? []).filter((a) => a?.description?.trim()).map((a) => ({ description: a.description.trim(), responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency?.trim() || null, days: a.days ?? null })), core_services: v.core_services ?? [] });
 
 export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
   return (
@@ -48,6 +48,7 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
                       <div className="clp-form-grid">
                         <Form.Item name={[field.name, 'responsible_type']} label="Responsible party" initialValue="staff"><PicklistInput picklist="responsible_type" /></Form.Item>
                         <Form.Item name={[field.name, 'frequency']} label="Frequency"><ListWords picklist="action_frequency" /></Form.Item>
+                        <Form.Item name={[field.name, 'days']} label="Due in days"><InputNumber min={0} max={3650} className="ss-full" /></Form.Item>
                       </div>
                     </div>
                   ))}

@@ -121,6 +121,12 @@ noteTemplates.push(
   headings('note_supervision', 'Supervision note', 'What was discussed in supervision.', [['topics', 'Topics'], ['cases', 'Cases discussed'], ['guidance', 'Guidance given'], ['follow_up', 'Follow-up']], ['supervision']),
 );
 
+/** Comes with our own assessment (release flag `own_assessment`, forms.ts). A note opened with it from a goal starts with the goal, the need behind it and the next open task (`goalStart` in notes.ts). */
+export const ownNoteTemplates: StandardForm[] = [{ category: 'note_template', definition: template('note_dirt', 'DIRT note', 'Describe, Intervention, Response, Treatment plan.', [
+  long('describe', 'Describe: why you were in contact, and what was said and seen', { required: true }), long('intervention', 'Intervention: what you did', { required: true }),
+  long('response', 'Response: how the member responded', { required: true }), long('treatment_plan', 'Treatment plan: what happens next', { required: true }),
+]) }];
+
 // Safety and crisis plans (CLIN-159). The best known safety planning form is under copyright and needs its authors' permission
 // to build into a record, so these headings are SupportSync's own words. 988 is the national Suicide and Crisis Lifeline.
 const plan = (key: string, title: string, description: string, names: Array<[string, string]>): StandardForm =>

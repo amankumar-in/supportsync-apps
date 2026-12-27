@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { z } from 'zod';
 import { hiddenFields } from '../../platform/fields.js';
 import { stillToCome } from '../../lib/agency-date.js';
 import { reachOf } from '../../platform/staff-roles.js';
@@ -153,15 +154,24 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
   return out;
 }
 
+/** A DIRT note that is opened from a goal starts with why: the goal, the need behind it as the plan words it, and the next open action. What happened is written by the author. */
+async function goalStart(ctx: Ctx, templateId: string, goal: RecordRow): Promise<Answers | null> {
+  const [form] = await query<{ key: string }>(`select key from o_form_definition where agency_id = $1 and id = $2`, [ctx.agency.id, templateId]); if (form?.key !== 'note_dirt') return null;
+  const [next] = await query<{ description: string }>(`select description from o_care_plan_intervention where agency_id = $1 and goal_id = $2 and deleted_at is null and responsible_type = 'staff' and status in ('planned', 'in_progress') order by due_date nulls last, position nulls last limit 1`, [ctx.agency.id, goal.id]); const line = (v: unknown) => String(v ?? '').trim().replace(/\.$/, '');
+  return { describe: `Goal: ${line(goal.goal)}.${line(goal.problem) ? ` Need: ${line(goal.problem)}.` : ''}\n`, ...(next ? { treatment_plan: `Next: ${line(next.description)}.` } : {}) };
+}
+
 export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
   if (input.member_id) { await assertTraineeSupervised(ctx); await assertDisclosed(ctx, String(input.member_id)); }
   assertCan(ctx, 'note.create');
   if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Enter why this note is restricted.');
-  const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
-  const started = await withTypeDefaults(ctx, input);
+  const { goal_id: goalId, ...given } = input; const goal = goalId ? await getRecord(ctx, 'care_plan_goal', z.uuid().parse(goalId)) : null;
+  const links = await checkGoalLinks(ctx, input.member_id, input.goal_links ?? (goal ? [{ goal_id: goal.id }] : undefined));
+  const started = await withTypeDefaults(ctx, given);
   // A template that is not approved or not assigned to this kind of note does not open with it; the note starts blank.
   const templateSkipped = started.template_form_id ? await templateRefusal(ctx, String(started.template_form_id), { noteType: started.type as string, programId: (started.program_id as string | undefined) ?? undefined }) : null;
   if (templateSkipped) delete started.template_form_id;
+  if (goal && started.template_form_id && !started.content) { const start = await goalStart(ctx, String(started.template_form_id), goal); if (start) started.content = start; }
   const patch = await withTemplate(ctx, { ...started, ...(links ? { goal_links: links } : {}), ...(input.next_steps ? { next_steps: await checkSteps(ctx, input.next_steps, input.sensitive === true, input.member_id) } : {}), ...(input.attached ? { attached: await checkAttached(ctx, input.member_id, input.attached, input.sensitive === true) } : {}) }, null);
   const { template_version, ...rest } = patch;
   let note = await createRecord(ctx, 'note', rest);

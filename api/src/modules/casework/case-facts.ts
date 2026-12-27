@@ -8,9 +8,9 @@ import { attemptCountsSql, IN_PERSON_METHODS, outreachMade, outreachMet, outreac
 import { provenContactSql } from './standing.js';
 
 export const NEXT_CONTACT_DAYS = 30;
-/** How many days may pass between contacts: the program's own number for the case's acuity, else 30. */
-export const contactDaysSql = (e: string): string => `coalesce((select nullif(case ${e}.acuity when 'low' then p.contact_days_low when 'normal' then p.contact_days_normal when 'high' then p.contact_days_high when 'urgent' then p.contact_days_urgent end, 0)
-  from o_program p where p.agency_id = ${e}.agency_id and p.id = ${e}.program_id), ${NEXT_CONTACT_DAYS})::int`;
+/** How many days may pass between contacts: what the signed contact tier of the assessment asks for (`contact_days` on the case) or the program's own number for the case's acuity, whichever is shorter, else 30. */
+export const contactDaysSql = (e: string): string => `coalesce(least(${e}.contact_days, (select nullif(case ${e}.acuity when 'low' then p.contact_days_low when 'normal' then p.contact_days_normal when 'high' then p.contact_days_high when 'urgent' then p.contact_days_urgent end, 0)
+  from o_program p where p.agency_id = ${e}.agency_id and p.id = ${e}.program_id)), ${NEXT_CONTACT_DAYS})::int`;
 /** When a person last spoke with or saw the member: proven by a signed note or an attempt that reached them, or the day a prior system gave. */
 const lastSql = (e: string): string => `greatest(${provenContactSql(e)}, ${e}.prior_contact_on)`;
 /** The next contact: a day that a person chose and that still lies after the last contact, else the program's number of days after it. Nobody is due for a contact on a closed case; reopened, it has its date again. */
@@ -46,7 +46,7 @@ const own = (...fields: string[]) => (c: Change) => (c.type === 'created' || c.t
 export const CONTACT = 'case_contact', OUTREACH = 'case_outreach', ANSWERS = 'case_answers', DONE = 'case_done';
 defineCopy({
   key: CONTACT, reason: 'Contacts on file', object: 'episode', first: keepByHand, sets: { last_contact_on: lastSql, next_contact_due: nextSql }, byHand: { next_contact_due: 'next_contact_set' },
-  follows: { episode: own('stage', 'acuity', 'program_id', 'next_contact_due', 'next_contact_set', 'prior_contact_on'), note: (c) => both(c, 'episode_id'), outreach_attempt: (c) => both(c, 'episode_id'),
+  follows: { episode: own('stage', 'acuity', 'contact_days', 'program_id', 'next_contact_due', 'next_contact_set', 'prior_contact_on'), note: (c) => both(c, 'episode_id'), outreach_attempt: (c) => both(c, 'episode_id'),
     member: (c) => (c.changes.date_of_death ? casesOf(c, c.record.id) : []),
     program: (c) => (Object.keys(c.changes).some((k) => k.startsWith('contact_days_')) ? casesIn(c, c.record.id) : []) },
 });
