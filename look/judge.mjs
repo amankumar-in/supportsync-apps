@@ -12,8 +12,10 @@ const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.ur
 const [shots, real, record] = process.argv.slice(2); const MODEL = 'claude-opus-5-6'; const ASK = fs.readFileSync(new URL('./judge.md', import.meta.url), 'utf8');
 /** After so many refused pages nobody goes on looking: there is enough to do. */
 const ENOUGH = 6;
-const seen = JSON.parse(fs.readFileSync(path.join(shots, 'seen.json'), 'utf8')); const book = path.join(record, 'record.json'); const said = fs.existsSync(book) ? JSON.parse(fs.readFileSync(book, 'utf8')) : { refused: [], last: {} };
-const browser = await chromium.launch(); const tab = await browser.newPage(); const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+// Several computers share the pages. A part that is missing would be a page nobody looked at.
+const lists = fs.readdirSync(shots).filter((f) => /^seen-\d+-of-\d+\.json$/.test(f)); if (!lists.length || lists.length !== Number(/of-(\d+)/.exec(lists[0])[1])) throw new Error(`Only ${lists.length} parts of the pictures arrived.`);
+const seen = lists.flatMap((f) => JSON.parse(fs.readFileSync(path.join(shots, f), 'utf8'))); const book = path.join(record, 'record.json'); const said = fs.existsSync(book) ? JSON.parse(fs.readFileSync(book, 'utf8')) : { refused: [], last: {} };
+const browser = await chromium.launch({ channel: process.env.BROWSER }); const tab = await browser.newPage(); const shuffle = (a) => a.map((x) => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
 const resize = async (file, width, to) => fs.writeFileSync(to, Buffer.from(await tab.evaluate(async ([s, type, w]) => {
   const i = new Image(); i.src = `data:${type};base64,${s}`; await i.decode(); const h = Math.round((i.height * w) / i.width); const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, w, h); return c.toDataURL('image/png').split(',')[1];
 }, [fs.readFileSync(file).toString('base64'), file.endsWith('.webp') ? 'image/webp' : 'image/png', width]), 'base64'));
@@ -48,12 +50,14 @@ for (const x of seen) {
 }
 const left = () => jobs.length > 0 && no < ENOUGH && !nobody;
 await Promise.all(Array.from({ length: 4 }, async () => { while (left()) {
-  const x = jobs.shift(); try { let a = await ask(x); if (a.proud) a = await ask(x); result.push({ ...x, ok: a.proud, why: a.why }); if (a.proud) said.last[x.key] = x.small; else { no++; said.refused.push({ key: x.key, print: x.small, why: a.why, at: new Date().toISOString() }); } } catch (e) { nobody = e.message; }
+  const x = jobs.shift(); try { const two = await Promise.all([ask(x), ask(x)]); const a = two.find((y) => !y.proud) ?? two[1]; result.push({ ...x, ok: a.proud, why: a.why }); if (a.proud) said.last[x.key] = x.small; else { no++; said.refused.push({ key: x.key, print: x.small, why: a.why, at: new Date().toISOString() }); } } catch (e) { nobody = e.message; }
 } })); await browser.close();
 fs.mkdirSync(record, { recursive: true }); said.refused = said.refused.slice(-600); fs.writeFileSync(book, JSON.stringify(said));
 
 const name = (x) => `${x.page.replace('first:', 'a record of ')}${x.who === 'admin' ? '' : ` (${x.who.replace('_', ' ')})`}, ${x.size}${x.view > 1 ? `, screen ${x.view}` : ''}`; const bad = result.filter((x) => !x.ok);
 const lines = nobody && !bad.length ? ['**Nobody could look at the pages, so nothing goes online.**', '', nobody] : bad.length ? ['**Not good enough to go online.** Somebody who does not know the project saw these pages beside real apps:', '', ...bad.map((x) => `- **${name(x)}**: ${x.why}`), ...(jobs.length ? ['', `${jobs.length} more changed views were not looked at.`] : [])]
-  : [result.length ? `**Looks good.** ${result.length} changed views passed beside real apps.` : '**Nothing looks different.**', '', ...result.map((x) => `- ${name(x)}: ${x.why}`)];
+  : [result.length ? `**Looks good.** ${result.length} changed views passed beside real apps.` : '**Nothing looks different on the pages the camera opened.**', '', ...result.map((x) => `- ${name(x)}: ${x.why}`)];
+// Pages that the change reaches and the camera does not open. They are told by name, so that nobody takes silence for a yes.
+const away = path.join(shots, 'unseen.json'); const unseen = fs.existsSync(away) ? JSON.parse(fs.readFileSync(away, 'utf8')) : []; if (unseen.length) lines.push('', `**Not looked at:** ${unseen.slice(0, 12).map((x) => `\`${x}\``).join(', ')}${unseen.length > 12 ? ` and ${unseen.length - 12} more` : ''}. This change reaches ${unseen.length === 1 ? 'this page, and' : 'these pages, and'} the camera does not open ${unseen.length === 1 ? 'it' : 'them'}. Look at ${unseen.length === 1 ? 'it' : 'them'} yourself.`);
 if (known.all) lines.push('', `Of the real apps beside them, ${known.yes} of ${known.all} passed.`);
 fs.writeFileSync(path.join(shots, 'answer.md'), `${lines.join('\n')}\n`); console.log(lines.join('\n')); process.exit(bad.length ? 1 : nobody ? 2 : 0);

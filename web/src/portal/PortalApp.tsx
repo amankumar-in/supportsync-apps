@@ -69,7 +69,7 @@ const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG
 
 /** `ask`: one question stands in front of every page (contact check, changed terms). The pages are not offered then: a menu that changes nothing looked broken. */
 /** The member pages that are redesigned and stand in the new frame: the person's face and name, and on a computer the pages down the side. */
-const FRESH = ['/my', '/my/messages', '/my/appointments', '/my/insurance'];
+const FRESH = ['/my', '/my/messages', '/my/appointments', '/my/insurance', '/my/settings', '/my/documents'];
 
 function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask?: boolean }) {
   const { t, setLang, lang, wanted } = usePortal();
