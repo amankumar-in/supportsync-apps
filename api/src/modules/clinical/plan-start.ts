@@ -21,7 +21,7 @@ import type { FiredFinding } from './forms-eval.js';
 import { countedAnswers, readsAnswers } from './forms.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { stepsMadeFor } from './goal-steps.js';
-import { FIRST, FIRST_DAYS, FIRST_TASKS, OWN_GOALS, URGENT_DAYS } from './own-goals.js';
+import { FIRST, FIRST_DAYS, FIRST_GOALS, FIRST_TASKS, HEALTH_GOALS, OWN_GOALS, URGENT_DAYS } from './own-goals.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
 import { addDays, carePlanDomains, planArea, saysNoNeed, toDay } from './rules.js';
 import { assistantScope } from '../assistant/scope.js';
@@ -39,7 +39,7 @@ const Goal = z.object({
 });
 export type PlanGoal = z.infer<typeof Goal>;
 interface Source { kind: 'assessment' | 'screening' | 'template' | 'note' | 'transcript'; label: string; quote?: string | null; path?: string | null }
-export interface Proposed extends PlanGoal { key: string; sources: Source[]; /** Library goals that also fit this need. */ others?: Array<{ id: string; title: string }>; /** What the member said to help with it, in our own assessment. Only “now” is chosen from the start; the others stay on offer. */ wants?: 'now' | 'later' | 'no' | null; next?: string | null; /** Told in private by somebody under 18: a goal on the plan can be read by a parent, so a person decides whether it stands there. */ private?: boolean; /** More that staff can do for it, not chosen from the start. */ ideas?: string[] }
+export interface Proposed extends PlanGoal { key: string; sources: Source[]; /** Library goals that also fit this need. */ others?: Array<{ id: string; title: string }>; /** What the member said to help with it, in our own assessment. Only “now” is chosen from the start; the others stay on offer. */ wants?: 'now' | 'later' | 'no' | null; next?: string | null; /** Told in private by somebody under 18: a goal on the plan can be read by a parent, so a person decides whether it stands there. */ private?: boolean; /** More that staff can do for it, not chosen from the start. */ ideas?: string[]; /** One of the few that a plan from our own assessment starts with. */ first?: boolean }
 export interface Proposal { from: 'assessment' | 'template' | 'ai'; made_from: string; goals: Proposed[]; no_need: Array<{ domain: string; label: string; source: string }>; ask: Array<{ domain: string; label: string }> }
 
 const fromLibrary = (g: LibraryGoal | Row): PlanGoal => ({ title: g.title, text: String(g.text), domain: String(g.domain ?? 'other'), problem: g.problem ?? null, measurable: g.measurable ?? null, target_days: g.target_days ?? null, objectives: ((g.objectives ?? []) as Row[]).filter((o) => o?.text).map((o) => ({ text: String(o.text), days: o.days ?? null })), interventions: ((g.interventions ?? []) as Row[]).filter((a) => a?.description).map((a) => ({ description: String(a.description), responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), core_services: g.core_services ?? [] });
@@ -94,7 +94,7 @@ export function goalsFromFindings(answers: Row, about: Assessed, screened: Findi
   const { list, clear, minor } = about.found!; const goals: Proposed[] = []; const others = screened.filter((f) => f.path !== about.path); const by = new Map<string, FiredFinding[]>(); const lib = (key: string) => [...LIBRARY_GOALS, ...OWN_GOALS].find((g) => g.key === key)!;
   const wants = (area: string) => { const w = answers[`${area}_help`]; return w === 'now' || w === 'later' || w === 'no' ? w as 'now' | 'later' | 'no' : null; };
   // What the member named as a goal comes first, in the member's own words.
-  const named = [...((Array.isArray(answers.goals_top) ? answers.goals_top : []) as Row[]).map((g) => String(g.goal ?? '').trim()), String(answers.goals_one_thing ?? '').trim()].filter((t, i, a) => t && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
+  const named = [String(answers.goals_one_thing ?? '').trim(), ...((Array.isArray(answers.goals_top) ? answers.goals_top : []) as Row[]).map((g) => String(g.goal ?? '').trim())].filter((t, i, a) => t && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
   named.forEach((text, i) => goals.push({ title: 'The member’s own goal', text: text.slice(0, 600), domain: 'other', problem: null, measurable: null, target_days: 90, objectives: [], interventions: [], core_services: [], key: `m_${i + 1}`, wants: 'now', sources: [{ kind: 'assessment', label: `${about.label}: Goals`, quote: about.mayRead ? text : null, path: about.path }] }));
   for (const f of list) { const key = f.crisis ? 'safety_plan' : FIRST[f.key]?.goal ?? f.goal ?? AREAS[f.area]?.goal(answers) ?? 'one_team'; by.set(key, [...(by.get(key) ?? []), f]); }
   for (const f of others) { const key = f.crisis ? 'safety_plan' : AREAS[f.area]!.goal(answers); if (!by.has(key)) by.set(key, []); }
@@ -110,6 +110,19 @@ export function goalsFromFindings(answers: Row, about: Assessed, screened: Findi
   const rank = (g: Proposed) => (g.wants === 'now' ? 0 : g.wants === null ? 1 : g.wants === 'later' ? 2 : 3); goals.sort((x, y) => rank(x) - rank(y)); const have = new Set(goals.map((g) => planArea(g.domain))); const inDomain = new Map<string, string[]>();
   for (const [area, m] of Object.entries(AREAS)) { const d = planArea(m.domain); inDomain.set(d, [...(inDomain.get(d) ?? []), area]); }
   return { goals, no_need: carePlanDomains.filter(([d]) => !have.has(d) && inDomain.get(d)?.every((a) => clear.has(a))).map(([domain, label]) => ({ domain, label, source: `${about.label}: no need` })) };
+}
+/** The few goals to start with (own-goals.ts, FIRST_GOALS): everything about safety, one about health, and then the member's own and what they want help with now. The others follow by time, on offer. */
+export function firstGoals(all: Proposed[]): Proposed[] {
+  const waits = (g: Proposed) => g.wants === 'later' || g.wants === 'no'; const open = all.filter((g) => !waits(g) && !g.private); const health = (g: Proposed) => HEALTH_GOALS.indexOf(g.key.slice(2)); const own = (g: Proposed) => g.key.startsWith('m_');
+  const picked = new Set(open.filter((g) => g.key === 'f_safety_plan' || g.domain === 'safety')); let goals = all;
+  let one = open.filter((g) => health(g) >= 0).sort((a, b) => health(a) - health(b))[0];
+  // Nothing found asks for one: the usual checkups are offered, unless the member said that they can wait.
+  if (!one && !all.some((g) => g.key === 'f_primary_care')) { const usual = fromLibrary(LIBRARY_GOALS.find((g) => g.key === 'primary_care')!); const staffDo = usual.interventions.filter((x) => x.responsible_type === 'staff').map((x) => x.description);
+    one = { ...usual, interventions: [{ description: FIRST.checkup!.do, responsible_type: 'staff', frequency: null, days: FIRST.checkup!.days }, ...usual.interventions.filter((x) => x.responsible_type !== 'staff')], key: 'f_primary_care', wants: null, ideas: staffDo, sources: [] }; goals = [...all, one]; }
+  if (one) picked.add(one);
+  for (const g of [...open.filter(own), ...open.filter((x) => !own(x) && x.wants === 'now'), ...open]) if (picked.size < FIRST_GOALS) picked.add(g);
+  const place = (g: Proposed) => (own(g) ? 0 : g.wants === 'now' ? 1 : !g.wants ? 2 : g.wants === 'later' ? 3 : 4);
+  return [...goals].sort((a, b) => Number(picked.has(b)) - Number(picked.has(a)) || place(a) - place(b) || (own(a) ? 0 : (a.target_days ?? 999) - (b.target_days ?? 999))).map((g) => ({ ...g, first: picked.has(g) }));
 }
 const proposed = (a: Assessed | null, screened: Finding[]) => (a?.found ? goalsFromFindings(a.answers, a, screened) : goalsFromAssessment(a?.answers ?? {}, a ?? { label: 'Assessment', path: null, mayRead: true }, screened));
 
@@ -219,7 +232,7 @@ defineAction({
     const episode = await getRecord(ctx, 'episode', i.episode_id); let p: Omit<Proposal, 'ask' | 'from'>;
     if (i.from === 'template') { if (!i.template_id) throw fieldError('template_id', 'Template is required.'); const t = await templateFor(ctx, i.template_id); p = { ...fromTemplate(t), made_from: `${t.name}, version ${t.version}` }; } else {
       if (i.from === 'ai') { const { closedToAi } = await import('../ai/generate.js'); p = await closedToAi(async () => fromNotes(ctx, episode, await signedAssessment(ctx, episode, i.assessment_id))); }
-      else { const a = await signedAssessment(ctx, episode, i.assessment_id); if (!a) throw badRequest('There is no signed assessment to start from.'); if (!a.found && !Object.keys(AREAS).some((k) => `${k}_need` in a.answers) && !evidenceIn(a.answers).length) throw badRequest('This assessment does not say which areas have a need. Start from a template instead.'); const screened = await screeningFindings(ctx, String(episode.member_id)); p = { ...proposed(a, screened), made_from: a.label }; }
+      else { const a = await signedAssessment(ctx, episode, i.assessment_id); if (!a) throw badRequest('There is no signed assessment to start from.'); if (!a.found && !Object.keys(AREAS).some((k) => `${k}_need` in a.answers) && !evidenceIn(a.answers).length) throw badRequest('This assessment does not say which areas have a need. Start from a template instead.'); const screened = await screeningFindings(ctx, String(episode.member_id)); const found = proposed(a, screened); p = { ...found, goals: a.found ? firstGoals(found.goals) : found.goals, made_from: a.label }; }
     }
     return { ...p, from: i.from, ask: (await asksAreas(ctx, episode.id)) ? uncovered(p) : [] };
   },

@@ -42,3 +42,7 @@ export const FIRST_DAYS = 7;
 export const FIRST_TASKS = 2;
 /** What is due this soon stands beside the step that was agreed with the member; anything later is only offered then. */
 export const URGENT_DAYS = 3;
+/** How many goals a plan starts with. More overwhelm the member: the others are offered, not chosen. A safety goal is never held back for it. */
+export const FIRST_GOALS = 3;
+/** Checkups, screenings and learning about one's own health, in the order in which one is taken: every first plan has one of them. */
+export const HEALTH_GOALS = ['primary_care', 'own_health_words', 'chronic_condition', 'dental', 'medicines'];
