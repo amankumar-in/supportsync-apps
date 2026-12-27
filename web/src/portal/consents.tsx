@@ -1,10 +1,10 @@
 // The member's consents, a part of Documents: what they agreed to, until when, the signed copy, taking it back, and whether documents come
 // here or on paper. Precedent: MyChart (Documents, Communication Preferences: paperless) and the state's own revocation form.
-import { DownloadOutlined, FileProtectOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { Icon } from '../ui/Icon';
 import { FormText } from '../platform/FormText';
 import { ReadAloud } from '../platform/ReadAloud';
 import { papi, type MyConsent, type MyConsents } from './api';
@@ -28,7 +28,7 @@ function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () =>
   const copy = () => save(`/api/portal/documents/${c.copy_id}/download`);
   const ask = () => modal.confirm({ title: t.stopConsentSure(c.name), content: c.can_stop === 'sign' ? t.stopConsentSign : t.stopConsentNow, okText: c.can_stop === 'sign' ? t.readForm : t.stopConsent, okButtonProps: { danger: c.can_stop === 'now' }, cancelText: t.cancel, onOk: stop });
   return (
-    <Card title={c.name}>
+    <Card title={c.name} mark="shield">
       <span>
         <Tag color={active ? 'green' : 'default'} variant="filled">{t.consentStates[c.status] ?? t.consentStates.ended}</Tag>{!c.translated && <Tag variant="filled">{t.inEnglish}</Tag>}
       </span>
@@ -39,7 +39,7 @@ function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () =>
       {(c.copy_id || c.can_stop) && (
         <div className="pt-actions">
           {c.revocation_waiting && <Button type="primary" size="large" loading={busy === 'stop'} onClick={() => void stop()}>{t.finishStopping}</Button>}
-          {c.copy_id && <Button size="large" icon={<DownloadOutlined />} loading={busy === 'copy'} onClick={() => void copy()}>{t.signedCopy}</Button>}
+          {c.copy_id && <Button size="large" icon={<Icon name="download" />} loading={busy === 'copy'} onClick={() => void copy()}>{t.signedCopy}</Button>}
           {c.can_stop && !c.revocation_waiting && <Button size="large" danger loading={busy === 'stop'} onClick={ask}>{t.stopConsent}</Button>}
         </div>
       )}
@@ -63,7 +63,7 @@ function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electro
   const call = asked ? <p className="pt-ok">{t.callAsked}</p> : <Button size="large" loading={busy} onClick={() => void callMe()}>{t.callMyLanguage}</Button>;
   const terms = reading && e.terms && <><FormText text={e.terms.body} className="pt-terms" /><ReadAloud text={e.terms.body} language={lang} start={t.readAloud} stop={t.stopReading} fallback={call} /></>;
   return (
-    <Card title={t.electronicDocs} icon={<FileProtectOutlined />}>
+    <Card title={t.electronicDocs} mark="file">
       <p>{e.on ? t.electronicOn(longDate(e.since, lang)) : t.electronicOff}</p>
       {terms}
       {e.on ? (
@@ -93,10 +93,10 @@ export function Consents() {
   const done = () => { void q.refetch(); void queries.invalidateQueries({ queryKey: ['portal-home'] }); };
   return (
     <>
-      <h2 className="pt-section" id="consents" ref={head}>{t.consents}</h2>
+      <h2 className={q.data && q.data.consents.length === 0 ? 'ss-sr-only' : 'pt-section'} id="consents" ref={head}>{t.consents}</h2>
       {q.isLoading ? <Loading /> : q.error || !q.data ? <Trouble error={q.error} retry={() => void q.refetch()} /> : (
         <>
-          {q.data.consents.length === 0 ? <Card><p className="pt-quiet">{t.consentsNone}</p></Card> : q.data.consents.map((c) => <ConsentCard key={c.id} consent={c} onDone={done} />)}
+          {q.data.consents.length === 0 ? <Card mark="shield" title={t.consentsNone} none>{null}</Card> : q.data.consents.map((c) => <ConsentCard key={c.id} consent={c} onDone={done} />)}
           {(q.data.electronic.on || q.data.electronic.terms) && <Electronic electronic={q.data.electronic} onDone={done} />}
           {q.data.language_help && <p className="pt-quiet pt-lines">{q.data.language_help}</p>}
         </>

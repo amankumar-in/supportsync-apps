@@ -588,3 +588,23 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
   .pt-app:not(.is-earlier) .pt-main .pt-todo-do.ant-btn { grid-column: 2; justify-self: start; }
   .pt-plan-facts > div { align-items: flex-start; }
 }
+/* A fold that opens ("Your answers", "More options") has our own arrow, never the browser's triangle. */
+.pt-app:not(.is-earlier) .pt-main details > summary { display: inline-flex; align-items: center; gap: var(--ss-8); list-style: none; }
+.pt-app:not(.is-earlier) .pt-main details > summary::-webkit-details-marker { display: none; }
+.pt-app:not(.is-earlier) .pt-main details > summary::after { content: ''; width: var(--ss-8); height: var(--ss-8); border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.pt-app:not(.is-earlier) .pt-main details[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+/* A button under a line of words keeps its distance from them, wherever a row carries one. */
+.pt-app:not(.is-earlier) .pt-main .pt-list-main > :is(span, div):has(> .ant-btn), .pt-app:not(.is-earlier) .pt-main .pt-list-main > .ant-btn { margin-top: var(--ss-8); }
+/* Health. A row that opens is the whole row with an arrow; a result leads with its value, its state as a filled pill, the team's words in a soft note. */
+.pt-list > li.pt-opens { padding: 0; }
+.pt-open-row { display: flex; align-items: center; gap: var(--ss-12); width: 100%; padding: var(--ss-12) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.pt-open-row > .pt-list-main { flex: 1; min-width: 0; } .pt-open-row > svg { flex: none; color: var(--ant-color-text-tertiary); }
+.pt-open-row:hover strong { color: var(--ss-coral-text); }
+.pt-list > li.pt-result { display: grid; gap: var(--ss-4); justify-items: start; }
+.pt-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; }
+.pt-result-head > span { display: inline-flex; gap: var(--ss-4); } .pt-result-head .ant-tag { margin: 0; }
+.pt-result-value { margin: 0; display: flex; align-items: baseline; gap: var(--ss-8); }
+.pt-result-value b { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: 1.1; }
+.pt-result-value span { color: var(--ant-color-text-secondary); }
+.pt-result-note { display: grid; gap: 2px; margin: var(--ss-8) 0 0; padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-coral-tint); }
+.pt-result-note strong { color: var(--ss-coral-text); font-size: var(--ss-text-small); }

@@ -1,6 +1,5 @@
 // The member's own copy of the record, the apps they connected and one-time codes. Precedent: MyChart (Download My Record, Linked
 // Apps, Share Everywhere).
-import { DownloadOutlined, MobileOutlined, ShareAltOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Radio, Result, Skeleton, Tag } from 'antd';
 import { useState } from 'react';
@@ -16,22 +15,23 @@ interface AppRow { id: string; app: string; connected_at: string; last_used_at: 
 interface CodeRow { id: string; shared_with: string; created_at: string; expires_at: string; opened_at: string | null; opened_by: string | null; state: 'waiting' | 'opened' | 'cancelled' | 'expired' }
 type Sharing = { available: false } | { available: true; self: boolean; slug: string; apps_on: boolean; codes_on: boolean; apps: AppRow[]; codes: CodeRow[] };
 
-export function SharingCards() {
+/** `quietApps`: the page says by itself that no app is connected, among its other parts with nothing on file. */
+export function SharingCards({ quietApps }: { quietApps?: boolean } = {}) {
   const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const [format, setFormat] = useState<'pdf' | 'ccda' | 'fhir'>('pdf'); const [busy, setBusy] = useState<string | null>(null); const [who, setWho] = useState(''); const [made, setMade] = useState<{ code: string; expires_at: string } | null>(null);
   const q = useQuery({ queryKey: ['portal-sharing', acting.get()], queryFn: () => papi<Sharing>('/api/portal/health/sharing') }); const s = q.data; if (!s?.available) return null;
   const run = async (key: string, work: () => Promise<unknown>, done?: string) => { setBusy(key); try { await work(); if (done) void message.success(done); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(null); } };
   const names = (r: string[]) => r.map((x) => t.kinds[x] ?? x).join(', '); const address = `${window.location.host}/shared-record/${s.slug}`;
   return (
     <>
-      <Card title={t.myRecord} icon={<DownloadOutlined />}>
+      {(s.apps.length > 0 || (s.apps_on && !quietApps)) && <Card title={t.connectedApps} mark="plugs" small none={!s.apps.length}>
+        {s.apps.length ? <ul className="pt-list">{s.apps.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.app}</strong><span>{t.canSee}: {names(a.resources)}</span><span className="pt-meta">{t.connectedOn(longDate(a.connected_at, lang))}{a.last_used_at ? ` · ${t.lastUsed(longDate(a.last_used_at, lang))}` : ''}</span><span><Button loading={busy === a.id} onClick={() => modal.confirm({ title: t.disconnectSure(a.app), content: t.disconnectNote, okText: t.disconnect, cancelText: t.cancel, onOk: () => run(a.id, () => papi(`/api/portal/health/apps/${a.id}/disconnect`, { json: {} }), t.disconnected) })}>{t.disconnect}</Button></span></span></li>)}</ul> : <p className="pt-quiet">{t.appsNone}</p>}
+      </Card>}
+      <Card title={t.myRecord} mark="download" small>
         <Radio.Group value={format} onChange={(e) => setFormat(e.target.value as typeof format)} options={[{ value: 'pdf', label: t.formatPdf }, { value: 'ccda', label: t.formatCcda }, { value: 'fhir', label: t.formatFhir }]} aria-label={t.fileType} />
         <Button type="primary" size="large" loading={busy === 'file'} onClick={() => void run('file', () => portalDownload(`/api/portal/health/download?format=${format}`))}>{t.download}</Button>
         <p className="pt-quiet">{t.keepSafe}</p>
       </Card>
-      {(s.apps_on || s.apps.length > 0) && <Card title={t.connectedApps} icon={<MobileOutlined />}>
-        {s.apps.length ? <ul className="pt-list">{s.apps.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.app}</strong><span>{t.canSee}: {names(a.resources)}</span><span className="pt-meta">{t.connectedOn(longDate(a.connected_at, lang))}{a.last_used_at ? ` · ${t.lastUsed(longDate(a.last_used_at, lang))}` : ''}</span><span><Button loading={busy === a.id} onClick={() => modal.confirm({ title: t.disconnectSure(a.app), content: t.disconnectNote, okText: t.disconnect, cancelText: t.cancel, onOk: () => run(a.id, () => papi(`/api/portal/health/apps/${a.id}/disconnect`, { json: {} }), t.disconnected) })}>{t.disconnect}</Button></span></span></li>)}</ul> : <p className="pt-quiet">{t.appsNone}</p>}
-      </Card>}
-      {s.codes_on && <Card title={t.shareCode} icon={<ShareAltOutlined />}>
+      {s.codes_on && <Card title={t.shareCode} mark="lock" small>
         {made ? <><p>{t.codeGive}</p><strong className="hx-code">{made.code}</strong><p>{t.codeWhere} <strong className="hx-cell">{address}</strong></p><p className="pt-quiet">{t.codeUntil(clockTime(made.expires_at, lang))}</p><Button onClick={() => setMade(null)}>{t.doneWord}</Button></>
           : <><p>{t.codeIntro}</p><label className="pt-label" htmlFor="share-with">{t.codeWho}</label><Input id="share-with" maxLength={200} value={who} onChange={(e) => setWho(e.target.value)} /><Button type="primary" size="large" disabled={!who.trim()} loading={busy === 'code'} onClick={() => void run('code', async () => { setMade(await papi('/api/portal/health/codes', { json: { shared_with: who.trim() } })); setWho(''); })}>{t.codeMake}</Button></>}
         {s.codes.length > 0 && <ul className="pt-list">{s.codes.map((c) => <li key={c.id}><span className="pt-list-main"><strong>{c.shared_with}</strong><span className="pt-meta">{c.state === 'opened' ? t.codeOpened(c.opened_by ?? '', longDate(c.opened_at, lang)) : longDate(c.created_at, lang)}</span>{c.state === 'waiting' && <span><Button loading={busy === c.id} onClick={() => void run(c.id, async () => { await papi(`/api/portal/health/codes/${c.id}/cancel`, { json: {} }); setMade(null); }, t.codeCancelled)}>{t.codeCancel}</Button></span>}</span><Tag color={c.state === 'waiting' ? 'blue' : undefined}>{t.codeStates[c.state]}</Tag></li>)}</ul>}

@@ -1,7 +1,6 @@
 // The member's Health page: medications with a refill request, shared test results, allergies and vaccines.
 // Precedent: MyChart's Medications and Test Results.
 import { useTyped } from '../lib/typed';
-import { ExperimentOutlined, FileTextOutlined, MedicineBoxOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton, Tag } from 'antd';
 import { useEffect, useState } from 'react';
@@ -9,9 +8,10 @@ import { useNavigate } from 'react-router';
 import { acting, papi, type Health, type HealthMed, type HealthScore, type Me, type Prefs } from './api';
 import { longDate, usePortal } from './context';
 import { canKeep, forgetPlan, isKept, keepPlan } from './offline';
-import { Card, Typed } from './parts';
+import { Card, Nones, Typed } from './parts';
 import { say } from './say';
 import { Chart } from '../ui/Chart';
+import { Icon } from '../ui/Icon';
 import { SharingCards } from './sharing';
 
 /** Signed notes the care team wrote after a visit. A held one is named only to the member, who can ask for it to be reviewed. */
@@ -22,11 +22,12 @@ function Notes() {
   if (!q.data || (!q.data.notes.length && !q.data.held.length)) return null;
   const fail = (e: unknown) => void message.error(say(e, t));
   return (
-    <Card title={t.notes} icon={<FileTextOutlined />}>
+    <Card title={t.notes} mark="note">
       <ul className="pt-list">
-        {q.data.notes.map((n) => <li key={n.id}>
-          <span className="pt-list-main"><strong>{longDate(n.date, lang)}</strong><span className="pt-meta">{[n.kind, n.by ? t.with(n.by) : null].filter(Boolean).join(' · ')}</span></span>
-          <Button size="large" onClick={() => void navigate(`/my/file/note/${n.id}`, { state: { title: [n.kind, longDate(n.date, lang)].filter(Boolean).join(', ') } })}>{t.noteRead}</Button>
+        {q.data.notes.map((n) => <li key={n.id} className="pt-opens">
+          <button type="button" className="pt-open-row" aria-label={`${t.noteRead}: ${[n.kind, longDate(n.date, lang)].filter(Boolean).join(', ')}`} onClick={() => void navigate(`/my/file/note/${n.id}`, { state: { title: [n.kind, longDate(n.date, lang)].filter(Boolean).join(', ') } })}>
+            <span className="pt-list-main"><strong>{longDate(n.date, lang)}</strong><span className="pt-meta">{[n.kind, n.by ? t.with(n.by) : null].filter(Boolean).join(' · ')}</span></span><Icon name="right" size={20} />
+          </button>
         </li>)}
         {q.data.held.map((n) => <li key={n.id}>
           <span className="pt-list-main"><strong>{longDate(n.date, lang)}</strong><span className="pt-meta">{t.noteHeld}</span></span>
@@ -51,7 +52,7 @@ function Plans() {
   const keep = async () => { if (await keepPlan(q.data!.plans, words, lang)) { setKept(true); void message.success(t.keptNow); } else void message.error(t.cannotKeep); };
   const ask = () => (prefs.data?.discreet ? modal.confirm({ title: t.keepSure, content: t.keepWhat, okText: t.keepOffline, cancelText: t.cancel, onOk: keep }) : void keep());
   return (
-    <Card title={t.safetyPlan}>
+    <Card title={t.safetyPlan} mark="shield">
       {q.data.plans.map((p) => <div key={p.id}><strong>{p.name}</strong><span className="pt-meta"> · {longDate(p.date, lang)}</span><p className="pt-words">{p.text}</p></div>)}
       <div className="pt-actions"><Button type="primary" danger size="large" href="tel:988">{t.call988}</Button><Button danger size="large" href="tel:911">{t.call911}</Button></div>
       {own && canKeep() && <><p className="pt-meta">{kept ? t.keptNow : t.keepWhat}</p>
@@ -72,20 +73,18 @@ function Results({ results }: { results: NonNullable<Health['results']> }) {
         const points = all.filter((x) => x.day && x.unit === r.unit && x.value !== null && /^\s*-?\d+(\.\d+)?\s*$/.test(x.value)).map((x) => ({ x: longDate(x.day!, lang), y: Number(x.value), series: r.test })).reverse();
         const words = (n: number) => [n, r.unit].filter(Boolean).join(' ');
         return (
-          <li key={r.id}>
-            <span className="pt-list-main">
-              <strong>{r.test}</strong><span>{[r.value, r.unit].filter(Boolean).join(' ')}</span>
-              <span className="pt-meta">{[r.day ? longDate(r.day, lang) : null, r.range ? t.normalRange(lang === 'es' ? r.range.replace(/(\d) to (\d)/g, '$1 a $2') : r.range) : null].filter(Boolean).join(' · ')}</span>
-              {r.comment && <><span><strong>{t.fromTeam}:</strong> {r.comment}</span><Typed /></>}
-              {all.length > 1 && (
-                <details className="pt-history">
-                  <summary>{t.earlier(all.length - 1)}</summary>
-                  {points.length > 1 && <Chart kind="line" points={points} height={160} words={words} short={String} order={points.map((p) => p.x)} />}
-                  <ul>{all.slice(1).map((x) => <li key={x.id}>{x.day ? longDate(x.day, lang) : ''}: {[x.value, x.unit].filter(Boolean).join(' ')}</li>)}</ul>
-                </details>
-              )}
-            </span>
-            <span>{r.is_new && <Tag color="blue">{t.docNew}</Tag>}{r.corrected && <Tag>{t.corrected}</Tag>}{t.flags[r.flag] && <Tag color={r.flag === 'normal' ? undefined : r.flag === 'critical' ? 'red' : 'gold'}>{t.flags[r.flag]}</Tag>}</span>
+          <li key={r.id} className="pt-result">
+            <div className="pt-result-head"><strong>{r.test}</strong><span>{r.is_new && <Tag variant="filled" color="blue">{t.docNew}</Tag>}{r.corrected && <Tag variant="filled">{t.corrected}</Tag>}{t.flags[r.flag] && <Tag variant="filled" color={r.flag === 'normal' ? 'green' : r.flag === 'critical' ? 'red' : 'gold'}>{t.flags[r.flag]}</Tag>}</span></div>
+            <p className="pt-result-value"><b>{r.value}</b>{r.unit && <span>{r.unit}</span>}</p>
+            <span className="pt-meta">{[r.day ? longDate(r.day, lang) : null, r.range ? t.normalRange(lang === 'es' ? r.range.replace(/(\d) to (\d)/g, '$1 a $2') : r.range) : null].filter(Boolean).join(' · ')}</span>
+            {r.comment && <><p className="pt-result-note"><strong>{t.fromTeam}</strong><span>{r.comment}</span></p><Typed /></>}
+            {all.length > 1 && (
+              <details className="pt-history">
+                <summary>{t.earlier(all.length - 1)}</summary>
+                {points.length > 1 && <Chart kind="line" points={points} height={160} words={words} short={String} order={points.map((p) => p.x)} />}
+                <ul>{all.slice(1).map((x) => <li key={x.id}>{x.day ? longDate(x.day, lang) : ''}: {[x.value, x.unit].filter(Boolean).join(' ')}</li>)}</ul>
+              </details>
+            )}
           </li>
         );
       })}
@@ -130,7 +129,7 @@ function Outside() {
   const q = useQuery({ queryKey: ['portal-outside', acting.get()], queryFn: () => papi<{ connected: boolean; records: Array<{ id: string; title: string; from: string | null; date: string; groups: Array<{ kind: string; label: string; items: Array<{ name: string; detail: string; date: string | null }> }> }> }>('/api/portal/health/outside') });
   if (!q.data?.connected) return null;
   return (
-    <Card title={t.outsideTitle}>
+    <Card title={t.outsideTitle} mark="record" none={!q.data.records.length}>
       {q.data.records.length ? <ul className="pt-list">{q.data.records.map((r) => <li key={r.id}><span className="pt-list-main">
         <strong>{r.from ? t.outsideFrom(r.from) : t.outsideUnknown}</strong><span>{r.title}</span><span className="pt-meta">{longDate(r.date, lang)}</span>
         {r.groups.map((g) => <details key={g.kind} className="pt-history"><summary>{g.label} ({g.items.length})</summary><ul>{g.items.map((x, i) => <li key={i}><strong>{x.name}</strong>{x.detail && <> · {x.detail}</>}{x.date && <> · {longDate(x.date, lang)}</>}</li>)}</ul></details>)}
@@ -151,7 +150,7 @@ function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean
         <strong>{med.name}</strong>{how && <span>{how}</span>}
         <span className="pt-meta">{[med.why ? t.takenFor(med.why) : null, med.prescriber ? t.prescribedBy(med.prescriber) : null, med.pharmacy].filter(Boolean).join(' · ')}</span>
         {(med.dose || med.how_often || med.why) && <Typed />}
-        {med.refill_asked_at ? <span className="pt-meta">{t.refillAsked(longDate(med.refill_asked_at, lang))}</span> : refills && !med.on_hold && !open && <span><Button onClick={() => setOpen(true)}>{t.askRefill}</Button></span>}
+        {med.refill_asked_at ? <span className="pt-meta">{t.refillAsked(longDate(med.refill_asked_at, lang))}</span> : refills && !med.on_hold && !open && <span><Button className="pt-todo-do" onClick={() => setOpen(true)}>{t.askRefill}</Button></span>}
         {open && <span className="pt-ask">
           <label className="pt-label" htmlFor={`left-${med.id}`}>{t.refillLeft}</label><Input id={`left-${med.id}`} maxLength={100} value={left} onChange={(e) => setLeft(e.target.value)} />
           <label className="pt-label" htmlFor={`note-${med.id}`}>{t.noteOptional}</label><Input.TextArea id={`note-${med.id}`} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -166,33 +165,43 @@ function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean
 export function HealthPage({ refills }: { refills: boolean }) {
   const { t, lang } = usePortal();
   const q = useQuery({ queryKey: ['portal-health'], queryFn: () => papi<Health>('/api/portal/health') }); const h = q.data;
+  // The same question the sharing cards ask (one request): connected apps with none yet belong to what has nothing on file.
+  const sharing = useQuery({ queryKey: ['portal-sharing', acting.get()], queryFn: () => papi<{ available: boolean; apps_on?: boolean; apps?: unknown[] } & { apps: unknown[] }>('/api/portal/health/sharing') });
   if (q.isLoading) return <Card><Skeleton active paragraph={{ rows: 5 }} title={false} /></Card>;
   if (q.error || !h) return <Card><p className="pt-quiet">{say(q.error, t)}</p><Button onClick={() => void q.refetch()}>{t.tryAgain}</Button></Card>;
-  if (!h.available) return <><h1 className="pt-hello">{t.health}</h1><Card><p className="pt-quiet">{t.healthOff}</p></Card></>;
-  const none = (text: string) => <p className="pt-quiet">{text}</p>;
+  if (!h.available) return <div className="pt-page pt-health"><header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.health}</h1></header><Card><p className="pt-quiet">{t.healthOff}</p></Card></div>;
+  const appsNone = sharing.data?.available && sharing.data.apps_on && sharing.data.apps.length === 0;
+  const has = { meds: h.medications!.length > 0, results: h.results!.length > 0, conditions: Boolean(h.conditions?.length), allergies: h.allergies!.length > 0, vaccines: h.vaccines!.length > 0 };
   return (
-    <>
-      <h1 className="pt-hello">{t.health}</h1>
+    <div className="pt-page pt-health">
+      <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.health}</h1></header>
       <Plans />
-      <Card title={t.meds} icon={<MedicineBoxOutlined />}>
-        {h.medications!.length ? <><ul className="pt-list">{h.medications!.map((m) => <Medication refills={refills} key={m.id} med={m} onDone={() => void q.refetch()} />)}</ul><p className="pt-quiet">{t.medWrong}</p></> : none(t.medsNone)}
-      </Card>
-      <Notes />
-      <Card title={t.results} icon={<ExperimentOutlined />}>
-        {h.results!.length ? <Results results={h.results!} /> : none(t.resultsNone)}
-      </Card>
-      {Boolean(h.scores?.length) && <Card title={t.scores}><Scores scores={h.scores!} /></Card>}
-      {h.conditions && <Card title={t.conditions}>
-        {h.conditions.length ? <ul className="pt-list">{h.conditions.map((c) => <li key={c.id}><span className="pt-list-main"><strong>{c.name}</strong></span></li>)}</ul> : none(t.conditionsNone)}
+      {has.meds && <Card title={t.meds} mark="pill">
+        <ul className="pt-list">{h.medications!.map((m) => <Medication refills={refills} key={m.id} med={m} onDone={() => void q.refetch()} />)}</ul><p className="pt-quiet">{t.medWrong}</p>
       </Card>}
-      <Card title={t.allergies}>
-        {h.allergies!.length ? <ul className="pt-list">{h.allergies!.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.name}</strong>{a.reaction && <><span className="pt-meta">{a.reaction}</span><Typed /></>}</span></li>)}</ul> : none(h.no_known_allergies ? t.noKnownAllergies : t.allergiesNone)}
-      </Card>
-      <Card title={t.vaccines}>
-        {h.vaccines!.length ? <ul className="pt-list">{h.vaccines!.map((v) => <li key={v.id}><span className="pt-list-main"><strong>{v.vaccine}</strong><span className="pt-meta">{[v.given_on ? longDate(v.given_on, lang) : null, v.next_due ? t.nextDue(longDate(v.next_due, lang)) : null].filter(Boolean).join(' · ')}</span></span></li>)}</ul> : none(t.vaccinesNone)}
-      </Card>
+      <Notes />
+      {has.results && <Card title={t.results} mark="vitals"><Results results={h.results!} /></Card>}
+      {Boolean(h.scores?.length) && <Card title={t.scores} mark="assessment"><Scores scores={h.scores!} /></Card>}
+      {has.conditions && <Card title={t.conditions} mark="clinical" small>
+        <ul className="pt-list">{h.conditions!.map((c) => <li key={c.id}><span className="pt-list-main"><strong>{c.name}</strong></span></li>)}</ul>
+      </Card>}
+      {has.allergies && <Card title={t.allergies} mark="warning" small>
+        <ul className="pt-list">{h.allergies!.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.name}</strong>{a.reaction && <><span className="pt-meta">{a.reaction}</span><Typed /></>}</span></li>)}</ul>
+      </Card>}
+      {has.vaccines && <Card title={t.vaccines} mark="vaccine" small>
+        <ul className="pt-list">{h.vaccines!.map((v) => <li key={v.id}><span className="pt-list-main"><strong>{v.vaccine}</strong><span className="pt-meta">{[v.given_on ? longDate(v.given_on, lang) : null, v.next_due ? t.nextDue(longDate(v.next_due, lang)) : null].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
+      </Card>}
+      {/* What has nothing on file is said together, once each: a row of empty boxes looked unfinished. */}
+      <Nones items={[
+        !has.meds && { mark: 'pill', title: t.meds, text: t.medsNone },
+        !has.results && { mark: 'vitals', title: t.results, text: t.resultsNone },
+        h.conditions && !has.conditions && { mark: 'clinical', title: t.conditions, text: t.conditionsNone },
+        !has.allergies && { mark: 'warning', title: t.allergies, text: h.no_known_allergies ? t.noKnownAllergies : t.allergiesNone },
+        !has.vaccines && { mark: 'vaccine', title: t.vaccines, text: t.vaccinesNone },
+        appsNone && { mark: 'plugs', title: t.connectedApps, text: t.appsNone },
+      ]} />
       <Outside />
-      <SharingCards />
-    </>
+      <SharingCards quietApps />
+    </div>
   );
 }
