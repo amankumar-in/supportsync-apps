@@ -231,7 +231,9 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
       await engine.updateRecord(admin, 'referral', referral.id, { source_organization_id: org.id, referrer_name: 'Casey Planner', referrer_phone: '8055550140', referrer_email: 'casey@example.invalid', referral_date: '2026-11-01' }, { system: true });
       await engine.updateRecord(admin, 'member', member.id, { phone: '8055550170' }, { system: true });
       const form = await forms.start(supervisor, { formId: 'REF-ADULT', episodeId: episode.id });
-      expect((await forms.view(supervisor, form.id)).todo).toEqual([]);
+      // The records answer everything but whom ECM is for: a person ticks that.
+      const { todo } = await forms.view(supervisor, form.id); expect(todo.map((t) => t.label)).toEqual(['Population of focus']);
+      const [name, on] = todo[0]!.control.split('|') as [string, string]; await forms.save(supervisor, form.id, { checks: { [name]: on } });
       await forms.finalize(supervisor, form.id, { statement: true });
       await settle();
       expect((await steps(instance.id)).get('b_refsend')!.status).not.toBe('done');

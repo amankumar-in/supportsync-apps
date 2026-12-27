@@ -1,12 +1,13 @@
 // The form library: a plan's own PDF is read, every box is decided by a named person, a second person approves it, agencies of that plan use it, and a new edition replaces it without
 // touching what is signed. On a real plan's blank from the research folder; every person and case is fictional.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LIBRARY_BLANKS, filesFor } from './blank-files.js';
 
-const url = process.env.TEST_DATABASE_URL; const dir = path.resolve(process.cwd(), '../../research/SupportSync_State_Core/plan_sources/P01');
+const url = process.env.TEST_DATABASE_URL; const dir = LIBRARY_BLANKS;
 /* eslint-disable @typescript-eslint/no-explicit-any */
-describe.skipIf(!url || !existsSync(dir))('form library', () => {
+describe.skipIf(!filesFor('form library', [dir]))('form library', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let work: typeof import('../../src/modules/planforms/library/work.js'); let store: typeof import('../../src/modules/planforms/library/store.js'); let watch: typeof import('../../src/modules/planforms/library/watch.js'); let forms: typeof import('../../src/modules/planforms/forms.js'); let actions: typeof import('../../src/platform/actions.js');
   let ana: any; let ben: any; let staff: any; let boss: any; let payer: any; let elsewhere: any; let referral: any; let id = ''; let draft = ''; let blank: Buffer; const next = () => Buffer.concat([blank, Buffer.from('\n% a later edition\n')]);
   const details = (more: Record<string, unknown> = {}) => work.Details.parse({ title: 'ECM approval request, children and youth', plan_id: 'P01', program: 'ecm', kind: 'referral', edition: 'ZZ 2026', url: 'https://plan.example.test/form.pdf', watch: 'automatic', ...more });

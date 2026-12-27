@@ -1,18 +1,18 @@
 // The plan's own forms, end to end on the plan's real blank PDFs: what applies to a case, what is prefilled and what is
 // left blank and why, finalizing, corrections, sending and the plan's confirmation. Every case here is fictional.
-// The blanks are the plan's files and are not in this repository, so these tests run where the research folder is.
-import { existsSync } from 'node:fs';
+// The blanks are the plan's files and are not in this repository: blank-files.ts says where they are looked for.
 import { copyFile, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
+import { populationBoxes } from '../../src/modules/planforms/form-rules.js';
+import { sealedJson } from '../../src/platform/sealed-tables.js';
+import { ASCMI_AB133, PLAN_BLANKS as blanks, STATE_BLANKS, filesFor } from './blank-files.js';
 
 const url = process.env.TEST_DATABASE_URL;
-const blanks = process.env.PLANFORM_BLANK_DIR ?? path.resolve(process.cwd(), '../../research/SupportSync_Handoff_Addendum_A1/blanks');
-const stateBlanks = path.resolve(process.cwd(), '../../research/SupportSync_State_Core/sources');
 
-describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan forms', () => {
+describe.skipIf(!filesFor('plan forms', [path.join(blanks, 'REF-ADULT.pdf'), path.join(blanks, 'FORM-B.pdf'), ASCMI_AB133]))('plan forms', () => {
   let db: typeof import('../../src/db/client.js');
   let engine: typeof import('../../src/platform/engine.js');
   let clock: typeof import('../../src/lib/clock.js');
@@ -28,7 +28,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   const control = (v: View, label: RegExp) => v.controls.find((c) => label.test(c.label))!;
 
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PLANFORM_BLANK_DIR: `${blanks}:${stateBlanks}`, UPLOAD_DIR: await mkdtemp(path.join(os.tmpdir(), 'zztest-planforms-')) });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', PLANFORM_BLANK_DIR: `${blanks}:${STATE_BLANKS}`, UPLOAD_DIR: await mkdtemp(path.join(os.tmpdir(), 'zztest-planforms-')) });
     await import('../../src/objects/index.js');
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
@@ -85,6 +85,11 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     if (extra.verified !== false) await engine.createRecord(intake, 'eligibility_check', { member_id: member.id, payer_id: extra.payer ?? cencal.id, service_date: '2027-01-11', status: 'active', active: true, run_at: '2027-01-11T18:00:00Z', method: 'manual' }, { system: true });
     return { member, referral, org, cin };
   };
+  /** What a person adds before the form is complete: the empty lines, and one population of focus. */
+  const complete = async (id: string) => {
+    const box = populationBoxes(maps.formDef('cencal_ecm', 'REF-ADULT')!)[0]!.box;
+    await forms.save(intake, id, { text: await requiredEntries(id), checks: { [box.name]: box.on! } });
+  };
   const requiredEntries = async (id: string) => {
     const v = await forms.view(intake, id);
     const text: Record<string, string> = {};
@@ -94,7 +99,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
 
   it('has a map for every control of every blank, and each blank is the edition the map was made for', async () => {
     const set = maps.formSet('cencal_ecm')!;
-    expect(set.forms).toHaveLength(12);
+    expect(set.forms.map((f) => f.id)).toEqual(['REF-ADULT', 'REF-CHILD', 'FORM-B', 'FORM-C-EN', 'FORM-C-ENES', 'FORM-H-EN', 'FORM-H-ENES', 'FORM-D-EN', 'FORM-D-ES', 'FORM-DII-EN', 'FORM-DII-ES', 'FORM-E', 'CS-REF', 'CS-CLOSE']);
     const state = maps.formSet('dhcs_ascmi')!;
     expect(state.forms.map((f) => f.id)).toEqual(['ASCMI-AB133', 'ASCMI-NON-AB133']);
     for (const { set: owner, form } of [...set.forms.map((form) => ({ set, form })), ...state.forms.map((form) => ({ set: state, form }))]) {
@@ -180,7 +185,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const b = await forms.view(intake, id);
     expect(control(b, /Date of Birth/).text).toBe('');
     expect(b.todo.find((t) => /Date of Birth/.test(t.label))).toMatchObject({ kind: 'conflict' });
-    await forms.save(intake, id, { text: await requiredEntries(id) });
+    await complete(id);
     await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/Records disagree.*Date of Birth/);
 
     // The disagreement puts this one form on hold: its reason and what clears it are on record, with one task for a named person.
@@ -209,7 +214,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const YOUTH = 'REF-CHILD'; const LEGAL = 'FORM-H-EN';
     const box = (v: View, formId: string, source: string) => { const def = maps.formDef('cencal_ecm', formId)!.controls.find((x) => x.source === source)!; return v.controls.find((x) => x.name === def.name)!; };
     const texts = (v: View, formId = YOUTH) => ['name', 'phone', 'email'].map((k) => box(v, formId, `representative.${k}`).text ?? '');
-    const child = async () => { const c = await adultCase({ member: { date_of_birth: '2016-05-05' }, referral: { person_dob: '2016-05-05' } }); return { ...c, member: String(c.member.id) }; };
+    const child = async () => { const c = await adultCase({ member: { date_of_birth: '2016-05-05' }, referral: { person_dob: '2016-05-05' } }); return { ...c, member: String(c.member.id), name: `${String(c.member.first_name)} ${String(c.member.last_name)}` }; };
     const kin = (member: string, more: Record<string, unknown> = {}) => engine.createRecord(intake, 'member_contact', { member_id: member, first_name: 'Zzpat', last_name: 'Parent', relationship: 'parent', is_guardian: true, may_sign: true, phone: '8055550177', email: 'zzpat@example.test', authority_verified_on: '2026-01-02', ...more }, { system: true });
     const tasks = (member: string) => db.query<{ subject: string; status: string }>(`select subject, status from o_task where member_id = $1 and source_key = $2 order by created_at`, [member, `plan_form_helper:${member}`]);
     const start = async (c: { referral: any }) => (await forms.start(intake, { formId: YOUTH, referralId: String(c.referral.id) })).id;
@@ -223,7 +228,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     it('leaves the boxes blank while the authority is unchecked, and the one task closes once it is checked', async () => {
       const c = await child(); const parent = await kin(c.member, { authority_verified_on: null }); const id = await start(c);
       const v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/has not been checked/) });
-      expect(await tasks(c.member)).toMatchObject([{ subject: 'Check the authority of Zzpat Parent to act for the member' }]);
+      expect(await tasks(c.member)).toMatchObject([{ subject: `Check the authority of Zzpat Parent to act for ${c.name}` }]);
       await db.query(`update o_member_contact set authority_verified_on = '2026-01-02' where id = $1`, [parent.id]); await forms.save(intake, id, { text: {} });
       expect(texts(await forms.view(intake, id))[0]).toBe('Zzpat Parent'); expect((await tasks(c.member)).every((t) => ['done', 'completed', 'cancelled'].includes(t.status))).toBe(true);
     });
@@ -248,7 +253,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     });
     it('stops a finalized form that names someone who may not be named any more', async () => {
       const c = await child(); const parent = await kin(c.member); const id = await start(c);
-      await db.query(`update o_plan_form set status = 'finalized', finalized_at = now(), record_values = $2 where id = $1`, [id, JSON.stringify({ values: { text: {}, checks: {} }, controls: (await forms.view(intake, id)).controls })]);
+      await db.query(`update o_plan_form set status = 'finalized', finalized_at = now(), record_values = $2 where id = $1`, [id, sealedJson(intake.agency.id, { values: { text: {}, checks: {} }, controls: (await forms.view(intake, id)).controls })]);
       await db.query(`update o_member set safety_hold = true where id = $1`, [c.member]);
       await expect(forms.send(intake, id, { via: 'portal', reference: 'Upload 1' })).rejects.toThrow(/names Zzpat Parent.*safety hold.*Make a correction/i);
       await db.query(`update o_member set safety_hold = false where id = $1`, [c.member]); await db.query(`update o_member_contact set revoked_on = '2026-02-01' where id = $1`, [parent.id]);
@@ -305,10 +310,10 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const { referral, member } = await adultCase({ referral: { referrer_email: null } });
     const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;
     expect((await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id).toBe(id);
-    // The form marks the referrer's email as required, and the referral does not have it.
-    await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/One item is still missing: Referring Individual Email Address/);
+    // The form marks the referrer's email as required, and the referral does not have it. Whom ECM is for is always asked.
+    await expect(forms.finalize(intake, id, { statement: true })).rejects.toThrow(/2 items are still missing: Referring Individual Email Address, Population of focus/);
     await engine.updateRecord(intake, 'referral', referral.id, { referrer_email: 'casey@example.invalid' }, { system: true });
-    await forms.save(intake, id, { text: await requiredEntries(id) });
+    await complete(id);
     await expect(forms.finalize(intake, id, { statement: false })).rejects.toThrow(/Confirm the statement/);
     await expect(forms.send(intake, id, { via: 'portal' })).rejects.toThrow(/Finalize the form before sending/);
     const done = await forms.finalize(intake, id, { statement: true });
@@ -334,7 +339,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   it('records one send per version, tracks the plan’s confirmation, and corrects by a new version', async () => {
     const { referral } = await adultCase();
     const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;
-    await forms.save(intake, id, { text: await requiredEntries(id) });
+    await complete(id);
     const final = await forms.finalize(intake, id, { statement: true });
     await expect(forms.acknowledge(intake, id, { reference: 'X' })).rejects.toThrow(/was sent before/);
     await expect(forms.send(intake, id, { via: 'portal', sentAt: '2027-02-01T00:00:00Z' })).rejects.toThrow(/future/);
@@ -560,7 +565,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(ab.controls.filter((c) => c.type === 'check' && c.mode === 'never')).toHaveLength(4);
   });
   it('accepts a blank a person adds only when it is the mapped edition', async () => {
-    const right = await readFile(path.join(stateBlanks, 'SC16_ASCMI-Form-AB-133-English.pdf'));
+    const right = await readFile(ASCMI_AB133);
     await expect(forms.addBlank(intake, 'dhcs_ascmi', 'ASCMI-AB133', Buffer.from('not a pdf'))).rejects.toThrow(/not a PDF/);
     await expect(forms.addBlank(intake, 'dhcs_ascmi', 'ASCMI-AB133', Buffer.concat([right, Buffer.from('\n% filled in\n')]))).rejects.toThrow(/not the edition this form was mapped from/);
     await expect(forms.addBlank(readOnly, 'dhcs_ascmi', 'ASCMI-AB133', right)).rejects.toThrow(/cannot work on plan forms/);
