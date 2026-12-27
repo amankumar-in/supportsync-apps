@@ -1106,10 +1106,10 @@ main.ss-content > .ant-alert.ant-alert-banner { margin-block-end: var(--ss-16) !
 @supports (animation-timeline: scroll()) { @media (max-width: 767px) { .ss-states, .ant-segmented-group { animation: ss-more-this-way linear both; animation-timeline: scroll(self inline); } } }
 /* A filter row built with Space: on a phone its boxes stand two to a line and fill it, the search has its own line. */
 @media (max-width: 767px) {
-  .ss-content .ant-space-horizontal:has(> .ant-space-item > .ant-select:only-child) { display: flex; width: 100%; }
-  .ss-content .ant-space-horizontal > .ant-space-item:has(> .ant-select:only-child) { flex: 1 1 40%; }
-  .ss-content .ant-space-horizontal > .ant-space-item > .ant-select:only-child { width: 100%; min-width: 0; }
-  .ss-content .ant-space-horizontal:has(> .ant-space-item > .ant-select:only-child) > .ant-space-item:has(> .ant-input-search, > .ant-input-affix-wrapper) { flex: 1 1 100%; }
+  .ss-content .ant-space-horizontal:has(> .ant-space-item > .ant-select:only-child:not(.ss-narrow)) { display: flex; width: 100%; }
+  .ss-content .ant-space-horizontal > .ant-space-item:has(> .ant-select:only-child:not(.ss-narrow)) { flex: 1 1 40%; }
+  .ss-content .ant-space-horizontal > .ant-space-item > .ant-select:only-child:not(.ss-narrow) { width: 100%; min-width: 0; }
+  .ss-content .ant-space-horizontal:has(> .ant-space-item > .ant-select:only-child:not(.ss-narrow)) > .ant-space-item:has(> .ant-input-search, > .ant-input-affix-wrapper) { flex: 1 1 100%; }
 }
 /* A box beside the tabs (a filter) has no room there on a phone: it stands on its own line under them, and the line under the tabs stays with the tabs. */
 @media (max-width: 767px) {

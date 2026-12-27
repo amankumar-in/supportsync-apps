@@ -3,10 +3,10 @@
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
 import { DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { States } from '../../platform/Views';
+import { Narrow, States } from '../../platform/Views';
 import { ReminderRun } from './ReminderRunPage';
 import { API_URL } from '../../config';
 import { useMeta } from '../../lib/meta';
@@ -171,7 +171,7 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
       )}
       <Space wrap className="calf-toolbar">
         <Input.Search allowClear placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} className="calf-search" aria-label="Search day sheet" />
-        {who !== 'me' && <Segmented value={group} onChange={(v) => setGroup(v as 'time' | 'staff')} options={[{ value: 'time', label: 'By time' }, { value: 'staff', label: 'By staff' }]} aria-label="Group by" />}
+        {who !== 'me' && <Narrow label="Group by" value={group} onChange={setGroup} options={[{ value: 'time', label: 'By time' }, { value: 'staff', label: 'By staff' }]} />}
         {filter !== 'all' && <Button onClick={() => setFilter('all')}>Show all</Button>}
       </Space>
       {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
