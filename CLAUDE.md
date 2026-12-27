@@ -18,6 +18,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 | Requirements by area | `docs/requirements/` |
 | Database accounts, what the server needs to start, going back | `docs/setup/database-accounts.md` |
 | Faults set aside until the modules are built | `docs/parked-after-build.md` |
+| How a change gets online, and who says that a page looks good | `look/README.md` |
 
 ## How a module is built
 1. Read the research workflow and the leading product for it. Name the precedent in a comment at the top of the file.
@@ -597,8 +598,9 @@ Someone who booked online and is no member is emailed when staff move or cancel 
 ## Checking and shipping
 - `npm run typecheck` and `npm test` in `api`; `npm run typecheck` and `npm run lint` in `web` (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).
 - Reuse the running local servers. Look at each new screen at 1440 and 390 pixels, light and dark.
-- While you work, run the tests of what you touched. The full run happens once, on the joined version, before the daily release (`api/scripts/test-parts.mjs`). Only the main builder merges to `main` and releases.
-- **A push to main is live a few minutes later** (`server/README.md`). Before every push to main, `npm run typecheck` has to pass in `api` and in `web`: the server only translates the code (`api/scripts/build.mjs`) and does not check types, so nothing else stops a mistake.
+- While you work, run the tests of what you touched. The full run happens once, on the joined version, before the daily release (`api/scripts/test-parts.mjs`). Only the main builder brings changes to `main` and releases.
+- **Nothing is pushed to main.** Push your branch and open a pull request that is no draft (`look/README.md`). The look check photographs every page itself, shows the changed ones to somebody who does not know the project beside real apps, and puts the change on main by itself when they look good; a change nobody can see goes at once. What is on main is live a few minutes later. A refused page is made better: the check, its question and its lock are changed only by the owner.
+  Before the pull request `npm run typecheck` has to pass in `api` and in `web`: the server only translates the code (`api/scripts/build.mjs`) and does not check types, so nothing else stops a mistake.
 - `site/` is the public website (`site/README.md`). It goes online the same way, when something in `site/` changes. Its settings stand in Coolify only.
 - With a tested backup first: `python3 server/release.py release`. `… back` is the way back. Then open the live screens.
 - Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.

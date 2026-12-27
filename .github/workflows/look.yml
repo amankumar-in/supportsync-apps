@@ -1,0 +1,154 @@
+# Nothing gets to main except through here. A change comes as a pull request; this takes the pictures itself, shows them to somebody who does not know the project, beside real apps,
+# and puts the change online by itself when it looks good. A change nobody can see goes online at once. How it works and what it cannot do: look/README.md.
+# `pull_request_target` always runs main's own copy of this file and of look/, so a change cannot rewrite its own examination. The keys lie in the environment "look", which only main may use.
+name: Look
+run-name: "Look: ${{ github.event.pull_request.title || inputs.try || inputs.change }}"
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      change: { description: Number of a pull request to look at again }
+      try: { description: "Only look at pages of main and say what is seen, for example /,/tasks,/billing/claims" }
+  push:
+    branches: [main]
+permissions: { contents: read }
+
+jobs:
+  plan:
+    if: github.event_name != 'push' && (github.event_name != 'pull_request_target' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: write }
+    outputs: { visible: "${{ steps.join.outputs.visible || (inputs.try && 'true') }}", main: "${{ steps.which.outputs.main }}", change: "${{ steps.which.outputs.change }}", number: "${{ steps.which.outputs.number }}", title: "${{ steps.which.outputs.title }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+      - id: which
+        env: { GH_TOKEN: "${{ github.token }}", NUMBER: "${{ github.event.pull_request.number || inputs.change }}" }
+        run: |
+          echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"; [ -n "$NUMBER" ] || exit 0
+          gh api "repos/$GITHUB_REPOSITORY/pulls/${NUMBER//[^0-9]/}" > pr.json
+          jq -e --arg r "$GITHUB_REPOSITORY" '.state == "open" and .head.repo.full_name == $r and .base.ref == "main" and (.draft | not)' pr.json
+          { echo "number=${NUMBER//[^0-9]/}"; echo "change=$(jq -r .head.sha pr.json)"; echo "title=$(jq -r .title pr.json | tr -d '\r\n')"; } >> "$GITHUB_OUTPUT"; rm pr.json
+      - id: join
+        if: steps.which.outputs.number
+        env: { MAIN: "${{ steps.which.outputs.main }}", CHANGE: "${{ steps.which.outputs.change }}", ANSWER: "${{ runner.temp }}/answer.md" }
+        run: git fetch -q origin "$CHANGE"; cp look/gate.sh "$RUNNER_TEMP/gate.sh"; bash "$RUNNER_TEMP/gate.sh" plan "$MAIN" "$CHANGE"
+      - if: failure() && steps.which.outputs.number
+        env: { GH_TOKEN: "${{ github.token }}", NUMBER: "${{ steps.which.outputs.number }}" }
+        run: "[ ! -f \"$RUNNER_TEMP/answer.md\" ] || gh api \"repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments\" -F body=@\"$RUNNER_TEMP/answer.md\" --silent"
+
+  # Runs the code of the change, so it holds no key at all. That code stays inside containers; the camera and what it writes stand outside of them.
+  pictures:
+    needs: plan
+    if: needs.plan.outputs.visible == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: only-for-pictures }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      MAIN: ${{ needs.plan.outputs.main }}
+      CHANGE: ${{ needs.plan.outputs.change }}
+      SECRET: only-for-pictures-0123456789-0123456789
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+      - name: The version online and the new one
+        run: |
+          mkdir "$RUNNER_TEMP/lock" && git archive "$MAIN" look | tar x -C "$RUNNER_TEMP/lock"; git worktree add -q --detach "$RUNNER_TEMP/was" "$MAIN"; git worktree add -q --detach "$RUNNER_TEMP/now" "$MAIN"
+          if [ -n "$CHANGE" ]; then git fetch -q origin "$CHANGE"; git -C "$RUNNER_TEMP/now" -c user.name=SupportSync -c user.email=contact@supportsync.co -c core.hooksPath=/dev/null merge -q --no-edit "$CHANGE"; fi
+      - name: Build both and start one server with the demonstration agency
+        run: |
+          cd "$RUNNER_TEMP"; in() { docker run --rm --network host -v "$PWD/$1:/app" -w "/app/$2" "${@:4}" node:22 bash -c "$3"; }
+          for side in was now; do in $side web 'npm ci --no-audit --no-fund >/dev/null 2>&1 && npx vite build' -e VITE_API_URL=http://localhost:4310 & done
+          in now api 'npm ci --include=dev --no-audit --no-fund >/dev/null 2>&1 && npm run build'; wait; test -f was/web/dist/index.html; test -f now/web/dist/index.html
+          cat > server.env <<END
+          NODE_ENV=production
+          PORT=4310
+          HOST=127.0.0.1
+          DATABASE_URL=postgres://postgres:only-for-pictures@127.0.0.1:5432/postgres
+          UPLOAD_DIR=/tmp/uploads
+          ANCHOR_DIR=/tmp/anchors
+          BETTER_AUTH_SECRET=$SECRET
+          SENSITIVE_RECORDS_KEY=only-for-pictures-9876543210-9876543210
+          CALENDAR_TOKEN_KEY=only-for-pictures-abcdefghij-abcdefghij
+          BETTER_AUTH_URL=http://localhost:4310
+          WEB_ORIGINS=http://localhost:5301,http://localhost:5302
+          ELIGIBILITY_TRANSPORT=simulator
+          OPERATOR_TWO_STEP=off
+          SEED_ADMIN_EMAIL=admin@demo.supportsync.test
+          SEED_ADMIN_PASSWORD=only-for-pictures-1
+          END
+          docker run -d --name server --network host -v "$PWD/now:/app" -w /app/api --env-file server.env node:22 node dist/index.js
+          timeout 180 bash -c 'until curl -sf localhost:4310/health >/dev/null; do sleep 1; done' || { docker logs server | tail -40; exit 1; }
+          for s in seed seed-workflows seed-demo-setup; do docker exec server node dist/scripts/$s.js | grep -v password; done
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Take the pictures
+        env: { ONLY: "${{ inputs.try }}", ALL: "${{ inputs.try && '1' }}", LOOK_PASSWORD: only-for-pictures-1 }
+        run: |
+          cd "$RUNNER_TEMP/lock/look"; npm ci --ignore-scripts --no-audit --no-fund; npx playwright install --with-deps chromium >/dev/null
+          export MEMBER_PASSWORD=$(node -e 'console.log(require("crypto").createHmac("sha256", process.env.SECRET).update("demo-member-sign-in").digest("base64url").slice(0, 18))')
+          node camera.mjs "$RUNNER_TEMP/was/web/dist" "$RUNNER_TEMP/now/web/dist" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: pictures, path: "${{ runner.temp }}/shots", retention-days: 30 }
+
+  # Holds the keys and runs nothing of the change: it only opens the pictures and moves the commit.
+  open:
+    needs: [plan, pictures]
+    if: always() && needs.plan.result == 'success' && (needs.pictures.result == 'success' || (needs.pictures.result == 'skipped' && needs.plan.outputs.visible == 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: look
+    permissions: { contents: read, pull-requests: write, actions: write }
+    env: { MAIN: "${{ needs.plan.outputs.main }}", CHANGE: "${{ needs.plan.outputs.change }}", NUMBER: "${{ needs.plan.outputs.number }}", VISIBLE: "${{ needs.plan.outputs.visible }}", TITLE: "${{ needs.plan.outputs.title }}", ANSWER: "${{ runner.temp }}/shots/answer.md" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, fetch-depth: 0, ssh-key: "${{ secrets.LOOK_PUSH_KEY }}" }
+      - run: mkdir "$RUNNER_TEMP/lock" "$RUNNER_TEMP/record" "$RUNNER_TEMP/shots"; git archive "$MAIN" look | tar x -C "$RUNNER_TEMP/lock"; if git fetch -q origin look-record; then git show FETCH_HEAD:record.json > "$RUNNER_TEMP/record/record.json" || rm "$RUNNER_TEMP/record/record.json"; fi
+      - if: needs.plan.outputs.visible == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - if: needs.plan.outputs.visible == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: pictures, path: "${{ runner.temp }}/shots" }
+      - name: Somebody who does not know the project looks at them
+        if: needs.plan.outputs.visible == 'true'
+        env: { CLAUDE_CODE_OAUTH_TOKEN: "${{ secrets.LOOK_TOKEN }}", LOOK_KEY: "${{ secrets.LOOK_KEY }}" }
+        run: |
+          cd "$RUNNER_TEMP/lock/look"; rm -f "$ANSWER"; npm ci --no-audit --no-fund >/dev/null; npx playwright install --with-deps chromium >/dev/null; export PATH="$PWD/node_modules/.bin:$PATH"
+          mkdir "$RUNNER_TEMP/real"; openssl enc -d -aes-256-cbc -pbkdf2 -in real.enc -pass env:LOOK_KEY | tar x -C "$RUNNER_TEMP/real"; unset LOOK_KEY
+          node judge.mjs "$RUNNER_TEMP/shots" "$RUNNER_TEMP/real" "$RUNNER_TEMP/record"
+      - name: Keep what was said
+        if: always() && needs.plan.outputs.visible == 'true' && !inputs.try
+        run: bash "$RUNNER_TEMP/lock/look/gate.sh" record
+      - name: Put it online
+        if: success() && env.NUMBER != ''
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          git fetch -q origin "$CHANGE"; done=$(bash "$RUNNER_TEMP/lock/look/gate.sh" open "$MAIN" "$CHANGE" "$TITLE"); echo "$done"
+          if [ "$done" = again ]; then gh workflow run look.yml --ref main -R "$GITHUB_REPOSITORY" -f change="$NUMBER"; echo "Other pages went online meanwhile. The change is looked at again together with them." >> "$ANSWER"; else [ -f "$ANSWER" ] || echo "Nothing to see in this change. It is on main and goes online now." > "$ANSWER"; fi
+      - name: Tell what came out
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          [ -f "$ANSWER" ] || echo "The look check broke off, so nothing went online: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$ANSWER"
+          cat "$ANSWER" >> "$GITHUB_STEP_SUMMARY"; [ -z "$NUMBER" ] || gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F body=@"$ANSWER" --silent
+
+  # If main ever changes on another way, somebody took the lock off. The owner gets a mail about it from GitHub.
+  watch:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read, issues: write }
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}", WHO: "${{ github.actor }}" }
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/main.txt?ref=look-record" -H 'Accept: application/vnd.github.raw' > main.txt || exit 0
+          grep -qx "$GITHUB_SHA" main.txt || gh api "repos/$GITHUB_REPOSITORY/issues" -f title="Main was changed without the look check" -f body="@$GITHUB_REPOSITORY_OWNER ${GITHUB_SHA:0:9} came to main without being looked at. The rule on main must have been off. Look at Settings, Rules." --silent

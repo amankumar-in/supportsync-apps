@@ -1,0 +1,1 @@
+{"name":"look","private":true,"type":"module","dependencies":{"@anthropic-ai/claude-code":"2.1.358","playwright":"1.63.0"}}
