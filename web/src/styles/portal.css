@@ -466,12 +466,14 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 .pt-page > .pt-card.is-small:not(.is-none) { order: 1; }
 .pt-page > .pt-card.is-none { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); gap: var(--ss-4); padding-block: var(--ss-16); }
 .pt-page > .pt-card.is-none > .pt-card-title { font-family: inherit; font-size: var(--ss-text-section); font-weight: 600; }
-.pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon, .pt-nones .pt-row-icon { width: var(--ss-32); height: var(--ss-32); border-radius: var(--ss-radius-pill); background: var(--ss-coral-tint); color: var(--ss-coral-text); } .pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon svg { width: var(--ss-20); height: var(--ss-20); }
+.pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon { width: var(--ss-32); height: var(--ss-32); border-radius: var(--ss-radius-pill); background: var(--ss-coral-tint); color: var(--ss-coral-text); } .pt-page > .pt-card.is-none > .pt-card-title > .pt-row-icon svg { width: var(--ss-20); height: var(--ss-20); }
 .pt-page > .pt-card.is-none > :not(.pt-card-title) { padding-inline-start: calc(var(--ss-32) + var(--ss-12)); color: var(--ant-color-text-secondary); }
-.pt-nones > ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-24) var(--ss-32); width: 100%; }
-.pt-nones > ul > li { display: flex; align-items: center; gap: var(--ss-12); }
+/* On a computer they stand in one row, however many: each its mark, its name and its line, so no place stays empty. */
+.pt-nones > ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--ss-16); width: 100%; }
+.pt-nones > ul > li { display: grid; justify-items: center; align-content: start; gap: var(--ss-12); text-align: center; }
+.pt-nones .pt-row-icon { width: var(--ss-48); height: var(--ss-48); background: var(--ss-coral-soft); }
 .pt-nones .pt-row-words > strong { font-size: var(--ss-text-section); }
-@media (max-width: 899px) { .pt-nones > ul { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } }
+@media (max-width: 899px) { .pt-nones > ul { grid-auto-flow: row; } .pt-nones > ul > li { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; text-align: start; } }
 /* Choices in a card stand under each other, and a label stands close to its box. */
 .pt-page > .pt-card > .ant-radio-group { display: grid; gap: var(--ss-12); }
 .pt-page > .pt-card > .pt-label { margin-bottom: calc(-1 * var(--ss-8)); }
@@ -517,3 +519,35 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 .pt-plan .pt-list > li > .pt-list-main { flex: 1; } .pt-plan .pt-list > li > .pt-row-icon { border-radius: var(--ss-radius-pill); }
 .pt-page > .pt-card.is-none > :not(.pt-card-title) { font-size: var(--ss-text-body); }
 .pt-page > .pt-card > .ant-radio-group { gap: 0; }
+/* Settings: whose they are, then the ways in as one card of rows; a narrower page, since a row is short. */
+.pt-main:has(> .pt-settings) { max-width: 46rem; }
+.pt-page > .pt-whose-card { grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: var(--ss-16); }
+.pt-whose-card .ss-face { width: var(--ss-face-large); height: var(--ss-face-large); } .pt-whose-card strong { font-family: var(--ss-font-display); font-size: var(--ss-text-title); }
+.pt-page > .pt-back-link { justify-self: start; margin-bottom: calc(-1 * var(--ss-16)); }
+.pt-page > .pt-quiet { margin: 0; }
+.pt-app:not(.is-earlier) .pt-back-link { color: var(--ss-coral-text); }
+.pt-app:not(.is-earlier) .ant-switch.ant-switch-checked, .pt-app:not(.is-earlier) .ant-switch.ant-switch-checked:hover:not(.ant-switch-disabled) { background: var(--ss-coral-fill); }
+/* Coverage as the card in a wallet: the plan's name, then the number somebody will ask for, large. */
+.pt-page > .pt-card.pt-cover { background: linear-gradient(140deg, var(--ss-hero-a), var(--ss-hero-b)); color: var(--ss-hero-ink); }
+.pt-page > .pt-card.pt-cover > .pt-card-title { color: inherit; }
+.pt-cover-number { display: grid; gap: var(--ss-4); } .pt-cover-number span { font-size: var(--ss-text-body); opacity: 0.9; } .pt-cover-number strong { font-family: var(--ss-font-display); font-size: var(--ss-text-hero); line-height: 1.1; letter-spacing: 0.02em; overflow-wrap: anywhere; }
+.pt-cover .pt-bill-list { width: 100%; } .pt-cover .pt-bill-list li { border-color: color-mix(in srgb, var(--ss-hero-ink) 30%, transparent); } .pt-cover .pt-bill-list :is(span, strong) { color: inherit; }
+.pt-cover-state { font-size: var(--ss-text-body); opacity: 0.95; }
+.pt-nones .pt-row-icon { border-radius: var(--ss-radius-pill); }
+.pt-page > .pt-card.pt-cover { align-self: start; }
+/* A main button that waits for something is pale coral, not gray: it belongs to the page and says "not yet". */
+.pt-app:not(.is-earlier) .pt-main .ant-btn-primary:disabled { border-color: transparent; background: var(--ss-coral-soft); color: var(--ss-coral-text); }
+@media (max-width: 899px) { .pt-nones > ul { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-24) var(--ss-12); } .pt-nones > ul > li { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; } }
+.pt-app:not(.is-earlier) .pt-main .ant-radio-wrapper .ant-radio.ant-radio-checked { border-color: var(--ss-coral-fill); background: var(--ss-coral-fill); }
+/* Later visits: the same dated rows as past ones, each opens to its own steps. */
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item { border-top: 1px solid var(--ss-line); border-bottom: 0; border-radius: 0; }
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item:first-child { border-top: 0; }
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item > .ant-collapse-header { align-items: center; padding: var(--ss-16) 0; }
+.pt-tile .pt-later.ant-collapse > .ant-collapse-item:first-child > .ant-collapse-header { padding-top: 0; }
+.pt-tile .pt-later .ant-collapse-content > .ant-collapse-content-box, .pt-tile .pt-later .ant-collapse-panel > .ant-collapse-body { padding: 0 0 var(--ss-16); }
+.pt-later .ant-collapse-header p { margin: 0; }
+.pt-later .ant-collapse-header .pt-when { font-size: var(--ss-text-body); font-weight: 600; }
+.pt-later .ant-collapse-header .pt-row-words { flex: 1; min-width: 0; }
+/* In a conversation the offer of a call stands on the left edge of the writing box, and the emergency numbers are in the page's color. */
+.pt-msgs .pt-call-me { align-self: flex-start; margin-inline-end: auto; width: auto; }
+.pt-msgs .pt-emergency a { color: var(--ss-coral-text); }

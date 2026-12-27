@@ -30,7 +30,7 @@ export function InsurancePage() {
   const [note, setNote] = useState(''); useTyped('insurance', note, setNote); const [busy, setBusy] = useState(false);
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
-  if (!q.data.available) return <><h1 className="pt-hello">{t.insurance}</h1><Card><p className="pt-quiet">{t.insOff}</p></Card></>;
+  if (!q.data.available) return <div className="pt-page pt-insurance"><header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.insurance}</h1></header><Card mark="staff" title={t.insOff} none>{null}</Card></div>;
   const send = async () => {
     if (!front) return;
     if ([front, back].some((f) => f && !['image/jpeg', 'image/png'].includes(f.type))) { void message.error(t.insTypes); return; }
@@ -43,26 +43,28 @@ export function InsurancePage() {
     finally { setBusy(false); }
   };
   return (
-    <>
-      <h1 className="pt-hello">{t.insurance}</h1>
-      {q.data.coverage.length === 0 && <Card><p className="pt-quiet">{t.insNone}</p></Card>}
+    <div className="pt-page pt-insurance">
+      <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.insurance}</h1></header>
+      {q.data.coverage.length === 0 && <Card mark="staff" title={t.insNone} none>{null}</Card>}
+      {/* Coverage looks like the card in the member's wallet: the plan, then the number somebody will ask for, large (Oscar, One Medical). */}
       {q.data.coverage.map((c) => (
-        <Card key={c.id} title={c.payer ?? t.insurance}>
+        <section key={c.id} className="pt-card is-small pt-cover">
+          <h2 className="pt-card-title">{c.payer ?? t.insurance}</h2>
+          {c.member_number && <p className="pt-cover-number"><span>{t.insMember}</span><strong>{c.member_number}</strong></p>}
           <ul className="pt-bill-list">
             {c.plan && <li><span>{t.insPlan}</span><strong>{c.plan}</strong></li>}
-            {c.member_number && <li><span>{t.insMember}</span><strong>{c.member_number}</strong></li>}
             {c.starts && <li><span>{t.insDates}</span><strong>{longDate(c.starts, lang)} – {c.ends ? longDate(c.ends, lang) : t.insNoEnd}</strong></li>}
           </ul>
-          <p className="pt-quiet">{c.checked_on ? `${c.active === true ? `${t.insActive} · ` : c.active === false ? `${t.insNotActive} · ` : ''}${t.insChecked(longDate(c.checked_on, lang))}` : t.insNotChecked}</p>
-        </Card>
+          <p className="pt-cover-state">{c.checked_on ? `${c.active === true ? `${t.insActive} · ` : c.active === false ? `${t.insNotActive} · ` : ''}${t.insChecked(longDate(c.checked_on, lang))}` : t.insNotChecked}</p>
+        </section>
       ))}
-      <Card title={t.insSend}>
+      <Card title={t.insSend} mark="camera" small>
         {q.data.waiting.map((w) => <p key={w.id} className="pt-quiet">{t.insWaiting(longDate(w.sent_at, lang))}</p>)}
         <PhotoPick label={t.insFront} file={front} onPick={setFront} />
         <PhotoPick label={t.insBack} file={back} onPick={setBack} />
         <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 2, maxRows: 5 }} maxLength={500} aria-label={t.insNote} placeholder={t.insNote} />
         <Button type="primary" size="large" loading={busy} disabled={!front} onClick={() => void send()}>{t.send}</Button>
       </Card>
-    </>
+    </div>
   );
 }
