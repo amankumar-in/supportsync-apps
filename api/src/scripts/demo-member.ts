@@ -5,6 +5,7 @@
 // server's log once, when the sign-in is made.
 import { createHmac } from 'node:crypto';
 import { query } from '../db/client.js';
+import { ensureDemoMemberData } from './demo-member-data.js';
 
 export const DEMO_MEMBER = { first_name: 'Rosa', last_name: 'Delgado', email: 'rosa.delgado@example.test' };
 
@@ -12,7 +13,9 @@ export async function ensureDemoMember(slug: string): Promise<void> {
   const [agency] = await query<{ id: string }>(`select id from agency where slug = $1`, [slug]);
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!agency || !secret) return;
-  if ((await query(`select 1 from portal_account where agency_id = $1 and status = 'active' and member_id in (select id from o_member where agency_id = $1 and email = $2)`, [agency.id, DEMO_MEMBER.email])).length) return;
+  const password = createHmac('sha256', secret).update('demo-member-sign-in').digest('base64url').slice(0, 18);
+  const made = await query<{ member_id: string }>(`select member_id from portal_account where agency_id = $1 and status = 'active' and member_id in (select id from o_member where agency_id = $1 and email = $2)`, [agency.id, DEMO_MEMBER.email]);
+  if (made[0]) return ensureDemoMemberData(agency.id, made[0].member_id, { email: DEMO_MEMBER.email, password });
 
   await import('../objects/index.js');
   await import('../objects/clinical.js');
@@ -36,7 +39,6 @@ export async function ensureDemoMember(slug: string): Promise<void> {
 
   const invite = await createInvite(ctx, member!.id, { kind: 'assisted', identity_method: 'known_to_staff' });
   const server = `http://127.0.0.1:${process.env.PORT ?? 4310}`;
-  const password = createHmac('sha256', secret).update('demo-member-sign-in').digest('base64url').slice(0, 18);
   const answer = await fetch(`${server}/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: DEMO_MEMBER.email, password, accept_terms: true }),
   });
@@ -51,4 +53,5 @@ export async function ensureDemoMember(slug: string): Promise<void> {
   const who = await me.json() as { confirm_contact?: boolean; acting?: { name?: string } | null };
   console.log(`Demo member sign-in checked: sign-in ${signed.status}, website ${me.status} for ${who.acting?.name ?? 'nobody'}`);
   if (who.confirm_contact) await fetch(`${server}/api/portal/contact-confirmed`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: '{}' });
+  await ensureDemoMemberData(agency.id, member!.id, { email: DEMO_MEMBER.email, password });
 }
