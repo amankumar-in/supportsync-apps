@@ -1,3 +1,4 @@
+import { refuseOtherPerson } from './tab-person.js';
 import { nameInLog } from './safe-log.js';
 import { assertTraineeStays } from '../platform/trainee-limits.js';
 import { refuseWhileReadOnly } from '../modules/platform-console/read-only.js';
@@ -89,6 +90,8 @@ async function signedIn(request: FastifyRequest, locked = false): Promise<Sessio
   if (cameFromElsewhere(request)) throw otherSite();
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
+  // A tab that was opened for somebody else goes no further (lib/tab-person.ts).
+  refuseOtherPerson(request, result.user.id);
   const verdict = await checkSession(result.session, request.headers['x-activity-at'], request.headers['user-agent']);
   if (!verdict.ok && !(locked && verdict.code === 'session_locked')) throw new HttpError(verdict.code === 'session_locked' ? 423 : 401, verdict.code, verdict.message);
   request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id), sessionId: result.session.id, signedInAt: result.session.createdAt };
