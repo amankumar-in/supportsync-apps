@@ -24,10 +24,9 @@ function Reading() {
   const q = useQuery({ queryKey: ['portal-todos'], queryFn: () => papi<{ reading: Array<{ id: string; title: string; not_translated: boolean }> }>('/api/portal/todos') });
   if (!q.data?.reading?.length) return null;
   return (
-    <>
-      <h2 className="pt-label">{t.toRead}</h2>
+    <Card title={t.toRead} mark="note">
       <ul className="pt-rows">{q.data.reading.map((x) => <Row key={x.id} to={`/my/todo/${x.id}`} icon="file" title={x.title} line={x.not_translated && lang === 'es' ? t.inEnglish : undefined} />)}</ul>
-    </>
+    </Card>
   );
 }
 
@@ -35,25 +34,28 @@ export function DocumentsPage({ self }: { self: boolean }) {
   const { t, lang } = usePortal(); const q = useDocuments();
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
+  const docs = q.data;
   return (
-    <>
-      <h1 className="pt-hello">{t.documents}</h1>
-      {!q.data.available ? <Card><p className="pt-quiet">{t.docsOff}</p></Card> : (
-        <>
-          <ul className="pt-rows"><Row to="/my/documents/send" icon="upload" title={t.sendUs} /></ul>
-          {q.data.documents.length === 0 ? <Card><p className="pt-quiet">{t.docsNone}</p></Card> : (
-            <ul className="pt-rows">{q.data.documents.map((d) => <Row key={d.id} to={`/my/documents/${d.id}`} icon="file" title={plainName(d.name, t)} line={longDate(d.date, lang)}
-              tag={d.is_new || d.signed || d.only_you ? <>{d.is_new && <Tag color="blue" variant="filled">{t.docNew}</Tag>}{d.signed && <Tag color="green" variant="filled">{t.docSigned}</Tag>}{d.only_you && <Tag variant="filled">{t.onlyYou}</Tag>}</> : undefined} />)}</ul>
-          )}
-        </>
+    <div className="pt-page pt-docs">
+      <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.documents}</h1>{docs.available && <Link to="/my/documents/send"><Button type="primary" size="large" icon={<Icon name="upload" />}>{t.sendUs}</Button></Link>}</header>
+      {!docs.available ? <Card><p className="pt-quiet">{t.docsOff}</p></Card> : docs.documents.length === 0 ? <Card mark="file" title={t.docsNone} none>{null}</Card> : (
+        <Card>
+          <ul className="pt-rows">{docs.documents.map((d) => <Row key={d.id} to={`/my/documents/${d.id}`} icon="file" title={plainName(d.name, t)} line={longDate(d.date, lang)}
+            tag={d.is_new || d.signed || d.only_you ? <>{d.is_new && <Tag color="blue" variant="filled">{t.docNew}</Tag>}{d.signed && <Tag color="green" variant="filled">{t.docSigned}</Tag>}{d.only_you && <Tag variant="filled">{t.onlyYou}</Tag>}</> : undefined} />)}</ul>
+        </Card>
       )}
       <Reading />
-      {self && <Link to="/my/documents/release" className="pt-link">{t.releaseLink}</Link>}
-      <Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link>
-      <Link to="/my/settings/records" className="pt-link">{t.records}</Link>
-      <Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link>
+      {/* What a person may ask for about their own records: one card of ways, each saying where it leads. */}
+      <Card title={t.recordsPart}>
+        <ul className="pt-rows">
+          {self && <Row to="/my/documents/release" icon="send" title={t.releaseLink} />}
+          <Row to="/my/settings/records" icon="download" title={t.records} />
+          <Row to="/my/privacy" icon="lock" title={t.privacyNotice} />
+          <Row to="/my/settings/grievance" icon="flag" title={t.grievancePart} />
+        </ul>
+      </Card>
       {self && <Consents />}
-    </>
+    </div>
   );
 }
 
