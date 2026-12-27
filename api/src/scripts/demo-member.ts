@@ -5,7 +5,6 @@
 // server's log once, when the sign-in is made.
 import { createHmac } from 'node:crypto';
 import { query } from '../db/client.js';
-import { ensureDemoMemberData } from './demo-member-data.js';
 
 export const DEMO_MEMBER = { first_name: 'Rosa', last_name: 'Delgado', email: 'rosa.delgado@example.test' };
 
@@ -15,7 +14,7 @@ export async function ensureDemoMember(slug: string): Promise<void> {
   if (!agency || !secret) return;
   const password = createHmac('sha256', secret).update('demo-member-sign-in').digest('base64url').slice(0, 18);
   const made = await query<{ member_id: string }>(`select member_id from portal_account where agency_id = $1 and status = 'active' and member_id in (select id from o_member where agency_id = $1 and email = $2)`, [agency.id, DEMO_MEMBER.email]);
-  if (made[0]) return ensureDemoMemberData(agency.id, made[0].member_id, { email: DEMO_MEMBER.email, password });
+  if (made[0]) return;
 
   await import('../objects/index.js');
   await import('../objects/clinical.js');
@@ -53,5 +52,4 @@ export async function ensureDemoMember(slug: string): Promise<void> {
   const who = await me.json() as { confirm_contact?: boolean; acting?: { name?: string } | null };
   console.log(`Demo member sign-in checked: sign-in ${signed.status}, website ${me.status} for ${who.acting?.name ?? 'nobody'}`);
   if (who.confirm_contact) await fetch(`${server}/api/portal/contact-confirmed`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: '{}' });
-  await ensureDemoMemberData(agency.id, member!.id, { email: DEMO_MEMBER.email, password });
 }
