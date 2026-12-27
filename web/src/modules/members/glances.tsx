@@ -11,6 +11,7 @@ import { RecordForm } from '../../platform/RecordForm';
 import { Glance, type GlanceRow } from '../../platform/TabParts';
 import { Status } from '../../ui/Page';
 import { useMemberEpisodes } from '../clinical/api';
+import { useListCase } from './ListCase';
 import { useEpisodePlans, usePlan } from '../clinical/careplan/data';
 import { StateTag } from '../clinical/referrals/ReferralViews';
 import { NewReferralDrawer } from '../clinical/referrals/NewReferral';
@@ -26,7 +27,8 @@ const byMember = (member: RecordRow) => [{ field: 'member_id', op: 'eq' as const
 export function CarePlanGlance({ record, all }: Props) {
   const { can, option } = useMeta(); const go = useNavigate();
   const episodes = useMemberEpisodes(can('care_plan.view') ? record.id : undefined);
-  const episode = (episodes.data ?? []).find((e) => e.stage !== 'closed') ?? episodes.data?.[0];
+  const chosen = useListCase(record.id);
+  const episode = (chosen ? (episodes.data ?? []).find((e) => e.id === chosen) : undefined) ?? (episodes.data ?? []).find((e) => e.stage !== 'closed') ?? episodes.data?.[0];
   const plans = useEpisodePlans(episode?.id);
   const planId = plans.data?.draft?.id ?? plans.data?.current?.id ?? plans.data?.plans[0]?.id;
   const plan = usePlan(planId);
