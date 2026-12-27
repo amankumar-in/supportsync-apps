@@ -65,9 +65,9 @@ jobs:
           if [ -n "$CHANGE" ]; then git fetch -q origin "$CHANGE"; git -C "$RUNNER_TEMP/now" -c user.name=SupportSync -c user.email=contact@supportsync.co -c core.hooksPath=/dev/null merge -q --no-edit "$CHANGE"; fi
       - name: Build both and start one server with the demonstration agency
         run: |
-          cd "$RUNNER_TEMP"; in() { docker run --rm --network host -v "$PWD/$1:/app" -w "/app/$2" "${@:4}" node:22 bash -c "$3"; }
-          for side in was now; do in $side web 'npm ci --no-audit --no-fund >/dev/null 2>&1 && npx vite build' -e VITE_API_URL=http://localhost:4310 & done
-          in now api 'npm ci --include=dev --no-audit --no-fund >/dev/null 2>&1 && npm run build'; wait; test -f was/web/dist/index.html; test -f now/web/dist/index.html
+          cd "$RUNNER_TEMP"; inside() { docker run --rm --network host -v "$PWD/$1:/app" -w "/app/$2" "${@:4}" node:22 bash -c "$3"; }
+          for side in was now; do inside $side web 'npm ci --no-audit --no-fund >/dev/null 2>&1 && npx vite build' -e VITE_API_URL=http://localhost:4310 & done
+          inside now api 'npm ci --include=dev --no-audit --no-fund >/dev/null 2>&1 && npm run build'; wait; test -f was/web/dist/index.html; test -f now/web/dist/index.html
           cat > server.env <<END
           NODE_ENV=production
           PORT=4310
@@ -87,7 +87,7 @@ jobs:
           END
           docker run -d --name server --network host -v "$PWD/now:/app" -w /app/api --env-file server.env node:22 node dist/index.js
           timeout 180 bash -c 'until curl -sf localhost:4310/health >/dev/null; do sleep 1; done' || { docker logs server | tail -40; exit 1; }
-          for s in seed seed-workflows seed-demo-setup; do docker exec server node dist/scripts/$s.js | grep -v password; done
+          for s in seed seed-workflows seed-demo-setup; do docker exec server node dist/scripts/$s.js > seed.log 2>&1 || { grep -v password seed.log | tail -40; docker logs server | tail -40; exit 1; }; done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - name: Take the pictures
