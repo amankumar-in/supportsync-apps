@@ -18,9 +18,10 @@ export function OpenQuestions({ shown, needed, open, busy, onGo, onClose, onDone
     <Modal open={shown} wrapClassName="rs-open" title="Questions without an answer" onCancel={onClose} width={680} okText="Complete form" okButtonProps={{ disabled: needed.length > 0 }} confirmLoading={busy} onOk={done}>
       {needed.length > 0 && <>
         <Alert type="warning" showIcon title={`${needed.length} required ${needed.length === 1 ? 'question' : 'questions'}`} />
-        <ul className="ai-changes">{needed.map((e) => <li key={e.field + e.message}><Button type="link" size="small" onClick={() => onGo(e.field)}>{e.message}</Button></li>)}</ul>
+        <ul className="ai-changes">{needed.map((e) => <li key={e.field + e.message}><Button type="link" size="small" onClick={() => onGo(e.field)}>{e.message.replace(/: an answer is needed\.$/, '')}</Button></li>)}</ul>
       </>}
-      {open.length > 0 && <>
+      {/* First what the form insists on. The long list of the others comes when that is answered. */}
+      {!needed.length && open.length > 0 && <>
         <div className="l-mid l-flex l-wrap l-g8"><Typography.Title level={5} className="clp-form-title">Not required ({open.length})</Typography.Title><span className="ss-toolbar-spacer" /><Radio.Group size="small" optionType="button" aria-label="Mark all" value={undefined} onChange={(e) => setMarks(Object.fromEntries(open.map((q) => [q.field, e.target.value as Unanswered['state']])))} options={[{ value: 'declined', label: 'All declined' }, { value: 'not_asked', label: 'All not asked' }]} /></div>
         <ul className="ai-changes">{open.map((q) => (
           <li key={q.field}><div className="l-grow l-min0"><Button type="link" size="small" className="cl-open-question" onClick={() => onGo(q.field)}>{q.label}</Button>{q.section && <Typography.Text type="secondary"> {q.section}</Typography.Text>}</div>

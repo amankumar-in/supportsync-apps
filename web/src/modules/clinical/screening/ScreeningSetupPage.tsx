@@ -17,6 +17,7 @@ import { Icon } from '../../../ui/Icon';
 import { Head, Page, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { cPatch, errorText, useClinical, useClinicalSettings, useRefreshClinical, type ClinicalSettings } from '../api';
+import { WhichAssessment } from '../interview/WhichAssessment';
 import { Loadable } from '../shared';
 import '../../../styles/assessment.css';
 
@@ -34,22 +35,22 @@ const ADD: Record<string, [string, string]> = { templates: ['assessment_template
 
 export function ScreeningSetupPage() {
   const [params, setParams] = useSearchParams();
-  const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab')! : 'screening';
-  const { can } = useMeta();
+  const { can } = useMeta(); const tabs = can('release.own_assessment') ? [{ key: 'which', label: 'Comprehensive assessment' }, ...TABS] : TABS;
+  const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
   const settings = useClinicalSettings();
   const setup = useClinical<SetupView>(['screening-setup'], '/screening-setup');
   const [screening] = Form.useForm<ClinicalSettings>(); const [risk] = Form.useForm<Formula>();
   const [adding, setAdding] = useState(false); const [saving, setSaving] = useState(false);
   const { message } = App.useApp(); const refresh = useRefreshClinical();
   const save = async (patch: Partial<ClinicalSettings>) => { setSaving(true); try { await cPatch('/settings', patch); refresh(); void message.success('Settings saved'); } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); } };
-  const action: ReactNode = tab === 'screening' || tab === 'risk'
+  const action: ReactNode = tab === 'which' ? null : tab === 'screening' || tab === 'risk'
     ? can('setup.customize') && <Button type="primary" loading={saving} disabled={!settings.data || !setup.data} onClick={() => (tab === 'risk' ? risk : screening).submit()}>{tab === 'risk' ? 'Save formula' : 'Save settings'}</Button>
     : can(`${ADD[tab]![0]}.create`) && <Button type="primary" onClick={() => setAdding(true)}>{ADD[tab]![1]}</Button>;
   return (
     <Page>
       <Head title="Screening and assessment" actions={action || undefined} />
-      <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams({ tab: key }, { replace: true }); }} items={TABS} />
-      {tab === 'templates' ? <Records object="assessment_template" adding={adding} onAdded={() => setAdding(false)} empty="No assessment templates" columns={[['program_id', 'Program'], ['form_id', 'Assessment form'], ['reassess_months', 'Reassessment (months)'], ['source_label', 'Schedule source']]} />
+      <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams({ tab: key }, { replace: true }); }} items={tabs} />
+      {tab === 'which' ? <WhichAssessment /> : tab === 'templates' ? <Records object="assessment_template" adding={adding} onAdded={() => setAdding(false)} empty="No assessment templates" columns={[['program_id', 'Program'], ['form_id', 'Assessment form'], ['reassess_months', 'Reassessment (months)'], ['source_label', 'Schedule source']]} />
         : tab === 'rules' ? <DocumentationRules adding={adding} onAdded={() => setAdding(false)} />
         : tab === 'destinations' ? <Destinations adding={adding} onAdded={() => setAdding(false)} />
           : <Loadable query={settings}>{(s) => <Loadable query={setup}>{(d) => (tab === 'risk' ? <Risk form={risk} settings={s.settings} setup={d} onSave={save} /> : <Screening form={screening} settings={s.settings} setup={d} onSave={save} />)}</Loadable>}</Loadable>}

@@ -2,7 +2,7 @@
 // member participation and signature; supervisor approval; review cycle; version comparison;
 // goal progress; tasks from actions; the agency's goal and action library.
 import { programNameSql } from '../../platform/program-name.js';
-import { assessmentSource, finalPlanAssessment } from '../planforms/assessment.js';
+import { assessmentSource, finalOwnSql, finalPlanAssessment } from '../planforms/assessment.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -164,9 +164,10 @@ export async function plansForEpisode(ctx: Ctx, episodeId: string) {
 async function assessmentOf(ctx: Ctx, episode: Row, chosen?: string | null): Promise<{ id: string | null; missing: string | null }> {
   const assessed = await assessmentSource(ctx.agency.id, { episodeId: String(episode.id) });
   if (assessed.source === 'plan') return { id: null, missing: (await finalPlanAssessment(ctx.agency.id, String(episode.id))) ? null : `This plan needs the assessment first: complete ${assessed.planName}’s own assessment form, have it reviewed and finalize it.` };
-  const [signed] = await query<{ id: string }>(`select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and status in ('signed','amended') and deleted_at is null and (episode_id = $3 or episode_id is null) ${chosen ? 'and id = $4' : ''} order by signed_at desc limit 1`, chosen ? [ctx.agency.id, episode.member_id, episode.id, chosen] : [ctx.agency.id, episode.member_id, episode.id]);
+  const [signed] = await query<{ id: string }>(`select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and ${finalOwnSql('o_form_response')} and deleted_at is null and (episode_id = $3 or episode_id is null) ${chosen ? 'and id = $4' : ''} order by signed_at desc limit 1`, chosen ? [ctx.agency.id, episode.member_id, episode.id, chosen] : [ctx.agency.id, episode.member_id, episode.id]);
   if (chosen && !signed) throw badRequest('Choose a signed assessment of this member.');
-  return { id: signed?.id ?? null, missing: signed ? null : 'This plan needs a signed assessment first. Complete and sign the assessment.' };
+  const waits = !signed && (await query(`select 1 from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and clinician_signs and status in ('signed', 'amended') and deleted_at is null and (episode_id = $3 or episode_id is null) limit 1`, [ctx.agency.id, episode.member_id, episode.id])).length > 0;
+  return { id: signed?.id ?? null, missing: signed ? null : waits ? 'The assessment still needs the clinician’s signature.' : 'This plan needs a signed assessment first. Complete and sign the assessment.' };
 }
 
 export async function createCarePlan(ctx: Ctx, input: { episodeId: string; assessmentId?: string | null; startDate?: string; reviewCycleMonths?: number }) {
