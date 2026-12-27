@@ -4,7 +4,7 @@ Nothing goes online that does not look good. Whether it does is not a list of po
 from several real apps, under neutral names and in a new order, and says of each whether they would be proud to put it in front of customers as it is. Two of them, each alone, have to say yes. Their question is `judge.md`.
 
 ## Getting a change online
-1. Push your branch and open a pull request to `main` (no draft).
+1. Push your branch and open a pull request to `main` (no draft). Then start the check for it, after every further push too: `gh api -X POST repos/amankumar-in/supportsync-apps/actions/workflows/look.yml/dispatches -f ref=main -f 'inputs[change]=<number>'`. Until somebody starts it, the change simply waits.
 2. The check joins it with main. If no file in `web/` changed, it goes online at once.
 3. Otherwise it builds the version that is online and the new one, starts them on the same demonstration data and photographs every page of `pages.mjs` and of the menu in both, on a computer and on a phone, down to three screens far.
    What looks the same in both is not asked about.

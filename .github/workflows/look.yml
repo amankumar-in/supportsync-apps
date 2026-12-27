@@ -1,15 +1,12 @@
 # Nothing gets to main except through here. A change comes as a pull request; this takes the pictures itself, shows them to somebody who does not know the project, beside real apps,
 # and puts the change online by itself when it looks good. A change nobody can see goes online at once. How it works and what it cannot do: look/README.md.
-# `pull_request_target` always runs main's own copy of this file and of look/, so a change cannot rewrite its own examination. The keys lie in the environment "look", which only main may use.
+# It is started by hand for a pull request and always runs main's own copy of this file and of look/, so a change cannot rewrite its own examination. The keys lie in the environment "look", which only main may use.
 name: Look
-run-name: "Look: ${{ github.event.pull_request.title || inputs.try || inputs.change }}"
+run-name: "Look: ${{ inputs.try || inputs.change }}"
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
-    branches: [main]
   workflow_dispatch:
     inputs:
-      change: { description: Number of a pull request to look at again }
+      change: { description: Number of the pull request to look at }
       try: { description: "Only look at pages of main and say what is seen, for example /,/tasks,/billing/claims" }
   push:
     branches: [main]
@@ -17,7 +14,7 @@ permissions: { contents: read }
 
 jobs:
   plan:
-    if: github.event_name != 'push' && (github.event_name != 'pull_request_target' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft))
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: { contents: read, pull-requests: write }
@@ -26,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: main, fetch-depth: 0, persist-credentials: false }
       - id: which
-        env: { GH_TOKEN: "${{ github.token }}", NUMBER: "${{ github.event.pull_request.number || inputs.change }}" }
+        env: { GH_TOKEN: "${{ github.token }}", NUMBER: "${{ inputs.change }}" }
         run: |
           echo "main=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"; [ -n "$NUMBER" ] || exit 0
           gh api "repos/$GITHUB_REPOSITORY/pulls/${NUMBER//[^0-9]/}" > pr.json

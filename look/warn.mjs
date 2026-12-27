@@ -2,7 +2,7 @@
 let text = ''; for await (const part of process.stdin) text += part;
 const { tool_name: tool, tool_input: input = {}, cwd = '' } = JSON.parse(text); const { execFileSync } = await import('node:child_process');
 const stop = (why) => { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })); process.exit(0); };
-const WAY = 'Push your own branch and open a pull request to main that is no draft. The look check photographs the pages itself, shows them to somebody who does not know the project beside real apps, and puts the change online by itself when they look good. A change nobody can see goes online at once. Its answer stands under the pull request. See look/README.md.';
+const WAY = 'Push your own branch and open a pull request to main that is no draft. Then start the check with its number (the command stands in look/README.md). The look check photographs the pages itself, shows them to somebody who does not know the project beside real apps, and puts the change online by itself when they look good. A change nobody can see goes online at once. Its answer stands under the pull request. See look/README.md.';
 if (tool === 'Bash') {
   for (const one of String(input.command ?? '').split(/&&|\|\||[;|\n]/)) {
     const push = /\bgit\b(?:\s+-\S+(?:\s+\S+)?)*?\s+push\b(.*)/.exec(one); if (!push) continue; const words = push[1].trim().split(/\s+/).filter((w) => w && !w.startsWith('-')); let to = words.slice(1).map((w) => w.replace(/^\+/, '').split(':').pop().replace('refs/heads/', '').replace(/["']/g, ''));
