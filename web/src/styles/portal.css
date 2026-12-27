@@ -18,6 +18,18 @@
 .pt-nav .is-on .ss-icon { color: var(--ss-coral); }
 .pt-side-foot { display: grid; gap: var(--ss-8); margin-top: auto; }
 .pt-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The frame of a page that is not redesigned yet: the agency's name, signing out, and the pages as words across the top. */
+.is-earlier .pt-head { display: block; padding: 0; }
+.is-earlier :is(.pt-head-in, .pt-tabs, .pt-people) { box-sizing: border-box; width: 100%; max-width: 47.5rem; margin: 0 auto; padding: var(--ss-12) var(--ss-24) var(--ss-4); }
+.is-earlier .pt-people { display: flex; align-items: center; gap: var(--ss-8) var(--ss-12); padding-top: 0; }
+.pt-brand { display: grid; min-width: 0; }
+.pt-helping { font-size: var(--ss-text-body); color: var(--ant-color-text-secondary); }
+.pt-head-actions { display: flex; flex: none; gap: var(--ss-8); align-items: center; }
+.pt-tabs { display: flex; gap: var(--ss-24); padding-block: 0; overflow-x: auto; scrollbar-width: none; }
+.is-earlier .pt-tabs { padding-block: 0; }
+.pt-tabs .pt-tab { display: flex; align-items: center; min-height: var(--ss-48); padding: 0; border-bottom: 2px solid transparent; }
+.pt-tabs .pt-tab.is-on { border-bottom-color: var(--ss-coral); }
+@media (max-width: 600px) { .is-earlier .pt-head-in { padding: var(--ss-8) var(--ss-16); } }
 .pt-tab { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); font-weight: 500; text-decoration: none; white-space: nowrap; }
 .pt-tab:hover, .pt-tab.is-on { color: var(--ss-ink); }
 .pt-tab.is-on { font-weight: 600; }
@@ -232,13 +244,13 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-body:has(.pt-home) { background: var(--ss-warm); }
 .pt-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); align-items: start; }
 /* The top of Home: the agency's coral, sure of itself, with a drawing and the next visit as a white card on it. */
-.pt-hero { position: relative; overflow: hidden; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--ss-24) var(--ss-32); padding: var(--ss-24); border-radius: var(--ss-radius-tray); background: linear-gradient(135deg, var(--ss-hero-a), var(--ss-hero-b)); color: var(--ss-hero-ink); }
+.pt-hero { position: relative; overflow: hidden; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--ss-24) var(--ss-32); padding: var(--ss-24); border-radius: var(--ss-radius-tray); background: linear-gradient(120deg, var(--ss-hero-a), var(--ss-hero-b)); color: var(--ss-hero-ink); }
 .pt-hero > * { position: relative; }
 .pt-hero-words { display: grid; justify-items: start; gap: var(--ss-16); }
 .pt-hero h1 { margin: 0; color: inherit; font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: var(--ss-line-greeting); font-weight: 650; letter-spacing: -0.02em; }
 .pt-hero-words > p { display: flex; align-items: center; gap: var(--ss-8); margin: 0; font-size: var(--ss-text-lead); font-weight: 600; }
-.pt-hero-do { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-48); padding-inline: var(--ss-20); border-radius: var(--ss-radius-pill); background: var(--ss-hero-ink); color: var(--ss-hero-b); font-size: var(--ss-text-section); font-weight: 600; text-decoration: none; }
-.pt-hero-do:hover { color: var(--ss-hero-b); }
+.pt-hero-do { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-48); padding-inline: var(--ss-20); border-radius: var(--ss-radius-pill); background: var(--ss-hero-ink); color: var(--ss-hero-deep); font-size: var(--ss-text-section); font-weight: 600; text-decoration: none; }
+.pt-hero-do:hover { color: var(--ss-hero-deep); }
 .pt-hero-do:focus-visible { outline: 2px solid var(--ss-hero-ink); outline-offset: 2px; }
 .pt-hero > .pt-scene { position: absolute; inset-block-start: 0; inset-inline-end: 0; width: 11rem; height: auto; }
 .pt-scene .is-glow { fill: var(--ss-hero-sun); opacity: 0.22; }
@@ -246,7 +258,7 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-scene .is-far { fill: var(--ss-hero-ink); opacity: 0.14; }
 .pt-scene .is-near { fill: var(--ss-hero-ink); opacity: 0.2; }
 .pt-scene .is-cloud { fill: var(--ss-hero-ink); opacity: 0.55; }
-.pt-scene .is-tree { fill: var(--ss-hero-b); opacity: 0.75; }
+.pt-scene .is-tree { fill: var(--ss-hero-deep); opacity: 0.55; }
 .pt-scene .is-wall { fill: var(--ss-hero-ink); }
 .pt-scene .is-roof { fill: var(--ss-hero-sun); }
 .pt-scene .is-door { fill: var(--ss-hero-a); }
