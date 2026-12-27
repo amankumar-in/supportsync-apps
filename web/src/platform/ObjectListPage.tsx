@@ -315,7 +315,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
           ],
         }}
       >
-        <Button type="text" size="small" aria-label={`Actions for ${record._name ?? 'record'}`} onClick={(e) => e.stopPropagation()}>⋯</Button>
+        <Button type="text" size="small" aria-label={`Actions for ${record._name ?? 'record'}`} icon={<Icon name="more" />} onClick={(e) => e.stopPropagation()} />
       </Dropdown>
     ),
   });

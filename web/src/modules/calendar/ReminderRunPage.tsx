@@ -13,6 +13,7 @@ import { act } from '../cards/data';
 import { errorText, fetchEvent, useCalContext, useRefreshCalendar } from './api';
 import { useCalHost } from './host';
 import { notSentText } from './not-sent';
+import { FilterFold } from '../../platform/Views';
 import { StaffSelect, StatusTag } from './shared';
 import { clock, dayOf, longDate, minuteOf, shortDate, today as todayIn } from './time';
 
@@ -82,6 +83,7 @@ export function ReminderRun({ date }: { date: string }) {
   return (
     <>
       <div className="calf-toolbar cal-run-filters">
+        <FilterFold active={(staff.length ? 1 : 0) + (site ? 1 : 0) + (types.length ? 1 : 0) + (template ? 1 : 0) + (again ? 1 : 0) + (channel !== 'any' ? 1 : 0)}>
         {sets.length > 0 && <Select allowClear className="cal-search-filter" placeholder="Schedule set" aria-label="Schedule set" value={sets.find((x) => sameStaff(x.staff_ids, staff))?.name} onChange={(name) => pick(setStaff)(sets.find((x) => x.name === name)?.staff_ids ?? [])} options={sets.map((x) => ({ value: x.name, label: x.name }))} />}
         <StaffSelect multiple className="calf-staff-select" placeholder="All staff" ariaLabel="Staff" value={staff} onChange={pick(setStaff) as never} />
         {(boot?.sites ?? []).length > 0 && <Select allowClear className="cal-search-filter" placeholder="All sites" aria-label="Site" value={site} onChange={pick(setSite)} options={boot!.sites.map((s) => ({ value: s.id, label: s.name }))} />}
@@ -90,6 +92,7 @@ export function ReminderRun({ date }: { date: string }) {
         <Select className="cal-search-filter" aria-label="Channel" value={channel} onChange={pick(setChannel)} options={[{ value: 'any', label: 'Text or email' }, { value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} />
         {usable.length > 0 && <Select allowClear className="calf-status-select" placeholder="Standard reminder" aria-label="Message template" showSearch={{ optionFilterProp: 'label' }} value={template} onChange={pick(setTemplate)} options={usable.map((t) => ({ value: t.id, label: String(t.name) }))} />}
         <Checkbox checked={again} onChange={(e) => pick(setAgain)(e.target.checked)}>Include already reminded</Checkbox>
+        </FilterFold>
         <span className="ss-toolbar-spacer" />
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={list.isFetching} onClick={() => void list.refetch()} />
         <Button type="primary" icon={<SendOutlined />} disabled={!picked.length || date < today} loading={sending} onClick={confirm}>Send{picked.length ? ` ${picked.length} ${picked.length === 1 ? 'reminder' : 'reminders'}` : ''}</Button>

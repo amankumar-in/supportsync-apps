@@ -32,7 +32,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'transition_decision', taggable: true, label: 'Transition decision', plural: 'Transition decisions', group: 'clinical', icon: 'swap', hidden: true, phi: true, numberPrefix: 'TD', dateField: 'decided_on',
+  key: 'transition_decision', taggable: true, nameField: 'number', label: 'Transition decision', plural: 'Transition decisions', group: 'clinical', icon: 'swap', hidden: true, phi: true, numberPrefix: 'TD', dateField: 'decided_on',
   description: 'A clinician’s decision to transition mental health services or add services, and whether the member is connected',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }),
@@ -100,7 +100,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'reassessment_offer', taggable: true, unsealed: ['source_key'], label: 'Reassessment offer', plural: 'Reassessment offers', group: 'clinical', icon: 'reload', hidden: true, phi: true,
+  key: 'reassessment_offer', taggable: true, unsealed: ['source_key'], nameTemplate: 'Reassessment: {trigger}', label: 'Reassessment offer', plural: 'Reassessment offers', group: 'clinical', icon: 'reload', hidden: true, phi: true,
   description: 'A reassessment offered after a change in needs or a transition',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), pick('trigger', 'Trigger', 'reassessment_trigger', { required: true, readOnly: true }),
@@ -116,7 +116,7 @@ definePicklist('social_need_domain', 'Need domain', [c('food', 'Food'), c('housi
 definePicklist('identified_need_status', 'Status', [c('identified', 'Identified', 'gold'), c('accepted', 'Accepted', 'blue'), c('dismissed', 'Dismissed', 'default', true)], true);
 
 defineObject({
-  key: 'identified_need', label: 'Identified need', plural: 'Identified needs', group: 'clinical', icon: 'bulb', hidden: true, phi: true, stageField: 'status', restrictedField: 'sensitive',
+  key: 'identified_need', nameTemplate: '{domain}', label: 'Identified need', plural: 'Identified needs', group: 'clinical', icon: 'bulb', hidden: true, phi: true, stageField: 'status', restrictedField: 'sensitive',
   description: 'A social need found by a screen, for a person to accept, change or dismiss',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), pick('domain', 'Need domain', 'social_need_domain', { required: true, readOnly: true }),
@@ -131,7 +131,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'risk_level', label: 'Risk level', plural: 'Risk levels', group: 'clinical', icon: 'alert', hidden: true, phi: true, dateField: 'computed_on',
+  key: 'risk_level', nameTemplate: 'Risk level {computed_on}', label: 'Risk level', plural: 'Risk levels', group: 'clinical', icon: 'alert', hidden: true, phi: true, dateField: 'computed_on',
   description: 'A calculated risk level with its inputs and formula. It doesn’t change anything automatically.',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), text('level', 'Level', { readOnly: true }), num('total', 'Points', { readOnly: true }),
@@ -145,7 +145,7 @@ defineObject({
 definePicklist('measure_channel', 'Reminder method', [c('none', 'Member website only'), c('email', 'Email'), c('sms', 'Text message')], true);
 
 defineObject({
-  key: 'measure_assignment', label: 'Assigned measure', plural: 'Assigned measures', group: 'clinical', icon: 'form', hidden: true, phi: true, dateField: 'next_on',
+  key: 'measure_assignment', nameTemplate: '{form_id}', label: 'Assigned measure', plural: 'Assigned measures', group: 'clinical', icon: 'form', hidden: true, phi: true, dateField: 'next_on',
   description: 'A measure the member fills in once or on a schedule',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('form_id', 'Measure', 'form_definition', { required: true, readOnly: true }),
