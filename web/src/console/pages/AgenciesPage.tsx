@@ -1,4 +1,5 @@
 import { Button, Input, Select, Space, Typography } from 'antd';
+import { FilterFold } from '../../platform/Views';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
@@ -33,9 +34,11 @@ export function AgenciesPage() {
             <>
               <Space wrap className="ss-gap-bottom">
                 <Input.Search allowClear placeholder="Search agencies" aria-label="Search agencies" value={text} onChange={(e) => setText(e.target.value)} />
+                <FilterFold active={(kind ? 1 : 0) + (status ? 1 : 0) + (health ? 1 : 0)}>
                 <Select allowClear placeholder="Type" aria-label="Type" className="pc-filter" value={kind} onChange={(v) => setKind(v ?? null)} options={options?.kinds} />
                 <Select allowClear placeholder="Status" aria-label="Status" className="pc-filter" value={status} onChange={(v) => setStatus(v ?? null)} options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} />
                 <Select allowClear placeholder="Health" aria-label="Health" className="pc-filter" value={health} onChange={(v) => setHealth(v ?? null)} options={[{ value: 'alerts', label: 'Open alerts' }, { value: 'none', label: 'No open alerts' }]} />
+                </FilterFold>
               </Space>
               <DataTable<Tenant> cards={['Status', 'Type', 'Members', 'Staff', 'Last activity']} rowKey="id" dataSource={rows} opens={{ to: (a) => `/console/agencies/${a.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No agencies' }} columns={[
                 { title: 'Agency', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, a) => <><strong>{a.name}</strong><br /><Typography.Text type="secondary">{a.slug}</Typography.Text></> },

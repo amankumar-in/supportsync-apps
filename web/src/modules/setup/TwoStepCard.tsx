@@ -63,7 +63,7 @@ export function TwoStepCard() {
           <Button onClick={() => setStep({ kind: 'password', purpose: 'codes' })}>Generate backup codes</Button>
           <Button danger onClick={() => setStep({ kind: 'password', purpose: 'disable' })}>Turn off</Button>
         </Space>
-      ) : <Button type="primary" icon={<SafetyCertificateOutlined />} onClick={() => setStep({ kind: 'password', purpose: 'enable' })} loading={session.isPending}>Set up two-step verification</Button>}
+      ) : <Button icon={<SafetyCertificateOutlined />} onClick={() => setStep({ kind: 'password', purpose: 'enable' })} loading={session.isPending}>Set up two-step verification</Button>}
 
       <Modal open={step?.kind === 'password'} title={step?.kind === 'password' ? (step.purpose === 'enable' ? 'Set up two-step verification' : step.purpose === 'disable' ? 'Turn off two-step verification' : 'Generate backup codes') : ''} okText="Continue" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setStep(null)} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void withPassword(v)} requiredMark={false}>

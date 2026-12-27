@@ -41,7 +41,7 @@ export function DemoHoursPage() {
   const query = useConsole<Settings>(['demo-hours'], '/api/console/demo-hours');
   return (
     <Page>
-      <PageHead title="Demo hours" back={{ to: '/console/demos', label: 'Demos' }} />
+      <PageHead title="Demo hours" />
       <QueryState query={query}>{(d) => <Loaded d={d} />}</QueryState>
     </Page>
   );

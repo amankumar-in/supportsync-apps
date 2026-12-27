@@ -1101,3 +1101,20 @@ main.ss-content > .ant-alert.ant-alert-banner { margin-block-end: var(--ss-16) !
 /* A row of states that is wider than a phone runs on sideways: its end fades while there is more to come, so that a cut word reads as "more this way". */
 @keyframes ss-more-this-way { from, 94% { mask-image: linear-gradient(to right, black calc(100% - var(--ss-32)), transparent); } to { mask-image: none; } }
 @supports (animation-timeline: scroll()) { @media (max-width: 767px) { .ss-states, .ant-segmented-group { animation: ss-more-this-way linear both; animation-timeline: scroll(self inline); } } }
+/* A filter row built with Space: on a phone its boxes stand two to a line and fill it, the search has its own line. */
+@media (max-width: 767px) {
+  .ss-content .ant-space-horizontal:has(> .ant-space-item > .ant-select:only-child) { display: flex; width: 100%; }
+  .ss-content .ant-space-horizontal > .ant-space-item:has(> .ant-select:only-child) { flex: 1 1 40%; }
+  .ss-content .ant-space-horizontal > .ant-space-item > .ant-select:only-child { width: 100%; min-width: 0; }
+  .ss-content .ant-space-horizontal:has(> .ant-space-item > .ant-select:only-child) > .ant-space-item:has(> .ant-input-search, > .ant-input-affix-wrapper) { flex: 1 1 100%; }
+}
+/* A box beside the tabs (a filter) has no room there on a phone: it stands on its own line under them, and the line under the tabs stays with the tabs. */
+@media (max-width: 767px) {
+  .ant-tabs-top > .ant-tabs-nav:has(> .ant-tabs-extra-content :is(.ant-select, .ant-input-affix-wrapper)) { flex-wrap: wrap; }
+  .ant-tabs-top > .ant-tabs-nav:has(> .ant-tabs-extra-content :is(.ant-select, .ant-input-affix-wrapper))::before { display: none; }
+  .ant-tabs-top > .ant-tabs-nav:has(> .ant-tabs-extra-content :is(.ant-select, .ant-input-affix-wrapper)) > :is(.ant-tabs-nav-wrap, .ant-tabs-nav-operations) { border-block-end: var(--ant-line-width) var(--ant-line-type) var(--ant-color-border-secondary); }
+  .ant-tabs-top > .ant-tabs-nav:has(> .ant-tabs-extra-content :is(.ant-select, .ant-input-affix-wrapper)) > .ant-tabs-nav-wrap { flex: 1 1 calc(100% - var(--ss-48)); }
+  /* The tabs measure this box to know their own room, so it must not count as wide: its content takes its place in the row. */
+  .ant-tabs-top > .ant-tabs-nav > .ant-tabs-extra-content:has(.ant-select, .ant-input-affix-wrapper) { display: contents; }
+  .ant-tabs-top > .ant-tabs-nav > .ant-tabs-extra-content > :is(.ant-select, .ant-input-affix-wrapper) { flex: 1 1 100%; margin-block-start: var(--ss-12); }
+}

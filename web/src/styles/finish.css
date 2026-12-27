@@ -34,7 +34,7 @@
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-wrap::after { width: var(--ss-32); background: linear-gradient(to right, transparent, var(--ss-surface)); box-shadow: none; }
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-operations { position: relative; z-index: 1; }
 :root[data-finish='soft'] .ant-segmented { max-width: 100%; }
-:root[data-finish='soft'] .ant-segmented .ant-segmented-group { gap: var(--ss-pill-gap); box-sizing: border-box; max-width: calc(100% + var(--ss-8) * 2); margin: calc(var(--ss-8) * -1); padding: var(--ss-8); overflow-x: auto; scrollbar-width: none; }
+:root[data-finish='soft'] .ant-segmented .ant-segmented-group { gap: var(--ss-pill-gap); box-sizing: border-box; width: auto; max-width: calc(100% + var(--ss-8) * 2); margin: calc(var(--ss-8) * -1); padding: var(--ss-8); overflow-x: auto; scrollbar-width: none; }
 :root[data-finish='soft'] .ant-segmented .ant-segmented-item { border-radius: var(--ss-radius-pill); }
 :root[data-finish='soft'] .ant-segmented .ant-segmented-item-label { min-height: var(--ss-tab); padding: 0 var(--ss-pill-pad); line-height: var(--ss-tab); }
 :root[data-finish='soft'] .ant-segmented :is(.ant-segmented-item-selected, .ant-segmented-thumb) { border-radius: var(--ss-radius-pill); background: var(--ss-selected); box-shadow: none; }
