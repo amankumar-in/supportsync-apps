@@ -19,7 +19,7 @@ interface Assignment { id: string; number: string; name: string; status: string;
 const ITEM: Record<string, [Tone, string]> = { done: ['good', 'Done'], waiting_signature: ['warn', 'Waiting for signature'], started: ['info', 'Started'], open: ['none', 'To do'], declined: ['bad', 'Declined'] };
 const POINT: Record<string, [Tone, string]> = { done: ['good', 'Done'], due: ['warn', 'Due'], missed: ['bad', 'Missed'], upcoming: ['none', 'Upcoming'] };
 
-export function MemberForms({ memberId, memberName }: { memberId: string; memberName?: string }) {
+export function MemberForms({ memberId, memberName, bare }: { memberId: string; memberName?: string; /** Only the button: nothing was asked yet, and the page has a heading of its own. */ bare?: boolean }) {
   const { can } = useMeta();
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
@@ -34,6 +34,7 @@ export function MemberForms({ memberId, memberName }: { memberId: string; member
     } catch (e) { void message.error(errorText(e)); }
   };
   const cancel = (a: Assignment) => modal.confirm({ title: `Cancel ${a.name}?`, content: 'The link stops working, and unsubmitted forms are removed.', okText: 'Cancel forms', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => api('/api/actions/cancel_form_assignment', { json: { assignment_id: a.id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(errorText(e))) });
+  if (bare) return <>{can('forms.assign') && <Button onClick={() => setAssigning(true)}>Assign forms</Button>}<AssignDrawer open={assigning} onClose={() => { setAssigning(false); void q.refetch(); }} memberId={memberId} memberName={memberName} /></>;
   return (
     <Section title="Assigned forms" extra={can('forms.assign') && <Button onClick={() => setAssigning(true)}>Assign forms</Button>}>
       <DataTable<Assignment> opens={null} rowKey="id" loading={q.isLoading} dataSource={q.data?.assignments ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: q.isError ? 'Could not load assigned forms' : 'No assigned forms' }} cards={['Status', 'Forms']}

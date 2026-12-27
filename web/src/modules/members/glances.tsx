@@ -1,5 +1,6 @@
 // The short form of each part of a person's record, on the tab that holds it (platform/TabParts.tsx): the few newest or most urgent rows, the one action that
 // part is for, and the way to all of it. Precedents: Elation's chart summary and the overview lists of Healthie.
+import { useQuery } from '@tanstack/react-query';
 import { Button } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -18,6 +19,9 @@ import { NewReferralDrawer } from '../clinical/referrals/NewReferral';
 import { useMemberReferrals } from '../clinical/referrals/data';
 import { NOT_IN_CHART } from '../clinical/notes/data';
 import { StartFormModal } from '../clinical/forms/StartForm';
+import { OWN_FORM, StartCard } from '../clinical/interview/StartCard';
+import { getAssessmentSource } from '../planforms/api';
+import type { ResponseRow } from '../clinical/api';
 
 type Props = { record: RecordRow; all: string };
 const year = () => agencyToday().slice(0, 4);
@@ -53,11 +57,18 @@ export function NotesGlance({ record, all }: Props) {
 export function AssessmentsGlance({ record, all }: Props) {
   const { can, option } = useMeta(); const [start, setStart] = useState(false);
   const q = useRecords('form_response', { filters: byMember(record), sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 3 }, can('form_response.view'));
+  // Where the agency has its own comprehensive assessment, the card with its next step stands here too (interview/StartCard.tsx).
+  const released = can('release.own_assessment') && can('form_response.view');
+  const source = useQuery({ queryKey: ['assessment-source', record.id], queryFn: () => getAssessmentSource({ memberId: record.id }), enabled: released });
+  const held = useRecords('form_response', { filters: [...byMember(record), { field: 'form_key', op: 'eq', value: OWN_FORM }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 10 }, released);
   if (!can('form_response.view')) return null;
-  const rows: GlanceRow[] = (q.data?.records ?? []).map((r) => ({ key: r.id, to: `/forms/responses/${r.id}`, what: String(r.form_name ?? r._name ?? 'Form'), who: [option('form_response_status', String(r.status))?.label, r.score_band ? String(r.score_band) : null].filter(Boolean).join(', '), end: day(r.administered_on ?? r.due_date) }));
+  const own = source.data?.choice && source.data.episodeId ? source.data : null;
+  const card = own && held.data ? own : null;
+  const rows: GlanceRow[] = (q.data?.records ?? []).filter((r) => !card || r.form_key !== OWN_FORM).map((r) => ({ key: r.id, to: `/forms/responses/${r.id}`, what: String(r.form_name ?? r._name ?? 'Form'), who: [option('form_response_status', String(r.status))?.label, r.score_band ? String(r.score_band) : null].filter(Boolean).join(', '), end: day(r.administered_on ?? r.due_date) }));
   return (
     <>
-      <Glance name="assessments" title="Assessments" all={all} loading={q.isLoading} rows={rows} total={q.data?.total} empty="No assessments" action={can('form_response.create') && <Button type="link" size="small" onClick={() => setStart(true)}>Start form</Button>} />
+      {card && <StartCard memberId={record.id} source={card} rows={held.data!.records as unknown as ResponseRow[]} />}
+      <Glance more name="assessments" title="Assessments" all={all} loading={q.isLoading} rows={rows} total={card ? undefined : q.data?.total} empty={card ? 'No other assessments' : 'No assessments'} action={can('form_response.create') && <Button type="link" size="small" onClick={() => setStart(true)}>Start form</Button>} />
       {start && <StartFormModal open memberId={record.id} memberName={record._name as string | undefined} onClose={() => setStart(false)} />}
     </>
   );

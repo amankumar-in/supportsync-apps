@@ -9,15 +9,16 @@ import { act as runAction } from '../../cards/data';
 import { errorText, type ResponseView } from '../api';
 import { agencyToday } from '../../../lib/format';
 import { Icon } from '../../../ui/Icon';
+import { Status } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
-import { displayValue, formWords, isEmpty, isHidden, isInput, labelOf, openQuestions, suggestTier, testCondition, tr, unanswered, type Answers, type FormDefinition, type FormEvaluation, type FormField, type FormPage, type FormSection } from '../forms-eval';
+import { displayValue, formWords, isEmpty, isHidden, isInput, labelOf, openQuestions, suggestTier, testCondition, tr, type Answers, type FormDefinition, type FormEvaluation, type FormField, type FormPage, type FormSection } from '../forms-eval';
 import { FormRenderer } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
+import { pagesOf, stepsOf, topicState, type Step } from './steps';
 import { ToolPanel } from './ToolPanel';
 import { TopicArt } from './TopicArt';
 import '../../../styles/interview.css';
 
-interface Step { key: string; page: FormPage; section: FormSection; fields: FormField[] }
 export interface Carried { from: string; values: Answers; sources?: Record<string, string> }
 interface Props {
   view: ResponseView; def: FormDefinition; answers: Answers; evaluation: FormEvaluation; ctx: Record<string, unknown>; carried: Carried | null; memberName: string;
@@ -30,9 +31,7 @@ const only = (def: FormDefinition, page: FormPage, fields: FormField[]): FormDef
 
 export function Interview(p: Props) {
   const { def, answers, evaluation, view } = p; const [params, setParams] = useSearchParams(); const narrow = useSize() !== 'web'; const { message } = App.useApp(); const t = formWords(def, 'en');
-  const steps = useMemo<Step[]>(() => def.pages.filter((page) => evaluation.pages.find((x) => x.key === page.key)?.visible !== false).flatMap((page) => page.sections.map((section) => ({ key: `${page.key}.${section.key}`, page, section, fields: section.fields.filter((f) => evaluation.visible[f.key] !== false) }))
-    .filter((s) => s.fields.some((f) => isInput(f) && !f.readOnly))), [def, evaluation]);
-  const pages = useMemo(() => [...new Map(steps.map((s) => [s.page.key, s.page])).values()], [steps]);
+  const steps = useMemo(() => stepsOf(def, evaluation), [def, evaluation]); const pages = useMemo(() => pagesOf(steps), [steps]);
   const has = (s: Step) => s.fields.some((f) => isInput(f) && !f.readOnly && !p.carried?.sources?.[f.key] && !isEmpty(answers[f.key]));
   // It opens where the conversation stopped: at the first part after the last one with an answer.
   const [first] = useState(() => { let last = -1; steps.forEach((s, i) => { if (has(s)) last = i; }); return steps[Math.min(last + 1, steps.length - 1)]?.key; });
@@ -52,7 +51,7 @@ export function Interview(p: Props) {
   const known = step.fields.filter((f) => p.carried?.sources?.[f.key] && !changing.has(f.key) && !isEmpty(answers[f.key]) && !isHidden(answers[f.key])); const who = known.filter((f) => !wasAsked(f)); const told = known.filter(wasAsked); const toConfirm = known.filter((f) => f.key in (p.carried?.values ?? {})); const rest = step.fields.filter((f) => !known.includes(f));
   const areas = helpAreas(step.section).filter((a) => evaluation.visible[`${a}_help`]); const heard = evaluation.findings ?? [];
   const errors = new Map(evaluation.errors.map((e) => [e.field.split('.')[0]!, e.message]));
-  const state = (page: FormPage) => { const fields = steps.filter((s) => s.page.key === page.key).flatMap((s) => s.fields.filter((f) => isInput(f) && !f.readOnly && !f.optional)); const done = fields.filter((f) => !unanswered(f, evaluation.values[f.key])).length; const seen = steps.some((s) => s.page.key === page.key && has(s)); return { full: done === fields.length, started: seen, miss: p.showErrors && fields.some((f) => errors.has(f.key)) }; };
+  const state = (page: FormPage) => { const { asked, full } = topicState(steps, page.key, evaluation); return { full, started: steps.some((s) => s.page.key === page.key && has(s)), miss: p.showErrors && asked.some((f) => errors.has(f.key)) }; };
 
   const openTool = async (field: FormField, formKey: string) => { setBusy(`${field.key}.${formKey}`); try { await p.save(); const { id } = await runAction<{ id: string }>('start_assessment_tool', { response_id: view.response.id, field: field.key, form_key: formKey }); setTool(id); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
   const toRecord = async (field: FormField) => { setBusy(field.key); try { await p.save(); await runAction('update_record_from_answer', { response_id: view.response.id, field: field.key }); void message.success('Member record updated'); setChanging((c) => { const n = new Set(c); n.delete(field.key); return n; }); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
@@ -78,7 +77,7 @@ export function Interview(p: Props) {
         {opens && opening && <div className="iv-open"><TopicArt name={step.page.picture ?? step.page.key} /><blockquote>{tr(opening.text, 'en')}</blockquote></div>}
         {opens && step.page.before && <p className="iv-before"><Icon name="lock" /><span>{tr(step.page.before, 'en')}</span></p>}
         <section className="iv-card" aria-labelledby="iv-title">
-          <h2 id="iv-title">{last ? 'Did I get that right?' : areas.length ? 'What would help?' : tr(step.section.title, 'en')}</h2>
+          <h2 id="iv-title" className={last ? 'ss-sr-only' : undefined}>{last ? 'Goals and next steps' : areas.length ? 'What would help?' : tr(step.section.title, 'en')}</h2>
           {rest.some((f) => f.exact && f.type !== 'tool') && <p className="iv-exact"><Icon name="quote" />Read each question exactly as it’s written.</p>}
           {last ? <Finish {...p} steps={steps} heard={heard} toField={toField} draw={draw} /> : areas.length ? (
             <ul className="iv-helps">{areas.map((a) => { const help = `${a}_help`; const next = `${a}_next`; const given = String(answers[help] ?? ''); const said = heard.filter((x) => x.area === a); const set = (key: string, v: unknown) => { const n = { ...answers }; if (isEmpty(v)) delete n[key]; else n[key] = v; p.onChange(n); }; return (
@@ -115,12 +114,14 @@ export function Interview(p: Props) {
 const wasAsked = (f: FormField) => !['member_cin', 'member_authorization', 'member_first_name', 'member_last_name', 'member_birth_date'].includes(f.key) && !f.staffOnly;
 const TOOL_NAMES: Record<string, string> = { phq2: 'PHQ-2', phq9: 'PHQ-9', phq_a: 'PHQ-A', gad7: 'GAD-7', cssrs_screener: 'C-SSRS screener', epds: 'Edinburgh scale (EPDS)', psc17: 'PSC-17', cage_aid: 'CAGE-AID', audit_c: 'AUDIT-C' };
 
+const shortly = (words: string[]) => (words.length > 3 ? `${words.slice(0, 2).join('. ')}, and ${words.length - 2} more` : words.join('. '));
+
 /** What the answers point to, as they are given: it becomes the start of the care plan. */
 function Heard({ def, answers, findings }: { def: FormDefinition; answers: Answers; findings: FormEvaluation['findings'] }) {
   const areas = [...new Set((findings ?? []).map((f) => f.area))];
   return (
     <section className="iv-heard"><h2>Needs heard so far</h2>{!areas.length && <p>None yet</p>}<ul>{areas.map((a) => { const help = HELP.find(([v]) => v === answers[`${a}_help`]); return (
-      <li key={a}><b>{tr(def.areas?.[a], 'en') || a}</b>{help && <em className={`is-${help[0]}`}>{help[1]}</em>}<span>{findings!.filter((f) => f.area === a).map((f) => f.words).join('. ')}</span></li>); })}</ul></section>
+      <li key={a}><b>{tr(def.areas?.[a], 'en') || a}</b>{help && <em className={`is-${help[0]}`}>{help[1]}</em>}<span>{shortly(findings!.filter((f) => f.area === a).map((f) => f.words))}</span></li>); })}</ul></section>
   );
 }
 
@@ -130,21 +131,20 @@ function Finish({ def, answers, evaluation, ctx, view, onChange, steps, heard, t
   const tiers = view.tier?.set; const s = tiers ? suggestTier({ ...def, contactTiers: [{ ...tiers, plans: [] }] }, evaluation, null, { ctx, today: agencyToday() }) : null; const chosen = answers.acuity_tier as string | undefined; const lead = s?.set.tiers.find((x) => x.key === s.tier); const open = openQuestions(def, evaluation);
   const set = (key: string, v: unknown) => onChange({ ...answers, [key]: v }); const nameOf = (a: string) => tr(def.areas?.[a], 'en') || a; const bad = (k: string) => (showErrors ? evaluation.errors.find((e) => e.field === k)?.message : undefined);
   return (
-    <div className="iv-finish"><div>
-      {goals.length > 0 && <div><h3>What matters most</h3><ul className="iv-goals">{goals.map((g, i) => <li key={i}>{g}</li>)}</ul></div>}
+    <div className="iv-finish">
+      <div className="iv-open iv-said"><TopicArt name="goals" /><div><blockquote>Did I get that right?</blockquote>{goals.length > 0 ? <><h3>What matters most</h3><ol>{goals.map((g, i) => <li key={i}>{g}</li>)}</ol></> : <Button onClick={() => toField('goals_top')}>Add the member’s goals</Button>}</div></div>
+      <div className="iv-needs">
       {areas.length > 0 && <div><h3>Where help would make a difference</h3><ul className="iv-say">{areas.map((a) => { const help = HELP.find(([v]) => v === answers[`${a}_help`]); return (
-        <li key={a}><div><b>{nameOf(a)}</b><span>{heard.filter((f) => f.area === a).map((f) => f.words).join('. ')}</span>{!isEmpty(answers[`${a}_next`]) && <span>Next: {String(answers[`${a}_next`])}</span>}</div>{help ? <em className={`is-${help[0]}`}>{help[1]}</em> : <Button type="link" size="small" onClick={() => toField(`${a}_help`)}>Ask about help</Button>}</li>); })}</ul></div>}
-      {!goals.length && <p className="l-m0"><Button type="link" className="l-p0" onClick={() => toField('goals_top')}>Add the member’s goals</Button></p>}
-      </div><div>
+        <li key={a}><b>{nameOf(a)}</b>{help ? <em className={`is-${help[0]}`}>{help[1]}</em> : <Button size="small" onClick={() => toField(`${a}_help`)}>Ask about help</Button>}<ul>{heard.filter((f) => f.area === a).map((f) => <li key={f.words}>{f.words}</li>)}{!isEmpty(answers[`${a}_next`]) && <li>Next: {String(answers[`${a}_next`])}</li>}</ul></li>); })}</ul></div>}
+      </div><div className="iv-decide">
       {s && <div data-field="acuity_tier"><h3 id="iv-tier">Contact tier</h3>
-        {lead ? <div className="iv-suggest"><b>The answers suggest {tr(lead.label, 'en')}</b><ul>{s.reasons.filter((r) => r.tier === lead.key).map((r) => <li key={r.key}>{r.label}</li>)}</ul></div>
-          : <div className="iv-suggest"><b>Not enough answers yet to suggest one</b><ul>{s.open.map((o) => <li key={o.label}><Button type="link" size="small" className="l-p0" onClick={() => toField(o.fields[0]!)}>{o.label}</Button></li>)}</ul></div>}
-        <Radio.Group aria-labelledby="iv-tier" className="cl-choices" value={chosen} onChange={(e) => set('acuity_tier', e.target.value)}>{s.set.tiers.map((x) => <Radio key={x.key} value={x.key} className="cl-choice"><b>{tr(x.label, 'en')}</b><small>{tr(x.contact, 'en')}</small></Radio>)}</Radio.Group>
+        {!lead && <div className="iv-suggest"><b>Not enough answers yet to suggest one</b><ul>{s.open.map((o) => <li key={o.label}><Button type="link" size="small" className="l-p0" onClick={() => toField(o.fields[0]!)}>{o.label}</Button></li>)}</ul></div>}
+        <Radio.Group aria-labelledby="iv-tier" className="cl-choices iv-tiers" value={chosen} onChange={(e) => set('acuity_tier', e.target.value)}>{s.set.tiers.map((x) => <Radio key={x.key} value={x.key} className={`cl-choice${x === lead && !chosen ? ' is-suggested' : ''}`}><span className="iv-tier"><b>{tr(x.label, 'en')}</b>{x === lead && <Status tone="warn">Suggested</Status>}</span><small>{tr(x.contact, 'en')}</small>{x === lead && <ul>{s.reasons.filter((r) => r.tier === x.key).map((r) => <li key={r.key}>{r.label}</li>)}</ul>}</Radio>)}</Radio.Group>
         {bad('acuity_tier') && <div className="cl-ff-error" role="alert">Choose a contact tier.</div>}
         {chosen && s.tier && chosen !== s.tier && <label className="iv-next" data-field="acuity_why"><span>Why a different tier?</span><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} value={String(answers.acuity_why ?? '')} onChange={(e) => set('acuity_why', e.target.value)} /></label>}
       </div>}
       {draw(['summary_narrative'].map(field).filter((f): f is FormField => Boolean(f)))}
-      {open.length > 0 && <details className="iv-left-open"><summary>{open.length} {open.length === 1 ? 'question' : 'questions'} without an answer</summary><ul>{open.map((q) => <li key={q.field}><Button type="link" size="small" className="l-p0" onClick={() => toField(q.field)}>{q.label}</Button></li>)}</ul></details>}
+      {open.length > 0 && <details className="iv-left-open"><summary><span>{open.length} {open.length === 1 ? 'question' : 'questions'} without an answer</span><Icon name="down" /></summary><ul>{open.map((q) => <li key={q.field}><Button type="link" size="small" className="l-p0" onClick={() => toField(q.field)}>{q.label}</Button></li>)}</ul></details>}
     </div></div>
   );
 }

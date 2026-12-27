@@ -1,12 +1,11 @@
 // Setup: which comprehensive assessment opens for a member, the exceptions by health plan, and who signs as the clinician.
 // Precedent, looked at on Mobbin on 2026-12-27: Zillow's listing choices (each answer a button with its words) and Gusto's default-with-exceptions tables. What is chosen is saved at once.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Radio, Select, Skeleton } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Radio, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { DateInput } from '../../../platform/FieldInput';
-import { formatDate } from '../../../lib/format';
+import { count, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { DataTable } from '../../../platform/DataTable';
 import { MoreActions, Nothing } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
@@ -20,25 +19,26 @@ const USES: Array<{ value: Use; label: string; art: string }> = [{ value: 'own',
 const SAYS: Record<Says, string> = { not_needed: 'Accepts ours', preferred: 'Prefers its own form', required: 'Requires its own form' };
 
 export function WhichAssessment() {
-  const { message } = App.useApp(); const client = useQueryClient(); const { picklist } = useMeta(); const q = useQuery({ queryKey: ['assessment-setup'], queryFn: () => act<Setup>('show_assessment_setup', {}) }); const [asking, setAsking] = useState<PlanRow | null>(null);
+  const { message } = App.useApp(); const client = useQueryClient(); const { picklist } = useMeta(); const q = useQuery({ queryKey: ['assessment-setup'], queryFn: () => act<Setup>('show_assessment_setup', {}) }); const [asking, setAsking] = useState<PlanRow | null>(null); const [signers, setSigners] = useState<string[] | null>(null);
   const save = async (input: Record<string, unknown>) => { try { await act('save_assessment_setup', input); void message.success('Saved'); } catch (e) { void message.error(errorText(e)); throw e; } finally { await client.invalidateQueries({ queryKey: ['assessment-setup'] }); void client.invalidateQueries({ queryKey: ['assessment-source'] }); } };
   const quiet = (input: Record<string, unknown>) => void save(input).catch(() => undefined);
   if (q.isLoading) return <Skeleton active />; const d = q.data; if (!d) return <Nothing title="This could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing>;
   const licenses = picklist('wf_override_license')?.options ?? [];
+  const named = licenses.filter((o) => d.signers.includes(o.value)).map((o) => o.label);
   return (
     <div className="iv-which" data-saves-itself>
       <section><h2 id="iv-which">When an assessment starts, open</h2>
         <Radio.Group aria-labelledby="iv-which" className="iv-uses" disabled={!d.may_change} value={d.default} onChange={(e) => quiet({ default: e.target.value })}>{USES.map((u) => <Radio key={u.value} value={u.value}><TopicArt name={u.art} /><b>{u.label}</b></Radio>)}</Radio.Group></section>
       <section><h2>Health plans with a form of their own</h2>
-        <DataTable<PlanRow> rowKey="id" opens={null} pagination={false} dataSource={d.plans} locale={{ emptyText: 'No health plans' }} cards={['Open', 'The plan']}
-          columns={[
-            { title: 'Health plan', key: 'n', render: (_, p) => <strong>{p.name}</strong> },
-            { title: 'Open', key: 'u', width: '17rem', render: (_, p) => <Select className="ss-full" aria-label={`Assessment for ${p.name}`} disabled={!d.may_change || p.says === 'required'} value={p.says === 'required' ? 'plan' : p.use ?? 'default'} onChange={(v) => quiet({ plan: { payer_id: p.id, use: v === 'default' ? null : v, says: p.says, confirmed_by: p.confirmed_by, confirmed_on: p.confirmed_on } })} options={[{ value: 'default', label: 'Same as above' }, ...USES.map(({ value, label }) => ({ value, label }))]} /> },
-            { title: 'The plan', key: 's', render: (_, p) => (p.says ? <><span className="l-block">{SAYS[p.says]}</span><span className="l-quiet l-small">{p.confirmed_by}, {formatDate(p.confirmed_on)}</span></> : <span className="l-quiet">Not confirmed</span>) },
-            { title: '', key: 'm', width: 56, render: (_, p) => d.may_change && <MoreActions label={`Actions for ${p.name}`} items={[{ key: 'says', label: 'Record what the plan says', onClick: () => setAsking(p) }]} /> },
-          ]} /></section>
-      <section><h2 id="iv-signers">Who signs as the clinician</h2>
-        <Select mode="multiple" className="ss-full" aria-labelledby="iv-signers" disabled={!d.may_change} value={d.signers} onChange={(v: string[]) => (v.length ? quiet({ signers: v }) : void message.warning('Choose at least one license type.'))} options={licenses.map((o) => ({ value: o.value, label: o.label }))} showSearch={{ optionFilterProp: 'label' }} /></section>
+        {!d.plans.length && <p className="l-quiet l-m0">No health plans</p>}
+        <ul className="iv-plans">{d.plans.map((p) => (
+          <li key={p.id}><div><strong>{p.name}</strong><span>{p.says ? `${SAYS[p.says]}: ${p.confirmed_by}, ${formatDate(p.confirmed_on)}` : 'Its answer is not confirmed'}</span></div>
+            <Select aria-label={`Assessment for ${p.name}`} disabled={!d.may_change || p.says === 'required'} value={p.says === 'required' ? 'plan' : p.use ?? 'default'} onChange={(v) => quiet({ plan: { payer_id: p.id, use: v === 'default' ? null : v, says: p.says, confirmed_by: p.confirmed_by, confirmed_on: p.confirmed_on } })} options={[{ value: 'default', label: 'Same as above' }, ...USES.map(({ value, label }) => ({ value, label }))]} />
+            {d.may_change && <MoreActions label={`Actions for ${p.name}`} items={[{ key: 'says', label: 'Record what the plan says', onClick: () => setAsking(p) }]} />}</li>))}</ul></section>
+      <section><h2>Who signs as the clinician</h2>
+        <ul className="iv-plans"><li className="is-text"><div><strong>{count(d.signers.length, 'license type')}</strong><span>{named.length > 4 ? `${named.slice(0, 3).join(', ')} and ${named.length - 3} more` : named.join(', ')}</span></div>{d.may_change && <Button onClick={() => setSigners(d.signers)}>Change</Button>}</li></ul></section>
+      {signers && <Modal open title="Who signs as the clinician" okText="Save license types" okButtonProps={{ disabled: !signers.length }} onOk={() => save({ signers }).then(() => setSigners(null), () => undefined)} onCancel={() => setSigners(null)}>
+        <Checkbox.Group aria-label="License types" className="iv-signers" value={signers} onChange={setSigners} options={licenses.map((o) => ({ value: o.value, label: o.label }))} /></Modal>}
       {asking && <WhatThePlanSays plan={asking} onClose={() => setAsking(null)} onSave={async (v) => { await save({ plan: { payer_id: asking.id, use: asking.use, ...v } }); setAsking(null); }} />}
     </div>
   );

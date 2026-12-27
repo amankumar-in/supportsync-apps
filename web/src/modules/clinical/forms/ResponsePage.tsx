@@ -59,6 +59,8 @@ export function ResponsePage() {
     const status = query.error instanceof ApiError ? query.error.status : 0;
     return <OrRestricted object="form_response" id={id} status={query.error}><Page><Nothing title={status === 403 ? 'You can’t open this form' : isMissing(query.error) ? 'Form not found' : 'This form could not be loaded'} action={status === 403 || isMissing(query.error) ? <Link to="/forms/responses">Form responses</Link> : <Button onClick={() => void query.refetch()}>Try again</Button>}>{status === 403 ? <AskAdmin /> : isMissing(query.error) ? 'It may have been removed, or the address is wrong.' : errorText(query.error, 'Check your connection.')}</Nothing></Page></OrRestricted>;
   }
+  // An interview opens as itself: the document to read shows only once it is known that somebody else is writing.
+  if (writes && pen.pen.state === 'checking' && query.data.definition.settings?.layout === 'interview') return <Page><Skeleton active title paragraph={{ rows: 2 }} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   return <ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} pen={pen} />;
 }
 
