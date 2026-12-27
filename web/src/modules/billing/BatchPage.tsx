@@ -14,11 +14,11 @@ import { act } from '../cards/data';
 import { AckImportDrawer } from './AckImport';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { FILE_KIND, PayerFileDrawer, type PayerFileRow } from './PayerFile';
-import { count, FormDialog, label, Loaded, Money, NoAccess, paths, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { ClaimStatus, count, FormDialog, label, Loaded, Money, NoAccess, paths, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import { BatchStatus } from './BatchesPage';
 import type { Batch, Transport } from './types';
 
-interface BatchClaim { id: string; claim_id: string; number: string; status: string; set_control: string | null; claim_number: string; claim_status: string; total_charge: number | null; payer_claim_number: string | null; member_name: string | null; ack_999_result: string | null; ack_999_at: string | null; clearinghouse_ack_result: string | null; clearinghouse_ack_at: string | null; ack_277_result: string | null; ack_277_at: string | null; errors: string | null }
+interface BatchClaim { id: string; claim_id: string; number: string; status: string; payer_decision?: string | null; set_control: string | null; claim_number: string; claim_status: string; total_charge: number | null; payer_claim_number: string | null; member_name: string | null; ack_999_result: string | null; ack_999_at: string | null; clearinghouse_ack_result: string | null; clearinghouse_ack_at: string | null; ack_277_result: string | null; ack_277_at: string | null; errors: string | null }
 interface Can { waiting: number; can_send: boolean; can_cancel: boolean; refused: boolean; gate: { go: string; message: string | null } | null; ways: Transport[] }
 interface BatchDetail { batch: Batch; claims: BatchClaim[]; hidden: number; can: Can }
 interface SendResult { batch: Batch; results: Array<{ file: string; ok: boolean; message: string }> }
@@ -83,7 +83,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
               { title: 'Claim', key: 'c', render: (_, c) => <><b className="ss-keep">{c.claim_number}</b>{c.set_control && <span className="bl-under ss-keep">Transaction {c.set_control}</span>}</> },
               { title: 'Member', key: 'm', render: (_, c) => c.member_name },
               { title: 'Answer', key: 'a', render: (_, c) => { const a = answerOf(c); return <><Status tone={a.tone}>{a.words}</Status>{a.at && <span className="bl-under">{formatDateTime(a.at)}{c.payer_claim_number ? `, payer number ${c.payer_claim_number}` : ''}</span>}{c.errors && c.status !== 'cancelled' && !now.refused && <span className="bl-under bl-needs bl-attention">{c.errors.replace(/^Rejected: /, '')}</span>}</>; } },
-              { title: 'Claim status now', key: 's', render: (_, c) => pick('claim_status', c.claim_status) },
+              { title: 'Claim status now', key: 's', render: (_, c) => <ClaimStatus claim={{ status: c.claim_status, payer_decision: c.payer_decision }} /> },
               { title: 'Charged', key: 't', align: 'right', render: (_, c) => <Money value={c.total_charge} /> },
             ]} />
           {hidden > 0 && <p className="ss-quiet">{count(hidden, 'more claim')} your role can’t open.</p>}

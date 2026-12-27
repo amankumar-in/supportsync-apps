@@ -22,7 +22,7 @@ await step('new lead with duplicate warning', async () => {
   await page.getByText('This may already exist').waitFor({ timeout: 8000 });
   await page.screenshot({ path: 'shots/crm_dup_warning.png' });
   await page.getByRole('dialog').getByLabel('Phone', { exact: true }).fill('8055550142');
-  await page.getByRole('button', { name: 'Save' }).first().click();
+  await page.getByRole('button', { name: 'Add lead' }).first().click();
   await page.waitForURL(/\/o\/lead\/[0-9a-f-]{36}/, { timeout: 10000 });
 });
 await step('duplicate banner and merge', async () => {

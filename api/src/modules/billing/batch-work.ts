@@ -95,7 +95,7 @@ export async function batchState(ctx: Ctx, batch: RecordRow): Promise<{ waiting:
 
 /** The claims a batch was made with, by its own list: a claim that left the batch later is still shown. Claims the person may not open are counted, never named. */
 export async function batchClaims(ctx: Ctx, batchId: string): Promise<{ claims: Row[]; hidden: number }> {
-  const list = await query<Row>(`select s.id, s.claim_id, s.number, s.status, s.set_control, s.sent_at, s.ack_999_result, s.ack_999_at, s.clearinghouse_ack_result, s.clearinghouse_ack_at, s.ack_277_result, s.ack_277_at, s.errors, c.number as claim_number, c.status as claim_status, c.total_charge::float as total_charge, c.payer_claim_number, m.last_name || ', ' || m.first_name as member_name
+  const list = await query<Row>(`select s.id, s.claim_id, s.number, s.status, s.set_control, s.sent_at, s.ack_999_result, s.ack_999_at, s.clearinghouse_ack_result, s.clearinghouse_ack_at, s.ack_277_result, s.ack_277_at, s.errors, c.number as claim_number, c.status as claim_status, c.payer_decision, c.total_charge::float as total_charge, c.payer_claim_number, m.last_name || ', ' || m.first_name as member_name
     from o_claim_submission s join o_claim c on c.id = s.claim_id and c.agency_id = s.agency_id left join o_member m on m.id = c.member_id and m.agency_id = s.agency_id where s.agency_id = $1 and s.deleted_at is null and s.batch_record_id = $2 order by s.number`, [ctx.agency.id, batchId]);
   const seen = await visibleIds(ctx, 'claim', [...new Set(list.map((r) => String(r.claim_id)))]); const claims = list.filter((r) => seen.has(String(r.claim_id))); return { claims, hidden: list.length - claims.length };
 }

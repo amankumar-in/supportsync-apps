@@ -1,5 +1,5 @@
 // What the payer decided about a claim, in one word: denied when every service was denied, partly paid when the payer paid something and
-// refused something. It is worked out from the posted remittance lines (the newest one for each service), which posting already names
+// refused something, not paid when it paid nothing and refused something without denying all of it (the whole amount put on the member). It is worked out from the posted remittance lines (the newest one for each service), which posting already names
 // (`result`, `is_denial` in posting-rules.ts). The claim's status stays what it is; lists, the claim, the member and reports show this word
 // in its place while the status only says that the payer answered. Nobody types it and no other code writes it (platform/facts.ts).
 import { both, defineCopy } from '../../platform/facts.js';
@@ -11,7 +11,8 @@ const lines = (c: string): string => `(select distinct on (coalesce(rl.service_l
     and not coalesce(rl.reversed, false) and not coalesce(rl.is_reversal, false)
   order by coalesce(rl.service_line_id, rl.id), rl.posted_at desc nulls last)`;
 export const payerDecisionSql = (c: string): string => `(select case when count(*) = 0 then null when bool_and(x.result = 'denied') then 'denied'
-  when bool_or(x.refused) and sum(x.paid) > 0 then 'partly_paid' else null end from ${lines(c)} x)`;
+  when bool_or(x.refused) and sum(x.paid) > 0 then 'partly_paid'
+  when bool_or(x.refused) then 'not_paid' else null end from ${lines(c)} x)`;
 
 defineCopy({
   key: DECISION, reason: 'Posted remittance lines', object: 'claim',

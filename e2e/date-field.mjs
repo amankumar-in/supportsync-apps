@@ -68,7 +68,7 @@ async function walk(size, kind) {
       await page.unrouteAll({ behavior: 'ignoreErrors' }); await send('PATCH', url, { [key]: START }); await open(); sent = 0;
       await act(); await page.waitForTimeout(900);
       const told = await messages();
-      if (kind === 'form' && !told.length) { const save = page.locator('.ant-drawer:visible').getByRole('button', { name: /^Save/ }); await press(save); await page.waitForTimeout(1200); }
+      if (kind === 'form' && !told.length) { const save = page.locator('.ant-drawer:visible').getByRole('button', { name: /^(Save|Add )/ }); await press(save); await page.waitForTimeout(1200); }
       const shown = await box().inputValue().catch(() => ''); const after = await stored(); await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.reload(); await page.waitForTimeout(700); const again = await stored();
       const wrong = [];
       if (after !== want || again !== want) wrong.push(`stored ${after}, after reload ${again}, expected ${want}`);

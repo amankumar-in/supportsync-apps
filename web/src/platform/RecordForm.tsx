@@ -386,7 +386,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   ) : (
     <div className="ss-drawer-footer">
       <Button onClick={close}>{back ? `Back to ${back}` : 'Cancel'}</Button>
-      <Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button>
+      <Button type="primary" loading={save.isPending} onClick={() => void submit()}>{creating ? `Add ${def.label.toLowerCase()}` : 'Save'}</Button>
     </div>
   );
 
