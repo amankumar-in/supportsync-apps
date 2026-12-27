@@ -7,6 +7,7 @@
 import '../db/as-script.js';
 import '../objects/index.js';
 import { demoSeeded, markDemoSeeded } from './demo-seeded.js';
+import { ensureDemoMember } from './demo-member.js';
 import '../objects/clinical.js';
 import '../modules/workforce/objects-people.js';
 import '../modules/billing/index.js';
@@ -20,7 +21,7 @@ import { systemCtx } from '../modules/workflow/store.js';
 
 const SYSTEM = Symbol.for('supportsync.system_write');
 const slug = process.env.SEED_AGENCY_SLUG ?? 'demo-agency';
-if (await demoSeeded(slug)) { await pool.end(); process.exit(0); }
+if (await demoSeeded(slug)) { await ensureDemoMember(slug); await pool.end(); process.exit(0); }
 await runMigrations();
 await syncObjectTables();
 
@@ -73,4 +74,5 @@ if (approvals) done.push(`${approvals} example approvals to open sensitive recor
 
 await markDemoSeeded(agency.id);
 console.log(done.length ? `Demo set-up completed: ${done.join('; ')}.` : 'The demo set-up was already complete; nothing to do.');
+await ensureDemoMember(slug);
 await pool.end();
