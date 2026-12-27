@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { ApiError, isMissing } from '../../lib/api';
 import { agencyToday, formatClock, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useSize } from '../../ui/size';
 import { CallNumber } from './CallNumber';
@@ -59,7 +59,7 @@ function Visit({ id }: { id: string }) {
   // The link of a notification leads to the draft.
   useEffect(() => { if (params.get('tab') === 'note' && status) document.getElementById('visit-draft')?.scrollIntoView({ block: 'start' }); }, [params, status]);
 
-  const closed = useQuery({ queryKey: ['visit-restricted', id], queryFn: () => act<{ record_id: string | null }>('find_restricted_visit', { visit_id: id }), enabled: q.error instanceof ApiError && q.error.status === 404, retry: false });
+  const closed = useQuery({ queryKey: ['visit-restricted', id], queryFn: () => act<{ record_id: string | null }>('find_restricted_visit', { visit_id: id }), enabled: isMissing(q.error), retry: false });
 
   if (q.isPending || closed.isLoading) return <Page><Skeleton active /></Page>;
   if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Video and phone visits' }} other={page} /> : page; }

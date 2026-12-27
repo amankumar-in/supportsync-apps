@@ -4,11 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { capi, errorText } from '../console/api';
-import { ApiError } from '../lib/api';
+import { isMissing } from '../lib/api';
 import { LinkStopped } from '../ui/heading';
 
 /** A link that names nothing: whom to ask, without the server's own word for what it looked for. */
-const gone = (error: unknown) => (!error || (error instanceof ApiError && error.status === 404) ? 'Ask SupportSync for a new one.' : errorText(error));
+const gone = (error: unknown) => (!error || (isMissing(error)) ? 'Ask SupportSync for a new one.' : errorText(error));
 import { BrandLogo } from '../shell/Brand';
 import '../styles/onboarding.css';
 import { Comments, PlanBoard, PlanSummary } from './PlanBoard';

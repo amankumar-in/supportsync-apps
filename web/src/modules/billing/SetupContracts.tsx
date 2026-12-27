@@ -3,7 +3,7 @@
 import { Button, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { isMissing } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
@@ -31,7 +31,7 @@ function Waiting({ contract }: { contract: string }) {
 export function ContractPage({ id }: { id: string }) {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const query = useRecord('payer_contract', id); const back = { to: paths.setupAt('contracts'), label: 'Payer contracts' };
   if (query.isLoading) return <Page><Head title="Payer contract" back={back} /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
-  if (query.error || !query.data) return <Page><Head title="Payer contract" back={back} />{query.error instanceof ApiError && query.error.status === 404 ? <Nothing title="This contract no longer exists" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</Page>;
+  if (query.error || !query.data) return <Page><Head title="Payer contract" back={back} />{isMissing(query.error) ? <Nothing title="This contract no longer exists" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</Page>;
   const c = query.data as Contract; const tabs = [...(can('rate.view') ? [{ key: 'rates', label: 'Rates' }] : []), { key: 'terms', label: 'Terms' }, ...(can('payer_coding_rule.view') ? [{ key: 'rules', label: 'Payer rules' }] : []), ...(can('document.view') ? [{ key: 'documents', label: 'Documents' }] : [])];
   const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
   return (

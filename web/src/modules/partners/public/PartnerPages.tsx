@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Result, Select, Skeleton, Tabs } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { api, ApiError } from '../../../lib/api';
+import { api, ApiError, isMissing } from '../../../lib/api';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { DayInput } from '../../../console/DayInput';
 import { DataTable } from '../../../platform/DataTable';
@@ -35,7 +35,7 @@ const keep = (key: string, token: string | null) => { try { if (token) sessionSt
 const ask = <T,>(path: string, session: string | null, json?: unknown) => api<T>(`/api/public/partner/${path}`, { ...(json === undefined ? {} : { json }), ...(session ? { headers: { 'x-partner-session': session } } : {}) });
 
 const Frame = ({ agency, tools, children }: { agency?: Agency; tools?: ReactNode; children: ReactNode }) => <PublicFrame agency={agency ?? { name: '' }} tools={tools}>{children}</PublicFrame>;
-const Gone = ({ e }: { e: unknown }) => <Result status="warning" title={e instanceof ApiError && e.status === 404 ? 'This link does not work anymore' : 'The page could not load'} subTitle={e instanceof ApiError && e.status === 404 ? 'Ask the agency for a new one.' : said(e)} />;
+const Gone = ({ e }: { e: unknown }) => <Result status="warning" title={isMissing(e) ? 'This link does not work anymore' : 'The page could not load'} subTitle={isMissing(e) ? 'Ask the agency for a new one.' : said(e)} />;
 
 /** Two steps: where the code goes, then the code. `who` asks for the name behind a shared address. */
 function CodeForm({ title, address, who, send, open }: { title: string; address?: string; who?: boolean; send: (email?: string) => Promise<{ sent_to: string }>; open: (v: { code: string; name: string; email: string }) => Promise<void> }) {

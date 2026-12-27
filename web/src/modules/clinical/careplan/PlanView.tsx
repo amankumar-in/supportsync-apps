@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
 import { useWayBack } from '../../../lib/way-back';
-import { api, ApiError } from '../../../lib/api';
+import { api, isMissing } from '../../../lib/api';
 import type { RecordRow } from '../../../lib/types';
 import { OwnFields } from '../OwnFields';
 import { useMeta } from '../../../lib/meta';
@@ -45,7 +45,7 @@ const SLOT = [PlanSlot];
 export function CarePlanView({ planId, embedded, onOpenPlan }: { planId: string; embedded?: boolean; onOpenPlan: (id: string) => void }) {
   const query = usePlan(planId);
   const body = <Loadable query={query} rows={10}>{(view) => <PlanBody view={view} embedded={embedded} onOpenPlan={onOpenPlan} reload={() => void query.refetch()} />}</Loadable>;
-  if (!embedded && query.error instanceof ApiError && query.error.status === 404) return <OrInError object="care_plan" id={planId}><Page>{body}</Page></OrInError>;
+  if (!embedded && isMissing(query.error)) return <OrInError object="care_plan" id={planId}><Page>{body}</Page></OrInError>;
   return embedded ? body : <Page>{body}</Page>;
 }
 

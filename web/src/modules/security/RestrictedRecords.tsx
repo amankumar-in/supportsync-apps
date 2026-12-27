@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Modal, Select, Skeleton, Tag } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { ApiError, isMissing } from '../../lib/api';
 import { formatClock, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { sameAbout, setRestrictedOpening, useRestrictedOpening, type About } from '../../lib/restricted';
@@ -40,7 +40,7 @@ export function RestrictedEntry({ memberId }: { memberId: string }) {
  *  everybody else reads what stands there for a record that does not exist. A page of a taggable kind puts it around its "not found". */
 export function OrRestricted({ object, id, status, children }: { object: string; id: string | undefined; status: unknown; children: ReactNode }) {
   const { object: objectOf } = useMeta(); const def = objectOf(object); const closed = Boolean(id && def?.fields.some((f) => f.key === 'sensitive_tags') && status instanceof ApiError && [403, 404].includes(status.status));
-  return closed ? <RestrictedRecord object={object} id={id!} title={`Restricted ${def!.label.toLowerCase()}`} other={children} whole /> : status instanceof ApiError && status.status === 404 ? <OrInError object={object} id={id}>{children}</OrInError> : <>{children}</>;
+  return closed ? <RestrictedRecord object={object} id={id!} title={`Restricted ${def!.label.toLowerCase()}`} other={children} whole /> : isMissing(status) ? <OrInError object={object} id={id}>{children}</OrInError> : <>{children}</>;
 }
 
 /** The page of one restricted record before it is opened. `other` stands there for everybody else: the same words as for a record that does not exist. */

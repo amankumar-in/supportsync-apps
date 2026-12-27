@@ -30,6 +30,8 @@ export const activeAgency = {
   clear: () => localStorage.removeItem(AGENCY_KEY),
 };
 
+/** The record or page is not there. A stored file that is gone answers 404 too (`file_missing`), and that is no missing record: its page shows the server's sentence. */
+export const isMissing = (error: unknown): boolean => error instanceof ApiError && error.status === 404 && error.code !== 'file_missing';
 export class ApiError extends Error {
   constructor(
     public readonly status: number,

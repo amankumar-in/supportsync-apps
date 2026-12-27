@@ -16,7 +16,7 @@ import { belongsTo } from '../../../lib/belongs';
 import { useSeen } from '../../../lib/recent';
 import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { api, ApiError, download } from '../../../lib/api';
+import { api, ApiError, download, isMissing } from '../../../lib/api';
 import { useSize } from '../../../ui/size';
 import { useRecord } from '../../../lib/records';
 import { useWayBack } from '../../../lib/way-back';
@@ -56,7 +56,7 @@ export function ResponsePage() {
   if (query.isLoading) return <Page><Skeleton active title paragraph={{ rows: 2 }} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (query.error || !query.data) {
     const status = query.error instanceof ApiError ? query.error.status : 0;
-    return <OrRestricted object="form_response" id={id} status={query.error}><Page><Nothing title={status === 403 ? 'You can’t open this form' : status === 404 ? 'Form not found' : 'This form could not be loaded'} action={status === 403 || status === 404 ? <Link to="/forms/responses">Form responses</Link> : <Button onClick={() => void query.refetch()}>Try again</Button>}>{status === 403 ? <AskAdmin /> : status === 404 ? 'It may have been removed, or the address is wrong.' : errorText(query.error, 'Check your connection.')}</Nothing></Page></OrRestricted>;
+    return <OrRestricted object="form_response" id={id} status={query.error}><Page><Nothing title={status === 403 ? 'You can’t open this form' : isMissing(query.error) ? 'Form not found' : 'This form could not be loaded'} action={status === 403 || isMissing(query.error) ? <Link to="/forms/responses">Form responses</Link> : <Button onClick={() => void query.refetch()}>Try again</Button>}>{status === 403 ? <AskAdmin /> : isMissing(query.error) ? 'It may have been removed, or the address is wrong.' : errorText(query.error, 'Check your connection.')}</Nothing></Page></OrRestricted>;
   }
   return <ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} pen={pen} />;
 }

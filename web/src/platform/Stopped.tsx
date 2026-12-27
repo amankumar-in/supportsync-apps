@@ -3,7 +3,7 @@
 import { Button, Result } from 'antd';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiError } from '../lib/api';
+import { ApiError, isMissing } from '../lib/api';
 import { MAY_BE_DELETED, useAskAdmin } from './denied';
 
 type Kind = 'refused' | 'missing' | 'failed' | 'offline';
@@ -12,7 +12,7 @@ interface Props {
   title?: ReactNode; why?: ReactNode;
   /** The one next step. Without it: home, or trying again. */ to?: { path: string; label: string }; onRetry?: () => void;
 }
-const kindOf = (error: unknown): Kind => { const status = error instanceof ApiError ? error.status : null; return status === 403 ? 'refused' : status === 404 ? 'missing' : status === 0 || !navigator.onLine ? 'offline' : 'failed'; };
+const kindOf = (error: unknown): Kind => { const status = error instanceof ApiError ? error.status : null; return status === 403 ? 'refused' : isMissing(error) ? 'missing' : status === 0 || !navigator.onLine ? 'offline' : 'failed'; };
 const LOOK = { refused: '403', missing: '404', failed: 'warning', offline: 'warning' } as const;
 
 /** For pages that know who is an administrator here. */

@@ -3,7 +3,7 @@
 import { App, Button } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiError, download } from '../../lib/api';
+import { ApiError, download, isMissing } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RecordHistory } from '../../platform/RecordPage';
@@ -54,7 +54,7 @@ export function Unread({ what, back, error, retry }: { what: string; back: { to:
     <Page>
       <Head title={what} back={back} />
       {status === 403 ? <Nothing title={`Your role can’t open this ${what.toLowerCase()}`}>{problem(error)} <AskAdmin /></Nothing>
-        : status === 404 ? <Nothing title={`${what} not found`} action={<Link to={back.to}>Go to {back.label}</Link>} />
+        : isMissing(error) ? <Nothing title={`${what} not found`} action={<Link to={back.to}>Go to {back.label}</Link>} />
           : <Nothing title={`${what} could not be loaded`} action={<Button onClick={retry}>Try again</Button>}>{problem(error, 'Check the connection and try again.')}</Nothing>}
     </Page>
   );

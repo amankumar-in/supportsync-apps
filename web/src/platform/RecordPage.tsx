@@ -10,7 +10,7 @@ import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, isMissing } from '../lib/api';
 import { formatDate, formatDateTime, nearDays, zoned } from '../lib/format';
 import { useEvent } from '../modules/calendar/api';
 import { Face } from '../ui/Face';
@@ -172,7 +172,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     const status = error instanceof ApiError ? error.status : 500;
     return (
       <OrRestricted object={object} id={id} status={error}><Stopped
-        error={error} title={status === 403 ? `You do not have access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : undefined}
+        error={error} title={status === 403 ? `You do not have access to this ${def.label.toLowerCase()}` : isMissing(error) ? `${def.label} not found` : undefined}
         onRetry={() => void refetch()} to={{ path: listPath(def), label: def.plural }}
       /></OrRestricted>
     );

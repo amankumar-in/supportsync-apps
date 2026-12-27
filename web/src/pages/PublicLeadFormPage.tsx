@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, ConfigProvider, Form, Input, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, isMissing } from '../lib/api';
 import { solving, type Challenge } from '../lib/challenge';
 import { LeadFormFields, type AskedQuestion } from '../modules/crm/LeadFormFields';
 import { buildTheme } from '../theme';
@@ -36,7 +36,7 @@ export function PublicLeadFormPage() {
   // Worked out while the visitor is typing. One that ran out, or was used by a try that was refused, is replaced.
   const sum = useRef<ReturnType<typeof solving> | null>(null); useEffect(() => { if (data && !sum.current) sum.current = solving(data.challenge); }, [data]);
   if (isLoading) return <main className="crm-public"><Skeleton active /></main>;
-  if (error || !data) return <main className="crm-public">{error instanceof ApiError && error.status === 404 ? <Nothing title={t.gone} /> : <Nothing title={t.notLoaded} action={<Button onClick={() => void refetch()}>{t.again}</Button>} />}</main>;
+  if (error || !data) return <main className="crm-public">{isMissing(error) ? <Nothing title={t.gone} /> : <Nothing title={t.notLoaded} action={<Button onClick={() => void refetch()}>{t.again}</Button>} />}</main>;
   const questions = data.questions.filter((q) => !(q.once && before.includes(q.key)));
   const submit = async (values: Record<string, unknown>) => {
     setBusy(true); setProblem(null);

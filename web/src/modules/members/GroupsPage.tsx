@@ -6,7 +6,7 @@ import { App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Switch } f
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
-import { api, ApiError, download } from '../../lib/api';
+import { api, ApiError, download, isMissing } from '../../lib/api';
 import { formatDate, formatNumber } from '../../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../../lib/meta';
 import type { FieldDef, Filter, RecordRow } from '../../lib/types';
@@ -92,7 +92,7 @@ export function GroupPage() {
   const group = useQuery({ queryKey: ['member-groups', id], queryFn: () => api<RecordRow>(`/api/o/member_group/${id}`) }); const g = group.data; const of = String(g?.of_object ?? 'member'); const def = object(of);
   const filter = [{ field: 'member_group', op: 'in', value: [id] }]; const sort = [{ field: SORT[of] ?? 'last_name', dir: 'asc' }];
   const members = useQuery({ queryKey: ['member-groups', id, 'members', page], enabled: Boolean(g), queryFn: () => api<{ records: RecordRow[]; total: number }>(`/api/o/${of}/query`, { json: { filters: filter, sort, page, pageSize: 25 } }) });
-  if (group.error) return <Page><Nothing title={group.error instanceof ApiError && group.error.status === 404 ? 'This group was deleted or is not shared with you' : 'The group could not load'} action={<Button onClick={() => void group.refetch()}>Try again</Button>} /></Page>;
+  if (group.error) return <Page><Nothing title={isMissing(group.error) ? 'This group was deleted or is not shared with you' : 'The group could not load'} action={<Button onClick={() => void group.refetch()}>Try again</Button>} /></Page>;
   if (!g || !def) return <Page><Skeleton active /></Page>;
   const mine = g.created_by === meta.user.id || can('setup.customize'); const picked = g.kind === 'picked'; const total = members.data?.total ?? 0; const people = of === 'member';
   const refresh = () => { setOpen(null); setSelected([]); void client.invalidateQueries({ queryKey: ['member-groups'] }); };

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Skeleton, Tabs, Upload } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { api, ApiError } from '../../../lib/api';
+import { api, ApiError, isMissing } from '../../../lib/api';
 import { count, formatDate } from '../../../lib/format';
 import { LookupInput } from '../../../platform/FieldInput';
 import { Count, Head, MoreActions, Nothing, Notice, Page, Status } from '../../../ui/Page';
@@ -150,7 +150,7 @@ export function DefinitionEditor() {
 
   if (isLoading) return <Page><Head title="Workflow" back={back} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (error || !detail) {
-    const gone = error instanceof ApiError && error.status === 404;
+    const gone = isMissing(error);
     return <Page><Head title="Workflow" back={back} /><Nothing title={gone ? 'This workflow does not exist' : 'The workflow could not be loaded'} action={gone ? undefined : <Button onClick={() => void refetch()}>Try again</Button>}>{gone ? undefined : errorText(error)}</Nothing></Page>;
   }
   const d = { ...listRow, ...detail.definition, running: listRow?.running ?? 0, running_on_older_version: listRow?.running_on_older_version ?? 0, program_name: detail.definition.program_name ?? listRow?.program_name ?? null, payer_name: detail.definition.payer_name ?? listRow?.payer_name ?? null };

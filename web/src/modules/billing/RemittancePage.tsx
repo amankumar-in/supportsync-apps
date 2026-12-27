@@ -4,7 +4,7 @@ import { App, Button, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { isMissing } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
@@ -25,7 +25,7 @@ const BACK = { to: paths.remittances, label: 'Remittances' }; const TABS = ['lin
 export function RemittancePage() {
   const { id } = useParams(); const { can } = useMeta(); const allowed = can('remittance.view'); const query = useRemittance(allowed ? id : null);
   if (!allowed) return <Page><NoAccess what="see remittances" /></Page>;
-  if (query.error) return <Page><Head title="Remittance" back={BACK} />{query.error instanceof ApiError && query.error.status === 404 && query.error.code !== 'file_missing' ? <Nothing title="This remittance does not exist" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this remittance" />}</Page>;
+  if (query.error) return <Page><Head title="Remittance" back={BACK} />{isMissing(query.error) ? <Nothing title="This remittance does not exist" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this remittance" />}</Page>;
   if (!query.data) return <Page><Head title="Remittance" back={BACK} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   return <Detail key={query.data.remittance.id} d={query.data} />;
 }

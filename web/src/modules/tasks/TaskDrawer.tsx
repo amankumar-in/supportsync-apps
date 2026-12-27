@@ -12,7 +12,7 @@ import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { api, ApiError } from '../../lib/api';
+import { api, ApiError, isMissing } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { fromNow, initials, agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -55,7 +55,7 @@ const tokens = /@\[([^\]]+)\]\(([^)]+)\)/g;
 function Unavailable({ error, retry }: { error: Error | null; retry: () => void }) {
   const askAdmin = useAskAdmin(); const status = error instanceof ApiError ? error.status : 0;
   if (status === 403) return <Alert type="warning" showIcon title={error!.message} description={askAdmin} />;
-  if (status === 404) return <Alert type="warning" showIcon title="Task not found" description={MAY_BE_DELETED} />;
+  if (isMissing(error)) return <Alert type="warning" showIcon title="Task not found" description={MAY_BE_DELETED} />;
   return <Alert type="error" showIcon title="Task could not be loaded." action={<Button size="small" onClick={retry}>Try again</Button>} />;
 }
 
