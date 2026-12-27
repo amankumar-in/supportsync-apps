@@ -427,7 +427,8 @@ export async function formToStart(ctx: Ctx, input: Pick<StartResponseInput, 'for
     const { assessmentSource } = await import('../planforms/assessment.js');
     const where = await assessmentSource(ctx.agency.id, { episodeId: input.episodeId, memberId: input.memberId });
     // Where our own assessment is on, staff may start either one (planforms/assessment-choice.ts).
-    if (where.source === 'plan' && !where.choice) throw badRequest(`${where.planName} has its own assessment form, which serves as this member’s assessment. Open it from the member’s assessments so questions aren’t asked twice.`);
+    // Assessed on the plan's form before the payer was switched to the agency's own: that one stays valid, and the next is the agency's.
+    if (where.source === 'plan' && !where.choice && !where.carried) throw badRequest(`${where.planName} has its own assessment form, which serves as this member’s assessment. Open it from the member’s assessments so questions aren’t asked twice.`);
   }
   const published = await publishedForm(ctx, formRecord.id, COMPREHENSIVE_KEYS.has(String(formRecord.key)) ? await ownWork.formVersionToUse(ctx, formRecord.id) : undefined);
   if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its license terms (Setup, Forms).');

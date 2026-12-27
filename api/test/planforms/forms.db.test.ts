@@ -674,7 +674,16 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const other = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: otherPlan.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
     expect((await assessment.assessmentSource(intake.agency.id, { episodeId: other.id })).source).toBe('agency');
     await engine.updateRecord(intake, 'payer', cencal.id, { assessment_source: 'agency_form' }, { system: true });
+    // A case that was assessed on the plan's form keeps that assessment. The new choice counts from the next one: the agency's own can be started, and counts once it is signed.
+    expect(await assessment.assessmentSource(intake.agency.id, { episodeId: episode.id })).toMatchObject({ source: 'plan', carried: true, forms: [] });
+    expect((await careplans.getCarePlan(manager, String(early.plan.id))).problems.join(' ')).not.toMatch(/assessment first|own assessment form/);
+    const own = (await clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id, episodeId: episode.id })).response;
+    expect(await assessment.assessmentSource(intake.agency.id, { episodeId: episode.id })).toMatchObject({ source: 'plan', carried: true });
+    await db.query(`update o_form_response set status = 'signed', signed_at = now() where id = $1`, [own.id]);
     expect((await assessment.assessmentSource(intake.agency.id, { episodeId: episode.id })).source).toBe('agency');
+    // A case that nobody assessed yet follows the new choice at once.
+    const { member: next } = await adultCase(); const fresh = await engine.createRecord(intake, 'episode', { member_id: next.id, program_id: program.id, payer_id: cencal.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
+    expect((await assessment.assessmentSource(intake.agency.id, { episodeId: fresh.id })).source).toBe('agency');
     await engine.updateRecord(intake, 'payer', cencal.id, { assessment_source: null }, { system: true });
   });
 });
