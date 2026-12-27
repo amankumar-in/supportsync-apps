@@ -30,13 +30,14 @@ for (const [side, base] of Object.entries(SIDES)) for (const who of Object.keys(
   await p.getByLabel('Password', { exact: true }).waitFor({ state: 'hidden', timeout: 15000 }).catch(async () => { throw new Error(`Signing in as ${who} did not work (${side}): ${(await p.innerText('body')).slice(0, 200)}`); }); await p.waitForTimeout(800); states[side + who] = await c.storageState(); await c.close();
 }
 const open = async (side, who, size) => { const c = await browser.newContext({ ...SIZES[size], reducedMotion: 'reduce', colorScheme: 'light', storageState: states[side + who] }); const p = await c.newPage(); p.setDefaultTimeout(20000);
-  await p.route('**/api/actions/hold_pen', (r) => r.abort()); return p; }; // a care plan has one writer at a time, and here two windows open it at once
+  // A care plan has one writer at a time, and here two windows open it at once: each hears that it is the writer. (A request that is cut off instead makes the app say that the server is being updated.)
+  await p.route('**/api/actions/hold_pen', (r) => r.fulfill({ json: { mine: true, holder: null }, headers: { 'access-control-allow-origin': SIDES[side], 'access-control-allow-credentials': 'true', 'access-control-allow-headers': r.request().headers()['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'POST' } })); return p; };
 const settle = async (p) => {
   await p.waitForSelector('h1, [role=heading]', { timeout: 15000 }).catch(() => {}); await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
   await p.waitForFunction(() => !document.querySelector('.ant-spin-spinning, .ant-skeleton-active'), null, { timeout: 8000 }).catch(() => {}); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(400);
 };
 const shoot = async (p, address) => {
-  await p.goto(address, { waitUntil: 'commit' }); await settle(p); const shots = [await p.screenshot()];
+  await p.goto('about:blank'); await p.goto(address, { waitUntil: 'commit' }); await settle(p); const shots = [await p.screenshot()];
   for (let i = 1; i < FRAMES; i++) { const moved = await p.evaluate(() => { const a = scrollY; scrollBy(0, innerHeight - 90); return scrollY - a; }); if (moved < 150) break; await p.waitForTimeout(700); await settle(p); shots.push(await p.screenshot()); }
   return shots;
 };
