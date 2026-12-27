@@ -336,3 +336,51 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 .pt-hero:not(:has(> .pt-tile)) > .pt-scene { inset-inline-end: var(--ss-32); }
 .pt-app:not(.is-earlier) .pt-foot { font-size: var(--ss-text-body); }
 @media (max-width: 600px) { .pt-doors { gap: var(--ss-12); } .pt-door { grid-template-columns: minmax(0, 1fr); justify-items: start; } .pt-door > .ss-icon:last-child { display: none; } }
+.pt-faces { display: flex; flex: none; }
+.pt-faces > .ss-face + .ss-face { margin-inline-start: calc(var(--ss-12) * -1); box-shadow: 0 0 0 2px var(--ss-surface-raised); }
+/* The emergency line stays on the page and is not its loudest part. */
+.pt-msgs .pt-emergency { padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-warm); color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); }
+.pt-msgs .pt-call-me { justify-self: start; padding-inline: 0; }
+.pt-msgs .pt-compose .pt-actions { justify-content: space-between; }
+.pt-msgs .pt-compose .pt-actions .ant-btn { flex: none; }
+.pt-msgs .pt-compose .ant-input { border-radius: var(--ss-radius-card); background: var(--ss-warm); }
+.pt-msgs.is-one { max-width: 44rem; width: 100%; margin-inline: auto; }
+
+/* Before sign-in the member website shows its own face: the coral side with the drawing of Home, never the staff photograph. */
+.pt-welcome { display: grid; place-content: center; justify-items: center; gap: var(--ss-8); box-sizing: border-box; width: 100%; height: 100%; padding: var(--ss-32); border-radius: var(--ss-radius-tray); background: linear-gradient(150deg, var(--ss-hero-a), var(--ss-hero-b)); color: var(--ss-hero-ink); text-align: center; }
+.pt-welcome .pt-scene { width: min(40rem, 92%); height: auto; margin-bottom: var(--ss-16); }
+.pt-welcome strong { font-family: var(--ss-font-display); font-size: var(--ss-text-hero); line-height: 1.1; letter-spacing: -0.02em; }
+.pt-welcome span { font-size: var(--ss-text-lead); font-weight: 600; }
+.ss-auth:has(.pt-welcome) .ant-btn-primary:not(:disabled) { background: var(--ss-coral-fill); border-color: var(--ss-coral-fill); }
+.ss-auth:has(.pt-welcome) .ant-btn-primary:not(:disabled):hover { background: var(--ss-hero-deep); border-color: var(--ss-hero-deep); }
+@media (max-width: 900px) { .pt-welcome { position: absolute; inset: 0; border-radius: 0; padding: var(--ss-16); gap: 0; } .pt-welcome .pt-scene { width: 12rem; margin: 0; } .pt-welcome strong { font-size: var(--ss-text-title); } .pt-welcome span { font-size: var(--ss-text-section); } }
+
+/* A new message is a short card: it does not stretch to the window's height, and its head needs no second line above the box. */
+@media (min-width: 900px) { .pt-msgs:not(.is-one) > .pt-msgs-pane.is-new { min-height: 0; align-self: start; } }
+.pt-msgs-pane.is-new .pt-msgs-head { padding-bottom: 0; border-bottom: 0; }
+
+/* Home on a day with nothing to do: the care team carries the lower half, and what is offered stands under it as quiet lines. */
+@media (min-width: 900px) { .pt-home.is-light { grid-template-columns: minmax(0, 1fr); } .pt-home.is-light .pt-home-side { grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); } }
+.pt-team { gap: var(--ss-24); padding: var(--ss-32); }
+.pt-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
+.pt-person { display: grid; justify-items: center; gap: var(--ss-4); padding: var(--ss-24) var(--ss-16); border-radius: var(--ss-radius-tray); background: var(--ss-warm); text-align: center; }
+.pt-person .ss-face { width: var(--ss-face-large); height: var(--ss-face-large); margin-bottom: var(--ss-8); font-size: var(--ss-text-title); }
+.pt-person strong { font-size: var(--ss-text-lead); }
+.pt-person span:not(.ss-face) { color: var(--ant-color-text-secondary); }
+.pt-team-reach { flex-wrap: wrap; }
+.pt-tile.is-offer { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--ss-16); padding: var(--ss-16) var(--ss-24); box-shadow: none; background: transparent; border: 1px solid var(--ss-line); }
+.pt-tile.is-offer h2 { font-family: inherit; font-size: var(--ss-text-body); font-weight: 600; }
+.pt-tile.is-offer p { margin: 0; color: var(--ant-color-text-secondary); }
+.pt-tile.is-offer > .pt-row-icon { background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+@media (max-width: 899px) { .pt-tile.is-offer { grid-template-columns: auto minmax(0, 1fr); } .pt-tile.is-offer .pt-offer { grid-column: 2; } .pt-team { padding: var(--ss-24) var(--ss-16); } }
+/* One family of colors in the new frame: faces in warm tones, links in coral. */
+.pt-app:not(.is-earlier) .ss-face.is-c1 { background: var(--ss-warm-1); } .pt-app:not(.is-earlier) .ss-face.is-c2 { background: var(--ss-warm-2); } .pt-app:not(.is-earlier) .ss-face.is-c3 { background: var(--ss-warm-3); }
+.pt-app:not(.is-earlier) .ss-face.is-c4 { background: var(--ss-warm-4); } .pt-app:not(.is-earlier) .ss-face.is-c5 { background: var(--ss-warm-5); } .pt-app:not(.is-earlier) .ss-face.is-c6 { background: var(--ss-warm-6); }
+.pt-app:not(.is-earlier) .ss-face { color: var(--ss-hero-ink); }
+.pt-app:not(.is-earlier) :is(.pt-link, .ant-btn-link) { color: var(--ss-coral-text); }
+.pt-mark { display: grid; place-items: center; flex: none; width: var(--ss-32); height: var(--ss-32); border-radius: var(--ss-radius-card); background: linear-gradient(135deg, var(--ss-hero-a), var(--ss-hero-b)); color: var(--ss-hero-ink); }
+.pt-side-foot .pt-lang:not(.ant-select-focused) .ant-select-selector, .pt-side-foot .pt-lang:not(.ant-select-focused) { border-color: transparent; background: transparent; box-shadow: none; }
+.pt-head .pt-whose small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 899px) { .pt-people { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); } .pt-person { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; column-gap: var(--ss-16); padding: var(--ss-16); text-align: start; } .pt-person .ss-face { grid-row: 1 / span 2; width: var(--ss-48); height: var(--ss-48); margin: 0; font-size: var(--ss-text-lead); } .pt-person strong { align-self: end; } .pt-person span:not(.ss-face) { align-self: start; } .pt-team-reach .ant-btn { width: 100%; } .pt-team-reach > a:first-child { width: 100%; } .pt-hero-do, .pt-hero-words p { font-size: var(--ss-text-body); } }
+.pt-home:not(.is-light) .pt-tile.is-offer { grid-template-columns: auto minmax(0, 1fr); } .pt-home:not(.is-light) .pt-tile.is-offer .pt-offer { grid-column: 2; }
+.pt-tile.is-offer > .pt-row-icon { flex: none; min-width: var(--ss-48); }

@@ -141,7 +141,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
       {/* A computer has the pages down the side, under the agency and the person (Remote, Bonsai); a phone has them at the bottom. */}
       {!phone && fresh && (
         <aside className="pt-side">
-          <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} />
+          <div className="pt-brandline l-flex l-mid l-g8">{!me.agency?.logo && <span className="pt-mark" aria-hidden><Icon name="home" size={20} /></span>}<OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /></div>
           {whose}{choices}
           <nav className="pt-nav" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>
           <div className="pt-side-foot">{language}{out}</div>
@@ -152,7 +152,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
         {phone && fresh && (
           <header className="pt-head">
             {/* Signing out stands on every page at every width; on a phone the language is under More. */}
-            <div className="pt-head-in">{whose}<Button type="text" icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></div>
+            <div className="pt-head-in">{whose}<Button type="text" shape="circle" size="large" icon={<Icon name="signout" />} aria-label={t.signOut} title={t.signOut} onClick={() => void signOut()} /></div>
             {choices}
           </header>
         )}

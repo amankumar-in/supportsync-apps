@@ -49,23 +49,32 @@ function PasskeyOffer() {
   const q = useQuery({ queryKey: ['portal-passkeys'], queryFn: () => papi<unknown[]>('/api/auth/passkey/list-user-passkeys'), enabled: !hidden });
   if (hidden || !q.data || q.data.length) return null;
   return (
-    <section className="pt-tile">
-      <h2>{t.passkeyOffer}</h2>
-      <p>{t.passkeyOfferWhy}</p>
-      <div className="pt-offer l-flex l-mid l-g8"><Link to="/my/settings/sign-in"><Button size="large">{t.passkeyAdd}</Button></Link><Button size="large" type="link" onClick={() => { notePasskey('declined'); setHidden(true); }}>{t.notNow}</Button></div>
+    <section className="pt-tile is-offer">
+      <span className="pt-row-icon"><Icon name="face" size={20} /></span>
+      <div><h2>{t.passkeyOffer}</h2><p>{t.passkeyOfferWhy}</p></div>
+      <div className="pt-offer l-flex l-mid l-g8"><Link to="/my/settings/sign-in"><Button>{t.passkeyAdd}</Button></Link><Button type="link" onClick={() => { notePasskey('declined'); setHidden(true); }}>{t.notNow}</Button></div>
     </section>
   );
 }
 /** Who looks after this person, with faces: the people the care plan page names, and the office's number to call. */
-function CareTeamTile() {
+function CareTeamTile({ lead, write }: { lead?: boolean; write?: ReactNode }) {
   const { t } = usePortal();
   const team = useQuery({ queryKey: ['portal-care-team'], queryFn: () => papi<CareTeam>('/api/portal/care-team') }).data;
-  if (!team?.people.length && !team?.office?.phone) return null;
+  if (!team?.people.length && !team?.office?.phone && !write) return null;
+  const call = team?.office?.phone && <a href={`tel:${team.office.phone}`} className="pt-link"><Icon name="phone" size={20} /> {t.callUs(formatPhone(team.office.phone))}</a>;
+  // On a day with nothing to do, the people who care for this person carry the page: large, each with their part, and the two ways to reach them (Headspace Care, One Medical).
+  if (lead) return (
+    <section className="pt-tile pt-team">
+      <h2>{t.team}</h2>
+      {Boolean(team?.people.length) && <ul className="pt-people">{team!.people.map((x) => <li key={x.name + (x.role ?? '')} className="pt-person"><Face name={x.name} size="head" /><strong>{x.name}</strong>{x.role && <span>{x.role}</span>}</li>)}</ul>}
+      <div className="pt-team-reach l-flex l-mid l-g16">{write}{call}</div>
+    </section>
+  );
   return (
     <section className="pt-tile">
       <h2>{t.team}</h2>
-      <ul className="l-list">{team.people.map((x) => <li key={x.name + (x.role ?? '')} className="pt-person-row l-flex l-mid l-g12"><Face name={x.name} size="head" /><span className="pt-row-words"><strong>{x.name}</strong>{x.role && <span>{x.role}</span>}</span></li>)}</ul>
-      {team.office?.phone && <a href={`tel:${team.office.phone}`} className="pt-link"><Icon name="phone" size={20} /> {t.callUs(formatPhone(team.office.phone))}</a>}
+      <ul className="l-list">{team?.people.map((x) => <li key={x.name + (x.role ?? '')} className="pt-person-row l-flex l-mid l-g12"><Face name={x.name} size="head" /><span className="pt-row-words"><strong>{x.name}</strong>{x.role && <span>{x.role}</span>}</span></li>)}</ul>
+      {call}
     </section>
   );
 }
@@ -93,20 +102,13 @@ export function HomePage({ me }: { me: Me }) {
   const chooseTexts = () => { setBusy(true); papi<{ path: string }>('/api/portal/prefs/texts', { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const part = (a: Appointment, what: 'month' | 'day') => new Intl.DateTimeFormat(lang, { [what]: what === 'month' ? 'short' : 'numeric', timeZone: a.time_zone }).format(new Date(a.start));
   const mayWrite = me.acting?.scopes.includes('messages');
-  // With nothing to do and nothing new, the care team stands in the wide column, so that no half of the page is left empty.
+  // With nothing to do and nothing new, the care team carries the page under the greeting.
   const light = count === 0 && !d.news?.length && d.sent.length === 0;
-  const has = (scope: string) => Boolean(me.acting?.scopes.includes(scope));
-  const doors = [
-    { to: '/my/appointments', label: t.appointments, icon: 'calendar' as const, tone: 'visit', show: has('appointments') },
-    { to: '/my/documents', label: t.tabDocuments, icon: 'file' as const, tone: 'form', show: has('documents') },
-    { to: '/my/care-plan', label: t.tabPlan, icon: 'note' as const, tone: 'step', show: has('care_plan') },
-    { to: '/my/health', label: t.health, icon: 'vitals' as const, tone: 'sign', show: has('health') },
-  ].filter((x) => x.show);
   // The page of somebody who is new to websites: a warm head that says whose it is and how much waits, what to do as large rows, and beside it
   // (under it on a phone) the next visit as a card with its day, the care team with faces, and the way to write to them.
   // After Headspace Care (the visit card on color, the care team), Zocdoc ("Up next"), Preply (the head band with what to do before the lesson) and Hers (the message card).
   return (
-    <div className="pt-home">
+    <div className={light ? 'pt-home is-light' : 'pt-home'}>
       <header className="pt-hero">
         <HomeScene />
         <div className="pt-hero-words">
@@ -155,12 +157,10 @@ export function HomePage({ me }: { me: Me }) {
           <ul className="pt-rows">{d.sent.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={todo.status === 'reported' ? 'clock' : 'ok'} title={todo.title} line={todo.status === 'reported' ? t.checking : t.checked} />)}</ul>
         </section>
       )}
-        {/* The member's own pages as large doors: somebody new to websites finds their visits and papers without knowing a menu (Zocdoc, Hers). */}
-        {doors.length > 0 && <nav className="pt-doors" aria-label={t.appName}>{doors.map((x) => <Link key={x.to} to={x.to} className={`pt-door is-${x.tone}`}><span className="pt-row-icon"><Icon name={x.icon} size={24} /></span><strong>{x.label}</strong><Icon name="right" size={20} /></Link>)}</nav>}
-        {light && <CareTeamTile />}
+        {light && <CareTeamTile lead write={mayWrite && <Link to={d.unread > 0 ? '/my/messages' : '/my/messages?new=1'}><Button type="primary" size="large" icon={<Icon name="chat" />}>{d.unread > 0 ? t.newMessages(d.unread) : t.writeMessage}</Button></Link>} />}
       </div>
       <aside className="pt-home-side">
-        {mayWrite && (
+        {mayWrite && !light && (
           <Link to={d.unread > 0 ? '/my/messages' : '/my/messages?new=1'} className="pt-tile is-write">
             <span className="pt-row-icon"><Icon name="chat" size={24} /></span>
             <span><strong>{d.unread > 0 ? t.newMessages(d.unread) : t.writeMessage}</strong><small>{t.team}</small></span>
@@ -170,10 +170,10 @@ export function HomePage({ me }: { me: Me }) {
         {!light && <CareTeamTile />}
         {d.balance > 0 && <ul className="pt-rows"><Row to="/my/bills" icon="billing" title={t.bills} line={t.balance(formatMoney(d.balance))} /></ul>}
       {d.offerTexts && !laterTexts && (
-        <section className="pt-tile">
-          <h2>{t.textsTitle}</h2>
-          <p>{t.textsWhy}</p>
-          <div className="pt-offer l-flex l-mid l-g8"><Button size="large" type="primary" loading={busy} onClick={chooseTexts}>{t.textsChoose}</Button><Button size="large" type="link" onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }}>{t.notNow}</Button></div>
+        <section className="pt-tile is-offer">
+          <span className="pt-row-icon"><Icon name="chat" size={20} /></span>
+          <div><h2>{t.textsTitle}</h2><p>{t.textsWhy}</p></div>
+          <div className="pt-offer l-flex l-mid l-g8"><Button loading={busy} onClick={chooseTexts}>{t.textsChoose}</Button><Button type="link" onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }}>{t.notNow}</Button></div>
         </section>
       )}
         {me.acting?.self !== false && <PasskeyOffer />}
