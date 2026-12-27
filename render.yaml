@@ -4,7 +4,7 @@
 databases:
   - name: supportsync-db
     databaseName: supportsync
-    plan: basic-256mb
+    plan: 0.5c-1g
     postgresMajorVersion: '17'
     region: oregon
 
