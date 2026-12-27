@@ -167,7 +167,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
           </header>
         )}
         <main className="pt-main">{wanted === 'es' && lang === 'en' && <InEnglish />}<RouteBoundary>{children}</RouteBoundary></main>
-        <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
+        <footer className="pt-foot">{/* Home already offers the call beside the care team. */}{fresh && pathname.replace(/\/+$/, '') === '/my' ? null : me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
       </div>
       {phone && (
         <nav className="pt-bottom" aria-label={t.appName}>

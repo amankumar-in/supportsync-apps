@@ -1,6 +1,7 @@
 // The member website's first screen and each thing on it. A list of what to do comes first, one row each; a row opens a
 // page with that one thing on it and one button to finish it. Precedents: MyChart "To Do" and the GOV.UK task list and
 // "one thing per page" patterns. A button is never grayed out: pressing it says what is missing.
+import { CareTeamTile } from './team';
 import { useTyped } from '../lib/typed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Input, Progress, Tag } from 'antd';
@@ -10,10 +11,9 @@ import { formatMoney } from '../lib/format';
 import { ReadAloud } from '../platform/ReadAloud';
 import { Icon, type IconName } from '../ui/Icon';
 import { HomeScene } from './Scene';
-import { Face } from '../ui/Face';
 import { formatPhone } from '../lib/format';
 import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
-import { papi, sendInPieces, type Appointment, type CareTeam, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
+import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
 import { clockTime, dueWords, longDate, usePortal } from './context';
 import { Loading, Trouble, VisitLines } from './pages';
 import { BackLink } from './parts';
@@ -52,33 +52,11 @@ function PasskeyOffer() {
     <section className="pt-tile is-offer">
       <span className="pt-row-icon"><Icon name="face" size={20} /></span>
       <div><h2>{t.passkeyOffer}</h2><p>{t.passkeyOfferWhy}</p></div>
-      <div className="pt-offer l-flex l-mid l-g8"><Link to="/my/settings/sign-in"><Button>{t.passkeyAdd}</Button></Link><Button type="link" onClick={() => { notePasskey('declined'); setHidden(true); }}>{t.notNow}</Button></div>
+      <Link to="/my/settings/sign-in" className="pt-offer"><Button>{t.passkeyAdd}</Button></Link>
+      <Button type="text" shape="circle" className="pt-offer-no" icon={<Icon name="close" />} aria-label={t.notNow} title={t.notNow} onClick={() => { notePasskey('declined'); setHidden(true); }} />
     </section>
   );
 }
-/** Who looks after this person, with faces: the people the care plan page names, and the office's number to call. */
-function CareTeamTile({ lead, write }: { lead?: boolean; write?: ReactNode }) {
-  const { t } = usePortal();
-  const team = useQuery({ queryKey: ['portal-care-team'], queryFn: () => papi<CareTeam>('/api/portal/care-team') }).data;
-  if (!team?.people.length && !team?.office?.phone && !write) return null;
-  const call = team?.office?.phone && <a href={`tel:${team.office.phone}`} className="pt-link"><Icon name="phone" size={20} /> {t.callUs(formatPhone(team.office.phone))}</a>;
-  // On a day with nothing to do, the people who care for this person carry the page: large, each with their part, and the two ways to reach them (Headspace Care, One Medical).
-  if (lead) return (
-    <section className="pt-tile pt-team">
-      <h2>{t.team}</h2>
-      {Boolean(team?.people.length) && <ul className="pt-people">{team!.people.map((x) => <li key={x.name + (x.role ?? '')} className="pt-person"><Face name={x.name} size="head" /><strong>{x.name}</strong>{x.role && <span>{x.role}</span>}</li>)}</ul>}
-      <div className="pt-team-reach l-flex l-mid l-g16">{write}{call}</div>
-    </section>
-  );
-  return (
-    <section className="pt-tile">
-      <h2>{t.team}</h2>
-      <ul className="l-list">{team?.people.map((x) => <li key={x.name + (x.role ?? '')} className="pt-person-row l-flex l-mid l-g12"><Face name={x.name} size="head" /><span className="pt-row-words"><strong>{x.name}</strong>{x.role && <span>{x.role}</span>}</span></li>)}</ul>
-      {call}
-    </section>
-  );
-}
-
 export function HomePage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
@@ -173,7 +151,8 @@ export function HomePage({ me }: { me: Me }) {
         <section className="pt-tile is-offer">
           <span className="pt-row-icon"><Icon name="chat" size={20} /></span>
           <div><h2>{t.textsTitle}</h2><p>{t.textsWhy}</p></div>
-          <div className="pt-offer l-flex l-mid l-g8"><Button loading={busy} onClick={chooseTexts}>{t.textsChoose}</Button><Button type="link" onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }}>{t.notNow}</Button></div>
+          <Button className="pt-offer" loading={busy} onClick={chooseTexts}>{t.textsChoose}</Button>
+          <Button type="text" shape="circle" className="pt-offer-no" icon={<Icon name="close" />} aria-label={t.notNow} title={t.notNow} onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }} />
         </section>
       )}
         {me.acting?.self !== false && <PasskeyOffer />}
