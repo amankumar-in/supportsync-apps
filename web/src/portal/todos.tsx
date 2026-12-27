@@ -1,6 +1,7 @@
 // The member website's first screen and each thing on it. A list of what to do comes first, one row each; a row opens a
 // page with that one thing on it and one button to finish it. Precedents: MyChart "To Do" and the GOV.UK task list and
 // "one thing per page" patterns. A button is never grayed out: pressing it says what is missing.
+import { CareTeamTile } from './team';
 import { useTyped } from '../lib/typed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Input, Progress, Tag } from 'antd';
@@ -9,12 +10,13 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { formatMoney } from '../lib/format';
 import { ReadAloud } from '../platform/ReadAloud';
 import { Icon, type IconName } from '../ui/Icon';
+import { HomeScene } from './Scene';
 import { formatPhone } from '../lib/format';
 import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
 import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
 import { clockTime, dueWords, longDate, usePortal } from './context';
 import { Loading, Trouble, VisitLines } from './pages';
-import { BackLink, Card } from './parts';
+import { BackLink } from './parts';
 import { smallerPhoto } from './photo';
 import { say } from './say';
 import { plainName } from './doc-name';
@@ -25,10 +27,11 @@ const useRefresh = () => { const queries = useQueryClient(); return () => { void
 const KIND_ICON: Record<Todo['kind'], IconName> = { answer: 'note', confirm: 'ok', rsvp: 'calendar', upload: 'upload', review: 'file' };
 
 /** One thing in a list: a picture of what it is, its name, one line about it, and the whole row opens it. */
-export function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string; onClick?: () => void; icon: IconName; title: string; line?: ReactNode; tag?: ReactNode; busy?: boolean }) {
+/** `tone` colors the sign of a row by what it asks for: a paper to sign, a form, a step of the plan. */
+export function Row({ to, onClick, icon, title, line, tag, busy, tone }: { to?: string; onClick?: () => void; icon: IconName; title: string; line?: ReactNode; tag?: ReactNode; busy?: boolean; tone?: 'sign' | 'form' | 'step' | 'visit' }) {
   const inside = (
     <>
-      <span className="pt-row-icon"><Icon name={icon} size={24} /></span>
+      <span className={`pt-row-icon${tone ? ` is-${tone}` : ''}`}><Icon name={icon} size={24} /></span>
       <span className="pt-row-words"><strong>{title}</strong>{line && <span>{line}</span>}{tag && <span>{tag}</span>}</span>
       <Icon name="right" size={20} />
     </>
@@ -46,12 +49,12 @@ function PasskeyOffer() {
   const q = useQuery({ queryKey: ['portal-passkeys'], queryFn: () => papi<unknown[]>('/api/auth/passkey/list-user-passkeys'), enabled: !hidden });
   if (hidden || !q.data || q.data.length) return null;
   return (
-    <Card>
-      <h2 className="pt-section">{t.passkeyOffer}</h2>
-      <p>{t.passkeyOfferWhy}</p>
-      <Link to="/my/settings/sign-in"><Button size="large">{t.passkeyAdd}</Button></Link>
-      <Button size="large" type="link" onClick={() => { notePasskey('declined'); setHidden(true); }}>{t.notNow}</Button>
-    </Card>
+    <section className="pt-tile is-offer">
+      <span className="pt-row-icon"><Icon name="face" size={20} /></span>
+      <div><h2>{t.passkeyOffer}</h2><p>{t.passkeyOfferWhy}</p></div>
+      <Link to="/my/settings/sign-in" className="pt-offer"><Button>{t.passkeyAdd}</Button></Link>
+      <Button type="text" shape="circle" className="pt-offer-no" icon={<Icon name="close" />} aria-label={t.notNow} title={t.notNow} onClick={() => { notePasskey('declined'); setHidden(true); }} />
+    </section>
   );
 }
 export function HomePage({ me }: { me: Me }) {
@@ -75,66 +78,86 @@ export function HomePage({ me }: { me: Me }) {
   const openVisitConsent = () => { setBusy(true); papi<{ path: string }>(`/api/portal/appointments/${encodeURIComponent(signVisit!.id)}/consent`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const confirm = (a: Appointment) => { setBusy(true); papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }).then(() => { void message.success(t.confirmed); refresh(); }).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const chooseTexts = () => { setBusy(true); papi<{ path: string }>('/api/portal/prefs/texts', { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
+  const part = (a: Appointment, what: 'month' | 'day') => new Intl.DateTimeFormat(lang, { [what]: what === 'month' ? 'short' : 'numeric', timeZone: a.time_zone }).format(new Date(a.start));
+  const mayWrite = me.acting?.scopes.includes('messages');
+  // With nothing to do and nothing new, the care team carries the page under the greeting.
+  const light = count === 0 && !d.news?.length && d.sent.length === 0;
+  // The page of somebody who is new to websites: a warm head that says whose it is and how much waits, what to do as large rows, and beside it
+  // (under it on a phone) the next visit as a card with its day, the care team with faces, and the way to write to them.
+  // After Headspace Care (the visit card on color, the care team), Zocdoc ("Up next"), Preply (the head band with what to do before the lesson) and Hers (the message card).
   return (
-    <>
-      <h1 className="pt-hello">{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
-      {me.welcome_text && <p className="pt-notice">{me.welcome_text}</p>}
-      <h2 className="pt-section">{t.todo}</h2>
-      {count === 0 && <p className="pt-done"><Icon name="ok" size={24} /> {t.todoNone}</p>}
-      {count > 0 && (
+    <div className={light ? 'pt-home is-light' : 'pt-home'}>
+      <header className="pt-hero">
+        <HomeScene />
+        <div className="pt-hero-words">
+          <h1>{t.hello((me.acting?.self ? me.acting.name : me.name).split(' ')[0] ?? '')}</h1>
+          {count > 0 ? <a href="#todo" className="pt-hero-do">{t.todoCount(count)} <Icon name="down" size={20} /></a> : <p><Icon name="ok" size={20} /> {t.todoNone}</p>}
+        </div>
+      {d.appointmentsAvailable && (
+        <section className="pt-tile is-visit">
+          <h2>{t.nextVisit}</h2>
+          {visit ? <div className="l-flex l-g16"><span className="pt-day" aria-hidden><small>{part(visit, 'month')}</small><b>{part(visit, 'day')}</b></span><div><VisitLines a={visit} /></div></div> : <p className="pt-quiet">{t.noVisit}</p>}
+          {visit?.response === 'confirmed' && <p className="pt-ok"><Icon name="ok" /> {t.confirmed}</p>}
+          {visit && visit.can_confirm && visit.response !== 'confirmed' && !visit.sign_first && <Button size="large" type="primary" block loading={busy} onClick={() => confirm(visit)}>{t.confirm}</Button>}
+          {visit ? <Link to="/my/appointments" className="pt-link">{t.allVisits}</Link> : <Link to="/my/appointments" className="pt-link">{t.askVisit} <Icon name="right" size={20} /></Link>}
+        </section>
+      )}
+      </header>
+      <div className="pt-home-main">
+        {me.welcome_text && <p className="pt-notice">{me.welcome_text}</p>}
+        {count > 0 && (
+          <section className="pt-tile" id="todo">
+            <h2>{t.todo}<b className="pt-count">{count}</b></h2>
         <ul className="pt-rows">
           {signVisit && <Row onClick={openVisitConsent} busy={busy} icon="video" title={t.videoSign} line={`${longDate(signVisit.start, lang, signVisit.time_zone)}, ${clockTime(signVisit.start, lang, signVisit.time_zone)}`} />}
-          {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" title={s.title} line={[s.paper ? t.paperComing : t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
-          {d.todos.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={KIND_ICON[todo.kind]} title={(says(todo) && todo.question) || todo.title} line={[says(todo) ? todo.title : null, dueLine(todo.due_on)].filter(Boolean).join(' · ') || undefined} tag={todo.status === 'returned' ? <Tag color="orange" variant="filled">{t.itsBack}</Tag> : undefined} />)}
-          {d.forms.map((f) => <Row key={f.id} to={`/my/form/${f.id}`} icon="assessment" title={f.title} line={[t.formRow, dueLine(f.due_on)].filter(Boolean).join(' · ')} />)}
-          {d.visitsToAnswer > 0 && <Row to="/my/appointments" icon="calendar" title={t.visitsWaiting(d.visitsToAnswer)} />}
+          {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" tone="sign" title={s.title} line={[s.paper ? t.paperComing : t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
+          {d.todos.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={KIND_ICON[todo.kind]} tone="step" title={(says(todo) && todo.question) || todo.title} line={[says(todo) ? todo.title : null, dueLine(todo.due_on)].filter(Boolean).join(' · ') || undefined} tag={todo.status === 'returned' ? <Tag color="orange" variant="filled">{t.itsBack}</Tag> : undefined} />)}
+          {d.forms.map((f) => <Row key={f.id} to={`/my/form/${f.id}`} icon="assessment" tone="form" title={f.title} line={[t.formRow, dueLine(f.due_on)].filter(Boolean).join(' · ')} />)}
+          {d.visitsToAnswer > 0 && <Row to="/my/appointments" icon="calendar" tone="visit" title={t.visitsWaiting(d.visitsToAnswer)} />}
           {d.waiting.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon="phone" title={todo.title} line={t.weCall} />)}
         </ul>
-      )}
-      {d.appointmentsAvailable && (
-        <>
-          <h2 className="pt-section">{t.nextVisit}</h2>
-          <Card>
-            {visit ? <VisitLines a={visit} /> : <p className="pt-quiet">{t.noVisit}</p>}
-            {visit?.response === 'confirmed' && <p className="pt-ok"><Icon name="ok" /> {t.confirmed}</p>}
-            {visit && visit.can_confirm && visit.response !== 'confirmed' && !visit.sign_first && <Button size="large" type="primary" loading={busy} onClick={() => confirm(visit)}>{t.confirm}</Button>}
-            <Link to="/my/appointments" className="pt-link">{t.allVisits}</Link>
-          </Card>
-        </>
-      )}
+          </section>
+        )}
       {Boolean(d.news?.length) && (
-        <>
-          <h2 className="pt-section">{t.newTitle}</h2>
+        <section className="pt-tile">
+          <h2>{t.newTitle}</h2>
           <ul className="pt-rows">{d.news!.map((x) => (
             <Row key={`${x.kind}:${x.id}`} to={x.kind === 'message' ? `/my/messages?t=${x.id}` : x.kind === 'document' ? `/my/documents/${x.id}` : '/my/health'}
               icon={x.kind === 'message' ? 'chat' : x.kind === 'document' ? 'file' : 'vitals'}
               title={x.kind === 'message' ? t.newMessages(x.n) : x.kind === 'document' ? plainName(x.name, t) : t.newResults(x.n)}
               line={[x.kind === 'message' ? t.newFrom(x.name) : x.kind === 'document' ? t.newDocument : '', longDate(x.at, lang)].filter(Boolean).join(' · ')} />
           ))}</ul>
-        </>
+        </section>
       )}
-      {(me.acting?.scopes.includes('messages') || d.balance > 0) && (
-        <ul className="pt-rows pt-rows-after">
-          {me.acting?.scopes.includes('messages') && <Row to="/my/messages" icon="chat" title={t.messages} line={t.writeMessage} />}
-          {d.balance > 0 && <Row to="/my/bills" icon="billing" title={t.bills} line={t.balance(formatMoney(d.balance))} />}
-        </ul>
-      )}
-      {d.offerTexts && !laterTexts && (
-        <Card>
-          <h2 className="pt-section">{t.textsTitle}</h2>
-          <p>{t.textsWhy}</p>
-          <Button size="large" type="primary" loading={busy} onClick={chooseTexts}>{t.textsChoose}</Button>
-          <Button size="large" type="link" onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }}>{t.notNow}</Button>
-        </Card>
-      )}
-      {me.acting?.self !== false && <PasskeyOffer />}
       {d.sent.length > 0 && (
-        <>
-          <h2 className="pt-section">{t.sentTitle}</h2>
+        <section className="pt-tile">
+          <h2>{t.sentTitle}</h2>
           <ul className="pt-rows">{d.sent.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={todo.status === 'reported' ? 'clock' : 'ok'} title={todo.title} line={todo.status === 'reported' ? t.checking : t.checked} />)}</ul>
-        </>
+        </section>
       )}
-    </>
+        {light && <CareTeamTile lead write={mayWrite && <Link to={d.unread > 0 ? '/my/messages' : '/my/messages?new=1'}><Button type="primary" size="large" icon={<Icon name="chat" />}>{d.unread > 0 ? t.newMessages(d.unread) : t.writeMessage}</Button></Link>} />}
+      </div>
+      <aside className="pt-home-side">
+        {mayWrite && !light && (
+          <Link to={d.unread > 0 ? '/my/messages' : '/my/messages?new=1'} className="pt-tile is-write">
+            <span className="pt-row-icon"><Icon name="chat" size={24} /></span>
+            <span><strong>{d.unread > 0 ? t.newMessages(d.unread) : t.writeMessage}</strong><small>{t.team}</small></span>
+            <Icon name="right" size={20} />
+          </Link>
+        )}
+        {!light && <CareTeamTile />}
+        {d.balance > 0 && <ul className="pt-rows"><Row to="/my/bills" icon="billing" title={t.bills} line={t.balance(formatMoney(d.balance))} /></ul>}
+      {d.offerTexts && !laterTexts && (
+        <section className="pt-tile is-offer">
+          <span className="pt-row-icon"><Icon name="chat" size={20} /></span>
+          <div><h2>{t.textsTitle}</h2><p>{t.textsWhy}</p></div>
+          <Button className="pt-offer" loading={busy} onClick={chooseTexts}>{t.textsChoose}</Button>
+          <Button type="text" shape="circle" className="pt-offer-no" icon={<Icon name="close" />} aria-label={t.notNow} title={t.notNow} onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }} />
+        </section>
+      )}
+        {me.acting?.self !== false && <PasskeyOffer />}
+      </aside>
+    </div>
   );
 }
 

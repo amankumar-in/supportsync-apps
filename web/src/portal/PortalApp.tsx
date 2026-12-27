@@ -17,6 +17,7 @@ import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FormFillPage } from './forms';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
+import { Face } from '../ui/Face';
 import { useSize } from '../ui/size';
 import { displayTimeZone, formatPhone, setDisplayTimeZone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
@@ -37,7 +38,7 @@ import { MessagesPage } from './messages';
 import { AppointmentsPage, BillsPage, CarePlanPage, ContactCheck, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
-import { CantSignInPage, ForgotPage, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
+import { CantSignInPage, ForgotPage, Frame, NewPasswordPage, SheetPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 import { useSpanish } from '../lib/spanish';
@@ -49,14 +50,27 @@ const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPa
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
 
 function Elsewhere({ children }: { children: ReactNode }) {
+  const { t } = usePortal(); const navigate = useNavigate(); const queries = useQueryClient();
   const other = usePlaces().find((p) => p !== 'member');
-  return other ? <Navigate to={HOME[other]} replace /> : <>{children}</>;
+  if (!other) return <>{children}</>;
+  // Somebody who works here opened the member website: they are told so, and choose. Nobody is moved to another side without a word.
+  const asMember = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); queries.clear(); navigate('/my/sign-in'); };
+  return (
+    <Frame title={t.staffHere}>
+      <p className="ss-auth-lede">{t.staffHereWhy}</p>
+      <Button type="primary" size="large" block onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>
+      <Button size="large" block className="pt-gate-alt" onClick={() => void asMember()}>{t.asMember}</Button>
+    </Frame>
+  );
 }
 
 /** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
 const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
 /** `ask`: one question stands in front of every page (contact check, changed terms). The pages are not offered then: a menu that changes nothing looked broken. */
+/** The member pages that are redesigned and stand in the new frame: the person's face and name, and on a computer the pages down the side. */
+const FRESH = ['/my'];
+
 function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask?: boolean }) {
   const { t, setLang, lang, wanted } = usePortal();
   const navigate = useNavigate();
@@ -99,38 +113,62 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
   // Somebody who also works here, or runs SupportSync, goes back to that side from the same place as signing out.
   const other = mine.find((p) => p !== 'member');
   const out = <>{other && <Button icon={<Icon name="swap" />} onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></>;
-  const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}{Boolean(tab.count) && <b className="pt-count">{tab.count}</b>}</span></>}</NavLink>;
+  const page = (tab: Tab, size: 20 | 24, sign = true) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{sign && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}{Boolean(tab.count) && <b className="pt-count">{tab.count}</b>}</span></>}</NavLink>;
+  // Whose account is open stands on every page: the face and name of the person, and whether it is their own or they help (Rover and Remote greet by name on every screen).
+  const whose = <div className="pt-whose l-flex l-mid l-g12"><Face name={person?.name ?? me.name} /><span><small>{person && !person.self ? t.youHelp : phone ? me.agency?.name ?? t.yourAccount : t.yourAccount}</small><strong>{person?.name ?? me.name}</strong></span></div>;
+  const choices = <>
+    {(me.places?.length ?? 0) > 1 && (
+      <div className="pt-people">
+        <label htmlFor="pt-place">{t.whichPlace}</label>
+        <Select id="pt-place" value={me.place} onChange={(id: string) => { atPlace(id); acting.set(null); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.places!.map((p) => ({ value: p.id, label: p.name }))} className="pt-person" />
+      </div>
+    )}
+    {me.people.length > 1 && (
+      <div className="pt-people">
+        <label htmlFor="pt-person">{t.switchPerson}</label>
+        <Select id="pt-person" value={person?.member_id} onChange={(id: string) => { acting.set(id); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.people.map((p) => ({ value: p.member_id, label: p.self ? `${p.name} (${t.you})` : p.name }))} className="pt-person" />
+      </div>
+    )}
+  </>;
+  // The new frame reaches a page when that page is redesigned (`FRESH`); until then a page keeps the frame it was made for.
+  const fresh = !ask && FRESH.includes(pathname.replace(/\/+$/, ''));
   return (
-    <div className="pt-app">
+    <div className={fresh ? 'pt-app' : 'pt-app is-earlier'}>
       {/* A warning before the automatic sign-out, so nothing typed is lost by surprise (PORT-033). */}
       <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
         keep={() => papi('/api/portal/me')} ended={() => window.location.assign(signInFor(window.location, 'session_idle'))} />
       <ProveGate />
-      {me.read_only && <ServiceLines notice={{ read_only: true, maintenance: [], incidents: [] }} lang={lang} plain />}
-      <header className="pt-head">
-        <div className="pt-head-in">
-          <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
-          <div className="pt-head-actions">
+      {/* A computer has the pages down the side, under the agency and the person (Remote, Bonsai); a phone has them at the bottom. */}
+      {!phone && fresh && (
+        <aside className="pt-side">
+          <div className="pt-brandline l-flex l-mid l-g8">{!me.agency?.logo && <span className="pt-mark" aria-hidden><Icon name="home" size={20} /></span>}<OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /></div>
+          {whose}{choices}
+          <nav className="pt-nav" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>
+          <div className="pt-side-foot">{language}{out}</div>
+        </aside>
+      )}
+      <div className="pt-body">
+        {me.read_only && <ServiceLines notice={{ read_only: true, maintenance: [], incidents: [] }} lang={lang} plain />}
+        {phone && fresh && (
+          <header className="pt-head">
             {/* Signing out stands on every page at every width; on a phone the language is under More. */}
-            {!phone && language}{phone ? <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button> : out}
-          </div>
-        </div>
-        {(me.places?.length ?? 0) > 1 && (
-          <div className="pt-head-in pt-people">
-            <label htmlFor="pt-place">{t.whichPlace}</label>
-            <Select id="pt-place" value={me.place} onChange={(id: string) => { atPlace(id); acting.set(null); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.places!.map((p) => ({ value: p.id, label: p.name }))} className="pt-person" />
-          </div>
+            <div className="pt-head-in">{whose}<Button type="text" shape="circle" size="large" icon={<Icon name="signout" />} aria-label={t.signOut} title={t.signOut} onClick={() => void signOut()} /></div>
+            {choices}
+          </header>
         )}
-        {me.people.length > 1 && (
-          <div className="pt-head-in pt-people">
-            <label htmlFor="pt-person">{t.switchPerson}</label>
-            <Select id="pt-person" value={person?.member_id} onChange={(id: string) => { acting.set(id); queries.clear(); void queries.invalidateQueries(); navigate('/my'); }} options={me.people.map((p) => ({ value: p.member_id, label: p.self ? `${p.name} (${t.you})` : p.name }))} className="pt-person" />
-          </div>
+        {!fresh && (
+          <header className="pt-head">
+            <div className="pt-head-in">
+              <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
+              <div className="pt-head-actions">{!phone && language}{phone ? <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button> : out}</div>
+            </div>
+            {choices}
+            {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20, false))}</nav>}
+          </header>
         )}
-        {!phone && <nav className="pt-tabs" aria-label={t.appName}>{tabs.map((tab) => page(tab, 20))}</nav>}
-      </header>
-      <main className="pt-main">{wanted === 'es' && lang === 'en' && <InEnglish />}<RouteBoundary>{children}</RouteBoundary></main>
-      <footer className="pt-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
+        <main className="pt-main">{wanted === 'es' && lang === 'en' && <InEnglish />}<RouteBoundary>{children}</RouteBoundary></main>
+        <footer className="pt-foot">{/* Home already offers the call beside the care team. */}{fresh && pathname.replace(/\/+$/, '') === '/my' ? null : me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : t.callUs(null)}<a href="/accessibility?for=member">{t.accessibility}</a></footer>
+      </div>
       {phone && (
         <nav className="pt-bottom" aria-label={t.appName}>
           {first.map((tab) => page(tab, 24))}
