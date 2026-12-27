@@ -131,7 +131,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
     )}
   </>;
   // The new frame reaches a page when that page is redesigned (`FRESH`); until then a page keeps the frame it was made for.
-  const fresh = FRESH.includes(pathname.replace(/\/+$/, ''));
+  const fresh = !ask && FRESH.includes(pathname.replace(/\/+$/, ''));
   return (
     <div className={fresh ? 'pt-app' : 'pt-app is-earlier'}>
       {/* A warning before the automatic sign-out, so nothing typed is lost by surprise (PORT-033). */}
@@ -152,7 +152,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
         {phone && fresh && (
           <header className="pt-head">
             {/* Signing out stands on every page at every width; on a phone the language is under More. */}
-            <div className="pt-head-in">{whose}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></div>
+            <div className="pt-head-in">{whose}<Button type="text" icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></div>
             {choices}
           </header>
         )}
