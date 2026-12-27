@@ -43,6 +43,7 @@ jobs:
     if: needs.plan.outputs.visible == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy: { matrix: { part: [1, 2, 3] } } # three computers share the pages
     services:
       postgres:
         image: postgres:17
@@ -59,12 +60,15 @@ jobs:
       - name: The version online and the new one
         run: |
           mkdir "$RUNNER_TEMP/lock" && git archive "$MAIN" look | tar x -C "$RUNNER_TEMP/lock"; git worktree add -q --detach "$RUNNER_TEMP/was" "$MAIN"; git worktree add -q --detach "$RUNNER_TEMP/now" "$MAIN"
-          if [ -n "$CHANGE" ]; then git fetch -q origin "$CHANGE"; git -C "$RUNNER_TEMP/now" -c user.name=SupportSync -c user.email=contact@supportsync.co -c core.hooksPath=/dev/null merge -q --no-edit "$CHANGE"; fi
+          if [ -n "$CHANGE" ]; then git fetch -q origin "$CHANGE"; git -C "$RUNNER_TEMP/now" -c user.name=SupportSync -c user.email=contact@supportsync.co -c core.hooksPath=/dev/null merge -q --no-edit "$CHANGE"; git -C "$RUNNER_TEMP/now" diff --name-only "$MAIN" HEAD -- web > "$RUNNER_TEMP/changed.txt"; echo "CHANGED=$RUNNER_TEMP/changed.txt" >> "$GITHUB_ENV"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
       - name: Build both and start one server with the demonstration agency
         run: |
-          cd "$RUNNER_TEMP"; inside() { docker run --rm --network host -v "$PWD/$1:/app" -w "/app/$2" "${@:4}" node:22 bash -c "$3"; }
+          cd "$RUNNER_TEMP"; (cd lock/look && npm ci --ignore-scripts --no-audit --no-fund && npx playwright install --with-deps chromium) > camera.log 2>&1 & camera=$!
+          inside() { docker run --rm --network host -v "$PWD/$1:/app" -w "/app/$2" "${@:4}" node:22 bash -c "$3"; }
           for side in was now; do inside $side web 'npm ci --no-audit --no-fund >/dev/null 2>&1 && npx vite build' -e VITE_API_URL=http://localhost:4310 & done
-          inside now api 'npm ci --include=dev --no-audit --no-fund >/dev/null 2>&1 && npm run build'; wait; test -f was/web/dist/index.html; test -f now/web/dist/index.html
+          inside now api 'npm ci --include=dev --no-audit --no-fund >/dev/null 2>&1 && npm run build'; wait $(jobs -p | grep -vx $camera); test -f was/web/dist/index.html; test -f now/web/dist/index.html
           cat > server.env <<END
           NODE_ENV=production
           PORT=4310
@@ -85,16 +89,17 @@ jobs:
           docker run -d --name server --network host -v "$PWD/now:/app" -w /app/api --env-file server.env node:22 node dist/index.js
           timeout 180 bash -c 'until curl -sf localhost:4310/health >/dev/null; do sleep 1; done' || { docker logs server | tail -40; exit 1; }
           for s in seed seed-workflows seed-demo-setup; do docker exec server node dist/scripts/$s.js > seed.log 2>&1 || { grep -v password seed.log | tail -40; docker logs server | tail -40; exit 1; }; done
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 24 }
+          # One member with a real record and one who has just joined, from main's own copy of look/.
+          cp lock/look/members.ts now/api/src/scripts/look-members.ts; docker exec server npx tsx src/scripts/look-members.ts > seed.log 2>&1 || { grep -v password seed.log | tail -40; exit 1; }
+          wait $camera || { tail -20 camera.log; exit 1; }
       - name: Take the pictures
-        env: { ONLY: "${{ inputs.try }}", ALL: "${{ inputs.try && '1' }}", LOOK_PASSWORD: only-for-pictures-1 }
+        env: { ONLY: "${{ inputs.try }}", ALL: "${{ inputs.try && '1' }}", LOOK_PASSWORD: only-for-pictures-1, PART: "${{ matrix.part }}/3" }
         run: |
-          cd "$RUNNER_TEMP/lock/look"; npm ci --ignore-scripts --no-audit --no-fund; npx playwright install --with-deps chromium >/dev/null
+          cd "$RUNNER_TEMP/lock/look"
           export MEMBER_PASSWORD=$(node -e 'console.log(require("crypto").createHmac("sha256", process.env.SECRET).update("demo-member-sign-in").digest("base64url").slice(0, 18))')
           node camera.mjs "$RUNNER_TEMP/was/web/dist" "$RUNNER_TEMP/now/web/dist" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: pictures, path: "${{ runner.temp }}/shots", retention-days: 30 }
+        with: { name: "pictures-${{ matrix.part }}", path: "${{ runner.temp }}/shots", retention-days: 30 }
 
   # Holds the keys and runs nothing of the change: it only opens the pictures and moves the commit.
   open:
@@ -115,12 +120,12 @@ jobs:
         with: { node-version: 24 }
       - if: needs.plan.outputs.visible == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: pictures, path: "${{ runner.temp }}/shots" }
+        with: { pattern: pictures-*, merge-multiple: true, path: "${{ runner.temp }}/shots" }
       - name: Somebody who does not know the project looks at them
         if: needs.plan.outputs.visible == 'true'
         env: { CLAUDE_CODE_OAUTH_TOKEN: "${{ secrets.LOOK_TOKEN }}", LOOK_KEY: "${{ secrets.LOOK_KEY }}" }
         run: |
-          cd "$RUNNER_TEMP/lock/look"; rm -f "$ANSWER"; npm ci --no-audit --no-fund >/dev/null; npx playwright install --with-deps chromium >/dev/null; export PATH="$PWD/node_modules/.bin:$PATH"
+          cd "$RUNNER_TEMP/lock/look"; rm -f "$ANSWER"; npm ci --no-audit --no-fund >/dev/null; export BROWSER=chrome PATH="$PWD/node_modules/.bin:$PATH"
           mkdir "$RUNNER_TEMP/real"; openssl enc -d -aes-256-cbc -pbkdf2 -in real.enc -pass env:LOOK_KEY | tar x -C "$RUNNER_TEMP/real"; unset LOOK_KEY
           node judge.mjs "$RUNNER_TEMP/shots" "$RUNNER_TEMP/real" "$RUNNER_TEMP/record"
       - name: Keep what was said

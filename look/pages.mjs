@@ -1,4 +1,5 @@
 // The pages the camera opens: address, what the page is for (the judge gets these words and nothing else about it) and the kind of real screens it is put beside.
+// Members are Rosa (`member`, a full record) and Nora (`new_member`, nothing on file yet): members.ts.
 // A page of the menu that is missing here is found by the camera itself and looked at as a list.
 export const PAGES = [
   ['/', 'the home page somebody sees first after signing in at work', 'home'],
@@ -51,6 +52,26 @@ export const PAGES = [
   ['/my/messages', 'the messages between a person and their clinic', 'inbox', 'member'],
   ['/my/appointments', 'the appointments of a person', 'notifications', 'member'],
   ['/my/health', 'the health information of a person', 'chart-summary', 'member'],
+  ['/my/documents', 'the papers a person and their clinic share', 'documents', 'member'],
+  ['/my/documents/send', 'the page where a person sends a file to their clinic', 'documents', 'member'],
+  ['/my/care-plan', 'the goals a person and their clinic work on', 'care-plan', 'member'],
+  ['/my/insurance', 'the health insurance of a person', 'chart-summary', 'member'],
+  ['/my/bills', 'what a person has to pay their clinic', 'money-list', 'member'],
+  ['/my/appointments/book', 'the page where a person picks a time for an appointment', 'appointment', 'member'],
+  ['/my/settings', 'the settings of a person in the app of their clinic', 'settings-page', 'member'],
+  ['/my/profile', 'the contact details of a person in the app of their clinic', 'settings-page', 'member'],
+  ['/my/privacy', 'how a clinic handles what it knows about a person', 'document-viewer', 'member'],
+  ['/my/forgot-password', 'the page for somebody who forgot their password', 'signin', 'nobody'],
+  ['/my/cant-sign-in', 'the page for somebody who cannot sign in', 'signin', 'nobody'],
+  // The same pages for somebody who has just joined and has nothing on file.
+  ['/my', 'the home page of a person in the app of their clinic', 'home', 'new_member'],
+  ['/my/messages', 'the messages between a person and their clinic', 'inbox', 'new_member'],
+  ['/my/appointments', 'the appointments of a person', 'notifications', 'new_member'],
+  ['/my/health', 'the health information of a person', 'chart-summary', 'new_member'],
+  ['/my/documents', 'the papers a person and their clinic share', 'documents', 'new_member'],
+  ['/my/care-plan', 'the goals a person and their clinic work on', 'care-plan', 'new_member'],
+  ['/my/insurance', 'the health insurance of a person', 'chart-summary', 'new_member'],
 ].map(([path, what, kind, who = 'admin']) => ({ path, what, kind, who }));
 /** For a page the camera found itself. */
+export const OF_A_MEMBER = { what: 'a page in the app that a person has from their clinic', kind: 'plain-list' };
 export const FOUND = { what: 'a page of an app that people use at work', kind: 'plain-list' };

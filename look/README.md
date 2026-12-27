@@ -6,8 +6,10 @@ from several real apps, under neutral names and in a new order, and says of each
 ## Getting a change online
 1. Push your branch and open a pull request to `main` (no draft). Then start the check for it, after every further push too: `gh api -X POST repos/amankumar-in/supportsync-apps/actions/workflows/look.yml/dispatches -f ref=main -f 'inputs[change]=<number>'`. Until somebody starts it, the change simply waits.
 2. The check joins it with main. If no file in `web/` changed, it goes online at once.
-3. Otherwise it builds the version that is online and the new one, starts them on the same demonstration data and photographs every page of `pages.mjs` and of the menu in both, on a computer and on a phone, down to three screens far.
-   What looks the same in both is not asked about.
+3. Otherwise it builds the version that is online and the new one, starts them on the same demonstration data and photographs the pages of `pages.mjs` and of both menus (staff and member website) in both, on a computer and on a phone, down to three screens far.
+   Pages that no changed file is a part of are left out (`reach.mjs` follows what each file brings in; a file outside `web/src` counts for every page). What looks the same in both is not asked about.
+   A page that the change reaches and the camera does not open is named in the answer as **Not looked at**: look at it yourself.
+   The member website is opened as somebody with a full record and as somebody who has just joined (`members.ts`).
 4. The changed pages are shown to the judge. Good: the check puts exactly that version on main. Not good: the answer under the pull request says what somebody sees. Make the page better and push again.
 
 A changed page is judged as it now stands as a whole. A corrected word or number passes; many small changes count together from the last picture that was looked at.
