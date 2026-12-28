@@ -99,7 +99,7 @@
 .pc-play-body { display: grid; gap: var(--ss-4); min-width: 0; overflow-wrap: anywhere; }
 .pc-play-line, .pc-play-source { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); }
 .pc-play-line { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.pc-play-do { display: flex; align-items: flex-start; gap: var(--ss-12); }
+.pc-play-do { display: flex; align-items: center; gap: var(--ss-12); }
 .pc-play-note { padding-inline-start: var(--ss-12); border-inline-start: 2px solid var(--ss-line); }
 .pc-play-note + .pc-play-note { margin-top: var(--ss-8); }
 .pc-play-note > p { margin: 0; }
@@ -113,3 +113,6 @@
 .pc-state-stops > li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--ss-4) var(--ss-12); padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
 .pc-state-stops > li > div { flex: 1 1 200px; min-width: 0; }
 .pc-state-lacks { margin: 0; padding-inline-start: var(--ss-16); }
+/* What a console page tells on arrival stands clear of the first card, white like it; only what is late or broken is red. */
+#pc-main .pg-cards.is-sheet > .pg-notice { margin-bottom: var(--ss-16); }
+#pc-main .pg-cards.is-sheet > .pg-notice:is(.is-info, .is-warn) { background: var(--ss-surface-raised); }
