@@ -56,6 +56,7 @@ type Row = import('../lib/types').RecordRow;
 /** How the list of one record type stands as a page of cards (docs/design-rules.md, 14): the title, its views as chips with counts, a search that is always open, up to three filters, and the table as one white card.
  *  Everything the list can do stays the list's own (platform/ObjectListPage.tsx); a type without a look is drawn as before. All `use…` are hooks. */
 export interface ListLook {
+  /** The look every list has that brings none of its own (platform/list/plain-look.ts): what a row says on a phone is worked out from its columns. */ plain?: boolean;
   /** Beside the title: the round help button. */ help?: ReactNode;
   /** What the search finds, in words. */ search: string; /** Words as the server's search reads them ("Sep 9, 2011" as a date). */ says?: (words: string) => string;
   /** The search of a type that cannot search what people type (a case by its member's name): the condition in its place, null while it is on its way, undefined where the list searches by itself. */ useFind?: (words: string) => FilterSet[] | null | undefined;
@@ -73,6 +74,7 @@ export interface ListLook {
 }
 const listLooks = new Map<string, ListLook>();
 export const registerListLook = (object: string, look: ListLook) => { listLooks.set(object, look); };
+/** Types with a look of their own. */
 export const listLookFor = (object: string): ListLook | undefined => listLooks.get(object);
 const listColumns = new Map<string, ListColumn>();
 export function registerListColumn(object: string, column: ListColumn) { listColumns.set(object, column); }

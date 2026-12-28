@@ -61,6 +61,8 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
 
 /** Numbers that are no fault by themselves. */
 const FINE: string[] = ['consents_expiring', 'authorizations_ending', 'unsigned_notes', 'notes_waiting_cosign'];
+/** "1 transition overdue", never "1 transitions". */
+const one = (words: string, n: number) => (n === 1 ? words.replace(/(assessment|care plan|task|note|follow-up|transition|referral)s\b/, '$1') : words);
 export function Caseload() {
   const phone = useSize() === 'phone';
   const { option, can } = useMeta(); const label = (list: string, value: string) => (value ? option(list, value)?.label ?? value : ''); const [assigning, setAssigning] = useState<CaseRow | null>(null);
@@ -89,7 +91,6 @@ export function Caseload() {
   ];
 
   // On a phone a care manager is a name and two lines: the cases, and what is wrong.
-  const one = (words: string, n: number) => (n === 1 ? words.replace(/(assessment|care plan|task|note|follow-up|transition|referral)s\b/, '$1') : words);
   const lines: ColumnsType<Manager> = [columns[0]!, { title: 'Status', key: 'open', render: (_, m) => `${m.total} open` }, { title: 'Cases', key: 'cases', render: (_: unknown, m: Manager) => {
     const kinds: Array<{ key: (typeof CASE_METRICS | typeof WORK_METRICS)[number]['key']; label: string; short?: string }> = [...shownCases, ...shownWork];
     const wrong = kinds.filter((x) => Number(m[x.key]) && !FINE.includes(x.key));
@@ -121,7 +122,7 @@ export function Caseload() {
       {() => (
         <>
           {/* On a computer the row "All" says the same under each column. */}
-          {(phone || managers.length === 1) && <StatLine items={[{ label: 'open cases', value: sum('total') }, ...[...shownCases, ...shownWork].filter((x) => !FINE.includes(x.key)).map((x) => ({ label: (x.short ?? x.label).toLowerCase(), value: sum(x.key as CountKey), tone: /overdue/i.test(x.short ?? x.label) ? 'bad' as const : 'warn' as const }))]} />}
+          {(phone || managers.length === 1) && <StatLine items={[{ label: 'open cases', value: sum('total') }, ...[...shownCases, ...shownWork].filter((x) => !FINE.includes(x.key)).map((x) => ({ label: one((x.short ?? x.label).toLowerCase(), sum(x.key as CountKey)), value: sum(x.key as CountKey), tone: /overdue/i.test(x.short ?? x.label) ? 'bad' as const : 'warn' as const }))]} />}
             <DataTable<Manager> opens={{ run: (m) => setDrill({ managerId: m.care_manager_id, metric: 'total' }) }}
               rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={phone ? lines : columns} dataSource={managers} pagination={false} cards={['Status', 'Cases']} className="cls-many" tableLayout="auto" scroll={{ x: true }} showSorterTooltip={false}
               summary={managers.length > 1 && !phone ? () => (

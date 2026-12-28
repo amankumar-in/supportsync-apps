@@ -21,13 +21,13 @@ export function Reports() {
   const q = useQuery({ queryKey: ['meds', 'reports', from, to], queryFn: () => api<Data>(`/api/meds/reports?from=${from}&to=${to}`), enabled: from <= to }); const d = q.data;
   const block = (title: string, rows: Row[], columns: Column[], opens: ((r: Row) => string) | null) => (
     <Section title={title} extra={save && <Button icon={<Icon name="download" />} disabled={!rows.length} aria-label={`Export ${title.toLowerCase()}`} onClick={() => save(`${title} ${from} to ${to}`, columns.map((c) => c.title), rows.map((r) => columns.map((c) => c.read(r))))}>Export</Button>}>
-      <DataTable<Row> rowKey={(r) => JSON.stringify(r)} dataSource={rows} opens={opens ? { to: opens } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing in this period' }} columns={columns.map((c, i) => ({ title: c.title, align: c.right ? 'right' as const : undefined, render: (_: unknown, r: Row) => (i ? c.read(r) : <strong>{c.read(r)}</strong>) }))} />
+      <DataTable<Row> className="pg-rows" cards={columns.some((c) => c.title === 'Not recorded') ? ['Not recorded'] : undefined} when={(r) => (r.due_at ? formatDateTime(r.due_at) : null)} rowKey={(r) => JSON.stringify(r)} dataSource={rows} opens={opens ? { to: opens } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing in this period' }} columns={columns.map((c, i) => ({ title: c.title, align: c.right ? 'right' as const : undefined, render: (_: unknown, r: Row) => (i ? c.read(r) : <strong>{c.read(r)}</strong>) }))} />
     </Section>
   );
   const order = (r: Row) => `/medications/orders/${r.order_id}`;
   return (
     <>
-      <div className="md-bar"><label className="md-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="md-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></div>
+      <div className="md-bar"><div className="md-day"><DateInput aria-label="From date" value={from} onChange={(v) => v && setFrom(String(v))} /></div>to<div className="md-day"><DateInput aria-label="To date" value={to} onChange={(v) => v && setTo(String(v))} /></div></div>
       {from > to ? <Nothing title="From date is after To date" /> : q.error ? <Nothing title="Reports could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error, 'Check the connection and try again.')}</Nothing> : !d ? <Skeleton active /> : <>
         {block('Doses not recorded', d.not_recorded, [col('Member', 'member'), col('Medication', 'name'), col('Order', 'number'), col('Due', 'due_at')], order)}
         {block('Doses by member', d.members, [col('Member', 'member'), col('Due', 'due'), col('On time', 'on_time'), col('Early or late', 'off_time'), col('Refused', 'refused'), col('Missed', 'missed'), col('Not given, other reason', 'other'), col('Not recorded', 'not_recorded')], (r) => `/o/member/${r.member_id}?tab=med-record`)}

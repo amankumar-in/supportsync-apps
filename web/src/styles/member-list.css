@@ -68,6 +68,10 @@
   .lk-list .lk-words > :is(.lk-step, .lk-line) { grid-column: 1 / -1; min-width: 0; }
   .lk-words > small { display: none; }
   .lk-stage { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; white-space: nowrap; }
+  .lk-list .lk-words > .lk-facts { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 0 var(--ss-12); min-width: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; }
+  .lk-facts :is(.ss-face, .ss-avatar) { display: none; }
+  .lk-facts a { color: inherit !important; text-decoration: none !important; }
+  .lk-who.is-bare { grid-template-columns: var(--ss-cols-one); }
   .lk-step { min-height: 20px; line-height: 20px; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* When and what are one text of two lines at most. */
   .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-step > .ls-next { display: block; line-height: 20px; }

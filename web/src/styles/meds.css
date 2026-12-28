@@ -1,14 +1,11 @@
 /* Medications and orders: the queues, the order documents, the pass and the monthly record. */
 .md-bar { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; margin-bottom: var(--ss-16); }
 .md-bar > * { max-width: 100%; }
-.md-end { display: inline-flex; flex-wrap: wrap; gap: var(--ss-8); margin-inline-start: auto; max-width: 100%; }
-.md-bar .md-find { width: 18rem; max-width: 100%; }
-.md-bar .ant-segmented { max-width: 100%; overflow-x: auto; }
-.md-inline { display: inline-flex; align-items: center; gap: var(--ss-8); white-space: nowrap; }
-.md-day { width: 10rem; }
+
+.md-day { width: 9rem; }
 .md-wrap { overflow-wrap: anywhere; white-space: normal; }
 .md-title { display: inline-block; min-width: 12rem; overflow-wrap: break-word; white-space: normal; }
-@media (max-width: 600px) { .md-title { min-width: 0; } }
+@media (max-width: 600px) { .md-title { min-width: 0; } .md-bar:has(> .ant-btn) { gap: 0; } }
 .md-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }
 .md-bad { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .md-quiet { color: var(--ant-color-text-secondary); margin: var(--ss-8) 0; }
@@ -17,7 +14,7 @@
 .md-ask { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 .md-links li { display: grid; }
 .md-links span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.md-link.ant-btn { padding: 0; height: auto; white-space: normal; text-align: start; }
+.md-link.ant-btn { padding: 0; height: auto; white-space: normal; text-align: start; } /* own: a name as a link, over several lines */
 .md-activity li { display: grid; }
 .md-activity span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .md-activity p { margin: var(--ss-4) 0 0; white-space: pre-wrap; }
@@ -35,24 +32,25 @@
 .md-preview.is-bad { color: var(--ss-warn); }
 .md-times > span { display: inline-flex; align-items: center; width: 11rem; }
 .md-field { display: flex; flex-direction: column; gap: var(--ss-8); }
-.md-result { display: grid; grid-template-columns: 1.8fr 1.3fr 1fr 1.8fr 1.3fr var(--ss-32); gap: 0 var(--ss-12); align-items: start; }
-.md-result.is-words { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 1fr var(--ss-32); }
-.md-result > .md-remove { margin-top: 30px; }
+.md-result { display: grid; grid-template-columns: 1.8fr 1.3fr 1fr 1.8fr 1.3fr var(--ss-32); gap: 0 var(--ss-12); align-items: start; } /* own: one line of a result: name, value, unit, range, flag, cross */
+.md-result.is-words { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 1fr var(--ss-32); } /* own: a result in words: name, words, flag, cross */
+.md-result > .md-remove { margin-top: var(--ss-32); }
 .md-about small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.md-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0 var(--ss-16); }
+.md-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0 var(--ss-16); } /* own: as many readings beside each other as have room */
 .md-settings { max-width: 54rem; }
 
 /* The medication pass */
-.md-pass { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: var(--ss-32); align-items: start; }
-.md-people { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ss-line); }
-.md-people li { border-bottom: 1px solid var(--ss-line); }
-.md-people button { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ss-4); width: 100%; min-height: 44px; padding: var(--ss-8) var(--ss-12); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.md-pass .md-people { margin-inline: calc(var(--ss-12) * -1); }
+.md-pass :is(h2, .md-med) a:not(:hover) { color: var(--ss-ink); text-decoration: none; }
+.md-people { list-style: none; margin: 0; padding: 0; }
+.md-people li + li { margin-top: var(--ss-4); }
+.md-people button { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ss-4); width: 100%; min-height: 44px; padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ss-radius-small); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .md-people button:hover { background: var(--ant-color-fill-quaternary); }
 .md-people button.is-on { background: var(--ss-selected); }
 .md-people button:focus-visible, .md-done:focus-visible, .md-cell:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 .md-member h2 { margin: 0; font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); }
 .md-doses .pg-section { margin-top: var(--ss-24); }
-.md-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, max-content); gap: var(--ss-12); align-items: start; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.md-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, max-content); gap: var(--ss-12); align-items: start; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); } /* own: a dose: its time, the medication, what to do */
 .md-row:last-child { border-bottom: 0; }
 .md-time { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ss-4); font-variant-numeric: tabular-nums; }
 .md-time small, .md-med small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
@@ -62,8 +60,6 @@
 .md-act { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ss-8); }
 .md-done { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--ss-4) var(--ss-8); min-height: 32px; padding: var(--ss-4); border: 0; border-radius: var(--ant-border-radius); background: none; color: inherit; font: inherit; cursor: pointer; }
 .md-done:hover { background: var(--ant-color-fill-tertiary); }
-.md-balance { margin: 0 0 var(--ss-24); }
-.md-balance b { font-size: var(--ss-text-title); font-variant-numeric: tabular-nums; }
 
 /* The month of one member: a grid that scrolls sideways inside its box. */
 .md-month { min-width: 9rem; pointer-events: none; }
@@ -76,7 +72,7 @@
 .md-mar tbody th a { display: block; font-weight: var(--ss-weight-strong); font-size: var(--ss-text-small); }
 .md-mar tbody th small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
 .md-mar .md-at { min-width: 5rem; white-space: nowrap; }
-.md-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 32px; padding: 0 3px; border: 1px solid transparent; border-radius: var(--ant-border-radius-sm); background: none; color: inherit; font: inherit; }
+.md-cell { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 32px; padding: 0 var(--ss-4); border: 1px solid transparent; border-radius: var(--ant-border-radius-sm); background: none; color: inherit; font: inherit; }
 button.md-cell { cursor: pointer; }
 .md-cell.is-recorded { background: var(--ss-good-bg); color: var(--ss-good); }
 .md-cell.is-not { background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
@@ -87,18 +83,16 @@ button.md-cell { cursor: pointer; }
 .md-key { display: inline-block; width: 12px; height: 12px; border: 1px solid; border-radius: var(--ant-border-radius-sm); vertical-align: -2px; }
 
 @media (max-width: 1220px) {
-  .md-row { grid-template-columns: 6rem minmax(0, 1fr); }
+  .md-row { grid-template-columns: 6rem minmax(0, 1fr); } /* own: a dose on a small screen: its time and the rest */
   .md-row > .md-act { grid-column: 2; align-items: flex-start; }
   .md-done { justify-content: flex-start; padding-inline: 0; }
 }
 @media (max-width: 900px) {
-  .md-pass { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
   .md-three { grid-template-columns: var(--ss-cols-one); }
 }
 @media (max-width: 600px) {
   .md-two { grid-template-columns: var(--ss-cols-one); }
-  .md-end { margin-inline-start: 0; }
-  .md-bar .md-find { width: 100%; }
+
   .md-row { grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
   .md-row > .md-act { grid-column: 1; }
   .md-time { flex-direction: row; align-items: center; gap: var(--ss-8); }

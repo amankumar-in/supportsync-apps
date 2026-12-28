@@ -4,48 +4,12 @@
   "columns": 7,
   "part": 2
  },
- "src/modules/clinical/_styles/chart.css": {
-  "space": 2,
-  "columns": 3,
-  "screen": 1
- },
- "src/modules/clinical/_styles/consents.css": {
-  "weight": 4,
-  "corner": 1,
-  "space": 25,
-  "width": 1,
-  "columns": 5,
-  "screen": 2,
-  "part": 3,
-  "card": 2
- },
- "src/modules/clinical/_styles/forms-chart.css": {
-  "size": 5,
-  "weight": 5,
-  "corner": 1,
-  "space": 34,
-  "shadow": 1,
-  "width": 3,
-  "columns": 7,
-  "screen": 1,
-  "part": 3
- },
- "src/modules/clinical/_styles/forms.css": {
-  "weight": 3,
-  "columns": 5,
-  "part": 1
- },
  "src/modules/visits/Whiteboard.tsx": {
   "color": 7
  },
  "src/styles/ai.css": {
   "space": 7,
   "screen": 1
- },
- "src/styles/assessment.css": {
-  "weight": 6,
-  "columns": 5,
-  "part": 3
  },
  "src/styles/assistant.css": {
   "corner": 1,
@@ -62,23 +26,11 @@
   "columns": 2,
   "screen": 1
  },
- "src/styles/chart.css": {
-  "corner": 3,
-  "space": 2
- },
  "src/styles/compliance.css": {
   "space": 1,
   "columns": 3,
   "screen": 5,
   "part": 3
- },
- "src/styles/consents.css": {
-  "size": 1,
-  "space": 23,
-  "width": 1,
-  "columns": 6,
-  "screen": 2,
-  "part": 2
  },
  "src/styles/console.css": {
   "width": 1,
@@ -131,14 +83,6 @@
   "width": 1,
   "screen": 1
  },
- "src/styles/health-exchange.css": {
-  "size": 4,
-  "space": 3,
-  "width": 2,
-  "columns": 1,
-  "screen": 1,
-  "card": 2
- },
  "src/styles/health-record.css": {
   "weight": 2,
   "space": 3,
@@ -148,11 +92,6 @@
   "space": 2,
   "screen": 1,
   "part": 1
- },
- "src/styles/immunizations.css": {
-  "space": 1,
-  "columns": 2,
-  "screen": 2
  },
  "src/styles/imports.css": {
   "width": 1,
@@ -165,11 +104,6 @@
  },
  "src/styles/lock.css": {
   "weight": 1
- },
- "src/styles/meds.css": {
-  "space": 2,
-  "columns": 6,
-  "part": 1
  },
  "src/styles/members.css": {
   "weight": 3,
@@ -209,10 +143,6 @@
  "src/styles/record.css": {
   "space": 1,
   "part": 3
- },
- "src/styles/rx.css": {
-  "space": 1,
-  "columns": 1
  },
  "src/styles/security.css": {
   "space": 3,

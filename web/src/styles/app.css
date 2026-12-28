@@ -240,7 +240,7 @@ th:hover > .ls-edge::after { opacity: 1; }
 /* A column is never narrower than its longest word. */
 .ss-list :not(.ss-stack) td .rd-value > :first-child { overflow-wrap: break-word; }
 /* A number stands under its heading, at the right, also where the value is one that can be changed in place. */
-.ant-table-cell.ss-keep > .rd-value { justify-content: flex-end; }
+.ant-table-cell.ss-keep:not(.ss-card-repeat) > .rd-value { justify-content: flex-end; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .ls-next.is-today small { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 .ss-quiet { color: var(--ant-color-text-tertiary); }

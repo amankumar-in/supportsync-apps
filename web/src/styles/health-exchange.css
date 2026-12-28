@@ -1,28 +1,28 @@
 /* Health record exchange: outside records, sharing a summary, connected apps, the page an app sends a person to. */
 .hx-quiet { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.hx-cell { min-width: var(--ss-w-180); max-width: 480px; white-space: normal; overflow-wrap: anywhere; }
-.hx-tag.ant-tag { margin-inline: var(--ss-8) 0; }
+.hx-cell { min-width: var(--ss-w-180); max-width: var(--ss-w-460); white-space: normal; overflow-wrap: anywhere; }
+
 .hx-diff { color: var(--ant-color-warning-text); font-size: var(--ss-text-small); }
-.hx-only { margin: var(--ss-12) 0 0; }
-.hx-lines { margin: 0; padding-inline-start: 18px; }
-.hx-text.ant-typography { white-space: pre-wrap; margin: 0; }
-.hx-other { display: flex; gap: var(--ss-8); margin-top: var(--ss-12); max-width: 480px; }
+
+.hx-lines { margin: 0; padding-inline-start: var(--ss-20); }
+
+.hx-other { display: flex; gap: var(--ss-8); margin-top: var(--ss-12); max-width: var(--ss-w-460); }
 .hx-other .ant-select { flex: 1; min-width: 0; }
-.hx-drop { font-size: 32px; color: var(--ant-color-link); }
-.hx-kinds.ant-checkbox-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--ss-8) var(--ss-16); }
+
+.hx-kinds.ant-checkbox-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--ss-8) var(--ss-16); } /* own: as many kinds beside each other as have room */
 .hx-group { padding: var(--ss-12) 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .hx-entries { list-style: none; margin: var(--ss-8) 0 0; padding: 0 0 0 var(--ss-24); display: grid; gap: var(--ss-8); }
 .hx-entries > li { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: flex-start; justify-content: space-between; }
 .hx-kind { min-width: var(--ss-w-200); }
 .hx-gate { min-height: 100vh; display: grid; place-items: start center; padding: var(--ss-32) var(--ss-16); background: var(--ant-color-bg-layout); color: var(--ant-color-text); }
-.hx-gate-card { width: 100%; max-width: var(--ss-w-520); padding: 28px; border-radius: var(--ss-radius-panel); background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); }
+.hx-gate-card { width: 100%; max-width: var(--ss-w-520); padding: var(--ss-32); border-radius: var(--ss-radius-panel); background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); } /* own: the page an app sends a person to stands outside the frame */
 .hx-gate-card.is-wide { max-width: var(--ss-w-860); }
-.hx-gate-card h1 { margin: 0 0 var(--ss-16); font-size: 24px; line-height: 1.3; }
-.hx-gate-card h2 { margin: var(--ss-24) 0 var(--ss-8); font-size: 17px; }
+.hx-gate-card h1 { margin: 0 0 var(--ss-16); font-size: var(--ss-text-title); line-height: 1.3; }
+.hx-gate-card h2 { margin: var(--ss-24) 0 var(--ss-8); font-size: var(--ss-text-section); }
 .hx-gate-top { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-12); margin-bottom: var(--ss-20); }
 .hx-gate-actions { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-top: var(--ss-20); }
 .hx-list > li { padding: var(--ss-8) 0; border-top: 1px solid var(--ant-color-border-secondary); overflow-wrap: anywhere; }
 .hx-list > li:first-child { border-top: 0; }
-.hx-checks.ant-checkbox-group { display: grid; gap: 10px; margin: var(--ss-8) 0 var(--ss-16); }
-.hx-code { font-size: 28px; font-weight: var(--ss-weight-bold); letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
-@media (max-width: 575px) { .hx-gate { padding: 0; } .hx-gate-card { border: 0; border-radius: 0; min-height: 100vh; padding: var(--ss-20) var(--ss-16); } .hx-entries { padding-left: 0; } }
+.hx-checks.ant-checkbox-group { display: grid; gap: var(--ss-12); margin: var(--ss-8) 0 var(--ss-16); }
+.hx-code { font-size: var(--ss-text-title); font-weight: var(--ss-weight-bold); letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .hx-gate { padding: 0; } .hx-gate-card { border: 0; border-radius: 0; min-height: 100vh; padding: var(--ss-20) var(--ss-16); } .hx-entries { padding-left: 0; } } /* own: on a phone that page has no edge */

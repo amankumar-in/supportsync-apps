@@ -1,9 +1,9 @@
 // Completed forms. Without a form chosen: every response across members. With one: its own table with chosen questions as columns, a summary of
 // each question, and export. Precedents: Jotform Tables and REDCap's reports.
-import { EnteredInError } from '../../../platform/EnteredInError';
+import { useEnteredInError } from '../../../platform/EnteredInError';
 import { count } from '../../../lib/format';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Popover, Select, Space, Tabs } from 'antd';
+import { App, Button, Input, Popover, Select, Space } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, download } from '../../../lib/api';
@@ -13,10 +13,12 @@ import { listRecords } from '../../../lib/records';
 import type { Filter } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
+import { States } from '../../../platform/Views';
 import { searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Chart } from '../../../ui/Chart';
 import { Head, MoreActions, Nothing, Page, Section, Status, type Tone } from '../../../ui/Page';
+import { useSize } from '../../../ui/size';
 import { errorText, useClinical, type FormRow, type ResponseRow } from '../api';
 import { Loadable, MemberLink, SeverityTag, worstFirst, scoreWords } from '../shared';
 import '../../../styles/clinical.css';
@@ -24,7 +26,7 @@ import '../../../styles/clinical.css';
 const STATUS: Record<string, [Tone, string]> = { draft: ['warn', 'In progress'], completed: ['info', 'Completed'], signed: ['good', 'Signed'], amended: ['good', 'Amended'] };
 /** More than three filters stand behind one button, which says how many are on. */
 function Filters({ on, children }: { on: number; children: React.ReactNode }) {
-  return <Popover trigger="click" placement="bottomLeft" content={<div className="cl-filters-pop">{children}</div>}><Button icon={<Icon name="filter" />}>Filter{on ? ` (${on})` : ''}</Button></Popover>;
+  return <Popover trigger="click" placement="bottomLeft" content={<div className="cl-filters-pop">{children}</div>}><Button type="text" icon={<Icon name="filter" />}>Filter{on ? ` (${on})` : ''}</Button></Popover>;
 }
 const statusOptions = Object.entries(STATUS).map(([value, [, label]]) => ({ value, label }));
 
@@ -49,35 +51,35 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
   const [status, setStatus] = useState<string>();
   const [category, setCategory] = useState<string>();
   const [alerts, setAlerts] = useState<string>();
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(1); const inError = useEnteredInError('form_response'); const phone = useSize() === 'phone';
   const filters = [...(status ? [{ field: 'status', op: 'eq', value: status }] : []), ...(category ? [{ field: 'category', op: 'eq', value: category }] : []), ...(alerts ? [{ field: 'alerts', op: 'contains', value: 'severity' }] : [])] as Filter[];
   const query = useQuery({ queryKey: ['records', 'form_response', 'page', q, filters, page], queryFn: () => listRecords('form_response', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 }) });
   return (
     <>
-      <div className="clb-filters">
-        {choose}
-        <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />
+      <div className="ss-list-toolbar">
+        <Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Search responses" aria-label="Search responses" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <Filters on={[status, category, alerts].filter(Boolean).length}>
+        {choose}
         <Select popupMatchSelectWidth={false} allowClear placeholder="Alerts" aria-label="Alerts" value={alerts} onChange={(v) => { setAlerts(v); setPage(1); }} options={[{ value: 'flagged', label: 'With alerts' }]} />
         <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
         <Select virtual={false} popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => ({ value: o.value, label: o.label }))} />
         </Filters>
         <span className="ss-toolbar-spacer" />
-        <EnteredInError object="form_response" />
+        <MoreActions items={inError.items} />
+        {inError.modal}
       </div>
       <Loadable query={query}>
-        {(data) => (
-          <DataTable<ResponseRow> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={data.records as unknown as ResponseRow[]} cards={['Member', 'Status']}
+        {(data) => { const rows = data.records as unknown as ResponseRow[]; return (
+          <DataTable<ResponseRow> className="pg-rows" opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={rows} cards={['Member', 'Status']}
             pagination={{ current: page, pageSize: 50, total: data.total ?? 0, onChange: setPage, hideOnSinglePage: true }} locale={{ emptyText: 'No form responses' }}
             columns={[
-              { title: 'Form', key: 'f', render: (_, r) => <><b>{r.form_name}</b><div className="l-faint">{r.number}</div></> },
+              { title: 'Form', key: 'f', render: (_, r) => <><b>{r.form_name}</b>{r.alerts?.length ? <span className="l-block"><Space size={4} wrap>{worstFirst(r.alerts).slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}{r.alerts.length > 2 && <span>+{r.alerts.length - 2}</span>}</Space></span> : null}{!phone && <div className="l-faint">{r.number}</div>}</> },
               { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.member_id} name={(r._labels as Record<string, string> | undefined)?.member_id} /> },
               { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on) },
-              { title: 'Result', key: 's', render: (_, r) => scoreWords(r.total_score, r.score_band, String(r.outcome ?? '')) },
-              { title: 'Alerts', key: 'a', render: (_, r) => (r.alerts?.length ? <Space size={4} wrap>{worstFirst(r.alerts).slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}{r.alerts.length > 2 && <span>+{r.alerts.length - 2}</span>}</Space> : null) },
+              ...(rows.some((r) => scoreWords(r.total_score, r.score_band, String(r.outcome ?? ''))) ? [{ title: 'Result', key: 's', render: (_: unknown, r: ResponseRow) => scoreWords(r.total_score, r.score_band, String(r.outcome ?? '')) }] : []),
               { title: 'Status', key: 'st', render: (_, r) => <><Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Status tone="warn">Member-reported</Status>}</> },
             ]} />
-        )}
+        ); }}
       </Loadable>
     </>
   );
@@ -91,7 +93,7 @@ interface Summary { total: number; questions: Array<{ key: string; label: string
 function OneForm({ formId, name }: { formId: string; name?: string }) {
   const { message } = App.useApp();
   const { can } = useMeta();
-  const [tab, setTab] = useState('table');
+  const [tab, setTab] = useState('table'); const phone = useSize() === 'phone';
   const [from, setFrom] = useState<string | null>(null);
   const [to, setTo] = useState<string | null>(null);
   const [status, setStatus] = useState<string>();
@@ -103,12 +105,22 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
   const table = useQuery({ queryKey: ['clinical', 'results', formId, query], queryFn: () => api<Results>(`/api/forms/${formId}/responses?${query}`) });
   const summary = useQuery({ queryKey: ['clinical', 'summary', formId, query], queryFn: () => api<Summary>(`/api/forms/${formId}/summary?${query}`), enabled: tab === 'summary' });
   const columns = table.data?.columns ?? [];
-  const shown = columns.filter((c) => (picked ? picked.includes(c.key) : columns.indexOf(c) < 4));
+  // A question that only repeats whose response it is, or its day, is no column until somebody chooses it.
+  const says = columns.filter((c) => !(table.data?.rows ?? []).every((r) => !r.values[c.key] || r.values[c.key] === r.member || r.values[c.key] === formatDate(r.administered_on)));
+  const shown = picked ? columns.filter((c) => picked.includes(c.key)) : says.slice(0, 3);
   const rows = (table.data?.rows ?? []).filter((r) => !q || `${r.number} ${r.member} ${Object.values(r.values).join(' ')}`.toLowerCase().includes(q.toLowerCase()));
   const pick = (next: string[]) => { setPicked(next); localStorage.setItem(`ss-columns:form:${formId}`, JSON.stringify(next)); };
   const get = (format: string, values: string) => void download(`/api/forms/${formId}/export?${query}&format=${format}&values=${values}`).catch((e: unknown) => void message.error(errorText(e)));
+  const filters = (
+    <Filters on={[from, to, status, programId].filter(Boolean).length}>
+        <DateInput aria-label="From" placeholder="From" value={from ?? undefined} onChange={setFrom} />
+        <DateInput aria-label="To" placeholder="To" value={to ?? undefined} onChange={setTo} />
+        <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={statusOptions} />
+        {(programs.data?.records.length ?? 0) > 0 && <Select popupMatchSelectWidth={false} allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgram} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
+        </Filters>
+  );
   return (
-    <Page>
+    <Page cards parts>
       <Head title={name ?? 'Form responses'} tab="Form responses" back={{ to: '/forms?tab=responses', label: 'Form responses' }} actions={<>
         {can('data.export&form_response.export') && <MoreActions label="Export" items={[
           { key: 'csv', label: 'CSV with labels', onClick: () => get('csv', 'labels') }, { key: 'csvc', label: 'CSV with codes', onClick: () => get('csv', 'codes') },
@@ -117,24 +129,20 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
         ]} />}
         {tab === 'summary' && can('feature.print') && <Button onClick={() => window.print()}>Print summary</Button>}
       </>} />
-      <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'table', label: `Responses (${table.data?.total ?? 0})` }, { key: 'summary', label: 'Summary' }]} />
-      <div className="clb-filters cl-no-print">
-        <Filters on={[from, to, status, programId].filter(Boolean).length}>
-        <DateInput aria-label="From" placeholder="From" value={from ?? undefined} onChange={setFrom} className="cl-day" />
-        <DateInput aria-label="To" placeholder="To" value={to ?? undefined} onChange={setTo} className="cl-day" />
-        <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={statusOptions} />
-        {(programs.data?.records.length ?? 0) > 0 && <Select popupMatchSelectWidth={false} allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgram} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
-        </Filters>
-        {tab === 'table' && <><Input.Search allowClear placeholder="Search answers" aria-label="Search answers" onChange={(e) => setQ(e.target.value)} />
-          <Select popupMatchSelectWidth={false} mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${count(x.length, 'column')}`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} /></>}
+      <div className="cl-no-print"><States options={[{ value: 'table', label: 'Responses', count: table.data?.total }, { value: 'summary', label: 'Summary' }]} value={tab} go={setTab} keeps /></div>
+      {tab === 'table' ? <section className="pg-sheet pg-rows">
+      <div className="ss-list-toolbar">
+        <Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Search answers" aria-label="Search answers" value={q} onChange={(e) => setQ(e.target.value)} />
+        {filters}
+        <span className="ss-toolbar-spacer" />
+        {phone ? <span className="ls-sort-slot" /> : <Select popupMatchSelectWidth={false} mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${count(x.length, 'column')}`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} />}
       </div>
-      {tab === 'table' ? (
         <Loadable query={table}>
           {() => (
             <DataTable<Result> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No responses' }} cards={['Administered', 'Status']}
-              expandable={{ expandedRowRender: (r) => <dl className="cl-inline">{columns.filter((c) => r.values[c.key]).map((c) => <div key={c.key}><dt>{c.label}</dt><dd>{r.values[c.key]}</dd></div>)}</dl> }}
+              expandable={phone ? undefined : { expandedRowRender: (r) => <dl className="cl-inline">{columns.filter((c) => r.values[c.key]).map((c) => <div key={c.key}><dt>{c.label}</dt><dd>{r.values[c.key]}</dd></div>)}</dl> }}
               columns={[
-                { title: 'Member', key: 'm', render: (_, r) => <><b>{r.member}</b><div className="l-faint">{r.number}</div></>, sorter: (a, b) => a.member.localeCompare(b.member) },
+                { title: 'Member', key: 'm', render: (_, r) => <><b>{r.member}</b>{!phone && <div className="l-faint">{r.number}</div>}</>, sorter: (a, b) => a.member.localeCompare(b.member) },
                 { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on), sorter: (a, b) => (a.administered_on ?? '').localeCompare(b.administered_on ?? '') },
                 ...shown.map((c) => ({ title: c.label, key: c.key, ellipsis: true, render: (_: unknown, r: Result) => r.values[c.key], sorter: (a: Result, b: Result) => (a.values[c.key] ?? '').localeCompare(b.values[c.key] ?? '', undefined, { numeric: true }) })),
                 ...(rows.some((r) => r.total_score != null) ? [{ title: 'Score', key: 'score', render: (_: unknown, r: Result) => r.total_score, sorter: (a: Result, b: Result) => (a.total_score ?? 0) - (b.total_score ?? 0) }] : []),
@@ -143,7 +151,8 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
               ]} />
           )}
         </Loadable>
-      ) : (
+      </section> : <>
+        <div className="pg-line-do cl-no-print l-flex ss-gap-bottom">{filters}</div>
         <Loadable query={summary}>
           {(d) => (d.total === 0 ? <Nothing title="No completed responses" /> : <>{d.questions.filter((x) => x.kind !== 'text').map((x) => (
             <Section key={x.key} title={x.label}>
@@ -152,7 +161,7 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
             </Section>
           ))}</>)}
         </Loadable>
-      )}
+      </>}
     </Page>
   );
 }

@@ -8,7 +8,7 @@ import { useRecords } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { searchBox } from '../../ui/Choose';
-import { Status } from '../../ui/Page';
+import { Nothing, Status } from '../../ui/Page';
 import { act, problem, TONE, type Person, type RxRow } from './types';
 
 export function RxStatus({ value }: { value: unknown }) {
@@ -17,7 +17,7 @@ export function RxStatus({ value }: { value: unknown }) {
 }
 
 export function RxTable({ rows, loading, member, empty = 'No prescriptions' }: { rows: RxRow[]; loading?: boolean; member?: boolean; empty?: string }) {
-  return <DataTable<RxRow> rowKey="id" loading={loading} dataSource={rows} opens={{ to: (r) => `/prescriptions/${r.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={member ? ['Status', 'Written'] : ['Member', 'Status']} locale={{ emptyText: empty }} columns={[
+  return <DataTable<RxRow> className="pg-rows" when={(r) => formatDate(r.written_on)} rowKey="id" loading={loading} dataSource={rows} opens={{ to: (r) => `/prescriptions/${r.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={member ? ['Status', 'Written'] : ['Member', 'Status']} locale={{ emptyText: <Nothing sign="check" title={empty} /> }} columns={[
     { title: 'Medication', render: (_, r) => <strong>{[r.name, r.strength].filter(Boolean).join(' ')}</strong> },
     ...(member ? [] : [{ title: 'Member', render: (_: unknown, r: RxRow) => (r._labels as Record<string, string> | undefined)?.member_id ?? '' }]),
     { title: 'Directions', render: (_, r) => String(r.directions ?? '') },

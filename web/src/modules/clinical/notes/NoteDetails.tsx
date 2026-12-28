@@ -4,7 +4,7 @@
 // on top (NotePaper.tsx), because that is a record others read.
 import { Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch } from 'antd';
 import { useEffect, useState } from 'react';
-import { formatDate, formatTime } from '../../../lib/format';
+import { count, formatDate, formatTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, TimeInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
@@ -27,7 +27,7 @@ const FIRST: Record<string, string> = { 'nt-time': 'nt-start', 'nt-who': 'nt-par
 export function NoteDetails() {
   const { note, set, view, edit, needed } = useTools(); const label = usePickLabel(); const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { const on = (e: Event) => setOpen(String((e as CustomEvent).detail || 'nt-date')); window.addEventListener(OPEN, on); return () => window.removeEventListener(OPEN, on); }, []);
-  const status = note.encounter_status ?? 'completed'; const f = note.visit_facts; const measured = f?.start_time && f.end_time && minutesBetween(f.start_time, f.end_time) ? { start: f.start_time, end: f.end_time } : null;
+  const status = note.encounter_status ?? 'completed'; const f = note.visit_facts; const measured = f?.ended_at && f.start_time && f.end_time && minutesBetween(f.start_time, f.end_time) ? { start: f.start_time, end: f.end_time } : null;
   const noTime = !note.start_time && !note.end_time && !note.duration_minutes; const asksTime = view.rules.logTimes || needed.has('time');
   const take = (t: { start: string; end: string }) => { const minutes = minutesBetween(t.start.slice(0, 5), t.end.slice(0, 5)); set({ start_time: t.start, end_time: t.end, ...(minutes !== null ? { duration_minutes: minutes } : {}) }); };
   // Short labeled facts, so that each is found at a glance.
@@ -49,7 +49,7 @@ export function NoteDetails() {
         <p className="nt-details-open">
           {missing.map(([id, words]) => <button key={id} type="button" className="nt-ask" onClick={() => setOpen(id)}><Icon name="warning" />{words}</button>)}
           {noTime && view.booked && <Button size="small" className="nt-booked" onClick={() => take(view.booked!)}>Use the booked time, {formatTime(view.booked.start)} to {formatTime(view.booked.end)}</Button>}
-          {noTime && measured && <Button size="small" onClick={() => take(measured)}>Use {note.contact_method === 'in_person' ? 'the time of the visit' : 'the connected time'}, {formatTime(measured.start)} to {formatTime(measured.end)}</Button>}
+          {noTime && measured && <Button size="small" onClick={() => take(measured)}>Use {note.contact_method === 'in_person' ? 'the time of the visit' : 'the connected time'}, {formatTime(measured.start)} to {formatTime(measured.end)} ({count(minutesBetween(measured.start, measured.end) ?? 0, 'minute')})</Button>}
         </p>
       )}
       {open && <DetailsPanel field={open} onClose={() => setOpen(null)} />}

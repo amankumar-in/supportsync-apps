@@ -1,6 +1,6 @@
 // The controlled substance reports a prescriber reads: every event, the incidents of one day, and the prescriptions written.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Skeleton, Space } from 'antd';
+import { Button, Skeleton } from 'antd';
 import { States } from '../../platform/Views';
 import { RxFrame } from './Frame';
 import { useState } from 'react';
@@ -24,13 +24,13 @@ export function ReportsView() {
   const incidents = tab === 'incidents';
   const q = useQuery({ queryKey: ['rx', 'report', incidents ? day : from, incidents ? day : to, incidents], queryFn: () => act<{ events: Event[]; prescriptions: Written[] }>('get_controlled_report', { from: incidents ? day : from, to: incidents ? day : to, incidents_only: incidents }) });
   return (
-    <RxFrame>
-      <div className="rx-bar"><Space wrap><States value={tab} options={[{ value: 'events', label: 'Audit' }, { value: 'incidents', label: 'Daily incidents' }, { value: 'prescriptions', label: 'Prescriptions' }]} />{incidents ? <DateInput aria-label="Day" className="rx-date" value={day} onChange={(v) => v && setDay(v)} /> : <><DateInput aria-label="From" className="rx-date" value={from} onChange={(v) => v && setFrom(v)} /><DateInput aria-label="To" className="rx-date" value={to} onChange={(v) => v && setTo(v)} /></>}</Space></div>
+    <RxFrame between={<States value={tab} options={[{ value: 'events', label: 'Audit' }, { value: 'incidents', label: 'Daily incidents' }, { value: 'prescriptions', label: 'Prescriptions' }]} />}>
+      <div className="rx-bar">{incidents ? <DateInput aria-label="Day" className="rx-date" value={day} onChange={(v) => v && setDay(v)} /> : <><DateInput aria-label="From" className="rx-date" value={from} onChange={(v) => v && setFrom(v)} /><DateInput aria-label="To" className="rx-date" value={to} onChange={(v) => v && setTo(v)} /></>}</div>
       <LeftOut />
       {q.error ? <Nothing title="The report could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing> : !q.data ? <Skeleton active /> : tab === 'prescriptions'
-        ? <DataTable<Written> rowKey="id" dataSource={q.data.prescriptions} opens={{ to: (r) => `/prescriptions/${r.id}` }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No prescriptions' }} columns={[
+        ? <DataTable<Written> rowKey="id" dataSource={q.data.prescriptions} opens={{ to: (r) => `/prescriptions/${r.id}` }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="check" title="No prescriptions" /> }} columns={[
           { title: 'Medication', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Member', dataIndex: 'member' }, { title: 'Schedule', render: (_, r) => option('med_schedule_class', r.schedule)?.label }, { title: 'Status', render: (_, r) => <RxStatus value={r.status} /> }, { title: 'Prescriber', dataIndex: 'prescriber' }, { title: 'DEA number', dataIndex: 'dea_number' }, { title: 'Written', render: (_, r) => formatDate(r.written_on) }, { title: 'Number', dataIndex: 'number' }]} />
-        : <DataTable<Event> rowKey="id" dataSource={q.data.events} opens={{ to: (r) => (r.prescription_id ? `/prescriptions/${r.prescription_id}` : null) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: incidents ? 'No incidents' : 'No events' }} columns={[
+        : <DataTable<Event> rowKey="id" dataSource={q.data.events} opens={{ to: (r) => (r.prescription_id ? `/prescriptions/${r.prescription_id}` : null) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="check" title={incidents ? 'No incidents' : 'No events'} /> }} columns={[
           { title: 'Event', render: (_, r) => <strong>{r.label}</strong> }, { title: 'Details', dataIndex: 'detail' }, { title: 'Member', dataIndex: 'member' }, { title: 'Prescriber', dataIndex: 'prescriber' }, { title: 'Staff', dataIndex: 'user_name' }, { title: 'Date and time', render: (_, r) => formatDateTime(r.at) }]} />}
     </RxFrame>
   );

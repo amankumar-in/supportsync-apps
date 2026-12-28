@@ -127,6 +127,7 @@ export function FieldValue({ field, record, compact, plain }: { field: FieldDef;
       if (field.format === 'cin' && cinNote(value)) return <span>{String(value)} <span className="ss-field-note">{cinNote(value)}</span></span>;
       if (record?._labels?.[field.key]) return <>{record._labels[field.key]}</>;
       if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)*$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
-      return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
+      // Directions end with the time of a dose: they take a second line and are never cut.
+      return compact && field.key !== 'directions' ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
   }
 }

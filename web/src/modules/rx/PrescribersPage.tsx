@@ -27,20 +27,20 @@ export function AccessView() {
   const creds = (p: Prescriber, type: string) => p.credentials.filter((c) => c.type === type);
   const lines = (list: Credential[]) => (list.length ? <ul className="rx-plain l-list">{list.map((c) => <li key={c.id} className={c.expired ? 'rx-late' : undefined}>{[c.number, c.location, c.expires_on ? `${c.expired ? 'expired' : 'expires'} ${formatDate(c.expires_on)}` : 'no expiration date', c.verified ? null : 'not verified'].filter(Boolean).join(' · ')}</li>)}</ul> : 'None on file');
   return (
-    <RxFrame about="21 CFR 1311: not confirmed (no third-party audit or certification)" actions={can('workforce.manage') ? <Link to="/workforce/credentials"><Button>Credentials</Button></Link> : undefined}>
-      {!d ? <Skeleton active /> : <DataTable<Prescriber> rowKey="id" dataSource={d.prescribers} opens={null} pagination={false} cards={['Access']} locale={{ emptyText: 'No prescribers' }} columns={[
+    <RxFrame>
+      {!d ? <Skeleton active /> : <><DataTable<Prescriber> className="pg-rows" rowKey="id" dataSource={d.prescribers} opens={null} pagination={false} cards={['Access']} locale={{ emptyText: 'No prescribers' }} columns={[
         { title: 'Prescriber', render: (_, p) => <strong>{p.name}</strong> },
         { title: 'Access', render: (_, p) => (!p.access || p.access.status === 'revoked' ? <Status tone="none">{p.access ? 'Revoked' : 'Not set up'}</Status> : p.access.status === 'pending' ? <Status tone="warn">Pending approval</Status> : <Status tone="good">Active</Status>) },
         { title: 'Identity proofing', render: (_, p) => (p.access && p.access.status !== 'revoked' ? [formatDate(p.access.proofed_on), p.access.requested_by_name].filter(Boolean).join(' · ') : '') },
         { title: 'Two-step verification', render: (_, p) => (p.two_step ? 'On' : 'Off') },
         { title: 'DEA registration', render: (_, p) => lines(creds(p, 'dea')) },
         { title: 'State license', render: (_, p) => lines(creds(p, 'professional_license')) },
-        { title: 'Actions', align: 'right' as const, render: (_, p) => {
+        { title: <span className="ss-sr-only">Actions</span>, key: 'act', align: 'right' as const, render: (_, p) => {
           if (!d.can_manage || p.id === d.me) return null; const a = p.access;
-          if (!a || a.status === 'revoked') return <Button data-saves onClick={() => setProofing(p)}>Record identity proofing</Button>;
-          return <>{a.status === 'pending' && a.requested_by !== d.me && <Button onClick={() => void grant(p)}>Grant access</Button>}<MoreActions items={[{ key: 'revoke', label: 'Revoke access', danger: true, onClick: () => setRevoking(p) }]} /></>;
+          if (!a || a.status === 'revoked') return <span className="pg-line-do"><Button data-saves onClick={() => setProofing(p)}>Record identity proofing</Button></span>;
+          return <span className="pg-line-do">{a.status === 'pending' && a.requested_by !== d.me && <Button onClick={() => void grant(p)}>Grant access</Button>}<MoreActions items={[{ key: 'revoke', label: 'Revoke access', danger: true, onClick: () => setRevoking(p) }]} /></span>;
         } },
-      ]} />}
+      ]} /><p className="l-quiet l-small ss-gap-top">21 CFR 1311: not confirmed (no third-party audit or certification)</p>{can('workforce.manage') && <p className="l-small ss-gap-top"><Link to="/workforce/credentials">Credentials</Link></p>}</>}
       {proofing && <Proofing person={proofing} onClose={() => setProofing(null)} />}
       {revoking && <ReasonDialog title={`Revoke access for ${revoking.name}`} ok="Revoke access" danger onClose={() => setRevoking(null)} run={async (v) => { await act('revoke_controlled_access', { access_id: revoking.access!.id, reason: v.reason }); await q.refetch(); }} />}
     </RxFrame>

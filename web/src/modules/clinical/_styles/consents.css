@@ -2,65 +2,24 @@
 
 /* Drawers and guided steps */
 .clc-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
-.clc-drawer-foot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.clc-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.clc-drawer-foot { display: flex; gap: var(--ss-8); flex-wrap: wrap; align-items: center; }
+.clc-form-grid { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
 
-/* Member tab */
-.clc-click-row { cursor: pointer; }
-.clc-click-row:focus-visible > td { background: var(--ant-color-primary-bg) !important; }
-.clc-click-row:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
-.clc-tag-gap.ant-tag { margin-inline-start: 6px; }
-.clc-print-only { display: none; }
-
-/* Referrals out */
-.clc-board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 12px; align-items: flex-start; min-height: 320px; }
-.clc-column { flex: 0 0 280px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); padding: 8px; border: 1px solid transparent; }
-.clc-column-over { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
-.clc-column-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 8px; font-weight: 600; }
-.clc-column-cards { display: grid; gap: 8px; min-height: 60px; }
-.clc-column-empty { color: var(--ant-color-text-quaternary); text-align: center; padding: 16px 0; font-size: var(--ss-text-small); }
-.clc-ref-card { display: grid; gap: 4px; padding: 10px 12px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); min-width: 0; }
-.clc-ref-card-drag { touch-action: none; cursor: grab; }
-.clc-ref-card-dragging { opacity: 0.5; }
-.clc-ref-card-late { border-inline-start: 4px solid var(--ant-color-error); }
-.clc-ref-card-title.ant-btn { padding: 0; height: auto; font-weight: 600; text-align: start; white-space: normal; justify-content: flex-start; }
-.clc-ref-card-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
-.clc-ref-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 2px; }
-.clc-late { color: var(--ant-color-error-text); font-weight: 600; }
-.clc-filter { width: 200px; max-width: 100%; }
-.clc-history-note { color: var(--ant-color-text-secondary); white-space: pre-wrap; }
-.clc-section-title.ant-typography { margin: 0 0 8px; }
-.clc-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-
-@media print {
-  body.clc-printing .clc-print-only { display: block; }
-  body.clc-printing .clc-print-area.ant-card { border: 0; }
-  body.clc-printing .clc-print-area .ant-card-head { display: none; }
-  body.clc-printing .ss-record > :not(.ant-row), body.clc-printing .ss-record .ant-col-xl-8, body.clc-printing .ss-record .ant-tabs-nav { display: none !important; }
-  body.clc-printing .ss-record .ant-col-xl-16 { flex: 0 0 100%; max-width: 100%; }
+@media (max-width: 600px) {
+  .clc-form-grid { grid-template-columns: var(--ss-cols-one); }
 }
-@media (max-width: 767px) {
-  .clc-form-grid { grid-template-columns: minmax(0, 1fr); }
-  .clc-column { flex-basis: 250px; }
-  .clc-filter { width: 100%; }
-}
-
-/* A referral: the plan’s duties and what is still unknown. */
-.clc-duties { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.clc-duties li { display: grid; grid-template-columns: max-content 1fr; gap: 10px; align-items: start; }
-.clc-unknown { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
 
 /* Transitions. */
-.cl-stack { display: grid; gap: 16px; }
-.cl-link-button.ant-btn { padding: 0; height: auto; }
-.clt-task { display: grid; grid-template-columns: minmax(0, 1fr) 130px 110px max-content; gap: 8px; align-items: center; }
-@media (max-width: 640px) { .clt-task { grid-template-columns: minmax(0, 1fr); } }
+.cl-stack { display: grid; gap: var(--ss-16); }
+
+.clt-task { display: grid; grid-template-columns: minmax(0, 1fr) 130px 110px max-content; gap: var(--ss-8); align-items: center; } /* own: a task with its person, its day and its cross in one line */
+@media (max-width: 600px) { .clt-task { grid-template-columns: var(--ss-cols-one); } }
 
 /* Counts as a line of text. */
-.cl-statline { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 0 0 12px; color: var(--ant-color-text-secondary); }
-.cl-statline strong { color: var(--ant-color-text); font-weight: 600; }
+.cl-statline { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-24); margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
+.cl-statline strong { color: var(--ant-color-text); font-weight: var(--ss-weight-strong); }
 .cl-statline strong.is-warn { color: var(--ant-color-warning-text); }
 .cl-statline strong.is-bad { color: var(--ant-color-error-text); }
 .cl-statline-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ant-color-border); text-underline-offset: 3px; }
 .cl-statline-link:hover { text-decoration-color: currentColor; }
-.cl-statline-link:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: 2px; }
+.cl-statline-link:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: var(--ss-radius-tight); }

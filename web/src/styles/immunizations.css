@@ -1,10 +1,10 @@
 /* Immunization registry. Tokens only. */
 .ir-list { margin: 0; padding: 0; list-style: none; max-width: var(--ss-w-460); white-space: normal; }
-.ir-problems { margin: 0 0 var(--ss-12); padding-left: 18px; }
+.ir-problems { margin: 0 0 var(--ss-12); padding-left: var(--ss-20); }
 .ir-hl7 { margin: 0; padding: var(--ss-12); max-height: 260px; overflow: auto; font-family: var(--ant-font-family-code); font-size: var(--ss-text-tag); line-height: 1.6; background: var(--ant-color-fill-quaternary); border-radius: var(--ss-radius-tight); }
-.ir-orgs { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--ss-8) var(--ss-12); align-items: center; margin-bottom: var(--ss-20); }
-@media (max-width: 767px) { .ir-orgs { grid-template-columns: var(--ss-cols-whole); } }
+.ir-orgs { display: grid; grid-template-columns: var(--ss-cols-main-aside); gap: var(--ss-8) var(--ss-12); align-items: center; margin-bottom: var(--ss-20); }
+@media (max-width: 600px) { .ir-orgs { grid-template-columns: var(--ss-cols-whole); } }
 .ir-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
-.ir-amount { display: grid; grid-template-columns: 1fr 90px; gap: var(--ss-8); }
+.ir-amount { display: grid; grid-template-columns: 1fr 90px; gap: var(--ss-8); } /* own: a number and its unit */
 .ir-amount .ss-number { width: 100%; }
-@media (max-width: 767px) { .ir-two { grid-template-columns: var(--ss-cols-whole); } }
+@media (max-width: 600px) { .ir-two { grid-template-columns: var(--ss-cols-whole); } }

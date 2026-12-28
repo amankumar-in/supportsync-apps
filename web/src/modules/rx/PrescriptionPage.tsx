@@ -15,6 +15,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Band } from '../../ui/Cards';
+import { allergyNotice } from '../meds/parts';
 import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Panel } from '../../ui/Page';
 import { MemberFacts } from '../members/Head';
 import { RestrictedMatch } from '../security/RestrictedMatch';
@@ -30,8 +31,8 @@ export function PrescriptionPage() {
   const q = useQuery({ queryKey: ['rx', 'one', id], queryFn: () => act<Detail>('get_prescription', { prescription_id: id }) });
   const held = q.data; const who0 = held ? `${held.member.last_name}, ${held.member.first_name}` : null;
   const back = useWayBack(held && can('member.view') ? memberWay(held.member.id, who0, 'medicines') : { to: '/prescriptions', label: 'Prescriptions' });
-  if (q.isLoading) return <Page cards><Skeleton active paragraph={{ rows: 10 }} /></Page>;
-  if (!q.data) return <Page cards><Head title="Prescription" back={back} /><Nothing title="This prescription could not be opened" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></Page>;
+  if (q.isLoading) return <Page cards parts><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (!q.data) return <Page cards parts><Head title="Prescription" back={back} /><Nothing title="This prescription could not be opened" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></Page>;
   const d = q.data; const r = d.record; const name = [r.name, r.strength].filter(Boolean).join(' '); const who = `${d.member.last_name}, ${d.member.first_name}`; const unit = option('med_unit', r.quantity_unit)?.label ?? '';
   const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); void message.success(done); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const print = () => void download(`/api/rx/prescriptions/${id}/pdf`).catch((e: unknown) => message.error(problem(e)));
@@ -57,18 +58,17 @@ export function PrescriptionPage() {
   const stand = STAND[String(r.status)] ?? ['The prescription is done', [d.pharmacy?.name, r.sent_at ? formatDateTime(r.sent_at) : null].filter(Boolean).join(', ') || 'It is on the medicine list of the member.'];
   const controlled = Boolean(r.controlled_schedule); const waiting = r.status === 'draft' || r.status === 'pending';
   return (
-    <Page cards>
+    <Page cards parts>
       <Head title={name} tab="Prescription" back={back} status={<RxStatus value={r.status} />} about={<span className="pg-who"><Link to={`/o/member/${d.member.id}?tab=medicines`}>{who}</Link><MemberFacts id={d.member.id} /></span>}
         actions={<MoreActions items={menu} />} />
-      {!['cancelled'].includes(String(r.status)) && <Band calm={!main} mark={<Icon name={main ? 'signature' : waiting || r.status === 'signed' ? 'clock' : r.status === 'error' ? 'error' : 'ok'} size={24} />} title={stand[0]} actions={main ? <Button type="primary" onClick={main.run}>{main.label}</Button> : undefined}>{stand[1]}</Band>}
-      {waiting && (!d.allergies.asked || d.allergies.by_hand) && <div className="md-line"><AllergyLine a={d.allergies} memberId={d.member.id} /></div>}
       <Notice of={[
-        d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
+        ...(waiting ? allergyNotice(d.allergies, d.member.id) : []), d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
         // One reason given for several warnings is said once, under the last of them.
         ...d.warnings.map((w, i, all) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: (w.reason ?? r.override_reason) && !all.slice(i + 1).some((x) => String(x.reason ?? r.override_reason) === String(w.reason ?? r.override_reason)) ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },
       ]} />
+      {!['cancelled'].includes(String(r.status)) && <Band calm={!main} mark={<Icon name={main ? 'signature' : waiting || r.status === 'signed' ? 'clock' : r.status === 'error' ? 'error' : 'ok'} size={24} />} title={stand[0]} actions={main ? <Button type="primary" onClick={main.run}>{main.label}</Button> : undefined}>{stand[1]}</Band>}
       <Columns side={<>
         <Panel title="Pharmacy">{d.pharmacy ? <Facts items={[['Name', d.pharmacy.name], ['Address', [d.pharmacy.street, d.pharmacy.city, d.pharmacy.state, d.pharmacy.zip].filter(Boolean).join(', ')], d.pharmacy.phone && ['Phone', formatPhone(d.pharmacy.phone)], d.pharmacy.fax && ['Fax', formatPhone(d.pharmacy.fax)]]} /> : <Typography.Text type="secondary">No pharmacy</Typography.Text>}</Panel>
         {controlled && <Panel title={d.pdmp_name || 'Prescription monitoring database'} extra={d.pdmp_url ? <a href={d.pdmp_url} target="_blank" rel="noreferrer noopener">Open database</a> : undefined}>

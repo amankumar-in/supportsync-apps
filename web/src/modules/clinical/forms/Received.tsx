@@ -1,13 +1,14 @@
 // Forms that somebody sent in from the agency's website. Each one waits here until a person on staff finds the member it is about, or sets it aside. Precedents: Phreesia and
 // IntakeQ (match to patient), and the unfiled faxes of a document system.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, Modal, Radio, Segmented } from 'antd';
+import { App, Button, Drawer, Form, Input, Modal, Radio } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
+import { Narrow } from '../../../platform/Views';
 import { RecordForm } from '../../../platform/RecordForm';
 import { Facts, Notice, Section } from '../../../ui/Page';
 import { RecordSelect } from '../../calendar/shared';
@@ -28,7 +29,7 @@ export function Received() {
   const open = params.get('entry'); const show = (id: string | null) => setParams((p) => { if (id) p.set('entry', id); else p.delete('entry'); return p; }, { replace: true });
   return (
     <>
-      <div className="clb-filters"><Segmented aria-label="Status" value={status} onChange={(v) => setStatus(v as State)} options={[{ value: 'new', label: 'To match' }, { value: 'filed', label: 'Filed' }, { value: 'discarded', label: 'Discarded' }]} /></div>
+      <div className="ss-list-toolbar"><Narrow label="Status" value={status} onChange={setStatus} options={[{ value: 'new', label: 'To match' }, { value: 'filed', label: 'Filed' }, { value: 'discarded', label: 'Discarded' }]} /></div>
       <Loadable query={q}>
         {(d) => <DataTable<Entry> rowKey="id" dataSource={d.entries} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: status === 'new' ? 'No forms to match' : status === 'filed' ? 'No filed forms' : 'No discarded forms' }} cards={['Form', 'Received']}
           opens={{ run: (e) => (e.status === 'filed' && e.response_id ? void navigate(`/forms/responses/${e.response_id}`) : show(e.id)) }}

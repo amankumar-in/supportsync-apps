@@ -19,7 +19,7 @@ import { FieldInput } from '../../platform/FieldInput';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { Band, Finished, Rows } from '../../ui/Cards';
 import { Icon, type IconName } from '../../ui/Icon';
-import { Back, Columns, Facts, Fold, Head, MoreActions, Nothing, Notice, Page, Panel, Status } from '../../ui/Page';
+import { Back, Columns, Facts, Fold, Head, MoreActions, Notice, Page, Panel, Status } from '../../ui/Page';
 import { RecordSelect } from '../calendar/shared';
 import { CalHost, useCalHost } from '../calendar/host';
 import { line, Mark, Newest, Quiet } from '../clinical/chart/kit';
@@ -39,7 +39,7 @@ function Review() {
   const { id } = useParams(); const { message } = App.useApp(); const { can, personName, option } = useMeta(); const [problems, setProblems] = useState<string[]>([]); const [open, setOpen] = useState<{ group: Group; item: Item } | null>(null); const [ask, setAsk] = useState<'finish' | 'undo' | 'discard' | null>(null); const [busy, setBusy] = useState<string | null>(null); const [finished, setFinished] = useState(false);
   const q = useQuery({ queryKey: ['outside-record', id], queryFn: () => api<RecordDetail>(`/api/health-exchange/records/${id}`) }); const d = q.data; const r = d?.record; useSeen('outside_record', r?.id);
   const back = useWayBack(belongsTo(r, can, 'outside_record') ?? { to: '/clinical/outside-records', label: 'Outside records' });
-  if (q.isLoading) return <Page cards><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (q.isLoading) return <Page cards parts><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!d || !r) return <Stopped error={q.error ?? undefined} kind={q.error ? undefined : 'missing'} onRetry={() => void q.refetch()} to={{ path: '/clinical/outside-records', label: 'Outside records' }} />;
   const live = d.can_edit && ['unmatched', 'review'].includes(String(r.status)); const waiting = d.groups.filter((g) => g.object).flatMap((g) => g.items).filter((i) => i.state === 'open'); const used = d.groups.flatMap((g) => g.items).filter((i) => ['added', 'updated'].includes(i.state));
   const decide: Decide = async (decisions) => {
@@ -47,11 +47,12 @@ function Review() {
     try { const done = await api<{ changed: number; problems: Array<{ message: string }> }>(`/api/health-exchange/records/${id}/decide`, { json: { decisions } }); setProblems(done.problems.map((p) => p.message)); await q.refetch(); return done.problems.length === 0; } catch (e) { setProblems([text(e)]); return false; } finally { setBusy(null); }
   };
   const finish = async () => { if (waiting.length) { setAsk('finish'); return; } setBusy('finish'); try { await api(`/api/health-exchange/records/${id}/finish`, { json: {} }); setFinished(true); await q.refetch(); } catch (e) { setProblems([text(e)]); } finally { setBusy(null); } };
-  const menu: MenuProps['items'] = [historyItem('outside_record', id!), ...(can('feature.print') ? [{ key: 'original', label: 'Download original', onClick: () => { void download(`/api/health-exchange/records/${id}/original`).catch((e) => message.error(text(e))); } }] : []), ...(live && d.member && !used.length ? [{ key: 'undo', label: 'Change member', onClick: () => setAsk('undo') }] : []), ...(live && !used.length ? [{ type: 'divider' as const }, { key: 'discard', label: 'Discard', danger: true, onClick: () => setAsk('discard') }] : [])];
+  const original = () => { void download(`/api/health-exchange/records/${id}/original`).catch((e) => message.error(text(e))); };
+  const menu: MenuProps['items'] = [historyItem('outside_record', id!), ...(can('feature.print') ? [{ key: 'original', label: 'Download original', onClick: original }] : []), ...(live && d.member && !used.length ? [{ key: 'undo', label: 'Change member', onClick: () => setAsk('undo') }] : []), ...(live && !used.length ? [{ type: 'divider' as const }, { key: 'discard', label: 'Discard', danger: true, onClick: () => setAsk('discard') }] : [])];
   const warnings = (r.warnings as string[] | null) ?? []; const person = r.person as PersonOn | null; const lines = (all: string[]) => (all.length === 1 ? all[0] : <ul className="hx-lines">{all.map((x) => <li key={x}>{x}</li>)}</ul>);
   const name = d.member?.name ?? 'the member'; const place = (at: MemberPlace) => memberAddress(d.member!.id, at);
   if (finished && !live && d.member) return (
-    <Page cards>
+    <Page cards parts>
       <Back {...back} />
       <Finished title="The record is reviewed" next={<Link to={place('health')}><Button type="primary">Open the health record</Button></Link>} back={<Link to={memberAddress(d.member.id, 'health', 'outside-records')}>Records from other places</Link>}
         others={[...(can('medication.view') ? [{ key: 'm', icon: 'pill' as const, title: 'Go through the medicines', note: 'Compare them with what this record says', to: place('medicines') }] : []), ...(can('note.create') ? [{ key: 'n', icon: 'note' as const, title: 'Write a note about it', to: `/notes/new?member=${d.member.id}` }] : [])]}>
@@ -60,11 +61,11 @@ function Review() {
     </Page>
   );
   return (
-    <Page cards>
+    <Page cards parts>
       <Head title={String(r.title)} tab={`Outside record ${String(r.number ?? '')}`} back={back} status={<Mark list="outside_record_status" value={r.status} />} about={<span className="pg-who">{d.member ? <><Link to={recordPath('member', d.member.id)}>{d.member.name}</Link><MemberFacts id={d.member.id} /></> : <b>Member not confirmed</b>}<span>Outside record {String(r.number ?? '')}</span></span>} actions={<MoreActions items={menu ?? []} />} />
       <Notice of={[problems.length > 0 && { tone: 'bad', title: lines(problems) }, warnings.length > 0 && { tone: 'warn', title: lines(warnings) }, d.hidden > 0 && { tone: 'info', title: `${d.hidden} restricted ${d.hidden === 1 ? 'entry is' : 'entries are'} hidden for your role` }]} />
       {live && !d.member ? <Band mark={<Icon name="person" size={24} />} title="Whose record is this?">Confirm the member first. Nothing goes into a health record before that.</Band>
-        : live ? <Band mark={<Icon name={waiting.length ? 'assessment' : 'check'} size={24} />} title={waiting.length ? `${count(waiting.length, 'entry', 'entries')} to decide` : 'Every entry has an answer'} actions={<Button type={waiting.length ? 'default' : 'primary'} loading={busy === 'finish'} onClick={() => void finish()}>Finish review</Button>}>{waiting.length ? `Add what is missing in the record of ${name}, and leave out the rest.` : 'Finish the review to close this record.'}</Band>
+        : live ? <Band mark={<Icon name={waiting.length ? 'assessment' : 'check'} size={24} />} title={waiting.length ? `${count(waiting.length, 'entry', 'entries')} to decide` : d.groups.length ? 'Every entry has an answer' : 'Read the original record'} actions={<Button type={waiting.length ? 'default' : 'primary'} loading={busy === 'finish'} onClick={() => void finish()}>Finish review</Button>}>{waiting.length ? `Add what is missing in the record of ${name}, and leave out the rest.` : d.groups.length ? 'Finish the review to close this record.' : 'Its entries could not be read. Download it, then finish the review.'}</Band>
           : !['unmatched', 'review'].includes(String(r.status)) && d.member && <Band calm mark={<Icon name="ok" size={24} />} title={option('outside_record_status', r.status)?.label ?? 'Done'} actions={<Link to={place('health')}><Button>Open the health record</Button></Link>}>{r.reviewed_by ? `${personName(r.reviewed_by as string)}, ${formatDateTime(r.reviewed_at)}` : r.discard_reason ? String(r.discard_reason) : undefined}</Band>}
       <Columns side={<>
         <Panel title="Person on the record"><Facts items={([
@@ -75,7 +76,7 @@ function Review() {
       </>}>
         {live && !d.member && <MatchMember id={r.id} suggestions={d.suggestions} person={person} />}
         {d.groups.map((g) => <GroupCard key={g.kind} group={g} live={live && Boolean(d.member)} matched={Boolean(d.member)} busy={busy} decide={decide} onOpen={(item) => setOpen({ group: g, item })} memberId={d.member?.id ?? null} />)}
-        {!d.groups.length && <Panel><Nothing title="No entries could be read">Download the original to read it.</Nothing></Panel>}
+        {!d.groups.length && <Panel title="Entries" extra={can('feature.print') && <span className="pg-line-do"><Button size="small" onClick={original}>Download original</Button></span>}><p className="mhl-none">No entries could be read</p></Panel>}
       </Columns>
       {open && <EntryDrawer key={open.item.id} group={open.group} item={open.item} live={live && Boolean(d.member)} can={can} decide={decide} onClose={() => setOpen(null)} />}
       {ask && <ReasonDialog kind={ask} id={r.id} left={waiting.length} onClose={() => setAsk(null)} onDone={() => { if (ask === 'finish') setFinished(true); setAsk(null); void q.refetch(); }} />}
@@ -89,8 +90,8 @@ function MatchMember({ id, suggestions, person }: { id: string; suggestions: Sug
   const choose = (memberId: string, who: string) => modal.confirm({ title: `Is this record about ${who}?`, content: `The record names ${onIt}. It is filed in this member’s documents.`, okText: 'Confirm member', onOk: async () => { setBusy(true); try { await api(`/api/health-exchange/records/${id}/member`, { json: { member_id: memberId } }); void message.success('Member confirmed'); } catch (e) { void message.error(text(e)); } finally { setBusy(false); } } });
   return (
     <Panel title="Confirm member">
-      {suggestions.length > 0 ? <Rows label="Possible members" items={suggestions.map((s, i) => ({ key: s.id, face: s.name, next: i === 0, title: s.name, note: line(`born ${formatDate(s.date_of_birth) || 'not known'}`, s.number, s.city, s.reasons.join(', ')), actions: <Button data-saves disabled={busy} onClick={() => choose(s.id, s.name)}>Confirm</Button> }))} /> : <p className="mhl-none">No member looks like this person</p>}
-      <div className="hx-other"><RecordSelect purpose="filing" object="member" value={other} onChange={(v: string | null) => setOther(v)} onLabel={(_i, n) => setName(n)} placeholder="Search for another member" /><Button data-saves disabled={!other || busy} onClick={() => choose(other!, name)}>Confirm</Button></div>
+      {suggestions.length > 0 ? <Rows label="Possible members" items={suggestions.map((s, i) => ({ key: s.id, face: s.name, next: i === 0, title: s.name, note: line(`born ${formatDate(s.date_of_birth) || 'not known'}`, s.number, s.city, s.reasons.join(', ')), actions: <span className="pg-line-do"><Button data-saves disabled={busy} onClick={() => choose(s.id, s.name)}>Confirm</Button></span> }))} /> : <p className="mhl-none">No member looks like this person</p>}
+      <div className="hx-other pg-line-do"><RecordSelect purpose="filing" object="member" value={other} onChange={(v: string | null) => setOther(v)} onLabel={(_i, n) => setName(n)} placeholder="Search for another member" />{other && <Button data-saves disabled={busy} onClick={() => choose(other, name)}>Confirm</Button>}</div>
     </Panel>
   );
 }
@@ -105,7 +106,7 @@ function GroupCard({ group: g, live, matched, busy, decide, onOpen, memberId }: 
     if (i.state !== 'open') return <><Status tone={['added', 'updated'].includes(i.state) ? 'good' : 'none'}>{STATES[i.state]}</Status>{live && ['left_out', 'in_chart'].includes(i.state) && <Button type="link" onClick={() => void decide([{ item_id: i.id, choice: 'reopen' }])}>Undo</Button>}</>;
     if (g.kind === 'appointment') return matched && memberId && can('calendar_event.create') && !i.data.cancelled ? <Button onClick={() => { const start = String(i.data.starts_at); host.newEntry({ kind: 'appointment', member_id: memberId, title: i.name, start_at: start, end_at: new Date(new Date(start).getTime() + (Number(i.data.minutes) || 60) * 60_000).toISOString() }); }}>Add to calendar</Button> : null;
     if (!live || !g.object) return null; const b = { loading: busy === i.id, disabled: Boolean(busy) };
-    return <><Button {...b} loading={false} type="text" onClick={() => void decide([{ item_id: i.id, choice: 'leave_out' }])}>Leave out</Button>{i.standing === 'same' ? <Status tone="none">Same as the chart</Status> : i.standing === 'different' ? g.can_update && <Button {...b} onClick={() => onOpen(i)}>Compare</Button> : g.can_add && !i.data.cancelled && <Button {...b} onClick={() => (g.kind === 'goal' ? onOpen(i) : void decide([{ item_id: i.id, choice: 'add' }]))}>Add</Button>}</>;
+    return <Space size={8} className="pg-line-do"><Button {...b} loading={false} type="text" onClick={() => void decide([{ item_id: i.id, choice: 'leave_out' }])}>Leave out</Button>{i.standing === 'same' ? <Status tone="none">Same as the chart</Status> : i.standing === 'different' ? g.can_update && <Button {...b} onClick={() => onOpen(i)}>Compare</Button> : g.can_add && !i.data.cancelled && <Button {...b} onClick={() => (g.kind === 'goal' ? onOpen(i) : void decide([{ item_id: i.id, choice: 'add' }]))}>Add</Button>}</Space>;
   };
   const rows = [...g.items].sort((a, b) => Number(b.state === 'open') - Number(a.state === 'open'));
   return (

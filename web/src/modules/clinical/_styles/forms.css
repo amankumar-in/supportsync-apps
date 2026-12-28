@@ -23,7 +23,7 @@
 .cl-body figure svg { width: calc(var(--ss-48) * 2.5); max-width: 100%; cursor: crosshair; color: var(--ant-color-text); }
 .cl-body-line { fill: var(--ant-color-fill-quaternary); stroke: var(--ant-color-text-tertiary); stroke-width: 1; }
 .cl-body-mark circle { fill: var(--ant-color-primary); }
-.cl-body-mark text { fill: var(--ant-color-text-light-solid); font-size: 0.5em; font-weight: 600; }
+.cl-body-mark text { fill: var(--ant-color-text-light-solid); font-size: 0.5em; font-weight: var(--ss-weight-strong); }
 .cl-body-row { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-4); min-width: 0; }
 .cl-grid-wrap.is-stacked thead { display: none; }
 .cl-grid-wrap.is-stacked tr, .cl-grid-wrap.is-stacked th, .cl-grid-wrap.is-stacked td { display: block; min-width: 0; }
@@ -55,8 +55,8 @@
 .cl-fill-copy { display: none; }
 .cl-todo { list-style: none; margin: 0; padding: 0; }
 .cl-todo li { display: flex; align-items: center; gap: var(--ss-12); flex-wrap: wrap; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.cl-todo-name { flex: 1; min-width: calc(var(--ss-48) * 3); font-weight: 600; }
-.cl-todo-name small { display: block; font-weight: 400; color: var(--ant-color-text-secondary); }
+.cl-todo-name { flex: 1; min-width: calc(var(--ss-48) * 3); font-weight: var(--ss-weight-strong); }
+.cl-todo-name small { display: block; font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 .cl-check { max-width: calc(var(--ss-48) * 8); margin: 0 auto; }
 @media print { .cl-fill-copy { display: block; } .cl-no-print { display: none !important; } }
 .cl-comment { margin-bottom: var(--ss-12); }
@@ -66,16 +66,14 @@
 .cl-linkbox img { width: calc(var(--ss-48) * 4); max-width: 100%; align-self: center; background: var(--ant-color-white); padding: var(--ss-8); border-radius: var(--ant-border-radius); }
 .cl-code-shown { text-align: center; font-size: var(--ss-text-lead); }
 .cl-send-days { display: flex; align-items: center; gap: var(--ss-12); }
-.cl-drawer-do { display: flex; justify-content: flex-end; gap: var(--ss-8); margin-top: var(--ss-16); flex-wrap: wrap; }
-.cl-drawer-left { margin-inline-end: auto; }
+
 .cl-packet { margin: 0 0 var(--ss-8); padding-inline-start: var(--ss-24); }
 .cl-packet li { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; }
 .cl-packet li > span { flex: 1; min-width: calc(var(--ss-48) * 4); }
 .cl-grid-block h2 { font-size: var(--ss-text-section); margin: var(--ss-16) 0 var(--ss-8); }
 .clb-filters .cl-form-pick { min-width: calc(var(--ss-48) * 7); }
-.clb-filters .cl-day { width: calc(var(--ss-48) * 4.5); }
-.clb-filters .cl-columns { min-width: calc(var(--ss-48) * 4); }
-.cl-inline { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--ss-48) * 6), 1fr)); gap: var(--ss-12); margin: 0; }
+.cl-columns { min-width: calc(var(--ss-48) * 4); }
+.cl-inline { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--ss-48) * 6), 1fr)); gap: var(--ss-12); margin: 0; } /* own: as many answers beside each other as have room */
 .cl-inline dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cl-inline dd { margin: 0; white-space: pre-wrap; }
 .cl-print-h { font-size: var(--ss-text-section); margin: var(--ss-12) 0 var(--ss-8); }
@@ -100,19 +98,19 @@
 
 /* A form open to everybody: who it is about, before its questions. */
 .cl-who > h2 { margin: 0 0 var(--ss-16); font-size: var(--ant-font-size-xl); }
-.cl-who-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
+.cl-who-pair { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
 .cl-who-foot { color: var(--ant-color-text-secondary); }
-@media (max-width: 600px) { .cl-who-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .cl-who-pair { grid-template-columns: var(--ss-cols-one); } }
 /* What came in from outside, beside the members it can belong to. */
 .cl-got-rows { display: grid; gap: var(--ss-12); margin: 0 0 var(--ss-16); }
-.cl-got-rows > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--ss-16); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cl-got-rows > div { display: grid; grid-template-columns: var(--ss-cols-two-three); gap: var(--ss-16); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cl-got-rows dt { color: var(--ant-color-text-secondary); }
 .cl-got-rows dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cl-match { display: flex; width: 100%; align-items: flex-start; margin: 0; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cl-match small { display: block; color: var(--ant-color-text-secondary); }
-@media (max-width: 600px) { .cl-got-rows > div { grid-template-columns: minmax(0, 1fr); gap: var(--ss-4); } }
+@media (max-width: 600px) { .cl-got-rows > div { grid-template-columns: var(--ss-cols-one); gap: var(--ss-4); } }
 
 /* The questions to place on the agency's own PDF. */
 .clb-places { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-4); }
-.clb-place.ant-btn { display: flex; justify-content: space-between; gap: var(--ss-8); height: auto; padding: var(--ss-8); text-align: start; white-space: normal; }
+.clb-place.ant-btn { display: flex; justify-content: space-between; gap: var(--ss-8); height: auto; padding: var(--ss-8); text-align: start; white-space: normal; } /* own: a question and its place in one button of two lines */
 .clb-place.ant-btn small { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }

@@ -584,6 +584,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* The row's own record is the bold name. A link to anything else reads as a link: colored, underlined. */
 .ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link, .ant-btn, .ls-next, [href^='tel:'], [href^='mailto:']) { color: var(--ant-color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 .ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link, .ant-btn, .ls-next, [href^='tel:'], [href^='mailto:']):hover { text-decoration-color: currentColor; }
+/* On the white sheet of a list the name of a member is ink: the row says that it opens. */
+:root .pg-sheet .ant-table-wrapper .ant-table-tbody > tr > td a[href^='/o/member/']:not(.ss-row-link, .ant-btn):not(:hover) { color: inherit; text-decoration: none; }
 
 /* A strip of choices wider than the screen scrolls by itself, not the page. */
 .ss-app .ant-segmented { max-width: 100%; overflow-x: auto; }
@@ -2412,6 +2414,8 @@ button.tk-card-title { border: 0; background: none; }
   :root:root :is(.nt, .pl) > .pp-head:has(.pp-do .ant-btn:not(.ant-btn-icon-only)) > div { flex: 1 0 100%; }
   :root:root :is(.nt, .pl) > .pp-head > .pp-do > :not(.pg-more, .ant-btn-icon-only) { flex: 1 1 0; }
   :root:root :is(.nt, .pl) > .pp-head > .pp-do > :is(.pg-more, .ant-btn-icon-only) { order: 1; }
+  :root:root .plc-main > .pp-head:has(h2 .pg-status):has(.pp-do .ant-btn-primary) > div { flex: 1 0 100%; }
+  :root:root .plc-main > .pp-head:has(h2 .pg-status) > .pp-do > .ant-btn-primary { flex: 1 1 0; order: -1; }
   :root:root :is(.nt, .pl) > .pp-head .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); }
   :root:root :is(.nt, .pl) > .pl-lock { border: 0; }
   :root:root :is(.nt, .pl) > .pp-head { margin-bottom: var(--ss-12); }
@@ -2421,6 +2425,9 @@ button.tk-card-title { border: 0; background: none; }
 /* Buttons, fields and boxes inside a note, a care plan and a form (their words stand in note.css, careplan.css and clinical.css). */
 /* A step at the top that waits for something on the page: a gray button. A notice's own step looks like the buttons in the heads of the parts. */
 :root:root:root .pg-actions .pg-later.ant-btn.ant-btn-default:not(.ant-btn-dangerous) { background: var(--ss-surface-raised); color: var(--ss-ink); }
+/* What is done with one line of a day's work (a dose given or not): a gray button on the line, the other one is a word. */
+:root:root:root .pg-cards.is-parts .pg-line-do .ant-btn.ant-btn-default { padding-inline: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+:root:root:root .pg-cards.is-parts .pg-line-do .ant-btn.ant-btn-text { padding-inline: var(--ss-12); color: var(--ss-ink); }
 :root:root:root .pg-cards.is-parts .pg-notice-do .ant-btn:is(.ant-btn-link, .ant-btn-default) { padding-inline: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
 :root:root:root:root:root:root .pl-why > .ant-btn.why-open { min-height: 0; padding-inline: 0; background: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); text-decoration: underline; text-underline-offset: 3px; }
 :root:root .is-paper .plc-main .pg-block > header a:not(.ant-btn) { font-weight: var(--ss-weight-strong); text-decoration: none; }

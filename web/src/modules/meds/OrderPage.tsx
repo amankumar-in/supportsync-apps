@@ -36,7 +36,7 @@ const ICON: Record<string, IconName> = { lab: 'flask', point_of_care: 'flask', i
 export function OrderPage() {
   const { id = '' } = useParams(); const q = useQuery({ queryKey: ['orders', 'one', id], queryFn: () => api<OrderDetail>(`/api/orders/${id}`) });
   const { can } = useMeta(); const back = useWayBack(belongsTo(q.data?.record, can, 'clinical_order') ?? BACK);
-  if (q.isLoading) return <Page cards><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (q.isLoading) return <Page cards parts><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!q.data) return <OrRestricted object="clinical_order" id={id} status={q.error}><Unread what="Order" back={back} error={q.error} retry={() => void q.refetch()} /></OrRestricted>;
   return <OrderDocument d={q.data} back={back} />;
 }
@@ -114,7 +114,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: WayBack }) {
     ...(can('clinical_order.create') ? [{ key: 'again', icon: 'repeat' as const, title: 'Order it again', note: 'A new order with the same tests', onClick: () => setAgain(true) }] : []),
   ] : [];
   return (
-    <Page cards>
+    <Page cards parts>
       <Head title={String(r.summary ?? r.number)} tab={`Order ${String(r.number)}`} status={<MedStatus list="order_status" value={r.status} />} back={back}
         about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="orders"><span>{option('order_type', r.type)?.label} order {String(r.number)}</span></About>}
         actions={<MoreActions items={menu} />} />
@@ -141,7 +141,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: WayBack }) {
             Boolean(r.reason) && ['Reason for the order', String(r.reason)], diagnoses.length > 0 && ['Diagnoses', <ul key="d" className="l-list">{diagnoses.map((x) => <li key={x.id}>{[x.code, x.description].filter(Boolean).join(' ')}</li>)}</ul>],
             ...answers.map((a) => [a.question, a.answer || 'Not answered'] as [string, string]),
             r.priority !== 'routine' && ['Priority', <MedStatus key="p" list="order_priority" value={r.priority} />], Boolean(r.fasting) && ['Fasting', 'Yes'], Boolean(r.instructions) && ['Instructions', String(r.instructions)],
-            ['Ordering provider', String(r.ordering_name ?? '')], ['Order date', formatDate(r.ordered_on)], Boolean(r.signed_at) && ['Signed', `${personName(r.signed_by)} · ${formatDateTime(r.signed_at)}`],
+            ['Ordering provider', String(r.ordering_name ?? '')], ['Order date', formatDate(r.ordered_on)], Boolean(r.signed_at) && ['Signed', [personName(r.signed_by), formatDateTime(r.signed_at)].filter(Boolean).join(' · ')],
             ['Responsible staff', personName(r.responsible_id)], Boolean(r.due_on) && [HAS_RESULT.includes(type) ? 'Result due' : 'Due', formatDate(r.due_on)],
             Boolean(r.performer_name) && ['Lab or supplier', String(r.performer_name)],
             d.lab && ['Electronic ordering', <span key="e">Not connected{d.lab.agreement && <small className="l-quiet l-block l-small l-plain">Interface agreement signed {formatDate(d.lab.agreement.signed_on)} by {d.lab.agreement.signed_by}</small>}</span>],

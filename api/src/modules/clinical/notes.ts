@@ -94,7 +94,7 @@ async function lacksPlan(ctx: Ctx, note: Record<string, unknown>): Promise<boole
 registerPresenter('note', async (ctx, rows) => { for (const row of rows) if (Array.isArray(row.attached)) row.attached = await withoutRemoved(ctx.agency.id, row.attached); });
 
 export async function getNote(ctx: Ctx, id: string) {
-  const note = await freezeIfDue(ctx, await loadNote(ctx, id, true));
+  const { withVisitEnd } = await import('../visits/care.js'); const note = await withVisitEnd(ctx, await freezeIfDue(ctx, await loadNote(ctx, id, true)));
   const template = await templateOf(ctx, note).catch(ifMissing(null));
   const links = (note.goal_links ?? []) as GoalLink[];
   const goals = links.length ? await query(`select id, goal, domain, status, progress_pct, care_plan_id from o_care_plan_goal where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, links.map((l) => l.goal_id)]) : [];

@@ -9,6 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { RecordHistory } from '../../platform/RecordPage';
 import { Icon } from '../../ui/Icon';
 import { Fold, Folds, Head, Nothing, Page, Panel, Status, type Tone } from '../../ui/Page';
+import type { Allergies } from './AllergyLine';
 import type { StepLine } from '../compliance/types';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { MemberFacts } from '../members/Head';
@@ -44,7 +45,7 @@ export function About({ id, name, tab, children }: { id: string; name: string; /
 export function Unread({ what, back, error, retry }: { what: string; back: { to: string; label: string }; error: unknown; retry: () => void }) {
   const status = error instanceof ApiError ? error.status : 0;
   return (
-    <Page cards>
+    <Page cards parts>
       <Head title={what} back={back} />
       {status === 403 ? <Nothing title={`Your role can’t open this ${what.toLowerCase()}`}>{problem(error)} <AskAdmin /></Nothing>
         : isMissing(error) ? <Nothing title={`${what} not found`} action={<Link to={back.to}>Go to {back.label}</Link>} />
@@ -52,6 +53,12 @@ export function Unread({ what, back, error, retry }: { what: string; back: { to:
     </Page>
   );
 }
+
+/** What must be known about the member's allergies before a medication is given: a line of the page's notice. */
+export const allergyNotice = (a: Allergies, memberId: string) => [
+  !a.asked && { tone: 'warn' as const, title: a.text, action: <Link to={`/o/member/${memberId}?tab=health&section=allergies`}>Record allergies</Link> },
+  Boolean(a.by_hand) && { tone: 'info' as const, title: a.by_hand! },
+];
 
 export const stepsOf = (value: unknown) => [...((value as StepLine[] | null) ?? [])].reverse();
 

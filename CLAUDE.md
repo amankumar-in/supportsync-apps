@@ -82,6 +82,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record
   has a page, `{ run }` when it opens in a panel, `null` when there is nothing to open. The whole row opens; buttons,
   links and checkboxes inside keep their own action. No "Open" or "View" button in a row.
+- Every list page is a page of cards by itself: a record type without a look of its own (`registerListLook`) gets the plain one (`platform/list/plain-look.ts`), with its states as the row of pills. A list written by hand stands in `PartsFrame` with `className="pg-rows"`: roomy rows with a line between them.
+  What is done with one line (Given, Confirm, Add) stands in `pg-line-do`: the button that does it is gray, the other one a word.
 - First column: the name of the thing, in bold. Actions other than opening go in a `…` menu in the last column, except
   the one or two buttons that are the point of a work queue (Accept, Approve).
 - A button beside "New" on a generic list is added with `registerListAction(object, …)` (`modules/registry.tsx`).

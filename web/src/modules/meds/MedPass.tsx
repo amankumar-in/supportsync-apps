@@ -1,6 +1,6 @@
 // The medication pass: the members on the left, the chosen member's doses by time on the right. Precedent: PointClickCare eMAR.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Segmented, Select, Skeleton, Space } from 'antd';
+import { Button, Select, Skeleton, Space } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -9,6 +9,7 @@ import { ageFrom, count as counted, formatClock, formatDate, formatDateTime } fr
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
+import { Narrow, States } from '../../platform/Views';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Nothing, Notice, Section, Status } from '../../ui/Page';
@@ -19,6 +20,7 @@ import { Late, MedStatus, problem } from './parts';
 import { nameOf, type AsNeeded, type Dose, type FollowUp, type PassData, type PassMember, type Slot } from './types';
 
 const SHOW: Array<[string, string]> = [['all', 'All'], ['overdue', 'Overdue'], ['now', 'Due now'], ['prn', 'As needed'], ['checks', 'Effect checks']];
+const EMPTY: Record<string, string> = { all: 'No medications on this day', overdue: 'Nothing is overdue', now: 'Nothing is due now', prn: 'Nobody has as needed medications', checks: 'No effect to check' };
 const wanted: Record<string, (m: PassMember) => boolean> = { all: () => true, overdue: (m) => m.overdue > 0, now: (m) => m.due > 0 || m.overdue > 0, prn: (m) => m.prn.length > 0, checks: (m) => m.checks > 0 };
 const marks = (x: PassMember) => [x.overdue > 0 && `${x.overdue} overdue`, x.due > 0 && `${x.due} due`, x.checks > 0 && 'effect check'].filter(Boolean).join(', ');
 
@@ -30,26 +32,28 @@ export function MedPass({ programs }: { programs: Array<{ id: string; name: stri
   const count = (k: string) => d.members.filter(wanted[k]!).length;
   const rows = d.members.filter(wanted[show]!); const m = rows.find((x) => x.id === params.get('member')) ?? rows[0]; const move = (n: number) => set({ day: dayjs(d.day).add(n, 'day').format('YYYY-MM-DD') });
   const phone = size === 'phone';
-  const views = SHOW.map(([value, label]) => ({ value, label: `${label}${value !== 'all' && count(value) ? ` (${count(value)})` : ''}` }));
-  const buttons = (order: RecordRow, due_at: string | null) => d.can.give && order.method !== 'family' && <Space><Button onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'not_given' })}>Not given</Button><Button icon={<Icon name="check" />} onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'given' })}>Given</Button></Space>;
+  const views = SHOW.map(([value, label]) => ({ value, label, count: value === 'all' ? undefined : count(value), late: value === 'overdue' }));
+  const buttons = (order: RecordRow, due_at: string | null) => d.can.give && order.method !== 'family' && <Space className="pg-line-do"><Button type="text" onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'not_given' })}>Not given</Button><Button icon={<Icon name="check" />} onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'given' })}>Given</Button></Space>;
   const done = (dose: Dose, order: RecordRow) => <button type="button" className="md-done" onClick={() => setSeen({ dose, order })}><MedStatus list="dose_outcome" value={dose.outcome} /><span>{formatClock(dose.at)}, {dose.given_by_name}</span>{dose.witness_status === 'waiting' && <Status tone="warn">Waiting for witness</Status>}</button>;
   const about = (o: RecordRow, warnings?: string[]) => <div className="md-med"><span className="md-tags"><Link to={`/medications/orders/${o.id}`}><b>{nameOf(o)}</b></Link>{Boolean(o.controlled_schedule) && <Status tone="warn">Controlled</Status>}</span><div>{String(o.directions ?? '')}</div>{Boolean(o.instructions) && <small>{String(o.instructions)}</small>}{warnings?.map((w) => <div key={w} className="md-bad">{w}</div>)}</div>;
   const state = (s: Slot) => (s.state === 'overdue' ? <Late /> : s.state === 'due' ? <Status tone="warn">Due now</Status> : s.state === 'held' ? <Status tone="warn">On hold</Status> : null);
   const checks = m?.follow_ups.filter((f) => f.state === 'due') ?? [];
   return (
     <>
+      <States value={show} options={views} go={setShow} />
       <div className="md-bar">
-        <Space.Compact><Button icon={<Icon name="left" />} aria-label="Previous day" onClick={() => move(-1)} /><Button onClick={() => set({ day: null })} disabled={d.day === d.today}>Today</Button><Button icon={<Icon name="right" />} aria-label="Next day" onClick={() => move(1)} /></Space.Compact>
+        <Button type="text" icon={<Icon name="left" />} aria-label="Previous day" onClick={() => move(-1)} />
         <div className="md-day"><DateInput value={d.day} onChange={(v) => set({ day: v })} /></div>
-        {programs.length > 1 && <Select allowClear aria-label="Program" placeholder="All programs" className="md-find" value={program ?? undefined} onChange={(v) => set({ program: v ?? null })} options={programs.map((p) => ({ value: p.id, label: p.name }))} />}
-        <span className="md-end">{phone ? <Select aria-label="Show" className="md-find" value={show} onChange={setShow} options={views} /> : <Segmented aria-label="Show" value={show} onChange={(v) => setShow(String(v))} options={views} />}</span>
+        <Button type="text" icon={<Icon name="right" />} aria-label="Next day" onClick={() => move(1)} />
+        {d.day !== d.today && <Button onClick={() => set({ day: null })}>Today</Button>}
+        {programs.length > 1 && <Narrow label="Program" value={program ?? ''} onChange={(v) => set({ program: v || null })} options={[{ value: '', label: 'All programs' }, ...programs.map((p) => ({ value: p.id, label: p.name }))]} />}
       </div>
       <Notice of={[d.restricted && { tone: 'warn', title: `Restricted medication due: ${counted(d.restricted.doses, 'dose')}`, why: `You cannot open these orders. Tell ${d.restricted.ask ?? 'your supervisor'} now, so that someone with access can give them.` }]} />
-      {!m ? <Nothing title={show === 'all' ? 'No medications on this day' : 'No members'} /> : (
-        <div className="md-pass">
+      {!m ? <section className="pg-sheet"><Nothing sign="check" title={EMPTY[show]!} /></section> : (
+        <div className="pg-pair md-pass">
           {phone ? <Select aria-label="Member" className="ss-full" value={m.id} onChange={(id) => set({ member: id })} showSearch={searchBox(rows.length)} options={rows.map((x) => ({ value: x.id, label: [x.name, marks(x)].filter(Boolean).join(' · ') }))} />
-            : <ul className="md-people">{rows.map((x) => <li key={x.id}><button type="button" className={x.id === m.id ? 'is-on' : undefined} aria-pressed={x.id === m.id} onClick={() => set({ member: x.id })}><b>{x.name}</b>{(x.overdue > 0 || x.due > 0 || x.checks > 0) && <span className="md-tags">{x.overdue > 0 && <Late>{x.overdue} overdue</Late>}{x.due > 0 && <Status tone="warn">{x.due} due</Status>}{x.checks > 0 && <Status tone="info">Effect check</Status>}</span>}</button></li>)}</ul>}
-          <div className="md-doses l-min0">
+            : <section className="pg-sheet"><ul className="md-people">{rows.map((x) => <li key={x.id}><button type="button" className={x.id === m.id ? 'is-on' : undefined} aria-pressed={x.id === m.id} onClick={() => set({ member: x.id })}><b>{x.name}</b>{(x.overdue > 0 || x.due > 0 || x.checks > 0) && <span className="md-tags">{x.overdue > 0 && <Late>{x.overdue} overdue</Late>}{x.due > 0 && <Status tone="warn">{x.due} due</Status>}{x.checks > 0 && <Status tone="info">Effect check</Status>}</span>}</button></li>)}</ul></section>}
+          <section className="pg-sheet md-doses l-min0">
             <header className="md-member"><h2>{can('member.view') ? <Link to={`/o/member/${m.id}?tab=med-record`}>{m.name}</Link> : m.name}</h2>
               <span className="pg-who">{m.date_of_birth ? <span>Born {formatDate(m.date_of_birth)}, age {ageFrom(m.date_of_birth)}</span> : <span>No date of birth</span>}<span>{m.number}</span><span className={m.allergies.length ? 'is-alert' : m.no_known_allergies ? undefined : 'is-warn'}>{m.allergies.length ? `Allergies: ${m.allergies.join(', ')}` : m.no_known_allergies ? 'No known allergies' : 'Allergies have not been asked yet'}</span>{!m.allergies.length && !m.no_known_allergies && <Link to={`/o/member/${m.id}?tab=chart-health`}>Record allergies</Link>}{m.allergies_by_hand && <span>{m.allergies_by_hand}</span>}</span></header>
             {checks.length > 0 && <Section title="Effect checks">
@@ -61,7 +65,7 @@ export function MedPass({ programs }: { programs: Array<{ id: string; name: stri
             {m.prn.length > 0 && <Section title="As needed">
               {m.prn.map((p: AsNeeded) => <div key={p.order.id} className="md-row"><div className="md-time">{p.last && <><small>Last dose</small><span>{formatDate(p.last) === formatDate(d.day) ? formatClock(p.last) : formatDateTime(p.last)}</span></>}</div>{about(p.order, p.warnings)}<div className="md-act">{p.doses.map((x) => <div key={x.id}>{done(x, p.order)}</div>)}{p.open && (p.next ? <span className="md-quiet">Next dose from {formatDate(p.next) === formatDate(d.today) ? formatClock(p.next) : formatDateTime(p.next)}</span> : buttons(p.order, null))}</div></div>)}
             </Section>}
-          </div>
+          </section>
         </div>
       )}
       {target && <DoseDialog target={target} communityCare={d.community_care} canInject={d.can.inject} onClose={() => setTarget(null)} />}

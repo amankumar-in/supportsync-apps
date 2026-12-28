@@ -18,11 +18,10 @@ import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Head, MoreActions, Notice, Page, Panel, Status } from '../../ui/Page';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { OpenStep } from '../compliance/types';
-import { AllergyLine } from './AllergyLine';
 import { DoseDetail } from './DoseDetail';
 import { MedOrderDrawer } from './MedOrderDrawer';
 import { line } from '../clinical/chart/kit';
-import { About, MedStatus, stepsOf, Trail, Unread, useFile } from './parts';
+import { About, allergyNotice, MedStatus, stepsOf, Trail, Unread, useFile } from './parts';
 import { amountOf, labelOf, nameOf, type Dose, type MedOrderDetail } from './types';
 import { OrRestricted } from '../../modules/security/RestrictedRecords';
 
@@ -31,7 +30,7 @@ const BACK = { to: '/medications?tab=orders', label: 'Medications' };
 export function MedOrderPage() {
   const { id = '' } = useParams(); const q = useQuery({ queryKey: ['meds', 'order', id], queryFn: () => api<MedOrderDetail>(`/api/meds/orders/${id}`) });
   const { can } = useMeta(); const back = useWayBack(belongsTo(q.data?.record, can, 'med_order') ?? BACK);
-  if (q.isLoading) return <Page cards><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (q.isLoading) return <Page cards parts><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!q.data) return <OrRestricted object="med_order" id={id} status={q.error}><Unread what="Medication order" back={back} error={q.error} retry={() => void q.refetch()} /></OrRestricted>;
   return <OrderDocument key={q.data.record.id} d={q.data} back={back} />;
 }
@@ -67,18 +66,17 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: WayBack }) {
   const words = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
   const unit = words('med_unit', r.dose_unit) ?? '';
   return (
-    <Page cards>
+    <Page cards parts>
       <Head title={nameOf(r)} tab={`Medication order ${String(r.number)}`} status={<MedStatus list="med_order_status" value={r.status} />} back={back}
         about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="medicines"><span>Medication order {String(r.number)}</span></About>}
         actions={<MoreActions items={menu} />} />
       <Notice of={[
-        ...d.allergy_warnings.map((text) => ({ tone: 'warn' as const, title: text })),
+        ...allergyNotice(d.allergies, String(r.member_id)), ...d.allergy_warnings.map((text) => ({ tone: 'warn' as const, title: text })),
         paperLate && { tone: 'bad', title: `The signed copy of this order was due ${formatDate(r.signed_copy_due)}.` },
         open && !authorized && { tone: 'bad', title: `The authorization for this medication ended ${formatDate(r.authorization_expires)}.` },
         (status === 'stopped' || status === 'cancelled') && Boolean(r.stop_reason) && { tone: 'info', title: status === 'stopped' ? 'Stopped' : 'Canceled', why: String(r.stop_reason) },
       ]} />
       {(main || next) && <Band calm={!main} mark={<Icon name={main ? (main.key === 'sign' ? 'signature' : main.key === 'check' ? 'group' : 'clock') : status === 'active' ? 'ok' : 'clock'} size={24} />} title={title} actions={main ? <Button type="primary" onClick={() => start(main)}>{main.label}</Button> : status === 'active' && d.gives ? <Link to={pass}><Button>Open the medication pass</Button></Link> : undefined}>{next}</Band>}
-      {(!d.allergies.asked || d.allergies.by_hand) && <div className="md-line"><AllergyLine a={d.allergies} memberId={String(r.member_id)} /></div>}
       {sensitive.dialog}
       <Columns side={<>
         {status !== 'cancelled' && <Panel title="Where it stands"><Path label="Steps of the order" items={path.map((s, i) => ({ key: s.key, title: s.label, note: s.note, state: s.done ? 'done' : i === at ? 'now' : 'todo' }))} /></Panel>}
@@ -92,7 +90,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: WayBack }) {
           <p className="mhl-lead">{String(r.directions ?? '')}</p>
           {Boolean(r.instructions) && <p>{String(r.instructions)}</p>}
           <Facts items={[
-            ['Reason for the medication', String(r.indication ?? '')], ['Dose', `${amountOf(r.dose_amount, unit)}`], ['Route', words('med_route', r.route)], Boolean(r.strength) && ['Strength', String(r.strength)],
+            ['Reason for the medication', String(r.indication ?? '') || 'Not recorded'], ['Dose', `${amountOf(r.dose_amount, unit)}`], ['Route', words('med_route', r.route)], Boolean(r.strength) && ['Strength', String(r.strength)],
             Boolean(r.units_per_dose) && Boolean(r.stock_unit) && ['One dose from the container', amountOf(r.units_per_dose, words('med_unit', r.stock_unit) ?? '')], Boolean(r.med_class) && ['Medication class', words('med_class', r.med_class)], Boolean(r.controlled_schedule) && ['Controlled substance', words('med_schedule_class', r.controlled_schedule)],
             ['How it is given', words('med_method', r.method)], r.two_person === true && ['Second person checks each dose', 'Yes'], ((r.check_before as string[] | null) ?? []).length > 0 && ['Readings before the dose', (r.check_before as string[]).map((x) => words('med_vital', x)).join(', ')], Boolean(r.hold_when) && ['Hold the dose when', String(r.hold_when)],
             prn && Boolean(r.prn_symptoms) && ['Indicated symptoms', String(r.prn_symptoms)], prn && Boolean(r.prn_min_hours) && ['Hours between doses', String(Number(r.prn_min_hours))], prn && Boolean(r.prn_max_doses) && ['Maximum doses in 24 hours', String(Number(r.prn_max_doses))], prn && Boolean(r.prn_ability) && ['Member can request it', words('med_ability', r.prn_ability)], prn && Boolean(r.prn_stop_when) && ['When to stop and call the prescriber', String(r.prn_stop_when)],
@@ -109,7 +107,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: WayBack }) {
             Boolean(labelOf(r, 'document_id')) && ['Order on file', <Button key="f" type="link" className="md-link" onClick={() => file(`/api/documents/${String(r.document_id)}/content`)}>{labelOf(r, 'document_id')}</Button>],
             Boolean(r.authorization) && ['Authorization for a minor', words('med_authorization', r.authorization)], Boolean(r.authorization_on) && ['Authorization date', formatDate(r.authorization_on)], Boolean(r.authorization_expires) && ['Authorization expiration', formatDate(r.authorization_expires)],
             Boolean(labelOf(r, 'authorization_document_id')) && ['Authorization on file', <Button key="a" type="link" className="md-link" onClick={() => file(`/api/documents/${String(r.authorization_document_id)}/content`)}>{labelOf(r, 'authorization_document_id')}</Button>],
-            Boolean(r.entered_by) && ['Entered by', personName(r.entered_by)], Boolean(r.signed_at) && ['Signed', `${personName(r.signed_by)} · ${formatDateTime(r.signed_at)}`], Boolean(r.checked_at) && ['Checked', `${personName(r.checked_by)} · ${formatDateTime(r.checked_at)}`],
+            Boolean(r.entered_by) && ['Entered by', personName(r.entered_by)], Boolean(r.signed_at) && ['Signed', [personName(r.signed_by), formatDateTime(r.signed_at)].filter(Boolean).join(' · ')], Boolean(r.checked_at) && ['Checked', [personName(r.checked_by), formatDateTime(r.checked_at)].filter(Boolean).join(' · ')],
             Boolean(r.stopped_at) && ['Stopped', formatDateTime(r.stopped_at)], Boolean(r.stop_reason) && ['Stop reason', String(r.stop_reason)],
           ]} />
         </Panel>

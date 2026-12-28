@@ -55,6 +55,8 @@ const ENCOUNTER: Record<Outcome, string> = { completed: 'completed', interrupted
 
 /** What the visit knows, for the note: times, who took part and how, and the telehealth checks. */
 export async function visitFacts(ctx: Ctx, visit: VisitRow) {
+  // While the visit runs it has no end and no length yet: the moment at which somebody opens its note is neither.
+  const over = Boolean(visit.ended_at);
   const seats = (await seatsOf(visit.id)).filter((s) => s.admitted_at);
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
   const outside = visit.place !== 'video'; const until = visit.ended_at ? new Date(visit.ended_at) : now();
@@ -64,7 +66,7 @@ export async function visitFacts(ctx: Ctx, visit: VisitRow) {
   const location = visit.location_check as { description?: string; state?: string; atHome?: boolean } | null;
   return {
     visit_id: visit.id, place: visit.place, entered_by_hand: visit.by_hand ? { phone: visit.by_hand.phone, by: visit.by_hand.byName, at: visit.by_hand.at } : null, modality: visit.modality, outcome: visit.outcome, started_at: visit.started_at, ended_at: visit.ended_at,
-    service_date: day(together.start ?? (visit.started_at ? new Date(visit.started_at) : now()), tz), start_time: together.start ? clock(together.start, tz) : null, end_time: together.end ? clock(together.end, tz) : null, minutes: together.minutes,
+    service_date: day(together.start ?? (visit.started_at ? new Date(visit.started_at) : now()), tz), start_time: together.start ? clock(together.start, tz) : null, end_time: over && together.end ? clock(together.end, tz) : null, minutes: over ? together.minutes : null,
     attendees, checks: {
       consent: visit.consent_check ? (visit.consent_check as { note?: string }).note ?? null : null,
       identity: visit.identity_check ? ((visit.identity_check as { identifiers?: string[] }).identifiers ?? []) : null,
@@ -72,6 +74,14 @@ export async function visitFacts(ctx: Ctx, visit: VisitRow) {
       callback: visit.callback_check ? (visit.callback_check as { phone?: string }).phone ?? null : null,
     },
   };
+}
+
+/** A draft that was begun while its visit was still running learns the end once the visit is over. */
+export async function withVisitEnd<T extends { id: unknown; author_id?: unknown; status?: unknown; visit_id?: unknown; visit_facts?: unknown }>(ctx: Ctx, note: T): Promise<T> {
+  const known = note.visit_facts as { ended_at?: string | null } | null | undefined; if (note.status !== 'draft' || note.author_id !== ctx.user.id || !note.visit_id || !known || known.ended_at) return note;
+  const [visit] = await query<VisitRow>(`select * from video_visit where id::text = $1 and agency_id = $2 and ended_at is not null`, [String(note.visit_id), ctx.agency.id]); if (!visit) return note;
+  const facts = await visitFacts(ctx, visit); await updateRecord(ctx, 'note', String(note.id), { visit_facts: facts }, { system: true, reason: 'The visit ended' });
+  return { ...note, visit_facts: facts };
 }
 
 /** Starts the visit note, filled in from the visit, or returns the one already started. One note per visit. */
