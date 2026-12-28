@@ -148,7 +148,7 @@ export interface FormField {
   /** date: "about when" is enough, so a year or a month and year may stand alone. */
   about?: boolean;
   /** contact: which parts are asked for. */
-  contact?: { parts: ContactPart[]; /** A doctor’s or dentist’s: the name of the office answers it as well. */ office?: true };
+  contact?: { parts: ContactPart[]; /** A doctor’s or dentist’s: the name of the office answers it as well. */ office?: true; /** Offers “Don’t know” beside the parts. The answer is then { unknown: true }. */ unknown?: true };
   /** table: the member's own records of this kind, shown and changed on the record itself. The answer is only the copy that a finished form keeps. */
   chart?: 'medication';
   /** The person named here joins the member's care team when the form is completed, once. */
@@ -1408,7 +1408,7 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'matrix': return (field.rows ?? []).filter((r) => !r.showIf || !isEmpty((value as Record<string, unknown>)[r.key])).map((r) => `${tr(r.label, lang)}: ${optionLabel((value as Record<string, unknown>)[r.key]) || '—'}`).join('\n');
     case 'table': return (value as Array<Record<string, unknown>>).map((row, i) => `${i + 1}. ${(field.columns ?? []).map((c) => `${tr(c.label, lang)}: ${displayValue(c, row[c.key], lang, words) || '—'}`).join(', ')}`).join('\n');
     case 'address': { const a = value as Record<string, unknown>; return [a.street, a.unit, a.city, a.state, a.zip].filter((x) => !isEmpty(x)).join(', '); }
-    case 'contact': { const c = value as Partial<Record<ContactPart, unknown>>; return [c.name, c.relationship, c.organization, isEmpty(c.phone) ? '' : phoneWords(c.phone), isEmpty(c.last_visit) ? '' : `last visit ${dayWords(c.last_visit, lang)}`, isEmpty(c.next_visit) ? '' : `next visit ${dayWords(c.next_visit, lang)}`].filter((x) => !isEmpty(x)).join(', '); }
+    case 'contact': { const c = value as Partial<Record<ContactPart | 'unknown', unknown>>; if (c.unknown === true) return lang === 'es' ? 'No sabe' : 'Don’t know'; return [c.name, c.relationship, c.organization, isEmpty(c.phone) ? '' : phoneWords(c.phone), isEmpty(c.last_visit) ? '' : `last visit ${dayWords(c.last_visit, lang)}`, isEmpty(c.next_visit) ? '' : `next visit ${dayWords(c.next_visit, lang)}`].filter((x) => !isEmpty(x)).join(', '); }
     case 'tool': { const t = value as ToolAnswer; return [...(t.earlier ?? []), t].filter((x) => x.done).map((x) => [x.name, x.result, x.on ? dayWords(x.on, lang) : ''].filter(Boolean).join(', ')).join('; '); }
     case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${momentWords(s.signedAt, lang)})` : ''}`; }
     case 'file': return (value as Array<Record<string, unknown>>).map((f) => String(f.name ?? f.id ?? '')).join('; ');

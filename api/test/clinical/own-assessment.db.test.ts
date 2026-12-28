@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { Answers, FormDefinition } from '../../src/modules/clinical/forms-eval.js';
 import type { RecordRow } from '../../src/platform/types.js';
-import { answeredByIdeas, checkDefinition, evaluateForm, openQuestions, conditionFields, planNotes, splitNext, suggestTier, testCondition } from '../../src/modules/clinical/forms-eval.js';
+import { answeredByIdeas, checkDefinition, displayValue, evaluateForm, openQuestions, conditionFields, planNotes, splitNext, suggestTier, testCondition } from '../../src/modules/clinical/forms-eval.js';
 import { stepGoals } from '../../src/modules/clinical/plan-start.js';
 import { ownAssessment } from '../../src/modules/clinical/own-assessment.js';
 
@@ -86,6 +86,10 @@ describe('the questions', () => {
     // A private topic: the ready-made steps go along, what somebody typed does not, and the goal does not say what the answer was.
     const picks = ['Do a longer alcohol or drug screen', 'Talk about the risks and agree on a next step', 'Refer to treatment the member chooses']; expect(ask({ visit_version: 'adult', use_stopped_before: 'yes', use_cut_down: 'yes' }).findings.map((f) => f.key)).toEqual(['use_screen']); expect(ask({ visit_version: 'adult', use_any: 'no' }).findings).toEqual([]);
     const use = plan({ use_any: 'yes', substance_help: 'now', substance_next: `${picks.join('; ')}; MARKERPRIVATE` }).find((g) => g.key === 'f_sud_treatment')!; expect(todo(use)).toEqual(picks.map((x) => [x, 7])); expect(JSON.stringify({ ...use, next: null })).not.toContain('MARKERPRIVATE'); expect(use.problem).toBe('An answer in the assessment shows this need.');
+  });
+  it('let somebody say that they don’t know who gives their mental health care, and help to find out', () => {
+    const f = ownAssessment.pages.flatMap((p) => p.sections).flatMap((x) => x.fields).find((x) => x.key === 'mind_care_counseling')!; const keys = (who: unknown) => ask({ visit_version: 'adult', mind_care_now: ['counseling'], mind_care_counseling: who }).findings.map((x) => x.key);
+    expect(keys({ unknown: true })).toEqual(['mind_who']); expect(keys({ name: 'The clinic on Main' })).toEqual([]); expect(keys(undefined)).toEqual([]); expect(displayValue(f, { unknown: true })).toBe('Don’t know'); expect(ownAssessment.pages.flatMap((p) => p.sections).flatMap((x) => x.fields).filter((x) => x.contact?.unknown).every((x) => x.key.startsWith('mind_care_'))).toBe(true);
   });
   it('offer goals from what was said, and tie the one that is picked to its need', async () => {
     const offered = (a: Answers) => ask({ visit_version: 'adult', ...a }).options.goals_one_thing_ideas ?? []; const usual = ['sleep_better', 'move_more', 'eat_healthier', 'have_less_stress', 'smoke_or_vape_less'];

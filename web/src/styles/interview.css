@@ -184,7 +184,8 @@
 @media (max-width: 600px) { .cl-line:has(.ant-radio-button-wrapper:nth-child(4)) { flex-wrap: wrap; gap: var(--ss-4); padding: var(--ss-8) 0; } .cl-line:has(.ant-radio-button-wrapper:nth-child(4)) > span { width: 100%; } }
 .cl-lines-rest { margin-top: var(--ss-12); }
 .cl-contact { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--ss-12); }
-.cl-contact label { display: grid; gap: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.cl-contact-unknown { grid-column: 1; justify-self: start; }
+.cl-contact label:not(.cl-contact-unknown) { display: grid; gap: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cl-about { display: flex; gap: var(--ss-8); max-width: 320px; }
 .cl-about > .ant-select { flex: 1; min-width: 0; }
 .cl-tools { display: flex; flex-wrap: wrap; gap: var(--ss-8); }

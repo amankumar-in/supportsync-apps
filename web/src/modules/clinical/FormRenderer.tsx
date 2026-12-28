@@ -275,12 +275,14 @@ function Lines({ rows, options, values, onChange, c, id, labelledBy }: { rows: A
 const PART_WORDS: Record<ContactPart, string> = { name: 'Name', relationship: 'Relationship', organization: 'Organization', phone: 'Phone', last_visit: 'Last visit', next_visit: 'Next visit' };
 /** Somebody in the member's life or care: the parts this question asks for. */
 function ContactInput({ field, value, onChange, id, c, labelledBy }: { field: FormField; value: unknown; onChange: (v: unknown) => void; id: string; c: InputCtx; labelledBy: string }) {
-  const v = (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}) as Partial<Record<ContactPart, string>>; const size = c.touch ? 'large' : 'middle';
+  const { unknown, ...v } = (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}) as Partial<Record<ContactPart, string>> & { unknown?: true }; const size = c.touch ? 'large' : 'middle';
+  // Somebody typed after all: then it is known.
   const set = (k: ContactPart, x: unknown) => { const next = { ...v, [k]: x || undefined }; onChange(Object.values(next).some((y) => !isEmpty(y)) ? next : null); };
   return (
     <div className="cl-contact" role="group" aria-labelledby={labelledBy}>
       {(field.contact?.parts ?? []).map((k, i) => <label key={k}><span>{k === 'name' && field.contact?.office ? 'Name or office' : PART_WORDS[k]}</span>{k === 'last_visit' || k === 'next_visit' ? <Day c={c} id={`${id}-${k}`} value={v[k]} onChange={(x) => set(k, x)} />
         : <Input id={i ? `${id}-${k}` : id} size={size} autoComplete="off" type={k === 'phone' ? 'tel' : undefined} inputMode={k === 'phone' ? 'tel' : undefined} maxLength={200} value={v[k] ?? ''} onChange={(e) => set(k, e.target.value)} />}</label>)}
+      {field.contact?.unknown && <Checkbox className="cl-contact-unknown" checked={unknown === true} onChange={(e) => onChange(e.target.checked ? { unknown: true } : null)}>Don’t know</Checkbox>}
     </div>
   );
 }
