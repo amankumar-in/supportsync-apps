@@ -7,6 +7,7 @@ import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
+import { useSize } from '../../../ui/size';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatMoney } from '../../../lib/format';
@@ -142,6 +143,7 @@ function CredentialList({ manage, adding, setAdding }: { manage: boolean; adding
 }
 
 function ScreeningTab({ manage }: { manage: boolean }) {
+  const phone = useSize() === 'phone';
   const pick = usePick();
   const { message } = App.useApp();
   const refresh = useWorkforceRefresh();
@@ -170,6 +172,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
     try { const preview = await api<NonNullable<typeof upload>['preview']>('/api/workforce/screening/import', { json: { csv, fileName: file.name, record: false } }); setUpload({ csv, fileName: file.name, preview }); } catch (e) { fail(message, e); } finally { setBusy(false); }
   };
   const cell = (c: { last_checked: string | null; result: string | null; due: boolean } | undefined) => (!c?.last_checked ? <Typography.Text type="secondary">Never</Typography.Text> : <>{c.result === 'possible_match' ? <Status tone="bad">Possible match</Status> : c.result === 'confirmed_match' ? <Status tone="bad">Confirmed match</Status> : c.due ? <Status tone="warn">Due</Status> : <Status tone="good">No match</Status>} {formatDate(c.last_checked)}</>);
+  const overall = (r: Screening['people'][number]) => { const found = d.lists.map((l) => r.lists[l]?.result); return found.includes('confirmed_match') ? <Status tone="bad">Confirmed match</Status> : found.includes('possible_match') ? <Status tone="bad">Possible match</Status> : r.due ? <Status tone="warn">Check due</Status> : <Status tone="good">No match</Status>; };
   return (
     <div className="wf-stack l-flex l-col l-g16">
       {d.openMatches.length > 0 && (
@@ -190,11 +193,13 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         {manage && <Button data-saves disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
         {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<Icon name="upload" />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
       </div>
-      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={d.lists} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
         rowSelection={manage ? { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) } : undefined}
         columns={[
           { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}?tab=credentials`} className="ss-row-link">{r.name}</Link> },
           { title: 'NPI', dataIndex: 'npi', responsive: ['lg'] },
+          // A phone row has room for one answer: how this person stands over all the lists.
+          ...(phone ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Screening['people'][number]) => overall(r) }] : []),
           ...d.lists.map((list) => ({ title: pick('wf_screening_list', list), key: list, render: (_: unknown, r: Screening['people'][number]) => cell(r.lists[list]) })),
         ]} />
       <Modal open={round} title="Record manual check" okText="Save" confirmLoading={busy} onCancel={() => setRound(false)} destroyOnHidden

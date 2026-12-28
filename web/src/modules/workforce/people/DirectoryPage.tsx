@@ -77,7 +77,8 @@ export function Directory() {
   ];
   // A column that nobody listed has anything in is left out.
   const filled: Record<string, (p: Person) => unknown> = { team_name: (p) => p.team_name, supervisor: (p) => p.supervisor_name, caseload: (p) => p.caseload || p.caseload_capacity != null, phone: (p) => p.work_phone, start: (p) => p.start_date };
-  const seen = columns.filter((c) => { const has = filled[String(c.key ?? (c as { dataIndex?: string }).dataIndex)]; return !has || shown.some((p) => Boolean(has(p))); });
+  // On a phone the name's own line says the job; the role would say it again under the face.
+  const seen = columns.filter((c) => !(phone && c.title === 'Role')).filter((c) => { const has = filled[String(c.key ?? (c as { dataIndex?: string }).dataIndex)]; return !has || shown.some((p) => Boolean(has(p))); });
   const chosenCount = [role, program, language, site, tag].filter(Boolean).length + (status === 'current' ? 0 : 1);
   const choices = <>
     <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={filter('role')} options={roles} />
@@ -102,7 +103,7 @@ export function Directory() {
             {some && <Button type="link" onClick={() => apply(undefined)}>Clear filters</Button>}
             <Typography.Text type="secondary">{shown.length} {shown.length === 1 ? 'person' : 'people'}</Typography.Text>
           </div>
-          <DataTable<Person> opens={{ to: (p) => `/workforce/staff/${p.user_id}` }} rowKey="user_id" size="middle" columns={seen} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
+          <DataTable<Person> className="wf-directory" opens={{ to: (p) => `/workforce/staff/${p.user_id}` }} rowKey="user_id" size="middle" columns={seen} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
         </>
       )}
       {naming && <ViewDialog object="staff_profile" config={{ filters: Object.entries(set).map(([field, value]) => ({ field, op: 'eq', value })) }} onClose={() => setNaming(false)} onSaved={(id) => { setChosen(id); void views.refetch(); }} />}

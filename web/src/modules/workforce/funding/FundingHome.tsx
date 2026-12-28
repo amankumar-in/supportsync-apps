@@ -1,6 +1,7 @@
 // Grants the agency has won, with the services a plan and a grant may both pay for as its last tab.
 // Grants the agency has won, split by where they stand, and what is due to the funders. Each row says how much is used beside how much of the period has passed.
 // Follows the award lists of the leading grants products.
+import { useSize } from '../../../ui/size';
 import { Button, Input, Select } from 'antd';
 import { PartsFrame } from '../../../platform/PartsFrame';
 import { useState } from 'react';
@@ -26,6 +27,7 @@ export function pace(g: Pick<OverviewGrant, 'award_amount' | 'actual' | 'percent
 const IN: Record<string, string[]> = { active: ['active', 'closing'], draft: ['draft'], ended: ['closed', 'declined', 'withdrawn'] };
 
 export function FundingHome() {
+  const phone = useSize() === 'phone';
   const { can } = useMeta(); const navigate = useNavigate(); const [params] = useSearchParams(); const allowed = can('grant.view'); const flagsToo = can('funding_flag.view'); const query = useFunding<Overview>(['overview'], '/overview', allowed);
   const [q, setQ] = useState(''); const [funder, setFunder] = useState<string | undefined>(); const [adding, setAdding] = useState(false); const asked = params.get('tab') ?? 'active'; const tab = flagsToo && (asked === 'flags' || !allowed) ? 'flags' : asked === 'due' || IN[asked] ? asked : 'active';
   if (!allowed && !flagsToo) return <Page><NoAccess what="see grants" /></Page>;
@@ -54,7 +56,7 @@ export function FundingHome() {
               ...(tab === 'active' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, g: OverviewGrant) => <PickTag list="grant_status" value={g.status} /> }]),
               { title: 'Period ends', key: 'p', render: (_, g) => <span className="ss-keep">{formatDate(g.period_end)}</span> },
               ...(tab === 'active' ? [{ title: 'Next due', key: 'd', render: (_: unknown, g: OverviewGrant) => (g.next_due ? <DeadlineTag date={g.next_due} /> : 'Nothing') }, { title: 'Duplicate funding', key: 'f', render: (_: unknown, g: OverviewGrant) => (g.review_flags + g.watch_flags ? <Status tone={g.review_flags ? 'bad' : 'warn'}>{g.review_flags ? `${g.review_flags} to review` : `${g.watch_flags} to watch`}</Status> : 'None') }] : []),
-              { title: 'Used', key: 'u', align: 'right', render: (_, g) => { const p = pace(g, d.today); return <><Money value={g.actual} />{p.used !== null && <span className="bl-under">{pct(p.used)}{p.elapsed !== null && tab === 'active' ? `, ${pct(p.elapsed)} of the period passed` : ''}</span>}{p.verdict && <Status tone={p.verdict.tone}>{p.verdict.text}</Status>}</>; } },
+              { title: 'Used', key: 'u', align: 'right', render: (_, g) => { const p = pace(g, d.today); return <><Money value={g.actual} />{phone && g.award_amount !== null && <> used of <Money value={g.award_amount} /></>}{p.used !== null && (!phone || tab === 'active') && <span className="bl-under">{pct(p.used)}{p.elapsed !== null && tab === 'active' ? `, ${pct(p.elapsed)} of the period passed` : ''}</span>}{p.verdict && <Status tone={p.verdict.tone}>{p.verdict.text}</Status>}</>; } },
               { title: 'Award', key: 'a', align: 'right', render: (_, g) => (g.award_amount === null ? 'Not entered' : <Money value={g.award_amount} strong />) },
             ]} />
         </>;
