@@ -45,9 +45,9 @@ export function TodoQueuePage() {
   return (
     <Page cards>
       <Helped place="todos"><Head title="Member to-dos" status={items.length > 0 && count('call') > 0 ? <Status tone="warn">{count('call') === 1 ? '1 person waits for a call' : `${count('call')} people wait for a call`}</Status> : undefined} /></Helped>
-      {items.length > 0 && <div className="ml-tools"><Chips label="What waits" items={[{ key: 'all', label: 'All', count: items.length, on: !asked, onPick: () => pick(null) }, ...KINDS.filter(([k]) => count(k) > 0 || k === asked).map(([key, label]) => ({ key, label, count: count(key), late: key === 'overdue', on: asked === key, onPick: () => pick(key) }))]} />
-        {items.length > 8 && <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Member or to-do" aria-label="Search to-dos" value={words} onChange={(e) => setWords(e.target.value)} />}</div>}
-      <Panel>
+      {items.length > 0 && <div className="ml-tools"><Chips label="What waits" items={[{ key: 'all', label: 'All', count: items.length, on: !asked, onPick: () => pick(null) }, ...KINDS.filter(([k]) => count(k) > 0 || k === asked).map(([key, label]) => ({ key, label, count: count(key), late: key === 'overdue', on: asked === key, onPick: () => pick(key) }))]} /></div>}
+      <Panel className="lk-card is-rows">
+        {items.length > 8 && <div className="ss-list-toolbar lk-bar"><Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Member or to-do" aria-label="Search to-dos" value={words} onChange={(e) => setWords(e.target.value)} /></div>}
         {q.isLoading ? <Skeleton active /> : q.error ? <Nothing title="Could not load member to-dos" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing>
           : !items.length ? <Nothing title="Nothing waits for you">What members send from the member website comes here: an answer, a photo, a changed phone number or a request for a call.</Nothing>
             : !rows.length ? <Nothing title="No to-dos found" action={<Button onClick={() => { setWords(''); pick(null); }}>Show all</Button>} />

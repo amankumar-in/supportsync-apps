@@ -47,9 +47,9 @@ export function GroupsPage() {
   return (
     <Page cards>
       <Helped place="groups"><Head title="Groups" actions={create} /></Helped>
-      {data && data.length > 0 && <div className="ml-tools"><Chips label="Groups" items={[chip('all', 'All groups'), chip('mine', 'Mine'), chip('shared', 'Shared with all staff'), ...(kinds.length > 1 ? kinds.map((o) => chip(o, object(o)?.plural ?? o)) : [])]} />
-        {data.length > 8 && <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Name, description or owner" aria-label="Search groups" value={q} onChange={(e) => setQ(e.target.value)} />}</div>}
-      <Panel>
+      {data && data.length > 0 && <div className="ml-tools"><Chips label="Groups" items={[chip('all', 'All groups'), chip('mine', 'Mine'), chip('shared', 'Shared with all staff'), ...(kinds.length > 1 ? kinds.map((o) => chip(o, object(o)?.plural ?? o)) : [])]} /></div>}
+      <Panel className="lk-card is-rows">
+        {(data?.length ?? 0) > 8 && <div className="ss-list-toolbar lk-bar"><Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Name, description or owner" aria-label="Search groups" value={q} onChange={(e) => setQ(e.target.value)} /></div>}
         {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups yet">A group keeps members together, picked by hand or by rules, so that you can give all of them a task, a letter or a message at once.</Nothing>
           : rows.length === 0 ? <Nothing title="No groups found" action={<Button onClick={() => { setQ(''); setParams({}, { replace: true }); }}>Clear filters</Button>} /> : <>
             <Rows label="Groups" items={rows.slice(0, all ? undefined : MANY).map((g) => ({ key: g.id, icon: g.kind === 'rules' ? 'automation' : 'group', title: g.name, to: `/member-groups/${g.id}`, end: `${formatNumber(g.members)} ${words(g.of, g.members)}`,

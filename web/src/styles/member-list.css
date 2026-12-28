@@ -23,7 +23,15 @@
 .lk-card .ant-table-tbody > tr.ant-table-row > td { height: 64px; box-sizing: border-box; padding-block: var(--ss-8); border-radius: 0 !important; vertical-align: middle; }
 .lk-card .ant-table-thead > tr > th { border-radius: 0 !important; }
 .lk-card .ant-table-tbody > tr.ant-table-row + tr.ant-table-row > td:not(.ant-table-selection-column) { border-top: 1px solid var(--ss-line); }
-.lk-card :is(.dt-empty, .dt-wait) { padding: var(--ss-24) var(--ss-12); }
+.pg-cards .pg-panel.lk-card.is-rows { padding: 0 var(--cd-pad) var(--ss-12); }
+.pg-cards .pg-panel.lk-card.is-rows:not(:has(.lk-bar)) { padding-top: var(--ss-12); }
+.lk-card.is-rows .lk-bar { margin-inline: calc(var(--cd-pad) * -1); margin-bottom: var(--ss-8); }
+/* A name is ink in every list of people; the row says that it opens. */
+.lk-card .lk-words > strong a:not(:hover) { color: var(--ss-ink) !important; text-decoration: none !important; }
+/* What an empty card says begins where the words of every other card begin. */
+.lk-card .dt-wait { padding: var(--ss-24) var(--ss-12); }
+.lk-card .dt-empty { padding: var(--ss-12) calc(var(--cd-pad) - var(--ss-12)); }
+.pg-cards .lk-card .dt-empty .pg-nothing { padding: var(--ss-8) 0; }
 .lk-card .ant-pagination { margin-bottom: var(--ss-4); }
 
 .lk-who { display: inline-flex; align-items: center; gap: var(--ss-12); min-width: 0; max-width: 100%; vertical-align: middle; text-align: start; }
@@ -49,6 +57,10 @@
   .lk .cd-chips { margin-bottom: var(--ss-12); }
   .lk-card .lk-bar { gap: 0; min-height: var(--ss-48); margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16) var(--ss-4); }
   .lk-bar > .lk-search { min-height: var(--ss-touch); }
+  .lk-card .lk-bar:has(> .pg-choose) { flex-wrap: wrap; padding-bottom: var(--ss-12); }
+  .lk-card .lk-bar:has(> .pg-choose) > :is(.lk-search, .pg-choose) { flex: 1 0 100%; }
+  :root:root .lk-bar > .pg-choose { display: flex; margin-inline-end: var(--ss-12); }
+  .lk-bar > .pg-choose > .ant-radio-button-wrapper { flex: 1; text-align: center; }
 
   /* A row is one block: the face, the name with the call at its right, and under it, as wide as the card, what to do next and how the case stands. */
   .pg-cards .pg-panel.lk-card { padding-inline: var(--ss-16); }
@@ -57,7 +69,7 @@
   .lk-card .ss-short.lk-list tbody > tr.ant-table-row + tr.ant-table-row { border-top: 1px solid var(--ss-line); }
   .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td { height: auto; border-top: 0; }
   .lk-card .ss-short.lk-list tbody > tr > td:is([data-place='right'], [data-place='under'], [data-place='more']) { display: none; }
-  :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: absolute !important; inset: 1px calc(var(--ss-12) * -1) auto auto !important; display: block; width: auto !important; margin: 0; padding: 0 !important; }
+  :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: absolute !important; inset: -10px calc(var(--ss-12) * -1) auto auto !important; display: block; width: auto !important; margin: 0; padding: 0 !important; }
   .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { padding-inline-start: 36px; }
   .lk-who { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-who .ss-row-link { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
@@ -66,6 +78,7 @@
   .lk-name { flex: 1 0 100%; box-sizing: border-box; flex-wrap: wrap; min-height: 24px; padding-inline-end: 80px; }
   .lk-step, .lk-card .ss-short.lk-list .lk-step > .ls-next { display: contents; }
   .lk-step > .ss-quiet { flex: 1 0 100%; }
+  .lk-step > .lk-wait { flex: 0 0 60%; margin-inline-end: 40%; }
   .lk-words > small { display: none; }
   .lk-card .ss-short.lk-list .lk-step > .ls-next > span { flex: 1 0 100%; line-height: 20px; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .lk-card .ss-short.lk-list .lk-step > .ls-next > small { font-weight: 600; line-height: 18px; }
@@ -88,12 +101,12 @@
 .mn-next h3 { margin: 0; font-size: var(--ss-text-section); font-weight: 650; }
 @media (max-width: 600px) { .mn-two { grid-template-columns: minmax(0, 1fr); } }
 
-/* Groups, to-dos, duplicates and authorizations: chips and a search over one card. */
+/* Groups, to-dos, duplicates and authorizations: chips over one card, which begins with its search. */
 .ml-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .ml-tools > .cd-chips { flex: 1 1 100%; }
-:root:root .ml-tools > .lk-search { flex: 1 1 var(--ss-menu-col); max-width: var(--ss-panel); height: 40px; padding-inline: var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: none; }
-.ml-tools > .ml-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-inline-start: auto; }
-@media (max-width: 600px) { .ml-tools > .lk-search { max-width: none; min-height: var(--ss-touch); } .ml-people .lk-words > b { overflow-wrap: anywhere; } }
+@media (max-width: 600px) { .ml-people .lk-words > b { overflow-wrap: anywhere; } .lk-card .dt-empty { padding-inline: 0; }
+  /* The second line of a person's row stands under the name, not under the face. */
+  .lk-card .ml-people.ss-short tbody > tr > td[data-place='under'] { padding-inline-start: 48px !important; } }
 .ml-said { display: grid; gap: 2px; }
 .ml-said b { font-weight: 600; color: var(--ss-ink); }
 .ml-pair { display: grid; gap: var(--ss-12); }
