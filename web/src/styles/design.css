@@ -119,6 +119,9 @@
   --ss-cols-label-short: 96px minmax(0, 1fr); --ss-cols-label-wide: 160px minmax(0, 1fr);
   --ss-cols-mark-text: var(--ss-16) minmax(0, 1fr); --ss-cols-icon-text: var(--ss-20) minmax(0, 1fr); --ss-cols-wide-icon-text: 28px minmax(0, 1fr);
   --ss-cols-main-side: minmax(0, 1fr) var(--ss-side); --ss-cols-main-aside: minmax(0, 1fr) 220px;
+  --ss-cols-main-lead: minmax(0, 1fr) minmax(16rem, 21rem); --ss-cols-main-beside: minmax(0, 1fr) var(--ss-beside); --ss-cols-two-one: minmax(0, 2fr) minmax(0, 1fr);
+  --ss-cols-time-face-text-end: 5rem var(--ss-face) minmax(0, 1fr) auto; --ss-cols-time-text-end: 4.5rem minmax(0, 1fr) auto; --ss-cols-work-line: var(--ss-32) minmax(0, 1fr) auto 12px;
+  --ss-cols-face-text: var(--ss-face) minmax(0, 1fr); --ss-cols-text-figure: minmax(0, 1fr) 2rem; --ss-cols-sign-two-figure: auto minmax(0, 1fr) minmax(0, 1fr) 2rem; --ss-cols-team: auto 15rem 5rem minmax(0, 1fr);
   --ss-cols-row-action: minmax(0, 1fr) var(--ss-32); --ss-cols-row-touch: minmax(0, 1fr) 44px;
   /* As many boxes side by side as fit. "fit" lets a few of them take the whole line, "fill" keeps their width. */
   --ss-cols-fit-s: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); --ss-cols-fit-m: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); --ss-cols-fit-l: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
@@ -2248,3 +2251,10 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
   :root .tk-paper .pg-fold > button > b > .ss-icon { display: inline-block; margin-inline-end: var(--ss-12); color: var(--ss-coral-text); vertical-align: middle; }
   :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default, :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default:hover { border-color: var(--ss-edge); background: var(--ss-surface-raised); color: var(--ss-ink); }
 }
+
+/* Home's figures (styles/home.css): the cards that stand on it and the colors of its charts. */
+.ag-card { display: grid; align-content: start; gap: var(--ss-16); min-width: 0; padding: var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.ag-card.is-lead { gap: var(--ss-8); background: linear-gradient(180deg, var(--ss-coral-tint), var(--ss-surface-raised) 55%); }
+.hm-page .hm-first-part.is-card { border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-figures { --ss-chart-1: var(--ss-chart-3); --ss-chart-2: var(--ss-coral-fill); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-coral-fill); --ss-chart-step-3: var(--ss-chart-3); }
+.hm-page .hm-figures:has(> .ss-dash) { --ss-chart-1: var(--ss-hero-b); --ss-chart-2: var(--ss-coral-fill); --ss-chart-3: var(--ss-hero-deep); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-hero-b); --ss-chart-step-3: var(--ss-coral-fill); }
