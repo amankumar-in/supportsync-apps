@@ -2,7 +2,7 @@
 // a time on a phone. The clocked hours of each day stand under the totals, so a difference is seen before the week is saved.
 import { CostCodeField, usualCode } from './CostCode';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Dropdown, Empty, Form, Grid, Input, Modal, Segmented, Select, Typography } from 'antd';
+import { App, Button, Dropdown, Form, Grid, Input, Modal, Segmented, Select, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useState } from 'react';
 import { api } from '../../lib/api';
@@ -11,7 +11,7 @@ import { PicklistInput } from '../../platform/FieldInput';
 import { errorText, Loading, useActions, usePick } from '../workforce/people/helpers';
 import { addDay, hm, parseHours, type GridRow, type WeekView } from './types';
 import { Icon } from '../../ui/Icon';
-import { Notice } from '../../ui/Page';
+import { Nothing, Notice } from '../../ui/Page';
 
 const keyOf = (r: GridRow) => [r.activity, r.funding_source_id, r.program_id ?? '', r.cost_code ?? ''].join('|');
 const total = (rows: GridRow[], day?: string) => rows.reduce((n, r) => n + (day ? r.minutes[day] ?? 0 : Object.values(r.minutes).reduce((a, b) => a + b, 0)), 0);
@@ -38,6 +38,8 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
   const label = (r: GridRow, i: number) => (
     <button type="button" className="tm-row-name" onClick={() => setEdit(i)}><strong>{pick('staff_activity', r.activity)}</strong><span>{[source(r.funding_source_id), program(r.program_id), pick('wf_cost_code', r.cost_code)].filter(Boolean).join(' · ')}</span>{r.note && <span>{r.note}</span>}</button>
   );
+  const empty = rows.length === 0 && !dirty;
+  const fill = <Dropdown trigger={['click']} menu={{ items: [{ key: 'week', icon: <Icon name="copy" />, label: 'Copy rows from last week', onClick: () => merge(view.last_week, 'No other rows last week') }, { key: 'notes', icon: <Icon name="note" />, label: 'Add hours from my notes', onClick: () => merge(view.from_notes, 'No other hours in your notes this week') }] }}><Button>Fill in</Button></Dropdown>;
   return (
     <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar">
@@ -45,15 +47,12 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
           <Button icon={<Icon name="left" />} aria-label="Previous week" onClick={() => move(addDay(view.days[0]!, -7))} /><strong>{formatDate(view.days[0])} to {formatDate(view.days[6])}</strong><Button icon={<Icon name="right" />} aria-label="Next week" disabled={view.days[6]! >= view.today} onClick={() => move(addDay(view.days[0]!, 7))} />
           {!view.days.includes(view.today) && <Button type="link" size="small" onClick={() => move(view.today)}>This week</Button>}
         </div>
-        <div className="tm-actions">
-          <Dropdown trigger={['click']} menu={{ items: [{ key: 'week', icon: <Icon name="copy" />, label: 'Copy rows from last week', onClick: () => merge(view.last_week, 'No other rows last week') }, { key: 'notes', icon: <Icon name="note" />, label: 'Add hours from my notes', onClick: () => merge(view.from_notes, 'No other hours in your notes this week') }] }}><Button>Fill in</Button></Dropdown>
-          <Button icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add row</Button><Button type="primary" disabled={!dirty && !Object.keys(wrong).length} loading={busy} onClick={() => void save()}>Save</Button>
-        </div>
+        {!empty && <div className="tm-actions">{fill}<Button icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add row</Button><Button type="primary" disabled={!dirty && !Object.keys(wrong).length} loading={busy} onClick={() => void save()}>Save</Button></div>}
       </div>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       {view.locked.length > 0 && <Notice of={[{ tone: 'info', title: 'Your time card is approved for part of this week. An approver must reopen it before staff time can change.' }]} />}
-      {narrow && <Segmented block value={day} onChange={(v) => setDay(String(v))} options={view.days.map((d) => ({ value: d, label: <span className="tm-day-tab">{dayjs(d).format('dd')}<b>{dayjs(d).format('D')}</b></span> }))} />}
-      {rows.length === 0 ? <Empty image={null} description="No staff time this week" /> : (
+      {narrow && !empty && <Segmented block value={day} onChange={(v) => setDay(String(v))} options={view.days.map((d) => ({ value: d, label: <span className="tm-day-tab">{dayjs(d).format('dd')}<b>{dayjs(d).format('D')}</b></span> }))} />}
+      {empty ? <Nothing sign="clock" title="No staff time this week" action={<div className="tm-actions"><Button type="primary" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add row</Button>{fill}</div>}>A row is one activity and its funding source, with the hours of each day.</Nothing> : rows.length === 0 ? null : (
         <div className="tm-grid-wrap">
           <table className="tm-grid">
             <thead><tr><th scope="col">Activity</th>{shown.map((d) => <th key={d} scope="col" className={d === view.today ? 'tm-now' : undefined}>{dayjs(d).format('ddd')}<span>{dayjs(d).format('MMM D')}</span></th>)}{!narrow && <th scope="col">Total</th>}<th aria-label="Actions" /></tr></thead>

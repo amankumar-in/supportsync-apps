@@ -6,12 +6,13 @@
 .wf-filters .wf-search { width: var(--ss-w-280); max-width: 100%; }
 .wf-filters .ant-select { min-width: var(--ss-w-160); }
 /* Figures about staff are one quiet line of facts, a number and its word, never tiles. */
-.wf-figures { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-24); }
-.wf-figure { display: flex; align-items: baseline; gap: var(--ss-4); }
-.wf-figure-value { font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
+.wf-figures { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-24); margin: 0; }
+.wf-figure { display: flex; align-items: baseline; gap: var(--ss-4); color: inherit; font-variant-numeric: tabular-nums; }
+.wf-figure-value { font-weight: var(--ss-weight-strong); }
 .wf-figure-label { color: var(--ant-color-text-secondary); }
 .wf-figure a { color: inherit; }
-.wf-figure-alert .wf-figure-value { color: var(--ss-bad); }
+.wf-figure-alert .wf-figure-value, a.wf-figure-alert { color: var(--ss-bad); }
+.wf-acts { display: inline-flex; align-items: center; gap: var(--ss-8); }
 .wf-profile { display: grid; grid-template-columns: var(--ss-cols-list-detail); gap: var(--ss-20); align-items: start; }
 .wf-profile-side { display: flex; flex-direction: column; gap: var(--ss-12); padding: var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-box); }
 .wf-profile-name { display: flex; flex-direction: column; align-items: center; gap: var(--ss-4); text-align: center; }
@@ -19,7 +20,6 @@
 .wf-facts dt { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
 .wf-facts dd { margin: 0; overflow-wrap: anywhere; }
 /* A box is as wide as its numbers, not as the page. */
-.wf-stack .wf-figures { width: fit-content; max-width: 100%; }
 .wf-org { list-style: none; margin: 0; padding-left: 0; }
 .wf-org .wf-org { padding-left: var(--ss-24); border-left: 1px solid var(--ss-line); margin-left: var(--ss-16); }
 .wf-org li { padding: var(--ss-4) 0; }
@@ -28,7 +28,6 @@
 .wf-spacer { flex: 1 1 auto; }
 .wf-tag-gap { margin-left: var(--ss-8); }
 .wf-row-click { cursor: pointer; }
-.wf-figure-value small { font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 .wf-progress { display: inline-flex; align-items: center; gap: var(--ss-8); min-width: var(--ss-w-150); }
 .wf-progress .ant-progress { margin: 0; min-width: var(--ss-w-104); }
 .wf-agenda-day { display: grid; grid-template-columns: var(--ss-cols-label-value); gap: var(--ss-12); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-box); }
@@ -50,7 +49,7 @@
 }
 @media (max-width: 600px) {
   .wf-agenda-day { grid-template-columns: var(--ss-cols-one); gap: var(--ss-4); }
-  .wf-filters .wf-search { width: 100%; max-width: none; } .wf-filters .ant-select { flex: 1 1 40%; min-width: 0; }
+  .wf-filters .wf-search { width: 100%; max-width: none; } .wf-filters.is-line > .wf-search { flex: 1 1 0; width: auto; min-width: 0; } .wf-filters .ant-select { flex: 1 1 40%; min-width: 0; }
 }
 .wf-tag-gap { margin-left: var(--ss-8); }
 .wf-missing { display: block; min-width: var(--ss-w-220); max-width: var(--ss-w-320); white-space: normal; }

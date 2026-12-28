@@ -13,13 +13,16 @@ import { Team } from './Team';
 import { TimeCard } from './TimeCard';
 import { Expenses } from './Expenses';
 import { TimeOff } from '../workforce/people/TimeOff';
-import type { WeekView } from './types';
+import type { ExpensesView, WeekView } from './types';
 import '../../styles/time.css';
 import '../../styles/compliance.css';
 
 export function TimePage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const used = can('feature.time_clock'); const manage = can('time.manage'); const time = can('staff_time.view');
   const me = useQuery({ queryKey: ['time', 'week', null], queryFn: () => api<WeekView>('/api/time/staff-time'), enabled: time }); const approver = manage || me.data?.approver === true; const period = params.get('period'); const user = params.get('user');
+  const own = useQuery({ queryKey: ['time', 'expenses'], queryFn: () => api<ExpensesView>('/api/time/expenses'), enabled: can('feature.expenses') && params.get('tab') === 'expenses' });
+  const off = useQuery({ queryKey: ['workforce', 'time-off'], queryFn: () => api<{ mine: unknown[] }>('/api/workforce/time-off'), enabled: params.get('tab') === 'time-off' });
+  const press = (word: string) => setParams((now) => { const next = new URLSearchParams(now); next.set(word, '1'); return next; }, { replace: true });
   const go = (next: Record<string, string>) => setParams(next); // The time clock is for the people the agency chose: nobody else sees a card of their own.
   const clock = time && used && me.data?.clock === true;
   const items = [
@@ -35,5 +38,8 @@ export function TimePage() {
   const first = items[0]!.key; const tab = params.get('tab') ?? first;
   if (time && me.isLoading) return <StaffPageFrame title="Time"><Skeleton active /></StaffPageFrame>;
   const shown = items.some((i) => i.key === tab) ? tab : first;
-  return <PartsFrame title="Time" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} actions={shown === 'expenses' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setParams((now) => { const next = new URLSearchParams(now); next.set('new', '1'); return next; }, { replace: true })}>New expense</Button>}>{items.find((i) => i.key === shown)!.children}</PartsFrame>;
+  return <PartsFrame title="Time" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} actions={
+    // A list with nothing in it carries its own button: never the same one twice.
+    shown === 'expenses' && !((params.get('state') ?? 'mine') === 'mine' && own.data?.mine.length === 0) ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => press('new')}>New expense</Button>
+      : shown === 'time-off' && !((params.get('state') ?? 'mine') === 'mine' && off.data?.mine.length === 0) ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => press('ask')}>Request time off</Button> : undefined}>{items.find((i) => i.key === shown)!.children}</PartsFrame>;
 }

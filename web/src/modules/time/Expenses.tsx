@@ -19,7 +19,7 @@ import { StateTag } from './shared';
 import { Reason } from './TimeCard';
 import type { Expense, ExpensesView, FileRow, Trip } from './types';
 import { Icon } from '../../ui/Icon';
-import { Notice, Facts } from '../../ui/Page';
+import { Nothing, Notice, Facts } from '../../ui/Page';
 
 const open = (e: Expense) => ['draft', 'returned'].includes(e.status);
 /** Expenses, a view of Time: its lists are states in the line above, kept in the address as `?state=`. */
@@ -54,7 +54,8 @@ function List({ rows, who, onOpen, empty, chosen, onChoose }: { rows: Expense[];
   );
 }
 function Mine({ rows, onOpen }: { rows: Expense[]; onOpen: (e: Expense) => void }) {
-  const [chosen, setChosen] = useState<string[]>([]); const act = useActions(); const sum = rows.filter((r) => chosen.includes(r.id)).reduce((n, r) => n + r.amount, 0);
+  const [chosen, setChosen] = useState<string[]>([]); const [, setParams] = useSearchParams(); const act = useActions(); const sum = rows.filter((r) => chosen.includes(r.id)).reduce((n, r) => n + r.amount, 0);
+  if (!rows.length) return <Nothing sign="billing" title="No expenses" action={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setParams((now) => { const next = new URLSearchParams(now); next.set('new', '1'); return next; }, { replace: true })}>New expense</Button>}>Add mileage or a purchase with its receipt, and submit it for approval.</Nothing>;
   return (
     <div className="tm-stack l-flex l-col l-g16 l-min0">
       {chosen.length > 0 && <div className="cp-bar"><span>{chosen.length} selected · {formatMoney(sum)}</span><Button type="primary" onClick={() => void act.save(() => api('/api/time/expenses/submit', { json: { ids: chosen } }), 'Submitted for approval').then((ok) => ok && setChosen([]))}>Submit for approval</Button></div>}

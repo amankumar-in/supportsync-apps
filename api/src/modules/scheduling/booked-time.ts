@@ -19,7 +19,7 @@ import { expandRows, holidaysBetween, INACTIVE_STATUSES, loadRows, workingFor } 
 import { localDate, startOfDay } from './tz.js';
 
 const HOUR = 3_600_000;
-export interface BookedRow { user_id: string; name: string; job_title: string | null; site_id: string | null; site: string | null; /** Null: no working hours are set for this person. */ working: number | null; away: number | null; available: number | null; booked: number; share: number | null; appointments: number; kept: number; missed: number; canceled: number; /** Booked hours of each week of the period, in the order of `weeks`. */ weeks: number[] }
+export interface BookedRow { user_id: string; name: string; job_title: string | null; site_id: string | null; site: string | null; /** Null: no working hours are set for this person. */ working: number | null; away: number | null; available: number | null; booked: number; share: number | null; appointments: number; kept: number; missed: number; canceled: number; /** Booked hours of each week of the period, in the order of `weeks`. */ weeks: number[]; /** Available hours of each of those weeks. Null: no working hours are set. */ week_available: number[] | null }
 export interface BookedTotals { working: number; away: number; available: number; booked: number; share: number | null; appointments: number; kept: number; missed: number; canceled: number; weeks: number[] }
 
 const hours = (list: Interval[]) => Math.round((list.reduce((n, i) => n + i.end - i.start, 0) / HOUR) * 100) / 100;
@@ -57,12 +57,12 @@ export async function bookedTime(ctx: Ctx, i: { from: string; to: string; site_i
     const period: Interval[] = [{ start: from.getTime(), end: end.getTime() }]; const mineBooked = intersect(merge(times), period); const booked = hours(mineBooked);
     const counts = { appointments: taken.length, kept: taken.filter((x) => x.row.status === 'completed').length, missed: taken.filter((x) => x.row.status === 'no_show').length, canceled: visits.length - visits.filter((x) => !['cancelled_by_member', 'cancelled_by_agency'].includes(x.row.status)).length };
     const base = { user_id: p.user_id, name: p.name, job_title: p.job_title, site_id: p.site_id, site: p.site_id ? sites.get(p.site_id) ?? null : null, booked, weeks: weeks.map((w) => hours(intersect(mineBooked, [w]))), ...counts };
-    if (!blocks) return { ...base, working: null, away: null, available: null, share: null };
+    if (!blocks) return { ...base, working: null, away: null, available: null, share: null, week_available: null };
     const closed = holidays.filter((h) => h.closed && (!h.site_id || h.site_id === p.site_id)).map((h) => { const at = startOfDay(h.date, tz).getTime(); return { start: at, end: startOfDay(localDate(new Date(at + 26 * HOUR), tz), tz).getTime() }; });
     // Time off counts once it is approved, and a sick day at once, as in booking.
     const off = mine.filter((x) => x.row.kind === 'out_of_office' && !INACTIVE_STATUSES.includes(x.row.status) && x.row.approval_status !== 'declined' && (x.row.approval_status !== 'pending' || x.row.time_off_type === 'sick')).map((x) => ({ start: x.start.getTime(), end: x.end.getTime() }));
     const open = subtract(works, merge([...closed, ...off])); const available = hours(open); const worked = hours(works);
-    return { ...base, working: worked, away: Math.round((worked - available) * 100) / 100, available, share: share(booked, available) };
+    return { ...base, working: worked, away: Math.round((worked - available) * 100) / 100, available, share: share(booked, available), week_available: weeks.map((w) => hours(intersect(open, [w]))) };
   });
   return { ...i, weeks: starts, rows: out, total: totalOf(out, weeks.length), no_hours: out.filter((r) => r.working === null).length, may_see_all: all };
 }
