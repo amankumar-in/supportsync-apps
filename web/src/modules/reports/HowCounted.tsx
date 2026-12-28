@@ -9,6 +9,9 @@ import { Facts, Nothing, Section, Status } from '../../ui/Page';
 import type { ReportDefinition } from './api';
 
 interface Part { label: string; only: string[] }
+/** A count under another name than the records it is made from says both, or "1 Member" beside "Counts: Episodes" reads like two things. */
+const counted = (m: { label: string; what: string }) => (m.label !== m.what && m.label.toLowerCase().startsWith('member') ? `${m.label}, one for each of their ${m.what.toLowerCase()}` : m.what);
+
 export interface Counted { id: string; label: string; what: string; only: string[]; top?: Part; out_of?: Part; metric?: { key: string; name: string; version: number; basis: string; basis_label: string; source: string | null; means: string; newer: boolean } }
 export interface HowCountedAnswer { records: string; only: string[]; logic: string | null; measures: Counted[]; period: string | null; left_out: string[]; readers: string }
 
@@ -23,7 +26,7 @@ export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
         how.measures.length !== 1 && ['Looks at', how.records], how.only.length > 0 && ['Where', list(how.only)], how.logic && ['Filters', how.logic === 'any' ? 'Match any' : `Combined as ${how.logic}`],
         how.period && ['Period', `By ${how.period.toLowerCase()}`], ['Who sees what', how.readers], how.left_out.length > 0 && ['Not counted', list(how.left_out)],
       ]} />
-      {how.measures.length === 1 ? <Facts items={[['Counts', how.measures[0]!.what], how.measures[0]!.only.length > 0 && ['Where', list(how.measures[0]!.only)], how.measures[0]!.metric && ['Defined by', how.measures[0]!.metric.basis_label], how.measures[0]!.metric?.source && ['Source', how.measures[0]!.metric.source], how.measures[0]!.metric && ['Version', how.measures[0]!.metric.version]]} /> : how.measures.map((m) => (
+      {how.measures.length === 1 ? <Facts items={[['Counts', counted(how.measures[0]!)], how.measures[0]!.only.length > 0 && ['Where', list(how.measures[0]!.only)], how.measures[0]!.metric && ['Defined by', how.measures[0]!.metric.basis_label], how.measures[0]!.metric?.source && ['Source', how.measures[0]!.metric.source], how.measures[0]!.metric && ['Version', how.measures[0]!.metric.version]]} /> : how.measures.map((m) => (
         <Section key={m.id} title={m.label} extra={m.metric && <Status tone="none">{m.metric.basis_label}</Status>}>
           {m.metric && <p className="rp-means">{m.metric.means}</p>}
           <Facts items={[

@@ -28,7 +28,7 @@ const fromBoard = (d: DashboardSummary, me: string, build: boolean): Item => ({ 
 const EMPTY: Record<string, string> = { reports: 'No reports', dashboards: 'No dashboards', packs: 'No report packs', archived: 'Nothing archived' };
 
 /** The figure of a report as it stands now, so that the question is answered before the report is opened. */
-function FigureNow({ id }: { id: string }) {
+function FigureNow({ id, name }: { id: string; name: string }) {
   const run = useWidgetRun({ id: `h-${id}`.slice(0, 40), kind: 'metric', reportId: id, x: 0, y: 0, w: 1, h: 1 }, null, { filters: {}, compare: 'none' });
   const answer = run.data; const result = answer?.result;
   if (run.isLoading) return <Skeleton.Button active size="small" />;
@@ -39,12 +39,13 @@ function FigureNow({ id }: { id: string }) {
   const value = cell?.v[index] ?? (measure.base ? null : 0);
   // Money is given in whole dollars here: the cents stand in the report.
   const words = value === null ? '–' : formatMeasure(value, measure.format === 'currency' ? { ...measure, decimals: 0 } : measure).replace(/\.00$/, '');
-  return <><strong className={value === 0 ? 'is-zero' : words.length > 7 ? 'is-long' : undefined}>{words}</strong><small>{value === 1 ? measure.label.replace(/(?<=[^su])s$/, '') : measure.label}</small></>;
+  const of = value === 1 ? measure.label.replace(/(?<=[^su])s$/, '') : measure.label;
+  return <><strong className={value === 0 ? 'is-zero' : words.length > 7 ? 'is-long' : undefined}>{words}</strong>{of.toLowerCase() !== name.toLowerCase() && <small>{of}</small>}</>;
 }
 
 /** A few reports by name, for the page people open first. `figures`: each with its figure in front of it. */
 const Rows = ({ items, figures }: { items: Item[]; figures?: boolean }) => <ul className={`rp-rows${figures ? '' : ' is-plain'}`}>{items.map((i) => <li key={`${i.kind}:${i.id}`}><Link to={open(i)}>
-  {figures && <span className="rp-fig">{i.kind === 'report' && !i.to && <FigureNow id={i.id} />}</span>}
+  {figures && <span className="rp-fig">{i.kind === 'report' && !i.to && <FigureNow id={i.id} name={i.name} />}</span>}
   <span><b>{i.name}</b>{figures && i.description && <small>{i.description}</small>}</span><Icon name="right" size={16} /></Link></li>)}</ul>;
 
 export function ReportsHomePage() {
@@ -114,19 +115,19 @@ export function ReportsHomePage() {
           { value: 'you', label: 'For you' }, { value: 'reports', label: phone ? 'All' : 'All reports', count: groups.reports!.length }, { value: 'dashboards', label: 'Dashboards', count: groups.dashboards!.length }, { value: 'packs', label: phone ? 'Packs' : 'Report packs', count: groups.packs!.length },
           (groups.archived!.length > 0 || tab === 'archived') && { value: 'archived', label: 'Archived', count: groups.archived!.length },
         ]} />
-        <Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search by name, description or record type" value={q} onChange={(e) => setQ(e.target.value)} />
+        {phone ? <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search" aria-label="Search by name, description or record type" value={q} onChange={(e) => setQ(e.target.value)} /> : <Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search by name, description or record type" value={q} onChange={(e) => setQ(e.target.value)} />}
         {filed && <FilterFold active={(folder ? 1 : 0) + (mine ? 1 : 0)}>{folders.length > 0 && <Select className="rp-folder" allowClear placeholder="Folder" aria-label="Folder" value={folder ?? undefined} onChange={(v?: string) => set({ folder: v ?? null })} showSearch={searchBox(folders.length)} options={[...folders, ...(unfiled ? [{ value: 'none', label: `No folder (${unfiled})` }] : [])]} />}
         <Select className="rp-by" aria-label="Created by" value={mine ? 'me' : 'all'} onChange={(v) => set({ by: v === 'me' ? 'me' : null })} options={[{ value: 'all', label: 'Everyone’s' }, { value: 'me', label: 'Created by me' }]} />
         </FilterFold>}
         <span className="ls-sort-slot" />
       </div>
-      {you && !words.length ? front : <Sheet><DataTable<Item> key={tab} opens={{ to: open }} rowKey={(i) => `${i.kind}:${i.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={[mixed ? 'Type' : tab === 'dashboards' ? 'Home page for' : 'Folder', 'Last used']}
+      {you && !words.length ? front : <Sheet><DataTable<Item> key={tab} showHeader={!phone} opens={{ to: open }} rowKey={(i) => `${i.kind}:${i.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={[mixed ? 'Type' : tab === 'dashboards' ? 'Home page for' : 'Folder', 'Last used']}
         locale={{ emptyText: words.length || folder || mine ? 'No results' : EMPTY[tab] }}
         columns={[
           { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, i) => <div className="rp-name"><Link to={open(i)} className="ss-row-link">{i.name}</Link>{status(i)}{i.viewOf && !i.filtersOnly ? <small>View of {nameOf.get(i.viewOf)}</small> : i.description && <small>{i.description}</small>}</div> },
           ...(mixed ? [{ title: 'Type', key: 'kind', width: 130, render: (_: unknown, i: Item) => kindName(i) }] : []),
-          ...((filed || mixed) && pool.some((i) => i.folder) ? [{ title: 'Folder', key: 'folder', width: 180, render: (_: unknown, i: Item) => data.folders.find((f) => f.id === i.folder)?.name ?? '' }] : []),
-          ...(tab === 'reports' ? [{ title: 'Records', key: 'object', width: 170, render: (_: unknown, i: Item) => getObject(i.object ?? '')?.plural ?? (i.object === 'audit_entry' ? 'Audit log' : '') }] : []),
+          ...(!phone && (filed || mixed) && pool.some((i) => i.folder) ? [{ title: 'Folder', key: 'folder', width: 180, render: (_: unknown, i: Item) => data.folders.find((f) => f.id === i.folder)?.name ?? '' }] : []),
+          ...(!phone && tab === 'reports' ? [{ title: 'Records', key: 'object', width: 170, render: (_: unknown, i: Item) => getObject(i.object ?? '')?.plural ?? (i.object === 'audit_entry' ? 'Audit log' : '') }] : []),
           ...(tab === 'dashboards' ? [{ title: 'Home page for', key: 'roles', width: 260, render: (_: unknown, i: Item) => i.roles.map(roleName).join(', ') }] : []),
           ...(!mixed && new Set(shown.map((i) => i.owner ?? (i.library ? 'SupportSync' : ''))).size > 1 ? [{ title: 'Owner', key: 'owner', width: 160, render: (_: unknown, i: Item) => i.owner ?? (i.library ? 'SupportSync' : '') }] : []),
           ...(shown.filter((i) => i.used).length * 10 > shown.length ? [{ title: 'Last used', key: 'used', width: 130, sorter: (a: Item, b: Item) => String(a.used ?? '').localeCompare(String(b.used ?? '')), render: (_: unknown, i: Item) => (i.used ? formatDate(i.used) : '') }] : []),

@@ -22,7 +22,7 @@ const PERIODS = ['this_week', 'next_week', 'last_month', 'this_month', 'next_mon
 const h = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })); const pct = (v: number | null) => (v === null ? <span className="ss-quiet">n/a</span> : `${v.toLocaleString('en-US')}%`); const n = (v: number) => (v || <span className="ss-quiet">0</span>);
 
 export function BookedTimePage() {
-  const { can } = useMeta(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const options = useFilterOptions(); const [range, setRange] = useState<Range>(() => daysOf('this_month')); const [site, setSite] = useState<string>(); const [team, setTeam] = useState<string>();
+  const { can } = useMeta(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const options = useFilterOptions(); const [range, setRange] = useState<Range>(() => daysOf('this_month')); const [site, setSite] = useState<string>(); const [team, setTeam] = useState<string>(); const [everybody, setEverybody] = useState(false);
   const ask = { from: range[0], to: range[1], ...(site ? { site_id: site } : {}), ...(team ? { team_id: team } : {}) }; const allowed = can('reports.view') && can('calendar_event.view');
   const q = useQuery({ queryKey: ['reports', 'booked-time', ask], queryFn: () => act<Booked>('show_booked_time', ask), placeholderData: (was) => was, enabled: allowed, retry: false }); const d = q.data;
   if (!allowed) return <Page open className="rp-page"><Nothing title="Your role does not allow you to open this report" /></Page>;
@@ -33,7 +33,9 @@ export function BookedTimePage() {
   // The total stands last in the table, like in every report.
   // Who has the most booked stands first: a list by name hides the people with appointments among rows of zeros.
   const ranked = [...(d?.rows ?? [])].sort((a, b) => b.booked - a.booked || b.appointments - a.appointments || a.name.localeCompare(b.name));
-  const rows: Array<Row & { sum?: true }> = d?.rows.length ? [...ranked, ...(d.rows.length > 1 ? [{ ...d.total, ...(d.no_hours === d.rows.length ? { working: null, available: null } : {}), user_id: 'total', name: 'Total', job_title: null, site: null, sum: true as const }] : [])] : [];
+  // Who has nothing booked is one line under the table, not rows of zeros.
+  const busy = ranked.filter((r) => r.appointments || r.booked || r.canceled); const idle = busy.length ? ranked.length - busy.length : 0;
+  const rows: Array<Row & { sum?: true }> = d?.rows.length ? [...(everybody || !idle ? ranked : busy), ...(d.rows.length > 1 ? [{ ...d.total, ...(d.no_hours === d.rows.length ? { working: null, available: null } : {}), user_id: 'total', name: 'Total', job_title: null, site: null, sum: true as const }] : [])] : [];
   return (
     <Page open className="ss-report rp-page">
       <Head title="Booked and available time" tab="Booked and available time" back={{ to: '/reports', label: 'Reports' }}
@@ -52,6 +54,7 @@ export function BookedTimePage() {
             { title: 'Available hours', key: 'v', align: 'right', hidden: unset, render: (_, r) => h(r.available) }, { title: 'Booked hours', key: 'b', align: 'right', render: (_, r) => (r.booked ? h(r.booked) : '0') }, { title: 'Share booked', key: 's', align: 'right', hidden: unset, render: (_, r) => r.share === null ? pct(null) : <b>{pct(r.share)}</b> },
             { title: 'Appointments', key: 'n', align: 'right', render: (_, r) => n(r.appointments) }, { title: 'No outcome yet', key: 'o', align: 'right', render: (_, r) => n(r.appointments - r.kept - r.missed) }, { title: 'Kept', key: 'k', align: 'right', render: (_, r) => n(r.kept) }, { title: 'Missed', key: 'm', align: 'right', render: (_, r) => n(r.missed) }, { title: 'Canceled', key: 'c', align: 'right', render: (_, r) => n(r.canceled) },
           ]} />
+        {idle > 0 && <Button type="link" className="rp-idle ss-no-print" onClick={() => setEverybody(!everybody)}>{everybody ? 'Show only staff with appointments' : `Show ${idle} more with nothing booked`}</Button>}
         <p className="rp-note">Available hours leave out holidays and approved time off. Overlapping appointments count once.{d && !unset && d.rows.length > 1 && d.no_hours > 0 && <> {d.no_hours === 1 ? '1 person has' : `${d.no_hours} people have`} no working hours, so their booked hours are not in the total share. {can('scheduling.manage_others') && <Link to="/calendar/availability">Set working hours</Link>}</>}</p>
       </Sheet>}
     </Page>

@@ -46,8 +46,10 @@ export function RequiredReportsPage() {
   const tab = ['sent', 'all'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'due'; const sent = tab === 'sent';
   // What every row would say the same is said once above the list, so that a row says only what sets it apart.
   const due = d?.due ?? []; const allOpen = !sent && due.length > 1 && due.every((r) => r.status.text === due[0]!.status.text); const noneSure = !sent && due.length > 1 && due.every((r) => !r.confirmed);
-  const same = [allOpen && `All are ${due[0]!.status.text.toLowerCase()}`, noneSure && 'no due date is confirmed yet'].filter(Boolean).join(' and ');
+  const same = [allOpen && (due[0]!.status.text === 'Not started' ? 'None is started yet' : `All are ${due[0]!.status.text.toLowerCase()}`), noneSure && (allOpen ? 'the due dates are not confirmed' : 'The due dates are not confirmed')].filter(Boolean).join(', and ');
   // A window that has opened is due now; it is late only after its last day.
+  // A window inside one month says the month and the year once.
+  const span = (from: string, to: string) => (from.slice(0, 7) === to.slice(0, 7) ? formatDate(from).replace(`, ${from.slice(0, 4)}`, '') + ` to ${dayjs(to).date()}, ${to.slice(0, 4)}` : `${formatDate(from)} to ${formatDate(to)}`);
   const soon = (first: string, last: string) => { if (last < d!.today) return <Status tone="bad">Overdue</Status>; const n = dayjs(first).diff(dayjs(d!.today), 'day'); return n > 7 ? null : <Status tone="warn">{n > 0 ? `Due in ${count(n, 'day')}` : first === last ? 'Due today' : 'Due now'}</Status>; };
   return (
     <ReportsFrame actions={d?.can_edit && (phone ? <MoreActions items={[{ key: 'add', label: 'Add report', onClick: () => setForm({}) }]} /> : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({})}>Add report</Button>)}>
@@ -60,7 +62,7 @@ export function RequiredReportsPage() {
       ) : (
         <Sheet>{same && <p className="rp-note ss-gap-bottom">{same[0]!.toUpperCase() + same.slice(1)}.</p>}<DataTable<Line> rowKey="key" dataSource={sent ? d.sent : d.due} opens={{ to: (r) => r.path }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} cards={sent ? ['Period', 'Sent', 'Status'] : ['Due', 'Period', 'Status']} locale={{ emptyText: sent ? 'No sent reports' : 'No reports due' }} columns={[
           { title: 'Report', dataIndex: 'name', render: (v: string, r) => <Link to={r.path} className="ss-row-link">{v}</Link> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Period', dataIndex: 'period', width: 190 },
-          { title: 'Due', dataIndex: 'due', width: 230, render: (v: string, r) => phone ? <span className="rq-due">{r.period}, due {formatDate(v)} {!sent && soon(r.due_from ?? v, v)}</span> : <div className="rq-due">{r.due_from && r.due_from !== v ? `${formatDate(r.due_from)} to ${formatDate(v)}` : formatDate(v)}{' '}{!sent && soon(r.due_from ?? v, v)}{' '}{!sent && !r.confirmed && !noneSure && <Status tone="none">Date not confirmed</Status>}</div> },
+          { title: 'Due', dataIndex: 'due', width: 230, render: (v: string, r) => phone ? <span className="rq-due">{r.period}, due {formatDate(v)} {!sent && soon(r.due_from ?? v, v)}</span> : <div className="rq-due"><span className="l-nowrap">{r.due_from && r.due_from !== v ? span(r.due_from, v) : formatDate(v)}</span>{' '}{!sent && soon(r.due_from ?? v, v)}{' '}{!sent && !r.confirmed && !noneSure && <Status tone="none">Date not confirmed</Status>}</div> },
           ...(sent ? [{ title: 'Sent', dataIndex: 'sent_on', width: 200, render: (v: string | null, r: Line) => <div className="rq-due">{v ? formatDate(v) : ''}{' '}{v && v > r.due && <Status tone="warn">Late</Status>}</div> }] : []),
           ...(allOpen ? [] : [{ title: 'Status', key: 'st', width: 190, render: (_: unknown, r: Line) => <StateTag s={r.status} /> }]), { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
         ]} /></Sheet>

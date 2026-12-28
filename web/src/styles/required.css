@@ -24,3 +24,6 @@
 .rq-row .ant-form-item { margin-bottom: var(--ss-8); flex: 1 1 30%; min-width: 0; }
 .rq-row .ant-form-item:has(.ant-checkbox-wrapper) { flex: 0 0 auto; }
 .rq-row .ant-form-item:has(.ss-number) { flex: 0 1 96px; }
+
+.rq-todo li > :is(.rq-open, .ant-btn) { flex: none; font-weight: var(--ss-weight-strong); } /* own: the row actions of this list look alike */
+@media (max-width: 600px) { .rp-page .ss-short tbody > tr.ant-table-row .rq-due { row-gap: var(--ss-4); } }

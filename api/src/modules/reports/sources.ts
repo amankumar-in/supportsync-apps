@@ -58,7 +58,7 @@ function facts(at: Date): Record<string, FieldDef[]> {
       newest('current_coverage', 'Current coverage', 'coverage', (a) => coverageOf(a, `${a}.member_id`)),
       // Where the case stands in the agency's own workflow: the phase of its first open step, and that step. The stage of the case stays the standard one that plan files use.
       fact('workflow_phase', 'Workflow phase', 'text', (a) => stepOf(a, `coalesce((select ph->>'title' from jsonb_array_elements(wv.body->'phases') ph where ph->>'key' = ws.phase_key limit 1), ws.phase_key)`)), fact('workflow_step', 'Workflow step', 'text', (a) => stepOf(a, 'ws.title')),
-      fact('last_signed_contact', 'Last signed contact', 'date', lastSignedContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
+      fact('last_signed_contact', 'Last signed contact', 'date', lastSignedContactSql), fact('contacts_this_month', 'Signed contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
       fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
     ],
     training_assignment: [fact('first_member_contact', 'First member contact', 'date', (a) => `(select min(fn.service_date) from o_note fn where fn.agency_id = ${a}.agency_id and fn.author_id = ${a}.user_id and ${memberContactSql('fn')})`)],

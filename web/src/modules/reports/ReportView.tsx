@@ -67,6 +67,13 @@ function Releases({ rows }: { rows: ReleaseRow[] }) {
   );
 }
 
+/** A description that begins by saying the report's name again starts after it. */
+function unsaid(about: string | null | undefined, name: string) {
+  const at = about?.indexOf(':') ?? -1; const plain = (t: string) => t.replaceAll(':', '').trim().toLowerCase();
+  if (!about || at < 0 || plain(about.slice(0, at)) !== plain(name)) return about;
+  const rest = about.slice(at + 1).trim(); return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /** Each report starts afresh: its own filters, page and panels. */
 export function ReportViewPage() { const { id } = useParams(); return <ReportPage key={id} id={id!} />; }
 
@@ -121,7 +128,7 @@ function ReportPage({ id }: { id: string }) {
 
   return (
     <Page open className="ss-report rp-page">
-      <Head title={report.full_name} back={back} tab="Report" status={status} about={report.description} actions={<>
+      <Head title={report.full_name} back={back} tab="Report" status={status} about={unsaid(report.description, report.full_name)} actions={<>
         <MoreActions items={shelf.items(item, [
           ...(report.canChange ? [{ key: 'share', label: 'Name and sharing', onClick: () => setPanel(report.preset ? 'view' : 'share') }] : []),
           ...(named ? [{ key: 'named', label: 'Share with names', onClick: () => setPanel('named') }] : []),
@@ -158,7 +165,7 @@ function ReportPage({ id }: { id: string }) {
                 {answer}
                 {broken && <Sheet title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={openable} /><NotShownNote result={result} /></Sheet>}
                 {!broken && <NotShownNote result={result} />}
-                {records && <Sheet id="rp-names" title="List" count={result.details!.total} extra={tools}>{table}</Sheet>}
+                {records && <Sheet id="rp-names" title="List" count={short ? undefined : result.details!.total} extra={tools}>{table}</Sheet>}
                 </>}
               </div>
             )}
