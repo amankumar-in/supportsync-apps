@@ -23,7 +23,16 @@ describe.skipIf(!url)('signature requests', () => {
   }, 120_000);
   afterAll(async () => { await db?.pool.end().catch(() => undefined); });
 
+  /** An agency without a kind counts as a demo and sends nothing. Where a test is about what arrives, this one may send. */
+  const whileItMaySend = () => {
+    let before: string;
+    const reread = async () => { const { ctxForUser } = await import('../../src/modules/reports/store.js'); ana = (await ctxForUser(agencyId, ana.user.id))!; };
+    beforeAll(async () => { before = JSON.stringify((await db.query<any>(`select settings from agency where id = $1`, [agencyId]))[0].settings); await (await import('../sending.js')).allowSending(agencyId); await reread(); });
+    afterAll(async () => { await db.query(`update agency set settings = $2::jsonb where id = $1`, [agencyId, before]); await reread(); });
+  };
+
   describe('who may be sent a message', () => {
+    whileItMaySend();
     const refusal = async (r: any) => (await esign.sendRequest(ana, r.id)).links[0]!;
     it('sends through the one send function, by the channel the member agreed to', async () => {
       const m = await person({ ok_email: true }); const r = await draft(m); const link = await refusal(r);
@@ -215,6 +224,7 @@ describe.skipIf(!url)('signature requests', () => {
   });
 
   describe('after sending', () => {
+    whileItMaySend();
     it('corrects somebody who has not signed, hands the request over and takes their questions', async () => {
       const after = await import('../../src/modules/documents/sign-after.js');
       const r = await draft(await person(), [outsider('Pat Wrong') as any]); await esign.sendRequest(ana, r.id);
