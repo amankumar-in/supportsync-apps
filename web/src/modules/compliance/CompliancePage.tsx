@@ -62,7 +62,7 @@ function Items() {
   const manages = can('compliance.manage'); const open = q.data?.items ?? [];
   const tab = lists.some((l) => l.key === params.get('tab')) ? params.get('tab')! : 'open';
   const register = REGISTERS[tab];
-  const body = register ? <ObjectListPage key={tab} object={register} embedded openCreated />
+  const body = register ? <ObjectListPage key={tab} object={register} embedded openCreated untitled={tab === 'incidents' || tab === 'privacy'} />
     : tab === 'safety' ? <Safety /> : tab === 'emergency-access' ? <EmergencyAccessTab /> : tab === 'restricted-access' ? <RestrictedAccessTab /> : tab === 'support-access' ? <SupportAccessList />
       : tab === 'signals' ? <PrivacySignals /> : tab === 'service' ? <ServiceIncidents /> : tab === 'reports' ? <Reports />
         : <OpenItems items={open} loading={q.isLoading} show={show} setShow={setShow} manages={manages} />;
@@ -71,7 +71,7 @@ function Items() {
     <>
       <ComplianceFrame at={tab}
         actions={phone ? <MoreActions items={[{ key: 'concern', label: 'Report a concern', onClick: () => setReporting(true) }]} /> : <Button onClick={() => setReporting(true)}>Report a concern</Button>}
-        notice={<Notice of={[lacking?.length && (tab === 'open' || tab === 'grievances') ? { tone: 'warn', title: `No ${lacking.join(' or ')} set`, why: phone ? undefined : 'Some grievances get no due date, and new items are assigned to no one.', action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />}>
+        notice={<Notice of={[lacking?.length && (tab === 'open' || tab === 'grievances') ? { tone: 'warn', title: 'Compliance settings not finished', why: phone ? undefined : `No ${lacking.join(' or ')} set: some grievances get no due date, and new items are assigned to no one.`, action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />}>
         {body}
       </ComplianceFrame>
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}

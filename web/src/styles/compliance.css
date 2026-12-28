@@ -108,5 +108,17 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-figures dl { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-4) var(--ss-16); margin: 0; }
 .cp-figures dt { color: var(--ant-color-text-secondary); }
 .cp-figures dd { margin: 0; text-align: right; }
-.cp-page .ss-stack .cp-stack > * { overflow: visible; white-space: normal; }
+.cp-page .ss-stack .cp-stack > *, .cp-page .ss-short td[data-place='under'] .cp-stack > * { overflow: visible; white-space: normal !important; }
+.cp-setting { padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); }
+/* A list that is the whole view: its empty state has a heading, and its state switch starts on the edge of the words. */
+.cp-page .ss-list-embedded > :is(.pg-nothing, .dt-empty > .pg-nothing) h2 { font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+.cp-page .cp-bar > .ss-narrow:first-child { margin-inline-start: calc(-1 * var(--ss-12)); }
+/* A row of two lines: how it stands is level with its name, and only the name is heavy. */
+.cp-page .ss-short tbody > tr > td[data-place='right'] { align-self: start; }
+.cp-page .ss-stack .ss-has-card-title a.ss-row-link { font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 .cp-page .ss-stack td[data-place='act'] > .ant-btn { margin-inline-start: calc(-1 * var(--ss-8)); }
+/* The notice's one link stands close under its line: on a phone the banner took a third of the screen. */
+.cp-page .pg-notice .pg-notice-do { margin: 0; }
+.cp-page .ss-short td[data-place='under'] a { border: 0; text-decoration: none; }
+/* A word at the right of a part ends where the button above it does. */
+.cp-page .cp-flat.ant-btn { padding-inline: 0; } /* own: a word button at the right of a part ends where the button above it does */

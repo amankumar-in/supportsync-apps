@@ -21,7 +21,7 @@ export function Outages() {
   const q = useQuery({ queryKey: ['compliance', 'outages'], queryFn: () => act<Answer>('list_outages', {}) }); const [asking, setAsking] = useState<Partial<Outage> | null>(null); const [open, setOpen] = useState<string | null>(null); const d = q.data;
   if (!d) return q.isError ? <p className="cp-quiet">Outages could not be loaded.</p> : <Skeleton active />;
   return (
-    <Section title="Outages" extra={<Button data-saves onClick={() => setAsking({})}>Record outage</Button>}>
+    <Section title="Outages" extra={<Button data-saves type="link" className="cp-flat" onClick={() => setAsking({})}>Record outage</Button>}>
       {d.measured.length > 0 && <p className="cp-quiet">SupportSync noticed these itself. They are not recorded yet.</p>}
       {d.measured.map((m) => <div key={m.from} className="cp-bar"><span>SupportSync did not answer, {formatDateTime(m.from)} to {formatDate(m.from) === formatDate(m.to) ? formatClock(m.to) : formatDateTime(m.to)}.</span><Button data-saves size="small" onClick={() => setAsking({ started_at: m.from, ended_at: m.to, cause: 'system' })}>Record this outage</Button></div>)}
       {(d.outages.length > 0 || d.measured.length === 0) && <DataTable<Outage> rowKey="id" dataSource={d.outages} opens={{ run: (o) => setOpen(o.id) }} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Cause', 'Entered after', 'Paper log']} locale={{ emptyText: 'No outages recorded' }} columns={[
