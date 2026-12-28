@@ -26,7 +26,7 @@ export function MemberActions({ member }: { member: RecordRow }) {
 }
 export function MemberTab({ member }: { member: RecordRow }) {
   const { can } = useMeta();
-  return <div className="mpp-cards plc-stack">{(can('compliance.manage') || can('compliance.legal_hold')) && <HoldsOf member={member} />}{KINDS.filter(([o]) => can(`${o}.view`)).map(([object, label]) => <Panel key={object} title={`${label}s`}><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></Panel>)}</div>;
+  return <div className="plc-stack">{(can('compliance.manage') || can('compliance.legal_hold')) && <HoldsOf member={member} />}{KINDS.filter(([o]) => can(`${o}.view`)).map(([object, label]) => <Panel key={object} title={`${label}s`}><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></Panel>)}</div>;
 }
 /** A hold stops every deletion about the member. Only the people who place holds and run compliance are told. */
 function HoldsOf({ member }: { member: RecordRow }) {

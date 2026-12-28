@@ -40,7 +40,6 @@ import { StagePath } from './StagePath';
 import { isFilled, RecordDetails, Stamps } from './RecordDetails';
 import { RecordForm } from './RecordForm';
 import { OrRestricted } from '../modules/security/RestrictedRecords';
-import { TabParts } from './TabParts';
 import { placeAsked, Places, type Place } from './Places';
 import { memberAddress } from '../lib/member-places';
 
@@ -198,9 +197,9 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
 
   // A record known only by its number is headed by the member it is about; the program and the number stand under the name.
   const labels = record._labels as Record<string, string | null> | undefined; const person = object !== 'member' && number && record._name === number ? labels?.member_id : null;
-  const layout = layoutFor(object); const leads = Boolean(layout?.some((g) => g.lead));
-  // A general record (Folk on desktop, Attio on a phone): its facts in a narrow column that stays, the work around it in the wide part. A page that leads its own first tab (a member) keeps its own order.
-  const placed = placedLayout; const whole = !leads && !placed;
+  const layout = layoutFor(object);
+  // A general record (Folk on desktop, Attio on a phone): its facts in a narrow column that stays, the work around it in the wide part. A record with places (a person) has its own page (Places.tsx).
+  const placed = placedLayout; const whole = !placed;
   const typeField = whole ? def.fields.find((f) => f.key === 'type' && f.type === 'picklist' && isFilled(record, f)) : undefined; const statusField = whole ? def.fields.find((f) => f.key === 'status' && f.type === 'picklist' && f.key !== def.stageField && isFilled(record, f)) : undefined;
   const inHead = [def.nameField, ...(own ? own.shown ?? [] : [typeField?.key, statusField?.key])].filter((k): k is string => Boolean(k));
   const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
@@ -280,8 +279,6 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       {(asked || noMail || noVoicemail) && <span className="rc-asked">{asked ?? [noVoicemail && 'No voicemail', noMail].filter(Boolean).join(', ')}</span>}
     </span>
   ) : null;
-  // What is looked at seldom (history, who opened the record) opens from the menu of the head and has no tab until it is open.
-  const seldom = (layout ?? []).filter((g) => g.menu).flatMap((g) => g.tabs.filter((k) => items.some((i) => i.key === k)).map((k) => ({ key: `tab-${k}`, icon: <Icon name="list" />, label: g.labels?.[k] ?? items.find((i) => i.key === k)!.label, onClick: () => setTab(g.key, k) })));
   const places: Place[] = placed ? layout!.map((g) => ({ ...g, items: g.tabs.map((k) => items.find((i) => i.key === k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length) : [];
   const stands = placed ? placeAsked(places, tabKey, sub) : null; const nameNow = own?.title || String(record._name ?? ''); const listAbove = { to: listPath(def), label: def.plural }; const home = { to: `/o/${object}/${id}`, label: nameNow };
   // Up from a part to its place, from the place to the overview, from there to the list.
@@ -304,7 +301,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
                 ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
                 ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
                 ...(whole ? [{ key: 'info', icon: <Icon name="list" />, label: 'Record information', onClick: () => setInfo(true) }] : []),
-                ...seldom, ...sensitive.items, ...sendFor.items, ...inError.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
+                ...sensitive.items, ...sendFor.items, ...inError.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >
@@ -322,11 +319,11 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           {/* A fact stands once: the Details tab already lists these. */}
           {highlightFields.length > 0 && (Boolean(layout) || !detailsOpen) && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
           {extra.side}
-          {!leads && <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="side" allTo={own?.story ? `?tab=${own.story}` : undefined} />}
+          <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="side" allTo={own?.story ? `?tab=${own.story}` : undefined} />
         </>
       )}>
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} note={own?.stageNote} />}
-        <GroupedTabs record={record} object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" /> : undefined} />
+        <GroupedTabs object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} />
       </Columns>}
       <Modal title="Record information" open={info} onCancel={() => setInfo(false)} footer={null}><Stamps record={record} /></Modal>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
@@ -343,28 +340,9 @@ const STARTED_IN_HEAD: Record<string, string[]> = { member: ['outreach_attempt']
 
 type TabItem = { key: string; label: ReactNode; children: ReactNode };
 
-/** The parts of one tab, under each other: each a panel with its name, the first one open, the others one press away (Salesforce's related lists; a second row of tabs hid
- *  where one was and made a phone scroll sideways twice). A link that names a part (?sub=) opens that one. */
-function Parts({ items, at, onChange, closed }: { items: TabItem[]; at: string | null; onChange: (key: string | null) => void; closed?: boolean }) {
-  const [open, setOpen] = useState<string[]>(at ? [at] : closed ? [] : [items[0]!.key]);
-  useEffect(() => { if (at) setOpen((was) => (was.includes(at) ? was : [...was, at])); }, [at]);
-  return (
-    <div className="rc-parts">
-      {items.map((i) => {
-        const on = open.includes(i.key);
-        return (
-          <section key={i.key} id={`part-${i.key}`} className={`pg-panel rc-part${on ? ' is-open' : ''}`}>
-            <h2><button type="button" aria-expanded={on} onClick={() => { setOpen(on ? open.filter((k) => k !== i.key) : [...open, i.key]); if (!on) onChange(i.key === items[0]!.key ? null : i.key); }}><span>{i.label}</span><Icon name={on ? 'up' : 'down'} size={12} /></button></h2>
-            {on && <div className="pg-panel-body">{i.children}</div>}
-          </section>
-        );
-      })}
-    </div>
-  );
-}
 const pane = (children: ReactNode) => <div className="pg-panel rc-pane"><div className="pg-panel-body">{children}</div></div>;
 
-/** One row of tabs. A record type with a layout has a few groups; a group with several parts shows them under each other (Parts). Old links that name a single part (?tab=chart-notes) open the group that holds it. */
+/** One row of tabs. A record type with a layout has a few groups; a group with several parts shows them under each other, each a panel. Old links that name a single part (?tab=chart-notes) open the group that holds it. */
 /** What stands around a record, as short lists with their counts: the newest three of each kind, and the way to all of them. A kind with nothing takes no room. */
 function Around({ def, id, of, counts, tabs, onTab }: { def: ObjectDef; id: string; of: string; counts?: Record<string, number>; tabs: string[]; onTab: (key: string) => void }) {
   const { can, object: getObject } = useMeta(); const [adding, setAdding] = useState<{ object: string; field: string } | null>(null);
@@ -416,23 +394,22 @@ function MainContact({ def, id }: { def: ObjectDef; id: string }) {
   if (!main) return null;
   return <span><Link to={`/o/contact/${main.id}`}>{String(main._name ?? '')}</Link>{typeof main.job_title === 'string' && main.job_title ? `, ${main.job_title}` : ''}</span>;
 }
-function GroupedTabs({ record, object, tabKey, subKey, onChange, items, after }: { record: RecordRow; object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[]; /** What happened, under a page that leads its tab: there it is part of the story, not a column beside it. */ after?: ReactNode }) {
+function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[] }) {
   const groups = layoutFor(object); useWholeTabs('.rc-tabs');
   if (!groups) return <Tabs className="rc-tabs" activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items.map((i) => ({ ...i, children: pane(i.children) }))} destroyOnHidden />;
   const byKey = new Map(items.map((i) => [i.key, i]));
   const all = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);
   const holding = (key: string | null) => all.find((g) => g.key === key) ?? all.find((g) => g.items.some((i) => i.key === key));
   // A link that names only a part (?sub=) arrives in the tab that holds the part, wherever it stands now.
-  const named = holding(tabKey); const group = (subKey && !named?.items.some((i) => i.key === subKey) ? all.find((g) => g.items.some((i) => i.key === subKey)) : undefined) ?? named ?? all[0]!; const filled = all.filter((g) => !g.menu || g.key === group.key);
-  const sub = subKey ?? (group.key !== tabKey ? tabKey : null);
+  const named = holding(tabKey); const group = (subKey && !named?.items.some((i) => i.key === subKey) ? all.find((g) => g.items.some((i) => i.key === subKey)) : undefined) ?? named ?? all[0]!;
   return (
     <Tabs
       className="rc-tabs" activeKey={group.key} destroyOnHidden
-      onChange={(key) => onChange(key === filled[0]!.key ? null : key, null)}
-      items={filled.map((g) => ({
+      onChange={(key) => onChange(key === all[0]!.key ? null : key, null)}
+      items={all.map((g) => ({
         // A group that is one tab keeps that tab's own label, with its count.
         key: g.key, label: g.items.length === 1 && g.items[0]!.key === g.key ? g.items[0]!.label : g.label,
-        children: g.items.length === 1 ? pane(g.items[0]!.children) : g.lead ? <>{g.items[0]!.children}{after}<Parts key={g.key} closed at={g.key === group.key && g.items.slice(1).some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items.slice(1)} /></> : g.open ? <TabParts key={g.key} object={object} record={record} group={g} items={g.items} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} lead={g.key === filled[0]!.key} /> : <Parts key={g.key} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items} />,
+        children: g.items.length === 1 ? pane(g.items[0]!.children) : <div className="plc-stack">{g.items.map((i) => <Panel key={i.key} title={i.label}>{i.children}</Panel>)}</div>,
       }))}
     />
   );

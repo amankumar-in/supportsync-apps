@@ -18,7 +18,6 @@ import './places';
 import { Waitlist } from './Waitlist';
 import { useNextStep } from './next-step';
 import '../../styles/members.css';
-import '../../styles/relationships.css';
 import '../../styles/member.css';
 import { EligibilityMarker } from '../eligibility/Marker';
 import { registerSectionAction, type RecordGroup } from '../registry';
@@ -75,7 +74,7 @@ const useOpensMember = (episode: RecordRow | undefined) => { const id = episode?
 registerTabsLeftOut('episode', ['appointments', ...['outreach_attempt', 'authorization', 'note', 'task', 'care_plan', 'form_response', 'plan_form', 'referral', 'referral_out', 'service_line'].map((o) => `rel-${o}-episode_id`)], useOpensMember);
 // Old names of tabs and places on a member's page, and where each stands now. A name of a part (?tab=chart-notes) needs no line here: it opens the place that holds the part (platform/Places.tsx).
 registerMovedTabs('member', {
-  'case#authorization': 'authorization', 'case#plan-forms': 'case-forms', authorizations: 'rel-authorization-member_id', 'plan-forms': 'case-forms',
+  'case#authorization': 'authorization', 'case#plan-forms': 'case-forms', authorizations: 'rel-authorization-member_id', 'plan-forms': 'case-forms', 'rel-member_address-member_id': 'relationships',
   consents: 'chart-consents', summary: 'chart-summary', medications: 'med-record', contacts: 'relationships', cases: 'rel-episode-member_id', workflow: 'case-workflow', program: 'case-program',
   care: 'overview', schedule: 'visits', profile: 'person', record: 'person', chart: 'health', more: 'story',
 });
@@ -97,9 +96,9 @@ registerRecordLayout('member', [
   place('medicines', 'pill', ['med-record'], { 'med-record': 'bare' }, {}, HEALTH),
   place('orders', 'flask', ['orders'], { orders: 'bare' }, {}, HEALTH),
   place('coverage', 'shield', ['eligibility'], { eligibility: 'bare' }, {}, MONEY),
-  place('authorization', 'seal', ['case-authorization', 'case-forms', 'rel-authorization-member_id'], { 'case-authorization': 'bare', 'case-forms': 'bare' }, { 'rel-authorization-member_id': 'All authorizations', 'case-forms': 'Forms of the health plan' }, MONEY),
+  place('authorization', 'seal', ['case-authorization', 'case-forms', 'rel-authorization-member_id'], { 'case-authorization': 'bare', 'case-forms': 'bare' }, { 'rel-authorization-member_id': 'Full list with filters', 'case-forms': 'Forms of the health plan' }, MONEY),
   place('charges', 'billing', ['billing'], { billing: 'bare' }, {}, MONEY),
   place('documents', 'documents', ['chart-consents', 'rel-document-member_id', 'prior-records'], { 'chart-consents': 'bare', 'rel-document-member_id': 'card' }, { 'rel-document-member_id': 'Files' }, PAPERS),
-  place('person', 'person', ['relationships', 'details', 'member-app', 'rel-member_address-member_id'], { relationships: 'bare', details: 'bare', 'member-app': 'bare' }, { 'rel-member_address-member_id': 'Other addresses' }, PAPERS),
-  place('story', 'briefcase', ['case-program', 'case-details', 'timeline', 'activity', 'rel-episode-member_id', 'foster', 'rel-referral-member_id', 'history', 'openings', 'compliance'], { 'case-program': 'bare' }, { 'case-program': 'The program’s work', 'case-details': 'Dates and details of the case', timeline: 'Timeline of all records', 'rel-episode-member_id': 'All cases', 'rel-referral-member_id': 'Incoming referrals', history: 'Changes to this record', openings: 'Who opened this record', compliance: 'Records requests, complaints and incidents' }, PAPERS),
+  place('person', 'person', ['relationships', 'member-app', 'details'], { relationships: 'bare', details: 'bare', 'member-app': 'bare' }, {}, PAPERS),
+  place('story', 'briefcase', ['case-program', 'case-details', 'timeline', 'activity', 'rel-episode-member_id', 'foster', 'rel-referral-member_id', 'history', 'openings', 'compliance'], { 'case-program': 'bare', 'case-details': 'own', foster: 'own', compliance: 'own' }, { 'case-program': 'The program’s work', 'case-details': 'Dates and details of the case', timeline: 'Timeline of all records', 'rel-episode-member_id': 'All cases', 'rel-referral-member_id': 'Incoming referrals', history: 'Changes to this record', openings: 'Who opened this record', compliance: 'Records requests, complaints and incidents' }, PAPERS),
 ]);

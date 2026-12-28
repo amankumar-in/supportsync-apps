@@ -130,3 +130,10 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-menu p { margin: 0; grid-column: 1 / -1; color: var(--ant-color-text-secondary); }
 @media (max-width: 900px) { .cd-menu { width: 100%; } .cd-menu li > :is(a, button) { min-height: var(--ss-48); } }
 @media (max-width: 600px) { .cd-menu-groups { grid-template-columns: minmax(0, 1fr); } }
+/* On a phone the buttons of a row go under its words, as wide as they are; only a menu of dots stays at its end. */
+@media (max-width: 600px) {
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex-basis: 100%; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 1 1 100%; flex-wrap: wrap; box-sizing: border-box; padding: 0 var(--ss-12) var(--ss-12) calc(var(--ss-48) + var(--ss-16)); }
+  .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
+}

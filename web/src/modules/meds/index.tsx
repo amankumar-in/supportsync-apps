@@ -17,6 +17,6 @@ registerModule({ routes: [
 ] });
 
 registerRecordExtras('member', (record, _def, can) => ({ tabs: [
-  ...(can('feature.medications') ? [{ key: 'med-record', label: 'Medication record', children: <MedRecordTab member={record} /> }] : []),
+  ...(can('medication.view') || can('feature.medications') || can('prescription.view') ? [{ key: 'med-record', label: 'Medicines', children: <MedRecordTab member={record} /> }] : []),
   ...(can('clinical_order.view') ? [{ key: 'orders', label: 'Orders and results', children: <MemberOrdersTab member={record} /> }] : []),
 ] }));

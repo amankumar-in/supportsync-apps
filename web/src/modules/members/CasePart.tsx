@@ -50,7 +50,7 @@ export function CasePart({ member, part }: { member: RecordRow; part: 'workflow'
   if (part !== 'details') return <>{parts.flatMap((p) => p.tabs ?? []).find((t) => t.key === part)?.children ?? <Nothing title="Nothing here for this case" />}</>;
   const sides = parts.filter((p) => p.side);
   return (
-    <div className="mpp-cards plc-stack">
+    <div className="plc-stack">
       <PlaceActions>
         {parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>)}
         {review.items.map((item) => (item && 'label' in item && 'onClick' in item ? <Button key={String(item.key)} onClick={() => (item.onClick as () => void)()}>{item.label}</Button> : null))}

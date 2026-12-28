@@ -102,9 +102,9 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
   const alerts: Array<{ text: string; path: string; on?: string; kind?: 'authorization' }> = [];
   const lead = authSettings(ctx.agency).alertDays[0]!;
   const missed = ctx.can('calendar_event.view') ? await safe(async () => withoutClosed((await listRecords(ctx, 'calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'eq', value: 'no_show' }, { field: 'start_at', op: 'gte', value: addDays(today, -30) }], pageSize: 20 })).records), []) : [];
-  if (missed.length) alerts.push({ text: `${count(missed.length, 'missed appointment')} in 30 days`, path: `/o/member/${memberId}?tab=timeline` });
+  if (missed.length) alerts.push({ text: `${count(missed.length, 'missed appointment')} in 30 days`, path: `/o/member/${memberId}?tab=visits` });
   const ending = consents.filter((c) => c.status === 'expiring');
-  if (ending.length) alerts.push({ text: `${count(ending.length, 'consent')} expiring`, path: `/o/member/${memberId}?tab=chart-consents` });
+  if (ending.length) alerts.push({ text: `${count(ending.length, 'consent')} expiring`, path: `/o/member/${memberId}?tab=documents` });
   const releases = consents.filter((c) => c.type === 'release_of_information' && ['active', 'expiring'].includes(String(c.status)));
 
   const auths = await safe(async () => withoutClosed((await listRecords(ctx, 'authorization', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'start_date', dir: 'desc' }], pageSize: 20 })).records), [] as RecordRow[]);
@@ -134,7 +134,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
   const holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null; /** The task among those listed that asks for the same thing, so that the page names it once. */ task_id?: string | null; /** That task's day: a hold whose task is late says so where it stands. */ due?: string | null }> = [];
   // A coverage hold names who settles it (ELIG-090): the person with the coverage task, or else whoever leads the case.
   const [settles] = episode ? await query<{ name: string }>(`select u.name from "user" u where u.id = coalesce((select t.assignee_id from o_task t where t.agency_id = $1 and t.source_key = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') limit 1), $3)`, [ctx.agency.id, `episode:${String(episode.id)}:coverage`, episode.care_manager_id ?? null]) : [];
-  const covered = (reason: string) => holds.push({ kind: 'Coverage', reason, link: `/eligibility?member=${memberId}`, owner: settles?.name ?? null });
+  const covered = (reason: string) => holds.push({ kind: 'Coverage', reason, link: `/o/member/${memberId}?tab=coverage&add=check`, owner: settles?.name ?? null });
   if (coverage && coverage.active === false) covered(`The latest eligibility check (${longDay(coverage.run_at)}) says coverage is not active.`);
   else if (coverage && coverage.active === null) covered(`The latest eligibility check (${longDay(coverage.run_at)}) gave no clear answer.`);
   else if (coverage && episode && stage !== 'closed' && episode.payer_id && coverage.payer_id && coverage.payer_id !== episode.payer_id) covered('Plan not verified: the latest eligibility check was with another payer than the case’s health plan.');
@@ -153,7 +153,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
   // A problem that holds several charges is said once, with whoever puts it right; the rest is one number.
   const shared = (await safe(async () => blockers(ctx, { memberId }), [] as Blocker[])).filter((b) => b.kind !== 'charge'); const chargeList = ctx.can('service_line.view') ? `/billing/charges?show=held&member=${memberId}` : null;
-  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? (b.link_to ? `/o/authorization/${b.link_to}` : `/o/member/${memberId}?tab=case-authorization`) : chargeList, owner: b.owner, ...(await safe(async () => { const id = await taskOf(ctx, b); const task = id ? tasks.records.find((t) => t.id === id) : undefined; return { task_id: task ? id : null, due: task?.due_date ? String(task.due_date).slice(0, 10) : null }; }, { task_id: null, due: null })) });
+  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? (b.link_to ? `/o/authorization/${b.link_to}` : `/o/member/${memberId}?tab=authorization`) : chargeList, owner: b.owner, ...(await safe(async () => { const id = await taskOf(ctx, b); const task = id ? tasks.records.find((t) => t.id === id) : undefined; return { task_id: task ? id : null, due: task?.due_date ? String(task.due_date).slice(0, 10) : null }; }, { task_id: null, due: null })) });
   const named = shared.length ? (await query<{ n: number }>(`select count(distinct l.id)::int as n from o_service_line l join billing_fix f on f.line_id = l.id and f.problem = any($3::text[]) where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.status = 'held'`, [ctx.agency.id, memberId, shared.map((b) => b.key)]))[0]!.n : 0;
   const rest = (charges[0]?.n ?? 0) - named;
   // The care team reads that money waits, as a number; the list of charges opens for who bills.

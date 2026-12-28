@@ -38,7 +38,4 @@
   .mhl .mb-all { display: inline-flex; align-items: center; padding-top: 0; }
   .mhl .cd-row-end { max-width: 40%; }
   /* Two buttons do not fit beside the words: they stand under them, in line with them. */
-  :is(.mhl-nones, .mhl-decide) .cd-rows > li.has-acts { flex-wrap: wrap; }
-  :is(.mhl-nones, .mhl-decide) .cd-row-acts { flex: 1 1 100%; padding: 0 var(--ss-12) var(--ss-12) 64px; }
-  :is(.mhl-nones, .mhl-decide) .cd-row-acts .ant-btn { min-height: 44px; }
 }

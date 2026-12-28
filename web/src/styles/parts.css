@@ -332,15 +332,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rc-tabs > .ant-tabs-nav { margin: 0 0 var(--ss-16); }
 .rc-tabs > .ant-tabs-nav::before { border-color: var(--ss-rule); }
 .rc-pane { border-top: 0; padding-top: 0; }
-.rc-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid var(--ss-line); }
-.rc-part { padding-block: 0; }
-.rc-part:first-child { border-top: 0; }
-.rc-part > h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
-.rc-part > h2 > button { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: 52px; box-sizing: border-box; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
-.rc-part > h2 > button:hover { color: var(--ant-color-link); }
-.rc-part > h2 .ss-icon { color: var(--ant-color-text-tertiary); }
-.rc-part > h2 .pg-count { font-weight: 600; }
-.rc-part > .pg-panel-body { padding-top: var(--ss-4); }
 /* The head of a member (modules/members/Head.tsx): who, what must not be missed, the case. */
 .mh { display: grid; gap: 2px; margin-top: 2px; color: var(--ant-color-text-secondary); }
 .mh p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) 0; margin: 0; }

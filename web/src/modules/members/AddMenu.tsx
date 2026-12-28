@@ -39,7 +39,7 @@ export function AddMenu({ member, name, on }: { member: RecordRow; /** What the 
       { title: 'Papers and people', items: [
         can('consent.create') && { key: 'consent', icon: 'signature', label: 'Ask for a signature', words: 'consent release ascmi sign', to: at('documents', 'consent') },
         can('document.create') && { key: 'file', icon: 'upload', label: 'Upload a document', words: 'file scan photo', to: at('documents', 'file') },
-        can('referral_out.create') && { key: 'refer', icon: 'referrals', label: 'Refer to another service', words: 'referral food housing ride', to: `/referrals-out?new=1&${about}` },
+        can('referral_out.create') && { key: 'refer', icon: 'referrals', label: 'Refer to another service', words: 'referral food housing ride', to: at('referrals', 'refer') },
         can('member_contact.create') && { key: 'person', icon: 'group', label: 'Add family or a helper', words: 'relative emergency contact caregiver doctor', to: at('person', 'person') },
         can('member_address.create') && { key: 'address', icon: 'home', label: 'Add another address', words: 'mailing temporary', to: at('person', 'address') },
       ] },

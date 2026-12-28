@@ -103,7 +103,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   const recheck = Number(payer?.eligibility_recheck_days) > 0 ? Number(payer!.eligibility_recheck_days) : 30;
   const check = member && payer ? await first<{ active: boolean | null; run_at: Date }>(
     `select active, run_at from o_eligibility_check c where agency_id = $1 and member_id = $2 and payer_id = $3 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [A, member.id, payer.id]) : null;
-  const eligFix: Fix | undefined = member ? { label: 'Check eligibility', path: `/eligibility?member=${member.id}` } : referral ? { label: 'Open the referral', path: `/referrals/${referral.id}` } : undefined;
+  const eligFix: Fix | undefined = member ? { label: 'Check eligibility', path: `/o/member/${member.id}?tab=coverage&add=check` } : referral ? { label: 'Open the referral', path: `/referrals/${referral.id}` } : undefined;
   let identity: Subject['identity'];
   if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${usDays(agencyDay(ctx, check.run_at) ?? '')}.`, basis: { type: 'payer', source: 'Eligibility check', by: null, on: agencyDay(ctx, check.run_at) } };
   else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${usDays(agencyDay(ctx, referral.identity_confirmed_at) ?? '')}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.`, basis: { type: 'checked', source: 'Referral', by: str(referral.identity_confirmed_how), on: agencyDay(ctx, referral.identity_confirmed_at) } };

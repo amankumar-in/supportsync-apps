@@ -39,7 +39,7 @@ export function MemberActions({ member }: { member: RecordRow }) {
 export function MemberTab({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const q = useFoster(member.id); if (!q.data) return <Skeleton active />; const by = { fixedFilters: [{ field: 'member_id', op: 'eq' as const, value: member.id }], defaults: { member_id: member.id }, defaultLabels: { member_id: String(member._name ?? '') } };
   return (
-    <div className="mpp-cards plc-stack">
+    <div className="plc-stack">
       <Panel title="Placements" count={q.data.placements.length || undefined}><PlacementHistory rows={q.data.placements} /></Panel>
       <Panel title="Requests for a home" count={q.data.requests.length || undefined} extra={<MemberActions member={member} />}>
         {q.data.requests.length ? <Rows items={q.data.requests.map((r) => { const late = ['open', 'accepted'].includes(r.status) && r.needed_by < agencyToday(); return { key: r.id, day: r.needed_by, past: !['open', 'accepted'].includes(r.status), title: `Request ${r.number}`, note: `Needed by ${formatDate(r.needed_by)}`, end: <span className="mpp-acts">{late && <Status tone="bad">Overdue</Status>}<StatusTag list="foster_request_status" value={r.status} /></span>, to: `${PATHS.foster_request}/${r.id}` }; })} /> : <Nothing title="No home was asked for yet." />}

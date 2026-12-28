@@ -29,9 +29,6 @@
   .mpp-two, .mpp-ticks.ant-checkbox-group { grid-template-columns: minmax(0, 1fr); }
   .mpp-dates > .ant-picker { flex: 1; width: auto; }
   /* A row with a button of its own: the words keep the whole width, the button stands under them. */
-  .mpp-rows .cd-rows > li.has-acts:has(.cd-row-acts > .ant-btn:not(.ant-btn-icon-only)) { flex-wrap: wrap; padding-bottom: var(--ss-8); }
-  .mpp-rows .cd-rows > li.has-acts:has(.cd-row-acts > .ant-btn:not(.ant-btn-icon-only)) > .cd-row { flex-basis: 100%; }
-  .mpp-rows .cd-rows > li.has-acts:has(.cd-row-acts > .ant-btn:not(.ant-btn-icon-only)) > .cd-row-acts { padding-inline-start: 64px; }
 }
 
 /* The fields of a record inside a card: groups with a small title, the name over the value, two or three beside each other. A press on a value changes it. */
@@ -65,8 +62,6 @@ section.mpp-part + section.mpp-part { margin-top: var(--ss-16); padding-top: var
 .mpp-made > p { margin: 0; }
 
 /* Case and history. A part that opens alone is wrapped in one card (platform/Places.tsx); a part that is itself a page of cards takes that card away and stands on the ground. */
-.pg-cards .plc-part > .pg-panel:has(> .pg-panel-body > .mpp-cards) { padding: 0; border-radius: 0; background: none; box-shadow: none; }
-.pg-cards .pg-panel > .pg-panel-body > .mpp-cards .pg-panel { padding: var(--ss-16) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 .mpp-why { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
 .mpp-find { display: flex; align-items: center; gap: var(--ss-8); }
 .mpp-find > .ant-input-search { flex: 1; max-width: var(--ss-panel); }

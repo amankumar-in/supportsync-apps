@@ -17,13 +17,15 @@ import '../styles/places.css';
 export interface PlacePart { key: string; label: ReactNode; children: ReactNode }
 export interface Place extends RecordGroup { items: PlacePart[] }
 
+/** A part that is a row at the end of its place and opens alone. */
+const onRow = (p: Place, i: PlacePart) => p.items.length > 1 && (!p.show?.[i.key] || p.show[i.key] === 'own');
 /** What stands on the page for an address: the place, and the part of it that is open alone. An old address names a part (?tab=chart-notes) or a part of a place (?sub=): both lead to the place that holds it now. */
 export function placeAsked(places: Place[], tab: string | null, sub: string | null): { place: Place; alone: PlacePart | null; at: string | null } {
   const holds = (part: string | null) => places.find((p) => p.items.some((i) => i.key === part));
   const byName = places.find((p) => p.key === tab); const place = (sub && !byName?.items.some((i) => i.key === sub) ? holds(sub) : undefined) ?? byName ?? holds(tab) ?? places[0]!;
   const part = [sub, tab === place.key ? null : tab].find((k) => k && place.items.some((i) => i.key === k)) ?? null;
   const item = place.items.find((i) => i.key === part) ?? null;
-  return { place, at: part, alone: item && !place.show?.[item.key] && place.items.length > 1 ? item : null };
+  return { place, at: part, alone: item && onRow(place, item) ? item : null };
 }
 /** The address of a place, or of one part of it. The chosen case stays with the person from place to place; everything else of the old address belonged to the place it named. */
 export const placeHref = (path: string, asked: URLSearchParams, place: Place, first: boolean, part?: string) => {
@@ -68,8 +70,8 @@ export function Places({ object, record, places, tab, sub, side, name }: { objec
     const watch = new ResizeObserver(go); if (top.current) watch.observe(top.current); const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']; const stop = () => { watch.disconnect(); window.clearTimeout(timer); for (const e of events) window.removeEventListener(e, stop); };
     const timer = window.setTimeout(stop, 3000); for (const e of events) window.addEventListener(e, stop, { passive: true }); return stop;
   }, [at, alone, place]);
-  const rest = alone ? [] : place.items.filter((i) => !place.show?.[i.key] && place.items.length > 1);
-  const body = alone ? <Shown item={alone} as={place.show?.[alone.key] ?? 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] ?? 'bare'} alone={place.items.length === 1} />);
+  const rest = alone ? [] : place.items.filter((i) => onRow(place, i));
+  const body = alone ? <Shown item={alone} as={place.show?.[alone.key] === 'own' ? 'bare' : 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] === 'card' ? 'card' : 'bare'} alone={place.items.length === 1} />);
   const list = <List places={places} at={place} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1;
   return (
     <div className="plc" ref={top}>

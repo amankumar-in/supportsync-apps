@@ -53,8 +53,6 @@
 /* The rows of these places have buttons of their own. On a phone a button in words takes the line under the row, and so does a state; the dots stay at the end of it. */
 .mc-place .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
 @media (max-width: 600px) {
-  .mc-place .cd-rows > li.has-acts { flex-wrap: wrap; }
-  .mc-place .cd-row-acts:has(> :is(a, .ant-btn:not(.ant-btn-icon-only))) { flex: 0 0 100%; box-sizing: border-box; padding: 0 var(--ss-12) var(--ss-12) 60px; }
   .mc-place .cd-row { flex-wrap: wrap; }
   .mc-place .cd-row-words { flex: 1 1 0; }
   .mc-place .cd-row-end:has(.pg-tag) { order: 3; flex: 0 0 100%; max-width: none; box-sizing: border-box; padding-inline-start: 52px; text-align: start; }

@@ -27,9 +27,4 @@
 @media (max-width: 900px) { .iv-else { margin-top: calc(var(--ss-4) * -1); } }
 /* On a phone the button of a row stands under its words, so that neither is squeezed. */
 @media (max-width: 600px) {
-  .ma-list .cd-rows > li.has-acts { flex-wrap: wrap; }
-  .ma-list .cd-rows > li.has-acts > .cd-row { flex-basis: 100%; }
-  .ma-list .cd-row-acts { width: 100%; box-sizing: border-box; padding: 0 var(--ss-12) var(--ss-12) calc(var(--ss-48) + var(--ss-16)); }
-  .ma-list .cd-row-acts > :is(a, .ant-btn):first-child { flex: 1; }
-  .ma-list .cd-row-acts > a > .ant-btn { width: 100%; }
 }
