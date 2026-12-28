@@ -435,17 +435,17 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const put = (f: Filter[]) => { setFilters(f); setPage(1); }; const added = look ? besides(filters, activeView) : filters;
   /** What the word Filter counts: in a look, what was set beside the chosen view. */
   const shownCount = look ? countFilters(besides(completeFilters, activeView), completeWithin) : filterCount; const [pickingColumns, setPickingColumns] = useState(false);
+  const layoutPick = def.stageField && !embedded && (
+        <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
+      );
   const filterDrop = (
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
-        content={<>{look && <div className="lk-picks">{listSwitchFor(object)}{match === 'and' && <LookPicks picks={picks} filters={filters} onChange={put} />}</div>}<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />{look && wide && <Button type="text" className="lk-columns" icon={<Icon name="columns" />} onClick={() => { setFilterOpen(false); setPickingColumns(true); }}>Choose columns</Button>}</>}
+        content={<>{look && <div className="lk-picks">{listSwitchFor(object)}{match === 'and' && <LookPicks picks={picks} filters={filters} onChange={put} />}{!wide && layoutPick}</div>}<FilterBuilder start={!look} object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />{look && wide && <Button type="text" className="lk-columns" icon={<Icon name="columns" />} onClick={() => { setFilterOpen(false); setPickingColumns(true); }}>Choose columns</Button>}</>}
       >
         <Button type={embedded ? 'default' : 'text'} icon={<Icon name="filter" />} className={shownCount ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{shownCount > 0 && <b>{shownCount}</b>}</Button>
       </Drop>
   );
-  const layoutPick = def.stageField && !embedded && (
-        <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
-      );
   const columnsDrop = (wide || layout === 'board') && <Drop end {...(look && layout === 'table' ? { open: pickingColumns, onOpen: setPickingColumns } : {})} title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser away={away} always={own && values && !inRecord ? own.title : look?.own.find((c) => c.wide && ownOf[c.key])?.title} def={def} columns={columns} extra={look ? { all: look.own.filter((c) => !c.wide && ownOf[c.key]), off: offColumns[object] ?? [], set: (off) => setOffColumns({ ...offColumns, [object]: off }) } : undefined} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { if (look) setOffColumns({ ...offColumns, [object]: [] }); chooseColumns(startColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
         {/* In a look the filter panel leads here: the panel opens where the bar ends. */}
         {look && layout === 'table' ? <span className="lk-here" aria-hidden /> : <Button type="text" icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />}
@@ -488,8 +488,8 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const lookSearch = look && !none && (
     <>
       <div className="ss-list-toolbar lk-bar">
-        <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder={look.search} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${called?.items ?? def.plural}`} />
-        {layoutPick}
+        <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder={wide ? look.search : `Search ${called?.items ?? itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${called?.items ?? def.plural}`} />
+        {wide && layoutPick}
         {filterDrop}
         <span className="ls-sort-slot" />
         {columnsDrop}{inName && more}

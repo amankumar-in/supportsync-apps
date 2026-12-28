@@ -1,4 +1,4 @@
-// Members and their cases are the same people seen two ways: one row per person, or one row per case. One page, one address (/o/member, ?by=case), one choice beside the search of both.
+// Members and their cases are the same people seen two ways: one row per person, or one row per case. One page, one address (/o/member, ?by=case), one choice on top of the filters of both.
 // What was searched, filtered and sorted goes along where both lists know it; what only one of them knows is named when it is left behind.
 import { App } from 'antd';
 import { useLocation, useNavigate } from 'react-router';

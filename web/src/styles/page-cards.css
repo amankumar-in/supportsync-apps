@@ -172,4 +172,4 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
 }
 /* A head whose buttons stand in the bar is as high as its title. */
-.pg-cards:not(.rc-placed) > .pg-head:not(:has(> .pg-actions > *)) { min-height: 0; margin-bottom: var(--ss-20); }
+@media (min-width: 601px) { .pg-cards:not(.rc-placed) > .pg-head:not(:has(> .pg-actions > *)) { min-height: 0; margin-bottom: var(--ss-20); } }

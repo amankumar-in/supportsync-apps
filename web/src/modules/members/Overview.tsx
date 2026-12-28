@@ -39,18 +39,18 @@ function NoCase({ member }: { member: RecordRow }) {
     <div className="mb-stack">
       {step && <Band calm mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
       <Nones items={[{ key: 'case', icon: 'flag', title: 'No open case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}.`, action: can('referral.view') || can('episode.create') ? <OpenCase member={member} /> : undefined }]} />
-      <Coming member={member} today={agencyToday()} />
+      <Coming member={member} today={agencyToday()} led={step?.title} />
     </div>
   );
 }
 
 /** Visits, steps of the case and tasks by day: what is late, then today, then later. The task that leads the page is not said again. */
-function Coming({ member, d, today }: { member: RecordRow; d?: Overview; today: string }) {
+function Coming({ member, d, today, led }: { member: RecordRow; d?: Overview; today: string; /** The task that leads the page of a member without a case. */ led?: string }) {
   const { personName, can, meta } = useMeta(); const id = String(member.id);
   const visits = useRecords('calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: id }, { field: 'start_at', op: 'gte', value: `${today}T00:00:00` }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }], pageSize: 2 }, can('calendar_event.view')).data?.records ?? [];
   const open = useRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, can('task.view')); const total = open.data?.total ?? d?.tasks.total ?? 0;
   type Task = Overview['tasks']['rows'][number]; const rows = ((open.data?.records as Task[] | undefined) ?? d?.tasks.rows ?? []);
-  const tasks = rows.filter((t, i, all) => d?.lead?.link !== `/tasks?task=${t.id}` && t.subject !== d?.lead?.title && !d?.holds.some((h) => h.task_id === t.id) && all.findIndex((x) => x.subject === t.subject) === i);
+  const tasks = rows.filter((t, i, all) => d?.lead?.link !== `/tasks?task=${t.id}` && t.subject !== (d?.lead?.title ?? led) && !d?.holds.some((h) => h.task_id === t.id) && all.findIndex((x) => x.subject === t.subject) === i);
   const who = (u: string | null) => (u ? (u === meta.user.id ? 'You' : personName(u)) : 'Unassigned');
   const items: Array<RowItem & { on: string; first: number }> = [
     ...visits.map((v) => { const at = zoned(String(v.start_at)); return { key: `v-${String(v.id)}`, on: at.format('YYYY-MM-DD'), first: 1, day: at.format('YYYY-MM-DD'), title: String(v._labels?.appointment_type_id ?? v.title ?? 'Visit'), note: `${at.format('dddd')}, ${formatClock(String(v.start_at))}${v.staff_id ? `, ${who(String(v.staff_id))}` : ''}`, to: `/calendar?date=${at.format('YYYY-MM-DD')}&event=${encodeURIComponent(String(v.id))}` }; }),
@@ -59,7 +59,7 @@ function Coming({ member, d, today }: { member: RecordRow; d?: Overview; today: 
   ].sort((x, y) => x.on.localeCompare(y.on) || x.first - y.first);
   return (
     <Panel title="Coming up" extra={<span className="mb-links">{can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>Book visit</Link>}{can('task.create') && <Link to="?add=task">Add task</Link>}</span>}>
-      {items.length ? <Rows items={items.slice(0, 5)} /> : <p className="mb-none">{d?.lead ? 'Nothing else is planned.' : 'Nothing is planned. Book visit or add a task.'}</p>}
+      {items.length ? <Rows items={items.slice(0, 5)} /> : <p className="mb-none">{d?.lead || led ? 'Nothing else is planned.' : 'Nothing is planned. Book visit or add a task.'}</p>}
       {total > 0 && <Link className="mb-all" to={memberAddress(id, 'tasks')}>{total === 1 ? 'Open the task list' : `All ${total} tasks`}</Link>}
     </Panel>
   );

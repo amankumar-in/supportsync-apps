@@ -34,9 +34,9 @@ export function ViewTabs<K extends string>({ views }: { views: Array<ViewDef<K>>
 export function ToView({ base, first, view }: { base: string; first: string; view: string }) { const { search } = useLocation(); return <Navigate replace to={viewPath(base, first, view, search.slice(1))} />; }
 
 /** The frame every view stands in: the head of the page with the view's own line and actions, then the views. */
-export function ViewsFrame<K extends string>({ title, views, status, about, actions, children, cards }: { cards?: boolean; title: string; views: Array<ViewDef<K>>; status?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function ViewsFrame<K extends string>({ title, views, status, about, actions, children }: { title: string; views: Array<ViewDef<K>>; status?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <Page className="ss-list" cards={cards}>
+    <Page className="ss-list">
       <Head title={title} status={status} about={about} actions={actions} />
       <ViewTabs views={views} />
       {children}
