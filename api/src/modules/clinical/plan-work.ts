@@ -15,7 +15,11 @@ import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../plat
 import type { RecordRow } from '../../platform/types.js';
 import { createTodo, onTodoVerified } from '../portal/service.js';
 import { careManagerOf, closeTask, createTask, logEvent, notify, settingsOf, sysUpdate, todayOf } from './common.js';
-import { phoneText } from '../../lib/words.js';
+import { count, phoneText } from '../../lib/words.js';
+import { ownAssessmentOn } from '../planforms/assessment-choice.js';
+import { ruleFor, ruleNumber } from '../programs/rules.js';
+import { addBusinessDays } from '../workflow/calendar.js';
+import { agencySetup } from '../workflow/store.js';
 import { addDays, toDay } from './rules.js';
 
 type Row = Record<string, unknown>;
@@ -41,7 +45,7 @@ export async function workOf(ctx: Ctx, plan: Row, goals: Row[]): Promise<{ tasks
 export async function afterApproval(ctx: Ctx, plan: RecordRow): Promise<void> {
   await closeTask(ctx, `care_plan_return:${plan.id}`);
   if (plan.prior_version_id) await closeTask(ctx, `care_plan_review:${String(plan.prior_version_id)}`);
-  await query(`update o_task set status = 'done', completed_at = $3 where agency_id = $1 and episode_id = $2 and source_key like 'care_plan_reauth:%' and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, plan.episode_id, now()]);
+  await query(`update o_task set status = 'done', completed_at = $3 where agency_id = $1 and episode_id = $2 and (source_key like 'care_plan_reauth:%' or source_key like 'care_plan_update:%') and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, plan.episode_id, now()]);
   const actions = await query<Row>(`select i.id, coalesce(i.lineage_id::text, i.id::text) as lineage, i.description, i.frequency, i.due_date, i.responsible_type from o_care_plan_intervention i join o_care_plan_goal g on g.id = i.goal_id
     where i.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and i.responsible_type in ('member', 'family') and i.status in ('planned', 'in_progress') and coalesce(g.withheld, false) = false`, [ctx.agency.id, plan.id]);
   const spanish = langOf((await loadPerson(ctx.agency.id, 'member', String(plan.member_id)))?.language) === 'es';
@@ -72,7 +76,8 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
     // A new authorization period asks for the plan again. A person starts the version; nothing is copied by itself.
     if (object === 'authorization' && record.type === 'reauthorization' && record.episode_id && record.status === 'approved' && (changes.status || type === 'created')) {
       const [plan] = await query<Row>(`select id, number, author_id from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'active' limit 1`, [ctx.agency.id, record.episode_id]);
-      if (plan) {
+      // The plan was already asked for before the earlier period ended: that is the same work, with its own day.
+      if (plan && !(await askedBefore(ctx, record))) {
         // The date and its source as the plan published them; without a published time the task has no date, and says so.
         const { clockSources, renewedPlanDue } = await import('../casework/due-dates.js'); const episode = await getRecord(ctx, 'episode', String(record.episode_id), { system: true });
         const due = await renewedPlanDue(ctx, episode, toDay(record.decision_on)); const source = (await clockSources(ctx.agency.id, episode)).care_plan_due;
@@ -86,6 +91,36 @@ onTodoVerified(async (ctx, todoId) => {
   if (!todo?.source_key?.startsWith('care_plan_action:') || todo.choice !== 'correct') return;
   for (const a of await actionsBehind(ctx, 'coalesce(i.lineage_id::text, i.id::text) = $2', todo.source_key.slice('care_plan_action:'.length))) if (!FINISHED.includes(String(a.status))) await sysUpdate(ctx, 'care_plan_intervention', String(a.id), { status: 'done', completed_on: todayOf(ctx) }, 'The member reported it done, and staff confirmed');
 });
+
+/** The day the updated care plan is due before an authorization ends, counted back as the rule of the program and plan says. Null when no rule says so. */
+export async function planUpdateDue(ctx: Ctx, at: { program_id: unknown; payer_id: unknown }, ends: string): Promise<{ due: string; days: number; source: string | null } | null> {
+  const rule = await ruleFor(query, ctx.agency.id, at, 'plan_update_lead_days', todayOf(ctx)); const days = ruleNumber(rule); if (!days) return null;
+  return { due: addBusinessDays(ends, -days, (await agencySetup(ctx.agency.id)).calendar), days, source: rule!.source };
+}
+/** Whether a renewal follows a period for which the updated plan was already asked for, open or done. */
+async function askedBefore(ctx: Ctx, renewal: Row): Promise<boolean> {
+  const from = toDay(renewal.start_date) ?? toDay(renewal.decision_on) ?? todayOf(ctx);
+  return (await query(`select 1 from o_task t join o_authorization a on a.agency_id = t.agency_id and t.source_key = 'care_plan_update:' || a.id
+    where t.agency_id = $1 and a.episode_id = $2 and a.id <> $3 and t.deleted_at is null and t.status <> 'cancelled' and a.end_date >= $4::date - 60 limit 1`, [ctx.agency.id, renewal.episode_id, renewal.id, from])).length > 0;
+}
+/** One task for each authorization that ends: update the care plan before it does. It comes with the first reminder of the agency's care plan reviews, and moves when the end of the authorization moves. */
+export async function remindPlanUpdates(ctx: Ctx): Promise<number> {
+  if (!(await ownAssessmentOn(ctx.agency.id))) return 0; const lead = Math.max(0, ...settingsOf(ctx).carePlanReminderDays); if (!lead) return 0; const today = todayOf(ctx); let made = 0;
+  // The last period of each open case with a plan in force. A longer look ahead than any rule needs: the day itself is worked out below.
+  const ending = await query<Row>(`select a.id, a.number, a.end_date::text as ends, a.member_id, a.episode_id, e.program_id, coalesce(e.payer_id, a.payer_id) as payer_id, e.care_manager_id, p.number as plan, p.author_id, (p.approved_at at time zone $3)::date::text as approved
+    from o_authorization a join o_episode e on e.id = a.episode_id and e.deleted_at is null and e.stage = 'enrolled' join o_care_plan p on p.episode_id = e.id and p.deleted_at is null and p.status = 'active'
+    where a.agency_id = $1 and a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') <> 'outreach' and a.end_date between $2::date and $2::date + 180
+      and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.episode_id = a.episode_id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, 'initial') <> 'outreach' and n.end_date > a.end_date)`, [ctx.agency.id, today, ctx.agency.timezone]);
+  for (const a of ending) {
+    const by = await planUpdateDue(ctx, { program_id: a.program_id, payer_id: a.payer_id }, String(a.ends)); if (!by) continue; const from = addDays(by.due, -lead); if (today < from) continue;
+    const key = `care_plan_update:${String(a.id)}`; const [task] = await query<{ id: string; due: string | null; status: string }>(`select id, due_date::text as due, status from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, key]);
+    if (task) { if (!FINISHED.includes(task.status) && task.due !== by.due) await updateRecord(ctx, 'task', task.id, { due_date: by.due }, { system: true }); continue; }
+    if (a.approved && String(a.approved) >= from) continue; // A version approved since then is the update.
+    await createTask(ctx, { subject: 'Update the care plan before the authorization ends', lines: [['Care plan', String(a.plan)], ['Authorization ends', String(a.ends)], ['Due', `${count(by.days, 'business day')} before it ends`], 'Go over the plan with the member and start a new version.'], due_date: by.due, assignee_id: (a.care_manager_id as string | null) ?? (a.author_id as string | null),
+      member_id: String(a.member_id), episode_id: String(a.episode_id), type: 'review', source: 'Care plan', source_key: key, ...(by.source ? { deadline: { label: 'Updated care plan', source: by.source } } : {}) }); made += 1;
+  }
+  return made;
+}
 
 /** One task per review, made at the first reminder day. At the later ones it becomes urgent and its owner hears of it again. */
 export async function remindPlanReviews(ctx: Ctx): Promise<number> {
