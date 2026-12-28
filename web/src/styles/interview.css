@@ -90,7 +90,7 @@
 
 .iv-foot { position: sticky; bottom: var(--ss-bottom); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-12) 0; background: linear-gradient(transparent, var(--iv-ground, var(--ss-surface)) 24%); }
 .iv-saved { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.iv-foot .ant-btn { min-width: 112px; }
+.iv-foot .ant-btn { min-width: 8em; }
 
 /* What was heard. */
 .iv-heard { flex: 1; min-width: 0; overflow-y: auto; padding: var(--ss-16) var(--ss-20, 20px); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
@@ -146,7 +146,7 @@
 .cl-lines-rest { margin-top: var(--ss-12); }
 .cl-contact { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--ss-12); }
 .cl-contact label { display: grid; gap: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.cl-about { display: flex; gap: var(--ss-8); max-width: 320px; }
+.cl-about { display: flex; gap: var(--ss-8); max-width: var(--ss-side); }
 .cl-about > .ant-select { flex: 1; min-width: 0; }
 .cl-tools { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 /* A screening is one line: its name, and the buttons that open it. */
@@ -189,29 +189,22 @@
   .iv .cl-choices:not(.iv-tiers, .iv-three) > .cl-choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .iv-foot { padding-bottom: calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); background: var(--iv-ground, var(--ss-surface)); border-top: 1px solid var(--ss-line); }
   .iv-foot { margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16); }
-  .iv-foot .ant-btn-primary { flex: 1; max-width: 220px; }
+  .iv-foot .ant-btn-primary { flex: 1; max-width: 16em; }
   .iv-pause { flex-wrap: wrap; }
   .iv-sheet { display: grid; gap: var(--ss-24); }
 }
 
-/* The member's assessment, before and after it (interview/StartCard.tsx). */
-.iv-start { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: center; gap: var(--ss-24); margin-bottom: var(--ss-32); padding: var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-coral-tint); }
-.iv-start h2 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 650; }
-.cl-member-forms:has(.iv-start) .pg-section > header { flex-wrap: nowrap; }
-.iv-start p { margin: var(--ss-4) 0 var(--ss-12); color: var(--ant-color-text-secondary); }
-.iv-start-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
-.iv-parts { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--ss-4) var(--ss-16); margin: 0; padding: var(--ss-12) 0 0; border-top: 1px solid var(--ss-coral-soft); list-style: none; }
+/* The topics of a started assessment, on the member's page (interview/StartCard.tsx). */
+.iv-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--ss-4) var(--ss-16); margin: 0; padding: 0; list-style: none; }
 .iv-parts a { display: flex; align-items: center; gap: var(--ss-12); min-height: 40px; color: var(--ss-ink); }
 .iv-parts a:hover { text-decoration: underline; }
-.iv-parts .iv-dot:not(.is-full) { background: var(--ss-surface-raised); color: var(--ss-coral-text); }
-.iv-plan { margin-bottom: var(--ss-32); }
 /* Setup (interview/WhichAssessment.tsx). */
-.iv-which { display: grid; gap: var(--ss-32); max-width: 960px; }
+.iv-which { display: grid; gap: var(--ss-32); max-width: var(--ss-record-wide); }
 .iv-which h2 { margin: 0 0 var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
 .iv-uses.ant-radio-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ss-12); }
 .iv-uses .ant-radio-wrapper { position: relative; display: flex; justify-content: center; margin: 0; padding: var(--ss-24) var(--ss-16) var(--ss-16); text-align: center; border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); }
 .iv-uses .ant-radio-wrapper-checked { border-color: var(--ss-coral-fill); background: var(--ss-coral-tint); }
-.iv-uses .iv-art { width: 148px; margin: 0 auto var(--ss-12); }
+.iv-uses .iv-art { width: min(100%, 10em); margin: 0 auto var(--ss-12); }
 .iv-uses .ant-radio { position: absolute; top: var(--ss-16); inset-inline-end: var(--ss-16); }
 .iv-uses b { display: block; color: var(--ss-ink); font-weight: 600; }
 .iv-plans { margin: 0; padding: var(--ss-4) var(--ss-24); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); list-style: none; }
@@ -219,22 +212,17 @@
 .iv-plans li:last-child { border-bottom: 0; }
 .iv-plans li > div:first-child { display: grid; }
 .iv-plans span:not([class]) { color: var(--ant-color-text-secondary); }
-.iv-plans li:is(.is-text, .iv-other li) { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.iv-plans li.is-text { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .iv-signers.ant-checkbox-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 0 var(--ss-24); }
 .iv-signers .ant-checkbox-wrapper { align-items: center; min-height: 40px; margin: 0; }
 .pl-wants { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); }
 .pl-wants b { color: var(--ss-coral-text); font-weight: 600; }
 @media (max-width: 600px) {
-  .iv-start { grid-template-columns: minmax(0, 1fr) 84px; align-items: start; gap: var(--ss-8); padding: var(--ss-16); }
-  .iv-start .iv-art { order: 1; }
-  .iv-parts { order: 2; }
   .iv-uses.ant-radio-group { grid-template-columns: minmax(0, 1fr); }
   .iv-uses .ant-radio-wrapper { justify-content: flex-start; align-items: center; padding: var(--ss-12) var(--ss-16); text-align: start; }
   .iv-uses .ant-radio { top: calc(50% - 8px); }
   .iv-plans { padding-inline: var(--ss-16); }
   .iv-plans li { grid-template-columns: minmax(0, 1fr) auto; }
-  .iv-plans.iv-other li:is(li) { grid-template-columns: minmax(0, 1fr); }
-  .iv-other .rs-acts { justify-content: flex-start; }
   .iv-plans li > .ant-select { grid-row: 2; grid-column: 1 / -1; }
   .iv-uses .ant-radio-wrapper > span:last-child { display: flex; align-items: center; gap: var(--ss-12); }
   .iv-uses .iv-art { width: 72px; margin: 0; }

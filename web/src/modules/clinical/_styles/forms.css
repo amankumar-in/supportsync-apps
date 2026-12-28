@@ -71,12 +71,6 @@
 .cl-packet { margin: 0 0 var(--ss-8); padding-inline-start: var(--ss-24); }
 .cl-packet li { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; }
 .cl-packet li > span { flex: 1; min-width: calc(var(--ss-48) * 4); }
-.cl-assigned { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ss-4); }
-.cl-assigned li { display: flex; gap: var(--ss-8); align-items: center; flex-wrap: wrap; }
-.cl-points { margin-top: var(--ss-16); }
-.cl-points ol { list-style: none; margin: var(--ss-8) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--ss-16); }
-.cl-points li { display: flex; flex-direction: column; gap: var(--ss-4); align-items: flex-start; }
-.cl-points small { color: var(--ant-color-text-tertiary); }
 .cl-grid-block h2 { font-size: var(--ss-text-section); margin: var(--ss-16) 0 var(--ss-8); }
 .clb-filters .cl-form-pick { min-width: calc(var(--ss-48) * 7); }
 .clb-filters .cl-day { width: calc(var(--ss-48) * 4.5); }

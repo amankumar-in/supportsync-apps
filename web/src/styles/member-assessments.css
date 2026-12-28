@@ -1,0 +1,35 @@
+/* The place “Assessments” of a member (modules/clinical/forms) and the pages of one form that stand on a page of cards. */
+.iv-else { margin: calc(var(--ss-12) * -1) 0 0; padding-inline: var(--ss-4); color: var(--ant-color-text-secondary); }
+.iv-else .ant-btn { height: auto; min-height: var(--ss-touch, 0); padding: 0; white-space: normal; text-align: start; }
+.ma-chips { margin-block: var(--ss-8) var(--ss-12); }
+.ma-chips .cd-chip:not(.is-on) { background: var(--ss-surface-sunken); box-shadow: none; }
+.ma-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-8) 0; }
+.ma-empty p { margin: 0; color: var(--ant-color-text-secondary); }
+.ma-all.ant-btn { padding-inline: 0; }
+.ma-sub { margin: var(--ss-16) 0 var(--ss-4); color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
+
+/* The window that starts a form. */
+.ma-step { margin-bottom: var(--ss-24); }
+.ma-step > h3 { margin: 0 0 var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.ma-step .ant-form-item { margin-bottom: var(--ss-4); }
+.ma-forms { display: grid; gap: var(--ss-12); max-height: 42dvh; margin-top: var(--ss-12); overflow-y: auto; }
+.ma-forms h4 { margin: 0 0 var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
+.ma-form { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-48); box-sizing: border-box; padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.ma-form:hover { background: var(--ss-hover); }
+.ma-form.is-on { background: var(--ss-coral-tint); }
+.ma-form:disabled { cursor: not-allowed; opacity: 0.6; }
+.ma-form > span:last-child { display: grid; min-width: 0; }
+.ma-form b { font-weight: 600; overflow-wrap: anywhere; }
+.ma-form small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); overflow-wrap: anywhere; }
+.ma-tick { display: grid; flex: none; place-items: center; width: var(--ss-20); height: var(--ss-20); box-sizing: border-box; border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); }
+.is-on > .ma-tick { border-color: transparent; background: var(--ss-coral-fill); color: var(--ss-hero-ink); }
+@media (max-width: 600px) { .ma-forms { max-height: none; } }
+@media (max-width: 900px) { .iv-else { margin-top: calc(var(--ss-4) * -1); } }
+/* On a phone the button of a row stands under its words, so that neither is squeezed. */
+@media (max-width: 600px) {
+  .ma-list .cd-rows > li.has-acts { flex-wrap: wrap; }
+  .ma-list .cd-rows > li.has-acts > .cd-row { flex-basis: 100%; }
+  .ma-list .cd-row-acts { width: 100%; box-sizing: border-box; padding: 0 var(--ss-12) var(--ss-12) calc(var(--ss-48) + var(--ss-16)); }
+  .ma-list .cd-row-acts > :is(a, .ant-btn):first-child { flex: 1; }
+  .ma-list .cd-row-acts > a > .ant-btn { width: 100%; }
+}

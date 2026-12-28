@@ -15,7 +15,6 @@ import { Head, MoreActions, Page, Status, type Tone } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { languagesOf, useClinical, type FormRow } from '../api';
 import { LoadError, Loadable, MemberLink, NoDueDate } from '../shared';
-import { AssignDrawer } from './Assign';
 import { Received, useReceived } from './Received';
 import { StartFormModal } from './StartForm';
 import '../../../styles/clinical.css';
@@ -44,7 +43,6 @@ function Forms() {
   const tab = params.get('tab') ?? 'due';
   const [mine, setMine] = useState(true);
   const [q, setQ] = useState('');
-  const [assigning, setAssigning] = useState(false);
   const [start, setStart] = useState<{ formId?: string; memberId?: string; memberName?: string; episodeId?: string } | null>(null);
   const due = useClinical<{ today: string; items: DueItem[] }>(['assessments-due', mine], `/assessments/due?withinDays=30${mine ? '&mine=true' : ''}`);
   const owed = useClinical<{ items: Owed[] }>(['assessment-compliance'], '/assessment-compliance');
@@ -67,8 +65,8 @@ function Forms() {
       <Head title="Assessments" tab="Assessments" actions={<>
         <MoreActions items={[
           ...(can('form_definition.view') ? [{ key: 'manage', label: 'Forms', onClick: () => navigate('/setup/forms') }] : []),
-        ]}>{can('forms.assign') && <Button onClick={() => setAssigning(true)}>Assign forms</Button>}</MoreActions>
-        {can('form_response.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStart({})}>Start form</Button>}
+        ]} />
+        {(can('form_response.create') || can('forms.assign')) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStart({})}>Start a form</Button>}
       </>} />
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'due' ? {} : { tab: key }, { replace: true })} items={[
         { key: 'due', label: `Due (${owedRows.length})` },
@@ -126,8 +124,7 @@ function Forms() {
           </Loadable>
         </>
       )}
-      <AssignDrawer open={assigning} onClose={() => { setAssigning(false); void asked.refetch(); }} />
-      {start && <StartFormModal open formId={start.formId} memberId={start.memberId} memberName={start.memberName} episodeId={start.episodeId} onClose={() => setStart(null)} />}
+      {start && <StartFormModal open formId={start.formId} memberId={start.memberId} memberName={start.memberName} episodeId={start.episodeId} onClose={() => { setStart(null); void asked.refetch(); }} />}
     </Page>
   );
 }
