@@ -23,7 +23,7 @@ function Go({ n, short }: { n: StaffNotice; short?: boolean }) {
 export function AnnouncementLine({ n, busy, more = 0, onRead }: { n: StaffNotice; busy?: boolean; /** How many others wait behind it. */ more?: number; onRead?: () => void }) {
   const text = n.text.replace(/\s+/g, ' '); const long = text.length > SHORT;
   return (
-    <section className="tk-run" role="status" aria-label={n.title}>
+    <section className="tk-run is-news" role="status" aria-label={n.title}>
       <Icon name={n.kind === 'action' ? 'warning' : 'flag'} />
       <button type="button" className="tk-run-words" onClick={(e) => e.currentTarget.classList.toggle('is-all')}><b>{stop(n.title)}</b>{n.correction && ` Corrected: ${stop(n.correction)}`} {long ? `${text.slice(0, SHORT).replace(/\s+\S*$/, '')}…` : text}{n.act_by && ` Act by ${formatDate(n.act_by)}.`}</button>
       <span className="tk-run-do">{more > 0 && <Link to="/whats-new">{more} more</Link>}{long ? <Link to="/whats-new">Read all</Link> : <Go n={n} short />}
