@@ -1,1 +1,3 @@
-.ss-old-browser { font-family: system-ui, sans-serif; max-width: 30rem; margin: 4rem auto; padding: 0 1rem; }
+/* What stands on a page before the app does: browser-check.js and start-guard.js. */
+.ss-old-browser, .ss-start { font-family: system-ui, sans-serif; max-width: 30rem; margin: 4rem auto; padding: 0 1rem; }
+.ss-start button { font: inherit; padding: 0.6rem 1.25rem; }
