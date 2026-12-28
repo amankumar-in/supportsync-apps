@@ -28,7 +28,7 @@ export function QueuePage() {
     <Page cards className={phone ? 'ss-list ls-led' : undefined}>
       <ViewHead title="County referrals" value={tab} onChange={(t) => put({ tab: t })} views={[label('verify', 'To verify'), { ...label('active', 'Active'), title: 'Active cases' }, { ...label('closed', 'Closed'), title: 'Closed cases' }]}
         actions={<><MoreActions items={[...(can('reports.build') ? [{ key: 'reports', icon: <Icon name="reports" />, label: 'Schedule county reports', onClick: () => setReports(true) }] : []), { key: 'all', icon: <Icon name="table" />, label: 'All fields and export', onClick: () => navigate('/o/county_authorization') }]} />{d?.can_add && <NewButton words="New referral" onClick={() => setAdding(true)} />}</>} />
-      <Panel>
+      <Panel className={d && !d.rows.length && !filtered ? 'cy-bare' : undefined}>
       {!(d && !d.rows.length && !filtered) && <div className="cy-filters l-flex l-wrap l-g8 ss-gap-bottom">
         <Input allowClear prefix={<Icon name="search" />} aria-label="Search county referrals" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
         <Select allowClear aria-label="Service" placeholder="Service" value={service ?? undefined} onChange={(v) => put({ service: v ?? null })} options={d?.services ?? []} />

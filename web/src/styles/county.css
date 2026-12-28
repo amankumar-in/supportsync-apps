@@ -28,6 +28,7 @@
 .cy-versions > li { padding: var(--ss-8) 0; }
 @media (max-width: 900px) { .cy-verify { grid-template-columns: var(--ss-cols-one); } .cy-doc-pages { max-height: 50vh; } }
 @media (max-width: 600px) {
+  .cy-bare.cy-bare { min-height: calc(100dvh - 220px); } /* own: an empty list fills the phone, or the white stops half way and looks still loading */
   .cy-pair { grid-template-columns: var(--ss-cols-one); }
   .cy-filters > .ant-input-affix-wrapper, .cy-filters > .ant-select { flex: 1 1 100%; }
   .cy-safe > li { flex-wrap: wrap; }

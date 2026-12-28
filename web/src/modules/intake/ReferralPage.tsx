@@ -2,6 +2,7 @@
 // in the research's sections, each DHCS referral element marked when missing; beside it, what the referral came
 // with (the plan's file row, as sent), the member it belongs to, values that disagree side by side, and possible
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
+import type { ReactNode } from 'react';
 import { awayItem, useAiAway } from '../ai/AiButton';
 import { useAiButtons, WriteWithAi } from '../ai/WriteWithAi';
 import { ReadText } from './ReadText';
@@ -144,10 +145,9 @@ export function ReferralPage() {
         : { why: 'No member is linked yet', then: 'Record the first name, last name and date of birth. The member is created from them.', label: 'Link member', run: link };
   // The plan's answer comes first once the referral is decided; while it is being worked, what was referred comes first.
   const told = r.direction !== 'out' && step === null && <Panel><StatusHistory referralId={id} memberId={d.member?.id ?? null} /></Panel>;
-  const facts = [r.status === 'declined' && r.decline_reason ? `Why not taken on: ${String(r.decline_reason).replace(/\.\s*$/, '')}` : '', `${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
-    `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'no one'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'no one'}`,
-    r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
-  ].filter(Boolean).join(' · ');
+  const facts = [r.status === 'declined' && r.decline_reason ? `Why not taken on: ${String(r.decline_reason).replace(/\.\s*$/, '')}` : '',
+    `Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`, `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'no one'}`,
+    r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : ''].filter(Boolean).join(' · ');
   const items = editable ? [
     !r.acknowledged_at && r.owner_id === meta?.user.id && ['new', 'in_review'].includes(String(r.status)) && { key: 'claim', label: 'Acknowledge', onClick: () => void act('Acknowledged', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
@@ -213,10 +213,11 @@ export function ReferralPage() {
               <ul className="ri-list">{d.duplicates.map((x) => <li key={x.id}><Link to={x.object === 'referral' ? `/referrals/${x.id}` : `/o/member/${x.id}`}>{x.number} {x.name}</Link> <Typography.Text type="secondary">· {x.why}</Typography.Text></li>)}</ul>
             </Panel>
           )}
-          <Panel title="Deadlines">
-            <Facts items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => [k === 'decision_due' ? 'Our decision due' : k === 'decided_at' ? 'We decided' : field('referral', k)!.label,
-              r[k] ? <><FieldValue field={field('referral', k)!} record={r} />{k === 'acknowledge_by' && d.ackSource && <Typography.Text type="secondary" className="ri-small"> {d.ackSource}</Typography.Text>}</> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text>])} />
-            {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
+          <Panel title="Details">
+            <Facts items={[['Reference', String(r.number)], ['Backup', r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'no one'],
+              ...['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k) && (r[k] || (k === 'acknowledge_by' && !r.acknowledged_at) || (k === 'decision_due' && !r.decided_at))).map((k): [string, ReactNode] => [({ acknowledge_by: 'Acknowledge by', acknowledged_at: 'Acknowledged', decision_due: 'Our decision due', decided_at: 'We decided', escalated_at: 'Escalated' } as Record<string, string>)[k] ?? field('referral', k)!.label,
+                r[k] ? <><FieldValue field={field('referral', k)!} record={r} />{k === 'acknowledge_by' && d.ackSource && <Typography.Text type="secondary" className="ri-small"> {d.ackSource}</Typography.Text>}</> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : 'Not set'}</Typography.Text>])]} />
+            {d.settings.notOpenedHours && !r.opened_at && !r.escalated_at && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
           </Panel>
           <Panel title="As received">
             {d.source ? (
@@ -224,7 +225,7 @@ export function ReferralPage() {
                 <Typography.Paragraph type="secondary">Row {d.source.row} · <Link to={`/exchange/files/${d.source.fileId}`}>{d.source.fileNumber}</Link> · Received {formatDateTime(d.source.receivedAt)}</Typography.Paragraph>
                 <Descriptions size="small" column={1} className="ri-raw" items={Object.entries(d.source.raw).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => ({ key: k, label: k, children: String(v) }))} />
               </>
-            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}{r.arrived_by === 'web_form' ? 'Sent through the website form' : `Entered manually${r.created_by ? ` by ${personName(String(r.created_by))}` : ''}`} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
+            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}{r.arrived_by === 'web_form' ? 'Sent through the website form' : `Entered${r.created_by ? ` by ${personName(String(r.created_by))}` : ''}`} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
           </Panel>
       </div>}>
         <div className="ri-left">
@@ -242,7 +243,7 @@ export function ReferralPage() {
             if (!s.fields.some(kept)) return null;
             const body = (
                 <div className="ri-grid">
-                  {s.fields.filter(kept).filter((key) => d.ecm !== false || !ECM_ONLY.includes(key) || Boolean(r[key]) && !(Array.isArray(r[key]) && !(r[key] as unknown[]).length)).filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).filter((key) => key !== 'service_key' || services.length > 1 || Boolean(r.service_key)).map((key) => {
+                  {s.fields.filter(kept).filter((key) => key !== 'person_phone_unknown' || r.person_phone_unknown === true || !r.person_phone).filter((key) => d.ecm !== false || !ECM_ONLY.includes(key) || Boolean(r[key]) && !(Array.isArray(r[key]) && !(r[key] as unknown[]).length)).filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).filter((key) => key !== 'service_key' || services.length > 1 || Boolean(r.service_key)).map((key) => {
                     const f = field('referral', key);
                     if (!f) return null;
                     const planned = d.planValues[key];

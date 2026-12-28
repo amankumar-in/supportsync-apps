@@ -71,6 +71,8 @@
 .ri-detail .pg-panel:has(> .pg-panel-body:empty) { display: none; }
 .ri-detail .ri-warn > header h2 { color: var(--ss-warn); }
 .ri-detail .ri-side { display: contents; }
+@media (max-width: 600px) { .ri-detail.pg-cards.pg-cards .pg-panel { padding-inline: var(--ss-16); } .ri-detail .pg-title .ant-tag:first-of-type { padding-inline-start: 0; } } /* own: on a phone the parts and the state start on the line of the title */
 .ri-detail.ri-detail > .pg-notice { margin-bottom: var(--ss-16); }
 .ri-detail .pg-panel .pg-section + .pg-section { margin-top: var(--ss-32); }
 .ri-detail :is(.ri-left, .ri-form) { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-24); align-content: start; }
+@media (max-width: 600px) { .ri-detail > .pg-head > .pg-actions > .ant-btn[aria-label='More actions'] { margin-block-start: calc(-1 * var(--ss-8)); } } /* own: the “…” stands level with the title */

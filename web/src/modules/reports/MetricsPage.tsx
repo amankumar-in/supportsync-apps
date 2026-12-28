@@ -1,6 +1,6 @@
 // Metric definitions: what each figure of the product counts, where its rule comes from and its version, the agency's own ones, and what cannot be counted, with
 // the reason. Precedent: Looker's data dictionary and Tableau's certified metrics.
-import { App, Button, Drawer, Input, Skeleton } from 'antd';
+import { App, Button, Drawer, Modal, Input, Skeleton } from 'antd';
 import { States } from '../../platform/Views';
 import { ReportsFrame, Sheet } from './Frame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,11 +25,15 @@ function MetricPanel({ metric, onClose }: { metric: MetricRow | null; onClose: (
   const retire = () => void modal.confirm({ title: `Retire “${metric!.name}”?`, content: 'Reports that use it keep their numbers. It can’t be chosen for new reports.', okText: 'Retire metric', onOk: async () => { try { await act('retire_metric', { key: metric!.key, retired: true }); void message.success('Metric retired'); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); } catch (error) { void message.error((error as Error).message); } } });
   const phone = useSize() === 'phone';
   const use = metric?.may_open && can('reports.build') && <Button type="primary" onClick={() => navigate(`/reports/new?metric=${metric.key}`)}>Use in a new report</Button>;
-  return (
-    <Drawer open={Boolean(metric)} onClose={onClose} size={480} title={metric?.name} destroyOnHidden extra={!phone && use} footer={own && can('setup.customize') ? <Button danger type="text" onClick={retire}>Retire metric</Button> : undefined}>
+  const retire_ = own && can('setup.customize') ? <Button danger type="text" onClick={retire}>Retire metric</Button> : undefined;
+  const body = <>
       {metric && <><p className="rp-means">{metric.means}</p><HowCountedBody how={metric.how} said />{phone && use}</>}
       {own && (versions.data?.versions.length ?? 0) > 1 && <Section title="Versions"><Facts items={versions.data!.versions.map((v) => [`Version ${v.version}`, `${v.saved_by_name ?? ''}, ${formatDateTime(v.saved_at)}${v.note ? `. ${v.note}` : ''}`])} /></Section>}
-    </Drawer>
+  </>;
+  return (
+    phone ? <Drawer open={Boolean(metric)} onClose={onClose} size={480} title={metric?.name} destroyOnHidden footer={retire_}>{body}</Drawer>
+      // On a computer the definition is as large as what it says.
+      : <Modal open={Boolean(metric)} onCancel={onClose} width={560} title={metric?.name} destroyOnHidden footer={<>{retire_}{use}</>}>{body}</Modal>
   );
 }
 
