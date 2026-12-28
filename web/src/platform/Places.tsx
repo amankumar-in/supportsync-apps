@@ -82,6 +82,43 @@ function List({ places, at, states, href, onGo, name }: { places: Place[]; at: P
   );
 }
 
+/** The list of places at the left. */
+function Side({ phone, now, children }: { phone: boolean; now: string; children: ReactNode }) {
+  // It is as high as the window has room for under the head, so the last places are within reach before the page moves; the open one is always in sight.
+  const aside = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = aside.current; if (!el || phone) return undefined;
+    const fit = () => { el.style.setProperty('--plc-room', `${Math.max(240, Math.round(window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16))}px`); el.classList.toggle('is-more', el.scrollHeight - el.scrollTop - el.clientHeight > 8); el.classList.toggle('is-less', el.scrollTop > 8); };
+    const see = () => { const on = el.querySelector<HTMLElement>('[aria-current]'); if (!on) return; const top = on.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop; if (top < el.scrollTop + 48 || top + on.offsetHeight > el.scrollTop + el.clientHeight - 48) el.scrollTop = Math.max(0, top - el.clientHeight / 2); };
+    fit(); see(); fit(); const watch = new ResizeObserver(() => fit()); watch.observe(document.body); if (el.firstElementChild) watch.observe(el.firstElementChild);
+    window.addEventListener('scroll', fit, { passive: true }); window.addEventListener('resize', fit); el.addEventListener('scroll', fit, { passive: true });
+    return () => { watch.disconnect(); window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); el.removeEventListener('scroll', fit); };
+  }, [phone, now]);
+  return <aside className="plc-side" ref={aside}>{children}</aside>;
+}
+
+/** A page of one thing about a person (a note, an assessment, a care plan) in the frame of that person: the same places at the left, the same line on top, and the thing beside them.
+ *  So every place stays one press away, and a phone has the same button for them. */
+export function PlacesAround({ object, record, places, at, name, top, banner, children }: { object: string; record: RecordRow | undefined; places: RecordGroup[]; /** The place that this page belongs to. */ at: string; name: string; top: (at: Pick<RecordTop, 'sheet' | 'onSheet'>) => ReactNode; banner?: ReactNode; children: ReactNode }) {
+  const phone = ['phone', 'upright'].includes(useSize()); const [sheet, setSheet] = useState<'list' | 'who' | null>(null); const all = places as Place[]; const here = all.find((p) => p.key === at) ?? null; const ask = useSearchParams()[0].get('case');
+  const href = (p: Place) => `/o/${object}/${record?.id ?? ''}${p === all[0] ? (ask ? `?case=${ask}` : '') : `?tab=${p.key}${ask ? `&case=${ask}` : ''}`}`;
+  const list = record ? <States object={object} record={record}>{(states) => <List places={all} at={here} states={states} name={name} href={href} onGo={() => setSheet(null)} />}</States> : null;
+  return (
+    <Quiet value>
+      <div className="plc is-one">
+        {!phone && <div className="plc-panel"><Side phone={phone} now={at}>{list}</Side></div>}
+        <div className="plc-page">
+          {top({ sheet, onSheet: setSheet })}
+          {banner && <div className="plc-warn">{banner}</div>}
+          <div className="plc-main">{children}</div>
+        </div>
+        {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={MENU} open={sheet === 'list'} onClose={() => setSheet(null)}><HalfRow>{list}</HalfRow></Drawer>}
+      </div>
+    </Quiet>
+  );
+}
+function States({ object, record, children }: { object: string; record: RecordRow; children: (states: PlaceStates) => ReactNode }) { const useStates = placeStatesOf(object); return children(useStates(record)); }
+
 export function Places({ object, record, places, shut, tab, sub, side, name, top: ownTop, banner }: { /** The record's own first line, over every place (a person). */ top?: (at: Omit<RecordTop, 'back' | 'menu' | 'extra'>) => ReactNode; /** What stands under it: warnings. */ banner?: ReactNode; object: string; record: RecordRow; places: Place[]; /** The place that was asked for and that this person's role does not open. */ shut?: RecordGroup; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
   const useStates = placeStatesOf(object); const states: PlaceStates = useStates(record); const phone = ['phone', 'upright'].includes(useSize());
   const { pathname, key } = useLocation(); const [params] = useSearchParams(); const how = useNavigationType(); const [sheet, setSheet] = useState<'list' | 'who' | null>(null); const open = sheet === 'list'; const setOpen = (on: boolean) => setSheet(on ? 'list' : null); const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -102,16 +139,6 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
     const watch = new ResizeObserver(go); if (top.current) watch.observe(top.current); const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']; const stop = () => { watch.disconnect(); window.clearTimeout(timer); for (const e of events) window.removeEventListener(e, stop); };
     const timer = window.setTimeout(stop, 3000); for (const e of events) window.addEventListener(e, stop, { passive: true }); return stop;
   }, [at, alone, place, shut]);
-  // The list is as high as the window has room for under the head, so the last places are within reach before the page moves; the open one is always in sight.
-  const aside = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const el = aside.current; if (!el || phone) return undefined;
-    const fit = () => { el.style.setProperty('--plc-room', `${Math.max(240, Math.round(window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16))}px`); el.classList.toggle('is-more', el.scrollHeight - el.scrollTop - el.clientHeight > 8); el.classList.toggle('is-less', el.scrollTop > 8); };
-    const see = () => { const on = el.querySelector<HTMLElement>('[aria-current]'); if (!on) return; const top = on.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop; if (top < el.scrollTop + 48 || top + on.offsetHeight > el.scrollTop + el.clientHeight - 48) el.scrollTop = Math.max(0, top - el.clientHeight / 2); };
-    fit(); see(); fit(); const watch = new ResizeObserver(() => fit()); watch.observe(document.body); if (el.firstElementChild) watch.observe(el.firstElementChild);
-    window.addEventListener('scroll', fit, { passive: true }); window.addEventListener('resize', fit); el.addEventListener('scroll', fit, { passive: true });
-    return () => { watch.disconnect(); window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); el.removeEventListener('scroll', fit); };
-  }, [phone, now]);
   const rest = alone ? [] : place.items.filter((i) => onRow(place, i));
   const body = alone ? <Shown item={alone} as={place.show?.[alone.key] === 'own' ? 'bare' : 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] === 'card' ? 'card' : 'bare'} alone={place.items.length === 1} />);
   const list = <List places={places} at={current} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1; const seen = shut ?? place;
@@ -125,7 +152,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
           {!alone && !first && !shut && !(ownTop && small) && <PlaceHelp object={object} place={place.key} />}
           <div ref={setSlot} className={signs && !ownTop ? 'plc-do is-signs' : 'plc-do'} />
         </header>
-        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && !place.leads && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
+        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length === 1 && place.items.length > 1 && !place.leads ? <Link className="plc-more" to={href(place, rest[0]!.key)}>{rest[0]!.label}</Link> : rest.length > 0 && !place.leads && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
         {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
       </div>
     </Doing></Parts>
@@ -138,7 +165,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
   if (ownTop) return (
     <Quiet value><OpenPlaces value={() => setOpen(true)}><Beside value={side}>
       <div className="plc is-one" ref={top}>
-        {!phone && <div className="plc-panel"><aside className="plc-side" ref={aside}>{list}</aside></div>}
+        {!phone && <div className="plc-panel"><Side phone={phone} now={now}>{list}</Side></div>}
         <div className="plc-page">
           {ownTop(line)}
           {phone && !small && whole}
@@ -151,7 +178,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
   );
   return (
     <div className="plc" ref={top}>
-      {phone ? <div className="plc-line">{whole}{first && !alone && <PlaceHelp object={object} place={place.key} />}</div> : <aside className="plc-side" ref={aside}>{list}</aside>}
+      {phone ? <div className="plc-line">{whole}{first && !alone && <PlaceHelp object={object} place={place.key} />}</div> : <Side phone={phone} now={now}>{list}</Side>}
       {drawer}
       {main}
     </div>

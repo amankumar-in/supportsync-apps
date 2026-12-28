@@ -10,6 +10,8 @@ import type { RecordRow } from '../../lib/types';
 import { Icon } from '../../ui/Icon';
 import { Kept } from '../../ui/Frame';
 import type { Situation } from '../../ui/Page';
+import { useContext } from 'react';
+import { InPaper } from '../../ui/Page';
 import { useChart } from '../clinical/api';
 import { useCase } from './case';
 import { useAlerts } from './ChartNotes';
@@ -90,7 +92,7 @@ export function useLookAt(member: RecordRow): Situation[] {
 
 /** Who the member is, for a screen that is about a member but is not the record: a note, a care plan, a form, a visit, a conversation, a claim. Alerts and a safety hold are never folded; the rest is one press away. */
 export function MemberFacts({ id }: { id: string }) {
-  const { can } = useMeta(); const member = useRecord('member', can('member.view') ? id : undefined).data; const chart = useChart(can('allergy.view') ? id : undefined).data; const alerts = useAlerts(member ? id : undefined); if (!member) return null;
+  const { can } = useMeta(); const member = useRecord('member', can('member.view') ? id : undefined).data; const chart = useChart(can('allergy.view') ? id : undefined).data; const alerts = useAlerts(member ? id : undefined); const named = useContext(InPaper); if (!member || named) return null;
   const a = chart?.allergies; const born = member.date_of_birth ? String(member.date_of_birth) : null; const age = born ? ageWords(born, agencyToday(), yearsOld(born, agencyToday())) : '';
   return (
     <span className="pg-who">

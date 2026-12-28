@@ -81,14 +81,17 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
       end: open ? <Status tone="warn">Nobody said how it went</Status> : e.status === 'completed' ? (e.note_id ? 'Has a note' : <Status tone="warn">No note</Status>) : state(e), actions: <Acts get={get} event={e} label={kind(e)} after={open} /> };
   };
   const planned = next && (day(next) === today || GOING.includes(next.status)); const step = planned ? get(next).primary : null; const wantsDay = requests.length + waits.length + recalls.length;
-  const button = mayBook && <Button type={step ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => book()}>Book visit</Button>;
+  // Nothing is planned, asked for or past: the one button then stands in the middle and not a second time beside the title.
+  const none = Boolean(q.data) && !next && !past.length && !wantsDay && !sessions;
+  const button = mayBook && !none && <Button type={step ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => book()}>Book visit</Button>;
   let body: ReactNode;
   if (q.isPending) body = <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   else if (q.error) body = <Panel><Nothing title="The visits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel>;
   else body = <>
     {next && step ? <Band mark={<Leaf day={day(next)} />} title={`${kind(next)} ${GOING.includes(next.status) ? 'has started' : 'today'}`} actions={<Acts get={get} event={next} label={kind(next)} solid />}>{line(next)}<button type="button" className="mc-inline is-on-band" onClick={() => host.showEvent(next)}>See everything about it</button></Band>
       : next ? <Panel title={planned ? 'Today' : 'Next visit'}><Rows items={[{ ...row(next), next: true, end: state(next) }]} /></Panel>
-        : <Panel><Nothing title="No visit is planned">{past.length ? null : `Book a home, office, video or phone visit with ${name}. It shows here.`}</Nothing></Panel>}
+        : none ? <Panel><Nothing sign="calendar" title="No visits yet" action={mayBook && <Button onClick={() => book()}>Book visit</Button>}>Book a home, office, video or phone visit with {name}.</Nothing></Panel>
+          : <Panel><Nothing title="No visit is planned" /></Panel>}
     {rest.length > 0 && <Panel title="After that" count={rest.length}><Rows items={rest.map(row)} /></Panel>}
     {wantsDay > 0 && <Panel title="Has no day yet" count={wantsDay}><Rows items={[
       ...requests.map((r): RowItem => ({ key: r.id, icon: 'calendar', title: r.asked_by ? `Asked for by ${String(r.asked_by)}` : 'Asked for a visit', note: [r.reason, r.preferred].filter(Boolean).join(', ') || undefined, end: r.status === 'proposed' ? <Status tone="info">A time was proposed</Status> : <Status tone="warn">Waits for an answer</Status>, to: '/calendar/requests' })),
@@ -100,7 +103,7 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
       <Panel title={which === 'held' ? 'Took place' : which === 'missed' ? 'No-shows' : which === 'off' ? 'Canceled or moved' : 'Past'} count={fits.length}><Rows items={shown.map(old)} />{shown.length < fits.length && <Button type="link" className="mc-more-rows" onClick={() => setAll(true)}>Show all {fits.length}</Button>}</Panel>
     </>}
     {sessions > 0 && <Panel>
-      <button type="button" className="cd-row mc-fold" aria-expanded={video} onClick={() => setVideo(!video)}><span className="cd-mark is-none"><Icon name="video" size={20} /></span><span className="cd-row-words"><b>Sessions that were held</b><small>Video, phone and home visits with their length and note</small></span><span className="cd-row-end">{sessions}</span><Icon name={video ? 'up' : 'down'} size={16} className="cd-go" /></button>
+      <button type="button" className="cd-row mc-fold" aria-expanded={video} onClick={() => setVideo(!video)}><span className="cd-sign"><Icon name="video" size={20} /></span><span className="cd-row-words"><b>Sessions that were held</b><small>Video, phone and home visits with their length and note</small></span><span className="cd-row-end">{sessions}</span><Icon name={video ? 'up' : 'down'} size={16} className="cd-go" /></button>
       {video && <SessionList memberId={memberId} compact />}
     </Panel>}
   </>;

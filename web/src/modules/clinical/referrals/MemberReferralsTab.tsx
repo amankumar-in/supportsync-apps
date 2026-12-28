@@ -63,7 +63,9 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
     return { key: n.id, icon: 'flag', tone: 'warn', title: label('social_need_domain', domain), note: [said, `Found${n.found_on ? ` ${formatDate(day(n.found_on))}` : ''}${n.found_by ? ` in ${String(n.found_by).replace(/ FR-\d+$/, '')}` : ''}`].filter(Boolean).join('. '), to: n.response_id ? `/forms/responses/${String(n.response_id)}` : undefined,
       actions: <>{directory ? <Link to={find}><Button size="small">Find a service</Button></Link> : add && <Button size="small" onClick={refer}>Refer out</Button>}{directory && add && <MoreActions label={`More for ${label('social_need_domain', domain)}`} items={[{ key: 'r', label: 'Refer out', onClick: refer }]} />}</> };
   };
-  const tools = <>{directory && <Link to={`/directory?member=${id}`}><Button icon={<Icon name="search" />}>Find a service</Button></Link>}{add && <Button type={lead ? 'default' : 'primary'} icon={<Icon name="referrals" />} onClick={() => start(null)}>Refer out</Button>}</>;
+  // Nothing was sent, found or shared: the one button then stands in the middle and not a second time beside the title.
+  const none = !all.isLoading && !all.error && !rows.length && !needs.length && !shared.length;
+  const tools = <>{directory && <Link to={`/directory?member=${id}`}><Button icon={<Icon name="search" />}>Find a service</Button></Link>}{add && !none && <Button type={lead ? 'default' : 'primary'} icon={<Icon name="referrals" />} onClick={() => start(null)}>Refer out</Button>}</>;
   return (
     <div className="plc-stack mc-place">
       {placed ? <PlaceActions>{tools}</PlaceActions> : <div className="mc-tools">{tools}</div>}
@@ -72,10 +74,11 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
       {all.isLoading ? <Panel><Skeleton active paragraph={{ rows: 5 }} /></Panel>
         : all.error ? <Panel><Nothing title="The referrals could not be loaded" action={<Button onClick={() => void all.refetch()}>Try again</Button>}>{errorText(all.error)}</Nothing></Panel>
           : !open.length && needs.length > 0 ? null : open.length > 0 ? <Panel title="Open" count={open.length}><Rows items={open.map(row)} /></Panel>
-            : <Panel><Nothing title={closed.length ? 'No open referral' : `${name} was not sent anywhere yet`} action={add && !closed.length ? <Button onClick={() => start(null)}>Make the first referral</Button> : undefined}>{closed.length ? null : 'Ask another organization for food, housing, a ride or a doctor. What came of it shows here.'}</Nothing></Panel>}
+            : none ? <Panel><Nothing sign="referrals" title="No referrals yet" action={add && <Button onClick={() => start(null)}>Refer out</Button>}>Ask another organization for food, housing, a ride or a doctor.</Nothing></Panel>
+              : <Panel><Nothing title="No open referral" /></Panel>}
       {needs.length > 0 && <Panel title="Found, and nobody asked yet" count={needs.length}><Rows items={needs.map(need)} /></Panel>}
       {(closed.length > 0 || shared.length > 0) && <Panel>
-        {closed.length > 0 && <button type="button" className="cd-row mc-fold" aria-expanded={old} onClick={() => setOld(!old)}><span className="cd-mark is-none"><Icon name="check" size={20} /></span><span className="cd-row-words"><b>Closed</b><small>{closed.slice(0, 3).map((r) => service(r)).join(', ')}</small></span><span className="cd-row-end">{closed.length}</span><Icon name={old ? 'up' : 'down'} size={16} className="cd-go" /></button>}
+        {closed.length > 0 && <button type="button" className="cd-row mc-fold" aria-expanded={old} onClick={() => setOld(!old)}><span className="cd-sign"><Icon name="check" size={20} /></span><span className="cd-row-words"><b>Closed</b><small>{closed.slice(0, 3).map((r) => service(r)).join(', ')}</small></span><span className="cd-row-end">{closed.length}</span><Icon name={old ? 'up' : 'down'} size={16} className="cd-go" /></button>}
         {old && <Rows label="Closed referrals" items={closed.map((r) => ({ key: r.id, day: day(r.closed_on)!, past: true, title: <>{service(r)}, {where(r)}</>, note: (r.plan_tracked ? label('referral_loop_closure', r.closure_reason) : label('referral_out_outcome', r.outcome)) || undefined, end: <StateTag r={r} />, to: `/referrals-out/${r.id}` }))} />}
         {shared.length > 0 && <Rows label="Shared with the member" items={shared.map((s) => ({ key: s.id, icon: 'send', tone: 'none', title: String(s.summary ?? 'Services'), note: ['Given to the member', label('resource_share_method', s.method).toLowerCase(), s._labels?.shared_by].filter(Boolean).join(', '), end: formatDate(s.shared_at), to: `/directory/shared/${s.id}` }))} />}
       </Panel>}

@@ -38,7 +38,17 @@ export const TitleMark = createContext<((title: string) => ReactNode) | null>(nu
  *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person).
  *  `reach` is the one action that must stay within reach on a phone while the person writes (signing a note): there it stands in the top bar, above the keyboard,
  *  and the page leaves it out of `actions`. */
-export function Head({ title: given, status, about, actions, back, photo, tab, reach, stay }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }; photo?: ReactNode; tab?: string; reach?: ReactNode; /** The actions belong to the head itself (a person's: call, message, add) and stand in it at every width. */ stay?: boolean }) {
+/** The page stands in the frame of a person (modules/members/Paper.tsx), who is named on top: its head is then its short name, one gray line and its buttons, inside the panel. */
+export const InPaper = createContext(false);
+export function Head(props: Parameters<typeof WholeHead>[0]) {
+  const paper = useContext(InPaper); if (!paper) return <WholeHead {...props} />;
+  const { title, tab, status, about, actions, reach } = props; return <PaperHead title={tab ?? title} status={status} about={about} actions={actions} reach={reach} />;
+}
+function PaperHead({ title, status, about, actions, reach }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; reach?: ReactNode }) {
+  const phone = useSize() === 'phone'; useEffect(() => { if (typeof title === 'string') setPageTitle(w(title)); }, [title]);
+  return <header className="pp-head"><div><h2>{typeof title === 'string' ? w(title) : title}{status && <span className="pg-status">{status}</span>}</h2>{about && <div className="pp-about">{about}</div>}</div>{(actions || (phone && reach)) && <div className="pp-do">{actions}{phone && reach}</div>}</header>;
+}
+function WholeHead({ title: given, status, about, actions, back, photo, tab, reach, stay }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }; photo?: ReactNode; tab?: string; reach?: ReactNode; /** The actions belong to the head itself (a person's: call, message, add) and stand in it at every width. */ stay?: boolean }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const mark = useContext(TitleMark);
   const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
@@ -203,7 +213,8 @@ export function Who({ to, name, born, allergies, alerts = [], children }: { to?:
 }
 
 /** What a page or a part says when there is nothing to show: no results, nothing yet, could not load. In words, without a picture. */
-export function Nothing({ title, children, action }: { title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+/** `sign`: the whole page or place is empty. It then stands in the middle of its room, with the sign of the place over it. */
+export function Nothing({ title, children, action, sign }: { title: ReactNode; children?: ReactNode; action?: ReactNode; sign?: IconName }) {
   const head = useRef<HTMLHeadingElement>(null); const level = useHeadingLevel(head);
-  return <div className="pg-nothing"><h2 ref={head} aria-level={level}>{title}</h2>{children && <p>{children}</p>}{action}</div>;
+  return <div className={sign ? 'pg-nothing is-whole' : 'pg-nothing'}>{sign && <span className="pg-nothing-sign" aria-hidden><Icon name={sign} size={24} /></span>}<h2 ref={head} aria-level={level}>{title}</h2>{children && <p>{children}</p>}{action}</div>;
 }

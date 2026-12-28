@@ -60,21 +60,23 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
     end: shortWhen(t.last_message_at ?? t.created_at), actions: <MoreActions label={`More for ${t.subject}`} items={[{ key: 'o', label: 'Open', onClick: () => put('conversation', t.id) }, { key: 'i', label: 'Open in the Inbox', onClick: () => void navigate(`/inbox?c=${t.id}`) }]} />,
   });
   const more = member && can('conversation.create') ? [{ key: 'd', label: 'Talk about it with the team', onClick: () => setDiscussing(true) }, ...(can('disclosure.create') ? [{ key: 's', label: 'Send a secure summary to somebody outside', onClick: () => setSumming(true) }] : [])] : [];
-  const tools = <>{mayWrite && <Button type="primary" icon={<Icon name="plus" />} onClick={write}>Write a message</Button>}{more.length > 0 && <MoreActions items={more} />}</>;
-  const l = log.data; const seldom: Array<{ part: Part; n: number; icon: IconName; note: string }> = l ? [
+  const none = Boolean(list.data) && !threads.length;
+  const tools = <>{mayWrite && !none && <Button type="primary" icon={<Icon name="plus" />} onClick={write}>Write a message</Button>}{more.length > 0 && <MoreActions items={more} />}</>;
+  // Our own calls all stand on Calls and contacts, so the row leads there. Calls that came in stand only in the conversations: with one of them the row opens the list of both.
+  const l = log.data; const ours = l?.calls.every((x) => x.direction !== 'in'); const seldom: Array<{ part: Part; n: number; icon: IconName; note: string }> = l ? [
     { part: 'stopped', n: l.blocked.length, icon: 'failed', note: 'What was not sent, and the reason' }, ...(member ? [{ part: 'other' as const, n: l.other.length, icon: 'bell' as const, note: 'Reminders and other messages of the system' }, { part: 'calls' as const, n: l.calls.length, icon: 'phone' as const, note: 'In and out' }] : []), { part: 'consent', n: l.consent.length, icon: 'hand', note: 'When the person said stop, and when they came back' },
   ] : [];
   return (
     <div className="plc-stack mc-place">
-      {placed ? <PlaceActions>{tools}</PlaceActions> : (mayWrite || more.length > 0) && <div className="mc-tools">{tools}</div>}
+      {placed ? <PlaceActions>{tools}</PlaceActions> : ((mayWrite && !none) || more.length > 0) && <div className="mc-tools">{tools}</div>}
       <Notice of={[l?.person?.safetyHold && { tone: 'bad', title: 'Safety hold: do not contact helpers', why: 'Texts and email may only say “Please call us”.' }]} />
       <div className={isPerson ? 'plc-two' : undefined}>
         <div className="plc-stack">
-          <Panel title="Conversations" count={list.data?.total || undefined} extra={threads.length > 0 && <Link to="/inbox">Inbox</Link>}>
+          <Panel title={none ? undefined : 'Conversations'} count={list.data?.total || undefined} extra={threads.length > 0 && <Link to="/inbox">Inbox</Link>}>
             {list.isLoading ? <Skeleton active paragraph={{ rows: 5 }} /> : list.error ? <Nothing title="The conversations could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{list.error.message}</Nothing>
-              : threads.length ? <Rows items={[...threads].sort((x, y) => Number(Boolean(y.unread)) - Number(Boolean(x.unread))).map(row)} /> : <Nothing title="No conversations yet" action={mayWrite && !placed && <Button onClick={write}>Write the first message</Button>}>{isPerson ? `Texts, emails and secure messages with ${said} show here.` : 'Conversations that are linked to this record show here.'}</Nothing>}
+              : threads.length ? <Rows items={[...threads].sort((x, y) => Number(Boolean(y.unread)) - Number(Boolean(x.unread))).map(row)} /> : <Nothing sign="chat" title="No conversations yet" action={mayWrite && <Button onClick={write}>Write a message</Button>}>{isPerson ? `Texts, emails and secure messages with ${said} show here.` : 'Conversations that are linked to this record show here.'}</Nothing>}
           </Panel>
-          {seldom.some((x) => x.n > 0) && <Panel><Rows label="More" items={seldom.filter((x) => x.n > 0).map((x) => ({ key: x.part, icon: x.icon, tone: 'none', title: TITLES[x.part], note: x.note, end: String(x.n), onClick: () => put('msg', x.part) }))} /></Panel>}
+          {seldom.some((x) => x.n > 0) && <Panel><Rows label="More" items={seldom.filter((x) => x.n > 0).map((x) => ({ key: x.part, icon: x.icon, tone: 'none', title: TITLES[x.part], note: x.note, end: String(x.n), ...(x.part === 'calls' && ours ? { to: memberAddress(record.id, 'calls') } : { onClick: () => put('msg', x.part) }) }))} /></Panel>}
         </div>
         {isPerson && <WhatIsAllowed object={def.key} id={record.id} name={said} onChange={() => put('msg', 'permissions')} />}
       </div>

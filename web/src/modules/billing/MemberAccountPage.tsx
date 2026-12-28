@@ -46,7 +46,7 @@ export function MemberAccount({ id, around, name }: { id: string; around?: Money
   const account = !allowed ? null : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this account" /> : <Skeleton active paragraph={{ rows: 8 }} />;
   if (!around) return <Page cards><Head title="Member account" back={BACK} />{account}</Page>;
   if (allowed && !q.error) return account;
-  return <div className="mm-stack">{around.band}{around.figures.length > 0 && <Panel title="With the plans"><Figures label="With the plans" items={around.figures} /></Panel>}{around.open}{account && <Panel title="The member’s account">{account}</Panel>}{around.after}</div>;
+  return <div className="mm-stack plc-stack">{around.band}{around.figures.length > 0 && <Panel title="With the plans"><Figures label="With the plans" items={around.figures} /></Panel>}{around.open}{account && <Panel title="The member’s account">{account}</Panel>}{around.after}</div>;
 }
 
 type Ask = 'link' | 'charge' | 'card' | 'plan' | 'fee' | 'refund' | 'transfer' | 'superbill' | 'hold' | 'preview' | { credit: OwedLine } | { detach: OwedLine } | { writeOff: OwedLine } | { unwrite: OwedLine } | { endFee: SlidingFee } | { refundStep: RefundAsk };
@@ -82,7 +82,7 @@ function AccountView({ a, around, name }: { a: Account; around?: MoneyAround; na
   const quiet = Boolean(around) && !on && a.lines.length === 0 && a.prior_balances.length === 0;
   const mainFigures: Figure[] = [...(around?.figures ?? []), ...(on || has(owes) ? [{ key: 'm', label: `${around ? name : 'Member'} owes`, value: money(owes) }] : [])];
   const body = (
-    <div className="mm-stack">
+    <div className={around ? 'mm-stack plc-stack' : 'mm-stack'}>
       {band}
       <Notice of={[
         ...others.map(({ r, step }) => ({ tone: 'info' as const, title: r.status === 'approved' ? `A refund of ${money(r.amount)} is to be paid` : `A refund of ${money(r.amount)} waits for ${step ? 'a decision' : 'a second person'}`, why: r.reason, action: step ? <Button size="small" onClick={() => refundAsk(r, step)}>{step === 'pay' ? 'Record the refund' : 'Decide'}</Button> : undefined })),

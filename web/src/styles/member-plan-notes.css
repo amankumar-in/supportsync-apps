@@ -58,18 +58,8 @@
 .mpn-earlier { justify-self: center; }
 .mpn-scroll { max-height: 60vh; margin-top: var(--ss-8); padding-inline: var(--ss-12); overflow-y: auto; }
 
-/* The seven core services of the month, each given or missing. */
-.mpn-fold { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-32); padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
-.mpn-fold:hover { background: var(--ss-hover); }
-.mpn-core { display: grid; grid-template-columns: var(--ss-cols-fill-wide); gap: var(--ss-4) var(--ss-16); margin: 0; padding: 0; list-style: none; }
-.mpn-core li > * { display: flex; gap: var(--ss-12); min-height: var(--ss-touch); box-sizing: border-box; padding: var(--ss-8); margin-inline: calc(var(--ss-8) * -1); border-radius: var(--ss-radius); color: var(--ss-ink); }
-.mpn-core a:hover { background: var(--ss-hover); color: var(--ss-ink); text-decoration: none; }
-.mpn-core .ss-icon { flex: none; color: var(--ant-color-text-quaternary); }
-.mpn-core .is-given .ss-icon { color: var(--ss-good); }
-.mpn-core span { display: grid; align-content: start; min-width: 0; }
-.mpn-core b { font-weight: var(--ss-weight-medium); line-height: 1.4; }
-.mpn-core .is-given b { font-weight: var(--ss-weight-strong); }
-.mpn-core small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* The line that opens the core services of the month: as wide as the rows under it. */
+.mpn-fold { width: calc(100% + var(--ss-24)); margin-inline: calc(var(--ss-12) * -1); }
 
 /* A new note: a few cards, as wide as a form is read. */
 /* Two cards beside each other where the window has room, one under the other where it has not. */

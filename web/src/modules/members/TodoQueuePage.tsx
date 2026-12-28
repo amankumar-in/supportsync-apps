@@ -51,7 +51,7 @@ export function TodoQueuePage() {
       <Panel className="lk-card is-rows">
         {items.length > 8 && <div className="ss-list-toolbar lk-bar"><Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Member or to-do" aria-label="Search to-dos" value={words} onChange={(e) => setWords(e.target.value)} /></div>}
         {q.isLoading ? <Skeleton active /> : q.error ? <Nothing title="Could not load member to-dos" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing>
-          : !items.length ? <Nothing title="Nothing waits for you">What members send from the member website comes here: an answer, a photo, a changed phone number or a request for a call.</Nothing>
+          : !items.length ? <Nothing sign="inbox" title="Nothing waits for you" action={can('member.view') && <Link to="/o/member"><Button>Go to members</Button></Link>}>Answers, photos, new phone numbers and calls that members ask for on their website come here.</Nothing>
             : !rows.length ? <Nothing title="No to-dos found" action={<Button onClick={() => { setWords(''); pick(null); }}>Show all</Button>} />
               : <><Rows label="To-dos" items={rows.slice(0, most).map(row)} />{rows.length > most && <Button type="link" onClick={() => setMost(most + PART)}>Show more ({formatNumber(rows.length - most)})</Button>}</>}
       </Panel>

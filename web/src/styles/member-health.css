@@ -18,7 +18,6 @@
 .mhl-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-16); padding: var(--ss-8) 0; }
 .mhl-said > p { flex: 1 1 var(--ss-fact-label-wide); display: grid; gap: var(--ss-2); min-width: 0; margin: 0; }
 .mhl-said small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.mhl-said .is-open { color: var(--ss-warn); }
 /* The months of doses and the tools over them. */
 .mhl-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); margin-bottom: var(--ss-12); }
 /* What is to be taken or done, in the size of a sentence that is read aloud. */
@@ -35,5 +34,8 @@
   .mhl { gap: var(--ss-16); }
   .mhl .mb-all { display: inline-flex; align-items: center; padding-top: 0; }
   .mhl .cd-row-end { max-width: 40%; }
-  /* Two buttons do not fit beside the words: they stand under them, in line with them. */
+  /* What was not asked yet is a name and two short buttons: they fit on one line. */
+  .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts { flex-wrap: nowrap; }
+  .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row { flex: 1 1 0; }
+  .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row-acts { flex: none; }
 }

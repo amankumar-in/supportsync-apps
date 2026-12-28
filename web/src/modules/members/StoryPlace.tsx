@@ -55,8 +55,8 @@ function AboutCase({ member, d }: { member: RecordRow; d: Overview }) {
   return (
     <Panel title="About the case" extra={can('episode.edit') && details && <Link to={`${details.to}&case-edit=1`}>Edit</Link>}>
       <FactList of={[
-        ['Care manager', <Link key="cm" to={memberAddress(id, 'person')}>{ep.care_manager_id ? personName(ep.care_manager_id) : 'Nobody yet'}</Link>], Boolean(from) && ['Referred by', referrals ? <Link key="ref" to={referrals.to}>{String(from)}</Link> : String(from)], ['Case no.', ep.number],
-        ['Earlier cases', others > 0 && cases ? <Link key="all" to={cases.to}>{others}</Link> : 'None'],
+        ['Care manager', <Link key="cm" to={memberAddress(id, 'person')}>{ep.care_manager_id ? personName(ep.care_manager_id) : 'Nobody yet'}</Link>], (Boolean(from) || Boolean(referrals)) && ['Referred by', referrals ? <Link key="ref" to={referrals.to}>{String(from ?? 'Not said')}</Link> : String(from)], ['Case no.', ep.number],
+        ['Earlier cases', others > 0 && cases ? <Link key="all" to={cases.to}>{others}</Link> : cases ? <Link key="all" to={cases.to}>None</Link> : 'None'],
       ]} />
       <div className="mb-acts">{details && <Link to={details.to}><Button>Show all details</Button></Link>}{open && <Link to={`/closing/${ep.id}`}><Button>Close case</Button></Link>}</div>
     </Panel>

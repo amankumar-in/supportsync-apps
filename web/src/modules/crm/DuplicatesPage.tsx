@@ -54,20 +54,22 @@ export function DuplicatesPage() {
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   if (!object) return <Page cards><Panel><Nothing title="Your role can’t review duplicates">Somebody who may change members can: ask your supervisor.</Nothing></Panel></Page>;
+  // Nothing to compare in any of the lists: then no names of lists stand over it.
+  const bare = lists.every((l) => l.data && !l.data.pairs.length);
   const plural = (key: string) => meta.objects.find((o) => o.key === key)?.plural ?? key;
   const mixed = all.some((p) => p.score >= VERY) && all.some((p) => p.score < VERY);
   const which = <Choose view label="Show" value={likely ? 'likely' : 'all'} onChange={(v) => { setPicked([]); setLikely(v === 'likely'); }} options={[{ value: 'all', label: 'All pairs' }, { value: 'likely', label: 'Very likely' }]} />;
   return (
     <Page cards className="lk">
       <Helped place="duplicates"><Head title="Duplicates" /></Helped>
-      <ListViews label="Duplicates" help={<PlaceHelp object="member" place="duplicates" />} items={allowed.map((o, i) => ({ key: o, label: plural(o), count: lists[i]?.data?.pairs.length, on: o === object, onPick: () => { setPicked([]); setParams({ tab: o }, { replace: true }); } }))}>
+      {!bare && <ListViews label="Duplicates" help={<PlaceHelp object="member" place="duplicates" />} items={allowed.map((o, i) => ({ key: o, label: plural(o), count: lists[i]?.data?.pairs.length, on: o === object, onPick: () => { setPicked([]); setParams({ tab: o }, { replace: true }); } }))}>
         {mixed && which}
-      </ListViews>
+      </ListViews>}
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected pairs"><b aria-live="polite">{picked.length} selected</b><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button><Button size="small" type="text" icon={<Icon name="check" />} onClick={() => void answer(all.filter((p) => picked.includes(keyOf(p))), 'different')}>Not duplicates</Button></div>}
-      <Panel className="lk-card">
+      {bare ? <Panel className="lk-card is-rows"><Nothing sign="copy" title="No possible duplicates" action={can('member.view') && <Link to="/o/member"><Button>Go to members</Button></Link>}>Records that share a name, birth date, phone number or ID show here side by side.</Nothing></Panel> : <Panel className="lk-card">
         {phone && mixed && <div className="ss-list-toolbar lk-bar"><span className="lk-count">{count(rows.length, 'pair')}</span><FilterLines set={likely ? 1 : 0} lines={[{ label: 'Show', children: which }]} /></div>}
         {pairs?.error ? <Nothing title="Duplicates could not load" action={<Button onClick={() => void pairs.refetch()}>Try again</Button>} /> : (
-          <DataTable<Pair> opens={merges ? { run: (p) => setMerging(p) } : null} rowKey={keyOf} className="ml-pairs" loading={pairs?.isLoading} dataSource={rows} cards={['Why']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No possible duplicates">When two records share a name, a birth date, a phone number or an ID, they show here side by side.</Nothing> }}
+          <DataTable<Pair> opens={merges ? { run: (p) => setMerging(p) } : null} rowKey={keyOf} className="ml-pairs" loading={pairs?.isLoading} dataSource={rows} cards={['Why']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="copy" title="No possible duplicates">Records that share a name, birth date, phone number or ID show here side by side.</Nothing> }}
             rowSelection={{ selectedRowKeys: picked, onChange: (keys) => setPicked(keys.map(String)), getCheckboxProps: (p) => ({ 'aria-label': `Select ${p.a.name} and ${p.b.name}` }) as object }}
             columns={[
               { title: 'Records', key: 'pair', render: (_, p) => <span className="ml-pair">{[p.a, p.b].map((r) => <span key={r.id} className="lk-who"><Face name={r.name} /><span className="lk-words"><Link to={recordPath(object, r.id)} className="ss-row-link">{r.name}</Link>{r.detail && <small>{r.detail}</small>}</span></span>)}</span> },
@@ -79,7 +81,7 @@ export function DuplicatesPage() {
               </span> },
             ]} />
         )}
-      </Panel>
+      </Panel>}
       {merging && <Merge object={object} pair={merging} pairs={all} onClose={(merged) => { setMerging(null); if (merged) void pairs?.refetch(); }} />}
     </Page>
   );

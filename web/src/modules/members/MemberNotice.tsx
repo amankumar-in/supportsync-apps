@@ -25,7 +25,7 @@ export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRo
   const holds = useHolds(member).filter((h) => h.kind !== 'Care team' && !(h.task_id && lead === `/tasks?task=${h.task_id}`))
     // A hold whose task is late says so where it stands and comes before the others: the task button counts it as late, and the page must show which one it is.
     .map((h) => ({ ...h, late: Boolean(h.due && h.due < today) })).sort((a, b) => Number(b.late) - Number(a.late))
-    .map((h) => ({ tone: h.late ? 'bad' as const : 'warn' as const, title: h.late ? `${h.reason.replace(/\.$/, '')}. Late, due ${formatDate(h.due)}` : h.reason.replace(/\.$/, ''), why: h.owner ?? undefined, to: h.link ? taskHere(member.id, h.link) : undefined }));
+    .map((h) => ({ tone: h.late ? 'bad' as const : 'warn' as const, title: h.late ? `${h.reason.replace(/\.$/, '')}. Late, due ${formatDate(h.due)}` : h.reason.replace(/\. Claims need it\.$/, '').replace(/\.$/, ''), why: h.owner ?? (/ Claims need it\.$/.test(h.reason) ? 'Claims need it' : undefined), to: h.link ? taskHere(member.id, h.link) : undefined }));
   const look = useLookAt(member); const steps = usePath(member.id);
   if (!here) return <>{coverage.window}{duplicates.window}</>;
   // That coverage was never checked is one of the steps of the way, which stand over this.

@@ -22,7 +22,7 @@ import { useAll, useBilling, useBillingRefresh } from './data';
 import { mayAccount, MemberAccount } from './MemberAccountPage';
 import { Some, type MoneyAround } from './moneyParts';
 import { Service } from './Service';
-import { ClaimStatus, label, LoadError, Money, money, paths, PickTag, usePickLabel } from './shared';
+import { codeText, label, LoadError, Money, money, paths, usePhone, usePickLabel } from './shared';
 import type { Charge, Claim } from './types';
 import '../../styles/member-money.css';
 
@@ -71,17 +71,19 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const open = [...pending.map((c) => claimOpen(c, seeMoney)), ...(lines.data ?? []).filter((r) => !r.voided_at && !r.claim_id).map((r) => chargeOpen(r, holdWords(r, pick('hold_reason', r.hold_reason)), seeMoney))].sort((a, b) => a.weight - b.weight);
   const first = open[0]?.band; const rest = first ? open.slice(1) : open; const none = !all.length && !some.data?.total;
   const p = balance.data?.payer; const sentNow = all.filter((c) => c.submitted_at && c.submitted_at >= year && !['voided', 'superseded'].includes(c.status)); const paidNow = all.filter((c) => c.paid_on && c.paid_on >= year);
+  // Three zeros say nothing: then it is one line under what is open.
+  const zero = seeMoney && !none && !failed && !balance.isLoading && (seeClaims || Boolean(p)) && [sum(sentNow, (c) => c.total_charge), sum(paidNow, (c) => c.total_paid), p?.billed, p?.paid, p?.owes].every((v) => Math.abs(Number(v ?? 0)) < 0.005); const still = zero && <p className="mm-line mm-after">Nothing is billed to a plan, paid or owed so far.</p>;
   const work: MoneyAround = {
     band: first && <Band mark={<Icon name="warning" size={24} />} title={first.title} actions={<Link className="ant-btn ant-btn-primary" to={first.to}>{first.act}</Link>}>{first.why}</Band>,
-    figures: seeMoney && !none ? [
+    figures: seeMoney && !none && !zero ? [
       ...(seeClaims ? [{ key: 'b', label: 'Billed this year', value: money(sum(sentNow, (c) => c.total_charge)), note: since(p?.billed, sum(sentNow, (c) => c.total_charge)) }, { key: 'p', label: 'Plans paid this year', value: money(sum(paidNow, (c) => c.total_paid)), note: since(p?.paid, sum(paidNow, (c) => c.total_paid)) }] : p ? [{ key: 'b', label: 'Billed to plans', value: money(p.billed) }, { key: 'p', label: 'Paid by plans', value: money(p.paid) }] : []),
       ...(p ? [{ key: 'o', label: 'Plans owe', value: money(p.owes) }] : []),
     ] : [],
     open: failed ? <Panel title="Open now"><LoadError error={failed} onRetry={() => { void lines.refetch(); void claims.refetch(); void some.refetch(); }} title="Could not load what is open" /></Panel>
       : !seeCharges && !seeClaims ? null
-      : rest.length ? <Panel title={first ? 'Also open' : 'Open now'} count={rest.length}><Some label={first ? 'Also open' : 'Open now'} items={rest.map((o, i) => (i === 0 && !first ? { ...o.row, next: true } : o.row))} /></Panel>
+      : rest.length ? <Panel title={first ? 'Also open' : 'Open now'} count={rest.length}><Some label={first ? 'Also open' : 'Open now'} items={rest.map((o) => o.row)} />{still}</Panel>
       : none ? <Panel title="Nothing is billed yet"><p className="mm-line">A charge is made when a billable note about {name} is signed.</p><p className="mm-ways mm-after"><Link className="ant-btn ant-btn-default" to={memberAddress(id, 'notes')}>See the notes</Link></p></Panel>
-      : !first && <Panel title="Open now"><p className="mm-line">Nothing is open. Every charge is billed, and every claim is answered.</p></Panel>,
+      : !first && <Panel title="Open now"><p className="mm-line">Nothing is open. Every charge is billed, and every claim is answered.</p>{still}</Panel>,
     after: <>
       {!none && <Lists id={id} seeCharges={seeCharges} seeClaims={seeClaims} seeMoney={seeMoney} seeLedger={seeLedger} claims={all} />}
       <Medicare id={id} name={name} />
@@ -92,22 +94,27 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
 
 /** Every charge, claim and entry, for the person who looks something up. */
 function Lists({ id, seeCharges, seeClaims, seeMoney, seeLedger, claims }: { id: string; seeCharges: boolean; seeClaims: boolean; seeMoney: boolean; seeLedger: boolean; claims: Claim[] }) {
-  const pick = usePickLabel(); const chosen = useListCase(id); const [entries, setEntries] = useState(false);
+  const pick = usePickLabel(); const phone = usePhone(); const chosen = useListCase(id); const [entries, setEntries] = useState(false);
   const charges = useRecords('service_line', { filters: [{ field: 'member_id', op: 'eq', value: id }], within: caseWithin(chosen), sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges);
   const ledger = useBilling<{ lines: LedgerLine[] }>(['member-ledger', id], `/members/${id}/ledger`, { enabled: seeLedger && entries });
+  const claimWord = (c: Claim) => (decision(c) && ['adjudicated', 'closed'].includes(c.status) ? pick('claim_decision', decision(c)) : pick('claim_status', c.status)); const held = (r: Charge) => (r.status === 'held' && r.hold_reason ? pick('hold_reason', r.hold_reason) : null);
+  const says = (...parts: unknown[]) => parts.filter(Boolean).map(String).join(', '); const amount = (v: unknown) => (seeMoney && v !== null && v !== undefined ? money(v) : undefined);
+  /** On a phone the lists are rows: the day, what it is and how it stands, and what is open. */
+  const chargeRow = (r: Charge): RowItem => ({ key: r.id, title: formatDate(r.service_date), note: says(r.number, codeText(r), pick('line_status', r.status), held(r)), end: amount(r.balance ?? r.charge), to: `${paths.charges}?tab=all&charge=${r.id}` });
+  const claimRow = (c: Claim): RowItem => ({ key: c.id, title: days(c.service_from, c.service_to), note: says(c.number, label(c, 'payer_id', ''), claimWord(c)), end: amount(c.balance ?? c.total_charge), to: paths.claim(c.id) });
   const amounts = (key: 'charge' | 'paid' | 'balance', title: string) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r[key]} strong={key === 'balance'} /> });
   return (
     <>
-      {seeCharges && <Panel title="All charges" count={charges.data?.total} extra={<Link to={`${paths.charges}?member=${id}`}>In Billing</Link>}>
+      {seeCharges && <Panel title="All charges" count={charges.data?.total} extra={<Link to={`${paths.charges}?member=${id}`}>Open in Billing</Link>}>
         <ListCase memberId={id} />
-        {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charges" /> : <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?tab=all&charge=${r.id}` }} rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No charges for this case" /> }} columns={[
+        {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charges" /> : phone && charges.data?.records.length ? <Some label="All charges" items={(charges.data.records as Charge[]).map(chargeRow)} /> : <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?tab=all&charge=${r.id}` }} rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No charges for this case" /> }} columns={[
           { title: 'Charge', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Service', key: 's', render: (_, r) => <><span className="ss-keep">{formatDate(r.service_date)}</span><span className="bl-under"><Service row={r} short /></span></> }, { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' },
-          { title: 'Status', key: 't', render: (_, r) => <><PickTag list="line_status" value={r.status} />{r.status === 'held' && r.hold_reason && <span className="bl-under">{pick('hold_reason', r.hold_reason)}</span>}</> }, { title: 'Claim', key: 'c', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Claim')}</Link> : 'None') }, ...(seeMoney ? [amounts('charge', 'Amount'), amounts('paid', 'Paid'), amounts('balance', 'Balance')] : []),
+          { title: 'Status', key: 't', render: (_, r) => <>{pick('line_status', r.status)}{held(r) && <span className="bl-under">{held(r)}</span>}</> }, { title: 'Claim', key: 'c', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Claim')}</Link> : 'None') }, ...(seeMoney ? [amounts('charge', 'Amount'), amounts('paid', 'Paid'), amounts('balance', 'Balance')] : []),
         ]} />}
       </Panel>}
-      {seeClaims && <Panel title="All claims" count={claims.length} extra={<Link to={`${paths.claims}?member=${id}`}>In Billing</Link>}>
-        {claims.length === 0 ? <p className="mm-line">No claim was made yet.</p> : <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }} rowKey="id" dataSource={claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Status', 'Balance']} columns={[
-          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{days(r.service_from, r.service_to)}</span> }, { title: 'Status', key: 't', render: (_, r) => <ClaimStatus claim={r} /> }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
+      {seeClaims && <Panel title="All claims" count={claims.length} extra={<Link to={`${paths.claims}?member=${id}`}>Open in Billing</Link>}>
+        {claims.length === 0 ? <p className="mm-line">No claim was made yet.</p> : phone ? <Some label="All claims" items={claims.map(claimRow)} /> : <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }} rowKey="id" dataSource={claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Status', 'Balance']} columns={[
+          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{days(r.service_from, r.service_to)}</span> }, { title: 'Status', key: 't', render: (_, r) => claimWord(r) }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
           ...(seeMoney ? [{ title: 'Billed', key: 'b', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', key: 'a', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'l', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> }] : []),
         ]} />}
       </Panel>}

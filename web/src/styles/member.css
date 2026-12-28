@@ -85,8 +85,14 @@
 .mb-all { display: inline-block; padding-top: var(--ss-12); font-weight: var(--ss-weight-medium); }
 /* Sticky notes: slips of the team on the first place. */
 .rc-placed .mb-sticky { padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-card); }
-/* A button in words under a text begins where the text does. */
-:root:root:root .rc-placed .pg-nothing :is(.ant-btn-default, .ant-btn-link):not(.ant-btn-icon-only) { padding-inline: 0; border-inline-width: 0; }
+/* On a place the chosen one of several is gray, not coral, and how something stands is a word: red only when it is late or wrong. */
+.plc.is-one .cd-chip { min-height: var(--ss-32); padding-inline: var(--ss-12); border-color: transparent; background: var(--ss-surface-sunken); font-size: var(--ss-text-small); }
+.plc.is-one .cd-chip.is-on { background: var(--ss-ink); color: var(--ss-surface-raised); }
+.plc.is-one .cd-chip.is-on b { color: inherit; }
+.plc.is-one .cd-chip:hover:not(.is-on) { background: var(--ss-selected); color: var(--ss-ink); }
+.plc.is-one .plc-main :is(.cd-row, .pg-facts, .cd-facts) .pg-tag { padding: 0; background: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.plc.is-one .plc-main :is(.cd-row, .pg-facts, .cd-facts) .pg-tag.is-bad { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.plc.is-one .plc-main .cd-row.is-next, .plc.is-one .plc-main .cd-rows > li.is-next { background: none; }
 
 @media (max-width: 600px) {
   /* The person's own line takes the place of the bar of the app; search and the bell are on Home and on every list. */
@@ -105,6 +111,8 @@
   .mt-do { gap: 0; margin-inline-start: calc(var(--ss-4) * -1); }
   .mt-at { display: flex; min-height: 46px; margin: 0 calc(var(--ss-pad) * -1) var(--ss-12); padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-raised); }
   .mt-at > button { display: inline-flex; align-items: center; gap: var(--ss-8); height: 36px; padding: 0 var(--ss-16) 0 var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font: inherit; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); cursor: pointer; }
+  .plc.is-one .cd-chip { min-height: 36px; padding-inline: var(--ss-16); background: var(--ss-surface-raised); font-size: var(--ss-text-body); }
+  .plc.is-one .cd-chip.is-on { background: var(--ss-ink); }
   .mt-says { margin-bottom: var(--ss-12); font-size: var(--ss-text-small); }
   .mt-sheet { width: auto; max-height: none; gap: var(--ss-20); }
   .mt-act { min-height: 48px; padding-inline: 0; }

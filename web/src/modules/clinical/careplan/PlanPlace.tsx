@@ -166,14 +166,14 @@ export function PlanPlace({ view, name, assessment, reload, current }: { view: P
     view.versions.length > 1 && { key: 'compare', icon: 'swap', tone: 'none', title: 'Compare versions', onClick: () => acts.open('compare') },
   ];
   const [aside, setAside] = useState(false); const standing = plan.status === 'active' && plan.start_date && String(plan.start_date).slice(0, 10) > today ? `Approved, starts ${formatDate(plan.start_date)}` : label('care_plan_status', plan.status);
-  const due = view.head.due && plan.status !== 'active' ? dueWords(view.head.due, today) : null; const until = <>{plan.version > 1 ? `, version ${plan.version}` : ''}{due && !old && (due.look === 'is-late' ? <span className="is-late">, {due.words.toLowerCase()}</span> : `, due ${due.words === 'Today' ? 'today' : due.words}`)}</>; const state = <>{standing}{until}</>; const over = <>Care plan, {standing.charAt(0).toLowerCase()}{standing.slice(1)}{until}</>;
+  const due = view.head.due && plan.status !== 'active' ? dueWords(view.head.due, today) : null; const until = <>{plan.version > 1 ? `, version ${plan.version}` : ''}{due && !old && (due.look === 'is-late' ? <span className="is-late">, {due.words.toLowerCase()}</span> : `, due ${due.words === 'Today' ? 'today' : due.words}`)}</>; const state = <>{standing}{until}</>; const over = state;
   const dots = <MoreActions items={[
     ...(view.can.edit || view.can.approve ? [{ key: 'open', label: <Link to={page}>Open the plan</Link> }] : []), ...(may.version ? [{ key: 'version', label: 'Create new version', onClick: () => void acts.newVersion() }] : []), ...(may.review ? [{ key: 'review', label: 'Record review', onClick: () => void acts.recordReview() }] : []),
     ...(can('feature.print') ? [{ key: 'print', label: <Link to={`${page}/print`}>Print member copy</Link> }] : []), filesItem('care_plan', plan.id), historyItem('care_plan', plan.id),
   ]} />;
   const writing = !old && ['draft', 'returned'].includes(plan.status) && view.can.edit; const left = writing && acts.missing.length > 0;
   return (
-    <div className="plc-stack plc-says">
+    <div className="plc-stack">
       {(!left || plan.status === 'returned') && (old ? <Band over={over} calm mark={<Icon name="history" size={24} />} title={plan.status === 'closed' ? 'This plan is closed' : 'A newer version is in effect'} actions={<>{dots}{current && current !== plan.id && <Link to={`/care-plans/${current}`}><Button>Open the current version</Button></Link>}</>}>{plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}.` : 'It stays here to read.'}</Band> : <Standing view={view} name={name} acts={acts} page={page} today={today} over={over} dots={dots} />)}
       {writing ? <div className="mo-two"><div className="mo-work">{left && <Left list={acts.missing} assessment={assessment} page={page} over={over} state={state} goals={view.goals.length} dots={plan.status === 'returned' ? null : dots} />}{!left && <Goals view={view} acts={acts} reload={reload} today={today} page={page} />}</div>{left && <aside aria-label="Goals"><ShortGoals view={view} page={page} /></aside>}</div>
         : <Goals view={view} acts={acts} reload={reload} today={today} page={page} />}

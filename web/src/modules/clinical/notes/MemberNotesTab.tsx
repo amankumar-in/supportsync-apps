@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { App, Button, Modal, Skeleton } from 'antd';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatDate } from '../../../lib/format';
 import { memberAddress } from '../../../lib/member-places';
@@ -20,7 +20,6 @@ import { ListSearch } from '../../../ui/ListBar';
 import { MoreActions, Nothing, Panel, Status, type Tone } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { act } from '../../cards/data';
-import { Term } from '../../help/PlaceHelp';
 import { caseWithin, ListCase, useListCase } from '../../members/ListCase';
 import { cPost, errorText, useMemberEpisodes, type FormRow } from '../api';
 import { ChartPaper } from '../ChartPaper';
@@ -33,21 +32,17 @@ import '../../../styles/member-plan-notes.css';
 
 interface Service { value: string; label: string; note_on: string | null; note_id: string | null; goals: number; goal_on: string | null }
 type View = 'all' | 'to-sign' | 'mine' | 'to-cosign';
-const PAGE = 25;
+const PAGE = 25; /** From here on a list is worth narrowing. */ const FEW = 7;
 
-/** Which of the seven services of ECM a signed note of this month shows, and which are still missing. */
+/** Which of the seven services of ECM a signed note of this month shows: one line, and behind it a row for each service. */
 function CoreServices({ episodeId }: { episodeId: string }) {
-  const phone = useSize() === 'phone'; const [open, setOpen] = useState<boolean | null>(null); const q = useQuery({ queryKey: ['core-services', episodeId], queryFn: () => act<{ services: Service[] }>('get_core_services', { episode_id: episodeId }) });
-  const rows = q.data?.services ?? []; if (!rows.length) return null; const today = agencyToday(); const given = (s: Service) => Boolean(s.note_on && s.note_on.slice(0, 7) === today.slice(0, 7)); const n = rows.filter(given).length; const shown = open ?? !phone;
-  // A service with something to say has a line: given this month, given before or on a goal. The others stand in one sentence.
-  const some = rows.filter((s) => s.note_on || s.goals).sort((a, b) => Number(given(b)) - Number(given(a))); const never = rows.filter((s) => !some.includes(s));
+  const [open, setOpen] = useState(false); const q = useQuery({ queryKey: ['core-services', episodeId], queryFn: () => act<{ services: Service[] }>('get_core_services', { episode_id: episodeId }) });
+  const rows = q.data?.services ?? []; if (!rows.length) return null; const today = agencyToday(); const given = (s: Service) => Boolean(s.note_on && s.note_on.slice(0, 7) === today.slice(0, 7));
+  const said = (s: Service) => (given(s) ? formatDate(s.note_on) : s.note_on ? `Last on ${formatDate(s.note_on)}` : s.goals ? `On ${s.goals === 1 ? '1 goal' : `${s.goals} goals`}, no note yet` : undefined);
   return (
-    <Panel title={<><Term of="core">Core services</Term> in {dayjs(today).format('MMMM')}</>} extra={<button type="button" className="mpn-fold" aria-expanded={shown} onClick={() => setOpen(!shown)}>{n} of {rows.length}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}>
-      {shown && some.length > 0 && <ul className="mpn-core">{some.map((s) => {
-        const is = given(s); const when = is ? formatDate(s.note_on) : s.note_on ? `Last on ${formatDate(s.note_on)}` : `On ${s.goals === 1 ? '1 goal' : `${s.goals} goals`}, no note yet`; const words = <><Icon name={is ? 'ok' : 'todo'} size={20} on={is} label={is ? 'Given' : 'Missing'} /><span><b>{s.label}</b><small>{when}</small></span></>;
-        return <li key={s.value} className={is ? 'is-given' : undefined}>{s.note_id ? <Link to={`/notes/${s.note_id}`}>{words}</Link> : <span>{words}</span>}</li>;
-      })}</ul>}
-      {(n === rows.length || (shown && never.length > 0)) && <p className="mb-none">{n === rows.length ? 'Every service was given this month.' : `${some.length ? 'Nothing yet for' : 'Missing this month'}: ${never.map((s) => s.label).join('; ')}.`}</p>}
+    <Panel>
+      <button type="button" className="cd-row mpn-fold" aria-expanded={open} onClick={() => setOpen(!open)}><span className="cd-row-words"><b>Core services this month: {rows.filter(given).length} of {rows.length}</b></span><Icon name={open ? 'up' : 'down'} size={16} className="cd-go" /></button>
+      {open && <><p className="mb-none">The services of ECM. A signed note says which one was given.</p><Rows label="Core services this month" items={[...rows].sort((a, b) => Number(given(b)) - Number(given(a)) || Number(Boolean(b.note_on || b.goals)) - Number(Boolean(a.note_on || a.goals))).map((s) => ({ key: s.value, title: s.label, note: said(s), end: given(s) ? 'Given' : 'Missing', to: s.note_id ? `/notes/${s.note_id}` : undefined }))} /></>}
     </Panel>
   );
 }
@@ -91,9 +86,12 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
   const own = ((drafts.data?.records ?? []) as NoteRow[]).filter((n) => n.author_id === me); const toCosign = can('notes.cosign') ? ((waits.data?.records ?? []) as NoteRow[]).filter((n) => n.cosigner_id === me || (!n.cosigner_id && n.author_id !== me)) : []; const top = [...own, ...toCosign];
   const state = (n: NoteRow): [Tone, string] => { const [tone, words] = standing(rowFromNote(n)); return n.status === 'draft' && words === 'Draft' ? [tone, 'Not signed'] : n.status === 'draft' && words.startsWith('Overdue') ? [tone, words === 'Overdue' ? 'Not signed, late' : `Not signed, ${words.slice(8)} late`] : n.status === 'pending_cosign' ? [tone, n.cosigner_id === me ? 'To co-sign' : 'Waiting for co-signature'] : [tone, words]; };
   const badge = (n: NoteRow) => { const [tone, words] = state(n); return <Status tone={tone}>{words}</Status>; };
+  /** How a note stands: at the end of its row, on a phone under its words. */
+  const stands = (n: NoteRow, under: ReactNode): Pick<RowItem, 'note' | 'end'> => (phone ? { note: <span className="mpn-lines"><span>{under}</span><span>{badge(n)}</span></span> } : { note: under, end: badge(n) });
   const row = (n: NoteRow): RowItem => {
-    const marks = [n._labels?.author_id, n.group_session_id && 'Group session', n.late_entry && 'Late entry', n.sensitive && 'Restricted', n.encounter_status && n.encounter_status !== 'completed' && label('encounter_status', n.encounter_status), ...(n.core_services ?? []).map((s) => label('ecm_core_service', s))].filter(Boolean).join(' · ');
-    const words = firstWords(n); return { key: n.id, day: String(n.service_date).slice(0, 10), past: true, title: label('note_type', n.type) || 'Note', to: `/notes/${n.id}`, end: badge(n), note: <span className="mpn-lines">{words && <span className="mpn-words">{words}</span>}<span>{marks}</span></span> };
+    const marks = [n._labels?.author_id, n.group_session_id && 'Group session', n.late_entry && 'Late entry', n.sensitive && 'Restricted', n.encounter_status && n.encounter_status !== 'completed' && label('encounter_status', n.encounter_status), ...(n.core_services ?? []).map((s) => label('ecm_core_service', s))].filter(Boolean).join(', ');
+    // The note's own words tell one row from the next; its day, kind and author stand under them.
+    const words = firstWords(n); const type = label('note_type', n.type) || 'Note'; return { key: n.id, title: words ? <span className="mpn-words">{words}</span> : type, to: `/notes/${n.id}`, ...stands(n, [dayjs(String(n.service_date).slice(0, 10)).format('MMM D'), words && type, marks].filter(Boolean).join(', ')) };
   };
   const months = (narrowed || view !== 'all' ? list : list.filter((n) => !top.some((t) => t.id === n.id))).reduce<Array<{ month: string; notes: NoteRow[] }>>((all, n) => { const month = String(n.service_date).slice(0, 7); const last = all.at(-1); if (last?.month === month) last.notes.push(n); else all.push({ month, notes: [n] }); return all; }, []);
   const STATUSES = ['draft', 'pending_cosign', 'signed', 'amended', 'superseded', 'entered_in_error', 'closed_unsigned'];
@@ -103,6 +101,9 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
     { key: 'status', name: 'Status', said: status && label('note_status', status), clear: () => pick(setStatus)(null), control: <PickFilter list="note_status" only={STATUSES} placeholder="Status" value={status} onChange={pick(setStatus)} /> },
   ];
   const chip = (key: View, words: string, count: number | undefined, late?: boolean) => ({ key, label: words, count, late, on: view === key, onPick: () => { setView(key); setStatus(null); setSize(PAGE); } });
+  const tools = (every ?? 0) > FEW || narrowed || view !== 'all'; const none = every === 0 && !narrowed && !notes.isLoading && !notes.error;
+  // A choice that holds nothing is left out, and one choice alone is none.
+  const chips = [chip('all', 'All', every), chip('to-sign', 'To sign', drafts.data?.total), chip('mine', 'Mine', mine), chip('to-cosign', 'To co-sign', waits.data?.total)].filter((c) => c.key === 'all' || c.on || c.count);
   return (
     <div className="plc-stack">
       <PlaceActions>
@@ -115,13 +116,13 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
           { key: 'report', label: <Link to={`/o/member/${memberId}/notes-report`}>Notes report</Link> }, ...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setOpen('print') }] : []),
           ...(can('notes.psychotherapy') ? [{ key: 'psychotherapy', label: <Link to="/notes?tab=psychotherapy">Psychotherapy notes</Link> }] : []),
         ]} />
-        {writes && <Link to={start}><Button type="primary" icon={<Icon name="plus" />}>Write note</Button></Link>}
+        {writes && !none && <Link to={start}><Button type="primary" icon={<Icon name="plus" />}>Write note</Button></Link>}
       </PlaceActions>
       <ListCase memberId={memberId} />
-      {top.length > 0 && <Panel title="Waiting for you"><Rows label="Waiting for you" items={top.map((n, i) => ({ ...row(n), next: i === 0, past: false, title: n.status === 'draft' ? `${n.returned_at ? 'Change' : 'Finish'} your note of ${formatDate(n.service_date)}` : `Co-sign ${n._labels?.author_id ? `${n._labels.author_id}’s` : 'the'} note of ${formatDate(n.service_date)}`, note: <span className="mpn-lines"><span className="mpn-words">{(n.returned_at && n.return_comment) || firstWords(n) || 'Nothing is written yet'}</span><span>{label('note_type', n.type)}</span></span> }))} /></Panel>}
+      {top.length > 0 && <Panel title="Waiting for you"><Rows label="Waiting for you" items={top.map((n) => ({ ...row(n), title: n.status === 'draft' ? `${n.returned_at ? 'Change' : 'Finish'} your note of ${formatDate(n.service_date)}` : `Co-sign ${n._labels?.author_id ? `${n._labels.author_id}’s` : 'the'} note of ${formatDate(n.service_date)}`, ...stands(n, <span className="mpn-lines"><span className="mpn-words">{(n.returned_at && n.return_comment) || firstWords(n) || 'Nothing is written yet'}</span><span>{label('note_type', n.type)}</span></span>) }))} /></Panel>}
       {ecm && <CoreServices episodeId={ecm.id} />}
-      {every !== 0 && <div className="mpn-tools">
-        <Chips label="Which notes" items={[chip('all', 'All', every), chip('to-sign', 'To sign', drafts.data?.total), chip('mine', 'Mine', mine), chip('to-cosign', 'To co-sign', waits.data?.total)]} />
+      {tools && <div className="mpn-tools">
+        {chips.length > 1 && <Chips label="Which notes" items={chips} />}
         <div className="mpn-filters">
           <ListSearch what="notes" value={q} onChange={pick(setQ)} open />
           {phone ? <MoreFilters active={picks.filter((c) => c.said).length}>{picks.map((c) => <Fragment key={c.key}>{c.control}</Fragment>)}</MoreFilters> : <FilterChips chips={picks} />}
@@ -129,9 +130,9 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
       </div>}
       {notes.isLoading ? <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>
         : notes.error ? <Panel><Nothing title="The notes could not be loaded" action={<Button onClick={() => void notes.refetch()}>Try again</Button>} /></Panel>
-          : every === 0 && !narrowed ? <Panel><Nothing title="No notes yet" action={writes ? <Link to={start}><Button>Write the first note</Button></Link> : undefined}>A note says what happened at a visit or a call with {name}.</Nothing></Panel>
+          : none ? <Panel><Nothing sign="note" title="No notes yet" action={writes ? <Link to={start}><Button>Write note</Button></Link> : undefined}>A note says what happened at a visit or a call with {name}.</Nothing></Panel>
             : !list.length ? <Panel><Nothing title={narrowed ? 'No note fits' : view === 'to-sign' ? 'Every note is signed' : view === 'to-cosign' ? 'Nothing waits for a co-signature' : 'You have not written a note here yet'} action={narrowed ? <Button onClick={() => { setQ(''); setType(null); setAuthorId(null); setStatus(null); }}>Clear filters</Button> : undefined} /></Panel>
-              : !months.length ? <Panel><p className="mb-none">Every note waits for you above.</p></Panel> : months.map((m) => <Panel key={m.month} title={dayjs(`${m.month}-15`).format('MMMM YYYY')}><Rows label={`Notes of ${dayjs(`${m.month}-15`).format('MMMM YYYY')}`} items={m.notes.map(row)} /></Panel>)}
+              : months.map((m) => <Panel key={m.month} title={dayjs(`${m.month}-15`).format('MMMM YYYY')}><Rows label={`Notes of ${dayjs(`${m.month}-15`).format('MMMM YYYY')}`} items={m.notes.map(row)} /></Panel>)}
       {total > list.length && list.length > 0 && <Button className="mpn-earlier" loading={notes.isFetching} onClick={() => setSize(size + PAGE)}>Show earlier notes ({total - list.length} more)</Button>}
       {open === 'print' && <ChartPaper memberId={memberId} parts={['notes']} onClose={() => setOpen(null)} />}
       {open === 'template' && <TemplatePick start={start} onClose={() => setOpen(null)} />}

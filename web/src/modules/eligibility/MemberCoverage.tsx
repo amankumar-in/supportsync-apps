@@ -135,7 +135,8 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const due = stale[0]; const doCheck = (list: CoverageRow[], label: string) => canRun && <Button type="primary" loading={busy} onClick={() => void runner.checkAll(list)}>{label}</Button>;
   const lead: ReactNode = change ? <Band mark={<Icon name="warning" size={24} />} title="A coverage change waits for a decision" actions={<Link to={`/eligibility/changes/${change.id}`}><Button type="primary">Decide</Button></Link>}>{String(change.summary ?? '').split('\n')[0]}</Band>
     : bad ? <Band mark={<Icon name="warning" size={24} />} title={`${coverageName(bad)} says the coverage is not active`} actions={<>{addButton()}{doCheck([bad], 'Check again')}</>}>Checked {formatDate(bad.last_verified_on)}. Claims can be denied. Ask {called} about new coverage, or check again.</Band>
-      : !all.length || !current.length ? <Band mark={<Icon name="shield" size={24} />} calm={!mayAdd} title={all.length ? 'No coverage is active today' : 'No coverage on file'} actions={mayAdd && <>{mayScan && <Button onClick={scan}>Scan card</Button>}{addButton(true)}</>}>{all.length ? `What ended stands below. Ask ${called} about new coverage.` : 'Without coverage nothing can be billed.'}</Band>
+      : !all.length ? <Panel><Nothing sign="shield" title="No coverage on file" action={mayAdd && <div className="mb-acts">{mayScan && <Button onClick={scan}>Scan card</Button>}{addButton(true)}</div>}>Add who pays for the care of {called}. Without coverage nothing can be billed.</Nothing></Panel>
+      : !current.length ? <Band mark={<Icon name="shield" size={24} />} calm={!mayAdd} title="No coverage is active today" actions={mayAdd && <>{mayScan && <Button onClick={scan}>Scan card</Button>}{addButton(true)}</>}>{`What ended stands below. Ask ${called} about new coverage.`}</Band>
         : card ? <Band mark={<Icon name="camera" size={24} />} title={card.source === 'member_app' ? `${called} sent an insurance card` : 'An insurance card photo is not finished'} actions={mayScan && <Button type="primary" onClick={() => setAt('card', card.id)}>Review card</Button>}>Taken {formatDate(card.taken_at)}. Compare what was read with the picture, then save it.</Band>
           : unsure ? <Band mark={<Icon name="warning" size={24} />} title={unsure.k!.status === 'not_found' ? `${coverageName(unsure.c)} could not find ${called}` : `${coverageName(unsure.c)} did not confirm the coverage`} actions={<>{mayEdit && ['not_found', 'rejected'].includes(unsure.k!.status) && <Button onClick={() => setEditId(unsure.c.id)}>Correct the details</Button>}{doCheck([unsure.c], 'Check again')}</>}>{unsure.k!.reject_fix || (unsure.k!.status === 'not_found' ? 'Compare the member ID, name and date of birth with the card.' : 'Whether it is active is not known yet.')} <button type="button" className="mm-plain" onClick={() => runner.open(unsure.k!.id)}>Read the answer</button></Band>
             : due ? <Band mark={<Icon name="shield" size={24} />} calm={!canRun} title={due.last_verified_on ? 'Coverage needs a new check' : 'Coverage was never checked'} actions={doCheck(stale, stale.every(manual) ? 'Record a check' : 'Check now')}>{due.last_verified_on ? `Last checked ${formatDate(due.last_verified_on)}. Coverage can end at any month’s end.` : `Ask ${stale.length > 1 ? 'the payers' : coverageName(due)} whether it is active, before the next visit.`}</Band> : null;
@@ -153,7 +154,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const parts: RowItem[] = first && first.payer_type?.startsWith('medicare') ? [{ key: 'msp', icon: 'numbers', tone: 'none', title: 'Who pays before Medicare', note: first.msp_answered_on ? `Answered ${formatDate(first.msp_answered_on)} by ${first.msp_answers?.answered_by ?? 'the member'}${first.medicare_secondary ? '. Another payer pays first' : ''}` : 'Not answered yet', ...(mayEdit ? { onClick: () => setDialog({ kind: 'msp', coverage: first }) } : {}) }] : [];
 
   return (
-    <div className="mm-stack">
+    <div className="mm-stack plc-stack">
       <PlaceActions>
         <MoreActions items={[
           ...(canRun && current.length ? [{ key: 'day', label: 'Check for another day', onClick: askDay }] : []), ...(runner.finds ? [{ key: 'find', label: 'Find Medicare number', onClick: () => setFinding(true) }] : []), { key: 'all', label: <Link to={`/eligibility?tab=history&member=${member.id}`}>All eligibility checks</Link> },
@@ -171,10 +172,10 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
         </Panel>
       )}
       {others.length > 0 && <Panel title="Pays after it" count={others.length}><Rows label="Other coverage" items={others.map((c) => row(c, true))} /></Panel>}
-      <Panel title="Checks" count={h.checks.length || undefined} extra={h.checks.length > 5 ? <Link to={`/eligibility?tab=history&member=${member.id}`}>All checks</Link> : undefined}>
+      {h.checks.length > 0 && <Panel title="Checks" count={h.checks.length} extra={h.checks.length > 5 ? <Link to={`/eligibility?tab=history&member=${member.id}`}>All checks</Link> : undefined}>
         <MemberTimeline memberId={member.id} onOpen={runner.open} limit={5} />
-        {h.checks.length > 0 && <Fold title="Was it active on a day?" summary="From the checks on file"><CoveredOn memberId={member.id} onOpen={runner.open} /></Fold>}
-      </Panel>
+        <Fold title="Was it active on a day?" summary="From the checks on file"><CoveredOn memberId={member.id} onOpen={runner.open} /></Fold>
+      </Panel>}
       {past.length > 0 && <Panel title="Ended or not used" count={past.length}><Rows label="Ended or not used" items={past.map((c) => row(c, false))} /></Panel>}
       {runner.portal}
       {asking && current.length > 0 && canRun && runner.today && <AskDay memberId={member.id} list={current} today={runner.today} onClose={stopAsking} onAsk={(c, on) => void runner.check(c, on)} onByHand={can('eligibility.evidence') ? (c, on) => runner.byHand(c, on) : undefined} />}

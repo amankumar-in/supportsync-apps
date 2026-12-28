@@ -20,6 +20,7 @@ import { Head, MoreActions, Notice, Page, Status } from '../../../ui/Page';
 import { useMarkInError } from '../../../platform/EnteredInError';
 import { OrInError } from '../../../platform/EnteredInErrorPage';
 import { act } from '../../cards/data';
+import { MemberPaper } from '../../members/Paper';
 import { MemberFacts } from '../../members/Head';
 import { cPost, errorText, useRefreshClinical } from '../api';
 import { Loadable, MemberLink, usePickLabel } from '../shared';
@@ -44,7 +45,7 @@ export function CarePlanView({ planId, onOpenPlan }: { planId: string; onOpenPla
   const query = usePlan(planId); const [done, setDone] = useState<PlanDone | null>(null);
   if (done && query.data) return <Page cards><PlanFinished view={query.data} done={done} onRead={() => setDone(null)} reload={() => void query.refetch()} /></Page>;
   const body = <Loadable query={query} rows={10}>{(view) => <PlanBody view={view} onOpenPlan={onOpenPlan} onDone={setDone} reload={() => void query.refetch()} />}</Loadable>;
-  return isMissing(query.error) ? <OrInError object="care_plan" id={planId}><Page>{body}</Page></OrInError> : <Page>{body}</Page>;
+  return isMissing(query.error) ? <OrInError object="care_plan" id={planId}><Page>{body}</Page></OrInError> : query.data ? <MemberPaper memberId={query.data.plan.member_id} place="care-plan">{body}</MemberPaper> : <Page>{body}</Page>;
 }
 
 function PlanBody({ view, onOpenPlan, onDone, reload }: { view: PlanView; onOpenPlan: (id: string) => void; onDone: (done: PlanDone) => void; reload: () => void }) {

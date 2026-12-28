@@ -8,8 +8,10 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { Choose } from '../../ui/Choose';
 import { Facts, Notice, Panel, Section, Status } from '../../ui/Page';
 import { Link } from 'react-router';
+import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
+import { FactList, type Fact } from '../members/Reach';
 import { type Agreement, AgreementLines, shownAddress } from './Agreements';
 import { errorText, OPT_OUT_METHODS } from './data';
 
@@ -72,34 +74,34 @@ export function WhatIsAllowed({ object, id, name, onChange }: { object: string; 
   const { option } = useMeta(); const { data, isLoading, error, refetch } = useCommunicationLog(object, id); const label = (v: string) => option('language', v)?.label ?? v; if (isLoading) return <Panel title={`What ${name} allows`}><Skeleton active paragraph={{ rows: 3 }} /></Panel>;
   if (error || !data) return <Panel title={`What ${name} allows`}><p className="mb-none">This could not be loaded. <Button type="link" size="small" onClick={() => void refetch()}>Try again</Button></p></Panel>;
   const r = data.rules; const p = data.person; const stop = (channel: Channel, address: string | null) => data.consent.find((c) => c.channel === channel && c.address === address && c.action === 'stop');
-  const line = (channel: Channel): [React.ReactNode, React.ReactNode] => {
-    const sms = channel === 'sms'; const a = data.addresses.find((x) => x.channel === channel); const what = sms ? 'Texts' : 'Email'; if (!a?.address) return [what, <span key={channel} className="mc-quiet">{sms ? 'No phone number on file' : 'No address on file'}</span>];
-    const [tone, words] = p?.safetyHold ? ['bad' as const, 'Only “Please call us”'] : sms && p?.unsafeToText ? ['bad' as const, 'Never, unsafe to text'] : a.optedOut ? ['bad' as const, `Opted out${stop(channel, a.address) ? ` ${formatDate(stop(channel, a.address)!.created_at)}` : ''}`] : a.permission ? ['good' as const, 'Yes'] : ['none' as const, 'Not agreed yet'];
-    return [what, <span key={channel} className="msg-inline"><Status tone={tone}>{words}</Status>{shownAddress(channel, a.address)}</span>];
+  // Plain words, each with the number or address small under it; red only where a message could do harm.
+  const line = (channel: Channel): Fact => {
+    const sms = channel === 'sms'; const a = data.addresses.find((x) => x.channel === channel); const what = sms ? 'Texts' : 'Email'; if (!a?.address) return [what, sms ? 'No phone number' : 'No address']; const at = shownAddress(channel, a.address);
+    if (p?.safetyHold) return [what, 'Only “Please call us”', at, 'is-late']; if (sms && p?.unsafeToText) return [what, 'Never, unsafe to text', at, 'is-late'];
+    return [what, a.optedOut ? `Opted out${stop(channel, a.address) ? ` ${formatDate(stop(channel, a.address)!.created_at)}` : ''}` : a.permission ? 'Fine' : 'Not agreed yet', at];
   };
   return (
     <Panel title={`What ${name} allows`} extra={onChange && <Button type="link" size="small" onClick={onChange}>Change</Button>}>
-      <Facts items={[
-        line('sms'), line('email'), r && ['Voicemail', r.ok_voicemail ? <Status key="v" tone="good">Yes</Status> : <Status key="v" tone={r.ok_voicemail === false ? 'bad' : 'none'}>{r.ok_voicemail === false ? 'Never' : 'Not asked yet'}</Status>],
-        r?.safe_phone && ['Safe number', shownAddress('sms', r.safe_phone)], r?.quiet_start && r.quiet_end && ['Quiet hours', `${clock(r.quiet_start)} to ${clock(r.quiet_end)}`], r?.discreet_notices && ['Notices', 'Say nothing about care'],
-        r && (r.spoken_language || r.written_language) && ['Language', r.written_language && r.written_language !== r.spoken_language ? `Speaks ${r.spoken_language ? label(r.spoken_language) : 'not recorded'}, reads ${label(r.written_language)}` : label((r.spoken_language ?? r.written_language)!)],
+      <FactList of={[
+        line('sms'), line('email'), r && ['Voicemail', r.ok_voicemail ? 'Fine' : r.ok_voicemail === false ? 'Never' : 'Not asked yet'],
+        Boolean(r?.safe_phone) && ['Safe number', shownAddress('sms', r!.safe_phone!)], Boolean(r?.quiet_start && r.quiet_end) && ['Quiet hours', `${clock(r!.quiet_start!)} to ${clock(r!.quiet_end!)}`], Boolean(r?.discreet_notices) && ['Notices', 'Say nothing about care'],
+        r && Boolean(r.spoken_language || r.written_language) && ['Language', r.written_language && r.written_language !== r.spoken_language ? `Speaks ${r.spoken_language ? label(r.spoken_language) : 'not recorded'}, reads ${label(r.written_language)}` : label((r.spoken_language ?? r.written_language)!)],
         r && ['Member website', r.website === 'active' ? 'Has an account' : 'No account'],
       ]} />
-      {object === 'member' && r && onChange && <p className="mc-quiet"><Link to={`/o/member/${id}?edit=1&field=ok_voicemail`}>Change voicemail, quiet hours or languages</Link></p>}
     </Panel>
   );
 }
 
 /** What a person has agreed to on each channel, with the buttons to confirm a number or record an opt-out. */
 export function ContactPermissions({ object, id, canEdit, onChanged }: { object: string; id: string; canEdit: boolean; onChanged?: () => void }) {
-  const { meta } = useMeta(); const { data, refetch, isLoading } = useCommunicationLog(object, id); const { message } = App.useApp(); const [open, setOpen] = useState<{ what: 'confirm' | 'stop' | 'restart'; channel: Channel; address: string } | null>(null);
+  const { meta, can } = useMeta(); const { data, refetch, isLoading } = useCommunicationLog(object, id); const { message } = App.useApp(); const [open, setOpen] = useState<{ what: 'confirm' | 'stop' | 'restart'; channel: Channel; address: string } | null>(null);
   const done = async () => { await refetch(); onChanged?.(); }; const close = () => setOpen(null); const o = open; const number = o?.channel === 'sms' ? 'phone number' : 'email address'; const things = o?.channel === 'sms' ? 'texts' : 'email';
   const clear = async (channel: Channel) => { try { await api('/api/messaging/verify', { json: { object, id, channel, verified: false } }); void message.success('Confirmation cleared'); await done(); } catch (e) { void message.error(errorText(e)); } };
   if (isLoading || !data) return <Skeleton active paragraph={{ rows: 4 }} />;
   const r = data.rules; const labelOf = (list: string, v: string | null) => (v ? meta.picklists.find((p) => p.key === list)?.options.find((o) => o.value === v)?.label ?? v : 'Not recorded');
   return (
     <>
-      {r && <Section title="Contact rules">
+      {r && <Section title="Contact rules" extra={object === 'member' && can('member.edit') && <Link to={`${memberAddress(id, 'messages')}&edit=1&field=ok_voicemail`}>Edit voicemail, quiet hours and languages</Link>}>
         <Facts items={[
           ['Safe phone number', r.safe_phone ? shownAddress('sms', r.safe_phone) : 'None on file'],
           ['Voicemail', r.ok_voicemail ? 'Voicemail allowed' : 'Do not leave voicemail'],

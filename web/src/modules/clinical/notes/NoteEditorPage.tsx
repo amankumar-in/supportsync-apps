@@ -21,6 +21,7 @@ import { useAiButtons } from '../../ai/WriteWithAi';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act } from '../../cards/data';
 import { uploadFile } from '../../documents/api';
+import { MemberPaper } from '../../members/Paper';
 import { MemberFacts } from '../../members/Head';
 import { cPost, errorText, useChart, useClinical, useClinicalSettings, useRefreshClinical, useToday } from '../api';
 import { focusFormField, useFormEvaluation } from '../FormRenderer';
@@ -237,7 +238,7 @@ function NoteScreen({ id }: { id: string }) {
   if (query.error || !query.data) return <OrRestricted object="note" id={id} status={query.error}><Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page></OrRestricted>;
   const view = query.data;
   if (finished) return <Page cards><NoteFinished view={view} done={finished} onRead={() => setFinished(null)} /></Page>;
-  return <Page><NoteBody key={`${writes ? pen.copy : `${pen.copy}-read`}`} view={view} reload={pen.restart} tab={pen.pen.tab} writing={writes && pen.pen.state === 'mine'} stopped={penReason(pen.pen, meta.user.id)} pen={pen.pen} onDone={(d) => { setFinished(d); window.scrollTo(0, 0); }} /></Page>;
+  return <MemberPaper memberId={view.note.member_id ? String(view.note.member_id) : null} place="notes"><NoteBody key={`${writes ? pen.copy : `${pen.copy}-read`}`} view={view} reload={pen.restart} tab={pen.pen.tab} writing={writes && pen.pen.state === 'mine'} stopped={penReason(pen.pen, meta.user.id)} pen={pen.pen} onDone={(d) => { setFinished(d); window.scrollTo(0, 0); }} /></MemberPaper>;
 }
 
 export function NoteEditorPage() {

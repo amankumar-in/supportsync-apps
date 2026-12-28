@@ -60,17 +60,17 @@ export function MemberOrders({ member }: { member: RecordRow }) {
     note: line(formatDate(r.collected_on ?? r.resulted_on), r.lab_name, r.reference_range && `normal ${String(r.reference_range)}`), end: <b className="mhl-value">{String(r.value ?? '')}{Boolean(r.unit) && <small> {String(r.unit)}</small>}</b>,
     ...(r.order_id ? { to: `/orders/${String(r.order_id)}` } : { onClick: () => setEdit(r) }), actions: <MoreActions label={`Actions for ${String(r.test_name ?? 'this result')}`} items={[{ key: 'trend', label: 'Show over time', onClick: () => setTrend(String(r.test_name)) }]} />,
   });
-  const read = results.filter((r) => !news.some((n) => n.id === r.order_id)).sort((a, b) => day(b.collected_on ?? b.resulted_on).localeCompare(day(a.collected_on ?? a.resulted_on))); const nothing = !rows.length && !results.length;
+  const read = results.filter((r) => !news.some((n) => n.id === r.order_id)).sort((a, b) => day(b.collected_on ?? b.resulted_on).localeCompare(day(a.collected_on ?? a.resulted_on))); const nothing = !rows.length && !results.length && (!seesResults || Boolean(chart.data));
   return (
-    <div className="mhl">
+    <div className="mhl plc-stack">
       <PlaceActions>
         <MoreActions label="More for orders and results" items={[...(can('lab_result.create') ? [{ key: 'out', label: 'Add outside result', onClick: openOutside }] : []), { key: 'all', label: <Link to="/orders">Orders of all members</Link> }]} />
-        {creates && <Button type={first || toSign ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={openAdd}>New order</Button>}
+        {creates && !nothing && <Button type={first || toSign ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={openAdd}>New order</Button>}
       </PlaceActions>
       {first ? <Band mark={<Icon name={first.flag === 'critical' ? 'error' : 'flask'} size={24} />} title={`${first.flag === 'critical' ? 'Critical result' : 'New result'}: ${String(first.summary ?? '')}`} actions={<Link to={`/orders/${first.id}`}><Button type="primary">Read the result</Button></Link>}>{resultWords(valuesOf(first)) || 'It came back and nobody has read it yet.'}</Band>
         : toSign && <Band mark={<Icon name="signature" size={24} />} title={`Sign the order for ${String(toSign.summary ?? 'this test')}`} actions={<Link to={`/orders/${toSign.id}`}><Button type="primary">Read and sign</Button></Link>}>Nothing is sent before you sign it.</Band>}
       {news.length > 1 && <Panel title="Other new results" count={news.length - 1}><Newest label="Other new results" first={8} items={news.slice(1).map(fresh)} /></Panel>}
-      {nothing && <Panel><Nothing title="No orders or results yet">Order a lab test, a scan, equipment or a service. What comes back shows here.</Nothing></Panel>}
+      {nothing && <Panel><Nothing sign="flask" title="No orders or results yet" action={creates && <Button type="primary" icon={<Icon name="plus" />} onClick={openAdd}>New order</Button>}>Lab tests, scans, equipment and services, and what comes back, show here.</Nothing></Panel>}
       {out.length > 0 && <Panel title="Waiting" count={out.length}><Newest label="Orders that wait" first={8} items={out.map(order)} /></Panel>}
       {chart.error && !chart.data ? <Panel title="Results"><Nothing title="The results could not be loaded" action={<Button onClick={() => void chart.refetch()}>Try again</Button>}>{errorText(chart.error)}</Nothing></Panel>
         : read.length > 0 ? <Panel title="Results" extra={can('lab_result.create') && <Quiet onClick={openOutside}>Add outside result</Quiet>}><Newest label="Results" items={read.map(result)} /></Panel> : !nothing && seesResults && chart.data && !news.length && <EmptyResults onAdd={can('lab_result.create') ? openOutside : undefined} />}

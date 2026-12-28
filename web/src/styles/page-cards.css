@@ -54,6 +54,7 @@
 .cd-now h2 .ss-icon { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); vertical-align: -2px; }
 .cd-now-words > :is(small, p) { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; }
 .cd-now-words > div { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); line-height: 1.45; overflow-wrap: anywhere; }
+.cd-now-words > div a { color: var(--ss-ink); font-weight: var(--ss-weight-medium); text-decoration: underline; text-decoration-color: var(--ss-edge); text-underline-offset: 3px; }
 .cd-now-words > div { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .cd-now :is(span, b).is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .cd-now-do { flex: none; display: flex; align-items: center; gap: var(--ss-8); }

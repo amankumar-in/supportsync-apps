@@ -35,9 +35,9 @@ export function MemberMedicines({ member }: { member: RecordRow }) {
   const c = chart.data; const today = agencyToday();
   const start = async (stay?: RecordRow) => { setBusy(true); try { setReview((await cPost<{ reconciliation: RecordRow }>('/medication-reconciliations', { memberId: id, ...(stay ? { transitionEventId: stay.id } : {}) })).reconciliation); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   const active = c?.medications.active ?? []; const stopped = c?.medications.stopped ?? []; const said = c?.medications.none ?? null; const stay = c ? stayToCheck(c) : null; const unasked = Boolean(c) && !active.length && !said;
-  const toCheck = stay && active.length > 0 ? stay : null; const band = c && reviews && toCheck ? 'check' : c && unasked && may ? 'ask' : null;
+  const toCheck = stay && active.length > 0 ? stay : null; const band = c && reviews && toCheck ? 'check' : null; const empty = unasked && !stopped.length;
   const menu = [
-    ...(reviews && active.length > 0 && !toCheck ? [{ key: 'check', label: 'Go through the list', onClick: () => void start() }] : []), ...(reviews && !active.length && !band ? [{ key: 'none', label: 'Takes no medicine', onClick: () => setNone(true) }] : []),
+    ...(reviews && active.length > 0 && !toCheck ? [{ key: 'check', label: 'Go through the list', onClick: () => void start() }] : []), ...(reviews && !active.length && !unasked ? [{ key: 'none', label: 'Takes no medicine', onClick: () => setNone(true) }] : []),
     ...(orders ? [{ key: 'order', label: 'New medication order', onClick: () => setOrdering({}) }] : []), ...(gives ? [{ key: 'pass', label: <Link to={`/medications?member=${id}`}>Medication pass</Link> }] : []), ...(can('feature.prescribing') ? [{ key: 'rx', label: <Link to="/prescriptions">Prescriptions of all members</Link> }] : []),
   ];
 
@@ -55,19 +55,19 @@ export function MemberMedicines({ member }: { member: RecordRow }) {
   const sorted = [...active].sort((a, b) => Number(Boolean(b.allergy_warning)) - Number(Boolean(a.allergy_warning)) || (day(a.injection_next_on) || 'z').localeCompare(day(b.injection_next_on) || 'z')); const checked = active.map((m) => day(m.last_verified_on)).filter(Boolean).sort().at(-1);
   const left = (r: RecordRow) => `${name} left ${String(r.facility || 'the hospital')} on ${formatDate(r.discharge_date).replace(`, ${today.slice(0, 4)}`, '')}.`;
   return (
-    <div className="mhl">
-      <PlaceActions><MoreActions label="More for the medicines" items={menu} />{may && band !== 'ask' && <Button type={band ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={openAdd}>Add medicine</Button>}</PlaceActions>
+    <div className="mhl plc-stack">
+      <PlaceActions><MoreActions label="More for the medicines" items={menu} />{may && !unasked && !chart.isLoading && <Button type={band ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={openAdd}>Add medicine</Button>}</PlaceActions>
       {sees && (chart.error && !c ? <Nothing title="The medicines could not be loaded" action={<Button onClick={() => void chart.refetch()}>Try again</Button>}>{errorText(chart.error)}</Nothing> : !c ? <Skeleton active paragraph={{ rows: 8 }} /> : <>
         {band === 'check' ? <Band mark={<Icon name="swap" size={24} />} title={`Go through the medicines after the ${stayWord(toCheck!.type)}`} actions={<Button type="primary" loading={busy} onClick={() => void start(toCheck!)}>Go through the list</Button>}>{left(toCheck!)} Compare what they take now with the papers they brought home.</Band>
-          : band === 'ask' ? <Band mark={<Icon name="pill" size={24} />} title={`Ask ${name} what they take`} actions={<>{reviews && <Button onClick={() => setNone(true)}>Takes no medicine</Button>}<Button type="primary" onClick={openAdd}>Add medicine</Button></>}>{stay ? `${left(stay)} ` : ''}Nobody has written down any medicine yet. Things bought without a prescription count too.</Band>
-            : toCheck && <Band calm mark={<Icon name="swap" size={24} />} title={`The list is not checked since the ${stayWord(toCheck.type)}`}>{left(toCheck)} A care manager or a clinician goes through it with {name}.</Band>}
-        {(active.length > 0 || said || !band) && <Panel title="Takes now" count={active.length || undefined} extra={reviews && active.length > 0 && band !== 'check' ? <Quiet onClick={() => void start()}>Go through the list</Quiet> : undefined}>
+          : toCheck && <Band calm mark={<Icon name="swap" size={24} />} title={`The list is not checked since the ${stayWord(toCheck.type)}`}>{left(toCheck)} A care manager or a clinician goes through it with {name}.</Band>}
+        <Panel title={empty ? undefined : 'Takes now'} count={active.length || undefined} extra={reviews && active.length > 0 && band !== 'check' ? <Quiet onClick={() => void start()}>Go through the list</Quiet> : undefined}>
           {active.length > 0 ? <>
             <p className="mhl-more is-first">{checked ? <><Term of="reconcile">Gone through</Term> on {formatDate(checked)}</> : <>Nobody has <Term of="reconcile">gone through the list</Term> yet</>}</p>
             <Rows label="Takes now" items={sorted.map((r) => row(r))} />
-          </> : <div className="mhl-said"><p>{said ? <><b>Takes no medicine</b><small>Recorded by {said.by}, {formatDate(said.on)}</small></> : <><b className="is-open">Medicines not recorded</b><small>A care manager or a clinician can ask and write them down.</small></>}</p>{reviews && said && <Button onClick={() => setNone(true)}>Asked again, still none</Button>}</div>}
+          </> : unasked ? <Nothing sign="pill" title={`Ask ${name} what they take`} action={(may || reviews) && <div className="mb-acts">{reviews && <Button onClick={() => setNone(true)}>Takes no medicine</Button>}{may && <Button type="primary" onClick={openAdd}>Add medicine</Button>}</div>}>{stay ? `${left(stay)} ` : ''}{may ? 'Things bought without a prescription count too.' : 'Nothing is recorded yet. A care manager or a clinician can ask and write it down.'}</Nothing>
+            : <div className="mhl-said"><p><b>Takes no medicine</b>{said && <small>Recorded by {said.by}, {formatDate(said.on)}</small>}</p>{reviews && <Button onClick={() => setNone(true)}>Asked again, still none</Button>}</div>}
           <Past label="Stopped medicines" words={`${stopped.length} stopped`} items={stopped.map((r) => row(r, true))} />
-        </Panel>}
+        </Panel>
       </>)}
       {gives && <DoseMonth member={member} onOrder={orders ? () => setOrdering({}) : undefined} />}
       {can('prescription.view') && <MemberRx member={member} medications={active} />}

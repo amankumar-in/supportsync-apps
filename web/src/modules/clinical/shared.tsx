@@ -3,14 +3,14 @@ import { Stopped } from '../../platform/Stopped';
 import { Icon } from '../../ui/Icon';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Input, Skeleton, Tag, Typography } from 'antd';
-import { useRef, type ReactNode } from 'react';
+import { useContext, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { errorText } from './api';
 import '../../styles/clinical.css';
-import { Back, Head, Nothing, Page } from '../../ui/Page';
+import { Back, Head, InPaper, Nothing, Page } from '../../ui/Page';
 
 /** A dropdown value shown as a colored tag with the agency's own label. */
 export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
@@ -65,6 +65,7 @@ export function PageHead({ title, kind, sub, back, extra, tags }: { title: React
 
 export const memberPath = (id: string) => `/o/member/${id}`;
 export function MemberLink({ id, name }: { id: string | null | undefined; name?: string | null }) {
+  /* In the frame of the member the name stands on top already. */ const named = useContext(InPaper); if (named) return null;
   if (!id) return <span className="ss-empty">—</span>;
   return <Link to={memberPath(id)}>{name || 'Member’s record'}</Link>;
 }

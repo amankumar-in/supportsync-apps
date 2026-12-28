@@ -144,7 +144,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
   const closedTo = (member._masked ?? []) as string[];
   if (episode && stage !== 'closed' && !['street', 'city', 'state', 'zip'].some((k) => closedTo.includes(k))) {
     const lacks = addressLacks(member as Record<string, unknown>);
-    if (lacks.length) holds.push({ kind: 'Address', reason: `The address has no ${lacks.join(', no ')}. Claims need it.`, link: `/o/member/${memberId}?edit=1&field=${lacks[0] === 'ZIP code' ? 'zip' : lacks[0]}` });
+    if (lacks.length) holds.push({ kind: 'Address', reason: `Add ${lacks.map((l) => `a ${l}`).join(' and ')} to the address. Claims need it.`, link: `/o/member/${memberId}?edit=1&field=${lacks[0] === 'ZIP code' ? 'zip' : lacks[0]}` });
   }
   // Only a case that an insurer pays for waits for a coverage answer.
   if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) covered('Plan not verified: coverage has not been checked.');

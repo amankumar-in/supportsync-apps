@@ -2,13 +2,13 @@
 // button, and every other authorization. It reads the server's own view of the open case (modules/casework/authorization.ts); a member without one still sees what is on file, and whether one is needed.
 // Precedents: prior-authorization worklists in practice management systems (status, clock, next action), CoverMyMeds (one request, its state and what is left).
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Skeleton } from 'antd';
+import { App, Button, Progress, Skeleton } from 'antd';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
 import { api } from '../../lib/api';
 import { useAsked } from '../../lib/asked';
-import { agencyToday, formatDate } from '../../lib/format';
+import { agencyToday, count, formatDate, formatMoney } from '../../lib/format';
 import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
@@ -17,15 +17,18 @@ import { PlaceActions } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
 import { Band, Ring, Rows, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
-import { Fold, MoreActions, Nothing, Notice, Panel, Status } from '../../ui/Page';
+import { Said } from '../../ui/ListBar';
+import { Fold, MoreActions, Nothing, Panel, Status } from '../../ui/Page';
+import { Term } from '../help/PlaceHelp';
 import { useMemberHistory } from '../eligibility/data';
 import { coverageIsCurrent } from '../eligibility/shared';
-import { authTone, useAuthPanel, type NeedItem } from './authorization-data';
+import { authTone, routeWords, useAuthPanel, type NeedItem } from './authorization-data';
 import { AuthorizationDialog, type AuthAsk } from './AuthorizationDialogs';
-import { AskDialog, AuthorizationFacts, AuthorizationMenu } from './AuthorizationHead';
+import { AskDialog, AuthorizationMenu, STATE, useAuthorization } from './AuthorizationHead';
 import { PacketDialog } from './AuthorizationPacket';
 import { AuthorizationReminders, RenewalNeed, RenewalPath, useRenewal } from './AuthorizationRenewal';
 import { useCase } from './case';
+import { FactList } from './Reach';
 import '../../styles/member-money.css';
 
 /** Dates inside a sentence from the server, shown the way the rest of the screen shows dates. */
@@ -40,6 +43,38 @@ const TODO: Record<string, (called: string) => string> = {
   engaged: (c) => `Record that ${c} agreed to take part`, eligible: () => 'Check that the coverage is active', pof: () => 'Confirm a population of focus', referral_form: () => 'Send the plan’s referral form', exclusion: () => 'Fill in the exclusion screening (Form B)',
   plan_reviewed: (c) => `Review the care plan with ${c}`, care_plan: () => 'Finish the care management plan (Form D)', still_needs: (c) => `Decide whether ${c} still needs the service`,
 };
+
+/** The authorization that counts now: until when, how it stands in a word, how much is used as one bar, and what does not fit as one line each. The services and visits behind the units, and every
+ *  step, stand on its own page. */
+function Standing({ a, called }: { a: RecordRow; called: string }) {
+  const { option } = useMeta(); const q = useAuthorization(a.id); const u = q.data; const status = String(a.status); const given = ['approved', 'partial', 'expired'].includes(status); const today = agencyToday();
+  const d = (k: string) => (a[k] ? formatDate(day(a[k])) : ''); const late = (k: string) => (a[k] && day(a[k])! < today ? 'is-late' as const : undefined); const code = [a.service_code, a.modifiers].filter(Boolean).map(String).join(' ');
+  const units = u?.units; const approved = units?.approved ?? null; const used = units?.used ?? 0; const booked = units?.booked ?? 0; const left = units?.left ?? null; const part = (x: number) => (approved ? Math.max(0, Math.min(100, (x / approved) * 100)) : 0); const gone = u?.state === 'used_up' || (approved !== null && used > approved);
+  const limits = u && [u.limits.day !== null && `${u.limits.day} a day`, u.limits.week !== null && `${u.limits.week} a week`, u.limits.month !== null && `${u.limits.month} a month`, u.limits.amount !== null && `${formatMoney(u.limits.amount)} in all`].filter(Boolean).join(', '); const early = u?.runs_out && a.end_date && u.runs_out < day(a.end_date)! && u.state !== 'used_up' ? u.runs_out : null;
+  const says = [limits && `At most ${limits}`, early && `At this pace they last until about ${formatDate(early)}`].filter(Boolean).join('. '); const page = `/o/authorization/${a.id}`;
+  const warnings: RowItem[] = u ? [
+    ...(u.coverage_ended_on ? [{ key: 'coverage', icon: 'warning' as const, tone: 'none' as const, title: `The coverage behind it ended ${formatDate(u.coverage_ended_on)}`, note: `Check what covers ${called} now`, to: memberAddress(String(a.member_id), 'coverage') }] : []),
+    ...u.overlaps.map((o) => ({ key: o.id, icon: 'warning' as const, tone: 'none' as const, title: `Overlaps with ${o.number} for the same service`, to: `/o/authorization/${o.id}` })),
+    ...(u.flags.length ? [{ key: 'flags', icon: 'link' as const, tone: 'none' as const, title: `${count(u.flags.length, 'service')} without an authorization could go on this one`, note: 'Open it to link them', to: page }] : []),
+  ] : [];
+  const behind = u && [u.services.length > 0 && `${count(u.services.length, 'service')} counted`, u.visits.length > 0 && `${count(u.visits.length, 'visit')} booked on it`].filter(Boolean).join(', ');
+  return (
+    <>
+      <FactList of={[
+        given && ['Approved', `${d('start_date') || 'No start date'} to ${d('end_date') || 'no end date'}`, a.decision_on ? `Decided ${d('decision_on')}` : undefined],
+        ['Status', u ? STATE[u.state]?.label ?? u.state : option('auth_status', status)?.label ?? status, [given && u?.days_left !== null && u?.days_left !== undefined && u.days_left >= 0 && `${count(u.days_left, 'day')} left`, status === 'partial' && a.denial_reason && `Not approved: ${String(a.denial_reason)}`].filter(Boolean).join('. '), u && ['used_up', 'expired'].includes(u.state) ? 'is-late' : undefined],
+        ['submitted', 'pended'].includes(status) && ['Submitted', d('requested_on') || 'No date', [routeWords(a.submitted_via as string | null), a.expedited && 'Expedited'].filter(Boolean).join(', ')],
+        status === 'submitted' && Boolean(a.decision_due) && ['Answer due', d('decision_due'), 'By state law', late('decision_due')], status === 'pended' && Boolean(a.info_due) && ['Reply due', d('info_due'), undefined, late('info_due')],
+        Boolean(u) && given && [approved === null ? 'Used' : 'Units', approved === null ? <>{count(used, 'unit')}</> : <>
+          <Progress percent={part(used + booked)} success={{ percent: part(used), strokeColor: gone ? 'var(--ss-bad)' : 'var(--ss-ink)' }} strokeColor="var(--ss-edge)" railColor="var(--ss-surface-sunken)" showInfo={false} aria-label={`${used} of ${approved} units used${booked ? `, ${booked} booked` : ''}`} />
+          {used} of {approved} <Term of="unit">units</Term> used{booked ? `, ${booked} booked` : ''}{left !== null && <>, <span className={left <= 0 ? 'is-late' : undefined}>{left <= 0 ? 'none left' : `${left} left`}</span></>}</>, approved === null ? 'The plan stated no number of units' : says],
+        ['Health plan', String(a._labels?.payer_id ?? 'Not named')], [given ? 'Plan number' : 'Confirmation', String((given ? a.plan_reference : a.request_reference ?? a.plan_reference) ?? 'Not recorded')], Boolean(code) && ['Service code', code],
+      ]} />
+      {q.error && <p className="mm-line">What is left could not be loaded. <button type="button" className="mm-link" onClick={() => void q.refetch()}>Try again</button></p>}
+      <Rows label="About this authorization" items={[...warnings, { key: 'page', title: String(a.number), note: behind ? `${behind}, and every step` : 'Every step and version', to: page }]} />
+    </>
+  );
+}
 
 export function AuthorizationCard({ member }: { member: RecordRow }) {
   const { can, option } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const id = String(member.id); const called = String(member.preferred_name || member.first_name || 'the member'); const today = agencyToday();
@@ -81,7 +116,7 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
     if (!d.episode) {
       if (now && GIVEN.includes(String(now.status))) return null;
       if (now) return <Band calm mark={mark('seal')} title={`The last request is ${String(option('auth_status', String(now.status))?.label ?? now.status).toLowerCase()}`} actions={<Link to={`/o/authorization/${now.id}`}><Button type="primary">Open it</Button></Link>}>It stands on its own page, where the plan’s answer is recorded.</Band>;
-      return <Band calm mark={mark('seal')} title="No authorization on file" actions={can('authorization.create') && <Button type="primary" onClick={add}>Add an authorization</Button>}>{ep ? `The program of ${called} asks ${plan} only when a service needs permission.` : `${called} has no open case, so nothing has to be asked for now. When a case opens, this place says what the plan needs.`}</Band>;
+      return <Panel><Nothing sign="seal" title="No authorization on file" action={can('authorization.create') && <Button type="primary" onClick={add}>Add authorization</Button>}>{ep ? `The program of ${called} asks ${plan} only when a service needs permission.` : `${called} has no open case, so nothing has to be asked for now.`}</Nothing></Panel>;
     }
     if (d.required === false && !a) return <Band calm mark={mark('ok')} title={`${plan} asks for no authorization for ECM`}>Services can start without one.</Band>;
     if (a?.status === 'pended') return <Band mark={mark(a.info_late ? 'late' : 'warning')} title={a.info_late ? `The reply to ${plan} is late` : `${plan} asked for more information`} actions={d.canEdit && <><Button onClick={() => setAsk('decision')}>Record the answer</Button><Button type="primary" onClick={() => setAsk('reply')}>Record the reply</Button></>}>{a.info_requested}{a.info_due ? <> <span className={a.info_late ? 'is-late' : undefined}>Reply {a.info_late ? 'was ' : ''}due {formatDate(a.info_due)}.</span></> : null}</Band>;
@@ -102,18 +137,16 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
   ];
 
   return (
-    <div className="mm-stack">
+    <div className="mm-stack plc-stack">
       <PlaceActions><MoreActions items={more} />{can('authorization.create') && (now || d.episode) && !mayAsk && <Button onClick={() => setAnother(true)}>Add authorization</Button>}</PlaceActions>
       {lead}
-      <Notice of={[
-        problem && { tone: 'bad', title: problem }, renewing.problem && { tone: 'bad', title: renewing.problem },
-        p && !(a && GIVEN.includes(a.status)) && { tone: 'info', title: `Services can go on without an authorization until ${formatDate(p.ends_on)}`, why: <>{called} agreed on {formatDate(p.engaged_on)}.{d.streamlined && <> The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</>}{p.plan_by && !p.requested && ` By the plan’s guide the request can go until ${formatDate(p.plan_by)}.`}{p.task_by && !p.requested && ` Its task is due ${formatDate(p.task_by)}, after the plan’s day.`}</>, action: d.canEdit && !d.streamlined ? <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${id}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button> : undefined, details: p.source },
-      ]} />
-      {now && <Panel title={String(now._labels?.program_id ?? option('auth_type', String(now.type ?? 'initial'))?.label ?? 'Authorization')} extra={<MoreActions label={`Actions for ${String(now.number)}`} items={a && d.canEdit ? [{ key: 'packet', label: 'Make the request packet', onClick: () => setPacket(a.id) }] : []} folded={<AuthorizationMenu authorization={now} />} />}><AuthorizationFacts a={now} called={called} /></Panel>}
+      {[problem, renewing.problem].filter(Boolean).map((x) => <p key={x} role="alert" className="mpp-told is-stop">{x}</p>)}
+      {p && !(a && GIVEN.includes(a.status)) && <Panel title="Until the plan decides"><Rows label="Until the plan decides" items={[{ key: 'presumptive', title: `Services can go on without an authorization until ${formatDate(p.ends_on)}`, note: <>{called} agreed on {formatDate(p.engaged_on)}.{d.streamlined && <> The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</>}{p.plan_by && !p.requested && ` By the plan’s guide the request can go until ${formatDate(p.plan_by)}.`}{p.task_by && !p.requested && ` Its task is due ${formatDate(p.task_by)}, after the plan’s day.`} <Said words={p.source}>Where this comes from</Said></>, actions: d.canEdit && !d.streamlined ? <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${id}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button> : undefined }]} /></Panel>}
+      {now && <Panel title={String(now._labels?.program_id ?? option('auth_type', String(now.type ?? 'initial'))?.label ?? 'Authorization')} extra={<MoreActions label={`Actions for ${String(now.number)}`} items={a && d.canEdit ? [{ key: 'packet', label: 'Make the request packet', onClick: () => setPacket(a.id) }] : []} folded={<AuthorizationMenu authorization={now} />} />}><Standing a={now} called={called} /></Panel>}
       {renewing.on && r && <RenewalPath r={r} ready={must.every((i) => i.key === 'still_needs')} />}
       {renewing.on && r && <RenewalNeed called={called} memberId={id} r={r} canEdit={d.canEdit} renewing={renewing} />}
       {items.length > 0 && !out && (!renewing.on || r?.draft_id) && (
-        <Panel title={`What ${plan} needs`} extra={<Status tone={must.length ? 'none' : 'good'}>{done.length} of {items.filter((i) => i.done || !i.optional).length} ready</Status>}>
+        <Panel title={`What ${plan} needs`} extra={<span className="mm-line">{done.length} of {items.filter((i) => i.done || !i.optional).length} ready</span>}>
           {open.length > 0 && <Rows label="Missing" items={open.map(need)} />}
           {done.length > 0 && <Fold title="Ready" summary={done.map((i) => i.label).join(', ')} open={!open.length}><Rows label="Ready" items={done.map(need)} /></Fold>}
           {d.rules && <Fold title="Plan’s timing" summary={d.rules.routine}><p className="mm-line">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''} {d.rules.expected} {d.rules.public_guide}</p></Fold>}

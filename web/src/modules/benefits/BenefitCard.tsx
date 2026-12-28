@@ -1,14 +1,13 @@
 // Community health worker, doula and asthma services of a member, on the Authorization place: how much of each limit is used, and the recommendations and plans of
 // care behind them. Precedent: units used against units approved on an authorization (the card above it on the same place).
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Progress, Radio } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { formatDate, formatMoney } from '../../lib/format';
 import { memberAddress } from '../../lib/member-places';
 import { DateInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
-import { Rows } from '../../ui/Cards';
+import { Rows, type RowItem } from '../../ui/Cards';
 import { MoreActions, Notice, Nothing, Panel, Status } from '../../ui/Page';
 import '../../styles/benefits.css';
 import '../../styles/member-money.css';
@@ -32,16 +31,21 @@ export function BenefitCard({ memberId }: { memberId: string }) {
   const add = (benefit: Key, kind: Kind) => { form.resetFields(); setProblem(null); setAdding({ benefit, kind }); };
   if (!q.data?.benefits.length) return q.error ? <Panel><Nothing title="Benefit limits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Panel> : null;
   const edit = q.data.can_edit;
+  /** What the plan would not pay for as it stands, one line each. */
+  const lacks = (b: Benefit): RowItem[] => [
+    ...(b.recommended ? [] : [{ key: 'none', icon: 'warning' as const, title: 'No recommendation from a licensed provider', note: 'The plan pays for these services only with one', actions: edit ? <Button size="small" onClick={() => add(b.benefit, 'recommendation')}>Add recommendation</Button> : undefined }]),
+    ...(b.pregnancy_missing ? [{ key: 'pregnancy', icon: 'warning' as const, title: 'No pregnancy on file', note: 'Doula visits count for one pregnancy', to: memberAddress(memberId, 'health') }] : []),
+  ];
   return (
-    <>
+    <div className="mm-stack plc-stack">
       {q.data.benefits.map((b) => (
         <Panel key={b.benefit} title={b.label} extra={edit && <MoreActions label={`Actions for ${b.label}`} items={[
           { key: 'recommendation', label: 'Add recommendation', onClick: () => add(b.benefit, 'recommendation') }, { key: 'extra', label: `Add ${lower(KIND[EXTRA[b.benefit]])}`, onClick: () => add(b.benefit, EXTRA[b.benefit]) },
           { key: 'prior', label: 'Record earlier use', onClick: () => { priorForm.setFieldsValue({ amount: b.prior || undefined, source: undefined }); setProblem(null); setPrior(b); } }]} />}>
-          <Notice of={[!b.recommended && { tone: 'warn', title: 'No recommendation from a licensed provider', why: 'The plan pays for these services only with one.', action: edit ? <Button size="small" onClick={() => add(b.benefit, 'recommendation')}>Add recommendation</Button> : undefined }, b.pregnancy_missing && { tone: 'warn', title: 'No pregnancy on file', why: 'Doula visits count for one pregnancy.', action: <Link to={memberAddress(memberId, 'health')}><Button size="small">Open the health record</Button></Link> }]} />
+          {lacks(b).length > 0 && <Rows label="What is missing" items={lacks(b)} />}
           <ul className="bf-meters">{b.meters.map((m) => { const over = m.limit !== null && m.used > m.limit; const part = m.limit ? Math.min(100, (m.used / m.limit) * 100) : 0; return (
             <li key={m.key} className="mm-units">
-              {m.limit !== null && <svg viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label={`${dates(m.label)}: ${m.used} of ${m.limit}`}><rect width="100" height="4" /><rect className={over ? 'is-used is-late' : 'is-used'} width={part} height="4" /></svg>}
+              {m.limit !== null && <Progress percent={part} strokeColor={over ? 'var(--ss-bad)' : 'var(--ss-ink)'} railColor="var(--ss-surface-sunken)" showInfo={false} aria-label={`${dates(m.label)}: ${m.used} of ${m.limit}`} />}
               <p>{dates(m.label)}<span className={over ? 'is-late' : undefined}>{m.money ? `${formatMoney(m.used)} of ${formatMoney(m.limit ?? 0)}` : m.limit === null ? m.used : `${m.used} of ${m.limit}`}</span></p>{m.note && <small>{m.note}</small>}
             </li>
           ); })}</ul>
@@ -74,6 +78,6 @@ export function BenefitCard({ memberId }: { memberId: string }) {
         <Form form={endForm} layout="vertical" onFinish={(v) => ending && void run('end_benefit_evidence', { id: ending.id, reason: v.reason }, 'Ended')}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>
       <Modal open={Boolean(shown)} title="Plan of care" footer={null} onCancel={() => setShown(null)}>{shown && <dl className="bf-plan l-grid l-g12 l-m0">{PLAN.map(([k, l]) => <div key={k}><dt>{l}</dt><dd>{shown.content[k]}</dd></div>)}</dl>}</Modal>
-    </>
+    </div>
   );
 }

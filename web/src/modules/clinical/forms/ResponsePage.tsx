@@ -31,6 +31,7 @@ import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../as
 import { act as runAction } from '../../cards/data';
 import { Ask } from '../../programs/Ask';
 import { RecordFiles } from '../../documents/files/RecordFiles';
+import { MemberPaper } from '../../members/Paper';
 import { MemberFacts } from '../../members/Head';
 import { cGet, cPatch, cPost, errorText, useClinical, useRefreshClinical, type ResponseView } from '../api';
 import { formWords, languageName, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormEvaluation, type FormField, type Lang, type Unanswered } from '../forms-eval';
@@ -450,7 +451,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
 
   const shownPages = def.pages.filter((p) => { const x = evaluation?.pages.find((y) => y.key === p.key); return x?.reachable !== false && x?.visible !== false && p.sections.some((sec) => sec.fields.some((f) => evaluation?.visible[f.key] !== false)); });
   return (
-    <Page cards className="rs">
+    <MemberPaper memberId={r.member_id} place="assessments" className="rs">
       {asking}{inError.dialog}
       <Head title={headTitle} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
         about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName ? `${memberName}’s record` : undefined} /><MemberFacts id={r.member_id} /></span>}
@@ -478,6 +479,6 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
       </Ask>}
       {linkOpen && <SendDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
       {verifying && <VerifyDialog view={view} called={called} onClose={stopChecking} onDone={(next) => { setView((old) => ({ ...old, ...next, definition: old.definition })); stopChecking(); refresh(); if (!asksSignature) finish('checked'); }} />}
-    </Page>
+    </MemberPaper>
   );
 }

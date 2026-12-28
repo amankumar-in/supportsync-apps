@@ -81,11 +81,13 @@ export function MemberForms({ memberId, called, rows, chosen, places }: { member
     ...rows.filter((r) => !shown.has(r.id)).map((r) => line(r as Assessed)),
   ].sort((x, y) => ORDER[x.group] - ORDER[y.group] || (x.group === 'done' ? y.on.localeCompare(x.on) : x.on.localeCompare(y.on)));
   const picked = group ? lines.filter((l) => l.group === group) : lines; const list = whole ? picked : picked.slice(0, 12);
+  // Without another form there is no section about them: "Start a form" beside the title of the place says enough.
+  if (!lines.length && !q.isError && !link && !sending) return null;
   return (
-    <Panel className="ma-list" title="Other forms" count={lines.length || undefined} extra={lines.length > 0 && can('form_definition.view') && meta.permissions.includes('forms.build') ? <Link to="/setup/forms">All forms of the agency</Link> : undefined}>
+    <Panel title="Other forms" count={lines.length || undefined} extra={lines.length > 0 && can('form_definition.view') && meta.permissions.includes('forms.build') ? <Link to="/setup/forms">All forms of the agency</Link> : undefined}>
       {lines.length > MANY && <div className="ma-chips"><Chips label="Show" items={[{ key: 'all', label: 'All', count: lines.length, on: !group, onPick: () => setGroup(null) }, ...GROUPS.map(([key, label]) => ({ key, label, count: lines.filter((l) => l.group === key).length, on: group === key, onPick: () => setGroup(key) })).filter((c) => c.count > 0)]} /></div>}
       {q.isError && <p className="mb-none">What was sent to {called} could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
-      {lines.length ? <Rows label="Other forms" items={list} /> : <p className="mb-none">No other forms yet. A short one, such as PHQ-9, takes a few minutes.</p>}
+      {lines.length > 0 && <Rows label="Other forms" items={list} />}
       {picked.length > list.length && <Button type="link" className="ma-all" onClick={() => setWhole(true)}>Show all {picked.length}</Button>}
       <Modal title={`Remind ${called} about ${link?.name ?? 'the form'}`} open={Boolean(link)} onCancel={() => setLink(null)} footer={<><Button onClick={() => setLink(null)}>Close</Button><Link to={`${memberAddress(memberId, 'messages')}&add=message`}><Button type="primary">Write a message</Button></Link></>} destroyOnHidden>{link && <><p>Copy this new link, then paste it into a message. The last link stops working.</p><LinkBox made={link.made} /></>}</Modal>
       {sending && <SendDialog responseId={sending} onClose={() => { setSending(null); refresh(); }} />}

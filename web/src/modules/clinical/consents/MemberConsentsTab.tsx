@@ -89,8 +89,9 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
     <div className="plc-stack">
       <PlaceActions>
         {can('document.create') && <Button icon={<Icon name="upload" />} onClick={upload}>Upload</Button>}
-        {canCreate && <Button data-saves type={band ? 'default' : 'primary'} icon={<Icon name="signature" />} onClick={askNow}>{canSend ? 'Ask for a signature' : 'Record a signed paper'}</Button>}
+        {canCreate && !band && <Button data-saves type="primary" icon={<Icon name="signature" />} onClick={askNow}>{canSend ? 'Ask for a signature' : 'Record a signed paper'}</Button>}
         <MoreActions label="More actions for documents" items={[
+          ...(canCreate && band ? [{ key: 'ask', label: 'Ask for another signature', onClick: askNow }] : []),
           ...(canCreate && canSend ? [{ key: 'paper', label: 'Record a signed paper', onClick: () => setWizard({ type: null }) }] : []), { key: 'check', label: 'Check what may be shared', onClick: () => setChecking(true) },
           ...(can('disclosure.create') ? [{ key: 'log', label: 'Log a disclosure', onClick: () => setDisclosure(null) }] : []),
           ...(canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && isLive(c)) ? [{ key: 'withdraw', label: 'Record that the member wants paper', onClick: () => setWithdrawing(true) }] : []),

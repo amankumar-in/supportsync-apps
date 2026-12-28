@@ -24,7 +24,7 @@ export function Allergies({ chart, whole, onOpen, onAdd, onNone }: CardProps & {
   return (
     <Panel title="Allergies" count={a.list.length || undefined} extra={onAdd && <Quiet onClick={onAdd}>Add allergy</Quiet>}>
       {a.list.length > 0 ? <Newest label="Allergies" whole={whole} first={8} items={a.list.map((r) => ({ key: r.id, icon: 'warning', tone: ['severe', 'life_threatening'].includes(String(r.severity)) ? 'warn' : 'none', title: String(r.allergen ?? ''), note: line(String(r.reaction ?? '') || 'Reaction not recorded', r.onset_date && `since ${formatDate(r.onset_date)}`), end: <Mark list="allergy_severity" value={r.severity === 'unknown' ? null : r.severity} tone={r.severity === 'life_threatening' ? 'bad' : r.severity === 'severe' ? 'warn' : 'none'} />, onClick: () => onOpen(r) }))} />
-        : <div className="mhl-said"><p>{a.noKnownAllergies ? <><b>No known allergies</b>{a.reviewed && <small>{a.reviewed.by ? `Recorded by ${personName(a.reviewed.by)}, ` : 'Recorded '}{formatDate(a.reviewed.on)}</small>}</> : <><b className="is-open">Allergies not recorded</b><small>A care manager or a clinician can ask and write it down.</small></>}</p>{onNone && <Button onClick={onNone}>{a.noKnownAllergies ? 'Asked again, still none' : 'No known allergies'}</Button>}</div>}
+        : <div className="mhl-said"><p>{a.noKnownAllergies ? <><b>No known allergies</b>{a.reviewed && <small>{a.reviewed.by ? `Recorded by ${personName(a.reviewed.by)}, ` : 'Recorded '}{formatDate(a.reviewed.on)}</small>}</> : <><b>Allergies not recorded</b><small>A care manager or a clinician can ask and write it down.</small></>}</p>{onNone && <Button onClick={onNone}>{a.noKnownAllergies ? 'Asked again, still none' : 'No known allergies'}</Button>}</div>}
       {a.byHand && <p className="mhl-more">{a.byHand}</p>}
     </Panel>
   );
@@ -97,7 +97,7 @@ export function MedicinesShort({ chart, memberId }: { chart: ChartView; memberId
   const { active, none } = chart.medications; const to = memberAddress(memberId, 'medicines');
   return (
     <Panel title="Medicines" count={active.length || undefined} extra={<Link to={to}>Open</Link>}>
-      {active.length > 0 ? <Facts items={active.slice(0, 8).map((m) => [String(m.name ?? ''), <span key="d" className={m.allergy_warning ? 'mhl-bad' : undefined}>{m.allergy_warning ? 'Allergy' : [m.dose, m.frequency].filter(Boolean).map(String).join(', ') || 'Dose not recorded'}</span>])} /> : <p className="mhl-none">{none ? `Takes no medicine, recorded ${formatDate(none.on)}` : 'Not recorded yet'}</p>}
+      {active.length > 0 ? <Facts items={active.slice(0, 8).map((m) => [String(m.name ?? ''), <span key="d" className={m.allergy_warning ? 'mhl-bad' : undefined}>{m.allergy_warning ? 'Allergy' : [m.dose, m.frequency].filter(Boolean).map(String).join(', ') || 'Dose not recorded'}</span>])} /> : <p className="mhl-none">{none ? `Takes no medicine, recorded ${formatDate(none.on)}` : 'Not asked yet'}</p>}
       {active.length > 8 && <Link className="mb-all" to={to}>All {active.length} medicines</Link>}
     </Panel>
   );

@@ -3,27 +3,27 @@ import { Button, Drawer } from 'antd';
 import type { ReactNode } from 'react';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { Facts, Figures, Status, type Figure } from '../../ui/Page';
+import { Facts, Status } from '../../ui/Page';
 import { CardThumbs } from '../cards/CardThumbs';
 import type { MemberCard } from '../cards/data';
 import { Term } from '../help/PlaceHelp';
+import { FactList } from '../members/Reach';
 import { CodeWords } from './CodeWords';
-import { coverageName, paysWords, ResultTextTag } from './shared';
+import { coverageName, paysWords } from './shared';
 import type { CoverageRow } from './types';
 
 const none = (v: unknown) => v === null || v === undefined || v === '';
 /** Whether it is active and since when that is known, the number on the card, who pays when, and what the member pays. */
 export function CoverageFigures({ c, open }: { c: CoverageRow; open: (id: string) => void }) {
-  const tag = c.last_verified_result ? <ResultTextTag text={c.last_verified_result} /> : <Status tone="warn">Not checked</Status>;
-  const items: Array<Figure | false> = [
-    { key: 'state', label: 'Coverage', value: c.last_check_id ? <button type="button" className="mm-plain" aria-label={`Read the answer: ${c.last_verified_result}`} onClick={() => open(c.last_check_id!)}>{tag}</button> : tag, note: c.last_verified_on ? `Checked ${formatDate(c.last_verified_on)}` : 'No answer on file' },
-    { key: 'id', label: 'Member ID', value: c.member_number_text || <Status tone="warn">Missing</Status>, note: c.group_number ? `Group ${c.group_number}` : undefined },
-    { key: 'since', label: 'Since', value: formatDate(c.effective_date) || 'Not stated', note: c.end_date ? `Until ${formatDate(c.end_date)}` : undefined },
-    { key: 'rank', label: 'Order', value: paysWords(c.rank) },
-    !none(c.share_of_cost) && { key: 'share', label: <Term of="share" />, value: Number(c.share_of_cost) === 0 ? 'None' : formatMoney(c.share_of_cost), note: Number(c.share_of_cost) === 0 ? undefined : 'A month' },
-    (c.no_copay === true || !none(c.copay)) && { key: 'copay', label: 'Copay', value: c.no_copay ? 'None' : formatMoney(c.copay), note: c.no_copay ? undefined : 'A visit' },
-  ];
-  return <><Figures label={coverageName(c)} items={items.filter((x): x is Figure => Boolean(x))} />{c.imported_unverified && <p className="mm-line"><Status tone="warn">Imported, not verified</Status> Taken over from another system. Check it before you bill.</p>}</>;
+  const checked = c.last_verified_result; const wrong = Boolean(checked) && /^(not active|inactive)/i.test(checked!);
+  return <><FactList of={[
+    ['Status', checked || 'Not checked', c.last_verified_on || c.last_check_id ? <>{c.last_verified_on && `Checked ${formatDate(c.last_verified_on)}`}{c.last_check_id && <> <button type="button" className="mm-link" onClick={() => open(c.last_check_id!)}>Read the answer</button></>}</> : undefined, wrong ? 'is-late' : undefined],
+    ['Member ID', c.member_number_text || <span className="mp-none">Not on file</span>, c.group_number ? `Group ${c.group_number}` : undefined],
+    ['Since', formatDate(c.effective_date) || <span className="mp-none">Not stated</span>, c.end_date ? `Until ${formatDate(c.end_date)}` : undefined],
+    ['Order', paysWords(c.rank)],
+    !none(c.share_of_cost) && ['Share of cost', Number(c.share_of_cost) === 0 ? 'None' : `${formatMoney(c.share_of_cost)} a month`],
+    (c.no_copay === true || !none(c.copay)) && ['Copay', c.no_copay ? 'None' : `${formatMoney(c.copay)} a visit`],
+  ]} />{c.imported_unverified && <p className="mm-line">Imported, not verified. It came from another system: check it before you bill.</p>}</>;
 }
 
 /** Every detail with where it comes from: a payer's answer opens its check, a typed value names the person. */

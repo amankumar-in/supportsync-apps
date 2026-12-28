@@ -73,7 +73,9 @@ const BulkChangesPage = lazy(() => import('./BulkBar').then((m) => ({ default: m
 const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ default: m.RecordPage })));
 
 /** A record that lists its own places at the left (platform/Places.tsx). */
-const hasPlaces = (path: string) => { const [, object, id] = /^\/o\/([^/]+)\/([^/]+)\/?$/.exec(path) ?? []; return Boolean(id && layoutFor(object!)?.some((g) => g.icon)); };
+/** An open note, assessment or care plan has the places of its member beside it (modules/members/Paper.tsx). */
+const PAPER = /^\/(notes|forms\/responses|care-plans)\/[0-9a-f-]{36}\/?$/;
+const hasPlaces = (path: string) => { if (PAPER.test(path)) return true; const [, object, id] = /^\/o\/([^/]+)\/([^/]+)\/?$/.exec(path) ?? []; return Boolean(id && layoutFor(object!)?.some((g) => g.icon)); };
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
   const { meta, can } = useMeta(); const paper = can('feature.print');
