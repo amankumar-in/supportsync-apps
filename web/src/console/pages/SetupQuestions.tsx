@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Choose, searchBox } from '../../ui/Choose';
-import { MoreActions, Page, Section, Stages } from '../../ui/Page';
+import { MoreActions, Page, Panel, Section, Stages } from '../../ui/Page';
 import { capi, errorText } from '../api';
 import { PageHead, Problem } from '../bits';
 import { DayInput } from '../DayInput';
@@ -44,7 +44,7 @@ export function SetupQuestions({ draft, questions, today, onMade, onReload }: { 
       <Stages label="Steps of the setup" at={step} items={STEPS.map((label, i) => ({ key: label, label, onPick: () => void go(i) }))} />
       <Problem error={problem ?? wrong} />{wrong && <Button className="ss-gap-bottom" onClick={onReload}>Load the draft again</Button>}
       {step === 4 ? <SetupPlanStep id={draft.id} version={version} open={open} real={real} leftOut={leftOut} busy={busy} onLeave={(keys) => { setLeftOut(keys); change({ leftOut: keys }); void keep(); }} onStep={(n) => void go(n)} onSetup={() => void setup()} /> : (
-        <Form form={form} layout="vertical" initialValues={answers} className="pc-form" scrollToFirstError onFinish={() => void next()} onValuesChange={(v: Partial<Answers>) => { const all = { ...answers, ...v }; setAnswers(all); change({ answers: all }); }}>
+        <Panel className="pc-asks"><Form form={form} layout="vertical" initialValues={answers} className="pc-form" scrollToFirstError onFinish={() => void next()} onValuesChange={(v: Partial<Answers>) => { const all = { ...answers, ...v }; setAnswers(all); change({ answers: all }); }}>
           {step === 0 && <Section title="Agency">
             <Form.Item name="name" label="Agency name" rules={[{ required: true, whitespace: true, min: 2, message: 'Agency name is required.' }]}><Input maxLength={120} /></Form.Item>
             <Form.Item name="real" label="Type" rules={need('Type')}><Choose options={[{ value: 'real', label: 'Real agency' }, { value: 'demo', label: 'Demo' }]} /></Form.Item>
@@ -75,7 +75,7 @@ export function SetupQuestions({ draft, questions, today, onMade, onReload }: { 
             {demo && <><Form.Item name="endsOn" label="Demo ends" className="pc-short" rules={[...need('Demo ends'), { validator: (_, v: string | null) => (v && v <= today ? Promise.reject(new Error('The end date must be in the future.')) : Promise.resolve()) }]}><DayInput /></Form.Item><Form.Item name="examples" valuePropName="checked"><Checkbox>Add fictional members, referrals and appointments</Checkbox></Form.Item></>}
           </Section>}
           <Space className="ss-gap-top" wrap>{step > 0 && <Button onClick={() => void go(step - 1)}>Back</Button>}<Button type="primary" htmlType="submit">{step === 3 ? 'Show plan' : 'Next'}</Button><span role="status">{state === 'saving' ? 'Saving' : state === 'saved' ? 'Saved' : ''}</span></Space>
-        </Form>
+        </Form></Panel>
       )}
     </Page>
   );

@@ -121,3 +121,6 @@
 #pc-main .pg-cards .ant-tabs-content .pg-section ~ .pg-section { margin-top: var(--ss-32); }
 #pc-main .pg-cards :is(.pg-main, .pg-side, .ant-tabs-content) .pg-notice:is(.is-info, .is-warn) { background: var(--ss-surface-sunken); }
 @media (max-width: 600px) { .pc-two.ant-space { flex-direction: column; align-items: flex-end; gap: 0 !important; } }
+.pc-asks .pg-section:first-child { margin-top: 0; }
+/* On a phone the bar above names the step already. */
+@media (max-width: 600px) { .pc-asks .pg-section:first-child > header { display: none; } }
