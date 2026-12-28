@@ -38,7 +38,7 @@ export function ProofPage() {
 function Body({ may, tab, params, go, pick }: { may: boolean; tab: 'documents' | 'answers'; params: URLSearchParams; go: (next: Record<string, string>) => void; pick: (tab: string) => void }) {
   const query = useConsole<Proof>(['proof'], ROOT); const id = params.get('id'); const fresh = params.get('new') === '1';
   return (
-    <Page cards sheet>
+    <Page cards sheet className="lk">
       <PageHead title="Proof and answers" actions={may && <NewButton words={tab === 'answers' ? 'New question' : 'New document'} onClick={() => go({ new: '1' })} />} />
       <QueryState query={query}>{(d) => { const one = d.documents.find((x) => x.id === id); return <>
           <ListViews label="Proof and answers" items={[{ key: 'documents', label: 'Documents', count: d.documents.length }, { key: 'answers', label: 'Answers' }].map((v) => ({ ...v, on: tab === v.key, onPick: () => pick(v.key) }))} />
