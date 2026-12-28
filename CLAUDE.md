@@ -56,6 +56,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - A link to another page says where it leads, never “Open member”: “Walter Greene’s record”, “Visit on Dec 26, 2026”. The step of a page that is written on (sign, start, end) is `reach` of `Head`: in the top bar on a phone.
 - **Accessible by itself**: `ui/names.ts` names the fields and orders the headings of every page, `ui/antd.tsx` moves focus into a dialog or drawer and back. Do not repeat either in a screen. A page's words for an icon button are its `aria-label`.
   `/accessibility` is the public statement with the form for reports, answered in the console. `e2e/quality.mjs` checks every page (axe, widths, targets, focus). What stands at the bottom of a page stands at `var(--ss-bottom)`, or the phone's menu covers it.
+- **Home** (`pages/WorkHome.tsx`): the coral band says the day once (a figure beside it is not repeated in its sentence), then every part is a card. On a computer all rows keep the same two columns (the wide one and `--ss-side`), and two cards side by side end at one height:
+  what stands beside the list takes its length from `useWaitingLines`. A figure of the agency there is drawn in `pages/AgencyGlance.tsx` (`Board`, `Split`, `Fact`); a board of Reports shows only when a person pinned it.
 
 ## Tables and lists
 - Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record

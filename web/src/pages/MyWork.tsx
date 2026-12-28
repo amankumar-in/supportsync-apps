@@ -84,18 +84,27 @@ export function MyWeek() {
   // From tomorrow on (today stands beside it, visit by visit): five working days, and a weekend day only when something is booked on it.
   const days: Array<dayjs.Dayjs> = [];
   for (let n = 1, working = 0; n < 10 && working < 5; n += 1) { const d = dayjs(w.today).add(n, 'day'); if (d.day() % 6) { working += 1; days.push(d); } else if (w.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'))) days.push(d); }
+  const on = (d: dayjs.Dayjs) => w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'));
+  // The days stand side by side as a strip, each with how many visits it holds (after the week strips of Cal.com and Calendly); who comes on each day is the line under it.
   return (
-    <ul className="hm-lines l-list l-grid l-one">
-      {days.map((d) => {
-        const list = w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
-        return (
-          <li key={day} className={day === w.today ? 'mw-day is-today' : 'mw-day'}>
-            <Link to={`/calendar?date=${day}`}>{d.format('ddd D')}</Link>
-            <span>{list.slice(0, 3).map((e) => `${zoned(String(e.start_at)).format('h:mm')} ${e.last_name ? (privacy ? initials(e.first_name, e.last_name) : String(e.last_name)) : String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="hm-week">
+      <ol className="hm-strip l-list">
+        {days.map((d) => { const n = on(d).length; const day = d.format('YYYY-MM-DD'); return (
+          <li key={day}><Link className={`hm-strip-day${n ? ' is-booked' : ''}`} to={`/calendar?date=${day}`} aria-label={`${d.format('dddd, MMMM D')}: ${count(n, 'visit')}`}><small>{d.format('ddd')}</small><b>{d.format('D')}</b><span className="hm-strip-dots" aria-hidden="true">{Array.from({ length: Math.min(n, 4) }, (_, i) => <i key={i} />)}</span></Link></li>
+        ); })}
+      </ol>
+      <ul className="hm-lines l-list l-grid l-one">
+        {days.map((d) => {
+          const list = on(d); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
+          return (
+            <li key={day} className="hm-week-day">
+              <strong>{d.format('ddd')}</strong>
+              <span>{list.slice(0, 3).map((e) => `${zoned(String(e.start_at)).format('h:mm')} ${e.last_name ? (privacy ? initials(e.first_name, e.last_name) : String(e.last_name)) : String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -104,8 +113,8 @@ const WHEN: Array<{ key: When; label: string }> = [{ key: 'late', label: 'Late' 
 /** What a line says about its kind, after the person. A task says nothing: it is the usual. */
 const WORD: Record<Key, string | null> = { tasks: null, clocks: 'Deadline', acknowledge: 'New assignment', responses: 'Member response', noContact: null, consents: null, authorizations: null, proxies: 'Representative access', missed: 'Missed visit', gaps: 'Care gap' };
 /** A line without a person carries the sign of its kind of work, so that a note, a message and a claim are told apart before they are read. */
-const SIGN: Record<Key, IconName> = { tasks: 'list', clocks: 'clock', acknowledge: 'referrals', responses: 'reply', noContact: 'phone', consents: 'signature', authorizations: 'shield', proxies: 'person', missed: 'calendar', gaps: 'vitals' };
-const LINE_SIGN: Array<[RegExp, IconName]> = [[/^q:/, 'billing'], [/^claims/, 'billing'], [/^(rx|med)_/, 'pill'], [/^(notes|cosign|visits)$/, 'note'], [/^(orders_sign|sign)$/, 'signature'], [/^results$/, 'vitals'], [/^stays$/, 'visit'], [/^messages$/, 'chat'], [/^(booking|time_off)$/, 'calendar'], [/^(approvals|reviews)$/, 'check'], [/^filing$/, 'file'], [/^(funders|grants_ending|contracts|agreements)$/, 'bank'], [/^reports/, 'reports'], [/^(opportunities|new_leads)$/, 'partners'], [/^emergency/, 'shield']];
+const SIGN: Record<Key, IconName> = { tasks: 'tasks', clocks: 'clock', acknowledge: 'referrals', responses: 'reply', noContact: 'phone', consents: 'signature', authorizations: 'shield', proxies: 'person', missed: 'calendar', gaps: 'vitals' };
+const LINE_SIGN: Array<[RegExp, IconName]> = [[/^q:/, 'billing'], [/^claims/, 'billing'], [/^(rx|med)_/, 'pill'], [/^(notes|cosign|visits)$/, 'note'], [/^(orders_sign|sign)$/, 'signature'], [/^results$/, 'vitals'], [/^stays$/, 'visit'], [/^messages$/, 'chat'], [/^(booking|time_off)$/, 'calendar'], [/^(approvals|reviews)$/, 'check'], [/^filing$/, 'file'], [/^(funders|grants_ending|contracts|agreements)$/, 'bank'], [/^reports/, 'reports'], [/^(opportunities|new_leads)$/, 'partners'], [/^(emergency|restricted|tag_)/, 'lock'], [/privacy_incident/, 'shield'], [/records_request/, 'documents'], [/grievance/, 'hand'], [/incident_report/, 'warning']];
 const lineSign = (key: string): IconName => LINE_SIGN.find(([test]) => test.test(key))?.[1] ?? 'list';
 type Kind = 'all' | 'tasks' | 'deadlines' | 'contact' | 'ending' | 'other';
 const KIND: Record<Key, Kind> = { tasks: 'tasks', clocks: 'deadlines', acknowledge: 'other', responses: 'other', noContact: 'contact', missed: 'contact', consents: 'ending', authorizations: 'ending', proxies: 'ending', gaps: 'other' };
@@ -192,6 +201,12 @@ export function useNothingWaiting(): boolean {
   const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const gaps = useGaps(); const drafts = useDrafts(); const { can } = useMeta();
   if (!work.data || unread.failed || unread.loading || (can('member.view') && !gaps.data)) return false;
   return !lines.length && !gaps.data?.gaps.length && !drafts.data?.drafts.length && Object.values(work.data.sections).every((rows) => !rows.length);
+}
+
+/** How many lines Home's list has to show, so that what stands beside it is as long as the list. */
+export function useWaitingLines(): number {
+  const work = useMyWork(); const { lines } = useLines(); const gaps = useGaps(); const drafts = useDrafts(); const [privacy] = usePrivacy();
+  return (work.data ? bundle(waitingOf(work.data, gaps.data?.gaps ?? [], privacy).all).length : 0) + lines.length + (drafts.data?.drafts.length ?? 0);
 }
 
 export function MyWork() {
@@ -309,7 +324,7 @@ export function MyWork() {
       })}
       {everything && total > 0 && <StartAt />}
       {total === 0 && !failed && <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 2 }} /></div>}
-      {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
+      {total > 0 && shown.length === 0 && !((kind === 'other' || !everything) && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
       {everything ? (
         <p className="mw-all"><Link to="/">Only the most pressing</Link>{can('task.view') && <> · <Link to="/tasks">All tasks</Link></>}</p>
       ) : (cut && total > 0 ? <p className="mw-all"><Link to="/?waiting=all">{failed ? 'All that loaded' : `All ${total}`}</Link></p> : total > 0 && can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>)}

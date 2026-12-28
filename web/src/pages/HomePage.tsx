@@ -8,6 +8,8 @@ import { useMeta } from '../lib/meta';
 import { OnboardingHomeLine } from '../modules/onboarding/HomeCard';
 import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
+import { AgencyGlance, drawnHere } from './AgencyGlance';
+import { PartnersGlance, partnersDrawn } from './PartnersGlance';
 import { SupervisorHome } from './SupervisorHome';
 import { BillerFigures } from './BillerFigures';
 import { WorkHome } from './WorkHome';
@@ -27,11 +29,12 @@ export function HomePage() {
     <>
       {canReports && home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
       {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
-      {biller && !home.isLoading && <BillerFigures />}
-      {supervisor && !home.isLoading && <div className="hm-figures"><SupervisorHome /></div>}
-      {dashboard && <div className="hm-figures"><DashboardView dashboard={dashboard} embedded extraActions={<Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>} onChanged={() => void home.refetch()} /></div>}
+      {supervisor && !home.isLoading && <SupervisorHome />}
+      {dashboard && !home.data?.chosen && drawnHere(dashboard) && <AgencyGlance board={dashboard} />}
+      {dashboard && !home.data?.chosen && partnersDrawn(dashboard) && <PartnersGlance board={dashboard} />}
+      {dashboard && (home.data?.chosen || !(drawnHere(dashboard) || partnersDrawn(dashboard))) && <div className="hm-figures"><DashboardView dashboard={dashboard} embedded extraActions={<Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>} onChanged={() => void home.refetch()} /></div>}
       {can('setup.agency') && <OnboardingHomeLine />}
     </>
   );
-  return <WorkHome below={below} />;
+  return <WorkHome below={below} side={biller && !home.isLoading ? <BillerFigures /> : undefined} />;
 }
