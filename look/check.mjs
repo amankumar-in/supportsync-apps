@@ -7,7 +7,7 @@ import { createHash, createHmac } from 'node:crypto'; import { execFileSync, spa
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { HOME, visible, words } from './passed.mjs';
 
-const REPO = 'amankumar-in/supportsync-apps'; const began = Date.now(); const { TRY, LOOK_FROM } = process.env; const here = process.cwd();
+const REPO = 'amankumar-in/supportsync-apps'; const began = Date.now(); const { TRY } = process.env; const LOOK_FROM = TRY && process.env.LOOK_FROM; const here = process.cwd(); // LOOK_FROM: a branch's own copy of the check, only ever for a try
 const say = (t) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${t}`); const end = (code, t) => { if (t) console.log(`\n${t}`); process.exit(code); };
 const run = (cmd, args, o = {}) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], ...o }); const git = (dir, ...a) => run('git', a, { cwd: dir }).trim();
 const quiet = (cmd, args, o = {}) => new Promise((done, fail) => { const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...o }); let out = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out = (out + d).slice(-6000); }); p.on('error', fail); p.on('close', (c) => (c ? fail(new Error(`${cmd} ${args.join(' ')}\n${out}`)) : done(out))); });
