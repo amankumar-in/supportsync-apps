@@ -13,23 +13,23 @@ case "$1" in
     if git diff --name-only "$2" HEAD | grep -E "$LOCKED"; then say "**This change touches the look check itself (look/, .github/ or the hooks).** Only the owner of the repository changes these, by hand. Take those files out of the branch."; exit 1; fi
     if git diff -U0 "$2" HEAD -- render.yaml | grep -E '^[+-] *(- )?(branch|repo|rootDir|autoDeploy|autoDeployTrigger|buildCommand|staticPublishPath|image|type|name) *:'; then say "**This change alters which code goes online (render.yaml).** Only the owner of the repository changes that, by hand."; exit 1; fi
     if git diff --quiet "$2" HEAD -- web; then echo "visible=false"; else echo "visible=true"; fi >> "$GITHUB_OUTPUT" ;;
-  open) # <commit on main that was looked at> <commit of the change> <title>: puts exactly what was looked at online
+  passed) # <commit on main it was looked at with> <commit of the change> <seal, base64>: whether exactly this version passed the look check (check.mjs), and main's pages are still the same
+    [[ "$2" =~ ^[0-9a-f]{40}$ && -n "$4" ]] || { say "**This change shows on a page and has not passed the look check.** Run \`node look/check.mjs\` where it was built: nothing is looked at here."; exit 1; }
+    base64 -d <<< "$4" > "$RUNNER_TEMP/seal"; printf 'look %s %s\n' "$2" "$3" | ssh-keygen -Y verify -f "$(dirname "$0")/signers" -I look -n look -s "$RUNNER_TEMP/seal" || { say "**The seal does not belong to this version.** Run \`node look/check.mjs\` again."; exit 1; }
+    git diff --quiet "$2" "$(git rev-parse origin/main)" -- web look || { say "**Other pages went online meanwhile,** and they were not in the pictures. Run \`node look/check.mjs\` again."; exit 1; } ;;
+  open) # <commit of the change> <title> [<commit on main it was looked at with>]: puts exactly what was looked at on main
     for i in 1 2 3 4 5; do
       git fetch -q origin main; now=$(git rev-parse FETCH_HEAD)
-      # Pages that went online meanwhile were not in the pictures: everything is looked at again.
-      if [ "${VISIBLE:-true}" = true ] && [ "$now" != "$2" ] && ! git diff --quiet "$2" "$now" -- web look; then echo again; exit 0; fi
-      git checkout -q --detach "$now"; git merge -q -m "Join: $4" "$3" || { say "**Main moved, and this change now touches the same lines.** Join main into the branch and push it again."; exit 1; }
-      bash "$RUNNER_TEMP/lock/look/gate.sh" record "$(git rev-parse HEAD)" >&2
-      git push -q origin HEAD:refs/heads/main && { echo online; exit 0; }; sleep 3
+      if [ -n "${4:-}" ] && ! git diff --quiet "$4" "$now" -- web look; then say "**Other pages went online meanwhile,** and they were not in the pictures. Run \`node look/check.mjs\` again."; exit 1; fi
+      git checkout -q --detach "$now"; git merge -q -m "Join: $3" "$2" || { say "**Main moved, and this change now touches the same lines.** Join main into the branch and check it again."; exit 1; }
+      bash "$0" record "$(git rev-parse HEAD)" >&2
+      git push -q origin HEAD:refs/heads/main && exit 0; sleep 3
     done; exit 1 ;;
-  record) # [commit]: keeps what was said, and the commit that may stand on main
+  record) # <commit>: keeps the commit that may stand on main
     for i in 1 2 3 4 5; do
       rm -rf "$RUNNER_TEMP/book"; git clone -q --depth 1 --branch look-record "$(git remote get-url origin)" "$RUNNER_TEMP/book" 2>/dev/null || { git init -q -b look-record "$RUNNER_TEMP/book"; git -C "$RUNNER_TEMP/book" remote add origin "$(git remote get-url origin)"; }
       ( cd "$RUNNER_TEMP/book"; git config user.name SupportSync; git config user.email contact@supportsync.co
-        [ -f "$RUNNER_TEMP/record/record.json" ] && node -e '
-          const fs = require("fs"); const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : { refused: [], last: {} }); const [a, b] = [read("record.json"), read(process.argv[1])];
-          const refused = [...a.refused, ...b.refused.filter((x) => !a.refused.some((y) => y.key === x.key && y.at === x.at))].slice(-600); fs.writeFileSync("record.json", JSON.stringify({ refused, last: { ...a.last, ...b.last } }));' "$RUNNER_TEMP/record/record.json"
-        [ -n "${2:-}" ] && { echo "$2" >> main.txt; }; git add -A; git commit -q -m "$([ -n "${2:-}" ] && echo "Online: ${2:0:9}" || echo "What was said")" 2>/dev/null || true
+        echo "$2" >> main.txt; git add -A; git commit -q -m "Online: ${2:0:9}"
         git push -q origin HEAD:refs/heads/look-record ) && exit 0; sleep 2
     done; exit 1 ;;
 esac
