@@ -108,7 +108,7 @@ export async function howCounted(ctx: Ctx, def: ReportDefinition, period?: strin
   const only = (m: MeasureSpec | undefined) => (m?.filters ?? []).map((x) => words(x)); const nameOf = (m: MeasureSpec | undefined) => m?.label?.trim() || (m?.fn === 'count' && !m.field ? root.plural : fieldName(m?.field));
   const measures = def.measures.map((m): Counted => {
     const known = m.metric ? metrics.get(m.metric.key) : undefined; const pair = m.fn === 'formula' ? ratio(parseFormula(m.formula ?? '')) : null;
-    const what = m.fn === 'formula' ? (pair ? `${nameOf(byId.get(pair.top))} ÷ ${nameOf(byId.get(pair.bottom))}` : [...formulaRefs(parseFormula(m.formula ?? ''))].reduce((text, id) => text.replace(new RegExp(`\\b${id}\\b`, 'g'), nameOf(byId.get(id))), m.formula ?? '')) : m.fn === 'count' && !m.field ? root.plural : `${FN[m.fn]}: ${fieldName(m.field)}`;
+    const what = m.fn === 'formula' ? (pair ? `${nameOf(byId.get(pair.top))} ÷ ${nameOf(byId.get(pair.bottom))}` : [...formulaRefs(parseFormula(m.formula ?? ''))].reduce((text, id) => text.replace(new RegExp(`\\b${id}\\b`, 'g'), nameOf(byId.get(id))), m.formula ?? '')) : m.fn === 'count' && !m.field ? root.plural : m.fn === 'count_distinct' && m.field === 'member_id' ? 'Members, each counted once' : `${FN[m.fn]}: ${fieldName(m.field)}`;
     const calc = m.field?.startsWith('calc:') ? def.calcs.find((c) => c.id === m.field!.slice(5)) : null;
     return {
       id: m.id, label: nameOf(m), what: calc ? `${what} (${plainFormula(calc.formula, fieldName)})` : what, only: only(m), ...(pair ? { top: { label: nameOf(byId.get(pair.top)), only: only(byId.get(pair.top)) }, out_of: { label: nameOf(byId.get(pair.bottom)), only: only(byId.get(pair.bottom)) } } : {}),

@@ -72,7 +72,7 @@ export const MORE_REPORTS: LibraryReport[] = [
   report('members_not_reached', 'Members not reached yet', 'Referrals and outreach', 'Cases in outreach where the member hasn’t been reached, with attempt count and last attempt.', {
     object: 'episode', filters: [f('stage', 'eq', 'outreach'), f('rel:reached', 'without')],
     related: [{ id: 'reached', label: 'Reached', object: 'outreach_attempt', via: 'episode_id', fn: 'count', filters: [...ATTEMPT_COUNTS, f('outcome', 'in', REACHED_OUTCOMES)] }, { id: 'tries', label: 'Attempts', object: 'outreach_attempt', via: 'episode_id', fn: 'count', filters: ATTEMPT_COUNTS }, { id: 'last_try', label: 'Last attempt', object: 'outreach_attempt', via: 'episode_id', fn: 'max', field: 'attempted_at', filters: ATTEMPT_COUNTS }],
-    rows: [g('care_manager_id')], measures: [count('Members'), measure('tries', 'sum', 'rel:tries', 'Attempts')], chart: chart('bar', 'count'), columns: cols('number', 'member_id', 'care_manager_id', 'outreach_started_on', 'rel:tries', 'rel:last_try'), detailSort: [{ field: 'outreach_started_on', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
+    rows: [g('care_manager_id')], measures: [measure('count', 'count_distinct', 'member_id', 'Members'), measure('tries', 'sum', 'rel:tries', 'Attempts')], chart: chart('bar', 'count'), columns: cols('number', 'member_id', 'care_manager_id', 'outreach_started_on', 'rel:tries', 'rel:last_try'), detailSort: [{ field: 'outreach_started_on', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
   }),
   report('leads_and_referrals_sent', 'Referrals sent to other services', 'Referrals and outreach', 'Outgoing referrals by service: sent, connected and still open.', {
     object: 'referral_out', filters: [f('sent_on', 'is_not_empty')], rows: [g('service')], ...SENT_WAY,
@@ -98,21 +98,21 @@ export const MORE_REPORTS: LibraryReport[] = [
   report('service_intensity', 'Contacts per member this month', 'Care management', 'Contacts with each enrolled member this month and last month. DHCS expects an average of three or more contacts a month across members; that is not a rule for one member.', {
     object: 'episode', filters: ENROLLED,
     buckets: [{ id: 'band', label: 'Contacts this month', source: 'contacts_this_month', other: 'None', ranges: [{ label: 'None', from: 0, to: 1 }, { label: '1–2', from: 1, to: 3 }, { label: '3 or more', from: 3 }] }],
-    rows: [g('care_manager_id')], cols: [g('bucket:band')], measures: [count('Members'), measure('average', 'avg', 'contacts_this_month', 'Average contacts', { decimals: 1 })], chart: chart('stacked_bar', 'count'),
+    rows: [g('care_manager_id')], cols: [g('bucket:band')], measures: [measure('count', 'count_distinct', 'member_id', 'Members'), measure('average', 'avg', 'contacts_this_month', 'Average contacts', { decimals: 1 })], chart: chart('stacked_bar', 'count'),
     columns: cols('member_id', 'care_manager_id', 'program_id', 'contacts_this_month', 'contacts_last_month', 'last_signed_contact', 'next_contact_due'), detailSort: [{ field: 'contacts_this_month', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
   }),
   report('contacts_by_type_method', 'Contacts by type and method', 'Care management', 'Signed contacts by note type: in person, phone, video, or other.', {
     object: 'note', filters: [...SIGNED_CONTACT, f('service_date', 'relative', 'last_90_days')], rows: [g('type')], cols: [g('contact_method')], measures: [count('Contacts'), members], chart: chart('stacked_bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'author_id' },
   }),
   report('members_without_contact', 'Members without a contact this month', 'Care management', 'Enrolled members with no signed contact this month, by care manager.', {
-    object: 'episode', filters: [...ENROLLED, f('contacts_this_month', 'eq', 0)], rows: [g('care_manager_id')], measures: [count('Members')], chart: chart('bar'),
+    object: 'episode', filters: [...ENROLLED, f('contacts_this_month', 'eq', 0)], rows: [g('care_manager_id')], measures: [measure('count', 'count_distinct', 'member_id', 'Members')], chart: chart('bar'),
     columns: cols('member_id', 'care_manager_id', 'program_id', 'last_signed_contact', 'next_contact_due'), detailSort: [{ field: 'last_signed_contact', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE, highlights: [{ target: 'count', op: 'gt', value: 0, color: 'gold' }],
   }),
   report('contacts_overdue', 'Contacts overdue', 'Care management', 'Members whose next contact is past due by the frequency of their program.', {
-    object: 'episode', filters: [f('stage', 'in', OPEN_STAGES), f('next_contact_due', 'relative', 'past')], calcs: [days('late', 'Days late', 'DATEDIFF(TODAY(), [next_contact_due])')], rows: [g('care_manager_id')], measures: [count('Members'), measure('most', 'max', 'calc:late', 'Longest wait', { format: 'days' })], chart: chart('bar', 'count'),
+    object: 'episode', filters: [f('stage', 'in', OPEN_STAGES), f('next_contact_due', 'relative', 'past')], calcs: [days('late', 'Days late', 'DATEDIFF(TODAY(), [next_contact_due])')], rows: [g('care_manager_id')], measures: [measure('count', 'count_distinct', 'member_id', 'Members'), measure('most', 'max', 'calc:late', 'Longest wait', { format: 'days' })], chart: chart('bar', 'count'),
     columns: cols('member_id', 'care_manager_id', 'program_id', 'next_contact_due', 'calc:late', 'last_contact_on'), detailSort: [{ field: 'next_contact_due', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE, highlights: [{ target: 'count', op: 'gt', value: 0, color: 'red' }],
   }),
-  report('care_plan_completion', 'Assessments and care plans completed', 'Care management', 'Of the members enrolled now, how many have a completed assessment and an approved care plan, by program.', {
+  report('care_plan_completion', 'Assessments and care plans completed', 'Care management', 'Of the program episodes enrolled now, how many have a completed assessment and an approved care plan, by program.', {
     object: 'episode', filters: ACTIVE_CASE, rows: [g('program_id')],
     measures: [count('Enrolled', undefined, 'enrolled'), count('Assessment completed', has('assessment_done'), 'assessed'), rate('assessed_rate', 'Assessment, share', 'assessed', 'enrolled'), count('Care plan approved', has('care_plan_done'), 'planned'), rate('planned_rate', 'Care plan, share', 'planned', 'enrolled')],
     chart: chart('bar', 'planned_rate'), dashboardFields: NO_DATE,

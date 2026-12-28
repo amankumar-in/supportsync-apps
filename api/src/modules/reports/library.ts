@@ -16,7 +16,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 22;
+export const LIBRARY_VERSION = 23;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -35,7 +35,7 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'episode', filters: [f('stage', 'in', OPEN_STAGES)], rows: [g('care_manager_id')], cols: [g('stage')], measures: [count('Episodes')], chart: chart('stacked_bar'),
     columns: cols('number', 'member_id', 'program_id', 'stage', 'care_manager_id', 'enrolled_on', 'next_contact_due'), showDetails: true,
   }),
-  report('enrollment_trend', 'Enrollment trend', 'Care management', 'Members enrolled each month.', {
+  report('enrollment_trend', 'Enrollment trend', 'Care management', 'Enrollments each month.', {
     object: 'episode', filters: [f('enrolled_on', 'is_not_empty'), f('enrolled_on', 'relative', 'last_12_months')], rows: [g('enrolled_on', 'month')], measures: [count('Enrollments')], chart: chart('line'), dashboardFields: { date: 'enrolled_on' },
   }),
   report('assessments_due', 'Assessments due and overdue', 'Care management', 'Open episodes whose assessment is not completed yet.', {

@@ -10,7 +10,7 @@ import type { ReportDefinition } from './api';
 
 interface Part { label: string; only: string[] }
 /** A count under another name than the records it is made from says both, or "1 Member" beside "Counts: Episodes" reads like two things. */
-const counted = (m: { label: string; what: string }) => (m.label !== m.what && m.label.toLowerCase().startsWith('member') ? `${m.what}. A member with two ${m.what.toLowerCase()} is counted twice.` : m.what);
+const counted = (m: { label: string; what: string }) => (m.label !== m.what && m.label.toLowerCase().startsWith('member') && !m.what.startsWith('Member') ? `${m.what}. A member with two ${m.what.toLowerCase()} is counted twice.` : m.what);
 
 export interface Counted { id: string; label: string; what: string; only: string[]; top?: Part; out_of?: Part; metric?: { key: string; name: string; version: number; basis: string; basis_label: string; source: string | null; means: string; newer: boolean } }
 export interface HowCountedAnswer { records: string; only: string[]; logic: string | null; measures: Counted[]; period: string | null; left_out: string[]; readers: string }
