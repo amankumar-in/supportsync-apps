@@ -174,7 +174,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 /* On a phone one short button stays at the end of its row; what does not fit there goes under the words, to the same end. Only a menu of dots never moves. */
 @media (max-width: 600px) {
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; }
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex: 1 1 232px; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex: 1 1 280px; }
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
 }
