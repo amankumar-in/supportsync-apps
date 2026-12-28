@@ -25,26 +25,6 @@
 :is(.cs, .ov-stack) .pf-card { display: grid; gap: var(--ss-12); margin: 0; padding: 0; border: 0; background: none; }
 .cs-late { color: var(--ant-color-error-text); font-weight: 600; }
 
-.cs-contact { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 20px; align-items: start; }
-.cs-contact-how { display: grid; gap: 8px; padding-right: 20px; border-right: 1px solid var(--ant-color-border-secondary); }
-.cs-contact-how h5.ant-typography { margin: 6px 0 0; }
-.cs-contact-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
-.cs-contact-facts dt { color: var(--ant-color-text-secondary); }
-.cs-contact-facts dd { margin: 0; overflow-wrap: anywhere; }
-.cs-contact-form { display: grid; gap: 0; min-width: 0; }
-.cs-contact-form .ant-alert { margin-bottom: 12px; }
-/* The groups stand as close as in a form panel, so that Comments is in sight at 900 pixels of height; "Correct" ends the line it corrects. */
-.cs-contact-form .ant-form-item { margin-bottom: var(--ss-12); }
-.cs-contact-form .ant-form-item:has(> .ant-row > .ant-col > .ant-form-item-control-input > .ant-form-item-control-input-content > .ant-checkbox-wrapper) .ant-form-item-control-input { min-height: var(--ss-24); }
-.cs-contact-list .ant-btn-link { display: inline; height: auto; min-height: 0; margin-inline-start: var(--ss-4); padding: 0; border: 0; line-height: inherit; }
-.cs-choices .ant-radio-button-wrapper { border-inline-start-width: 1px; border-radius: var(--ant-border-radius); height: auto; min-height: var(--ant-control-height); }
-.cs-choices .ant-radio-button-wrapper::before { display: none; }
-.cs-contact-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
-/* One line under the folded details, not the fold's and the column's together. */
-.cs-contact-how > .pg-fold:last-child { border-bottom: 0; }
-@media (max-width: 767px) { .cs-contact { grid-template-columns: 1fr; } .cs-contact-how { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--ant-color-border-secondary); padding-bottom: 12px; } .cs-contact-row { grid-template-columns: 1fr; } }
-.cs-utr { display: grid; gap: 6px; justify-items: start; padding-top: 8px; border-top: 1px solid var(--ant-color-border-secondary); }
-.cs-utr .ant-input { width: 100%; }
 .cs-late { color: var(--ant-color-error-text); font-weight: 600; }
 .cs-auth-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
 .cs-auth-facts dt { color: var(--ant-color-text-secondary); }
@@ -108,12 +88,10 @@
 .cs-scroll { overflow-x: auto; }
 .mb-sticky.is-alert { background: var(--ant-color-error-bg); }
 .mb-sticky.is-alert > .anticon { color: var(--ant-color-error-text); }
-.cs-corrected strong { text-decoration: line-through; color: var(--ant-color-text-secondary); }
 .cs-team-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cs-people { display: grid; gap: 6px; }
 .mb-action-item { display: grid; grid-template-columns: 1.6fr 1.2fr 1.3fr auto; gap: var(--ss-8); align-items: start; }
 @media (max-width: 600px) { .mb-action-item { grid-template-columns: 1fr; } }
-.cs-contact-number { margin: 0; font-size: var(--ss-text-lead); }
 
 /* The short card of a member, opened beside their name on any screen. */
 .mb-card { width: min(var(--ss-card), calc(100vw - 48px)); }

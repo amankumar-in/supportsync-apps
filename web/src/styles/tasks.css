@@ -213,7 +213,6 @@
 @media (max-width: 600px) { .tk-filterbar { flex-wrap: nowrap; } .tk-filterbar .tk-search { min-width: 0; } }
 .tk-status-select.ant-select { width: 100%; }
 .todo-subjects { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
-.tk-inline-add-boxed { border: 1px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); padding: 4px 12px; margin-bottom: 12px; }
 .tk-wl-grid { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); overflow-x: auto; }
 .tk-wl-row { display: grid; grid-template-columns: minmax(180px, 1.6fr) 72px repeat(7, minmax(56px, 1fr)) 72px; align-items: stretch; border-bottom: 1px solid var(--ant-color-border-secondary); min-width: 760px; }
 .tk-wl-row:last-child { border-bottom: 0; }

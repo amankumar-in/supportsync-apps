@@ -12,7 +12,6 @@
 .msg-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .msg-reasons { margin: 4px 0 0; padding-inline-start: 18px; }
 .msg-reasons li + li { margin-top: 2px; }
-.msg-reasons-cell { margin: 0; max-width: 460px; white-space: normal; }
 .msg-link-button { border: 0; background: none; padding: 0; font: inherit; color: var(--ant-color-link); cursor: pointer; text-align: start; display: inline-flex; align-items: center; }
 .msg-link-button:hover { color: var(--ant-color-link-hover); }
 .msg-link-button:focus-visible, .msg-view:focus-visible, .msg-row-button:focus-visible, .chat-reaction:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
@@ -230,10 +229,6 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-agreement-past li { display: grid; }
 
 /* ----- Messages tab on a record ----- */
-.msg-record-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-.msg-record-title { margin: 0; margin-inline-end: auto; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
-.msg-record-row:hover { background: var(--ant-color-fill-quaternary); }
-.msg-record-preview { color: var(--ant-color-text-tertiary); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 
 /* ----- Staff chat ----- */
 .chat { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); min-height: 420px; background: var(--ant-color-bg-container); }
@@ -357,8 +352,6 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-answer { display: grid; justify-items: start; gap: 2px; font-weight: 400; }
 .msg-warning-words { margin: 0 0 var(--ss-16); padding: var(--ss-12); border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); white-space: pre-line; }
 .msg-people li { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); min-height: 28px; }
-.msg-record-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.msg-record-main { display: grid; min-width: 0; flex: 1 1 16rem; }
 
 .msg-figures-title.ant-typography { font-size: var(--ant-font-size-lg); margin-top: var(--ant-margin-lg); }
 
