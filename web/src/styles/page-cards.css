@@ -286,12 +286,14 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .pg-top > .pg-head { flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; }
 .pg-top > .pg-head > .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pg-top .pg-actions { margin-inline-start: auto; }
-.pg-views { display: flex; flex: none; align-items: baseline; gap: var(--ss-24); margin: 0; padding: 0; border: 0; background: none; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); color: var(--ss-ink); }
-.pg-views > :is(a, button):not([aria-current]) { color: var(--ant-color-text-secondary); font-family: var(--ss-font); font-size: var(--ss-text-section); font-weight: var(--ss-weight-medium); letter-spacing: 0; }
+.pg-views { flex: none; margin: 0; padding: 0; border: 0; background: none; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); color: var(--ss-ink); }
 .pg-views > b { font-weight: inherit; }
-.pg-views > :is(a, button):hover, .pg-views > a[aria-current] { color: var(--ss-ink); }
-.pg-views > button { display: inline-flex; align-items: center; gap: var(--ss-4); padding: 0; border: 0; background: none; line-height: inherit; cursor: pointer; }
-button.pg-views { align-items: center; gap: var(--ss-8); min-height: var(--ss-touch); cursor: pointer; }
+/* The views beside the title: one tray, the open view white on it. */
+.pg-tray { display: flex; min-width: 0; margin-inline-start: var(--ss-12); padding: var(--ss-2); border-radius: var(--ss-radius-pill); background: var(--ss-fill-second); }
+.pg-tray > :is(a, button) { display: inline-flex; align-items: center; gap: var(--ss-4); padding: var(--ss-4) var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: none; font: inherit; font-weight: var(--ss-weight-medium); white-space: nowrap; color: var(--ant-color-text-secondary); cursor: pointer; }
+.pg-tray > :is(a, button):hover { color: var(--ss-ink); }
+.pg-tray > a[aria-current] { background: var(--ss-surface); color: var(--ss-ink); box-shadow: var(--ss-shadow-low); }
+button.pg-views { display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-touch); cursor: pointer; }
 .pg-views-about { min-width: 0; color: var(--ant-color-text-secondary); }
 .pg-slot:not(:empty) { margin-bottom: var(--ss-16); }
 .pg-sheet > .ss-list-toolbar { margin-bottom: var(--ss-8); }

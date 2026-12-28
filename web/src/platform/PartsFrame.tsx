@@ -1,5 +1,5 @@
-// A page of cards whose views are its title: the views in one line at the top (on a phone one name that opens the others), then what stands between, then the
-// list on one white sheet. Billing, Supervision and Transitions of care stand in it. Layout after Stripe's and Airwallex's lists.
+// The top of every page with views: one plain title, and beside it the views on one tray, the open one white (on a phone the open view's name, which opens the others).
+// Then what stands between, then the list on one white sheet. Layout after Stripe's and Kajabi's billing pages (one title, the views small beside it), in one line instead of two.
 import { Dropdown } from 'antd';
 import { type MouseEvent, type ReactNode, useContext } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -21,9 +21,11 @@ export function PartsFrame<K extends string>({ title, views, by = 'view', count,
       <div className="pg-top">
         {mine.length < 2 ? <p className="pg-views"><b>{title}</b></p> : phone
           ? <Dropdown trigger={['click']} menu={{ selectedKeys: view ? [view] : [], items: mine.map(entry) }}><button type="button" className="pg-views"><b>{now?.label ?? title}</b><Icon name="down" size={16} /></button></Dropdown>
-          : <nav className="pg-views" aria-label={title}>{shown.map((v) => <Link key={v.key} to={to(v.key)} onClick={go(v.key)} aria-current={v.key === view ? 'page' : undefined}>{v.label}{count?.[v.key] ? <Count n={count[v.key]!} /> : null}</Link>)}
-            {rest.length > 0 && <Dropdown trigger={['click']} menu={{ items: rest.map(entry) }}><button type="button">More<Icon name="down" size={16} /></button></Dropdown>}</nav>}
-        {star?.(title)}{status}{about && <span className="pg-views-about">{about}</span>}
+          : <p className="pg-views"><b>{title}</b></p>}
+        {star?.(title)}
+        {mine.length > 1 && !phone && <nav className="pg-tray" aria-label={title}>{shown.map((v) => <Link key={v.key} to={to(v.key)} onClick={go(v.key)} aria-current={v.key === view ? 'page' : undefined}>{v.label}{count?.[v.key] ? <Count n={count[v.key]!} /> : null}</Link>)}
+          {rest.length > 0 && <Dropdown trigger={['click']} menu={{ items: rest.map(entry) }}><button type="button">More<Icon name="down" size={16} /></button></Dropdown>}</nav>}
+        {status}{about && <span className="pg-views-about">{about}</span>}
         <Head title={title} actions={actions} />
       </div>
       {between}
