@@ -22,8 +22,8 @@ export const SHIPPED_ANSWERS: ShippedAnswer[] = [
   { key: 'sso', topic: 'access', question: 'Do you support single sign-on?', draft: 'Yes. An agency can connect its own identity provider and require it for everybody.' },
   // platform/permissions.ts, platform/staff-roles.ts, platform/within.ts
   { key: 'roles', topic: 'access', question: 'How is access limited to what a person needs?', draft: 'Every person has a role that names what they may see and do, and how far: their own members, their team, their programs and sites, or all. An agency can change its roles.' },
-  // platform-console/support-access.ts (first lines)
-  { key: 'support_access', topic: 'access', question: 'Can your staff see our members’ records?', draft: 'Not on their own. SupportSync staff see records only after the agency approved it, for a named reason and part of the records, for at most four hours, and they can only read. Every page they open is in the agency’s own audit trail.' },
+  // platform-console/support-access.ts (first lines). It speaks of the product only: who can reach the servers and the database is not in the code.
+  { key: 'support_access', topic: 'access', question: 'Can your staff see our members’ records?', draft: 'In the product, not on their own. There SupportSync staff see records only after the agency approved it, for a named reason and part of the records, for at most four hours, and they can only read. Every page they open is in the agency’s own audit trail.' },
   // modules/compliance/program.ts (access reviews of an agency)
   { key: 'access_review', topic: 'access', question: 'How often do you review who has access?', live: ['access_review'] },
   // modules/workforce/leaving.ts, platform-console/end-operator.ts
@@ -45,11 +45,11 @@ export const SHIPPED_ANSWERS: ShippedAnswer[] = [
   // docs/setup/recovery.md, platform-console/service.ts recordDrill
   { key: 'backups', topic: 'operations', question: 'How often do you make backups, and do you test bringing them back?', live: ['backups', 'drills'] },
   { key: 'targets', topic: 'operations', question: 'How long would it take to bring the service back, and how much data could be lost?', live: ['drills'] },
-  // modules/documents/clamav.ts
-  { key: 'viruses', topic: 'operations', question: 'Are uploaded files checked for viruses?', draft: 'Yes. Every uploaded file is checked by a virus scanner that runs on our own server, so the file does not leave our network for it.' },
+  // modules/documents/clamav.ts, documents/storage.ts: only with CLAMAV_URL
+  { key: 'viruses', topic: 'operations', question: 'Are uploaded files checked for viruses?', draft: 'When the virus scanner is set up on our server, every uploaded file is checked there before it is kept, so the file does not leave our network for it. Without it, a file is kept and marked “Not scanned”.' },
   { key: 'penetration_test', topic: 'operations', question: 'When was the last penetration test, and who did it?' },
   // .github/workflows/checks.yml
-  { key: 'updates', topic: 'operations', question: 'How do you find and fix weaknesses in the software you use?', draft: 'Every change to the product runs an automatic check for known weaknesses in the software it is built on. A change with a serious one does not pass.' },
+  { key: 'updates', topic: 'operations', question: 'How do you find and fix weaknesses in the software you use?', draft: 'An automatic check for known weaknesses in the software that the product is built on runs with every new version, and once a week.' },
 
   // platform-console/operator-papers.ts, support-access.ts assertPapers
   { key: 'training', topic: 'people', question: 'Are your staff trained on privacy, and do they sign a confidentiality agreement?', draft: 'An Operator cannot change anything of an agency with real records before their training and confidentiality agreement are on record.', live: ['operators'] },

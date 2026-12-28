@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('upkeep', () => {
-  let app: any; let db: typeof import('../../src/db/client.js'); let upkeep: typeof import('../../src/modules/platform-console/upkeep.js'); let today: string; let was: string | undefined; let madeCompany = false; let agencyId = ''; let n = 0;
+  let app: any; let db: typeof import('../../src/db/client.js'); let upkeep: typeof import('../../src/modules/platform-console/upkeep.js'); let today: string; let was: string | undefined; let madeCompany = false; let agencyId = ''; let n = 0; let switches: typeof import('../../src/modules/platform-console/switches.js');
   const tag = Date.now(); const PASS = 'violet-Harbor-lamp-1!'; const who: Record<string, { id: string; email: string; cookie: string }> = {}; const KEY = `ZZTEST-key-${tag}-WXYZ`; const ROOT = '/api/console/upkeep';
   const plus = (d: string, k: number) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
   const call = async (as: string, method: string, path: string, payload?: any) => { const r = await app.inject({ method, url: path, headers: { cookie: who[as]!.cookie }, ...(payload === undefined ? {} : { payload }) }); return { status: r.statusCode as number, body: String(r.headers['content-type']).includes('json') ? r.json() : null, said: r.body as string }; };
@@ -36,7 +36,7 @@ describe.skipIf(!url)('upkeep', () => {
     }
     if (!(await db.query(`select 1 from agency where settings->'platform'->>'company' = 'true'`)).length) { madeCompany = true; await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{platform}', coalesce(settings->'platform', '{}') || '{"company":"true"}') where id = $1`, [agencyId]); }
     for (const t of ['exclusion_version', 'exclusion_source', 'upkeep_job', 'credential_link']) await db.query(`delete from ${t}`);
-    await db.query(`insert into pc_flag (key, name, type, owner_name, on_for_all, percent, created_at, created_by_name) values ('hiring_checks','Hiring checks','release','ZZTEST',false,0,now(),'ZZTEST') on conflict (key) do update set archived_at = null`);
+    await db.query(`insert into pc_flag (key, name, type, owner_name, on_for_all, percent, created_at, created_by_name) values ('hiring_checks','Hiring checks','release','ZZTEST',false,0,now(),'ZZTEST') on conflict (key) do update set archived_at = null`); await db.query(`delete from pc_flag_rule where flag = 'hiring_checks'`); switches = await import('../../src/modules/platform-console/switches.js'); switches.forgetSwitches();
   }, 180_000);
   afterAll(async () => {
     vi.unstubAllGlobals(); if (was === undefined) delete process.env.OPERATOR_TWO_STEP; else process.env.OPERATOR_TWO_STEP = was;
@@ -53,6 +53,12 @@ describe.skipIf(!url)('upkeep', () => {
       const r = await send(as, 'sam', samName(0), samCsv()); expect(r.status).toBe(403); expect(r.said).toContain(why);
     }
     expect(await db.query(`select 1 from exclusion_version`)).toEqual([]); expect((await page()).owners.map((o: any) => o.label)).not.toContain('Lia Limited');
+  }, 40_000);
+
+  it('downloads, reminds and reports nothing while no agency has the checks, also when the flag was made', async () => {
+    asked.mockClear(); await upkeep.refreshLists(true); await upkeep.remindUpkeep(); expect(asked).not.toHaveBeenCalled(); expect(await upkeep.upkeepFindings()).toEqual([]); expect((await page()).in_use).toBe(false); expect(await db.query(`select 1 from exclusion_source`)).toEqual([]);
+    await db.query(`insert into pc_flag_rule (flag, scope, value, is_on) values ('hiring_checks','agency',$1,true)`, [agencyId]); switches.forgetSwitches(); expect((await page()).in_use).toBe(true);
+    answer = () => new Response('', { status: 503 }); await upkeep.refreshLists(); expect(asked.mock.calls.map(([to]) => String(to))).toEqual(['https://oig.hhs.gov/exclusions/downloadables/UPDATED.csv']); expect((await upkeep.upkeepFindings()).length).toBeGreaterThan(0); asked.mockClear();
   }, 40_000);
 
   it('marks the job done when its list loads, and sets the next date', async () => {

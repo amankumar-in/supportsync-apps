@@ -79,7 +79,8 @@ export async function signOut(o: Operator, agencyId: string, userId: string): Pr
   // Every agency where the person was signed out finds it in its own history. None of them reads there that the person works somewhere else.
   for (const a of [{ id: agencyId, name: p.agency }, ...others]) {
     await inAgency(a.id, () => endPacks(a.id, userId));
-    await consoleAudit(o, { action: 'people.sign_out', area: 'people', agencyId: a.id, target: userId, summary: `Signed ${p.name} of ${a.name} out everywhere (${count(ended, 'session')}).`, agencySummary: `Signed ${p.name} out everywhere (${count(ended, 'session')}).` });
+    // The request that this follows is the first agency's. Its number says nothing to the others, so it does not stand in their history.
+    await consoleAudit(a.id === agencyId ? o : { ...o, reference: undefined }, { action: 'people.sign_out', area: 'people', agencyId: a.id, target: userId, summary: `Signed ${p.name} of ${a.name} out everywhere (${count(ended, 'session')}).`, agencySummary: `Signed ${p.name} out everywhere (${count(ended, 'session')}).` });
   }
   return { ended };
 }

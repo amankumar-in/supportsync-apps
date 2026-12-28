@@ -165,9 +165,9 @@ export async function checkOne(ctx: Ctx, userId: string): Promise<Outcome[]> { a
 
 /** While the shared Medi-Cal list is missing or too old: the agency brings the state's file for this one person. The shared copy stays as it is. */
 export async function checkWithFile(ctx: Ctx, userId: string, file: ListFile): Promise<Outcome> {
-  assertManage(ctx); if (!listTrouble('medical', (await currentVersions()).medical)) throw badRequest('The Medi-Cal list is up to date. Run the check instead.');
+  assertManage(ctx); const last = (await currentVersions()).medical; if (!listTrouble('medical', last)) throw badRequest('The Medi-Cal list is up to date. Run the check instead.');
   const who = await subject(ctx.agency.id, userId); if (!who.names.confirmed) throw badRequest('Confirm the first and last name first.');
-  let read; try { read = loadList('medical', file, { importedBy: ctx.user.name, importedAt: now().toISOString() }); } catch (e) { if (e instanceof ListProblem) throw badRequest(e.message); throw e; }
+  let read; try { read = loadList('medical', file, { importedBy: ctx.user.name, importedAt: now().toISOString(), lastCount: last?.records }); } catch (e) { if (e instanceof ListProblem) throw badRequest(e.message); throw e; }
   const [answer] = checkPerson(who.person, { medical: makeList('medical', read.records, read.version) }, now(), ['medical']); if (answer!.result === 'could_not_check') throw badRequest(answer!.reason ?? 'The list could not be searched.');
   return atOnce(() => save(ctx, who, answer!, { ownFile: true }));
 }

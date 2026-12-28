@@ -30,7 +30,9 @@ registerDdl(
        update pc_step_wait set to_at = moment where id = w.id;
      elsif who = 'none' then return;
      end if;
-     insert into pc_step_wait (agency_id, project_id, task_id, title, party, from_at) values (p.agency_id, project, case when who in ('hold', 'none') then null else t.id end, case when who in ('hold', 'none') then null else t.title end, who, moment);
+     -- Two people may save a step at the same moment. The one who comes second leaves the line of the first: the clock must never stop somebody from saving a step.
+     insert into pc_step_wait (agency_id, project_id, task_id, title, party, from_at) values (p.agency_id, project, case when who in ('hold', 'none') then null else t.id end, case when who in ('hold', 'none') then null else t.title end, who, moment)
+       on conflict (project_id) where to_at is null do nothing;
    end $f$`,
   `create or replace function pc_step_changed() returns trigger language plpgsql as $f$ begin perform pc_note_wait(new.project_id, new.updated_at); return null; end $f$`,
   `drop trigger if exists pc_step_changed on ob_task`, `create trigger pc_step_changed after insert or update of status, due_on, side, required on ob_task for each row execute function pc_step_changed()`,

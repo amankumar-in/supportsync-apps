@@ -179,7 +179,7 @@ export async function askReference(request: FastifyRequest): Promise<void> {
   if (!elsewhere && !/^\/api\/console\/(agencies\/:id|cells\/:cell|packs\/:id\/install$|packs\/installs)/.test(route)) return;
   const o = await requireOperator(request); const p = request.params as Record<string, string>; const given = route.endsWith('/install') ? (request.body as { agencyIds?: unknown } | null)?.agencyIds : null;
   const about = (elsewhere ? await touchedBy(route, p, request.body) : null) ?? (route.includes('/cells/') ? await query<{ id: string }>(`select agency_id::text as id from pc_cell where id::text = $1`, [p.cell]) : route.includes('/installs/') ? await query<{ id: string }>(`select agency_id::text as id from pc_pack_install where id::text = $1`, [p.id]) : (Array.isArray(given) ? given : [p.id]).map((id) => ({ id: String(id) })));
-  if (!(await query(`select 1 from agency where id::text = any($1::text[]) and settings->'platform'->>'kind' = 'production' limit 1`, [about.map((a) => a.id)])).length) return;
+  if (!(await query(`select 1 from agency where id::text = any($1::text[]) and settings->'platform'->>'kind' = 'production' limit 1`, [about.map((a) => a.id.toLowerCase())])).length) return;
   await assertPapers(o.user.id); if (!o.reference) throw new HttpError(403, 'reference_needed', 'Enter the agency’s written request or order that this change follows.');
 }
 

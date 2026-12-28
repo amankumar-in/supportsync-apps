@@ -8,5 +8,5 @@ export const HIRING_CHECKS = 'hiring_checks';
 /** Asked for the agency, never for one person: a rule about who may start cannot differ by who looks. */
 export const hiringChecksOn = (agencyId: string): Promise<boolean> => flagOn(HIRING_CHECKS, { agencyId });
 export async function assertHiringChecks(ctx: Ctx): Promise<void> { if (!(await hiringChecksOn(ctx.agency.id))) throw new HttpError(404, 'not_released', 'This feature is not available yet.'); }
-/** The flag exists: SupportSync has begun to use the shared lists, so they are kept up to date and watched. */
-export const listsInUse = async (): Promise<boolean> => (await queryAs(`controls`, `select 1 from pc_flag where key = $1 and archived_at is null`, [HIRING_CHECKS])).length > 0;
+/** At least one agency has the checks. Until then nothing is downloaded, nobody is reminded and nothing is reported as late: a flag that is made and still off starts nothing. */
+export async function listsInUse(): Promise<boolean> { for (const a of await queryAs<{ id: string }>('controls', `select id from agency`)) if (await hiringChecksOn(a.id)) return true; return false; }

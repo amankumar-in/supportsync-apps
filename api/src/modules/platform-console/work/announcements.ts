@@ -100,7 +100,8 @@ const publish = (o: Operator, r: Row, reach: Reached[], leaves: string[], from: 
   // The version before it goes at the same moment, for every agency that had it, and so does its email that has not left yet.
   for (const old of await query<{ id: string; agencies: string[] }>(`update pc_announcement set state = 'replaced' where thread_id = $1 and id <> $2 and state = 'sent' returning id, agencies`, [r.thread_id, r.id])) await stopMails(old);
   if (r.email_admins) await mailAdmins(r, reach);
-  if (r.change_ref) await noteTold(o, r.change_ref);
+  // An Operator of one agency has no part in rule changes, which belong to all.
+  if (r.change_ref && !o.scopeAgencyId) await noteTold(o, r.change_ref);
   const what = `“${r.title}”${r.version > 1 ? ' (corrected)' : ''}`; if (reach.length !== 1) await consoleAudit(o, { action: 'announcement.send', area: 'announcements', target: r.id, summary: `Sent the announcement ${what} to ${count(reach.length, 'agency', 'agencies')}.`, after: { agencies: reach.length, people, kind: r.kind } });
   for (const a of reach) await consoleAudit(o, { action: 'announcement.send', area: 'announcements', agencyId: a.id, target: r.id, summary: `Sent the announcement ${what}.`, agencySummary: `SupportSync sent an announcement to staff: ${what}.` });
   for (const id of leaves) await consoleAudit(o, { action: 'announcement.down', area: 'announcements', agencyId: id, target: r.id, summary: `The corrected announcement ${what} does not go to this agency any more.`, agencySummary: `SupportSync took down an announcement to staff: ${what}.` });

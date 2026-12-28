@@ -112,6 +112,23 @@ describe.skipIf(!url)('guided setup', () => {
     await db.query(`update ob_project set status = 'on_hold' where id = $1`, [p!.id]); expect((await clock.clocks(id!))[0]!.now!.party).toBe('hold'); const nobody = (await call('owner', 'GET', `/api/console/agencies/${homeId}/onboarding-clock`)).body; expect(nobody.clock).toBeNull(); expect(nobody.waiting.items.length).toBeGreaterThan(0);
   }, 60_000);
 
+  it('lets two people save a step at the same moment', async () => {
+    const [id] = await agencies(`ZZTEST Real ${tag}`); const [p] = await db.query<{ id: string }>(`update ob_project set status = 'active' where agency_id = $1 returning id`, [id]); await clock.clocks(id!); const [open] = await db.query<{ task_id: string }>(`select task_id from pc_step_wait where project_id = $1 and to_at is null`, [p!.id]);
+    const [other] = await db.query<{ id: string }>(`select id from ob_task where project_id = $1 and id <> $2 and required and status = 'not_started' order by due_on desc limit 1`, [p!.id, open!.task_id]); let began = () => {}; let go = () => {}; const started = new Promise<void>((r) => { began = r; }); const gate = new Promise<void>((r) => { go = r; });
+    // Both change who holds the project, and the first one is not kept yet when the second one saves.
+    const one = db.transaction(async (q) => { await q(`update ob_task set status = 'done', updated_at = now() + interval '1 minute' where id = $1`, [open!.task_id]); began(); await gate; }); await started;
+    const two = db.transaction(async (q) => { await q(`update ob_task set due_on = $2, updated_at = now() + interval '2 minutes' where id = $1`, [other!.id, plus(today, -20)]); }); await new Promise((r) => setTimeout(r, 400)); go(); await Promise.all([one, two]);
+    expect(await db.query(`select 1 from pc_step_wait where project_id = $1 and to_at is null`, [p!.id])).toHaveLength(1); expect(await db.query(`select 1 from ob_task where id = $1 and due_on = $2`, [other!.id, plus(today, -20)])).toHaveLength(1);
+  }, 30_000);
+
+  it('leaves what the agency changed when a pack is tried again', async () => {
+    const d = await draft(demo({ name: `ZZTEST Again ${tag}` })); const r = await call('owner', 'POST', `${ROOT}/${d.id}/run`, { version: 1 }); expect(r.status, r.said).toBe(200); const id = keep(r.body.agencyId); const packed = r.body.parts.filter((p: any) => p.key.startsWith('pack:')); expect(packed.length).toBeGreaterThan(0);
+    const [t] = await db.query<{ id: string }>(`update o_task_template set subject = 'ZZTEST our own words' where id = (select id from o_task_template where agency_id = $1 and deleted_at is null and name = 'First member: Enhanced Care Management' limit 1) returning id`, [id]); expect(t).toBeTruthy();
+    await db.query(`update pc_setup_draft set state = 'partly', parts = $2 where id = $1`, [d.id, JSON.stringify(r.body.parts.map((p: any) => (p.key.startsWith('pack:') ? { ...p, state: 'failed' } : p)))]);
+    const again = await call('owner', 'POST', `/api/console/agencies/${id}/guided-setup/continue`, {}); expect(again.body.state, again.said).toBe('done'); expect(await db.query(`select subject from o_task_template where id = $1`, [t!.id])).toEqual([{ subject: 'ZZTEST our own words' }]);
+    expect(again.body.parts.flatMap((p: any) => p.skipped)).toEqual(expect.arrayContaining([{ label: 'First member: Enhanced Care Management', reason: 'The agency changed it.' }]));
+  }, 120_000);
+
   it('works with the real starter sets and plan profiles, not only with stand-ins', async () => {
     Object.assign(run.helpers, own); const d = await draft(demo({ name: `ZZTEST Together ${tag}`, programs: ['ecm', 'cs'], plans: ['P01', 'P02'], examples: true })); const { plan } = (await call('owner', 'GET', `${ROOT}/${d.id}/plan`)).body; expect(plan.lines.some((l: any) => /^(set|pack):/.test(l.key))).toBe(true); expect(new Set(plan.lines.map((l: any) => l.key)).size).toBe(plan.lines.length);
     const r = await call('owner', 'POST', `${ROOT}/${d.id}/run`, { version: 1 }); expect(r.status, r.said).toBe(200); const id = keep(r.body.agencyId); expect(r.body.parts.filter((p: any) => p.state === 'failed')).toEqual([]); expect(r.body.state).toBe('done');

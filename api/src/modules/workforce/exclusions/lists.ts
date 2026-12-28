@@ -114,7 +114,7 @@ export const fingerprintOf = (bytes: Uint8Array): string => createHash('sha256')
 /** Opens a downloaded file or one that a person brought, a CSV or a ZIP with one. The records come one at a time; `settleList` says at the end whether the file may be used. */
 export function openList(source: Source, file: ListFile): { fileName: string; fingerprint: string; records: Generator<ListRecord> } {
   const fingerprint = fingerprintOf(file.bytes); let { bytes, fileName } = file;
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) ({ bytes, fileName } = csvFromZip(bytes));
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) ({ bytes, fileName } = csvFromZip(bytes, source === 'sam' ? 500e6 : 80e6)); // An agency may bring the Medi-Cal file, and one that unpacks to more would stop the server for everybody.
   let text: string; try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); }
   if (/^\s*</.test(text.slice(0, 2000))) throw new ListProblem('We got a web page instead of the list.');
   const layout = LAYOUT[source]; const rows = csvRows(text); const head = ((rows.next().value as string[] | undefined) ?? []).map((h) => h.trim());
@@ -149,7 +149,7 @@ export function listDateOf(source: Source, newest: string, fileName = ''): strin
 }
 
 /** The CSV inside a ZIP: SAM.gov sends its daily file zipped. */
-export function csvFromZip(bytes: Uint8Array): { fileName: string; bytes: Uint8Array } {
+export function csvFromZip(bytes: Uint8Array, most = 500e6): { fileName: string; bytes: Uint8Array } {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const bad = () => new ListProblem('The ZIP file is damaged.');
   let end = bytes.length - 22; while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
   if (end < 0) throw bad();
@@ -159,7 +159,7 @@ export function csvFromZip(bytes: Uint8Array): { fileName: string; bytes: Uint8A
       const method = v.getUint16(p + 10, true); const size = v.getUint32(p + 20, true); const full = v.getUint32(p + 24, true); const len = v.getUint16(p + 28, true); const at = v.getUint32(p + 42, true);
       const fileName = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + len));
       if (/\.csv$/i.test(fileName)) {
-        if (full > 500e6) throw bad();
+        if (full > most) throw bad();
         const from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true); const data = bytes.subarray(from, from + size);
         const out = method === 0 ? data : new Uint8Array(inflateRawSync(data, { maxOutputLength: Math.max(1, full) }));
         if (out.length !== full) throw bad(); return { fileName, bytes: out };

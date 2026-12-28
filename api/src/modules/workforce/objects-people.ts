@@ -407,6 +407,7 @@ defineObject({
       const own = takeInternal(next);
       // With the hiring checks a result comes from a check with proof or from a decision, never from the form of the record.
       if (existing && !own && next.result !== undefined && next.result !== existing.result && ((await ctx.query(`select 1 from exclusion_check where agency_id = $1 and screening_id = $2`, [ctx.agencyId, existing.id])).length || await (await import('./exclusions/flag.js')).hiringChecksOn(ctx.agencyId))) throw badRequest('Open the person under Exclusion checks to decide this.');
+      if (!existing && !own && !['possible_match', 'confirmed_match'].includes(String(next.result ?? 'clear')) && await (await import('./exclusions/flag.js')).hiringChecksOn(ctx.agencyId)) throw badRequest('Your agency saves proof with each exclusion check. Open the person under Exclusion checks instead.');
       if (existing && !own) {
         const locked = ['user_id', 'list', 'checked_on', 'checked_by'].filter((k) => next[k] !== undefined && String(next[k] ?? '') !== String(dayText(existing[k]) ?? ''));
         if (locked.length) throw badRequest('A screening entry keeps who was checked, the list and the date as first recorded. Add a new entry instead.');

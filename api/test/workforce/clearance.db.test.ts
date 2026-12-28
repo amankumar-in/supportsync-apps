@@ -56,6 +56,12 @@ describe.skipIf(!url)('clearance to work with members', () => {
     expect((await mine()).missing.map((i) => i.why)).toEqual(['Possible match, waiting for review']);
   });
 
+  it('goes by the newest check at an agency without the hiring checks, also when an older match was never settled', async () => {
+    const other = await ctxOf(await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId, roleId: (await db.query<any>(`select id from role where agency_id = $1 and key = 'care_manager'`, [agencyId]))[0]!.id, name: 'Dana Earlier', email: `dana@${agencyId}.test`, password: 'Test-password-4821!' }));
+    const put = (result: string, checked_on: string) => engine.createRecord(admin, 'exclusion_screening', { user_id: other.user.id, list: 'oig_leie', result, checked_on }, { system: true, skipHooks: true, incomplete: true }); const oig = async () => (await clearance.clearanceFor(agencyId, [other.user.id])).get(other.user.id)!.missing.find((m) => m.key === 'oig');
+    await put('possible_match', addDays(today, -40)); expect((await oig())!.why).toMatch(/Possible match/); await put('clear', addDays(today, -5)); expect(await oig()).toBeUndefined();
+  });
+
   it('takes over an approved calendar entry that names no approver, without naming one', async () => {
     const day = addDays(today, 3);
     await engine.createRecord(admin, 'calendar_event', { kind: 'out_of_office', staff_id: cm.user.id, title: 'Time off', time_off_type: 'vacation', all_day: true, start_date: day, end_date: day, start_at: `${day}T08:00:00Z`, end_at: `${day}T20:00:00Z`, approval_status: 'approved' }, { system: true, skipHooks: true, incomplete: true });

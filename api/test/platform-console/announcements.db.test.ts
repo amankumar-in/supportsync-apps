@@ -67,6 +67,11 @@ describe.skipIf(!url)('announcements', () => {
     const down = await call('owner', 'POST', `${ROOT}/${id}/down`, { reason: 'ZZTEST reason' }); expect(down.status, down.said).toBe(200); expect(await staff('bill1')).toEqual([]); expect((await call('owner', 'POST', `${ROOT}/${id}/down`, { reason: 'Again' })).status).toBe(409);
   }, 40_000);
 
+  it('marks a rule change as told only for an Operator of all agencies', async () => {
+    const change = async () => (await db.query<{ id: string }>(`insert into pc_change (title, what, publisher, source_title, found_on, state, certainty, created_by_name, created_at, updated_at) values ('ZZTEST change', 'x', 'x', 'x', $1, 'confirmed', 'document', 'ZZTEST', now(), now()) returning id`, [today]))[0]!.id; const state = async (id: string) => (await db.query<{ state: string }>(`select state from pc_change where id = $1`, [id]))[0]!.state;
+    for (const [as, after] of [['limited', 'confirmed'], ['owner', 'handed_out']] as const) { const id = await change(); const a = await call(as, 'POST', ROOT, words({ audience: audience({ agencies: [ag.two!.id] }), change_ref: id })); expect(a.status, a.said).toBe(200); expect((await call(as, 'POST', `${ROOT}/${a.body.id}/send`, {})).body.state).toBe('sent'); expect(await state(id), as).toBe(after); await call(as, 'POST', `${ROOT}/${a.body.id}/down`, { reason: 'ZZTEST over' }); await db.query(`delete from pc_change where id = $1`, [id]); }
+  }, 40_000);
+
   it('is not shown before its start or after its end', async () => {
     const id = await make({ starts_on: plus(today, 2), ends_on: plus(today, 4) }); expect((await call('owner', 'POST', `${ROOT}/${id}/send`, {})).status).toBe(200); expect((await staff('care1')).map((a) => a.id)).not.toContain(id); expect((await call('owner', 'GET', `${ROOT}/${id}`)).body.announcement.state).toBe('planned');
     await db.query(`update pc_announcement set starts_on = $2, ends_on = $2 where id = $1`, [id, plus(today, -1)]); expect((await staff('care1')).map((a) => a.id)).not.toContain(id); expect((await call('owner', 'GET', `${ROOT}/${id}`)).body.announcement.state).toBe('ended');

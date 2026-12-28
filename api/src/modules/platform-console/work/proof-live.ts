@@ -23,7 +23,7 @@ export async function liveProof(): Promise<LiveProof[]> {
   const rule = await twoStepRule(); const companies = await listProcessors(); const wrong = companies.filter((p) => !p.approved_at || approvalProblem(p, today)).length;
   const [inc] = await query<{ open: number; year: number }>(`select count(*) filter (where resolved_at is null)::int as open, count(*) filter (where started_at > $1::timestamptz - interval '1 year')::int as year from pc_incident`, [now()]);
   const [ops] = await query<{ n: number; ready: number }>(`select count(*)::int as n, count(*) filter (where o.trained_on is not null and o.confidentiality_on is not null)::int as ready from platform_admin a left join pc_operator o on o.user_id = a.user_id where o.ends_on is null or o.ends_on >= $1`, [today]);
-  const [review] = await query<{ on: string }>(`select r.ended_at::date::text as on from pc_playbook_run r join pc_playbook p on p.id = r.playbook_id where p.key = 'access_review' and r.state = 'done' order by r.ended_at desc limit 1`);
+  const [last] = await query<{ at: Date }>(`select r.ended_at as at from pc_playbook_run r join pc_playbook p on p.id = r.playbook_id where p.key = 'access_review' and r.state = 'done' order by r.ended_at desc limit 1`); const review = last ? { on: dayIn(DEFAULT_ZONE, new Date(last.at)) } : null;
   const [barriers] = await query<{ open: number; late: number }>(`select count(*) filter (where state in ('new', 'working'))::int as open, count(*) filter (where state in ('new', 'working') and due_on < $1)::int as late from pc_barrier`, [today]);
   return [
     say('audit_chain', chain.intact ? 'good' : 'bad', chain.intact ? `${count(chain.entries, 'entry', 'entries')}, none changed or missing` : 'An entry was changed or is missing', '/console/audit'),
