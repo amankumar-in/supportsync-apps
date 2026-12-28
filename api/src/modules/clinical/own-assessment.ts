@@ -59,7 +59,7 @@ const declines = (key: string): FormOption[] => { const who = DECLINES[key]; ret
 const UNSURE: Record<string, 'both' | 'adult' | 'young'> = {
   // Whoever might be pregnant is offered a test: that choice stays, and says what it means.
   health_last_doctor_about: 'adult', health_dentist_about: 'adult', hospital_er_6_months: 'adult', hospital_stays_6_months: 'adult', baby_special_care: 'adult', baby_feeding: 'both', mind_hospital_6_months: 'adult', use_wants_to_talk: 'adult',
-  mind_ever_hospital: 'adult', mind_past_treatment: 'adult', learning_told: 'adult', use_treatment: 'adult',
+  mind_ever_hospital: 'adult', mind_past_treatment: 'adult', learning_told: 'adult',
 };
 const unsure = (key: string): FormOption[] => { const who = UNSURE[key]; return who ? [{ value: 'not_sure', label: 'Not sure', ...(who === 'both' ? {} : { showIf: who === 'adult' ? ADULT : YOUNG }) }] : []; };
 const TIMES: Array<[string, string]> = [['none', 'None'], ['1_time', '1 time'], ['2_times', '2 times'], ['3_or_more_times', '3 or more times']];
