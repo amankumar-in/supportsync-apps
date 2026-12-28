@@ -16,7 +16,7 @@ export function Fixes({ fixes, onTask }: { fixes: Fix[]; onTask: (id: string) =>
   const first = place(group[0]!); const places = group.map((f) => place(f)?.label ?? 'Billing'); const one = places.every((p) => p === places[0]) && places[0] !== 'Note';
   return (
     <div className={causes.length > 1 ? 'tk-layout is-beside' : 'tk-layout'}>
-      {causes.length > 1 && <section className="tk-beside"><div className="tk-list tk-list-my"><section className="tk-group tk-section" aria-label="To fix">
+      {causes.length > 1 && <section className="tk-beside"><div className="tk-list tk-list-my"><section className="tk-group tk-section" aria-label="On hold">
         <div className="tk-section-head"><span className="tk-section-name">Reasons</span></div>
         {causes.map(([key, list, words]) => (
           <div key={key} className={`tk-row tk-row-wait tk-cause${key === code ? ' is-open' : ''}`}>

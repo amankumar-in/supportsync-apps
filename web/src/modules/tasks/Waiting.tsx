@@ -75,14 +75,16 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
   // How long it has waited: in the column of the dates, on a phone in the line under the name.
   const held = (since: unknown) => (String(since).slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={String(since)} /></>); const day = (words: ReactNode) => (phone ? null : <span className="tk-wait-day">{words}</span>);
   const n = approvals.length + fixes.length; if (!n) return null;
-  const name = !fixes.length ? 'To approve' : !approvals.length ? 'To fix' : 'To approve and to fix';
+  const name = !fixes.length ? 'To approve' : !approvals.length ? 'On hold' : 'To approve and on hold';
+  // On its own page a phone needs no second name over the list: the reason is the heading of the charges it holds.
+  const alone = phone && kind === 'fix';
   return (
-    <div className="tk-list tk-list-my"><section className="tk-group tk-section tk-wait" aria-label={name}>
-      <div className="tk-section-head">
+    <div className="tk-list tk-list-my"><section className={`tk-group tk-section tk-wait${alone ? ' is-alone' : ''}`} aria-label={name}>
+      {!alone && <div className="tk-section-head">
         <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => setClosed(!closed)}>
           <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className="tk-section-name">{name}</span> <span className="tk-group-count">{n}</span>
         </button>
-      </div>
+      </div>}
       {!closed && approvals.map((r) => {
         const step = r.steps.length > 1 ? currentStep(r) : null; const open = () => (r.task_id ? onTask(r.task_id) : onRequest(r.id));
         return (
@@ -99,15 +101,16 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
       })}
       {!closed && causes.map(([code, group, said]) => {
         // One cause is one line: the sentence once, and the charges it holds under it.
-        const many = group.length > 1; const shown = !many || opened.includes(code) !== (kind === 'fix' && code === causes[0]![0]) || group.some((f) => f.task_id && f.task_id === openId); const oldest = group.map((f) => String(f.since)).sort()[0]!;
+        const many = group.length > 1; const shown = !many || alone || opened.includes(code) !== (kind === 'fix' && code === causes[0]![0]) || group.some((f) => f.task_id && f.task_id === openId); const oldest = group.map((f) => String(f.since)).sort()[0]!;
         return (
           <Fragment key={code}>
-            {many && (
+            {many && alone && <header className="tk-cause-head"><h2>{doOf(group[0]!.code, said.head)}</h2><p>{count(group.length, 'charge')} · {held(oldest)}</p><p>{whyOf(group[0]!.code, said.head, group.length)}</p></header>}
+            {many && !alone && (
               <div className="tk-row tk-row-wait tk-cause">
                 <span className="tk-check-gap" aria-hidden /><span className="tk-face" aria-hidden><span className="tk-mark is-warm"><Icon name="billing" size={16} /></span></span>
                 <button type="button" className="tk-main" aria-expanded={shown} onClick={() => setOpened(opened.includes(code) ? opened.filter((c) => c !== code) : [...opened, code])}>
                   <span className="tk-subject l-cut" title={said.head}>{doOf(group[0]!.code, said.head)}</span>
-                  <span className="tk-meta"><span>Billing fix</span><span>{count(group.length, 'charge')}</span>{phone && <span>{held(oldest)}</span>}</span>
+                  <span className="tk-meta"><span>Billing</span><span>{count(group.length, 'charge')}</span>{phone && <span>{held(oldest)}</span>}</span>
                 </button>
                 {day(held(oldest))}
                 <span className="tk-wait-act l-flex l-end"><DownOutlined className={shown ? undefined : 'is-closed'} aria-hidden /></span>
@@ -115,7 +118,7 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
             )}
             {shown && group.map((f, at_) => {
               const at = place(f); const label = at ? `${at.label}${at.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; const title = f.member_name ?? `Charge ${f.line_number}`;
-              const words = <><span className="tk-subject l-cut" title={title}>{title}</span><span className="tk-meta">{!many ? <span>Billing fix</span> : said.own[at_] ? <span>{said.own[at_]!.replace(/\.$/, '')}</span> : null}{phone && !many ? null : <span>Service {formatDate(f.service_date)}</span>}{phone && !many && <span>{held(f.since)}</span>}</span>{!many && <span className="tk-wait-words" title={f.message}>{f.message}</span>}</>;
+              const words = <><span className="tk-subject l-cut" title={title}>{title}</span><span className="tk-meta">{!many ? <span>Billing</span> : said.own[at_] ? <span>{said.own[at_]!.replace(/\.$/, '')}</span> : null}{phone && !many ? null : <span>Service {formatDate(f.service_date)}</span>}{phone && !many && <span>{held(f.since)}</span>}</span>{!many && <span className="tk-wait-words" title={f.message}>{f.message}</span>}</>;
               return (
                 <div key={`${f.line_id}:${f.code}`} className={`tk-row tk-row-wait${many ? phone ? ' tk-cause tk-cause-line' : ' tk-cause-line' : ''}${f.task_id && openId === f.task_id ? ' is-open' : ''}`}>
                   <span className="tk-check-gap" aria-hidden /><span className="tk-face" aria-hidden>{!many ? <span className="tk-mark is-warm"><Icon name="billing" size={16} /></span> : f.member_name && <Face name={f.member_name} size={phone ? 'small' : 'row'} />}</span>
