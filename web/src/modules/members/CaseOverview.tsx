@@ -54,7 +54,7 @@ export function CareTeam({ member }: { member: RecordRow }) {
         ...(can('note.create') && can('task.create') && ep.stage !== 'closed' ? [{ key: 'conference', label: 'Record case conference', onClick: () => setConferring(true) }] : []),
       ]} />}>
         <Rows items={people.map(([name, role], i) => (name === 'Unassigned'
-          ? { key: `${i}`, icon: 'person' as const, tone: 'none' as const, title: `No ${role.toLowerCase()}`, note: 'Not assigned yet', actions: can('episode.edit') && <Button onClick={() => setAssigning('assign')}>Assign</Button> }
+          ? { key: `${i}`, icon: 'person' as const, tone: 'none' as const, title: `No ${role.toLowerCase()}`, note: 'Not assigned yet', actions: can('episode.edit') && <Button type="link" onClick={() => setAssigning('assign')}>Assign</Button> }
           : { key: `${i}`, face: String(name), title: me(name) ? 'You' : name, note: role || 'Care team' }))} />
       </Panel>
       {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}

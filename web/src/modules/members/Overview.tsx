@@ -7,14 +7,14 @@ import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
-import { agencyToday, dueWords, formatClock, formatDate, zoned } from '../../lib/format';
+import { agencyToday, dayIn, dueWords, formatClock, formatDate, zoned } from '../../lib/format';
 import { taskHere, memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
 import { Why } from '../../platform/Why';
-import { Band, Path, Ring, Rows, type RowItem } from '../../ui/Cards';
+import { Band, Path, Ring, Rows, type PathStep, type RowItem } from '../../ui/Cards';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Panel, Status } from '../../ui/Page';
 import { VisitPrepared } from '../ai/Drafts';
@@ -39,6 +39,13 @@ function useTopics(link: string | null | undefined): { done: number; total: numb
   if (!v?.evaluation || !v.definition || v.response.form_key !== 'ecm_comprehensive_assessment') return null;
   const steps = stepsOf(v.definition, v.evaluation); const pages = pagesOf(steps); const open = pages.filter((p) => !topicState(steps, p.key, v.evaluation!).full);
   return pages.length ? { done: pages.length - open.length, total: pages.length, next: open[0] ? (typeof open[0].title === 'string' ? open[0].title : (open[0].title as { en?: string }).en ?? null) : null } : null;
+}
+
+/** The step of the way that the next step belongs to is the one that is marked: the band and the way never point at two different things. */
+const stepOf = (s: NonNullable<Overview['lead']>) => (/^\/forms\/|^\/plan-forms\/|tab=assessments/.test(s.link ?? '') || /\bassessment\b/i.test(s.title) ? 'assessed' : /^\/care-plans|tab=care-plan/.test(s.link ?? '') || /\bcare plan\b/i.test(s.title) ? 'planned' : /tab=(coverage|authorization)|^#authorization/.test(s.link ?? '') || s.key.startsWith('authorization') ? 'covered' : ({ enroll: 'enrolled', reach: 'reached', contact: 'monthly' } as Record<string, string>)[s.key]);
+function inStep(path: PathStep[], lead: Overview['lead']): PathStep[] {
+  const at = lead && stepOf(lead); if (!at || !path.some((p) => p.key === at && p.state !== 'done')) return path;
+  return path.map((p) => (p.key === at ? { ...p, state: 'now' } : p.state === 'now' ? { ...p, state: 'todo' } : p));
 }
 
 /** The one thing to do now, from the server: a late task, else the step the records ask for. The assistant and the members list give the same answer. */
@@ -104,8 +111,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       else void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.');
     } finally { setBusy(false); }
   };
-  const suggested = ep.benefit_start_suggested ? String(ep.benefit_start_suggested).slice(0, 10) : null; const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : ''); const done = path.filter((p) => p.state === 'done').length;
-  const lately: RowItem[] = d.contacts.slice(0, 3).map((c) => ({ key: c.id, day: c.date.slice(0, 10), past: true, title: c.kind === 'note' ? label('note_type', c.outcome) || 'Note' : label('outreach_method', c.method) || 'Contact', note: c.kind === 'note' ? `Note ${c.number ?? ''}`.trim() : label('outreach_outcome', c.outcome), to: c.kind === 'note' ? `/notes/${c.id}` : memberAddress(id, 'calls') }));
+  const suggested = ep.benefit_start_suggested ? String(ep.benefit_start_suggested).slice(0, 10) : null; const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : ''); const steps = inStep(path, d.lead); const done = path.filter((p) => p.state === 'done').length;
+  const lately: RowItem[] = d.contacts.slice(0, 3).map((c) => ({ key: c.id, day: dayIn(c.date), past: true, title: c.kind === 'note' ? label('note_type', c.outcome) || 'Note' : label('outreach_method', c.method) || 'Contact', note: c.kind === 'note' ? `Note ${c.number ?? ''}`.trim() : label('outreach_outcome', c.outcome), to: c.kind === 'note' ? `/notes/${c.id}` : memberAddress(id, 'calls') }));
   return (
     <div className="mb-stack">
       <CaseChoice cases={d.cases} value={ep.id} />
@@ -114,7 +121,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}
       <VisitPrepared memberId={d.member.id} short />
-      {path.length > 0 && <Panel title="The way through the program" extra={<Status tone="none">{done} of {path.length} done</Status>}><Path label="Steps of the program" items={path} /></Panel>}
+      {path.length > 0 && <Panel title="The way through the program" extra={<Status tone="none">{done} of {path.length} done</Status>}><Path label="Steps of the program" items={steps} /></Panel>}
       <Coming member={member} d={d} today={d.today} />
       {lately.length > 0 && <Panel title="Last contacts" extra={<Link to={memberAddress(id, 'story', 'timeline')}>Everything that happened</Link>}><Rows items={lately} /></Panel>}
     </div>
@@ -124,7 +131,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
 /** The few facts of the day, each once and each with the way to where it is kept. */
 export function AtAGlance({ member }: { member: RecordRow }) {
   const { option, can } = useMeta(); const id = String(member.id); const money = useMoneyFacts(member); const d = useCase(member.id).data; const ep = d?.episode; const label = (name: string, v: unknown) => (v ? option(name, v)?.label ?? String(v) : '');
-  const last = [...(d?.contacts ?? [])].sort((x, y) => String(y.date).localeCompare(String(x.date)))[0]; const service = d?.authorizations.service; const lastOn = last?.date.slice(0, 10) ?? ep?.last_contact_on ?? null;
+  const last = [...(d?.contacts ?? [])].sort((x, y) => String(y.date).localeCompare(String(x.date)))[0]; const service = d?.authorizations.service; const lastOn = (last ? dayIn(last.date) : null) ?? ep?.last_contact_on ?? null;
   const late = (on: string | null | undefined) => Boolean(on && d && on < d.today); const at = (words: ReactNode, to: string, bad?: boolean) => <Link className={bad ? 'is-late' : undefined} to={to}>{words}</Link>;
   const facts: Array<false | [ReactNode, ReactNode]> = [
     Boolean(d) && ['Last contact', lastOn ? at(`${lastOn === d!.today ? 'Today' : day(lastOn)}${last ? `, ${(last.kind === 'note' ? 'note' : label('outreach_method', last.method) || 'contact').toLowerCase()}` : ''}`, memberAddress(id, 'calls')) : 'None yet'],

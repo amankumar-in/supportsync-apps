@@ -1,16 +1,18 @@
 /* The places of a record (platform/Places.tsx), after the topics of the assessment (.iv-topics and .iv-top in styles/interview.css). */
 .plc { display: grid; grid-template-columns: var(--ss-places) minmax(0, 1fr); gap: var(--ss-24); align-items: start; scroll-margin-top: calc(var(--ss-top) + var(--ss-8)); }
-.plc-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100dvh - var(--ss-top) - var(--ss-32)); overflow-y: auto; scrollbar-width: thin; }
-.plc-list { display: grid; gap: var(--ss-16); }
+/* As high as the window leaves room under where it stands (--plc-room, set by Places.tsx), so every place is within reach before the page moves. */
+.plc-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: var(--plc-room, calc(100dvh - var(--ss-top) - var(--ss-32))); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.plc-side.is-more { mask-image: linear-gradient(to bottom, var(--ss-ink) calc(100% - var(--ss-48)), transparent); }
+.plc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); }
 .plc-list h3 { margin: 0; padding: 0 var(--ss-12) var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
-.plc-list ul { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.plc-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 0; padding: 0; list-style: none; }
 .plc-list a { display: flex; align-items: center; gap: var(--ss-12); min-height: 36px; box-sizing: border-box; padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius); color: var(--ss-ink); line-height: 1.3; }
 .plc-list a:hover { background: var(--ss-selected); color: var(--ss-ink); text-decoration: none; }
 .plc-list a > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
-.plc-list a > span { flex: 1; min-width: 0; }
+.plc-list a > span { flex: 1 0 auto; }
 .plc-list a[aria-current] { background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: 600; }
 .plc-list a[aria-current] > .ss-icon { color: var(--ss-coral); }
-.plc em { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plc em { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 :is(.plc, .plc-sheet) em.is-late { color: var(--ss-bad); font-weight: 600; }
 :is(.plc, .plc-sheet) em.is-warn { color: var(--ss-warn); font-weight: 600; }
 :is(.plc, .plc-sheet) em.is-new { color: var(--ss-coral-text); font-weight: 600; }

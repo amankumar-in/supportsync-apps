@@ -21,6 +21,8 @@
 .lk-who { display: inline-flex; align-items: center; gap: var(--ss-12); min-width: 0; max-width: 100%; vertical-align: middle; text-align: start; }
 .lk-who > .ss-face { flex: none; }
 .lk-words { display: grid; gap: 2px; min-width: 0; }
+/* A column with a face keeps room for a whole name, however wide the column beside it would like to be. */
+@media (min-width: 768px) { .lk-card :is(td, th):has(.lk-who), .lk-card th.ant-table-cell-fix-start:not(.ant-table-selection-column) { min-width: 15rem; } .lk-card .lk-who { max-width: 22rem; } .lk-card .lk-words > :is(.lk-name, b, strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 .lk-name { display: flex; align-items: center; min-width: 0; }
 .lk-words > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
 .lk-card td.ls-wide .ls-next { display: grid; line-height: 20px; }

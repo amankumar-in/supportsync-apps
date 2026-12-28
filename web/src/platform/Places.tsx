@@ -2,7 +2,7 @@
 // other, and the list never leaves while a place is open. On a phone the place stands as one line over the page, and a press on it opens the whole list from the bottom.
 // Drawn after the topics of the comprehensive assessment (modules/clinical/interview/Interview.tsx) and, for the counts beside the names, a contact in Zoho CRM.
 import { Drawer } from 'antd';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import type { RecordRow } from '../lib/types';
@@ -71,6 +71,16 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
     const watch = new ResizeObserver(go); if (top.current) watch.observe(top.current); const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']; const stop = () => { watch.disconnect(); window.clearTimeout(timer); for (const e of events) window.removeEventListener(e, stop); };
     const timer = window.setTimeout(stop, 3000); for (const e of events) window.addEventListener(e, stop, { passive: true }); return stop;
   }, [at, alone, place, shut]);
+  // The list is as high as the window has room for under the head, so the last places are within reach before the page moves; the open one is always in sight.
+  const aside = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = aside.current; if (!el || phone) return undefined;
+    const fit = () => { el.style.setProperty('--plc-room', `${Math.max(240, Math.round(window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16))}px`); el.classList.toggle('is-more', el.scrollHeight - el.scrollTop - el.clientHeight > 8); };
+    const see = () => { const on = el.querySelector<HTMLElement>('[aria-current]'); if (!on) return; const top = on.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop; if (top < el.scrollTop || top + on.offsetHeight > el.scrollTop + el.clientHeight - 48) el.scrollTop = Math.max(0, top - el.clientHeight / 2); };
+    fit(); see(); fit(); const watch = new ResizeObserver(() => fit()); watch.observe(document.body); if (el.firstElementChild) watch.observe(el.firstElementChild);
+    window.addEventListener('scroll', fit, { passive: true }); window.addEventListener('resize', fit); el.addEventListener('scroll', fit, { passive: true });
+    return () => { watch.disconnect(); window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); el.removeEventListener('scroll', fit); };
+  }, [phone, now]);
   const rest = alone ? [] : place.items.filter((i) => onRow(place, i));
   const body = alone ? <Shown item={alone} as={place.show?.[alone.key] === 'own' ? 'bare' : 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] === 'card' ? 'card' : 'bare'} alone={place.items.length === 1} />);
   const list = <List places={places} at={current} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1; const seen = shut ?? place;
@@ -78,7 +88,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
     <div className="plc" ref={top}>
       {phone
         ? <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} on /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span>{shut ? 'All places' : `${where} of ${places.length}`}<Icon name="down" size={12} /></span></button>
-        : <aside className="plc-side">{list}</aside>}
+        : <aside className="plc-side" ref={aside}>{list}</aside>}
       {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
       <Doing value={slot}>
         <div className="plc-main">

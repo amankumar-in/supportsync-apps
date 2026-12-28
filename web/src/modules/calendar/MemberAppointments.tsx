@@ -88,7 +88,7 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
   else body = <>
     {next && step ? <Band mark={<Leaf day={day(next)} />} title={`${kind(next)} ${GOING.includes(next.status) ? 'has started' : 'today'}`} actions={<Acts get={get} event={next} label={kind(next)} solid />}>{line(next)}<button type="button" className="mc-inline is-on-band" onClick={() => host.showEvent(next)}>See everything about it</button></Band>
       : next ? <Panel title={planned ? 'Today' : 'Next visit'}><Rows items={[{ ...row(next), next: true, end: state(next) }]} /></Panel>
-        : <Panel><Nothing title="No visit is planned">{past.length ? null : `Home visits, office visits, video and phone appointments with ${name} stand here.`}</Nothing></Panel>}
+        : <Panel><Nothing title="No visit is planned">{past.length ? null : `Book a home, office, video or phone visit with ${name}. It shows here.`}</Nothing></Panel>}
     {rest.length > 0 && <Panel title="After that" count={rest.length}><Rows items={rest.map(row)} /></Panel>}
     {wantsDay > 0 && <Panel title="Has no day yet" count={wantsDay}><Rows items={[
       ...requests.map((r): RowItem => ({ key: r.id, icon: 'calendar', title: r.asked_by ? `Asked for by ${String(r.asked_by)}` : 'Asked for a visit', note: [r.reason, r.preferred].filter(Boolean).join(', ') || undefined, end: r.status === 'proposed' ? <Status tone="info">A time was proposed</Status> : <Status tone="warn">Waits for an answer</Status>, to: '/calendar/requests' })),

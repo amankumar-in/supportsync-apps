@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { later } from '../../lib/ahead';
-import { agencyToday, dueWords, formatDate, zoned } from '../../lib/format';
+import { agencyToday, dayIn, dueWords, formatDate, zoned } from '../../lib/format';
 import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { hideName, usePrivacy } from '../../lib/privacy';
@@ -84,7 +84,7 @@ const Quiet = ({ children }: { children: ReactNode }) => <span className="ss-qui
 function useContacts(ids: string[]) {
   const { can } = useMeta(); const cases = can('episode.view'); const calendar = can('calendar_event.view'); const list = [...new Set(ids)]; const today = agencyToday();
   const spoke = useRecords('episode', { filters: [{ field: 'member_id', op: 'in', value: list }, { field: 'stage', op: 'ne', value: 'closed' }], pageSize: 200 }, cases && list.length > 0); const last = new Map<string, string>(); const known = new Set<string>();
-  for (const e of spoke.data?.records ?? []) { const m = String(e.member_id); known.add(m); const at = e.last_contact ? String(e.last_contact).slice(0, 10) : null; if (at && at > (last.get(m) ?? '')) last.set(m, at); }
+  for (const e of spoke.data?.records ?? []) { const m = String(e.member_id); known.add(m); const at = e.last_contact ? dayIn(e.last_contact) : null; if (at && at > (last.get(m) ?? '')) last.set(m, at); }
   const visits = useQuery({ queryKey: ['records', 'calendar_event', 'next-visits', list, today], enabled: calendar && list.length > 0, staleTime: 60_000, queryFn: () => listEvery('calendar_event', { filters: [{ field: 'member_id', op: 'in', value: list }, { field: 'start_at', op: 'gte', value: new Date().toISOString() }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }] }, 500) });
   const next = new Map<string, string>(); for (const v of visits.data?.records ?? []) { const m = String(v.member_id); if (!next.has(m)) next.set(m, String(v.start_at)); }
   return {

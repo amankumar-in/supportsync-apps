@@ -72,7 +72,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
         <div className="plc-stack">
           <Panel title="Conversations" count={list.data?.total || undefined} extra={threads.length > 0 && <Link to="/inbox">Inbox</Link>}>
             {list.isLoading ? <Skeleton active paragraph={{ rows: 5 }} /> : list.error ? <Nothing title="The conversations could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{list.error.message}</Nothing>
-              : threads.length ? <Rows items={[...threads].sort((x, y) => Number(Boolean(y.unread)) - Number(Boolean(x.unread))).map(row)} /> : <Nothing title="No conversations yet" action={mayWrite && !placed && <Button onClick={write}>Write the first message</Button>}>{isPerson ? `Texts, emails and secure messages with ${said} stand here.` : 'Conversations that are linked to this record stand here.'}</Nothing>}
+              : threads.length ? <Rows items={[...threads].sort((x, y) => Number(Boolean(y.unread)) - Number(Boolean(x.unread))).map(row)} /> : <Nothing title="No conversations yet" action={mayWrite && !placed && <Button onClick={write}>Write the first message</Button>}>{isPerson ? `Texts, emails and secure messages with ${said} show here.` : 'Conversations that are linked to this record show here.'}</Nothing>}
           </Panel>
           {seldom.some((x) => x.n > 0) && <Panel><Rows label="More" items={seldom.filter((x) => x.n > 0).map((x) => ({ key: x.part, icon: x.icon, tone: 'none', title: TITLES[x.part], note: x.note, end: String(x.n), onClick: () => put('msg', x.part) }))} /></Panel>}
         </div>

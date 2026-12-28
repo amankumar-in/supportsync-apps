@@ -80,7 +80,7 @@
 /* Nothing there and nothing to do about it here: a quiet line, never louder than the title above it. */
 .pg-nothing:not(:has(> p, > .ant-btn, > a, > .ant-space)) { padding: var(--ss-8) 0; }
 .pg-nothing:not(:has(> p, > .ant-btn, > a, > .ant-space)) h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
-.pg-nothing p { max-width: 60ch; margin: 3px 0 var(--ss-16); color: var(--ant-color-text-secondary); }
+.pg-nothing p { max-width: 80ch; text-wrap: pretty; margin: 3px 0 var(--ss-16); color: var(--ant-color-text-secondary); }
 .pg-nothing > :is(.ant-btn, a, .ant-space) { display: inline-flex; margin-top: var(--ss-12); }
 /* A lead right under a page's head keeps its distance from the line about the page. */
 .ss-page-head + .pg-lead { margin-top: var(--ss-24); }
@@ -252,12 +252,12 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* The head of a table stays in sight: under the top bar, or at the top of the box when the table is wider than its page. */
 .ss-content .ss-holds .ant-table-content { overflow: visible !important; }
-.ss-content .ss-holds .ant-table-thead > tr > th { position: sticky; top: var(--ss-top); z-index: 3; background: var(--ant-color-bg-container); }
-.ss-content .ss-holds .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
+.ss-content .ss-holds .ant-table-thead > tr > th { position: sticky; top: var(--ss-top); z-index: 18; background: var(--ant-color-bg-container); }
+.ss-content .ss-holds .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 19; }
 .ss-slides .ant-table-content { max-height: calc(100dvh - var(--ss-top, 0px) - 96px); overflow: auto !important; }
 .ss-slides .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 3; background: var(--ant-color-bg-container); }
 :is(.ant-drawer, .ant-modal) :is(.ss-holds, .ss-slides).ant-table-wrapper .ant-table-thead > tr > th { background: var(--ant-color-bg-elevated); }
-.ss-slides .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
+.ss-slides .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 19; }
 .ss-content :is(.ant-drawer, .ant-modal) .ss-holds .ant-table-thead > tr > th { top: 0; }
 .ss-print-frame { position: fixed; width: 0; height: 0; border: 0; visibility: hidden; }
 
@@ -295,7 +295,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* A page of sections (ui/Page.tsx, Page open and Panel), after Stripe's customer page and Attio's record page: one white sheet, each section a heading with its
    quiet link and its lines, a hairline between sections. No box in the sheet, except the one tinted block that says what to do now. */
-.ss-page.pg-open { --ss-sheet: 0px; max-width: var(--ss-page-read); }
+.ss-page.pg-open { --ss-sheet: 0px; }
 .pg-open .pg-columns { gap: var(--ss-32); }
 .pg-open .pg-main, .pg-open .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-content: start; }
 .pg-panel { min-width: 0; padding-block: var(--ss-16) var(--ss-8); border-top: 1px solid var(--ss-line); }

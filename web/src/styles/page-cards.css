@@ -15,6 +15,16 @@
 .pg-cards .pg-side .pg-panel > header h2 { font-size: var(--ss-text-section); }
 .pg-cards .pg-panel .pg-nothing { padding: var(--ss-8) 0; }
 .pg-cards .pg-panel .pg-nothing h2 { font-size: var(--ss-text-body); font-weight: 400; color: var(--ant-color-text-secondary); }
+/* Where words or a button follow, the first line is the title of the card. */
+.pg-cards .pg-panel .pg-nothing:has(> p, > .ant-btn, > a) h2 { font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; color: var(--ss-ink); }
+.pg-cards .pg-panel .pg-nothing > p:last-child { margin-bottom: 0; }
+.pg-cards .pg-nothing > .ant-btn-link { margin-top: 0; padding-inline: 0; }
+/* A card that still loads has its ground already. */
+.pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { box-sizing: border-box; padding: var(--ss-24) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+/* A side card is narrow: its title breaks, its button stays at the right. */
+.pg-cards .pg-side .pg-panel > header, .pg-side.pg-panel > header { flex-wrap: nowrap; }
+.pg-cards .pg-side .pg-panel > header > h2 { min-width: 0; }
+.pg-cards .pg-side .pg-panel > header > :not(h2) { flex: none; }
 .pg-cards .pg-section { margin: 0; }
 .pg-cards .pg-facts > div { padding-block: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .pg-cards .pg-facts > div:first-child { border-top: 0; }

@@ -9,7 +9,7 @@ import { errorText, methodLabel, statusShort, statusTone } from './shared';
 export function MemberTimeline({ memberId, without, onOpen, limit }: { memberId: string; /** The check that is open already. */ without?: string | null; onOpen?: (checkId: string) => void; limit?: number }) {
   const history = useMemberHistory(memberId); if (history.isLoading) return <Skeleton active paragraph={{ rows: 4 }} title={false} />;
   if (history.error) return <Nothing title="Checks could not be loaded" action={<Button size="small" onClick={() => void history.refetch()}>Try again</Button>}>{errorText(history.error, '')}</Nothing>;
-  const checks = (history.data?.checks ?? []).filter((c) => c.id !== without).slice(0, limit ?? 100); if (!checks.length) return <p className="mm-line">{without ? 'No other checks.' : 'No checks yet. The answer of the payer will stand here.'}</p>;
+  const checks = (history.data?.checks ?? []).filter((c) => c.id !== without).slice(0, limit ?? 100); if (!checks.length) return <p className="mm-line">{without ? 'No other checks.' : 'No checks yet. The payer’s answer shows here.'}</p>;
   return <Rows label="Checks" items={checks.map((c) => ({
     key: c.id, day: c.service_date?.slice(0, 10) ?? String(c.run_at ?? c.created_at).slice(0, 10), past: Boolean(c.replaced_by_id) || c.status !== 'active',
     title: `${c.payer_name ?? 'No payer'}, ${formatDate(c.service_date)}`,

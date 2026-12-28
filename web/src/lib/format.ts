@@ -60,6 +60,8 @@ export const formatDateTime = (value: unknown) => {
 };
 /** A moment in the zone of the times on screen (the agency's, or the person's own), for a pattern of its own ("ddd h:mm A") or a comparison of days. Never format a moment with `dayjs(value)` alone: that is the computer's clock. */
 export const zoned = (value?: unknown) => { const d = value === undefined ? dayjs() : dayjs(value as string); return clockZone && d.isValid() ? d.tz(clockZone) : d; };
+/** The day (2026-12-28) of what may be a day already or a moment: a call at ten in the evening belongs to that evening, not to the day it already is in London. */
+export const dayIn = (value: unknown): string => { const v = String(value ?? ''); return /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z?)?$/.test(v) ? v.slice(0, 10) : displayZone ? dayjs(v).tz(displayZone).format('YYYY-MM-DD') : dayjs(v).format('YYYY-MM-DD'); };
 /** The time of day alone, in the same zone as every other time on the screen. */
 export const formatClock = (value: unknown, lang: 'en' | 'es' = 'en') => {
   if (!value) return '';

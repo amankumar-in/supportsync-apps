@@ -115,7 +115,7 @@ export function MemberCalls({ member }: { member: RecordRow }) {
   let body: ReactNode;
   if (attempts.isLoading || notes.isLoading) body = <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   else if (failed) body = <Panel><Nothing title="The contacts could not be loaded" action={<Button onClick={() => { void attempts.refetch(); void notes.refetch(); }}>Try again</Button>}>{failed.message}</Nothing></Panel>;
-  else if (!lines.length) body = <Panel><Nothing title="No contacts yet" action={log && <Button onClick={openLog}>Log the first contact</Button>}>Every call, visit, text and letter to the member stands here, also when nobody was reached.</Nothing></Panel>;
+  else if (!lines.length) body = <Panel><Nothing title="No contacts yet" action={log && <Button onClick={openLog}>Log the first contact</Button>}>Every call, visit, text and letter to the member shows here, also when nobody was reached.</Nothing></Panel>;
   else body = <>
     <Chips label="Contacts" items={chips.filter((c) => c.key === 'all' || c.key === kind || of(c.key).length > 0).map((c) => ({ ...c, count: of(c.key).length, on: kind === c.key, onPick: () => setKind(c.key) }))} end={people.length > 1 && <Select aria-label="Staff" variant="borderless" popupMatchSelectWidth={false} value={who ?? ''} onChange={(v) => setWho(v || null)} options={[{ value: '', label: 'Everybody' }, ...people.map((p) => ({ value: p, label: p === meta.user.id ? 'You' : personName(p) }))]} />} />
     {months.map((m) => <Panel key={m.month} title={dayjs(`${m.month}-01`).format(m.month.slice(0, 4) === thisMonth?.slice(0, 4) ? 'MMMM' : 'MMMM YYYY')} count={fits.filter((l) => l.day.startsWith(m.month)).length}><Rows items={m.rows.map((l) => l.row)} /></Panel>)}
