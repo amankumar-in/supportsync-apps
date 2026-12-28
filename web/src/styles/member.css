@@ -16,6 +16,7 @@
 .rc-placed > .pg-head .mh-danger { order: 1; width: fit-content; margin: 0; padding: 2px var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-bad-bg); font-size: var(--ss-text-small); line-height: var(--ss-20); }
 /* The point before a fact that begins a line is cut away. */
 .rc-placed > .pg-head .mh-id { order: 2; flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0; min-width: 0; margin: 0 0 0 calc(var(--ss-16) * -1); clip-path: inset(0 0 0 var(--ss-16)); color: var(--ant-color-text-secondary); }
+.rc-placed > .pg-head .mh-id > span:first-child { display: inline-flex; flex-wrap: wrap; align-items: center; }
 .rc-placed > .pg-head .mh-id .hp-ask.ant-btn { width: var(--ss-24); min-width: var(--ss-24); height: var(--ss-20); min-height: var(--ss-20); margin-inline-start: var(--ss-4); }
 .rc-placed > .pg-head > .pg-actions { display: flex; flex: none; align-items: center; gap: var(--ss-8); margin: 0; }
 :root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: var(--ant-control-height); height: var(--ant-control-height); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: var(--ss-shadow-lift); }
@@ -107,11 +108,11 @@
   .rc-placed > .pg-head > .pg-actions { flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .rc-placed > .pg-head > .pg-actions > .ant-btn-icon-only { position: absolute; inset: 2px var(--ss-4) auto auto; }
   /* The dots stand at the end of the name's line and hold the star too; the facts under it run on to the margin. */
-  .rc-placed > .pg-head .pg-head-words { gap: 2px var(--ss-8); padding-inline-end: var(--ss-32); }
+  .rc-placed > .pg-head .pg-head-words { gap: 2px var(--ss-8); padding-inline-end: var(--ss-24); }
   .rc-placed > .pg-head .pg-title > :not(h1) { display: none; }
   .rc-placed > .pg-head .mh-state { order: 0; display: inline-flex; min-width: 0; }
   .rc-placed > .pg-head .mh-state > * { height: auto; white-space: normal; line-height: 1.4; }
-  .rc-placed > .pg-head .mh-id { flex: 0 0 calc(100% + var(--ss-32) + var(--ss-16)); margin-inline-end: calc(var(--ss-32) * -1); }
+  .rc-placed > .pg-head .mh-id { flex: 0 0 calc(100% + var(--ss-24) + var(--ss-16)); margin-inline-end: calc(var(--ss-24) * -1); }
   .rc-placed > .pg-head > .pg-actions :is(a, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: var(--ss-touch); height: var(--ss-touch); padding: 0 var(--ss-8); gap: var(--ss-4); }
 }
