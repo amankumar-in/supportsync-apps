@@ -77,11 +77,13 @@ export function DocumentAdminPage() {
         ) },
         { key: 'categories', label: 'Categories and tags', children: (
           <>
+            {/* A column that says the same on every row is left out, and what it said stands once above the list. */}
+            {!d.categories.some((c) => c.access.length) && <p className="dx-quiet">Everyone who can open documents can open every category.</p>}
             <DataTable<Category> opens={{ run: setEditing }} rowKey="value" dataSource={d.categories} pagination={false} cards={['Who can open it', 'Required details']} columns={[
               { title: 'Category', dataIndex: 'label', render: (v: string) => <b>{v}</b> },
-              { title: 'Who can open it', width: '30%', render: (_, c) => c.access.map((a) => a.name).join(', ') || 'Everyone who can open documents' },
-              { title: 'Required details', render: (_, c) => c.required_fields.map((f) => DETAILS.find((x) => x.value === f)?.label).join(', ') },
-              { title: 'Member folder', render: (_, c) => c.folders.member },
+              ...(d.categories.some((c) => c.access.length) ? [{ title: 'Who can open it', width: '30%', render: (_: unknown, c: Category) => c.access.map((a) => a.name).join(', ') || 'Everyone who can open documents' }] : []),
+              ...(d.categories.some((c) => c.required_fields.length) ? [{ title: 'Required details', render: (_: unknown, c: Category) => c.required_fields.map((f) => DETAILS.find((x) => x.value === f)?.label).join(', ') }] : []),
+              ...(d.categories.some((c) => c.folders.member) ? [{ title: 'Member folder', render: (_: unknown, c: Category) => c.folders.member }] : []),
             ]} />
             <Section title="Tag colors">
               <Form layout="inline" className="dx-admin-row" onFinish={(v: { tag: string; color: string }) => void run(() => act('set_document_tag_color', v), 'Tag color saved')}>
