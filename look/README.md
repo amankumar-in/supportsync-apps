@@ -11,7 +11,7 @@ Commit on a branch of your own, then run `node look/check.mjs` in the repository
    Pages that no changed file is a part of are left out (`reach.mjs` follows what each file brings in; a file outside `web/src` counts for every page). What looks the same in both is not asked about.
    A page that the change reaches and the camera does not open is named in the answer as **Not looked at**: look at it yourself.
    The member website is opened as somebody with a full record and as somebody who has just joined (`members.ts`).
-3. The changed pages are shown to the judge. Not good: the answer says what somebody sees, and nothing leaves the computer. Make the page better and run it again.
+3. All changed pages are shown to the judge at the same time, as many as the memory of the computer and the account take; the others follow by themselves. Not good: the answer names every refused page and what somebody sees, then those that passed and what was good about them, and nothing leaves the computer. Make the pages better and run it again: a page that passed and still looks the same is not asked about again.
 4. Good: exactly this version is sealed and pushed, and GitHub puts it on main. GitHub takes no pictures and asks nobody. It only refuses a version of a page without its seal.
 
 `TRY=/,/tasks node look/check.mjs` says what is seen of a few pages as they stand, and seals and pushes nothing.
