@@ -43,7 +43,7 @@ const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 export async function contactSource(agencyId: string, episode: RecordRow): Promise<{ next_contact_due: { label: string; text: string } }> {
   const [row] = await query<{ days: number; hand: boolean; tier: number | null }>(`select ${contactDaysSql('e')} as days, e.next_contact_set is not null and e.next_contact_set = e.next_contact_due as hand, e.contact_days as tier from o_episode e where e.agency_id = $1 and e.id = $2`, [agencyId, episode.id]);
   if (row?.hand) return { next_contact_due: { label: 'agency', text: 'Chosen by staff' } };
-  if (row?.tier && Number(row.tier) === Number(row.days)) return { next_contact_due: { label: 'agency', text: `${row.days} days after the last contact, from the signed contact tier` } };
+  if (row?.tier && Number(row.tier) === Number(row.days)) return { next_contact_due: { label: 'agency', text: `${row.days} days after the last contact, from the signed assessment` } };
   const days = row?.days ?? NEXT_CONTACT_DAYS; const own = days !== NEXT_CONTACT_DAYS;
   return { next_contact_due: { label: 'agency', text: own ? `${days} days after the last contact, as set on the program for this acuity` : `${days} days after the last contact, the usual setting` } };
 }

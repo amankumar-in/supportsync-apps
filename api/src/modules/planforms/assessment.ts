@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { ownAssessmentOn, setupOf, useFor, type PlanSays, type Use } from './assessment-choice.js';
 import { formSetFor } from './maps.js';
 
-export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }>; /** The agency's own form is the one asked, but this case was assessed on the plan's: that one counts. */ carried?: boolean;
+export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }>; /** The agency's own form is the one asked, but this case was assessed on the plan's: that one counts. */ carried?: boolean; /** One of the two is started or finished. */ begun?: boolean;
   /** Where the agency has our own assessment (release flag own_assessment): what staff may choose between, and what the plan says. */ choice?: { use: Use; says: PlanSays | null; confirmed: { by: string; on: string } | null; plan: { name: string; forms: Array<{ id: string; title: string }> } | null; /** Nothing was started yet, and staff are to choose. */ open: boolean } }
 
 /** An assessment of the agency that is final: signed, and reviewed by a clinician where the form asks for one. */
@@ -34,7 +34,8 @@ export async function assessmentSource(agencyId: string, ref: { episodeId?: stri
   }
   const forms = (set?.forms ?? []).filter((f) => f.kind === 'assessment').map((f) => ({ id: f.id, title: f.title }));
   // Choosing the plan's form for a payer that publishes none changes nothing: there is no form to use.
-  return forms.length ? { source: 'plan', planName: set!.plan, episodeId: episode.id, forms } : none;
+  if (!forms.length) return none; const [begun] = await query(`select 1 from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and deleted_at is null and status not in ('superseded', 'cancelled', 'rejected') limit 1`, [agencyId, episode.id]);
+  return { source: 'plan', planName: set!.plan, episodeId: episode.id, forms, begun: Boolean(begun) };
 }
 
 /** Either assessment may be used. One that is final counts, whichever it is; else the one somebody started; else what the agency chose for this plan. A plan that requires its own form always gets it. */
@@ -45,7 +46,7 @@ async function chosenSource(agencyId: string, episode: { id: string; payer_id: s
   const rows = await query<{ kind: 'plan' | 'agency'; final: boolean; at: Date }>(`select 'plan' as kind, status in ('finalized', 'sent', 'acknowledged') as final, created_at as at from o_plan_form where agency_id = $1 and episode_id = $2 and form_kind = 'assessment' and deleted_at is null and status not in ('superseded', 'cancelled', 'rejected')
     union all select 'agency', ${finalOwnSql('r')}, r.created_at from o_form_response r join o_episode e on e.agency_id = r.agency_id and e.id = $2 and e.member_id = r.member_id where r.agency_id = $1 and r.category = 'assessment' and r.deleted_at is null and r.practice_mode is not true and (r.episode_id = e.id or r.episode_id is null) order by at desc`, [agencyId, episode.id]);
   const wanted = plan && (says === 'required' || use === 'plan') ? 'plan' : 'agency'; const required = plan && says === 'required' ? rows.filter((r) => r.kind === 'plan') : rows; const lead = required.find((r) => r.final) ?? required[0]; const source = lead?.kind ?? wanted;
-  return { source, planName: source === 'plan' ? plan?.name ?? String(payer?.short_name || payer?.name || 'The health plan') : null, episodeId: episode.id, forms: source === 'plan' ? forms : [], ...(source === 'plan' && !plan ? { carried: true } : {}), choice: { use: plan ? (says === 'required' ? 'plan' : use) : 'own', says, confirmed, plan, open: !lead && Boolean(plan) && use === 'ask' && says !== 'required' } };
+  return { source, planName: source === 'plan' ? plan?.name ?? String(payer?.short_name || payer?.name || 'The health plan') : null, episodeId: episode.id, forms: source === 'plan' ? forms : [], begun: Boolean(lead), ...(source === 'plan' && !plan ? { carried: true } : {}), choice: { use: plan ? (says === 'required' ? 'plan' : use) : 'own', says, confirmed, plan, open: !lead && Boolean(plan) && use === 'ask' && says !== 'required' } };
 }
 
 /** The plan's assessment form for this case once a person finalized it, newest first. */

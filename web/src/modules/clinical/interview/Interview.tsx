@@ -128,7 +128,7 @@ export function Interview(p: Props) {
             {runs(rest).map((x) => (Array.isArray(x) ? <Fragment key={x[0]!.key}>{draw(x)}</Fragment> : <Medicines key={x.key} memberId={String(view.response.member_id)} said={answers.medicine_list as string | undefined} typing={typing} reading={reading} />))}
           </Phrases>}
         </section>
-        {closesPage && step.page.pause && !reading && <div className="iv-pause"><Icon name="pause" /><p>{tr(step.page.pause, 'en')}</p><Button onClick={p.onStop}>Stop for today</Button></div>}
+        {closesPage && step.page.pause && !reading && <div className="iv-pause"><Icon name="pause" /><p>{tr(step.page.pause, 'en')}</p><Button onClick={p.onStop}>Save and finish later</Button></div>}
         <footer className="iv-foot">
           <Button size="large" type="text" disabled={at === 0} onClick={() => go(steps[at - 1]!.key)}>Back</Button>
           <span className="iv-saved">{last && p.signs && !reading ? `${p.signs} signs it. ` : null}{p.saved}</span>
@@ -201,10 +201,10 @@ function Finish({ def, answers, evaluation, ctx, view, reading, onChange, save, 
         <li key={a}><b>{nameOf(a)}</b>{help ? <em className={`is-${help[0]}`}>{help[1]}</em> : !reading && <Button size="small" onClick={() => toField(`${a}_help`)}>Ask if they want help</Button>}<ul>{heard.filter((f) => f.area === a).map((f) => <li key={f.words}>{f.words}</li>)}{!isEmpty(answers[`${a}_next`]) && <li>Next: {String(answers[`${a}_next`]).split('; ').join('. ')}</li>}</ul></li>); })}</ul></div>}
       </div><div className="iv-decide">
       <p className="iv-you"><b>This part is for staff.</b> It isn’t read out loud.</p>
-      {s && <div data-field="acuity_tier"><h3 id="iv-tier">Contact tier</h3>
+      {s && <div data-field="acuity_tier"><h3 id="iv-tier">How often to contact them</h3>
         {!lead && <div className="iv-suggest"><b>Not enough answers yet to suggest one</b><ul>{s.open.map((o) => <li key={o.label}><Button type="link" size="small" className="l-p0" onClick={() => toField(o.fields[0]!)}>{o.label}</Button></li>)}</ul></div>}
         <Radio.Group aria-labelledby="iv-tier" disabled={reading} className="cl-choices iv-tiers" value={chosen} onChange={(e) => set('acuity_tier', e.target.value)}>{s.set.tiers.map((x) => <Radio key={x.key} value={x.key} className={`cl-choice${x === lead && !chosen ? ' is-suggested' : ''}`}><span className="iv-tier"><b>{tr(x.label, 'en')}</b>{x === lead && <Status tone="warn">Suggested</Status>}</span><small>{tr(x.contact, 'en')}</small>{x === lead && <ul>{s.reasons.filter((r) => r.tier === x.key).map((r) => <li key={r.key}>{r.label}</li>)}</ul>}</Radio>)}</Radio.Group>
-        {bad('acuity_tier') && <div className="cl-ff-error" role="alert">Choose a contact tier.</div>}
+        {bad('acuity_tier') && <div className="cl-ff-error" role="alert">Choose how often to contact them.</div>}
         {chosen && s.tier && chosen !== s.tier && <label className="iv-next" data-field="acuity_why"><span>Why a different tier?</span><Input.TextArea readOnly={reading} autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} value={String(answers.acuity_why ?? '')} onChange={(e) => set('acuity_why', e.target.value)} /></label>}
       </div>}
       {(areas.length > 0 || goals.length > 0 || firstStep.length > 0 || together) && isEmpty(answers.summary_narrative) && !reading && <WriteSummary id={view.response.id} save={save} hidden={[...new Set(heard.filter((f) => f.restricted).map((f) => nameOf(f.area)))]} onUse={(text) => set('summary_narrative', text)} />}

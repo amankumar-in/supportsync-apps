@@ -7,16 +7,16 @@ import { useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { useAsked } from '../../../lib/asked';
 import { useMeta } from '../../../lib/meta';
-import { listRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { PlaceActions } from '../../../platform/Places';
+import { Band } from '../../../ui/Cards';
 import { Icon } from '../../../ui/Icon';
-import { caseWithin, ListCase, useListCase } from '../../members/ListCase';
-import { getAssessmentSource } from '../../planforms/api';
+import { ListCase, useListCase } from '../../members/ListCase';
+import { OpenCase } from '../../members/OpenCase';
 import type { ResponseRow } from '../api';
 import { StartCard } from '../interview/StartCard';
 import { LoadError } from '../shared';
-import { OWN_FORM, assessmentOf } from './assessment-data';
+import { OWN_FORM, assessmentOf, useAnswered, useAssessmentSource } from './assessment-data';
 import { MemberForms, SetTimes } from './MemberForms';
 import { Shown } from './Shown';
 import { StartFormModal } from './StartForm';
@@ -26,9 +26,9 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) { retur
 
 function Place({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const memberId = String(member.id); const chosen = useListCase(memberId); const [params, setParams] = useSearchParams(); const [adding, stopAdding, add] = useAsked('form'); const [ready, setReady] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ['records', 'form_response', 'member', memberId, chosen], queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], within: caseWithin(chosen), sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }) });
+  const q = useAnswered(memberId, chosen);
   // Where the member's plan has its own assessment form, that form is the assessment and is asked once.
-  const subject = chosen ? { episodeId: chosen } : { memberId }; const source = useQuery({ queryKey: ['assessment-source', chosen ?? memberId], queryFn: () => getAssessmentSource(subject) });
+  const source = useAssessmentSource(memberId, chosen);
   // Where each category shows is the agency's choice (form settings): here a form says so when it is about something else.
   const settings = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<{ chartPlaces: Record<string, string> }>('/api/forms/settings'), enabled: can('form_definition.view') });
   const rows = useMemo(() => (q.data?.records ?? []) as unknown as ResponseRow[], [q.data]); const lead = assessmentOf(rows, source.data); const rest = useMemo(() => rows.filter((r) => r.id !== lead?.id), [rows, lead?.id]); const starts = can('form_response.create') || can('forms.assign'); const called = String(member.preferred_name || member.first_name || member._name || 'The member');
@@ -36,16 +36,15 @@ function Place({ member }: { member: RecordRow }) {
   const wanted = params.get('start'); const byBand = wanted === OWN_FORM && Boolean(source.data?.episodeId); const start = wanted && !byBand && starts ? wanted : null; const open = adding || Boolean(start) || Boolean(ready);
   const close = () => { setReady(null); if (adding) stopAdding(); if (wanted) setParams((p) => { const n = new URLSearchParams(p); n.delete('start'); n.delete('episode'); n.delete('add'); return n; }, { replace: true }); };
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
-  const planIsIt = source.data?.source === 'plan' && !source.data.carried;
   return (
     <div className="mb-stack">
       {starts && <PlaceActions><Button icon={<Icon name="plus" />} onClick={add}>Start a form</Button></PlaceActions>}
       <ListCase memberId={memberId} />
-      {q.isLoading || source.isLoading ? <Skeleton active title={false} paragraph={{ rows: 3 }} /> : source.data?.episodeId ? <StartCard topics memberId={memberId} source={source.data} rows={rows} /> : source.error ? <LoadError error={source.error} onRetry={() => void source.refetch()} /> : null}
+      {q.isLoading || source.isLoading ? <Skeleton active title={false} paragraph={{ rows: 3 }} /> : source.data?.episodeId ? <StartCard topics memberId={memberId} called={called} source={source.data} rows={rows} /> : source.error ? <LoadError error={source.error} onRetry={() => void source.refetch()} /> : starts && !lead ? <Band calm mark={<Icon name="flag" size={24} />} title="No open case" actions={can('episode.create') ? <OpenCase member={member} /> : undefined}>The comprehensive assessment belongs to a case. Any other form can be started without one.</Band> : null}
       {!q.isLoading && <MemberForms memberId={memberId} called={called} rows={rest} chosen={chosen} places={settings.data?.chartPlaces ?? {}} />}
       <Shown member={{ id: memberId, name: String(member._name ?? called), called, episodeId: source.data?.episodeId ?? null }} />
       <SetTimes memberId={memberId} chosen={chosen} onStart={setReady} />
-      {open && starts && <StartFormModal open formKey={start ?? undefined} formId={ready ?? undefined} episodeId={(start ? params.get('episode') : null) ?? chosen ?? undefined} hideKeys={source.data?.choice || planIsIt ? [OWN_FORM] : undefined} had={[...new Set(rows.map((r) => r.form_key))]} memberId={memberId} memberName={called} onClose={close} />}
+      {open && starts && <StartFormModal open formKey={start ?? undefined} formId={ready ?? undefined} episodeId={(start ? params.get('episode') : null) ?? chosen ?? undefined} had={[...new Set(rows.map((r) => r.form_key))]} memberId={memberId} memberName={called} onClose={close} />}
     </div>
   );
 }

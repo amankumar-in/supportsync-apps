@@ -271,7 +271,7 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
 
   it('needs a reason for another tier and a licensed clinician, and then the care plan starts from it', async () => {
     const { id, episode, member } = await start(); const answers: Answers = { hospital_last_30: 'yes', hospital_reason: 'ZZTEST fall', money_rides: 'yes', transportation_help: 'now', transportation_next: 'Set up rides', food_hungry: 'often', food_help: 'later', use_tobacco: 'yes', substance_help: 'no', goals_top: [{ goal: 'Walk to the park again' }], strengths_good_at: 'ZZTEST My garden', strengths_fun_ideas: ['cooking_or_baking'], strengths_ready: 'thinking', strengths_ready_help_ideas: ['help_with_cost'], strengths_improve_ideas: ['sleep_better'], pcp: { name: 'ZZTEST Dr. Rivera', phone: '8055550111' } };
-    await expect(finish(id, answers)).rejects.toThrow(/different contact tier/); await finish(id, { ...answers, acuity_tier: 'high' });
+    await expect(finish(id, answers)).rejects.toThrow(/different tier/); await finish(id, { ...answers, acuity_tier: 'high' });
     expect((await db.query(`select 1 from o_care_team_member where member_id = $1 and name = 'ZZTEST Dr. Rivera'`, [member.id])).length).toBe(1);
     await expect(act(cm, 'propose_care_plan', { episode_id: episode.id, from: 'assessment' })).rejects.toThrow(/no signed assessment/); await expect(forms.reviewResponse(supervisor, id, 'approved')).rejects.toThrow(/licensed clinician/);
     await license(supervisor, 'lcsw'); await forms.reviewResponse(supervisor, id, 'approved');

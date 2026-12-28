@@ -438,7 +438,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     return (
       <Page className="iv-page">
         {asking}
-        <Head title={narrow ? 'Assessment' : headTitle} tab={title} back={back} about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName ? `${memberName}’s record` : undefined} />{!narrow && <MemberFacts id={r.member_id} />}</span>} actions={<MoreActions items={menu}>{drafting && <Button onClick={() => void navigate(back.to)}>Stop for today</Button>}</MoreActions>} />
+        <Head title={narrow ? 'Assessment' : headTitle} tab={title} back={back} about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName ? `${memberName}’s record` : undefined} />{!narrow && <MemberFacts id={r.member_id} />}</span>} actions={<MoreActions items={menu}>{drafting && <Button onClick={() => void navigate(back.to)}>Save and finish later</Button>}</MoreActions>} />
         <Notice of={[readsOnly, proposedSituation(written.size), ...general.map((e): Situation => ({ tone: 'bad', title: e.message })), r.review_status === 'returned' && { tone: 'warn', title: 'Sent back for changes', why: r.review_comment ? String(r.review_comment) : undefined }]} />{sensitive.dialog}
         <Interview view={view} def={def} answers={answers} evaluation={evaluation} ctx={ctx} carried={extra.carried ?? null} memberName={memberName ?? 'The member'} reading={!drafting} signs={can('notes.sign') ? null : signers} onChange={onChange} confirm={confirm} save={async () => { await flush(); }}
           reload={async () => { const next = await cGet<ResponseView>(`/responses/${r.id}`); saver.adopt(next.response.updated_at as string | undefined); setView(next); setAnswers(next.response.answers ?? {}); }}

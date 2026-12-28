@@ -27,7 +27,7 @@ export const isInterview = (def: FormDefinition | null | undefined): boolean => 
 
 // ---------- The questions ----------
 /** Checksums of our earlier editions of the questions: a form that still has one of them, unchanged, gets the next edition. */
-const EARLIER: string[] = ['fe7d145b19ea86fd21413cbb9ebe040520ace7b5b8ffeb39dc5671eb032ece4c'];
+const EARLIER: string[] = ['fe7d145b19ea86fd21413cbb9ebe040520ace7b5b8ffeb39dc5671eb032ece4c', '72bcb133786ad5ea11066a4ea63479d72f5a953d84da536d10aad8e554e0d7a5'];
 export interface QuestionsState { state: 'ours' | 'changed'; version: number; form_id: string }
 /** Brings our questions to an agency as the next version of the built-in assessment. A form that the agency changed stays as it is until an administrator takes ours. */
 export async function ownQuestions(ctx: Ctx, take = false): Promise<QuestionsState | null> {
@@ -164,7 +164,7 @@ defineAction({
 /** What has to be settled before the assessment is completed: the tier with its reasons, and a word when staff chose another tier than the answers suggest. */
 export async function settleTier(ctx: Ctx, response: Row, def: FormDefinition, evaluation: FormEvaluation, facts: Record<string, unknown>): Promise<Answers> {
   if (!def.contactTiers?.length) return {}; const chosen = evaluation.values.acuity_tier; if (isEmpty(chosen)) return {}; const s = await tierFor(ctx, response.episode_id as string | null, def, evaluation, facts); if (!s) return {};
-  if (s.tier && s.tier !== chosen && String(evaluation.values.acuity_why ?? '').trim().length < 3) throw fieldError('acuity_why', 'Give the reason for a different contact tier.');
+  if (s.tier && s.tier !== chosen && String(evaluation.values.acuity_why ?? '').trim().length < 3) throw fieldError('acuity_why', 'Give the reason for a different tier.');
   return { acuity_reasons: s.reasons.filter((r) => r.tier === chosen).map((r) => r.key) };
 }
 export async function tierFor(ctx: Ctx, episodeId: string | null, def: FormDefinition, evaluation: Pick<FormEvaluation, 'values' | 'visible'>, facts: Record<string, unknown>) {

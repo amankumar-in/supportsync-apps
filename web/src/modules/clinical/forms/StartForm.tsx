@@ -15,16 +15,16 @@ import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Fold, Nothing } from '../../../ui/Page';
 import { RecordSelect } from '../../calendar/shared';
-import { cPost, errorText, useClinical, useMemberEpisodes, useOnlyCase, useRefreshClinical, type FormRow, type ResponseView } from '../api';
+import { cPost, errorText, useClinical, useMemberEpisodes, useOnlyCase, useRefreshClinical, type FormRow, type ResponseRow, type ResponseView } from '../api';
 import { langFor, languageName, type Lang } from '../forms-eval';
 import { TraineeWords } from '../supervision/TraineeAccess';
-import { twoNames } from './assessment-data';
+import { mainRows, OWN_FORM, twoNames, useAnswered, useAssessmentSource, type MainRow } from './assessment-data';
 import { usePackets, type Packet } from './Assign';
 import { LinkBox, withQr, type Made } from './ResponseParts';
 import '../../../styles/member-assessments.css';
 
 export type Who = 'staff' | 'member';
-interface Props { open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; /** Chosen already, by its ID or by its key. */ formId?: string; formKey?: string; episodeId?: string; /** Forms that are started somewhere else for this member. */ hideKeys?: string[]; /** Who answers, when the button that opened this already said so. */ who?: Who; /** Forms this member had before, newest first: they are suggested. */ had?: string[] }
+interface Props { open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; /** Chosen already, by its ID or by its key. */ formId?: string; formKey?: string; episodeId?: string; /** Who answers, when the button that opened this already said so. */ who?: Who; /** Forms this member had before, newest first: they are suggested. */ had?: string[] }
 type Send = 'text' | 'email' | 'portal' | 'link' | 'kiosk' | 'none';
 interface Values { memberId?: string; episodeId?: string; together?: boolean; paper?: boolean; send: Send; due?: string; remind?: number }
 
@@ -35,18 +35,21 @@ const DO: Record<Send, string> = { text: 'Send text', email: 'Send email', porta
 
 export function StartFormModal(props: Props) { return props.open ? <Window {...props} /> : null; }
 
-function Window({ onClose, memberId, memberName, formId, formKey, episodeId, hideKeys, who: asked, had = [] }: Props) {
+function Window({ onClose, memberId, memberName, formId, formKey, episodeId, who: asked, had = [] }: Props) {
   const navigate = useNavigate(); const { can, option } = useMeta(); const { message } = App.useApp(); const refresh = useRefreshClinical(); const client = useQueryClient(); const [form] = Form.useForm<Values>();
   const maySend = can('forms.assign'); const mayAsk = can('form_response.create'); const [who, setWho] = useState<Who>(asked && (asked === 'member' ? maySend : mayAsk) ? asked : mayAsk ? 'staff' : 'member');
-  const [picked, setPicked] = useState<string | null>(formId ? `form:${formId}` : null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [tried, setTried] = useState(false); const [made, setMade] = useState<Made | null>(null); const [problem, setProblem] = useState<string | null>(null);
+  const [pressed, setPicked] = useState<string | null>(formId ? `form:${formId}` : null); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [tried, setTried] = useState(false); const [made, setMade] = useState<Made | null>(null); const [problem, setProblem] = useState<string | null>(null);
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], '/forms?status=published'); const packets = usePackets(can('form_packet.view') && maySend);
   const chosenMember = Form.useWatch('memberId', form) ?? memberId; const send = Form.useWatch('send', form) ?? 'portal'; const episodes = useMemberEpisodes(chosenMember); useOnlyCase(episodes.data, form as unknown as Parameters<typeof useOnlyCase>[1]); const person = useRecord('member', chosenMember).data; const called = String(person?.preferred_name || person?.first_name || '') || 'the member';
-  const all = useMemo(() => (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && !(hideKeys ?? []).includes(f.key)), [forms.data, hideKeys]);
+  const all = useMemo(() => (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template'), [forms.data]);
+  // The comprehensive assessment stands first, by the rules of the band on the member's page: what was started is opened, never started twice. Staff ask it.
+  const inCase = Form.useWatch('episodeId', form) as string | undefined ?? episodeId ?? null; const several = (episodes.data?.length ?? 0) > 1; const source = useAssessmentSource(chosenMember, several ? inCase : null, mayAsk && Boolean(episodes.data)); const answered = useAnswered(chosenMember, several ? inCase : null, mayAsk && can('form_response.view') && Boolean(episodes.data)); const ownForm = all.find((f) => f.key === OWN_FORM);
+  const main = !chosenMember || !source.data || answered.isLoading ? [] : mainRows(source.data, (answered.data?.records ?? []) as unknown as ResponseRow[], Boolean((episodes.data ?? []).find((e) => e.id === source.data!.episodeId)?.enrolled_on)).filter((r) => r.to || (ownForm && !blocked(ownForm))); const keyOf = (r: MainRow) => (r.to ? `main:${r.key}` : `form:${ownForm!.id}`); const held = main.find((r) => r.to && r.key === 'own'); const picked = held && ownForm && pressed === `form:${ownForm.id}` ? keyOf(held) : pressed; const opens = who === 'staff' ? main.find((r) => r.to && picked === keyOf(r)) : undefined;
   const byKey = formKey ? all.find((f) => f.key === formKey)?.id : undefined; useEffect(() => { if (byKey) setPicked((was) => was ?? `form:${byKey}`); }, [byKey]);
   // A packet kept for one program is offered to the members of that program.
   const bundles = (packets.data?.packets ?? []).filter((p) => p.status === 'active' && (!p.program_id || !chosenMember || !episodes.data || episodes.data.some((e) => e.program_id === p.program_id)));
-  const theirs = (f: FormRow) => (f.who_may_fill ?? ['staff', 'member']).includes('member'); const offered = all.filter((f) => who === 'staff' || theirs(f) || send === 'none');
-  const chosen = all.find((f) => picked === `form:${f.id}`); const packet = bundles.find((p) => picked === `packet:${p.id}`); const fits = Boolean(packet ? who === 'member' : chosen && offered.includes(chosen) && !blocked(chosen));
+  const theirs = (f: FormRow) => (f.who_may_fill ?? ['staff', 'member']).includes('member'); const offered = all.filter((f) => (f.key !== OWN_FORM || !chosenMember || !mayAsk || source.isError) && (who === 'staff' || theirs(f) || send === 'none'));
+  const chosen = all.find((f) => picked === `form:${f.id}`); const packet = bundles.find((p) => picked === `packet:${p.id}`); const fits = Boolean(opens || (packet ? who === 'member' : chosen && (offered.includes(chosen) || (who === 'staff' && main.some((r) => picked === keyOf(r)))) && !blocked(chosen)));
   const find = q.trim().toLowerCase(); const match = (words: string) => find.split(/\s+/).every((w) => words.toLowerCase().includes(w));
   const first = [...new Set([...had, ...USUAL])].map((k) => offered.find((f) => f.key === k && !blocked(f))).filter((f) => f !== undefined).slice(0, 4); const others = offered.filter((f) => !first.includes(f));
   const groups: Array<{ title: string; packets?: Packet[]; forms: FormRow[] }> = find ? [{ title: 'Found', packets: who === 'member' ? bundles.filter((p) => match(p.name)) : [], forms: offered.filter((f) => match(`${f.name} ${option('form_category', f.category)?.label ?? ''} ${f.description ?? ''}`)) }]
@@ -54,6 +57,7 @@ function Window({ onClose, memberId, memberName, formId, formKey, episodeId, hid
   const languages = (chosen?.languages ?? []) as Lang[]; const [lang, setLang] = useState<Lang | null>(null); const theirLang = langFor(person?.written_language); const language: Lang = lang && languages.includes(lang) ? lang : who === 'member' && languages.includes(theirLang) ? theirLang : 'en'; const open = (episodes.data ?? []).filter((e) => !e.closed_on); const caseChoice = (episodes.data?.length ?? 0) > 0 && open.length !== 1;
 
   const go = async () => {
+    if (opens) { onClose(); navigate(opens.to!); return; }
     const v = await form.validateFields().catch(() => null); setTried(true); if (!v || !fits) return; setBusy(true); setProblem(null); const member = v.memberId ?? memberId!; const episode = v.episodeId ?? form.getFieldValue('episodeId') as string | undefined ?? episodeId;
     try {
       if (who === 'staff') {
@@ -73,7 +77,7 @@ function Window({ onClose, memberId, memberName, formId, formKey, episodeId, hid
   if (made) return <Modal open title={`The link for ${called}`} width={640} onCancel={onClose} footer={<Button type="primary" onClick={onClose}>Done</Button>}><LinkBox made={made} /></Modal>;
   const more = [caseChoice && 'case', languages.length > 1 && 'language', who === 'member' && 'due date, reminders'].filter(Boolean).join(', ');
   return (
-    <Modal open title={memberName ? `Start a form for ${memberName}` : 'Start a form'} width={640} wrapClassName="ma-start" onCancel={onClose} destroyOnHidden okText={who === 'staff' ? 'Start form' : DO[send]} okButtonProps={{ loading: busy }} onOk={() => void go()}>
+    <Modal open title={memberName ? `Start a form for ${memberName}` : 'Start a form'} width={640} wrapClassName="ma-start" onCancel={onClose} destroyOnHidden okText={opens ? opens.verb : who === 'staff' ? 'Start form' : DO[send]} okButtonProps={{ loading: busy }} onOk={() => void go()}>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ memberId, episodeId, send: 'portal' }}>
         <TraineeWords />
         {!memberId && <Form.Item name="memberId" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><RecordSelect object="member" placeholder="Search members" /></Form.Item>}
@@ -82,14 +86,14 @@ function Window({ onClose, memberId, memberName, formId, formKey, episodeId, hid
           <Input prefix={<Icon name="search" size={16} />} allowClear placeholder="Search forms, such as depression or housing" aria-label="Search forms" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="ma-forms" role="radiogroup" aria-labelledby="ma-which">
             {forms.isLoading ? <Skeleton active title={false} paragraph={{ rows: 4 }} /> : forms.error ? <Nothing title="The forms could not be loaded" action={<Button onClick={() => void forms.refetch()}>Try again</Button>} />
-              : groups.filter((g) => g.forms.length || g.packets?.length).map((g) => <section key={g.title}><h4>{g.title}</h4>{g.packets?.map((p) => row(`packet:${p.id}`, p.name, p.names.join(', ') || p.description))}{g.forms.map(said)}</section>)}
-            {!forms.isLoading && find && !groups[0]!.forms.length && !groups[0]!.packets?.length && <p className="l-quiet">No form has these words.</p>}
+              : <>{main.length > 0 && (!find || match('comprehensive assessment')) && <section><h4>Comprehensive assessment</h4>{main.map((r) => row(keyOf(r), r.name, r.note, who === 'staff' ? null : 'Staff ask it. Choose “I ask the questions”'))}</section>}{groups.filter((g) => g.forms.length || g.packets?.length).map((g) => <section key={g.title}><h4>{g.title}</h4>{g.packets?.map((p) => row(`packet:${p.id}`, p.name, p.names.join(', ') || p.description))}{g.forms.map(said)}</section>)}</>}
+            {!forms.isLoading && find && !(main.length && match('comprehensive assessment')) && !groups[0]!.forms.length && !groups[0]!.packets?.length && <p className="l-quiet">No form has these words.</p>}
           </div>
           {tried && !fits && <div className="cl-ff-error" role="alert">{chosen || packet ? `${chosen ? twoNames(chosen.name)[0] : packet!.name} cannot be answered this way. Choose another form, or who answers.` : 'Which form is required.'}</div>}
         </section>
-        {who === 'member' ? <section className="ma-step"><h3 id="ma-how">How does {called} get it?</h3><Form.Item name="send"><Choose label="Delivery method" options={[{ value: 'portal', label: 'Member website', note: 'It waits there, and a neutral notice goes out' }, { value: 'text', label: 'Text a link' }, { value: 'email', label: 'Email a link' }, { value: 'link', label: 'Copy a link', note: 'To send it yourself, with a code to scan' }, { value: 'kiosk', label: 'On this device', note: 'You hand it over, and staff pages are locked' }, { value: 'none', label: 'Only assign it', note: 'Nothing is sent. Staff ask the questions later' }]} /></Form.Item></section>
+        {opens ? null : who === 'member' ? <section className="ma-step"><h3 id="ma-how">How does {called} get it?</h3><Form.Item name="send"><Choose label="Delivery method" options={[{ value: 'portal', label: 'Member website', note: 'It waits there, and a neutral notice goes out' }, { value: 'text', label: 'Text a link' }, { value: 'email', label: 'Email a link' }, { value: 'link', label: 'Copy a link', note: 'To send it yourself, with a code to scan' }, { value: 'kiosk', label: 'On this device', note: 'You hand it over, and staff pages are locked' }, { value: 'none', label: 'Only assign it', note: 'Nothing is sent. Staff ask the questions later' }]} /></Form.Item></section>
           : <section className="ma-step"><Form.Item name="together" valuePropName="checked"><Checkbox>We fill it in together</Checkbox></Form.Item>{can('feature.print') && <Form.Item name="paper" valuePropName="checked"><Checkbox>On paper: print it first and enter the answers later</Checkbox></Form.Item>}</section>}
-        {more && <Fold title="More choices" summary={more.charAt(0).toUpperCase() + more.slice(1)}>
+        {more && !opens && <Fold title="More choices" summary={more.charAt(0).toUpperCase() + more.slice(1)}>
           {caseChoice && <Form.Item name="episodeId" label="Case"><Select allowClear placeholder="No case" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: [String(e._name ?? e.number ?? 'Case'), option('episode_stage', String(e.stage ?? ''))?.label].filter(Boolean).join(', ') }))} /></Form.Item>}
           {languages.length > 1 && <Form.Item label="Language"><Choose label="Language" value={language} onChange={setLang} options={languages.map((l) => ({ value: l, label: languageName(l) }))} /></Form.Item>}
           {who === 'member' && <div className="cl-pair"><Form.Item name="due" label="Due date"><DateInput aria-label="Due date" /></Form.Item><Form.Item name="remind" label="Remind every (days)"><InputNumber className="cl-days" min={1} max={90} placeholder="No reminders" /></Form.Item></div>}

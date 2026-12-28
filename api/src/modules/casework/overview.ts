@@ -23,7 +23,7 @@ import { careManaged, unknownFacts } from './care-rules.js';
 import { outreachPeriod } from '../programs/outreach.js';
 import { enrollmentGaps } from './gates.js';
 import { leadFor, type Lead } from './lead.js';
-import { assessmentWork, lastContact, planWork } from './next-step.js';
+import { assessmentWork, lastContact, nextStep, planWork } from './next-step.js';
 import { asksCoverage, type ProgramRules, rulesFor } from './program-rules.js';
 import { caseProgram } from '../programs/case.js';
 import { amendmentsOf } from './amendments.js';
@@ -166,6 +166,9 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
     `select coalesce(s.task_name, s.title) as title, s.owner_id, to_char(s.due_date, 'YYYY-MM-DD') as due_date from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active'
       where i.subject_id = $1 and s.status in ('available','in_progress') and not coalesce(s.routine, false) and not ($2::boolean and exists (select 1 from o_task t where t.id = s.task_id and t.deleted_at is null and t.status not in ('done', 'cancelled'))) order by s.due_date nulls last limit 3`, [episode.id, ctx.can('task.view')]), []) : [];
 
+  // The comprehensive assessment and the care plan come after enrollment: until then their pages lead to the step toward it, also while a task leads the overview.
+  const first = await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today); const early = Boolean(episode && ['referral', 'outreach'].includes(String(stage))); const asks = Boolean(episode?.program_id && (await rulesFor(query, ctx.agency.id, episode.program_id)).planClocks);
+  const toward = !early || !asks ? null : first && !first.key.endsWith('task') ? first : await nextStep(ctx, episode as RecordRow, today, work!);
   return {
     cases,
     member: { id: memberId, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status, care_manager_id: member.care_manager_id ?? null },
@@ -179,7 +182,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
-    next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today).then((l) => l && plain(ctx, l)), steps: steps.map((s) => plain(ctx, s)),
+    next, lead: first && plain(ctx, first), /** The step toward enrollment, before it. */ toward: toward && plain(ctx, toward), asks_assessment: asks, steps: steps.map((s) => plain(ctx, s)),
     tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {

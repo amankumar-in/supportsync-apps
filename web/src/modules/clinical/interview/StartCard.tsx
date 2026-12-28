@@ -1,5 +1,6 @@
 // The member's comprehensive assessment, wherever it stands: one band with how it stands, when it is due and the one thing to do next. Where the health plan asks for a form of its own, that
-// form is the assessment and stands here; where staff may choose, the other form is a sentence under the band. Once it is signed the band is calm and leads to the care plan.
+// form is the assessment and stands here; where staff choose each time both stand beside each other, else the other form is a sentence under the band. Before enrollment the band leads to the step
+// toward it. Once it is signed the band is calm and leads to the care plan.
 // Precedent, looked at on Mobbin on 2026-12-27: Headspace's check-in card on Today (a name, one line, one button) and Mercury's "Continue application".
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Modal, Skeleton } from 'antd';
@@ -11,7 +12,8 @@ import { useMeta } from '../../../lib/meta';
 import { Band, Ring } from '../../../ui/Cards';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Panel } from '../../../ui/Page';
-import { useMemberPlaces } from '../../members/places';
+import { useCase } from '../../members/case';
+import { NextBand } from '../../members/NextBand';
 import { getForm, getOptions, startForm, type AssessmentSource, type FormOption } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { cGet, cPost, errorText, useRefreshClinical, type ResponseRow, type ResponseView } from '../api';
@@ -22,35 +24,47 @@ import '../../../styles/interview.css';
 
 export { OWN_FORM };
 
-/** When it is due, and the way to the care plan: both as the list of places says them, so that no two parts of the page differ. */
+/** When it is due, whether the member is enrolled, and the way to the care plan: all from the case that the head of the page has read already, so the band waits for nothing of its own. */
 function useWay(memberId: string, episodeId: string | null) {
-  const { can } = useMeta(); const q = useMemberPlaces(memberId); const path = q.data?.path ?? []; const step = path.find((s) => s.key === 'assessed'); const due = step && step.state !== 'done' && /^(Was due|Due) /.test(step.note ?? '') ? step.note! : null;
-  const plan = q.data?.places['care-plan']?.words; const started = Boolean(plan && plan !== 'Not started');
-  const toPlan = started && can('care_plan.view') ? <Link to={memberAddress(memberId, 'care-plan')}><Button>Open the care plan</Button></Link> : !started && can('care_plan.create') && episodeId ? <Link to={`/care-plans/start?member=${memberId}&episode=${episodeId}`}><Button>Start the care plan</Button></Link> : null;
-  return { ready: Boolean(q.data) || q.isError, asked: Boolean(step), done: step?.state === 'done', enrolled: path.find((s) => s.key === 'enrolled')?.state === 'done', due: due && (due.startsWith('Was') ? <span className="is-late">{due}.</span> : <>{due}.</>), toPlan };
+  const { can } = useMeta(); const q = useCase(memberId); const d = q.data; const ep = d?.episode ?? null; const asked = Boolean(d?.asks_assessment); const done = ep?.assessment_state === 'done'; const on = asked && !done ? ep?.assessment_due : null; const late = Boolean(on && d && on < d.today); const started = Boolean(ep && ep.care_plan_state !== 'none');
+  const toPlan = !ep ? null : started && can('care_plan.view') ? <Link to={memberAddress(memberId, 'care-plan')}><Button>Open the care plan</Button></Link> : !started && can('care_plan.create') && episodeId ? <Link to={`/care-plans/start?member=${memberId}&episode=${episodeId}`}><Button>Start the care plan</Button></Link> : null;
+  return { ready: Boolean(d) || q.isError, d, asked, done, due: on ? late ? <span className="is-late">Was due {shortDay(on)}.</span> : <>Due {shortDay(on)}.</> : null, /** Before enrollment: the step toward it. */ toward: d?.toward ?? null, toPlan };
 }
 
-export function StartCard({ memberId, source, rows, topics }: { memberId: string; source: AssessmentSource; rows: ResponseRow[]; /** On the page of the assessments: each topic with how far it is. */ topics?: boolean }) {
-  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const [busy, setBusy] = useState(false); const [other, setOther] = useState(false); const way = useWay(memberId, source.episodeId);
-  const choice = source.choice; const lead = assessmentOf(rows, source); const may = can('form_response.create'); const required = choice?.says === 'required'; const plan = choice?.plan ?? null;
+export function StartCard({ memberId, source, rows, topics, called }: { memberId: string; source: AssessmentSource; rows: ResponseRow[]; /** On the page of the assessments: each topic with how far it is. */ topics?: boolean; /** What the member is called. */ called: string }) {
+  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const [busy, setBusy] = useState(false); const [byPlan, setByPlan] = useState<boolean | null>(null); const way = useWay(memberId, source.episodeId);
+  const choice = source.choice; const lead = assessmentOf(rows, source); const may = can('form_response.create'); const required = choice?.says === 'required'; const plan = choice?.plan ?? null; const started = Boolean(lead) || Boolean(source.done) || Boolean(source.begun);
   const start = async () => { setBusy(true); try { const v = await cPost<ResponseView>('/responses', { formKey: OWN_FORM, memberId, episodeId: source.episodeId, fillSource: 'staff' }); refresh(); navigate(`/forms/responses/${v.response.id}`); } catch (e) { void message.error(errorText(e)); setBusy(false); } };
   if (!way.ready) return <Skeleton active title={false} paragraph={{ rows: 3 }} />;
-  if ((source.source === 'plan' || other) && source.episodeId && !(choice && lead?.status === 'draft')) return (
+  const ours = (words: string, type: 'primary' | 'link') => <Button type={type} loading={busy} onClick={() => void start()}>{words}</Button>; const theirs = (words: string, type: 'primary' | 'link') => <Button type={type} onClick={() => setByPlan(true)}>{words}</Button>; const both = Boolean(plan) && !required;
+  // Enrollment comes first. The band leads to it, and starting early stays possible for somebody who is with the member already.
+  if (!started && way.toward && way.d && byPlan === null) return (
+    <>
+      <NextBand d={way.d} step={way.toward}>The assessment comes after enrollment.</NextBand>
+      {may && <p className="iv-else">With {called} now? The assessment can be done before enrollment. {source.source === 'plan' && !choice ? theirs('Start it early', 'link') : both ? <>{ours('Start ours', 'link')} or {theirs(`${plan!.name}’s form`, 'link')}</> : required ? theirs('Start it early', 'link') : ours('Start it early', 'link')}</p>}
+    </>
+  );
+  const planBand = byPlan ?? (source.source === 'plan');
+  if (planBand && source.episodeId && !(choice && lead?.status === 'draft')) return (
     <>
       <PlanBand memberId={memberId} episodeId={source.episodeId} name={source.planName ?? plan?.name ?? 'The health plan'} done={Boolean(source.done)} way={way} />
-      {choice && !required && !source.done && may && <p className="iv-else">You may ask our questions instead of the form of {plan?.name ?? 'the health plan'}. <Button type="link" loading={busy} onClick={() => (other ? setOther(false) : void start())}>Use our assessment</Button></p>}
+      {choice && !required && !started && may && <p className="iv-else">You may ask our questions instead of the form of {plan?.name ?? 'the health plan'}. {ours('Use our assessment', 'link')}</p>}
     </>
   );
   // A program that asks for no comprehensive assessment has no band until somebody started one.
   if (!lead && !choice && !way.asked) return null;
-  if (!lead) return (
-    <>
-      <Band calm={!may || !way.enrolled} mark={<Icon name="assessment" size={24} />} title={way.enrolled || !way.asked ? 'Start the comprehensive assessment' : 'The comprehensive assessment comes after enrollment'} actions={may && <Button type={way.enrolled || !way.asked ? 'primary' : 'default'} loading={busy} onClick={() => void start()}>Start assessment</Button>}>
-        {way.due} {may ? 'You can stop at any time and go on later.' : 'A care manager starts it.'}
-      </Band>
-      {plan && !required && may && <p className="iv-else">{plan.name} {choice?.says === 'preferred' ? 'prefers its own form' : 'has a form of its own'}. <Button type="link" onClick={() => setOther(true)}>Use {plan.name}’s form</Button></p>}
-    </>
-  );
+  if (!lead) {
+    // Staff choose each time: both stand beside each other, neither before the other.
+    const equal = both && choice?.use === 'ask'; const prefers = choice?.says === 'preferred' ? `${plan?.name} prefers its own form.` : null;
+    return (
+      <>
+        <Band calm={!may} mark={<Icon name="assessment" size={24} />} title="Start the comprehensive assessment" actions={may && (equal ? <>{ours('Our assessment', 'primary')}{theirs(`${plan!.name}’s form`, 'primary')}</> : ours('Start assessment', 'primary'))}>
+          {!may ? 'A care manager starts it.' : equal ? <>{prefers ?? 'Ask one of the two. Either one counts.'} You can stop at any time and go on later.</> : 'You can stop at any time and go on later.'} {way.due}
+        </Band>
+        {both && !equal && may && <p className="iv-else">{prefers ?? `${plan!.name} has a form of its own.`} {theirs(`Use ${plan!.name}’s form`, 'link')}</p>}
+      </>
+    );
+  }
   return <><OwnBand lead={lead} memberId={memberId} way={way} />{topics && lead.status === 'draft' && <Topics id={lead.id} />}</>;
 }
 

@@ -89,7 +89,7 @@ const section = (key: string, title: string, fields: FormField[], showIf?: Condi
 const quiet = (fields: FormField[]): FormField[] => fields.map((f) => ({ ...f, sensitive: true, private: true }));
 const STATE = (n: string): Extra => ({ exact: true, note: `State question ${n}` });
 
-// ---------- 1. Check what we know ----------
+// ---------- 1. Check their details ----------
 const LANGUAGES = ['English', 'Spanish', 'Mixteco', 'Vietnamese', 'Chinese (Traditional)', 'Chinese (Simplified)', 'Armenian', 'Russian', 'Farsi', 'Korean', 'Arabic', 'Tagalog', 'Hmong', 'Khmer', 'Punjabi', 'American Sign Language', 'Other'];
 const asIs = (labels: string[]): FormOption[] => labels.map((l) => ({ value: l, label: l }));
 const SERVICES = ['D-SNP', 'Hospice', 'FIDE-SNP', 'PACE', 'MSSP', 'Self-Determination Program', 'Assisted Living Waiver', 'California Community Transitions', 'HCBA Waiver', 'Medi-Cal Waiver Program', 'Respite', 'Meals on Wheels', 'IHSS', 'VA', 'CCS', 'CBAS', 'CalFresh', 'County specialty mental health', 'CalAIM Community Supports', 'Non-medical rides', 'Subsidized housing', 'Independent Living Resource Center', 'Energy help', 'Free government phone', 'Regional Center'];
@@ -100,7 +100,7 @@ const STANDS_FOR: Record<string, string> = {
 };
 const spelledOut = (options: FormOption[]): FormOption[] => options.map((o) => { const hint = typeof o.label === 'string' ? STANDS_FOR[o.label] : undefined; return hint ? { ...o, hint } : o; });
 const known: FormPage = {
-  key: 'known', title: 'Check what we know', picture: 'known',
+  key: 'known', title: 'Check their details', picture: 'known',
   opening: [{ text: 'I have a few details already, so you won’t have to repeat them. Can you tell me if they’re right?' }],
   sections: [
     section('visit', 'This visit', [
@@ -125,7 +125,7 @@ const known: FormPage = {
       office('pcp', 'Your regular doctor or clinic (PCP)', ['name', 'phone'], { team: { role: 'Primary care provider' } }),
       one('member_education', 'Highest level of school finished', ['Less than high school', 'High school or GED', 'More than high school'], { showIf: ADULT }),
     ]),
-    section('reaching', 'Reaching you', [
+    section('reaching', 'How to reach them', [
       yn('member_phone_works', 'Do you have a working phone, with enough minutes and data?', parent('Do you or your child have a working phone, with enough minutes and data?')),
       many('member_ok_to_contact', 'Is it safe to text or leave a voicemail? Does anyone else see your phone?', ['OK to text', 'OK to leave a voicemail', 'Neither']),
       { key: 'member_email', label: 'Email', type: 'email', record: 'member.email' }, text('member_mail', 'Where should we send your mail?'),
@@ -137,7 +137,7 @@ const known: FormPage = {
       contact('family_medical_consent', 'Who can legally agree to medical care for this child?', ['name', 'relationship']), contact('family_education_rights', 'Who makes school decisions?', ['name', 'relationship'], { showIf: SCHOOL }),
       yn('family_sharing_limits', 'Are there court orders or safety reasons not to share information with someone?'), detail('family_sharing_limits_who', 'With whom, and why?', 'family_sharing_limits'),
     ], YOUNG),
-    section('services', 'Services now', [
+    section('services', 'Services they have now', [
       many('services_connected', 'Which programs or services do you have now?', spelledOut(split([...SERVICES, 'Other'], [...SERVICES, 'WIC', 'Food bank', 'Treatment or counseling', 'School district special education', 'Palliative care', 'Other'])), parent('Which programs or services does your child or family have now?')),
       ...named('services_connected', 'services_who', [['regional_center', 'Who is your Regional Center coordinator?', 'Social worker', 'Who is your child’s Regional Center coordinator?'], ['cbas', 'Which adult day program do you go to?', 'Other'], ['respite', 'Who gives your caregiver a break?', 'Other', 'Who gives you a break?']]),
       many('eligibility_populations', 'Which ECM populations of focus fit this member?', split(
@@ -214,7 +214,7 @@ const NAME_USE = 'We use this name when we text, call or visit. The legal name s
 const home: FormPage = {
   key: 'home', title: 'Home, family and strengths', picture: 'home', opening: [{ text: 'Tell me about home. Who’s there with you?' }],
   sections: [
-    section('you', 'Your name', [
+    section('you', 'About them', [
       one('member_name_right', 'Is your first name what you like to be called?', [['yes', 'Yes'], ['another', 'Another name']], { help: `We have it as {{member.first_name}}. ${NAME_USE}`, ...parent('Is your child’s first name what they like to be called?', `We have it as {{member.first_name}}. ${NAME_USE}`) }),
       text('member_preferred_name', 'What name do you like to be called?', { showIf: eq('member_name_right', 'another'), help: 'A first name or nickname.', record: 'member.preferred_name', ...parent('What name does your child like to be called?', 'A first name or nickname.') }),
       one('member_pronouns', 'Which pronouns should we use for you? You can skip this one.', asIs(['She/her', 'He/him', 'They/them', 'Other', 'Declined to answer']), { optional: true, help: 'We use these when we write notes and the care plan.', record: 'member.pronouns', ...parent('Which pronouns should we use for your child? You can skip this one.') }),
@@ -318,7 +318,7 @@ const money: FormPage = {
       yn('money_rides', 'Have you missed care because you had no ride?'),
       many('ride_service', 'Do you use any of these rides?', [{ value: 'plan', label: 'Rides through the health plan' }, { value: 'paratransit', label: 'Paratransit', hint: 'Rides for people who can’t use the regular bus' }, { value: 'other', label: 'Other (say what)', other: true }, { value: 'none', label: 'None', exclusive: true }], parent('Does your family use any of these rides?')), contact('ride_service_who', 'Which ride company comes?', ['name', 'phone'], { optional: true, showIf: some('ride_service'), team: { role: 'Other' } }),
     ]),
-    section('connection', 'Connection', [
+    section('connection', 'Family and friends', [
       one('connect_lonely', 'Over the past month (30 days), how many days have you felt lonely?', [['none', 'None – I never feel lonely'], ['less_5', 'Less than five days'], ['more_half', 'More than half the days (more than 15)'], ['most', 'Most days – I always feel lonely']], { ...STATE('10'), ...parent('In the last 30 days, about how many days did your child feel lonely?') }),
       one('connect_how_often', 'How often do you see or talk to people you feel close to?', [['under_1', 'Less than once a week'], ['1_or_2', '1 or 2 times a week'], ['3_to_5', '3 to 5 times a week'], ['over_5', 'More than 5 times a week']], { showIf: { not: age('lt', 5) }, help: 'Calls, visits, church or a club all count.', ...parent('How often does your child see or talk to people they feel close to?', 'Calls, visits, church or a club all count.') }),
       one('connect_support_strength', 'How strong is the support around you right now?', ['Strong', ['new', 'New in the last few months'], 'Some', ['little_or_none', 'Little or none']], parent('How strong is the support around your family right now?')),
@@ -401,7 +401,7 @@ const health: FormPage = {
       yn('medicine_review', 'Should a nurse, pharmacist or doctor go over the full medicine list?', { staffOnly: true, showIf: { not: eq('medicine_list', 'none') }, help: 'For example after a hospital stay, or when two doctors prescribe.' }),
       one('medicine_keeping_up', 'How is it going with keeping up with medicine, treatment and appointments?', [['doing_well', 'Doing well for a while'], ['new', 'Doing well, but that’s new'], ['often_misses', 'Often misses']]),
     ]),
-    section('understanding', 'Understanding care', [
+    section('understanding', 'Help with forms and reading', [
       yn('understand_medicines', 'Do you need help taking your medicines?', { ...STATE('3a'), ...parent('Do you want help giving your child their medicines?') }), yn('understand_forms', 'Do you need help filling out health forms?', STATE('3b')),
       yn('understand_visits', 'Do you need help answering questions during a doctor’s visit?', { ...STATE('3c'), ...parent('Do you want help answering questions at your child’s doctor visits?') }),
       one('understand_reading', 'How often is it hard to understand what your doctor’s office gives you in writing?', ['Always', 'Often', 'Sometimes', 'Occasionally', 'Never']),
@@ -454,7 +454,7 @@ const health: FormPage = {
       words('living_wish', 'Where would you like to live?', parent('Where would you like your child to live?')), words('living_care', 'What care would you still need at home?', { help: 'For example: a nurse, wound care, therapy or tube feeding.', ...parent('What care would your child still need at home?', 'For example: a nurse, wound care, therapy or tube feeding.') }),
       many('living_referrals', 'Which referrals fit?', [{ value: 'ihss', label: 'IHSS', hint: STANDS_FOR.IHSS! }, { value: 'cbas', label: 'CBAS', hint: STANDS_FOR.CBAS! }, { value: 'transition', label: 'Nursing Facility Transition or Diversion' }, { value: 'alw', label: 'Assisted Living Waiver' }, { value: 'respite', label: 'Respite' }, { value: 'home_changes', label: 'Home modifications' }, { value: 'none', label: 'None', exclusive: true }], { staffOnly: true }),
     ], LIVING_CHOICE),
-    section('serious', 'Serious illness', [
+    section('serious', 'Care wishes', [
       one('care_palliative', 'Palliative care status, using the member’s plan rules', [['enrolled', 'Enrolled'], ['no_fit', 'Doesn’t meet the rules'], ['needs_referral', 'Meets them, needs a referral'], ['declined', 'Meets them, said no']], { staffOnly: true, showIf: SERIOUS }),
       one('care_private_duty_nursing', 'Private Duty Nursing status, using the member’s plan rules', [['no_fit', 'Doesn’t meet the rules'], ['enrolled', 'Enrolled'], ['needs_referral', 'Meets them, needs a referral'], ['declined', 'Declined help with a referral']], { staffOnly: true, showIf: all(YOUNG, any(...['tracheostomy_supplies', 'suction_machine', 'oxygen', 'tube_feeding'].map((k) => oneOf(`equipment_child.${k}`, 'use', 'need', 'both')))) }),
       yn('care_advance_directive', 'Do you have an advance directive, or a paper that says what care you want if you can’t speak for yourself?', { wordings: [{ when: YOUNG, label: 'Is there a paper that says what care your child should get in a serious illness?', help: 'Ask only when it fits.' }], showIf: any(ADULT, SERIOUS) }),
@@ -503,7 +503,7 @@ const pregnancy: FormPage = {
       many('baby_supplies', 'Which of these do you still need?', ['Car seat', 'Safe place to sleep', 'Diapers and supplies', 'Breast pump', 'Child care', 'Nothing now'], { showIf: BABY_OR_COMING }),
     ]), any(PREGNANT, eq('after_outcome', 'living'))),
     section('around', 'Support and health', quiet([
-      one('after_help', 'Who is helping you right now? Do you feel supported?', ['Enough help', 'Some help', 'Not enough help'], { showIf: EITHER }), tool('after_mood_screen', 'Mood screen for pregnancy and after', ['epds'], { showIf: EITHER }),
+      one('after_help', 'Who is helping you right now? Do you feel supported?', ['Enough help', 'Some help', 'Not enough help'], { showIf: EITHER }), tool('after_mood_screen', 'Mood questions for pregnancy and after', ['epds'], { showIf: EITHER }),
       yn('pregnancy_mood_support', 'Would you like support with how you’re feeling, like a counselor or a group?', { showIf: all(EITHER, { not: LOSS }) }),
       text('pregnancy_birth_equity', 'Why does Birth Equity fit this member?', { staffOnly: true, showIf: all(EITHER, GROUP('birth_equity')), help: 'Pregnant or postpartum, and the group they say they belong to. Use the state’s list. Never guess it.' }),
       many('pregnancy_programs', 'Are you connected to any of these?', ['Comprehensive Perinatal Services Program (CPSP)', 'Doula', 'Home visiting', 'Birth or parenting class', 'The health plan’s pregnancy support', 'WIC', 'None'], { showIf: EITHER }),
@@ -523,8 +523,8 @@ const mind: FormPage = {
   sections: [
     section('private_time', 'Private time', [one('youth_private_time', 'Some things are easier to talk about one on one. Is it OK if we take a few minutes, just us?', [['yes', 'Yes'], ['no', 'No'], ['not_right_age', 'Not the right age']], { help: 'To the youth. Mood, safety, alcohol and drugs, and pregnancy are asked in private.', sensitive: true, private: true })], TEEN),
     section('mental_health', 'Mental health', [
-      tool('mind_mood_screen', 'Mood screen', ['phq2', 'phq9'], { showIf: ADULT, sensitive: true }), tool('mind_worry_screen', 'Worry screen', ['gad7'], { showIf: ADULT, sensitive: true }), tool('mind_suicide_screen', 'Suicide screen', ['cssrs_screener'], { showIf: ADULT, sensitive: true }),
-      tool('mind_child_screens', 'Mood, worry and behavior screen for their age', ['phq_a', 'psc17', 'phq9', 'gad7'], { showIf: YOUNG, sensitive: true, private: true }), tool('mind_youth_suicide_screen', 'Youth suicide screen', ['cssrs_screener'], { showIf: TEEN, sensitive: true, private: true }),
+      tool('mind_mood_screen', 'Mood questions', ['phq2', 'phq9'], { showIf: ADULT, sensitive: true }), tool('mind_worry_screen', 'Worry questions', ['gad7'], { showIf: ADULT, sensitive: true }), tool('mind_suicide_screen', 'Suicide questions', ['cssrs_screener'], { showIf: ADULT, sensitive: true }),
+      tool('mind_child_screens', 'Mood, worry and behavior questions for their age', ['phq_a', 'psc17', 'phq9', 'gad7'], { showIf: YOUNG, sensitive: true, private: true }), tool('mind_youth_suicide_screen', 'Youth suicide questions', ['cssrs_screener'], { showIf: TEEN, sensitive: true, private: true }),
       yn('mind_hospital_6_months', 'In the last 6 months, did you go to the emergency room or stay in a hospital for your mental health?', parent('In the last 6 months, did your child go to the emergency room or stay in a hospital for their mental health?')),
       yn('mind_ever_hospital', 'Have you ever stayed in a hospital for your mental health?', { showIf: { not: yes('mind_hospital_6_months') }, ...parent('Has your child ever stayed in a hospital for their mental health?') }), text('mind_ever_hospital_about', 'About when, where and why was the visit or stay? Share only what you want to.', { showIf: any(yes('mind_ever_hospital'), yes('mind_hospital_6_months')) }),
       yn('mind_crisis_12_months', 'In the last 12 months, did you stay at a crisis center?', { showIf: SERIOUS_MIND, ...parent('In the last 12 months, did your child stay at a crisis center?') }),
@@ -542,7 +542,7 @@ const mind: FormPage = {
       yn('mind_memory_worry', 'In the past month, have you felt worried, scared or confused that something may be wrong with your mind or memory?', parent('In the past month, has your child felt worried, scared or confused that something may be wrong with their mind or memory?')),
       one('memory_yearly_check', 'Has the yearly memory check been done?', [['yes', 'Yes'], ['no', 'No'], ['medicare', 'Has Medicare, not needed'], ['unknown', 'Don’t know yet']], { staffOnly: true, showIf: all(ADULT, age('gte', 65)), help: 'For members 65 and older without Medicare.' }),
     ]),
-    section('learning', 'Learning and support', [
+    section('learning', 'Learning or disability support', [
       many('understand_communicate', 'What helps you communicate?', ['Pictures or a picture board', 'Sign language', 'A device or app', 'Short, simple words', 'Extra time', 'Someone who knows me well', ['other', 'Other (say what)'], 'None'], { showIf: HARD_TO_TALK, ...parent('What helps your child communicate?') }),
       yn('learning_told', 'Has a doctor ever told you that you have a developmental delay, a learning disability or a brain injury?', { showIf: all(ADULT, { not: TOLD }), help: 'As a child or as an adult.' }), text('learning_told_what', 'What did they say it was?', { showIf: all(ADULT, { not: TOLD }, yes('learning_told')) }),
       yn('learning_school_plan', 'As a child, did you have special education or a school support plan?', { showIf: ADULT, help: 'Such as an IEP or a 504 plan.' }),
@@ -703,8 +703,8 @@ const goals: FormPage = {
       ...open('goals_one_thing', 'What is one thing you’d like to do right now for your health?', GOAL_IDEAS, 'step', parent('What is one thing we could do right now for your child’s health?')), words('goals_work_together', 'What would you like us to get done together?'),
       { key: 'goals_top', label: 'After today, what are your top 2 or 3 goals for the next 3 to 6 months?', type: 'table', columns: [{ key: 'goal', label: 'Goal', type: 'short_text', required: true }], validation: { maxRows: 3 }, ideasFrom: 'goals_one_thing_ideas', ...parent('After today, what are your and your child’s top 2 or 3 goals for the next 3 to 6 months?') },
     ]),
-    section('finish', 'Contact tier and summary', [
-      one('acuity_tier', 'Which contact tier fits?', [['high', 'High'], ['moderate', 'Moderate'], ['low', 'Low']], { required: true, staffOnly: true }), many('acuity_reasons', 'Reasons', tiers[0]!.tiers.flatMap((t) => t.reasons.map((r) => ({ value: r.key, label: r.label }))), { staffOnly: true, optional: true, readOnly: true }), words('acuity_why', 'Why a different tier than the answers suggest', { staffOnly: true, showIf: { field: 'acuity_why', op: 'answered' } }),
+    section('finish', 'How often to contact them, and a summary', [
+      one('acuity_tier', 'How often should we contact them?', [['high', 'High'], ['moderate', 'Moderate'], ['low', 'Low']], { required: true, staffOnly: true }), many('acuity_reasons', 'Reasons', tiers[0]!.tiers.flatMap((t) => t.reasons.map((r) => ({ value: r.key, label: r.label }))), { staffOnly: true, optional: true, readOnly: true }), words('acuity_why', 'Why a different tier than the answers suggest', { staffOnly: true, showIf: { field: 'acuity_why', op: 'answered' } }),
       words('summary_narrative', 'Short summary of the main needs', { required: true, staffOnly: true }),
     ]),
   ],
