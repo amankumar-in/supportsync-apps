@@ -390,12 +390,12 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
 
 .tk-part.tk-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); }
 .tk-part.tk-work > div { display: grid; flex: 1 1 8rem; gap: var(--ss-2); min-width: 0; } .tk-part.tk-work > div > a { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
-.tk-part .tk-fields > div { grid-template-columns: var(--ss-cols-label-value-small); min-height: var(--ss-32); }
+
 .tk-part .tk-fields .tk-field.ant-select, .tk-part .tk-fields .tk-lookup .tk-field.ant-select { width: 100%; min-width: 0; }
 .tk-part .tk-fields .tk-lookup { display: flex; } .tk-part .tk-fields .tk-lookup > :first-child { flex: 1; min-width: 0; }
 .tk-part .tk-fields :is(.ant-select, .ant-picker, .ant-input-number):not(:hover, :focus-within, .ant-select-open) { border-color: transparent; background: var(--ss-surface-sunken); }
 .tk-part .ant-empty { margin-block: var(--ss-8); } .tk-part .ant-empty-image { display: none; }
-@media (max-width: 600px) {   .tk-part .tk-fields > div { grid-template-columns: var(--ss-cols-label-value-small); gap: var(--ss-8); } }
+
 .tk-page .tk-cal-item:not(.is-overdue) { background: var(--ss-coral-tint); color: var(--ss-ink); }
 .tk-page .tk-cal-item { border-radius: var(--ss-radius); } .tk-page .tk-cal-tray { padding: var(--ss-16); }
 /* An approval or a billing fix stands on the columns of the tasks around it: its sign under the faces, its day under the dates. */
@@ -450,14 +450,13 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
  .tk-work-do { display: flex; gap: var(--ss-8); } .tk-paper .tk-work > div > span, .tk-paper .tk-work > div > span a { color: var(--ant-color-text-secondary); }
 .tk-pane > .tk-pane-do { position: absolute; top: var(--ss-32); inset-inline-end: var(--ss-32); z-index: var(--ss-layer-1); }
 .tk-says { display: flex; flex-wrap: wrap; margin: 0; color: var(--ant-color-text-secondary); } .tk-says > * + *::before { content: '·'; margin-inline: var(--ss-8); color: var(--ant-color-text-tertiary); } .tk-says > .is-late { color: var(--ss-bad); }
-.tk-paper .tk-fields { grid-template-columns: var(--ss-cols-two); gap: var(--ss-4) var(--ss-32); }
-.tk-detail .tk-part .tk-fields :is(.ant-select, .ant-picker, .ant-input-number):not(:hover, :focus-within, .ant-select-open) { background: none; } .tk-detail .tk-fields :is(.ant-select, .ant-picker):not(:hover, :focus-within, .ant-select-open) :is(.ant-select-suffix, .ant-picker-suffix) { opacity: 0; }
+
+.tk-detail .tk-part .tk-fields :is(.ant-select, .ant-picker, .ant-input-number):not(:hover, :focus-within, .ant-select-open) { background: none; }
 @media print {
   .tk-page .tk-layout.is-beside { display: block; height: auto; } .tk-beside, .tk-pane { overflow: visible; box-shadow: none; }
   .tk-page:not(.is-picked) .tk-pane, .tk-page.is-picked .tk-beside, .tk-foot, .tk-pane-do, .tk-first-do { display: none; }
 }
-.tk-paper .tk-fields > div { grid-template-columns: 5rem minmax(0, 1fr); } .tk-paper .tk-fields > .is-wide { grid-column: 1 / -1; align-items: start; padding-block: var(--ss-8); } .tk-pane .tk-fields .tk-date.ant-picker { min-width: 0; flex: 1; } .tk-pane .tk-fields .tk-time.ant-picker { width: 5rem; } .tk-pane .tk-fields dd { flex-wrap: nowrap; } /* own: name and value stand twice in one line here */
-@media (max-width: 600px) { .tk-drawer .ant-drawer-footer .ant-btn { width: 100%; } .tk-paper .tk-work { flex-wrap: wrap; } .tk-paper .tk-work-do { flex: 1 1 100%; } .tk-paper .tk-work-do > * { flex: 1; } .tk-paper .tk-work-do .ant-btn { width: 100%; } .tk-paper .tk-fields { grid-template-columns: var(--ss-cols-one); } .tk-drawer .tk-part .tk-fields .tk-date.ant-picker { min-width: 8rem; flex: 1; } .tk-drawer .tk-part .tk-fields .tk-time.ant-picker { width: 5rem; } }
+@media (max-width: 600px) { .tk-drawer .ant-drawer-footer .ant-btn { width: 100%; } .tk-paper .tk-work { flex-wrap: wrap; } .tk-paper .tk-work-do { flex: 1 1 100%; } .tk-paper .tk-work-do > * { flex: 1; } .tk-paper .tk-work-do .ant-btn { width: 100%; }  }
 .tk-page .tk-beside .tk-section:not(:has(.tk-row)) :is(.tk-section-name, .tk-inline-add) { white-space: nowrap; } .tk-page .tk-beside .tk-section:not(:has(.tk-row)) .tk-group-count { display: none; } .tk-page .tk-beside .tk-section:not(:has(.tk-row)) > .tk-inline-add { padding-inline-start: 0; }
 .tk-after { display: flex; justify-content: center; padding-top: var(--ss-16); } .tk-page .tk-after > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ss-coral-text); } /* own: one quiet word under the list on a phone */
 @media (max-width: 600px) { .tk-page .tk-list-my .is-late > .tk-section-head .tk-group-count { min-width: 0; padding: 0; background: none; color: inherit; } .tk-page .tk-board-my { grid-auto-columns: 100%; margin-top: 0; } .tk-clear { min-height: 60dvh; } }
