@@ -57,6 +57,11 @@
   .rc-placed > .pg-head { position: relative; gap: var(--ss-12); margin: calc(var(--ss-pad-top) * -1) calc(var(--ss-pad) * -1) 0; padding: var(--ss-12) var(--ss-16) var(--ss-16); border-radius: 0; }
   .rc-placed > .rc-notices { gap: 0; margin: 0; }
   .rc-placed > .rc-notices > .pg-notice { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
+  /* A person in danger: the words and what to do about it begin on one line, and nothing is left empty under them. */
+  .rc-placed > .rc-notices > .pg-notice:not(.is-line) { padding: var(--ss-4) var(--ss-pad); }
+  .rc-placed > .rc-notices .pg-notice:not(.is-line) li > .pg-notice-do { margin: 0; }
+  .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-space { column-gap: var(--ss-16); row-gap: var(--ss-4); }
+  :root:root .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-btn.ant-btn-default { padding-inline: 0; }
   .rc-placed .pg-notice.is-line { padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); }
   .rc-placed .pg-notice.is-line li { min-height: var(--ss-48); }
   .rc-placed .pg-notice.is-line li > div:first-of-type > span { display: none; }
@@ -68,11 +73,11 @@
   .rc-placed.pg-cards .pg-panel { padding: var(--ss-20) var(--ss-pad); border-bottom: 1px solid var(--ss-line); border-radius: 0; background: none; box-shadow: none; }
   .rc-placed.pg-cards .pg-panel .pg-panel { padding: 0; border: 0; }
   .rc-placed.pg-cards .pg-side .pg-panel:last-child { border-bottom: 0; }
-  .rc-placed .mb-stack .cd-band.is-calm { border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
+  .rc-placed .mb-stack .cd-band.is-calm { padding-inline: var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
   .rc-placed :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { padding: var(--ss-20) var(--ss-pad); border-radius: 0; background: none; box-shadow: none; }
   .rc-placed :is(.cd-band:not(.is-calm), .cd-chips, .mpn-tools) { margin-block: var(--ss-12); }
   /* Buttons under the words of a row begin where the words do and end at the margin. */
-  .rc-placed .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn:not(.ant-btn-icon-only)):not(:has(> .cd-row-acts > :only-child)) > .cd-row-acts { flex: 1 1 100%; box-sizing: border-box; justify-content: flex-start; margin: 0; padding: 0 var(--ss-12) var(--ss-8) 56px; }
+  .rc-placed .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn:not(.ant-btn-icon-only)):not(:has(> .cd-row-acts > :only-child)) > .cd-row-acts { flex: 1 1 100%; box-sizing: border-box; justify-content: flex-start; margin: 0; padding: 0 var(--ss-12) var(--ss-8) 55px; }
   /* The facts run on as one text of two or three lines, in place of a line for each. */
   .rc-placed > .pg-head .mh { display: flex; flex-wrap: wrap; align-items: center; gap: 0; margin-inline-start: calc(var(--ss-16) * -1); clip-path: inset(0 0 0 var(--ss-16)); }
   .rc-placed > .pg-head .mh > .mh-id { display: contents; }
