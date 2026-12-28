@@ -37,4 +37,4 @@ The owner asked for one flow that says what it wants and why, chose how the lock
 
 These failed on main before this work too, for other reasons: `security/caseload`, `security/caseload-restricted`, `security/non-members`, `platform-console/journey`, `life`, `usage`, `outside` and `keys`, `platform/failed-questions`.
 
-The look check photographs `/sign-in` only. Look at `/choose`, `/sign-in/confirm` and the lock yourself after a change.
+The look check takes no pictures. After a change, send the judge pictures of `/sign-in`, `/choose`, `/sign-in/confirm` and the lock.

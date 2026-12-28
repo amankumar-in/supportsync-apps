@@ -1,45 +1,38 @@
 # The look check
 
-Nothing goes online that does not look good. Whether it does is not a list of points: somebody who has never seen the project gets the picture of our page among pictures of the same kind of page
-from several real apps, under neutral names and in a new order, and says of each whether they would be proud to put it in front of customers as it is. Two of them, each alone, have to say yes. Their question is `judge.md`.
+No change of a page goes online without a yes. The yes comes from the thread "Judge every page's look": it sees pictures of the page, and its question is `judge.md`. The check on the owner's computer judges nothing itself. It builds nothing and takes no pictures. It has one job: to reject a change of `web/` that has no yes to exactly this version.
 
 ## Getting a change online
-Commit on a branch of your own, then run `node look/check.mjs` in the repository. It takes a few minutes and does everything (the first run takes longer: it fetches what it needs into `~/.look`).
+1. Commit on a branch of your own, with today's main in it.
+2. Take pictures of every page the change alters, on a computer and on a phone, and get the fingerprint of the change:
+   `node look/fingerprint.mjs`, or with the name of a branch, a commit or a bundle file behind it. It works the same in the cloud and on the Mac. A branch that does not have the file yet uses main's:
+   `git fetch -q origin main && git show origin/main:look/fingerprint.mjs > /tmp/fingerprint.mjs && node /tmp/fingerprint.mjs`
+3. Send both through the coordinator to the judge thread. A no comes with its reasons: make the page better, and ask with new pictures and the new fingerprint.
+4. A yes is a file. It is put on the owner's computer as `~/.look/yes/<fingerprint>.json`.
+5. There, `node look/check.mjs` on the branch, or `node look/check.mjs <branch>` for one on GitHub, finds the yes, seals exactly this version and pushes it, and GitHub puts it on main. Without the yes it says so with the fingerprint, and nothing is pushed.
 
-1. It joins the commit with main. If no file in `web/` changed, it is pushed and goes online at once.
-2. Otherwise it builds the version that is online and the new one, starts them on the same demonstration data and photographs the pages of `pages.mjs` and of both menus (staff and member website) in both, on a computer and on a phone, down to three screens far.
-   Pages that no changed file is a part of are left out (`reach.mjs` follows what each file brings in; a file outside `web/src` counts for every page). What looks the same in both is not asked about.
-   A page that the change reaches and the camera does not open is named in the answer as **Not looked at**: look at it yourself.
-   The member website is opened as somebody with a full record and as somebody who has just joined (`members.ts`).
-3. All changed pages are shown to the judge at the same time, as many as the memory of the computer and the account take; the others follow by themselves. Not good: the answer names every refused page and what somebody sees, then those that passed and what was good about them, and nothing leaves the computer. Make the pages better and run it again: a page that passed and still looks the same is not asked about again.
-4. Good: exactly this version is sealed and pushed, and GitHub puts it on main. GitHub takes no pictures and asks nobody. It only refuses a version of a page without its seal.
+A change without files in `web/` needs no yes and goes online at once.
 
-`TRY=/,/tasks node look/check.mjs` says what is seen of a few pages as they stand, and seals and pushes nothing.
+## The yes
+```json
+{ "fingerprint": "0123456789abcdef01234567", "area": "Tasks", "pictures": ["tasks-computer.png", "tasks-phone.png"], "time": "2026-12-28T14:00:00Z" }
+```
+All four have to be there, with at least one picture. The name of the file is the fingerprint and `.json`. Only the judge thread writes it, and only on its word is it copied.
 
-A changed page is judged as it now stands as a whole. A corrected word or number passes; many small changes count together from the last picture that was looked at.
+The fingerprint is made of the changed lines in `web/`, with their files and the three lines around them. It stays the same when main moves on somewhere else, so the yes still counts. It becomes another one with every changed letter in `web/`, and also when main changed a line right beside the change or a conflict was solved: then the judge is asked again.
 
-It needs the claude command signed in and the key of the seal, so it runs on the owner's computer. **A branch from a cloud workspace** is pushed to GitHub as it is (that puts nothing online), and then checked from any clone on that computer: `node look/check.mjs <branch>`. The answer is the same, and so is what happens after it. The cloud session makes a refused page better, pushes again, and the check is run again.
-
-The server and the database of the check stay on for an hour after it, so a second check starts at once. The first check of a day fills the demonstration agency, which takes about a minute.
-Both versions are the finished app, as it goes online, not a development copy: building it takes a few seconds, while a development copy sends hundreds of single files for every page that is opened and orders the styles in another way.
-The agency is filled once a day, and again only when what makes its records changed (the seed scripts, `members.ts`, the migrations). Another version of the server brings a copy of it up to date by itself. The pictures of the version online are kept too. A page of the new version that looks exactly like a kept picture is unchanged; any other is photographed in both versions at the same moment.
-
-## Why it holds
+## What stops a way around
 | Way around | What stops it |
 | --- | --- |
-| Pushing a page that was not looked at | Git's own hook (`pre-push.mjs`, put in place by the check for the clone and all its worktrees) and the hook in Claude Code (`warn.mjs`) refuse the push |
+| Changing the page after the yes | Another fingerprint, so there is no yes |
+| Pushing a page without the check | Git's own hook (`pre-push.mjs`, put in place for the clone and all its worktrees) and the hook in Claude Code (`warn.mjs`) refuse the push |
 | Pushing past the hooks, or from another clone | The branch arrives, but it does not get online: GitHub asks for the seal of exactly this commit |
 | Pushing or merging to main by hand | The rule on GitHub refuses everybody, the owner's sign-in too. Only the key of the check gets through, and it lies where no branch but main can read it |
-| Changing the check, its question or its lock in a branch | Main's own copy always runs, here and on GitHub, and a change of `look/`, `.github/` or the hook settings is refused |
-| An old picture, or one of another page | Nobody can hand a picture in. The check photographs the very commit that it then seals |
-| Main moves meanwhile | With other pages in it, the check has to be run again |
-| Asking until somebody says yes | What was refused is on record (`~/.look/record`). Nearly the same picture gets the same answer without a question |
-| Talking the judge round | They get the pictures and what the page is for. No reasons, no names, no project files |
-| The judge cannot be asked | Nothing visible is sealed until they can |
+| Changing the check, the judge's question or the lock in a branch | Main's own copy always runs, here and on GitHub, and a change of `look/`, `.github/` or the hook settings is refused |
 
-## What it does not see
-- A fault that shows only sometimes. A page that differs is photographed up to four times, and is unchanged when one picture of it is the same in both versions. The pictures of both versions stay in `~/.look/shots` until the next run (`was/` holds those of the version online).
-- Dialogs, side panels and menus that open on a page, the dark look, and the public website (`site/`).
-- A page without demonstration data that would show its faults, and a visible change that comes from the server alone (`api/`).
-- Whoever signs in on GitHub as the owner can take the rule off, and whoever has the hosting account can put another version online there. The check writes an issue, which GitHub mails to the owner, when main changed on another way.
-- Whoever may read `~/.look/seal` on that computer could sign a version by hand, and could empty the record there. That is a deliberate forgery, not an oversight: no step of the work leads there.
+## What it does not stop
+- **A forged yes.** The yes is a plain file without a signature. Whoever can write to `~/.look/yes` on that computer, any Claude session there included, can write one, and the check cannot tell it from a real one. The judge thread keeps its own list: a yes that is not on it is forged.
+- **Pictures of something else.** The check cannot tell whether the judge saw pictures of this very version, or of all the pages it changes. A page that a change spoils and nobody sent a picture of goes online unseen.
+- **A visible change from elsewhere.** What the server alone changes on a page (`api/`), and the public website (`site/`), need no yes.
+- **Main beside it.** The change is judged on the main of its pictures. Shared styles that went online since can make it look different.
+- Whoever may read `~/.look/seal` on that computer could sign a version by hand. Whoever signs in on GitHub as the owner can take the rule off, and whoever has the hosting account can put another version online there. The check writes an issue, which GitHub mails to the owner, when main changed on another way.
