@@ -258,3 +258,4 @@
 .dx-worth button:hover { background: var(--ss-hover); }
 .dx-worth button > span { display: grid; min-width: 0; }
 .dx-worth small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dx-member-pick .ant-select { width: 100%; }
