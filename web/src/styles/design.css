@@ -1959,7 +1959,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn { position: relative; width: auto; min-width: var(--ss-32); height: var(--ss-32); min-height: var(--ss-32); padding: 0 var(--ss-12); gap: var(--ss-control-step); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); box-shadow: none; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn-icon-only { width: var(--ss-32); padding: 0; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn::after { content: ''; position: absolute; inset: -6px 0; }
-  :root:root:root .rc-placed .mb-stack .cd-band.is-calm .cd-band-do .ant-btn { width: auto; min-height: var(--ss-control-touch); height: var(--ss-control-touch); padding-inline: var(--ss-20); }
+  :root:root:root .rc-placed .mb-stack .cd-band.is-calm .cd-band-do .ant-btn, :root:root:root .rc-placed .cd-row-acts .ant-btn-primary { width: auto; min-height: var(--ss-face); height: var(--ss-face); padding-inline: var(--ss-20); }
   .pg-cards.lk .pg-panel.lk-card, .pg-cards.lk .pg-panel.lk-card.is-rows { padding: 0 var(--ss-pad) var(--ss-8); background: none; }
   :root:root .lk-bar :is(.ant-btn-icon-only, .ant-btn:has(> .ls-word)) { flex: none; width: var(--ss-touch); min-width: 0; padding: 0; }
   :root:root:root .lk-card .ss-short tbody > tr.ant-table-row { min-height: var(--ss-row-two); padding: var(--ss-12) var(--ss-pad); border-top: 1px solid var(--ss-line); border-radius: 0; }

@@ -93,7 +93,8 @@
   .rc-placed :is(.cd-band:not(.is-calm), .cd-chips, .mpn-tools) { margin-block: var(--ss-12); }
   .rc-placed .mpn-standing { margin-block: 0 var(--ss-4); }
   /* Buttons under the words of a row begin where the words do and end at the margin. */
-  .rc-placed .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn:not(.ant-btn-icon-only)):not(:has(> .cd-row-acts > :only-child)) > .cd-row-acts { flex: 1 1 100%; box-sizing: border-box; justify-content: flex-start; margin: 0; margin-top: calc(var(--ss-8) * -1); padding: 0 var(--ss-12) var(--ss-4) calc(var(--ss-face) + var(--ss-24)); }
+  .rc-placed .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn:not(.ant-btn-icon-only)):not(:has(> .cd-row-acts > :only-child)) > .cd-row-acts { flex: 1 1 100%; box-sizing: border-box; justify-content: flex-start; margin: 0; margin-top: calc(var(--ss-8) * -1); padding: 0 var(--ss-12) var(--ss-4) calc(var(--ss-face) + var(--ss-16)); }
+  .rc-placed .cd-rows > li.has-acts > .cd-row-acts:has(.ant-btn-primary) { margin-top: 0 !important; padding-bottom: var(--ss-12) !important; }
   .rc-placed > .pg-head > .pg-head-main { align-items: flex-start; }
   .rc-placed > .pg-head > .pg-head-main > :first-child:not(.pg-head-words) { align-self: flex-start; margin-top: var(--ss-4); }
   .rc-placed > .pg-head :is(.ss-face.is-head, .mb-photo img) { width: var(--ss-face); height: var(--ss-face); font-size: var(--ss-text-small); }
@@ -107,25 +108,28 @@
   .rc-placed > .pg-head .mh-id > span { padding-inline-start: var(--ss-12); }
   .rc-placed > .pg-head .mh-id > span::before { width: var(--ss-12); }
   /* What can harm somebody is the first of the facts, in red. */
-  .rc-placed > .pg-head .mh-id > .mh-danger { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-4); min-height: 0; padding: 0 0 0 var(--ss-12); border-radius: 0; background: none; font-size: inherit; line-height: inherit; text-align: start; }
+  .rc-placed > .pg-head .mh-id > .mh-danger { order: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-4); min-height: 0; padding: 0 0 0 var(--ss-12); border-radius: 0; background: none; font-size: inherit; line-height: inherit; text-align: start; }
   .rc-placed > .pg-head .mh-id > .mh-danger > .ss-icon { width: 14px; height: 14px; }
   .rc-placed .mb-stack { gap: 0; }
   .rc-placed .mb-sticky { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
-  /* The pills begin under the name where they fit beside the column of signs, and at the margin on a very narrow phone. */
-  .rc-placed > .pg-head > .pg-actions { gap: var(--ss-8); margin: var(--ss-12) 0 0 clamp(0px, 100% - var(--ss-menu-card), var(--rc-words)); }
+  .rc-placed > .pg-head > .pg-actions { flex-wrap: wrap; justify-content: flex-start; gap: var(--ss-8); margin-top: var(--ss-12); }
   /* The signs of every part stand in the column of the face. */
   .rc-placed :is(.cd-step-mark, .cd-row > .ss-face) { margin-inline: calc((var(--ss-face) - var(--ss-32)) / 2); }
-  .rc-placed > .rc-notices > .pg-notice:not(.is-line) li > .ss-icon:first-child { width: var(--ss-face); margin: 0; }
-  .rc-placed > .rc-notices > .pg-notice:not(.is-line) li { column-gap: var(--ss-12); }
+  /* A person in danger needs the whole width: the sign stands before the first words, and everything under them begins at the margin. */
+  .rc-placed > .rc-notices > .pg-notice:not(.is-line) li { position: relative; grid-template-columns: var(--ss-cols-one); }
+  .rc-placed > .rc-notices > .pg-notice:not(.is-line) li > .pg-notice-do { grid-column: 1; }
+  .rc-placed > .rc-notices > .pg-notice:not(.is-line) li > .ss-icon:first-child { position: absolute; inset: var(--ss-8) auto auto 0; margin: var(--ss-2) 0 0; width: var(--ss-16); height: var(--ss-16); }
+  .rc-placed > .rc-notices > .pg-notice:not(.is-line) li > div:first-of-type { flex: 1 1 100%; font-size: var(--ss-text-small); }
+  .rc-placed > .rc-notices > .pg-notice:not(.is-line) li > div:first-of-type > b { padding-inline-start: var(--ss-24); font-size: var(--ss-text-body); }
   .rc-placed .plc-now > .ss-icon { width: var(--ss-face); }
   /* The next step: its button is as wide as its word and stands under the words. */
   .rc-placed .cd-band-do { width: auto; }
   .rc-placed .cd-band-do > * { flex: none; }
   .rc-placed .mb-stack .cd-band.is-calm { gap: var(--ss-12); align-items: flex-start; }
-  .rc-placed .mb-stack .cd-band.is-calm .cd-band-mark > .ss-icon { padding: var(--ss-8); }
-  .rc-placed .mb-stack .cd-band.is-calm .cd-band-words { flex: 1 1 calc(100% - var(--rc-words)); }
+  .rc-placed .mb-stack .cd-band.is-calm .cd-band-mark > .ss-icon { padding: var(--ss-control-step); }
+  .rc-placed .mb-stack .cd-band.is-calm .cd-band-words { flex: 1 1 60%; }
   .rc-placed .mb-stack .cd-band.is-calm .cd-band-words > div { margin-top: var(--ss-2); font-size: var(--ss-text-small); }
-  .rc-placed .mb-stack .cd-band.is-calm .cd-band-do { margin-inline-start: var(--rc-words); }
+  .rc-placed .mb-stack .cd-band.is-calm .cd-band-do { flex: 1 1 100%; box-sizing: border-box; padding-inline-start: var(--rc-words); }
 }
 
 /* On the overview the next step stands among the cards: one size down from the band that leads a page of its own. */
