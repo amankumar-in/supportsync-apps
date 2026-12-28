@@ -34,6 +34,8 @@ function inStep(path: PathStep[], lead: Overview['lead']): PathStep[] {
 function NoCase({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const id = String(member.id);
   const q = useQuery({ queryKey: ['records', 'task', 'next-step', [id]], queryFn: () => act<{ today: string; steps: Record<string, { title: string; tone: string; link: string | null; due: string | null } | null> }>('list_next_steps', { member_ids: [id] }) });
+  // What leads the page is known before anything shows, so that nothing moves under a finger.
+  if (q.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
   const step = q.data?.steps[id]; const late = Boolean(step && (step.tone === 'bad' || (step.due && step.due < q.data!.today)));
   return (
     <div className="mb-stack">
