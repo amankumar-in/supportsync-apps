@@ -1,5 +1,8 @@
 // The pages of the app with recorded answers about made-up people, and no server behind them: nothing is asked, saved or sent.
 (() => {
+  // ?sheet=/a,/b,/c shows several pages beside each other at phone size.
+  const sheet = new URLSearchParams(location.search).get('sheet');
+  if (sheet && window === window.top) { window.stop(); setTimeout(() => { document.documentElement.innerHTML = '<body></body>'; document.body.style.cssText = 'margin:0;background:#777;display:flex;gap:12px'; for (const to of sheet.split(',')) { const f = document.createElement('iframe'); f.src = to; f.style.cssText = 'width:390px;height:900px;border:0;background:#fff;flex:none'; document.body.append(f); } }, 0); return; }
   const missed = new Map(); const box = document.createElement('pre'); box.id = 'look-missed'; box.hidden = !/[?&]missed/.test(location.search); box.style.cssText = 'position:fixed;inset:auto 0 0 0;max-height:40vh;overflow:auto;z-index:99999;background:#fff;color:#000;font:12px monospace;margin:0;padding:8px';
   const answers = fetch('/look/answers.json').then((r) => r.json()); const real = window.fetch.bind(window);
   window.fetch = async (input, init) => {
