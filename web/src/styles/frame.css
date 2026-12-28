@@ -422,3 +422,11 @@ a:has(> .ant-btn):focus-visible { outline: 2px solid var(--ant-color-primary); o
 .fr-acts:has(> .is-reach) { order: 9; flex: none; margin-inline-start: var(--ss-8); overflow: visible; }
 .fr-acts:has(> .is-reach) + .fr-tools { margin-inline-start: 0; padding-inline-start: 0; border-inline-start: 0; }
 .fr-top:has(.is-reach) .fr-create { display: none; }
+/* Not cleared to work with members: what it is, then what is missing, as one calm notice. */
+.fr-not-cleared.ant-alert { align-items: flex-start; } .fr-not-cleared .ant-alert-description { color: var(--ant-color-text-secondary); }
+.fr-not-cleared.ant-alert { background: var(--ss-surface-raised); border-bottom: 1px solid var(--ss-line); }
+/* The clearance notice is a soft amber card with the page's own margins and corners, so it reads as part of the page and still stands on every page. */
+.fr-not-cleared.ant-alert { align-items: center; margin: var(--ss-12) var(--ss-pad) var(--ss-12); padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.fr-not-cleared .ant-alert-icon { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); margin-inline-end: var(--ss-12); border-radius: 50%; background: var(--ant-color-warning-bg); font-size: var(--ss-text-section); }
+.fr-not-cleared .ant-alert-title { font-weight: 600; } .fr-not-cleared.ant-alert a { font-weight: 600; color: var(--ss-ink); text-decoration: underline; }
+@media (max-width: 600px) { .fr-not-cleared.ant-alert { flex-wrap: wrap; } .fr-not-cleared .ant-alert-actions, .fr-not-cleared .ant-alert-action { flex-basis: 100%; margin: var(--ss-4) 0 0; padding-inline-start: calc(var(--ss-face) + var(--ss-12)); } }

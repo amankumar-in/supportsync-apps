@@ -1,5 +1,6 @@
 // A dashboard: a grid of widgets, one bar of filters that applies to every widget, auto refresh, full screen, and an edit mode with drag and resize. Used for
 // the home page and /dashboards/:id. Precedent: Looker dashboards and Salesforce Lightning dashboards.
+import { MoreFilters } from '../../platform/Views';
 import { API_URL } from '../../config';
 import { App, Button, Drawer, Grid, Select, Skeleton } from 'antd';
 import type { MenuProps } from 'antd';
@@ -16,16 +17,18 @@ import { useRecords } from '../../lib/records';
 import { recordPath } from '../../platform/FieldValue';
 import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Section, Status } from '../../ui/Page';
-import { askAgain, useWidgetRun, type ChartType, type DashboardDefinition, type DashboardFilters, type ReportDefinition, type MeasureMeta, type SavedDashboard, type WidgetAnswer, type WidgetSpec } from './api';
+import { askAgain, useWidgetRun, type ChartType, type ReportResult, type DashboardDefinition, type DashboardFilters, type ReportDefinition, type MeasureMeta, type SavedDashboard, type WidgetAnswer, type WidgetSpec } from './api';
 import { BoardSettingsDrawer, ReaderDrawer, WidgetDrawer } from './DashboardForms';
 import { DashboardFilterBar } from './FilterBar';
 import { formatMeasure } from './format';
+import { chartPoints } from './ReportChart';
 import { DashboardVersions } from './VersionHistory';
 import { HowCounted } from './HowCounted';
 import { QueueLink, useQueue, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
 
-const ROW_HEIGHT = 56; const MARGIN = 16; const GUTTER = 40;
-const contentHeight = (h: number) => Math.max(60, h * ROW_HEIGHT + (h - 1) * MARGIN - 48);
+// Each widget is a card: 16 px of its own all round, which the room of a chart leaves out.
+const ROW_HEIGHT = 56; const MARGIN = 20; const GUTTER = 20;
+const contentHeight = (h: number) => Math.max(60, h * ROW_HEIGHT + (h - 1) * MARGIN - 80);
 type Source = { id?: string; definition?: ReportDefinition };
 const sourceOf = (w: WidgetSpec): Source => (w.reportId ? { id: w.reportId } : { definition: w.definition });
 /** A filter that a widget's records do not have: said under it, so that nobody reads a figure of today as one of last month. */
@@ -70,20 +73,46 @@ function Trend({ of, measure }: { of: NonNullable<WidgetAnswer['trend']>; measur
   return <span className="rp-trend"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={of.map((p) => `${p.label}: ${formatMeasure(p.value, measure)}`).join(', ')}><polyline points={line} /><circle cx={x} cy={y} r="2.5" /></svg><small>{of[0]!.label} to {of.at(-1)!.label}</small></span>;
 }
 
-function WidgetBody({ widget, reading, onDrill }: { widget: WidgetSpec; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void }) {
+function WidgetBody({ widget, reading, onDrill, fit }: { widget: WidgetSpec; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void; /** On Home a list of bars is as tall as its bars, so no card is half empty. */ fit?: boolean }) {
   const { definition, run, result, type, error } = useWidget(widget, reading);
   if (error) return <WidgetFailed why={error.message} final={refused(error)} retry={() => void run.refetch()} />;
   if (!definition || !result) return <Skeleton active paragraph={{ rows: widget.kind === 'metric' ? 1 : 3 }} />;
   if (result.missing) return <p className="ss-chart-empty">{result.missing.message}</p>;
+  // On Home one or two plain bars are said as figures, like the figures beside them: a bar alone compares nothing.
+  const few = Boolean(fit) && (type === 'bar' || type === 'column') && !result.colGroups.length && result.rowGroups.length > 0 && [1, 2].includes(result.rows.filter((r) => !r.total && r.level === 1).length);
   const note = noteOf(result, reading.board?.definition.people); const target = result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
   return (
     <div className={`ss-widget-body${run.isFetching ? ' ss-widget-loading' : ''}`}>
       <div className={isChart(type) || type === 'gauge' || type === 'metric' ? 'ss-widget-visual' : 'ss-widget-scroll'}>
-        <ReportVisual result={result} definition={definition} type={type} height={contentHeight(widget.h) - (note ? 22 : 0)} onDrill={target} />
+        {few ? <FewBars result={result} measure={definition.chart.measure} onDrill={target} /> : <ReportVisual result={result} definition={definition} type={type} height={(fit && (type === 'bar' || type === 'stacked_bar') ? Math.min(contentHeight(widget.h), 36 + Math.max(1, result.rows.length) * 52) : contentHeight(widget.h)) - (note ? 22 : 0)} onDrill={target} />}
         {widget.kind === 'metric' && run.data!.trend && run.data!.trend.length > 1 && <Trend of={run.data!.trend} measure={result.measures[0]} />}
       </div>
       {note && <p className="ss-widget-note">{note}</p>}
     </div>
+  );
+}
+
+/** On Home a part takes the room its content needs: a figure or one or two bars a quarter, a chart a half, and one with nothing to show a line. */
+function HomeSlot({ widget, reading, children }: { widget: WidgetSpec; reading: Reading; children: ReactNode }) {
+  const { result, type } = useWidget(widget, reading);
+  const rows = result && !result.missing ? result.rows.filter((r) => !r.total && r.level === 1).length : null;
+  const charted = isChart(type);
+  const bars = ['bar', 'stacked_bar', 'column', 'stacked_column'].includes(type);
+  const size = widget.kind === 'metric' || type === 'metric' ? 'small' : !result ? 'big' : result.missing || (charted && rows === 0) ? 'none' : bars && rows !== null && rows <= 2 ? 'small' : 'big';
+  // Charts that hold about as much stand side by side, the fullest first, so that two neighbors end together.
+  const fill = size !== 'big' ? '' : !bars || (rows ?? 0) >= 5 ? ' is-full' : (rows ?? 0) === 4 ? ' is-half' : ' is-light';
+  return <div className={`ss-board-slot is-${size}${fill}`}>{children}</div>;
+}
+
+/** One or two values of a chart as figures with their names; each opens its records like the bar would. */
+function FewBars({ result, measure, onDrill }: { result: ReportResult; measure?: string; onDrill?: (target: DrillTarget) => void }) {
+  const { points, measureIndex } = chartPoints(result, 'bar', measure); const meta = result.measures[measureIndex];
+  return (
+    <dl className="ss-few">
+      {points.map((p) => { const shown = formatMeasure(p.y, meta); return (
+        <div key={p.x}><dd>{onDrill && !result.suppressed ? <button type="button" className="ss-metric-value ss-num ss-rt-drill" aria-label={`${p.x}: ${shown}. Show the records`} onClick={() => onDrill({ rows: p.row.keys, cols: [], measure: p.measure, label: p.x })}>{shown}</button> : <span className="ss-metric-value ss-num">{shown}</span>}</dd><dt>{p.x}</dt></div>
+      ); })}
+    </dl>
   );
 }
 
@@ -164,12 +193,13 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     ...(((q) => (q ? [{ key: 'queue', label: <Link to={q.to}>{q.label}</Link> }] : []))(queueOf(w.definition?.object))), ...(w.reportId && !dashboard.run_as ? [{ key: 'open', label: <Link to={`/reports/${w.reportId}`}>Open report</Link> }] : []),
     ...(can('data.export') && !dashboard.run_as ? [{ key: 'xlsx', label: 'Download Excel', onClick: () => void download(w.reportId ? `/api/reports/${w.reportId}/export` : '/api/reports/export', { format: 'xlsx', dashboard: filters, ...(w.reportId ? {} : { definition: w.definition, name: w.title ?? 'Report' }) }).catch((e: Error) => void message.error(e.message)) }] : []),
   ] : []);
+  const home = Boolean(embedded) && !editing; const inOrder = [...widgets].sort((a, b) => a.y - b.y || a.x - b.x);
   const tile = (w: WidgetSpec) => {
     const title = <WidgetTitle widget={w} reading={reading} />; const items = menuOf(w);
     return (
       <section className={`ss-widget ss-widget-${w.kind}${editing ? ' is-editing' : ''}`}>
         <header className="ss-widget-head"><h3>{w.reportId && !editing && !full && !dashboard.run_as ? <Link to={`/reports/${w.reportId}`}>{title}</Link> : title}</h3>{items.length > 0 && !full && <MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={items} />}</header>
-        {w.kind === 'tasks' ? <div className="ss-widget-scroll"><TasksWidget /></div> : w.kind === 'text' ? <p className="ss-longtext">{w.text}</p> : w.kind === 'image' ? <img className="rp-image" src={`${API_URL}/api/dashboards/images/${w.image}`} alt={w.alt ?? ''} /> : <WidgetBody widget={w} reading={reading} onDrill={(target, source) => setDrill({ target, source })} />}
+        {w.kind === 'tasks' ? <div className="ss-widget-scroll"><TasksWidget /></div> : w.kind === 'text' ? <p className="ss-longtext">{w.text}</p> : w.kind === 'image' ? <img className="rp-image" src={`${API_URL}/api/dashboards/images/${w.image}`} alt={w.alt ?? ''} /> : <WidgetBody widget={w} reading={reading} fit={home} onDrill={(target, source) => setDrill({ target, source })} />}
       </section>
     );
   };
@@ -188,8 +218,20 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     <div ref={frame} className={`ss-dash${full ? ' ss-dash-full' : ''}${embedded ? ' ss-dash-embedded' : ''}`}>
       {embedded ? <header className="rp-board-head"><h2>{dashboard.name}{status}</h2><div className="pg-actions">{actions}</div></header> : <Head title={dashboard.name} back={full ? undefined : back} tab="Dashboard" status={status} about={dashboard.description} actions={actions} />}
       {dashboard.run_as && <p className="rp-one">Everybody sees the numbers of {dashboard.run_as_name ?? 'one person'}.</p>}
-      <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} people={definition.people} />{!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}</div>
+      {embedded && !editing ? (
+        <div className="rp-bar">
+          <DashboardFilterBar value={filters} onChange={setFilters} people={definition.people} only={{ date: 'date' }} />
+          <MoreFilters active={[filters.program, filters.payer, filters.careManager, filters.site].filter((v) => (Array.isArray(v) ? v.length > 0 : Boolean(v))).length + (compare ? 1 : 0)}>
+            <DashboardFilterBar value={filters} onChange={setFilters} people={definition.people} only={{ program: 'program', payer: 'payer', careManager: 'careManager', site: 'site' }} />
+            {!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}
+          </MoreFilters>
+        </div>
+      ) : <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} people={definition.people} />{!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}</div>}
       {!widgets.length ? <Nothing title="No widgets yet" action={dashboard.canChange && !editing && <Button onClick={() => { edit(); setAdding({ widget: null }); }}>Add widget</Button>} />
+        : home ? (
+          // On Home the parts make one board: figures first, charts two across at one height, and what has nothing to show as a line at the foot.
+          <div className="ss-dash-board">{inOrder.map((w) => <HomeSlot key={w.id} widget={w} reading={reading}>{tile({ ...w, h: Math.min(w.h, 4) })}</HomeSlot>)}</div>
+        )
         : phone && !editing ? <div className="ss-dash-stack l-grid l-g12 l-one">
           {widgets.some((w) => w.kind === 'metric') && <ul className="rp-counts l-list">{widgets.filter((w) => w.kind === 'metric').map((w) => <CountRow key={w.id} widget={w} title={<WidgetTitle widget={w} reading={reading} />} reading={reading} onDrill={(target, source) => setDrill({ target, source })} more={<MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={menuOf(w)} />} />)}</ul>}
           {widgets.filter((w) => !['metric', 'report'].includes(w.kind)).map((w) => <div key={w.id} className="ss-dash-stack-item is-figure">{tile(w)}</div>)}

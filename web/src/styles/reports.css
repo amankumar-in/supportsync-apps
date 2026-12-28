@@ -121,7 +121,9 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .ss-dash-filter { width: 10rem; }
 .ss-dash-filter-wide { width: 260px; }
 .ss-dash-grid { margin: 0 -0px; min-height: 120px; }
-/* A widget has no box of its own: its title stands over it. While editing, a line shows how much room it takes. */
+/* A widget is a card with its title over its figure. While editing, a line shows how much room it takes. */
+.ss-dash-grid .ss-widget, .ss-dash-stack-item .ss-widget { padding: var(--ss-12) var(--ss-16) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.ss-widget-metric .ss-metric-value { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: 1.1; }
 .ss-widget { height: 100%; display: flex; flex-direction: column; min-width: 0; }
 .ss-widget-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); min-height: 32px; flex: none; }
 .ss-widget-head h3 { margin: 0; min-width: 0; font-size: var(--ss-text-body); font-weight: 600; color: var(--ss-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -259,3 +261,31 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 .rp-counts :is(.ss-metric-label, .ss-metric-base, .ss-metric-compare, .ss-metric-target) { display: none; }
 .rp-counts .rp-counts-open { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 52px; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 @media (max-width: 600px) { .rp-board-head { flex-wrap: nowrap; } }
+/* A board on Home: figures in one row, charts two across with the same height, and room between the cards. */
+/* A board on Home: one flow of parts, each as wide as its content needs. Figures and one or two bars four across, charts two across at one height, and a part with nothing to show a quiet line at the foot. */
+.ss-dash-board { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--ss-16); }
+.ss-board-slot { min-width: 0; display: grid; }
+.ss-board-slot.is-small { order: 1; flex: 1 1 calc(25% - var(--ss-16)); min-width: 12rem; }
+.ss-dash-board::before { content: ''; order: 2; flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--ss-16)); }
+.ss-board-slot.is-big { order: 5; flex: 1 1 calc(50% - var(--ss-16)); min-width: min(24rem, 100%); }
+.ss-board-slot.is-big.is-full { order: 3; } .ss-board-slot.is-big.is-half { order: 4; }
+.ss-board-slot.is-none { order: 6; flex: 1 1 100%; }
+.ss-board-slot .ss-widget-body { display: flex; flex-direction: column; flex: 1; } .ss-board-slot .ss-widget-note { margin-top: auto; padding-top: var(--ss-8); }
+.ss-board-slot .ss-metric-value.ss-rt-drill { text-decoration: none; } .ss-board-slot .ss-metric-value.ss-rt-drill:hover { text-decoration: underline; }
+.ss-board-slot.is-none .ss-widget { justify-content: flex-start; } .ss-board-slot.is-none .ss-widget-head { width: auto; }
+.ss-board-slot .ss-widget { height: auto; padding: var(--ss-16) var(--ss-20) var(--ss-20); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.ss-board-slot .ss-widget-head h3 { font-size: var(--ss-text-body); font-weight: 600; }
+.ss-board-slot.is-small .ss-widget-head h3 { color: var(--ant-color-text-secondary); font-weight: 500; }
+.ss-board-slot.is-none .ss-widget { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-4) var(--ss-12); padding: 0 var(--ss-4); background: none; box-shadow: none; }
+.ss-board-slot.is-none .ss-widget-head { flex: none; margin: 0; } .ss-board-slot.is-none .ss-widget-head .ant-btn { display: none; }
+.ss-board-slot.is-none :is(.ss-widget-body, .ss-widget-visual) { display: contents; }
+.ss-board-slot.is-none :is(.pg-nothing, .ss-chart-empty, p) { min-height: 0; margin: 0; padding: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); text-align: start; }
+@media (max-width: 600px) { .ss-dash-board { gap: var(--ss-12); } .ss-board-slot.is-small { flex-basis: calc(50% - var(--ss-12)); min-width: 0; } .ss-board-slot .ss-widget { padding: var(--ss-12) var(--ss-16) var(--ss-16); } .ss-board-slot.is-small .ss-metric-value { font-size: var(--ss-text-title); overflow-wrap: anywhere; } }
+.ss-board-slot.is-none .ss-widget-body { flex: none; } .ss-board-slot.is-none .ss-widget { align-items: center; }
+.ss-few { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-24); margin: 0; }
+.ss-few > div { display: grid; gap: 2px; min-width: 0; }
+.ss-few dd { margin: 0; } .ss-few dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.ss-few .ss-metric-value { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: 1.1; color: var(--ss-ink); }
+.ss-board-slot.is-none .ss-widget { flex-direction: row; } .ss-board-slot.is-none .ss-widget-head { min-height: 0; } .ss-board-slot.is-none .ss-widget-head h3, .ss-board-slot.is-small .ss-widget-head h3 { white-space: normal; }
+.ss-board-slot.is-none + .ss-board-slot.is-none { margin-top: calc(-1 * var(--ss-8)); }
+.ss-board-slot .ss-widget-head { align-items: flex-start; } .ss-board-slot .ss-widget-head h3 { padding-top: var(--ss-4); }
