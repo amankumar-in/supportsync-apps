@@ -270,15 +270,6 @@
   "screen": 1,
   "part": 1
  },
- "src/styles/home.css": {
-  "weight": 5,
-  "space": 3,
-  "columns": 25,
-  "screen": 6,
-  "name": 23,
-  "part": 1,
-  "card": 3
- },
  "src/styles/immunizations.css": {
   "space": 1,
   "columns": 2,
@@ -353,18 +344,6 @@
   "columns": 1,
   "screen": 2
  },
- "src/styles/portal.css": {
-  "weight": 53,
-  "corner": 6,
-  "space": 62,
-  "shadow": 3,
-  "layer": 2,
-  "width": 2,
-  "columns": 36,
-  "screen": 15,
-  "part": 33,
-  "card": 6
- },
  "src/styles/presence.css": {
   "shadow": 1
  },
@@ -410,14 +389,6 @@
  },
  "src/styles/support-now.css": {
   "part": 1
- },
- "src/styles/tasks.css": {
-  "width": 2,
-  "columns": 15,
-  "screen": 4,
-  "part": 13,
-  "card": 1,
-  "capitals": 1
  },
  "src/styles/time.css": {
   "screen": 2,
