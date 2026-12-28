@@ -39,7 +39,7 @@ type Move = (row: RefRow, status: string) => void; const at = (r: RefRow) => (r.
 function BoardCard({ row, canEdit, columns, onMove }: { row: RefRow; canEdit: boolean; columns: PicklistOption[]; onMove: Move }) {
   const label = usePickLabel(); const moves = canEdit && !row.closed_on && !row.draft && !row.waiting_for_plan_decision; const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: row.id, disabled: !moves });
   return (
-    <div ref={setNodeRef} className={`cr-card${isDragging ? ' is-dragging' : ''}`} {...(moves ? { ...listeners, ...attributes } : {})} aria-roledescription={moves ? 'Referral card' : undefined}>
+    <div ref={setNodeRef} className={`cr-card ss-box${isDragging ? ' is-dragging' : ''}`} {...(moves ? { ...listeners, ...attributes } : {})} aria-roledescription={moves ? 'Referral card' : undefined}>
       <div className="l-flex l-strong l-g8 l-between"><Link to={pathOf(row.id)} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>{label('referral_out_service', row.service)}</Link>
         {moves && <Dropdown trigger={['click']} menu={{ items: columns.filter((c) => c.value !== at(row) && !['waiting', 'draft'].includes(c.value)).map((c) => ({ key: c.value, label: c.label, onClick: () => onMove(row, c.value) })) }}><Button type="text" size="small" icon={<Icon name="more" />} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} aria-label={`Change status of ${row.number ?? 'referral'}`} /></Dropdown>}</div>
       <span>{row.member_name}</span><small>{row.organization_name}</small>

@@ -93,12 +93,6 @@
   "columns": 1,
   "screen": 1
  },
- "src/styles/crm.css": {
-  "weight": 1,
-  "space": 2,
-  "columns": 4,
-  "part": 2
- },
  "src/styles/day.css": {
   "columns": 2
  },
@@ -207,13 +201,6 @@
   "screen": 1,
   "part": 3
  },
- "src/styles/intake.css": {
-  "size": 1,
-  "space": 16,
-  "columns": 2,
-  "screen": 3,
-  "part": 2
- },
  "src/styles/integrations.css": {
   "screen": 1
  },
@@ -249,9 +236,6 @@
   "screen": 1,
   "part": 1
  },
- "src/styles/partners.css": {
-  "columns": 1
- },
  "src/styles/portal-staff.css": {
   "space": 4,
   "columns": 1,
@@ -266,10 +250,6 @@
  "src/styles/record.css": {
   "space": 1,
   "part": 3
- },
- "src/styles/referrals.css": {
-  "columns": 1,
-  "card": 1
  },
  "src/styles/rx.css": {
   "space": 1,

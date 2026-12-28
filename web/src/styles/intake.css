@@ -35,7 +35,6 @@
 .ri-suggest { display: grid; gap: var(--ss-8); justify-items: start; padding: var(--ss-12); margin-bottom: var(--ss-12); border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
 .ri-timeline.ant-timeline { margin-top: var(--ss-12); }
 .ri-replaced strong { text-decoration: line-through; font-weight: var(--ss-weight-plain); }
-.ri-link.ant-btn { padding: 0; height: auto; }
 /* Eligibility checklist and other programs. */
 .ri-crit-sub, .ri-crit-by { padding-left: var(--ss-24); }
 .ri-program-row { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-12); justify-content: space-between; align-items: center; }
