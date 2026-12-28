@@ -341,9 +341,13 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Out of use**: an object with `outOfUse` (members: inactive, deceased) is left out of the list people start from (`current`) and of pickers until searched or filtered. A list of your own for choosing a member asks the same way.
 - **A member's numbers and addresses**: what may stand on paper or in a file is `memberReach` (`modules/members/contact-use.ts`; on screen `get_print_contact`); what to know before using a number
   (do not call, no voicemail, confidential) is `phoneNotes` (`web/src/lib/phone-note.ts`), which `FieldValue` shows wherever a number appears. A head that states a field lists it in `shown`, so Key facts does not repeat it.
-- **Member record**: `registerRecordExtras('member', …)` adds a tab, an action or a banner, and
-  `registerRecordLayout('member', …)` in `modules/members/index.tsx` says which group shows it. A tab in no group is
-  hidden. What blocks the case belongs on the Case tab; what happened belongs on the timeline.
+- **A member's page** has places, not tabs (`docs/design-rules.md`, sections 14 to 16). `registerRecordExtras('member', …)` adds a part, and
+  `registerRecordLayout('member', …)` in `modules/members/index.tsx` says in which place it stands; a part in no place is hidden. A part puts its main button beside the
+  title of its place with `PlaceActions`, and a window that adds something opens from the address too (`useAsked('allergy')`, `?add=allergy`; also in `members/AddMenu.tsx`).
+  A new record type about a member names its place in `lib/member-places.ts`, a new place its help in `help/place-help.ts` and its word in `casework/places.ts`. An old address goes in
+  `registerMovedTabs`. Link to a place with `memberAddress(id, 'notes')`, never with a typed address.
+- **The way back** of a page is `useWayBack(parent)` or `belongsTo(…)`, one level up; never `navigate(-1)`. `api/test/web-trail.test.ts` walks it.
+- **A list with a look of its own** (members, cases, groups) registers it with `registerListLook` (`platform/list/Look.tsx`): the head, the chips and the rows; the search, filters, columns and bulk edit stay the shared ones.
 - **Step pages**: an item worked through fixed steps (compliance) lists its steps on the server (`compliance/flow.ts`: who may
   take it, what it asks, what it changes) and shows them on one page (`CasePage`, `StepDialog`). Reuse this before writing another. Another area passes its own
   settings to the same `takeStep` and `listSteps` (`modules/foster/homes.ts`, `modules/meds/med-orders.ts`), and its page is
