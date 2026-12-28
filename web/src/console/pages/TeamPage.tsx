@@ -7,7 +7,7 @@ import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { ListViews } from '../../ui/ListBar';
+import { ListViews, NewButton } from '../../ui/ListBar';
 import { Facts, Page, Section } from '../../ui/Page';
 import { useConsole, type ConsoleOption } from '../api';
 import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
@@ -26,7 +26,7 @@ export function TeamPage() {
   const query = useTeam(); const [params, setParams] = useSearchParams(); const d = query.data; const tab = d?.manage ? params.get('tab') ?? 'cover' : 'cover'; const [role, setRole] = useState<Role | 'new' | null>(null); const [away, setAway] = useState(false); const waiting = d?.risks.filter((r) => !r.accepted).length ?? 0;
   return (
     <Page cards sheet className="lk">
-      <PageHead title={d && !d.manage ? 'Cover' : 'Roles and cover'} actions={d && (tab === 'cover' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAway(true)}>Add cover</Button> : tab === 'roles' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setRole('new')}>New role</Button> : undefined)} />
+      <PageHead title={d && !d.manage ? 'Cover' : 'Roles and cover'} actions={d && (tab === 'cover' ? <NewButton words="Add cover" onClick={() => setAway(true)} /> : tab === 'roles' ? <NewButton words="New role" onClick={() => setRole('new')} /> : undefined)} />
       <QueryState query={query}>{(t) => <>
         {t.manage && <ListViews label="Roles and cover" items={[{ key: 'cover', label: 'Cover' }, { key: 'roles', label: 'Roles' }, { key: 'risks', label: 'Risks', count: waiting || undefined }].map((v) => ({ ...v, on: tab === v.key, onPick: () => setParams(v.key === 'cover' ? {} : { tab: v.key }, { replace: true }) }))} />}
         {!t.manage && <ListName name="Cover" />}

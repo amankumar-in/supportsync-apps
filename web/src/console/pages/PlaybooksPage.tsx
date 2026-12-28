@@ -6,7 +6,7 @@ import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { ListViews } from '../../ui/ListBar';
+import { ListViews, NewButton } from '../../ui/ListBar';
 import { Facts, MoreActions, Page, Section, type Tone } from '../../ui/Page';
 import { useConsole, useOperator, type ConsoleOption } from '../api';
 import { ListCard, PageHead, Problem, QueryState, Status } from '../bits';
@@ -35,7 +35,7 @@ export function PlaybooksPage() {
             : [{ title: 'Next', render: (_: unknown, r: RunLine) => (r.next ? <div className="pc-wrap">{r.next}<div>{r.next_due! < d.today ? <Status tone="bad">Late since {formatDate(r.next_due)}</Status> : r.next_due === d.today ? <Status tone="warn">Today</Status> : <span className="pc-quiet">{formatDate(r.next_due)}</span>}</div></div> : <Status tone="good">Ready to finish</Status>) }]),
           { title: 'Lead', render: (_, r) => r.lead ?? 'Nobody' }, { title: 'Started', render: (_, r) => <>{formatDate(r.started_on)}<div className="pc-quiet">{r.started_by_name}</div></> },
         ]} /></ListCard>); return <>
-        <PageHead title="Playbooks" actions={<>{edits && <Button onClick={() => go({ new: '1' })}>New playbook</Button>}{d.may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ start: 'choose' })}>Start a playbook</Button>}</>} />
+        <PageHead title="Playbooks" actions={<>{edits && <MoreActions items={[{ key: 'new', label: 'New playbook', onClick: () => go({ new: '1' }) }]} />}{d.may && <NewButton words="Start a playbook" onClick={() => go({ start: 'choose' })} />}</>} />
         <ListViews label="Playbooks" items={[{ key: 'runs', label: 'Under way', count: d.runs.filter((r) => r.state === 'open').length }, { key: 'guides', label: 'Guides', count: d.playbooks.length }, { key: 'ended', label: 'Ended' }].map((v) => ({ ...v, on: tab === v.key, onPick: () => setParams({ tab: v.key }, { replace: true }) }))} />
         {tab !== 'guides' ? runs(tab === 'ended') : (
           <ListCard><DataTable<Play> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['For', 'Steps', 'Starts by itself']} dataSource={d.playbooks} opens={{ run: (p) => go({ id: p.id }) }} locale={{ emptyText: 'No playbooks' }} columns={[

@@ -8,7 +8,7 @@ import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { ListViews } from '../../ui/ListBar';
+import { ListViews, NewButton } from '../../ui/ListBar';
 import { Facts, MoreActions, Page, Section, type Tone } from '../../ui/Page';
 import { capi, cdownload, errorText, useConsole, useOperator, type ConsoleOption } from '../api';
 import { ListCard, PageHead, Problem, QueryState, Status } from '../bits';
@@ -39,7 +39,7 @@ function Body({ may, tab, params, go, pick }: { may: boolean; tab: 'documents' |
   const query = useConsole<Proof>(['proof'], ROOT); const id = params.get('id'); const fresh = params.get('new') === '1';
   return (
     <Page cards sheet>
-      <PageHead title="Proof and answers" actions={may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ new: '1' })}>{tab === 'answers' ? 'New question' : 'New document'}</Button>} />
+      <PageHead title="Proof and answers" actions={may && <NewButton words={tab === 'answers' ? 'New question' : 'New document'} onClick={() => go({ new: '1' })} />} />
       <QueryState query={query}>{(d) => { const one = d.documents.find((x) => x.id === id); return <>
           <ListViews label="Proof and answers" items={[{ key: 'documents', label: 'Documents', count: d.documents.length }, { key: 'answers', label: 'Answers' }].map((v) => ({ ...v, on: tab === v.key, onPick: () => pick(v.key) }))} />
           {tab === 'documents' ? <>
