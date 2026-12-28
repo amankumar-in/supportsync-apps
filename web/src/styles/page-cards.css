@@ -4,6 +4,7 @@
 .fr-body > .ss-content:has(.pg-cards, .cl-print-page) { background: var(--ss-surface-sunken); }
 :root[data-theme='dark'] .fr-body > .ss-content:has(.pg-cards, .cl-print-page) { background: var(--ss-surface); }
 .pg-cards { --cd-pad: var(--ss-24); }
+.pg-cards .pg-nothing p { max-width: 80ch; text-wrap: pretty; }
 .pg-cards .pg-columns { gap: var(--ss-24); }
 .pg-cards :is(.pg-main, .pg-side) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); align-content: start; }
 .pg-cards .pg-panel { min-width: 0; padding: var(--ss-16) var(--cd-pad); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }

@@ -208,7 +208,8 @@
   .tk-row-my .tk-acts { grid-area: acts; }
   .tk-row-my .tk-priority-cell { display: none; }
   .tk-priority-inline { display: inline; }
-  .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+  .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .pg-cards .tk-row-my .tk-subject { -webkit-line-clamp: 4; }
   .tk-filterbar .tk-search { flex: 1; min-width: 16em; }
   .tk-cal-cell { min-height: 64px; }
   .tk-cal-item { font-size: 11px; padding: 1px 3px; }

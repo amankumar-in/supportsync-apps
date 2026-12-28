@@ -1,6 +1,8 @@
 # Handover: Members, redone as one piece (branch `claude/members-redo`)
 
-Started from main `82e67a494`. Pull request 20 (the assessment by JahshuaSamuel) is joined in with a normal merge, as decided on 2026-12-28; that pull request itself is untouched. Nothing here is live.
+Started from main `82e67a494`. Pull request 20 (the assessment by JahshuaSamuel) is joined in with a normal merge, as decided on 2026-12-28; its commits land with this branch. On 2026-12-28 the owner said to put it live; it goes through the look check like every change. No table changes. The assessment's questions come to an agency as the next version of its form, and one that was started keeps its version, also when this is taken back.
+
+Other open branches, `claude/member-messages` (Home and member Messages) above all, have to join main before they go on.
 
 ## What changed for people
 - A member's page has eighteen places in a list at the left, each with a word that says how it stands, in place of tabs in tabs. On a phone the list opens from one line.
@@ -53,7 +55,7 @@ On a private copy with made-up people, in a real browser: every place of a membe
 Not looked at: a real iPhone or Android (sizes were set in the browser), the printed papers on paper, a case that is already closed, and the assessment filled in to its end by eye (a script did that).
 
 ## The private copy
-`test-copy/` (server file, Render file, notes) makes a copy with made-up people on its own server and database, in the environment Test of the Render project. Names: `supportsync-test-qa5w` and `supportsync-test-db-qa5w`, Blueprint `supportsync-test`. It costs about $1 a day until it is deleted: delete the Blueprint with its two resources, then the environment. Take `test-copy/` off this branch before it goes to main.
+A copy with made-up people ran on its own server and database, in the environment Test of the Render project: `supportsync-test-qa5w` and `supportsync-test-db-qa5w`, Blueprint `supportsync-test`. It costs about $1 a day until it is deleted: delete the Blueprint with its two resources, then the environment. Its files (`test-copy/`) are not part of this version; they stand in the branch's history at `fb567a90f`.
 
 ## Found on the way, not changed
 - A contact that is written into a note has no field that links the two.
