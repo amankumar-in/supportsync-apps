@@ -379,6 +379,6 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
       {beside && without > 0 && <Button type="text" onClick={() => setEmpties(!empties)} className="tk-add-section">{empties ? 'Hide empty sections' : `Show ${count(without, 'empty section')}`}</Button>}
       </div>
     </div>
-    {lead && <div className="tk-end"><TaskSummaryButton purpose="first" /></div>}</>
+    {lead && <div className="tk-after"><TaskSummaryButton purpose="first" /></div>}</>
   );
 }

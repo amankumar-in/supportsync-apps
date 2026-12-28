@@ -9,12 +9,15 @@ import { useMeta } from '../../lib/meta';
 import { agencyToday } from '../../lib/format';
 import { listRecords } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
+import { useSize } from '../../ui/size';
 import { Count, Nothing } from '../../ui/Page';
 import { parseQuickAdd } from './quickAdd';
 import { TaskDrawer } from './TaskDrawer';
-import { TaskRowView, useTaskActions } from './TaskRowView';
+import { BesideTask, TaskRowView, useTaskActions } from './TaskRowView';
 import { compareTasks, type TaskRow } from './taskUtils';
 import '../../styles/tasks.css';
+
+const BESIDE = { on: true, first: () => undefined };
 
 export function MemberTodos({ memberId, memberName }: { memberId: string; memberName: string }) {
   const { meta, can } = useMeta();
@@ -23,7 +26,7 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   const [taskId, setTaskId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const actions = useTaskActions((id) => setTaskId(id));
-  const today = agencyToday();
+  const today = agencyToday(); const size = useSize();
   const list = useQuery({
     queryKey: ['records', 'task', 'member-todos', memberId],
     queryFn: () => listRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 200 }),
@@ -32,7 +35,8 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   if (!can('task.view')) return null;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
   // Red is for what is late, and says how many: the number of open tasks beside it stays plain.
-  const late = rows.filter((t) => t.due_date && t.due_date < today).length;
+  const isLate = (t: TaskRow) => Boolean(t.due_date && t.due_date < today);
+  const late = rows.filter(isLate).length;
   const add = async () => {
     const parsed = parseQuickAdd(text, today, meta.people.filter((p) => p.status === 'active').map((p) => ({ id: p.id, name: p.name })));
     if (!parsed.subject) return;
@@ -45,7 +49,7 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
     <>
       <Button icon={<Icon name="tasks" />} onClick={() => setOpen(true)} aria-label={`Tasks for ${memberName}: ${list.data?.total ?? 0} open${late ? `, ${late} late` : ''}`}><span className="pg-word">Tasks</span>{Boolean(list.data?.total) && <Count n={list.data!.total} />}{late > 0 && <span className="mt-late">{late} late</span>}</Button>
       {/* One panel at a time: the list steps aside while a task is open and comes back when it closes. */}
-      <Drawer open={open && !taskId} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden>
+      <Drawer open={open && !taskId} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden rootClassName="tk-drawer">
         {can('task.create') && (
           <div className="tk-inline-add tk-inline-add-boxed">
             <PlusOutlined aria-hidden />
@@ -53,7 +57,17 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
           </div>
         )}
         {list.isPending ? <Skeleton active /> : rows.length === 0 ? <Nothing title="No open tasks" /> : (
-          <div className="tk-list">{rows.map((t) => <TaskRowView key={t.id} task={t} today={today} open={taskId === t.id} onOpen={setTaskId} actions={actions} showAssignee />)}</div>
+          <BesideTask value={BESIDE}>
+            {/* The rows are the narrow ones of the Tasks page: the name in full width, whose it is and by when under it. */}
+            <div className={size === 'phone' ? 'tk-page tk-phone tk-of-member' : 'tk-page tk-of-member'}><div className="tk-beside">
+              {[{ name: 'Late', of: rows.filter(isLate), late: true }, { name: 'Next', of: rows.filter((t) => !isLate(t)), late: false }].filter((g) => g.of.length > 0).map((g) => (
+                <section key={g.name} className={g.late ? 'tk-group is-late' : 'tk-group'}>
+                  <h3 className={g.late ? 'tk-of-member-head is-late' : 'tk-of-member-head'}>{g.name} <span>{g.of.length}</span></h3>
+                  {g.of.map((t) => <TaskRowView key={t.id} task={t} today={today} open={taskId === t.id} onOpen={setTaskId} actions={actions} showAssignee />)}
+                </section>
+              ))}
+            </div></div>
+          </BesideTask>
         )}
       </Drawer>
       <TaskDrawer taskId={taskId} onClose={() => setTaskId(null)} onChanged={actions.refresh} onOpenTask={setTaskId} onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} />

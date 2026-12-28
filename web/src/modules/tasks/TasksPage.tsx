@@ -22,6 +22,8 @@ import { MoreActions, Nothing, Notice, Page } from '../../ui/Page';
 import { ListHead, ListSearch, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { MyTasks, type MyFilter, type MyLayout, type MyShow, type MySort } from './MyTasks';
 import { Deleted, Workload } from './TaskExtras';
+import { Face } from '../../ui/Face';
+import { TaskSummaryButton } from './Summary';
 import { TaskCreate } from './TaskCreate';
 import { TaskDrawer } from './TaskDrawer';
 import { useSize } from '../../ui/size';
@@ -171,7 +173,7 @@ export function TasksPage() {
   const filterButton = (tasksShown || (phone && view === 'my')) && <Popover trigger="click" placement={phone ? 'bottomRight' : 'bottomLeft'} content={phone ? <div className="tk-filter-pop">{find}{tasksShown && filterBox}</div> : filterBox}><Button type="text" icon={<Icon name="filter" />} className={set_ ? 'tk-filter-button ls-on' : 'tk-filter-button'} aria-label={phone ? 'Search and filter' : undefined}>{!phone && 'Filter'}{set_ > 0 && <b>{set_}</b>}</Button></Popover>;
   return (
     <Page className={phone ? `tk-page ss-list ls-led tk-phone${arranging ? ' is-arranging' : ''}` : `tk-page ss-list ls-led${openId ? ' is-picked' : ''}`}>
-      <ListHead title={title} about={view === 'member' && member ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
+      <ListHead title={title} about={view === 'member' && member && !phone ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
         view={<ViewSwitch label="List" views={lists} value={view === 'queue' ? `queue:${queueId}` : view} onChange={(key) => go(key === 'my' ? {} : key.startsWith('queue:') ? { view: 'queue', queue: key.slice(6) } : key === 'person' || key === 'member' ? { view: key, person: personId || null, member: params.get('member') } : { view: key })} />}
         actions={<>
           <MoreActions items={[
@@ -182,22 +184,24 @@ export function TasksPage() {
             ...(supervisor && can('setup.customize') ? [{ key: 'queues', label: <Link to="/o/task_queue">Team queues</Link> }] : []),
             ...(can('feature.print') && !['workload', 'deleted', ...Object.keys(OWN)].includes(view) ? [{ key: 'print', label: 'Print', onClick: () => window.print() }] : []),
           ]} />
-          {can('task.create') && <NewButton words="New task" onClick={() => setCreating(true)} />}
+          {/* A phone's bar has room for the whole name of the list where nothing new is written in it. */}
+          {can('task.create') && !(phone && (view === 'deleted' || view in OWN)) && <NewButton words="New task" onClick={() => setCreating(true)} />}
         </>}>
         {!phone && <>{kinds}<span className="tk-tools">{find}{filterButton}
           {tasksShown && !small && <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [layout], items: layouts.map(([key, label]) => ({ key, label })), onClick: ({ key }) => set({ layout: key === 'list' ? null : key }) }}><Button type="text" icon={<Icon name="down" size={12} />} iconPlacement="end" aria-label={`Show as: ${layouts.find(([l]) => l === layout)![1]}`}>{layouts.find(([l]) => l === layout)![1]}</Button></Dropdown>}
         </span></>}
       </ListHead>
       <h2 className="tk-print-title">{title}</h2>
+      {phone && view === 'member' && member && <Link to={`/o/member/${member.id}`} className="tk-about"><Face name={String(member._name)} size="head" /><strong>{String(member._name)}</strong><Icon name="right" size={20} /></Link>}
       {tasksShown && layout === 'list' && !beside && !phone && dueNow.length > 0 && <UpNext day={tally?.day} fix={together ? found.fixes.length : 0} approve={together ? found.approvals.length : 0} onStart={run ? undefined : () => start(dueNow)} />}
       {phone && view === 'my' && <div className="tk-kinds">{kinds}{filterButton}</div>}
-      {view === 'my' && (kind === 'approve' || kind === 'all') && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
+      {view === 'my' && (kind === 'all' || (kind === 'approve' && counts.approve > 0)) && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
       <BesideTask value={pane}>
       <div className={beside ? 'tk-layout is-beside' : 'tk-layout'}>
         <section className={beside ? 'tk-beside' : 'l-grid l-g10 l-one l-min0'}>
           {view === 'my' ? <>
             {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : kind === 'fix' && size === 'web' && found.fixes.length > 0 ? <Fixes fixes={found.fixes} onTask={choose} /> : (kind === 'approve' || kind === 'fix') && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
-            {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && <Clear title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />}
+            {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && (kind === 'approve' && waiting('reviews') > 0 ? <Clear title={`${waiting('reviews')} for your review`} action={<Link to="/supervision"><Button type="primary">Open supervision</Button></Link>} /> : <Clear title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />)}
             {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks onStart={run || !dueNow.length ? undefined : () => start(dueNow)} waiting={together && !apart && !waitingRows.failed && found.approvals.length + found.fixes.length > 0 ? <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden, day) => setTally({ kept, hidden, day })} same={same} hide={withOthers} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={shown ?? null} onOpen={choose} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
             {/* Beside a board, a calendar or a timeline the approvals and fixes stand under it. */}
             {together && apart && !waitingRows.failed && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
@@ -337,6 +341,7 @@ function PersonList({ personId, day, openId, onOpen }: { personId: string; day: 
         <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{g.key === 'd0' ? 'Late' : g.name}</span> <span className="tk-group-count">{g.rows.length}</span></span></div>
         <Bundled rows={g.rows} row={row} />
       </section>)}
+      <div className="tk-after"><TaskSummaryButton purpose="handover" userId={personId} name={personName(personId)} /></div>
     </div>
   );
 }
