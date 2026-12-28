@@ -64,7 +64,7 @@ export function TrainingPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { refresh(); }, [shown.key]);
   return (
-    <PartsFrame title="Training" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} count={{ verify: waiting }}>
+    <PartsFrame className="wf-page" title="Training" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} count={{ verify: waiting }}>
       {shown.children}
     </PartsFrame>
   );
@@ -138,6 +138,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
             <section aria-label="Transcript">
               <div className="wf-filters l-between">
                 <Typography.Title level={5}>Transcript</Typography.Title>
+                {phone && <span className="ss-toolbar-spacer" />}{phone && <span className="ls-sort-slot" />}
                 {phone ? <MoreActions label="Transcript files" items={files} /> : <span className="wf-filters">{files.map((f) => <Button key={f.key} icon={<Icon name="download" />} onClick={f.onClick}>{f.label}</Button>)}</span>}
               </div>
               <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={kept} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }} />

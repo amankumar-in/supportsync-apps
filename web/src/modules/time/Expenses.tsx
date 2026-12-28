@@ -19,6 +19,7 @@ import { StateTag } from './shared';
 import { Reason } from './TimeCard';
 import type { Expense, ExpensesView, FileRow, Trip } from './types';
 import { Icon } from '../../ui/Icon';
+import { useSize } from '../../ui/size';
 import { Nothing, Notice, Facts } from '../../ui/Page';
 
 const open = (e: Expense) => ['draft', 'returned'].includes(e.status);
@@ -28,7 +29,8 @@ export function Expenses() {
   const waiting = v?.team.filter((e) => e.status === 'submitted') ?? []; const all = [...(v?.mine ?? []), ...(v?.team ?? [])]; const shown = all.find((e) => e.id === show); const asked = params.get('state') ?? 'mine';
   const keep = (patch: Record<string, string | null>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, x] of Object.entries(patch)) { if (x) next.set(k, x); else next.delete(k); } return next; }, { replace: true });
   const close = () => { setEdit(null); if (trip) keep({ trip: null }); };
-  const states = [{ value: 'mine', label: 'My expenses' }, ...(v?.is_approver ? [{ value: 'approve', label: 'To approve', count: waiting.length }, { value: 'team', label: 'Team' }] : []), ...(v?.can_export ? [{ value: 'export', label: 'Exports' }] : [])];
+  const phone = useSize() === 'phone';
+  const states = [{ value: 'mine', label: phone ? 'Mine' : 'My expenses' }, ...(v?.is_approver ? [{ value: 'approve', label: 'To approve', count: waiting.length }, { value: 'team', label: 'Team' }] : []), ...(v?.can_export ? [{ value: 'export', label: 'Exports' }] : [])];
   const state = states.some((x) => x.value === asked) ? asked : 'mine';
   // New expense stands in the page's head (TimePage) and asks by the address.
   const asks = params.get('new') === '1';

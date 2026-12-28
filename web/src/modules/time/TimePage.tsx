@@ -38,7 +38,7 @@ export function TimePage() {
   const first = items[0]!.key; const tab = params.get('tab') ?? first;
   if (time && me.isLoading) return <StaffPageFrame title="Time"><Skeleton active /></StaffPageFrame>;
   const shown = items.some((i) => i.key === tab) ? tab : first;
-  return <PartsFrame title="Time" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} actions={
+  return <PartsFrame className="wf-page" title="Time" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} actions={
     // A list with nothing in it carries its own button: never the same one twice.
     shown === 'expenses' && !((params.get('state') ?? 'mine') === 'mine' && own.data?.mine.length === 0) ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => press('new')}>New expense</Button>
       : shown === 'time-off' && !((params.get('state') ?? 'mine') === 'mine' && off.data?.mine.length === 0) ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => press('ask')}>Request time off</Button> : undefined}>{items.find((i) => i.key === shown)!.children}</PartsFrame>;

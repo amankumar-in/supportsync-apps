@@ -2,13 +2,14 @@
 // check with its expiration and verification state, a worklist of what needs action, exclusion checks against the
 // federal and state lists, and each provider's enrollment with each payer.
 import { PartsFrame } from '../../../platform/PartsFrame';
+import { FilterFold } from '../../../platform/Views';
 import { App, Button, Form, Input, Modal, Select, Skeleton, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSize } from '../../../ui/size';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatMoney } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -58,7 +59,7 @@ export function CredentialsPage() {
   ];
   const shown = views.some((v) => v.key === tab) ? tab : 'credentials';
   return (
-    <PartsFrame title="Credentials" by="tab" views={views} bare={guided && shown === 'screening'} actions={shown === 'credentials' && (manage || !guided) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>}>
+    <PartsFrame className="wf-page" title="Credentials" by="tab" views={views} bare={guided && shown === 'screening'} actions={shown === 'credentials' && (manage || !guided) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>}>
       {shown === 'credentials' ? (guided ? <LookupsTab adding={adding} setAdding={setAdding} /> : <CredentialList manage={manage} adding={adding} setAdding={setAdding} />)
         : shown === 'screening' ? (guided ? <ExclusionChecks /> : <ScreeningTab manage={manage} />)
           : shown === 'enrollment' ? <EnrollmentTab manage={manage} /> : <Rosters />}
@@ -75,7 +76,7 @@ function CredentialList({ manage, adding, setAdding }: { manage: boolean; adding
   const [verifying, setVerifying] = useState<Credential | null>(null);
   const [q, setQ] = useState('');
   const [type, setType] = useState<string>();
-  const [form] = Form.useForm<Verify>(); const phone = useSize() === 'phone';
+  const [form] = Form.useForm<Verify>(); const phone = useSize() === 'phone'; const navigate = useNavigate();
   const state = params.get('state') ?? 'attention';
   if (board.error) return <Notice of={[{ tone: 'bad', title: 'Could not load credentials', why: (board.error as Error).message }]} />;
   if (!board.data) return <Skeleton active paragraph={{ rows: 8 }} />;
@@ -96,6 +97,8 @@ function CredentialList({ manage, adding, setAdding }: { manage: boolean; adding
       // The one step the row asks for: a new date for what runs out, proof for what has none, else the check of it.
       const next = ['expired', 'due_30', 'due_60', 'due_90'].includes(c.state) ? 'Renew' : c.state === 'missing_evidence' ? 'Add proof' : null;
       const other = verified ? { key: 'u', label: 'Remove verification', onClick: () => void verify(false, c) } : next ? { key: 'v', label: 'Verify', onClick: () => setVerifying(c) } : null;
+      // A phone row has no room for words beside the name: everything it can do is behind “…”.
+      if (phone) { const all = [...(next ? [{ key: 'n', label: next, onClick: () => void navigate(`/o/staff_credential/${c.id}`) }] : !verified ? [{ key: 'v', label: 'Verify', onClick: () => setVerifying(c) }] : []), ...(other ? [other] : [])]; return <MoreActions label={`More for ${c.name}`} items={all} />; }
       return <span className="wf-acts">{next ? <Link to={`/o/staff_credential/${c.id}`}>{next}</Link> : !verified && <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>}{other && <MoreActions label={`More for ${c.name}`} items={[other]} />}</span>;
     } }] : []),
   ];
@@ -108,7 +111,7 @@ function CredentialList({ manage, adding, setAdding }: { manage: boolean; adding
           { value: 'due_90', label: `Expires within 90 days (${d.counts.due_30 + d.counts.due_60 + d.counts.due_90})` }, { value: 'pending_verification', label: `Pending verification (${d.counts.pending_verification})` },
           { value: 'incomplete', label: `Incomplete licenses (${d.counts.incomplete})` }, { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
         ]} />
-        <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: pick('wf_credential_type', t) }))} />
+        <FilterFold active={type ? 1 : 0}><Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: pick('wf_credential_type', t) }))} /></FilterFold>
         {phone && <span className="ls-sort-slot" />}
       </div>
       <DataTable<Credential> opens={{ to: (c) => `/o/staff_credential/${c.id}` }} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} cards={[]} scroll={{ x: 'max-content' }} />
@@ -149,7 +152,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
   const { message } = App.useApp();
   const refresh = useWorkforceRefresh();
   const data = useWorkforce<Screening>('screening');
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>([]); const chooser = useRef<HTMLInputElement>(null);
   const [round, setRound] = useState(false);
   const [review, setReview] = useState<Screening['openMatches'][number] | null>(null);
   const [upload, setUpload] = useState<{ csv: string; fileName: string; preview: { rows: number; staffChecked: number; matches: Array<{ user_id: string; name: string; basis: string; detail: string }> } } | null>(null);
@@ -193,7 +196,9 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         <Typography.Text>{d.dueCount} of {d.people.length} staff due · every {count(d.everyDays, 'day')}</Typography.Text>
         {phone && <span className="ls-sort-slot" />}
         {manage && (!phone || picked.length > 0) && <Button data-saves disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
-        {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<Icon name="upload" />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
+        {manage && (phone
+          ? <><input ref={chooser} type="file" accept=".csv,text/csv" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readFile(file); }} /><MoreActions items={[{ key: 'i', label: 'Import OIG LEIE file', onClick: () => chooser.current?.click() }]} /></>
+          : <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<Icon name="upload" />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>)}
       </div>
       <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
         rowSelection={manage ? { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) } : undefined}

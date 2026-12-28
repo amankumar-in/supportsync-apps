@@ -11,6 +11,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, addDays, useActions, usePick } from './helpers';
 import { count, useWorkforce, useWorkforceRefresh } from './shared';
+import { useSize } from '../../../ui/size';
 import { States } from '../../../platform/Views';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
@@ -35,13 +36,13 @@ export function TimeOff() {
   const manage = can('workforce.manage') || can('scheduling.manage_others');
   // The button stands in the page's head (TimePage) and in an empty list, and asks by the address.
   const asking = params.get('ask') === '1'; const setAsking = (on: boolean) => setParams((now) => { const next = new URLSearchParams(now); if (on) next.set('ask', '1'); else next.delete('ask'); return next; }, { replace: true });
-  const d = data.data;
+  const d = data.data; const phone = useSize() === 'phone';
   const states = [
-    { value: 'mine', label: 'My time off' },
-    ...(d && (d.toDecide.length > 0 || manage) ? [{ value: 'decide', label: 'Pending requests', count: d.toDecide.length }] : []),
-    { value: 'calendar', label: 'Team calendar' },
+    { value: 'mine', label: phone ? 'Mine' : 'My time off' },
+    ...(d && (d.toDecide.length > 0 || manage) ? [{ value: 'decide', label: phone ? 'Pending' : 'Pending requests', count: d.toDecide.length }] : []),
+    { value: 'calendar', label: phone ? 'Calendar' : 'Team calendar' },
     ...(manage || can('time.manage') || (d?.toDecide.length ?? 0) > 0 ? [{ value: 'balances', label: 'Balances' }] : []),
-    ...(manage ? [{ value: 'all', label: 'All requests' }] : []),
+    ...(manage ? [{ value: 'all', label: phone ? 'All' : 'All requests' }] : []),
   ];
   const asked = params.get('state') ?? 'mine'; const state = states.some((x) => x.value === asked) ? asked : 'mine';
   return (
