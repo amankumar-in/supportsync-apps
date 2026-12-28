@@ -30,7 +30,7 @@ import { billingPost, useBillingRefresh, useClaim, useClaimFiling, useSettings }
 import { FacilityDrawer, FacilitySection } from './FacilityTab';
 import { MoveBalance, NegativePayment } from './PayerCredits';
 import { useSecondPerson } from './SecondPerson';
-import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest, Sums } from './shared';
 import { StatusChecks, Submissions } from './claimSending';
 import { entryReason, inOrder, useReverseWriteOff } from './Ledger';
 import type { Charge, Claim, ClaimDetail, ClaimSource, LedgerEntry, RemitLine } from './types';
@@ -150,21 +150,20 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const tabLabel = (words: string, n?: number) => <>{words}{n ? <Count n={n} /> : null}</>;
   const attach = attachments.find((a) => a.id === sending);
   return (
-    <Page>
-      <Head tab="Claim" back={back} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
-        about={<span><b className="bl-head-sum"><Money value={claim.total_charge} /></b> <Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
+    <Page className="bl-ground">
+      <Head tab="Claim" back={back} title={label(claim, 'member_id', 'Member')} status={<ClaimTags claim={claim} />}
+        about={<span>Claim {claim.number}, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={[...situations, twice]} />
-      <ClaimStages claim={claim} submission={latest} />
+      <Sums of={[
+        ['Charged', <Money key="c" value={claim.total_charge} />], !claim.adjudicated_at && ['Expected', <Money key="e" value={claim.total_expected} />], claim.adjudicated_at && ['Paid', <Money key="p" value={claim.total_paid} />], paidEarlier > 0.005 && ['Paid on the original', <Link key="pe" to={paths.claim(String(claim.original_claim_id))}><Money value={paidEarlier} /></Link>],
+        Number(claim.total_adjusted) !== 0 && ['Adjusted', <Money key="a" value={claim.total_adjusted} />], Number(claim.patient_responsibility) !== 0 && ['Member owes', <Money key="m" value={claim.patient_responsibility} />], Number(claim.written_off) !== 0 && ['Written off', <Money key="w" value={claim.written_off} />], Boolean(claim.adjudicated_at) && ['Balance', <Money key="b" value={claim.balance} />, 'main'],
+      ]}><ClaimStages claim={claim} submission={latest} /></Sums>
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[{ key: 'claim', label: 'Claim' }, { key: 'forms', label: 'Forms' }, { key: 'sending', label: tabLabel('Submission', submissions.length + attachments.length) }, { key: 'payments', label: tabLabel('Payments', remittanceLines.length) }, { key: 'history', label: 'History' }]} />
       {tab === 'claim' && (
         <Columns side={<>
-          <Side title="Amounts"><Facts items={[
-            ['Charged', <Money key="c" value={claim.total_charge} />], ['Expected', <Money key="e" value={claim.total_expected} />], claim.adjudicated_at && ['Paid', <Money key="p" value={claim.total_paid} />], paidEarlier > 0.005 && ['Paid on the original', <Link key="pe" to={paths.claim(String(claim.original_claim_id))}><Money value={paidEarlier} /></Link>],
-            Number(claim.total_adjusted) !== 0 && ['Adjusted', <Money key="a" value={claim.total_adjusted} />], Number(claim.patient_responsibility) !== 0 && ['Member owes', <Money key="m" value={claim.patient_responsibility} />], Number(claim.written_off) !== 0 && ['Written off', <Money key="w" value={claim.written_off} />], ['Balance', <Money key="b" value={claim.balance} strong />],
-          ]} /></Side>
           <Side title="Details"><Facts items={[
-            ['Submission method', WAY_LABEL[way.way]], ['Billing type', pick('claim_form', claim.form)], claim.coverage_id && ['Coverage', <Link key="cov" to={paths.record('coverage', claim.coverage_id)}>{label(claim, 'coverage_id', 'Coverage')}</Link>], claim.contract_id && ['Contract', <Link key="con" to={placeOf('payer_contract', claim.contract_id)}>{label(claim, 'contract_id', 'Contract')}</Link>],
+            ['Member', <Link key="mem" to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>], claim.adjudicated_at && ['Expected', <Money key="e" value={claim.total_expected} />], ['Submission method', WAY_LABEL[way.way]], ['Billing type', pick('claim_form', claim.form)], claim.coverage_id && ['Coverage', <Link key="cov" to={paths.record('coverage', claim.coverage_id)}>{label(claim, 'coverage_id', 'Coverage')}</Link>], claim.contract_id && ['Contract', <Link key="con" to={placeOf('payer_contract', claim.contract_id)}>{label(claim, 'contract_id', 'Contract')}</Link>],
             ['Billing provider', <BillingProvider key="bp" claim={claim} />], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], plan_payment && ['Plan’s deadline to pay', <span key="pp">{formatDate(plan_payment.mostly_by)} for 9 of 10 clean claims, {formatDate(plan_payment.nearly_all_by)} for 99 of 100</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
             ['Prepared by', label(claim, 'prepared_by', '')], claim.approved_at && ['Approved by', label(claim, 'approved_by', '')], ...(claim.form === '837i' ? [] : extraFacts(claim, pick)), Boolean(claim.prior_payer_claim_number) && ['Corrects prior claim', String(claim.prior_payer_claim_number)], claim.notes && ['Notes', claim.notes], ['Tags', <ClaimTagPicker key="t" claim={claim} />],
           ]} /></Side>

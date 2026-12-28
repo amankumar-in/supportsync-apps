@@ -14,7 +14,7 @@ import { act } from '../cards/data';
 import { AckImportDrawer } from './AckImport';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { FILE_KIND, PayerFileDrawer, type PayerFileRow } from './PayerFile';
-import { ClaimStatus, count, FormDialog, label, Loaded, Money, NoAccess, paths, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { ClaimStatus, count, FormDialog, label, Loaded, Money, NoAccess, paths, ReasonModal, usePickLabel, type ReasonRequest, Sums } from './shared';
 import { BatchStatus } from './BatchesPage';
 import type { Batch, Transport } from './types';
 
@@ -26,7 +26,7 @@ interface SendResult { batch: Batch; results: Array<{ file: string; ok: boolean;
 export function BatchPage() {
   const { id } = useParams(); const { can } = useMeta(); const query = useBilling<BatchDetail>(['batch', id], id ? `/batches/${id}` : null);
   if (!can('claim.view')) return <Page><NoAccess what="see claim batches" /></Page>;
-  return <Page><Loaded query={query} rows={10} title="Could not load this batch">{(d) => <BatchView key={d.batch.id} detail={d} />}</Loaded></Page>;
+  return <Page className="bl-ground"><Loaded query={query} rows={10} title="Could not load this batch">{(d) => <BatchView key={d.batch.id} detail={d} />}</Loaded></Page>;
 }
 
 /** Where one claim of the batch stands, in one line: the last thing somebody said about it. */
@@ -66,10 +66,10 @@ function BatchView({ detail }: { detail: BatchDetail }) {
   const items = [now.can_send && others.length > 0 && !partly && { key: 'way', label: 'Change submission method', onClick: () => setAsk('way') }, can('billing.post') && now.can_send && { key: 'import', label: 'Import acknowledgment', onClick: () => setAsk('import') }, now.can_cancel && { key: 'cancel', danger: true, label: partly ? 'Remove unsent claims' : 'Cancel batch', onClick: cancel }].filter((x) => x !== false);
   return (
     <>
-      <Head tab="Batch" back={{ to: paths.batches, label: 'Batches' }} title={`Batch ${batch.number}`} status={<BatchStatus batch={batch} />} about={<>{label(batch, 'payer_id')}, {count(Number(batch.claim_count ?? 0), 'claim')}, {formatMoney(batch.total_charge)}</>}
+      <Head tab="Batch" back={{ to: paths.batches, label: 'Batches' }} title={`Batch ${batch.number}`} status={<BatchStatus batch={batch} />} about={<>{label(batch, 'payer_id')}</>}
         actions={<><MoreActions items={items} />{now.can_send ? <Button type="primary" disabled={way ? !way.ok : false} onClick={askSend}>{byHand ? 'Record upload' : partly ? 'Send the rest' : 'Send'}</Button> : can('billing.post') && batch.sent_at && !now.refused && <Button onClick={() => setAsk('import')}>Import acknowledgment</Button>}</>} />
       <Notice of={situations} />
-      {at !== null && <Stages label="Batch status" at={at} items={[{ key: 'made', label: 'Created', note: formatDateTime(batch.created_at) }, { key: 'sent', label: 'Submitted', note: batch.sent_at ? formatDateTime(batch.sent_at) : undefined }, { key: 'file', label: 'File read (999)', note: (now.refused ? 'Refused' : batch.ack_999_result) ?? undefined }, { key: 'claims', label: 'Claims answered (277CA)', note: now.refused ? undefined : Number(batch.accepted_count) || Number(batch.rejected_count) ? `${batch.accepted_count ?? 0} accepted, ${batch.rejected_count ?? 0} rejected` : undefined }]} />}
+      <Sums of={[['Charged', formatMoney(batch.total_charge)], ['Claims', Number(batch.claim_count ?? 0)], Number(batch.accepted_count) > 0 && ['Accepted', batch.accepted_count], Number(batch.rejected_count) > 0 && ['Rejected', batch.rejected_count, 'bad']]}>{at !== null && <Stages label="Batch status" at={at} items={[{ key: 'made', label: 'Created', note: formatDateTime(batch.created_at) }, { key: 'sent', label: 'Submitted', note: batch.sent_at ? formatDateTime(batch.sent_at) : undefined }, { key: 'file', label: 'File read (999)', note: (now.refused ? 'Refused' : batch.ack_999_result) ?? undefined }, { key: 'claims', label: 'Claims answered (277CA)', note: now.refused ? undefined : Number(batch.accepted_count) || Number(batch.rejected_count) ? `${batch.accepted_count ?? 0} accepted, ${batch.rejected_count ?? 0} rejected` : undefined }]} />}</Sums>
       <Columns side={<>
         <Side title="Files">{(files.data?.files ?? []).length ? <ul className="bl-files l-list l-grid l-g12">{files.data!.files.map((f) => <li key={`${f.source}-${f.id}`}>{mayOpen ? <button type="button" onClick={() => setFile(f)}>{FILE_KIND[f.kind] ?? f.kind}</button> : <b>{FILE_KIND[f.kind] ?? f.kind}</b>}<span className="ss-quiet">{f.direction === 'in' ? 'Received' : batch.sent_at ? 'Sent' : 'Created'} {formatDateTime(f.at)}</span>{f.direction === 'in' && <span className={f.attention ? 'bl-attention' : 'ss-quiet'}>{f.result}</span>}</li>)}</ul> : <p className="ss-quiet">{files.isLoading ? 'Loading' : 'None'}</p>}</Side>
         <Side title="Details"><Facts items={[

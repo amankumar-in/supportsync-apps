@@ -24,7 +24,7 @@ export function DepositsPage() {
   if (!allowed) return null;
   return (
     <PaymentsFrame actions={canPost && <><MoreActions items={[{ key: 'a', label: 'Add one deposit', onClick: () => setAsk('add') }]} /><Button type="primary" onClick={() => setAsk('import')}>Import bank file</Button></>}>
-      <div className="ss-list-toolbar"><States value={tab} onChange={() => setPage(1)} options={[{ value: 'open', label: 'To match', count: open.data?.total ?? 0 }, { value: 'matched', label: 'Matched' }, { value: 'all', label: 'All' }]} /></div>
+      <States value={tab} onChange={() => setPage(1)} options={[{ value: 'open', label: 'To match', count: open.data?.total ?? 0 }, { value: 'matched', label: 'Matched' }, { value: 'all', label: 'All' }]} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load deposits" /> : (
         <DataTable<RecordRow> opens={{ to: (r) => (r.remittance_id ? paths.remittance(String(r.remittance_id)) : paths.record('bank_deposit', r.id)) }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RecordRow[]} scroll={{ x: 'max-content' }} cards={['Amount', 'Description', 'Remittance']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'Every deposit is matched' : 'No bank deposits'} /> }}
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'deposit') }} columns={[

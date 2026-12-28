@@ -18,7 +18,7 @@ import { OpenLines, RemitLines, waitingCount } from './RemitLines';
 import { NotPaidTable, type NotPaid } from './RemitRoster';
 import { depositOff, isOpenDifference, isWaiting, plbWords, sum } from './remitShared';
 import { entryReason } from './Ledger';
-import { copyText, count, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, saveText, usePickLabel } from './shared';
+import { copyText, count, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, saveText, usePickLabel, Sums } from './shared';
 import type { LedgerEntry, Remittance, RemittanceDetail } from './types';
 
 const BACK = { to: paths.remittances, label: 'Remittances' }; const TABS = ['lines', 'unmatched', 'not-paid', 'payment', 'file'];
@@ -43,8 +43,8 @@ function Detail({ d }: { d: RemittanceDetail }) {
     message[out.held || out.unmatched ? 'warning' : 'success'](`${out.posted ? `${count(out.posted, 'line')} posted` : 'Nothing posted'}${work ? `, ${work} sent to Denials and follow-up` : ''}${out.held ? `, ${out.held} waiting for a correction` : ''}${out.unmatched ? `, ${out.unmatched} without a charge` : ''}`, 6);
   };
   return (
-    <Page>
-      <Head tab="Remittance" back={BACK} title={`Remittance ${r.number}`} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span><Money value={r.total_paid} /> from {label(r, 'payer_id', r.payer_name_on_file ?? 'the payer')}, {formatDate(r.payment_date)}</span>}
+    <Page className="bl-ground">
+      <Head tab="Remittance" back={BACK} title={label(r, 'payer_id', r.payer_name_on_file ?? 'Remittance')} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span>Remittance {r.number}, {formatDate(r.payment_date)}</span>}
         actions={<><MoreActions items={[...(canPost ? [{ key: 'dep', label: off === null ? 'Record deposit' : 'Change deposit', onClick: () => setAsk('deposit') }] : []), ...(canPost && left > 0.004 && r.payer_id ? [{ key: 'hold', label: 'Hold as unapplied money', onClick: () => setAsk('hold') }] : []), { key: 'print', label: 'Print', onClick: () => window.print() }, { key: 'rec', label: 'Full record', onClick: () => navigate(paths.record('remittance', r.id)) }]} />{canPost && ready > 0 && <Button type="primary" onClick={() => setPosting('all')}>Post {count(ready, 'line')}</Button>}</>} />
       <Notice of={[
         r.balanced === false && { tone: 'bad', title: r.source === '835' ? 'The payer’s figures don’t add up' : 'A line needs a correction', why: r.source === '835' ? 'The payment total doesn’t equal claims paid less adjustments. Ask the payer for a corrected remittance.' : 'Lines marked as posting errors wait until they are corrected.', details: (r.issues ?? []).length > 0 && <ul className="bl-plain">{r.issues!.map((x) => <li key={x}>{x}</li>)}</ul> },
@@ -54,8 +54,9 @@ function Detail({ d }: { d: RemittanceDetail }) {
         extra && { tone: 'warn', title: `${money(left)} of the payment is on no claim`, why: 'Hold it as unapplied money until you know what it’s for.', action: canPost && r.payer_id && <Button size="small" onClick={() => setAsk('hold')}>Hold money</Button> },
         off !== null && off !== 0 && { tone: 'warn', title: `The deposit is ${money(Math.abs(off))} ${off > 0 ? 'more' : 'less'} than the remittance`, why: 'Check the bank statement and the check number.' },
       ]} />
+      <Sums of={[['Paid', <Money key="p" value={r.total_paid} />], plb !== 0 && ['On claims', money(r.claims_paid ?? sum([...d.lines, ...d.unmatched].map((l) => l.paid)))], plb !== 0 && [plb < 0 ? 'Added by the payer' : 'Kept by the payer', money(Math.abs(plb))], ['Posted', money(r.posted ?? 0)], ['Not posted', money(Math.abs(left) > 0.004 ? left : 0), Math.abs(left) > 0.004 ? 'main' : undefined]]} />
       <Columns side={<>
-        <Side title="Payment"><Facts items={[['Paid', <Money key="p" value={r.total_paid} strong />], ['On claims', money(r.claims_paid ?? sum([...d.lines, ...d.unmatched].map((l) => l.paid)))], plb !== 0 && [plb < 0 ? 'Added by the payer' : 'Kept by the payer', money(Math.abs(plb))], ['Posted', money(r.posted ?? 0)], ['Not posted', Math.abs(left) > 0.004 ? money(left) : 'Nothing'], [pick('payment_method', r.payment_method) || 'Reference', r.payment_reference ?? 'No number'], ['Payment date', formatDate(r.payment_date)], r.issued_on ? ['Remittance date', formatDate(r.issued_on as string)] : false, ['Source', pick('remit_source', r.source)], r.payer_name_on_file && r.payer_name_on_file !== label(r, 'payer_id', '') && ['Payer’s name on it', r.payer_name_on_file], ['Added', `${formatDateTime(r.created_at)}${r._labels?.created_by ? `, ${r._labels.created_by}` : ''}`]]} /></Side>
+        <Side title="Payment"><Facts items={[[pick('payment_method', r.payment_method) || 'Reference', r.payment_reference ?? 'No number'], ['Payment date', formatDate(r.payment_date)], r.issued_on ? ['Remittance date', formatDate(r.issued_on as string)] : false, ['Source', pick('remit_source', r.source)], r.payer_name_on_file && r.payer_name_on_file !== label(r, 'payer_id', '') && ['Payer’s name on it', r.payer_name_on_file], ['Added', `${formatDateTime(r.created_at)}${r._labels?.created_by ? `, ${r._labels.created_by}` : ''}`]]} /></Side>
         <Side title="Bank deposit" extra={canPost && <Button size="small" type="text" onClick={() => setAsk('deposit')}>{off === null ? 'Record' : 'Change'}</Button>}>{off === null ? <p className="bl-under">No deposit yet</p> : <Facts items={[['Amount', money(r.deposit_amount)], ['Date', formatDate(r.deposit_date)], r.deposit_reference && ['Reference', r.deposit_reference]]} />}</Side>
         {r.notes && <Side title="Notes"><p className="ss-longtext">{r.notes}</p></Side>}
       </>}>

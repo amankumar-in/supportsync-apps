@@ -12,7 +12,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyDay, agencyToday, formatDate, formatMoney, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useRecords } from '../../lib/records';
+import { useAggregate, useRecords } from '../../lib/records';
 import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
@@ -24,7 +24,7 @@ import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
-import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, ClaimStatus, usePhone, usePickLabel, useListExport } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, ClaimStatus, usePhone, usePickLabel, useListExport, Who } from './shared';
 import type { Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -91,6 +91,10 @@ function ClaimList() {
   const sites = useAll('site', { sort: [{ field: 'name', dir: 'asc' }] });
   const rows = (list.data?.records ?? []) as Claim[]; const filtered = Boolean(q || KEYS.some((k) => p[k])); const total = list.data?.total ?? 0; const countOf = (...states: string[]) => states.reduce((s, x) => s + Number(queue.data?.claims.find((c) => c.status === x)?.count ?? 0), 0);
 
+  // The money of each state. A count without an amount is shown alone, for people who may not see amounts.
+  const seesMoney = can('rate.view'); const quiet = useAggregate('claim', { filters: stateFilters('no_response', silentDays), sums: ['total_charge'] }, seesMoney); const open = useAggregate('claim', { filters: stateFilters('balance', silentDays), sums: ['balance'] }, seesMoney);
+  const sumOf = (...states: string[]) => (seesMoney ? states.reduce((s, x) => s + Number(queue.data?.claims.find((c) => c.status === x)?.amount ?? 0), 0) : null); const added = (q: typeof quiet, field: string) => (seesMoney ? Number(q.data?.rows[0]?.sums?.[field] ?? 0) : null);
+
   const work = async (key: string, run: () => Promise<unknown>) => { setBusy(key); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); refresh(); } };
   const recheck = (claims: Claim[]) => work('check', async () => { const all: Checked[] = []; for (let i = 0; i < claims.length; i += 200) all.push(...(await act<{ results: Checked[] }>('recheck_claims', { claim_ids: claims.slice(i, i + 200).map((c) => c.id) })).results); setChecked(all); });
   const askStatus = (claims: Claim[] | null) => work('status', async () => {
@@ -104,8 +108,7 @@ function ClaimList() {
 
   const before = ['draft', 'approved', 'rejected'].includes(tab); const sent = ['submitted', 'no_response', 'rejected'].includes(tab);
   const columns: NonNullable<TableProps<Claim>['columns']> = [
-    { title: 'Claim', key: 'number', render: (_, r) => <><b className="ss-keep">{r.number}</b>{kindOf(r) && <span className="bl-under">{kindOf(r)}</span>}</> },
-    { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
+    { title: 'Member', key: 'member', render: (_, r) => <Who name={label(r, 'member_id')} under={[r.number, kindOf(r)].filter(Boolean).join(' · ')} /> },
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id') },
     { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
     ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <ClaimStatus claim={r} /> }] : []),
@@ -141,7 +144,7 @@ function ClaimList() {
   return (
     <ClaimsFrame actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
         ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>}>
-      <States value={tab} go={go} options={[{ value: 'draft', label: 'Drafts', count: countOf('draft') }, { value: 'approved', label: 'Approved', count: countOf('approved') }, { value: 'submitted', label: 'With the payer', count: countOf(...WITH_PAYER) }, { value: 'rejected', label: 'Rejected', count: countOf('rejected'), late: true }, { value: 'no_response', label: 'No answer', count: silent.data?.total, late: true }, { value: 'balance', label: 'Open balance', count: owing.data?.total }, { value: 'all', label: 'All' }]} />
+      <States value={tab} go={go} options={[{ value: 'draft', label: 'Drafts', count: countOf('draft'), sum: sumOf('draft') }, { value: 'approved', label: 'Approved', count: countOf('approved'), sum: sumOf('approved') }, { value: 'submitted', label: 'With the payer', count: countOf(...WITH_PAYER), sum: sumOf(...WITH_PAYER) }, { value: 'rejected', label: 'Rejected', count: countOf('rejected'), sum: sumOf('rejected'), late: true }, { value: 'no_response', label: 'No answer', count: silent.data?.total, sum: added(quiet, 'total_charge'), late: true }, { value: 'balance', label: 'Open balance', count: owing.data?.total, sum: added(open, 'balance') }, { value: 'all', label: 'All' }]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search claims" aria-label="Search claims" value={text} onChange={(e) => setText(e.target.value)} />
         {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}
@@ -161,7 +164,7 @@ function ClaimList() {
       )}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
         <DataTable<Claim> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.claim(r.id) }}
-          cards={before && tab !== 'rejected' ? ['Member', 'Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Member', 'Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Member', 'Balance', 'Paid', 'Payer'] : ['Member', 'Last answer', 'Sent', 'Charged', 'Payer']}
+          cards={before && tab !== 'rejected' ? ['Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Balance', 'Paid', 'Payer'] : ['Last answer', 'Sent', 'Charged', 'Payer']}
           rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
           locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}
           pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'claim') }} />

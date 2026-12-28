@@ -28,7 +28,7 @@ import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type Cha
 import { ChargeRules } from './BillingRules';
 import { GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
-import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport, Who } from './shared';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
 import { STANDS } from './Period';
 import type { Charge } from './types';
@@ -90,6 +90,7 @@ function ChargeList() {
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] });
   const rows = (list.data?.records ?? []) as Charge[]; const named = rows[0]; const filtered = Boolean(q || Object.values(p).some(Boolean));
 
+  const seesMoney = can('rate.view');
   const work = async (key: string, run: () => Promise<unknown>) => { setBusy(key); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
   const build = (body: Record<string, unknown>) => work('build', async () => { const r = await billingPost<BuildResult>('/claims/build', body); refresh(); setChosen([]); if (r.claims.length) setBuilt(r); else message.warning(r.skipped[0]?.reason ?? 'No claims created.'); });
   const buildAll = () => modal.confirm({ title: 'Create claims from ready charges?', okText: 'Create claims', content: `${count((c?.ready ?? 0) + (approval ? 0 : c?.encounter_only ?? 0), 'charge')}${p.payer || p.program || p.member ? ', limited by your filters,' : ''} become draft claims, grouped as each contract says. Nothing is sent.`, onOk: () => build({ ...askedPayerBody(p.payer), ...(p.program ? { programId: p.program } : {}), ...(p.member ? { memberId: p.member } : {}) }) });
@@ -101,12 +102,12 @@ function ChargeList() {
   const many = (name: string, charges: Charge[], word: string) => work(name, async () => { await step(name, { charge_ids: charges.map((x) => x.id) }, word); setChosen([]); });
 
   const columns: NonNullable<TableProps<Charge>['columns']> = [
-    { title: 'Charge', key: 'number', render: (_, r) => <b>{r.number}</b> },
-    { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
-    { title: 'Date of service', key: 'date', render: (_, r) => formatDate(r.service_date) },
-    { title: 'Code', key: 'code', render: (_, r) => <Service row={r} short none={r.charge_label ?? 'No code'} /> },
+    { title: 'Member', key: 'member', render: (_, r) => <Who name={label(r, 'member_id')} under={r.number} /> },
+    ...(tab === 'held' ? [] : [{ title: 'Date of service', key: 'date', render: (_: unknown, r: Charge) => formatDate(r.service_date) }, { title: 'Code', key: 'code', render: (_: unknown, r: Charge) => <Service row={r} short none={r.charge_label ?? 'No code'} /> }]),
     ...(tab === 'held' ? [] : [{ title: 'Units', key: 'units', align: 'right' as const, render: (_: unknown, r: Charge) => r.units }]),
     ...(tab === 'held' ? [{ title: 'What is missing', key: 'needs', render: (_: unknown, r: Charge) => { const all = blocking(r); return <span className="bl-needs">{all[0]?.message ?? pick('hold_reason', r.hold_reason) ?? r.hold_detail}{all.length + warningsOf(r).length > 1 && <b> and {all.length + warningsOf(r).length - 1} more</b>}</span>; } }, { title: 'On hold', key: 'age', render: (_: unknown, r: Charge) => <AgeTag since={r.held_at} /> }] : []),
+    // What holds the charge comes before what it was for.
+    ...(tab === 'held' ? [{ title: 'Date of service', key: 'date', render: (_: unknown, r: Charge) => formatDate(r.service_date) }, { title: 'Code', key: 'code', render: (_: unknown, r: Charge) => <Service row={r} short none={r.charge_label ?? 'No code'} /> }] : []),
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', 'None') },
     ...(tab === 'held' ? [] : [{ title: 'Rendering provider', key: 'staff', render: (_: unknown, r: Charge) => label(r, 'rendering_user_id', '') }]),
     { title: 'Charge amount', key: 'charge', align: 'right', render: (_, r) => <Money value={r.charge} /> },
@@ -136,7 +137,7 @@ function ChargeList() {
           ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Recheck held charges', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && chosen.length === 0 && <Button type="primary" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
       </>}>
-      <States<Tab> value={tab} go={go} options={[...(approval || tab === 'approve' ? [{ value: 'approve' as const, label: 'To approve', count: c?.to_approve }] : [false as const]), { value: 'ready' as const, label: 'Ready to bill', count: c?.ready }, { value: 'held' as const, label: 'On hold', count: c?.held }, { value: 'missing' as const, label: 'Missing' }, { value: 'deadline' as const, label: 'Filing deadline', count: c?.deadline_risk, late: true }, ...(c?.encounter_only || tab === 'encounter_only' ? [{ value: 'encounter_only' as const, label: 'Reported only', count: c?.encounter_only }] : [false as const]), { value: 'on_claim' as const, label: 'On claim' }, { value: 'billed' as const, label: 'Finished' }, { value: 'non_billable' as const, label: 'Not billable' }, { value: 'all' as const, label: 'All' }]} />
+      <States<Tab> value={tab} go={go} options={[...(approval || tab === 'approve' ? [{ value: 'approve' as const, label: 'To approve', count: c?.to_approve }] : [false as const]), { value: 'ready' as const, label: 'Ready to bill', count: c?.ready, sum: seesMoney ? c?.ready_amount ?? 0 : null }, { value: 'held' as const, label: 'On hold', count: c?.held, sum: seesMoney ? c?.held_amount ?? 0 : null }, { value: 'missing' as const, label: 'Missing' }, { value: 'deadline' as const, label: 'Filing deadline', count: c?.deadline_risk, late: true }, ...(c?.encounter_only || tab === 'encounter_only' ? [{ value: 'encounter_only' as const, label: 'Reported only', count: c?.encounter_only }] : [false as const]), { value: 'on_claim' as const, label: 'On claim' }, { value: 'billed' as const, label: 'Finished' }, { value: 'non_billable' as const, label: 'Not billable' }, { value: 'all' as const, label: 'All' }]} />
       {tab === 'missing' ? <MissingCharges /> : tab === 'non_billable' ? <NotBillable onOpen={(id) => update({ charge: id })} /> : (
         <>
           <div className="ss-list-toolbar">
@@ -155,7 +156,7 @@ function ChargeList() {
             </div>
           )}
           {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load charges" /> : (
-            <DataTable<Charge> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ run: (r) => update({ charge: r.id }), to: (r) => `${paths.charges}?tab=${tab}&charge=${r.id}` }} cards={tab === 'held' ? ['Member', 'What is missing', 'On hold', 'Date of service'] : ['Member', 'Date of service', 'Code', 'Charge amount']}
+            <DataTable<Charge> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ run: (r) => update({ charge: r.id }), to: (r) => `${paths.charges}?tab=${tab}&charge=${r.id}` }} cards={tab === 'held' ? ['What is missing', 'On hold', 'Date of service'] : ['Date of service', 'Code', 'Charge amount']}
               rowSelection={canEdit || canBuild ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
               locale={{ emptyText: <Nothing title={filtered ? 'No charges found' : EMPTY[tab]} /> }} pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: (list.data?.total ?? 0) <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'charge') }} />
           )}

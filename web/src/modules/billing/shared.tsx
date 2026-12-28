@@ -30,6 +30,14 @@ export function Money({ value, strong, muted }: { value: unknown; strong?: boole
   return <span className={`ss-num l-nowrap${strong ? ' l-strong' : ''}${muted ? ' l-faint' : ''}`}>{money(value)}</span>;
 }
 
+/** What the page is about in money, above everything else: large figures in a row, with the stages of the record under them. */
+export const Sums = ({ of, children }: { of: Array<[ReactNode, ReactNode, ('bad' | 'main')?] | false | null | undefined | 0 | ''>; children?: ReactNode }) => (
+  <section className="bl-sums"><dl>{of.filter((x): x is [ReactNode, ReactNode, ('bad' | 'main')?] => Boolean(x)).map(([name, value, tone], i) => <div key={i} className={tone ? `is-${tone}` : undefined}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>{children}</section>
+);
+
+/** The first column of a list of claims, charges and denials: whose it is, and under it the number that people read to a payer. */
+export const Who = ({ name, under }: { name: ReactNode; under?: ReactNode }) => <span className="bl-who"><b>{name}</b>{under && <small>{under}</small>}</span>;
+
 /** Code and modifiers of a charge the way billers write them: "G9012 U2 GQ". */
 export interface Coded { service_code?: unknown; revenue_code?: unknown; modifier_1?: unknown; modifier_2?: unknown; modifier_3?: unknown; modifier_4?: unknown; modifiers?: unknown }
 export const codeText = (row: Coded) =>
@@ -80,12 +88,9 @@ export function deadlineInfo(date: string | null | undefined, warnDays = 30): { 
 export function DeadlineTag({ date, warnDays, showDate = true }: { date: string | null | undefined; warnDays?: number; showDate?: boolean }) {
   const info = deadlineInfo(date, warnDays);
   if (info.tone === 'none') return <span className="ss-quiet">{info.text}</span>;
-  return (
-    <span className="l-mid l-iflex l-wrap l-g6">
-      {showDate && <span className="ss-keep">{formatDate(date)}</span>}
-      {info.tone === 'ok' ? (!showDate && <span className="ss-quiet">{info.text}</span>) : <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status>}
-    </span>
-  );
+  const words = <span className={info.tone === 'late' ? 'bl-tone is-bad' : info.tone === 'warn' ? 'bl-tone is-warn' : 'ss-quiet'}>{info.text}</span>;
+  // The day, and under it how long that is once it comes near: one look down the column finds what is urgent.
+  return showDate ? <span className="bl-day"><span className="ss-keep">{formatDate(date)}</span>{info.tone !== 'ok' && words}</span> : words;
 }
 /** Beside the title: only when the day is near or past. The day itself stands among the facts. */
 export function DueSoon({ date }: { date: string | null | undefined }) { const info = deadlineInfo(date, 14); return info.tone === 'late' || info.tone === 'warn' ? <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status> : null; }
@@ -94,7 +99,7 @@ export function AgeTag({ since }: { since: string | null | undefined }) {
   if (!since) return null;
   const days = Math.max(0, agencyDay().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));
   const words = days === 0 ? 'Today' : count(days, 'day');
-  return days > 30 ? <Status tone={days > 60 ? 'bad' : 'warn'}>{words}</Status> : <span className="ss-keep">{words}</span>;
+  return days > 30 ? <span className={`ss-keep bl-tone ${days > 60 ? 'is-bad' : 'is-warn'}`}>{words}</span> : <span className="ss-keep">{words}</span>;
 }
 
 // ----- Payer reason codes in plain words -----

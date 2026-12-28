@@ -2,7 +2,7 @@
 // claim products: rejections stand grouped by reason, so that claims with the same fault are put right together.
 import { withQuery } from '../../platform/Views';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, Tabs, type MenuProps, type TableProps } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, type MenuProps, type TableProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -14,14 +14,15 @@ import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page } from '../../ui/Page';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { AGE_BANDS, DEADLINES, inTab, isOpen, KEYS, logAction, patchItem, TAB_FILTERS, TABS, toFilters, type FilterKey, type FollowUpFilters, type FollowUpTab } from './followUpData';
 import { NoteDialog } from './FollowUpWork';
+import { BillFrame, States } from './PaymentsFrame';
 import { Playbook } from './PlaybookPage';
 import { RebillModal } from './Rebill';
 import { RejectionList, useRejections } from './RejectionList';
-import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, usePhone, usePickLabel, useListExport } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, usePhone, usePickLabel, useListExport, Who } from './shared';
 import type { Claim, WorkItem } from './types';
 import { WriteOffMany } from './WriteOff';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -36,7 +37,7 @@ export function FollowUpPage() {
   if (item) return <Navigate replace to={paths.followUpItem(item)} />;
   if (moved) return <Navigate replace to={moved} />;
   // Who may read the playbook and not the worklist sees the playbook alone, as on its old page.
-  return can('work_item.view') ? <Worklist /> : can('denial_playbook.view') ? <Page className="ss-list"><Head title="Denials and follow-up" about="Playbook" /><Playbook /></Page> : <Page><NoAccess what="see denials and follow-up" /></Page>;
+  return can('work_item.view') ? <Worklist /> : can('denial_playbook.view') ? <BillFrame title="Denials and follow-up" about="Playbook"><Playbook /></BillFrame> : <Page><NoAccess what="see denials and follow-up" /></Page>;
 }
 
 function Worklist() {
@@ -47,7 +48,7 @@ function Worklist() {
   const update = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('type'); for (const [k, v] of Object.entries({ tab, ...changes })) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); setChosen([]); };
   const sortKey = params.get('sort') ?? (tab === 'closed' ? '-resolved_at' : 'deadline'); const down = sortKey.startsWith('-'); const sortField = sortKey.replace(/^-/, ''); const sort: Sort[] = [{ field: sortField, dir: down ? 'desc' : 'asc' }, { field: 'number', dir: 'asc' }];
   const payers = usePayers(); const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); const filters = [...TAB_FILTERS[tab], ...payers.filter(p.payer), ...toFilters(p)]; const files = useListExport(); const listParams = { q: q || undefined, filters, sort };
-  const list = useRecords('work_item', { ...listParams, page, pageSize }, !grouped); const totals = useAggregate('work_item', { groupBy: ['type', 'status'] }); const rejections = useRejections(p.payer ?? null, q, can('claim.view')); const everyRejection = useRejections(null, '', can('claim.view'));
+  const list = useRecords('work_item', { ...listParams, page, pageSize }, !grouped); const totals = useAggregate('work_item', { groupBy: ['type', 'status'], ...(can('rate.view') ? { sums: ['amount'] } : {}) }); const rejections = useRejections(p.payer ?? null, q, can('claim.view')); const everyRejection = useRejections(null, '', can('claim.view'));
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view'));
   const views = useQuery({ queryKey: ['views', 'work_item'], queryFn: () => api<{ views: SavedView[] }>('/api/o/work_item/views') }); const saved = (views.data?.views ?? []).filter((v) => ((v.config as { followUp?: ViewState }).followUp?.tab as string | undefined) && TABS.includes((v.config as { followUp: ViewState }).followUp.tab)); const viewing = saved.find((v) => v.id === params.get('view_id'));
   const rows = (list.data?.records ?? []) as WorkItem[]; const total = list.data?.total ?? 0; const n = (t: FollowUpTab) => (totals.data?.rows ?? []).filter((r) => inTab(t, String(r.groups[0]), String(r.groups[1]))).reduce((s, r) => s + r.value, 0);
@@ -73,14 +74,14 @@ function Worklist() {
 
   const sorted = (field: string) => ({ sorter: true as const, sortOrder: sortField === field ? (down ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false });
   const columns: NonNullable<TableProps<WorkItem>['columns']> = [
-    { title: 'Item', key: 'number', render: (_, r) => <><b className="ss-keep">{r.number}</b>{(tab === 'open' || tab === 'closed' || tab === 'appealed') && <span className="bl-under">{pick('work_item_type', r.type)}</span>}</> },
-    { title: 'Member', key: 'member', render: (_, r) => <><span className="ss-keep">{label(r, 'member_id', 'No member')}</span><span className="bl-under">{label(r, 'claim_id', '')}</span></> }, { title: 'Payer', key: 'payer', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', '')}</span> },
+    { title: 'Member', key: 'member', render: (_, r) => <Who name={label(r, 'member_id', 'No member')} under={[tab === 'open' || tab === 'closed' || tab === 'appealed' ? pick('work_item_type', r.type) : null, label(r, 'claim_id', '') || r.number, rows.some((o) => o !== r && o.claim_id && o.claim_id === r.claim_id) ? label(r, 'service_line_id', '') : null].filter(Boolean).join(' · ')} /> }, { title: 'Payer', key: 'payer', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', '')}</span> },
     { title: 'Payer’s reason', key: 'reason', render: (_, r) => <span className="bl-needs">{r.payer_reason_text ?? r.payer_reason_codes ?? 'None given'}</span> },
     ...(tab === 'closed' ? [{ title: 'Outcome', key: 'outcome', render: (_: unknown, r: WorkItem) => String(r.outcome ?? '').replace(' · ', ', ') }, { title: 'Closed', key: 'resolved_at', ...sorted('resolved_at'), render: (_: unknown, r: WorkItem) => formatDate(r.resolved_at) }]
-      : [{ title: tab === 'appealed' ? 'Next follow-up' : 'Deadline', key: tab === 'appealed' ? 'follow_up_on' : 'deadline', ...sorted(tab === 'appealed' ? 'follow_up_on' : 'deadline'), render: (_: unknown, r: WorkItem) => <DeadlineTag date={tab === 'appealed' || r.status === 'appealed' ? r.follow_up_on : r.deadline} warnDays={14} /> }, { title: 'Age', key: 'received_on', ...sorted('received_on'), render: (_: unknown, r: WorkItem) => <AgeTag since={r.received_on} /> }, ...(tab === 'appealed' ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, r: WorkItem) => <PickTag list="work_item_status" value={r.status} /> }])]),
+      : [{ title: tab === 'appealed' ? 'Next follow-up' : 'Deadline', key: tab === 'appealed' ? 'follow_up_on' : 'deadline', ...sorted(tab === 'appealed' ? 'follow_up_on' : 'deadline'), render: (_: unknown, r: WorkItem) => <DeadlineTag date={tab === 'appealed' || r.status === 'appealed' ? r.follow_up_on : r.deadline} warnDays={14} /> }, { title: 'Age', key: 'received_on', ...sorted('received_on'), render: (_: unknown, r: WorkItem) => <AgeTag since={r.received_on} /> }, ...(tab === 'appealed' || rows.every((r) => r.status === 'open') ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, r: WorkItem) => <PickTag list="work_item_status" value={r.status} /> }])]),
     { title: 'Assigned to', key: 'owner', render: (_, r) => label(r, 'assignee_id', 'Unassigned') }, { title: 'Amount', key: 'amount', align: 'right', ...sorted('amount'), render: (_, r) => <Money value={r.amount} strong /> },
   ];
-  const tabOf = (t: FollowUpTab, words: string, late?: boolean) => { const k = t === 'closed' ? 0 : t === 'rejection' && can('claim.view') ? everyRejection.data?.claims ?? 0 : n(t); return { key: t, label: <>{words}{k ? <Count n={k} tone={late ? 'late' : undefined} /> : null}</> }; };
+  const seesMoney = can('rate.view'); const worth = (t: FollowUpTab) => (!seesMoney ? null : t === 'rejection' && can('claim.view') ? Number(everyRejection.data?.amount ?? 0) : (totals.data?.rows ?? []).filter((r) => inTab(t, String(r.groups[0]), String(r.groups[1]))).reduce((s, r) => s + Number(r.sums?.amount ?? 0), 0));
+  const stateOf = (t: FollowUpTab, words: string, late?: boolean) => ({ value: t, label: words, late, sum: worth(t), count: t === 'rejection' && can('claim.view') ? everyRejection.data?.claims ?? 0 : n(t) });
   const menu = [
     ...files('work_item', listParams, ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'payer_reason_text', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id', 'follow_up_on', 'outcome', 'recovered'],
       ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id']), { type: 'divider' as const },
@@ -88,9 +89,8 @@ function Worklist() {
   ].filter((x, i, all) => !('type' in x) || i < all.length - 1) as NonNullable<MenuProps['items']>;
   const sum = chosen.reduce((s, r) => s + Number(r.amount ?? 0), 0);
   return (
-    <Page className="ss-list">
-      <Head title="Denials and follow-up" about={book ? undefined : viewing?.name} actions={!book && <MoreActions items={menu} />} />
-      <Tabs className="ss-view-tabs" activeKey={book ? 'playbook' : tab} onChange={(t) => update({ tab: t, sort: null, view_id: null })} items={[tabOf('open', 'All open'), tabOf('rejection', 'Rejections', true), tabOf('denial', 'Denials', true), tabOf('underpayment', 'Underpayments'), tabOf('no_response', 'No answer'), tabOf('appealed', 'Appealed'), tabOf('closed', 'Closed'), ...(can('denial_playbook.view') ? [{ key: 'playbook', label: 'Playbook' }] : [])]} />
+    <BillFrame title="Denials and follow-up" about={book ? undefined : viewing?.name} actions={!book && <MoreActions items={menu} />}>
+      <States<FollowUpTab | 'playbook'> value={book ? 'playbook' : tab} go={(t) => update({ tab: t, sort: null, view_id: null })} options={[stateOf('open', 'All open'), stateOf('rejection', 'Rejections', true), stateOf('denial', 'Denials', true), stateOf('underpayment', 'Underpayments'), stateOf('no_response', 'No answer'), stateOf('appealed', 'Appealed'), { value: 'closed', label: 'Closed' }, can('denial_playbook.view') && { value: 'playbook' as const, label: 'Playbook' }]} />
       {book ? <Playbook /> : <>
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={grouped ? 'Search claims' : 'Search follow-up'} aria-label={grouped ? 'Search claims' : 'Search follow-up'} value={text} onChange={(e) => setText(e.target.value)} />
@@ -107,7 +107,7 @@ function Worklist() {
         </div>
       )}
       {grouped ? <RejectionList query={rejections} filtered={filtered} /> : list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load follow-up" /> : (
-        <DataTable<WorkItem> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={['Member', 'Payer’s reason', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
+        <DataTable<WorkItem> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={['Payer’s reason', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
           onChange={(_, __, s, extra) => { if (extra.action !== 'sort' || Array.isArray(s)) return; update({ sort: s.order ? `${s.order === 'descend' ? '-' : ''}${String(s.columnKey)}` : null }); }}
           rowSelection={canEdit || can('billing.correct') || can('billing.request_write_off') ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
           locale={{ emptyText: <Nothing title={filtered ? 'Nothing found' : EMPTY[tab]} /> }}
@@ -121,6 +121,6 @@ function Worklist() {
       {ask === 'save' && <FormDialog<{ name: string; shared?: boolean }> title="Save this view" ok="Save view" onClose={() => setAsk(null)} onSave={async (v) => { const state: ViewState = { tab, filters: Object.fromEntries(KEYS.filter((k) => p[k]).map((k) => [k, p[k]])), sort: sortKey }; await api('/api/o/work_item/views', { json: { name: v.name.trim(), shared: Boolean(v.shared), config: { followUp: state, filters, sort } } }); await client.invalidateQueries({ queryKey: ['views', 'work_item'] }); message.success('View saved'); }}>
         <Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={80} /></Form.Item>{can('setup.customize') && <Form.Item name="shared" valuePropName="checked"><Checkbox>Everyone at the agency sees it</Checkbox></Form.Item>}
       </FormDialog>}
-    </Page>
+    </BillFrame>
   );
 }
