@@ -6,6 +6,8 @@ import { useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { w } from '../lib/own-words';
 import { formatNumber } from '../lib/format';
+import { Chips, type ChipItem } from './Cards';
+import { Drop } from './Drop';
 import { ActsSlot, NameSlot } from './Frame';
 import { Icon } from './Icon';
 import { Head } from './Page';
@@ -24,6 +26,19 @@ export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: 
     </Dropdown>
   );
   return bar ? createPortal(shown, bar) : shown;
+}
+
+/** The views of a list that is a page of cards: chips with counts on the web. On a phone the top bar names the view with its count, and a press opens the others, so the list begins right under
+ *  its search (Quo's contacts and Attio's list on a phone, looked at on Mobbin). `help` goes along into the bar. */
+export function ListViews({ label, items, help, children }: { label: string; items: ChipItem[]; help?: ReactNode; /** What else stands over the list on the web; a phone has it behind Filter. */ children?: ReactNode }) {
+  const bar = useContext(NameSlot);
+  if (!bar) return <div className="ml-tools"><Chips label={label} items={items} />{children}</div>;
+  return <><ViewSwitch label={label} views={items.map((c) => ({ key: c.key, name: c.label, count: c.count, late: c.late }))} value={items.find((c) => c.on)?.key ?? ''} onChange={(key) => items.find((c) => c.key === key)?.onPick?.()} />{help && createPortal(help, bar)}</>;
+}
+
+/** What narrows a list that has no filters of its own fields, behind the same word and in the same panel as in every other list: each line a name and a short choice. */
+export function FilterLines({ lines, set, done }: { lines: Array<{ label: string; children: ReactNode }>; /** How many are not as they usually are. */ set: number; done?: string }) {
+  return <Drop end title="Filter" done={done} content={<div className="fl-panel"><div className="fl-picks">{lines.map((l) => <div key={l.label}><span>{l.label}</span>{l.children}</div>)}</div></div>}><Button type="text" icon={<Icon name="filter" />} className={set ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{set > 0 && <b>{set}</b>}</Button></Drop>;
 }
 
 /** A magnifier that becomes a field when pressed, and stays one while it holds words. On a phone it is a quiet field from the start. */

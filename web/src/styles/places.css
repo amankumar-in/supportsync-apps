@@ -56,4 +56,14 @@
 /* On a phone the line that opens the list of places names the place already; the title stays for a screen reader and the buttons close up. */
 @media (max-width: 900px) { .plc-head:not(.is-first) { justify-content: flex-end; min-height: 0; } .plc-main:not(.is-alone) > .plc-head > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (max-width: 900px) { .plc { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } .plc-parts, .plc-stack, .plc-two { gap: var(--ss-16); } }
+@media (max-width: 600px) {
+  .plc, .plc-main, .plc-parts, .plc-stack, .plc-two { gap: var(--ss-8); }
+  .plc { position: relative; }
+  .plc-now { width: calc(100% + var(--ss-pad) * 2); }
+  /* The arrow stands behind the name, so that the end of the line is free for the place's own signs: help and dots. A button in words has a line of its own. */
+  .plc-now > span { margin-inline-start: 0; }
+  .plc-head:not(.is-first) { gap: 0; }
+  .plc-main:not(.is-alone) > .plc-head:not(.is-first, :has(.plc-do .ant-btn:not(.ant-btn-icon-only))) { position: absolute; inset: 2px calc(var(--ss-8) * -1) auto auto; height: var(--ss-touch); }
+  .plc-main:not(.is-alone) > .plc-head:not(.is-first):has(.plc-do .ant-btn:not(.ant-btn-icon-only)) { gap: var(--ss-4); padding-block: var(--ss-4); }
+}
 @media print { .plc-side, .plc-now, .plc-do { display: none; } .plc { display: block; } }

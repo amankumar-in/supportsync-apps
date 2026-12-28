@@ -11,8 +11,10 @@ import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { ReviewDialog, type ReviewItem } from '../../portal/staff/ReviewDialog';
 import { todoAnswer } from '../../portal/staff/todo-words';
-import { Chips, Rows, type RowItem } from '../../ui/Cards';
+import { Rows, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
+import { ListViews } from '../../ui/ListBar';
+import { PlaceHelp } from '../help/PlaceHelp';
 import { Head, Nothing, Page, Panel, Status } from '../../ui/Page';
 import { Helped } from './GroupsPage';
 import '../../styles/member-list.css';
@@ -43,9 +45,9 @@ export function TodoQueuePage() {
     return { key: `${i.type}:${i.id}`, face: i.member_name, title: i.member_name, note: note(i), end: at || undefined, late: i.bucket === 'overdue', actions: act, ...(SENT.includes(i.bucket) ? { onClick: () => setOpen(i) } : { to: i.to }) };
   };
   return (
-    <Page cards>
+    <Page cards className="lk">
       <Helped place="todos"><Head title="Member to-dos" status={items.length > 0 && count('call') > 0 ? <Status tone="warn">{count('call') === 1 ? '1 person waits for a call' : `${count('call')} people wait for a call`}</Status> : undefined} /></Helped>
-      {items.length > 0 && <div className="ml-tools"><Chips label="What waits" items={[{ key: 'all', label: 'All', count: items.length, on: !asked, onPick: () => pick(null) }, ...KINDS.filter(([k]) => count(k) > 0 || k === asked).map(([key, label]) => ({ key, label, count: count(key), late: key === 'overdue', on: asked === key, onPick: () => pick(key) }))]} /></div>}
+      {items.length > 0 && <ListViews label="What waits" help={<PlaceHelp object="member" place="todos" />} items={[{ key: 'all', label: 'All', count: items.length, on: !asked, onPick: () => pick(null) }, ...KINDS.filter(([k]) => count(k) > 0 || k === asked).map(([key, label]) => ({ key, label, count: count(key), late: key === 'overdue', on: asked === key, onPick: () => pick(key) }))]} />}
       <Panel className="lk-card is-rows">
         {items.length > 8 && <div className="ss-list-toolbar lk-bar"><Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Member or to-do" aria-label="Search to-dos" value={words} onChange={(e) => setWords(e.target.value)} /></div>}
         {q.isLoading ? <Skeleton active /> : q.error ? <Nothing title="Could not load member to-dos" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing>

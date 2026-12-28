@@ -81,7 +81,7 @@ export function completeSets(sets: FilterSet[]): FilterSet[] {
 export const countFilters = (filters: Filter[], sets: FilterSet[]): number => filters.length + sets.reduce((n, s) => n + countFilters(s.filters, s.within ?? []), 0);
 
 /** `within`: filters in brackets, offered where the caller keeps them. */
-export function FilterBuilder({ inPanel, mustFill, object, only, filters, match, within, onChange, deep = 0, onRemove, start }: { /** In the filter panel of a list: one filter is two short lines, and the panel says how many there are and clears them. */ inPanel?: boolean; /** The list is acted on and someone tried to go on: a filter without a value says so. */ mustFill?: boolean; /** Opened to filter now: the list of fields stands open at once. */ start?: boolean; object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
+export function FilterBuilder({ lines, inPanel, mustFill, object, only, filters, match, within, onChange, deep = 0, onRemove, start }: { /** On a phone: what a list is usually narrowed by stands there as lines to press, and the rest behind one more line, never a lone box (Linktree's filters, looked at on Mobbin). */ lines?: boolean; /** In the filter panel of a list: one filter is two short lines, and the panel says how many there are and clears them. */ inPanel?: boolean; /** The list is acted on and someone tried to go on: a filter without a value says so. */ mustFill?: boolean; /** Opened to filter now: the list of fields stands open at once. */ start?: boolean; object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
   const { object: getObject } = useMeta();
   const def = getObject(object)!;
   const fields = filterableFields(def).filter((f) => !only || only.includes(f.key));
@@ -90,13 +90,15 @@ export function FilterBuilder({ inPanel, mustFill, object, only, filters, match,
   const fresh = (): Filter => ({ field: first.key, op: OPS[opKind(first)]![0]!.value });
   // What people narrow a list by stands first; every other field follows, in the record's own order.
   const usual = [def.stageField, 'status', 'stage', 'case_stages', 'care_manager_id', 'assignee_id', 'programs', 'program_id', 'due_date', 'deadline', 'primary_payer', 'payer_id', 'owner_id'];
+  const oftenOf = (all: typeof fields) => usual.flatMap((k, i) => (usual.indexOf(k) === i ? all.filter((f) => f.key === k) : [])).slice(0, 5);
   const choices = (all: typeof fields): Array<{ value: string; label: string }> => {
-    const often = usual.flatMap((k, i) => (usual.indexOf(k) === i ? all.filter((f) => f.key === k) : [])).slice(0, 5);
+    const often = oftenOf(all);
     const said = (list: typeof fields) => list.map((f) => ({ value: f.key, label: f.label }));
     return (often.length && all.length > often.length + 3 ? [{ label: 'Often used', options: said(often) }, { label: 'All fields', options: said(all.filter((f) => !often.includes(f))) }] : said(all)) as Array<{ value: string; label: string }>;
   };
   const update = (index: number, patch: Partial<Filter>) => onChange(filters.map((f, i) => (i === index ? { ...f, ...patch } : f)), match, sets);
   const setSets = (next: FilterSet[]) => onChange(filters, match, next);
+  const open = fields.filter((f) => !f.offFilters); const add = (key: string) => onChange([...filters, { field: key, op: OPS[opKind(byKey.get(key)!)]![0]!.value }], match, sets);
 
   return (
     <div className={deep ? 'ss-filter-set' : inPanel ? 'ss-filter-builder is-panel' : 'ss-filter-builder'} role={deep ? 'group' : undefined} aria-label={deep ? 'Filter group' : undefined}>
@@ -107,9 +109,10 @@ export function FilterBuilder({ inPanel, mustFill, object, only, filters, match,
           {onRemove && <Button type="text" size="small" icon={<Icon name="trash" />} aria-label="Remove group" onClick={onRemove} />}
         </div>
       )}
-      {!filters.length && !sets.length && (start
+      {!filters.length && !sets.length && !lines && (start
         ? <Select className="ss-filter-field" autoFocus defaultOpen showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a field" aria-label="Field" options={choices(fields.filter((f) => !f.offFilters))} onChange={(key: string) => onChange([{ field: key, op: OPS[opKind(byKey.get(key)!)]![0]!.value }], match, sets)} />
         : !inPanel && <Typography.Text type="secondary">No filters</Typography.Text>)}
+      {lines && start && !filters.length && !sets.length && <ul className="fl-lines">{oftenOf(open).map((f) => <li key={f.key}><button type="button" onClick={() => add(f.key)}>{f.label}<Icon name="right" size={16} /></button></li>)}</ul>}
       {filters.map((filter, index) => {
         const field = byKey.get(filter.field) ?? fields[0]!;
         const ops = OPS[opKind(field)]!;
@@ -134,11 +137,12 @@ export function FilterBuilder({ inPanel, mustFill, object, only, filters, match,
         <FilterBuilder key={index} object={object} only={only} filters={set.filters} match={set.match ?? 'and'} within={set.within ?? []} deep={deep + 1}
           onChange={(f, m, w) => setSets(sets.map((s, i) => (i === index ? { filters: f, match: m, ...(w.length ? { within: w } : {}) } : s)))} onRemove={() => setSets(sets.filter((_, i) => i !== index))} />
       ))}
-      <div className="ss-filter-actions">
-        {(!start || filters.length + sets.length > 0) && <Button size={deep ? 'small' : undefined} type={inPanel ? 'text' : undefined} icon={<Icon name="plus" />} onClick={() => onChange([...filters, fresh()], match, sets)}>Add filter</Button>}
+      {lines && <div className="fl-other"><span>{start && !filters.length ? 'Something else' : 'Another filter'}</span><Select variant="borderless" value={null} placeholder="Choose a field" aria-label="Add a filter" showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={false} options={choices(open) as Array<{ value: string | null; label: string }>} onChange={(key: string | null) => { if (key) add(key); }} /></div>}
+      {(!lines || (within && filters.length + sets.length > 0)) && <div className="ss-filter-actions">
+        {!lines && (!start || filters.length + sets.length > 0) && <Button size={deep ? 'small' : undefined} type={inPanel ? 'text' : undefined} icon={<Icon name="plus" />} onClick={() => onChange([...filters, fresh()], match, sets)}>Add filter</Button>}
         {within && deep < 2 && filters.length + sets.length > 0 && <Button type="text" size={deep ? 'small' : undefined} icon={<Icon name="plus" />} onClick={() => setSets([...sets, { match: match === 'and' ? 'or' : 'and', filters: [fresh()] }])}>Add group</Button>}
         {!deep && !inPanel && filters.length + sets.length > 0 && <Button type="link" onClick={() => onChange([], 'and', [])}>Clear all</Button>}
-      </div>
+      </div>}
     </div>
   );
 }

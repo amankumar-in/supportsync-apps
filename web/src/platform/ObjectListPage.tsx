@@ -25,7 +25,7 @@ import { completeSets, countFilters, FilterBuilder, filterIsComplete } from './F
 import { Chosen, useMayChoose } from './list/Chosen';
 import { sharesWithAll, ViewDialog } from './list/Views';
 import { askedIn, GroupedRow, groupMarks, keepsWords, listWords, QuickFilters, summed, SumLine } from './list/parts';
-import { besides, LookChips, LookFilters, LookPicks, noFind, noOwn, noPicks, noViews, type AnyView } from './list/Look';
+import { besides, frontViews, LookChips, LookFilters, LookPicks, noFind, noOwn, noPicks, noViews, type AnyView } from './list/Look';
 import { Preview } from './list/Preview';
 import { Split } from '../ui/Split';
 import { restore, useUndo } from '../lib/undo';
@@ -35,6 +35,7 @@ import { StartImport } from '../modules/imports/StartImport';
 import { editableFields, RecordForm } from './RecordForm';
 import { searchBox } from '../ui/Choose';
 import { Drop } from '../ui/Drop';
+import { ViewSwitch } from '../ui/ListBar';
 import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page, Panel, TitleMark } from '../ui/Page';
@@ -406,8 +407,12 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   ];
   // A list that is a tab of its own page keeps its actions; a list inside one record does not.
   const [finding, setFinding] = useState(false); const inBar = Boolean(useContext(ActsSlot).el); const star = useContext(TitleMark); const nameSlot = useContext(NameSlot);
-  const more = <MoreActions items={items} folded={<>{!noCreate && !def.kept && !(embedded && fixedFilters) ? listActionFor(object) : null}{!embedded && star ? <div className="ls-star">{star(title ?? def.plural)}<span>Favorite</span></div> : null}</>} />;
-  const inName = Boolean(nameSlot) && !embedded; const big = wide || Boolean(look && !inName);
+  const inName = Boolean(nameSlot) && !embedded;
+  const mayKeep = mayChange && !saved?.config.locked; const canKeep = urlState && viewId !== 'viewed' && viewId !== 'linked' && activeView.always === undefined;
+  // Without the row of views, a phone keeps the list as it stands from the dots.
+  const keeps = inName && look && canKeep ? [...(dirty && mayKeep ? [{ key: 'save', icon: <Icon name="save" />, label: 'Save view', onClick: () => void saveView() }] : []), { key: 'keep', icon: <Icon name="save" />, label: 'Save this list as a view', onClick: () => setViewDialog('new') }, { type: 'divider' as const }] : [];
+  const more = <MoreActions items={[...keeps, ...items]} folded={<>{!noCreate && !def.kept && !(embedded && fixedFilters) ? listActionFor(object) : null}{!embedded && star ? <div className="ls-star">{star(title ?? def.plural)}<span>Favorite</span></div> : null}</>} />;
+  const big = wide || Boolean(look && !inName);
   // Inside a record the solid button belongs to the record.
   // A type that only its own steps make (kept) offers the step that makes one, where the module registered it, in place of the form.
   const create = !noCreate && can(`${object}.create`) && (def.kept ? (embedded && fixedFilters ? null : listActionFor(object)) : <Button type={embedded ? 'default' : big ? 'primary' : 'text'} icon={<Icon name="plus" />} className={big ? undefined : embedded ? 'ls-new' : 'ls-plus'} aria-label={called?.add ?? (meetings ? 'Schedule meeting' : `New ${def.label.toLowerCase()}`)} onClick={() => { setEditing(null); setFormOpen(true); }}>{(big || embedded) && (called?.add ?? (meetings ? 'Schedule meeting' : `New ${def.label.toLowerCase()}`))}</Button>);
@@ -442,12 +447,12 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const others = look && match === 'and' ? filters.filter((f) => !picks.some((p) => p.field === f.field && p.op === f.op)) : filters;
   const filterDrop = (
       <Drop
-        end={Boolean(look)} open={filterOpen} onOpen={setFilterOpen}
+        end={Boolean(look)} done={total > 0 ? `Show ${formatNumber(total)} ${total === 1 ? def.label.toLowerCase() : called?.items ?? itemsOf(def)}` : undefined} open={filterOpen} onOpen={setFilterOpen}
         title={<span className="fl-title">Filter{shownCount > 0 && <Button type="link" size="small" onClick={clear}>Clear all</Button>}</span>}
         content={(
           <div className="fl-panel">
-            {look && <LookPicks picks={match === 'and' ? picks : []} filters={filters} onChange={put} first={listSwitchFor(object)} last={!wide && layoutPick ? layoutPick : undefined} />}
-            <FilterBuilder inPanel start={!look} object={object} filters={others} match={match} within={within} onChange={(f, m, w) => { setFilters([...filters.filter((x) => !others.includes(x)), ...f]); setMatch(m); setWithin(w); setPage(1); }} />
+            {look && <LookPicks plain={!wide} picks={match === 'and' ? picks : []} filters={filters} onChange={put} first={listSwitchFor(object)} last={!wide && layoutPick ? layoutPick : undefined} />}
+            <FilterBuilder inPanel lines={inName} start={!look} object={object} filters={others} match={match} within={within} onChange={(f, m, w) => { setFilters([...filters.filter((x) => !others.includes(x)), ...f]); setMatch(m); setWithin(w); setPage(1); }} />
             {look && wide && <Button type="text" className="fl-columns" icon={<Icon name="columns" />} onClick={() => { setFilterOpen(false); setPickingColumns(true); }}>Columns</Button>}
           </div>
         )}
@@ -487,9 +492,8 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       )}
     </div>;
 
-  const mayKeep = mayChange && !saved?.config.locked; const canKeep = urlState && viewId !== 'viewed' && viewId !== 'linked' && activeView.always === undefined;
   /** The list as a page of cards: one row of views, then one card that begins with its search and one word for everything that narrows it (Attio's and Linear's lists, looked at on Mobbin). */
-  const lookBars = look && !none && (
+  const lookBars = look && !none && !inName && (
     <>
       <LookChips look={look} views={allViews} counts={counts.map((c) => c.data)} now={activeView.id} onPick={(key) => { setAsked([]); setViewId(key); setPage(1); }} onKeep={canKeep ? () => setViewDialog('new') : undefined} end={dirty && canKeep ? <>{mayKeep && <Button type="text" data-saves icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}<Button type="text" icon={mayKeep ? undefined : <Icon name="save" />} onClick={() => setViewDialog('new')}>{mayKeep ? 'Save as new view' : 'Save view'}</Button></> : undefined} />
     </>
@@ -523,6 +527,8 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       {look ? <TitleMark.Provider value={(name) => <>{star?.(name)}{!inName && look.help}</>}><Head title={title ?? def.plural} actions={<><EnteredInError object={object} />{!inName && <>{more}{create}</>}</>} /></TitleMark.Provider>
         : !embedded && <Head title={title ?? def.plural} about={listSwitchFor(object) ?? undefined} actions={<><EnteredInError object={object} />{inBar && <>{more}{create}</>}</>} />}
       {inName && nameSlot && createPortal(<>{look ? look.help : view}{create}</>, nameSlot)}
+      {/* On a phone the bar names the view, and the list begins right under its search. */}
+      {inName && look && !never && <ViewSwitch label="View" views={(({ front, rest }) => [...front, ...rest])(frontViews(look, allViews, activeView.id)).map((v) => ({ key: v.id, name: v.label, count: counts[v.count]?.data, late: v.late }))} value={activeView.id} onChange={(key) => { setAsked([]); setViewId(key); setPage(1); }} />}
       {look ? lookBars : <>{toolbar}{set}</>}
       {bulkBar}
       {aroundTable(onCard(activeView.retry ? (

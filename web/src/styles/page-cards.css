@@ -134,8 +134,14 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 
 @media (max-width: 900px) { .cd-band { flex-wrap: wrap; } .cd-band-do { width: 100%; } .cd-band-do > * { flex: 1; } .cd-band-do .ant-btn { width: 100%; } }
 @media (max-width: 600px) {
-  .pg-cards { --cd-pad: var(--ss-16); }
-  .pg-cards .pg-columns, .pg-cards :is(.pg-main, .pg-side) { gap: var(--ss-16); }
+  /* On a phone a part takes the whole width of the screen (after Shopify's order, looked at on Mobbin): no margin, no round corners, only a strip of ground between one part and the next, so
+     that lists and tables have every pixel but a small inset for the words. */
+  .pg-cards { --cd-pad: var(--ss-16); --ss-pad: var(--ss-16); }
+  .pg-cards .pg-columns, .pg-cards :is(.pg-main, .pg-side) { gap: var(--ss-8); }
+  .pg-cards :is(.pg-panel, .plc-now), .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)), .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
+  .pg-cards .pg-panel .pg-panel, .pg-cards.is-sheet > .pg-columns .pg-panel { margin-inline: 0; }
+  .pg-cards .cd-band.is-calm { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
+  .pg-cards .cd-finished .cd-band.is-calm { margin-inline: 0; border-radius: var(--ss-radius-card); }
   .cd-band { padding: var(--ss-20) var(--ss-16); gap: var(--ss-16); }
   .cd-band h2 { font-size: var(--ss-text-title); line-height: 1.25; }
   .cd-row { min-height: 64px; }
@@ -148,7 +154,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-chips { overflow-x: auto; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); padding-block: 2px; scrollbar-width: none; }
   .cd-chips::-webkit-scrollbar { display: none; }
   .cd-chips ul { flex: none; flex-wrap: nowrap; }
-  .cd-chip { min-height: 44px; }
+  .cd-chip { min-height: 40px; }
 }
 @media print { .cd-band { background: none; color: var(--ss-ink); } .pg-cards .pg-panel { box-shadow: none; } }
 

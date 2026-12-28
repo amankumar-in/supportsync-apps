@@ -15,10 +15,12 @@ import { LookupInput } from '../../platform/FieldInput';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { FilterBuilder, filterIsComplete } from '../../platform/FilterBuilder';
 import { TasksDialog } from '../../platform/list/Chosen';
-import { Chips, Rows } from '../../ui/Cards';
+import { Rows } from '../../ui/Cards';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
+import { ListViews, NewButton } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
 import { Head, MoreActions, Nothing, Notice, Page, Panel, Status, TitleMark } from '../../ui/Page';
 import { PlaceHelp } from '../help/PlaceHelp';
 import { useNextStep } from './next-step';
@@ -39,18 +41,18 @@ export function Helped({ place, children }: { place: string; children: ReactNode
 const MANY = 25;
 
 export function GroupsPage() {
-  const { can, object, meta } = useMeta(); const words = useWords(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [params, setParams] = useSearchParams(); const [making, setMaking] = useState(false); const [q, setQ] = useState(''); const [all, setAll] = useState(false);
+  const phone = useSize() === 'phone'; const { can, object, meta } = useMeta(); const words = useWords(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [params, setParams] = useSearchParams(); const [making, setMaking] = useState(false); const [q, setQ] = useState(''); const [all, setAll] = useState(false);
   const create = meta.readsOnly ? undefined : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>;
   const kinds = GROUPED.filter((o) => can(`${o}.view`) && data?.some((g) => g.of === o)); const show = params.get('show') ?? 'all'; const is: Record<string, (g: Group) => boolean> = { all: () => true, mine: (g) => g.mine, shared: (g) => g.shared, ...Object.fromEntries(kinds.map((o) => [o, (g: Group) => g.of === o])) };
   const test = is[show] ?? is.all!; const find = q.trim().toLowerCase(); const rows = (data ?? []).filter(test).filter((g) => !find || `${g.name} ${g.description ?? ''} ${g.owner ?? ''}`.toLowerCase().includes(find));
   const chip = (key: string, label: string) => ({ key, label, count: data?.filter(is[key]!).length, on: show === key, onPick: () => setParams(key === 'all' ? {} : { show: key }, { replace: true }) });
   return (
-    <Page cards>
-      <Helped place="groups"><Head title="Groups" actions={create} /></Helped>
-      {data && data.length > 0 && <div className="ml-tools"><Chips label="Groups" items={[chip('all', 'All groups'), chip('mine', 'Mine'), chip('shared', 'Shared with all staff'), ...(kinds.length > 1 ? kinds.map((o) => chip(o, object(o)?.plural ?? o)) : [])]} /></div>}
+    <Page cards className="lk">
+      <Helped place="groups"><Head title="Groups" actions={phone && create ? <NewButton words="New group" onClick={() => setMaking(true)} /> : create} /></Helped>
+      {data && data.length > 0 && <ListViews label="Groups" help={<PlaceHelp object="member" place="groups" />} items={[chip('all', 'All groups'), chip('mine', 'Mine'), chip('shared', 'Shared with all staff'), ...(kinds.length > 1 ? kinds.map((o) => chip(o, object(o)?.plural ?? o)) : [])]} />}
       <Panel className="lk-card is-rows">
         {(data?.length ?? 0) > 8 && <div className="ss-list-toolbar lk-bar"><Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Name, description or owner" aria-label="Search groups" value={q} onChange={(e) => setQ(e.target.value)} /></div>}
-        {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups yet">A group keeps members together, picked by hand or by rules, so that you can give all of them a task, a letter or a message at once.</Nothing>
+        {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups yet" action={phone ? create : undefined}>A group keeps members together, picked by hand or by rules, so that you can give all of them a task, a letter or a message at once.</Nothing>
           : rows.length === 0 ? <Nothing title="No groups found" action={<Button onClick={() => { setQ(''); setParams({}, { replace: true }); }}>Clear filters</Button>} /> : <>
             <Rows label="Groups" items={rows.slice(0, all ? undefined : MANY).map((g) => ({ key: g.id, icon: g.kind === 'rules' ? 'automation' : 'group', title: g.name, to: `/member-groups/${g.id}`, end: `${formatNumber(g.members)} ${words(g.of, g.members)}`,
               note: [g.description, g.kind === 'rules' ? 'Added by rules' : 'Added by hand', g.shared ? 'All staff see it' : 'Only you see it', g.mine ? null : g.owner, `Changed ${formatDate(g.updated_at)}`].filter(Boolean).join(' · ') }))} />

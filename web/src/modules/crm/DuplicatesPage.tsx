@@ -10,10 +10,12 @@ import { useRecord } from '../../lib/records';
 import { count } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
-import { Chips } from '../../ui/Cards';
 import { Choose } from '../../ui/Choose';
 import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
+import { FilterLines, ListViews } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
+import { PlaceHelp } from '../help/PlaceHelp';
 import { Head, Nothing, Page, Panel, Status } from '../../ui/Page';
 import { Helped } from '../members/GroupsPage';
 import '../../styles/member-list.css';
@@ -39,7 +41,7 @@ function Merge({ object, pair, pairs, onClose }: { object: string; pair: Pair; p
 }
 
 export function DuplicatesPage() {
-  const { can, meta } = useMeta(); const { message } = App.useApp(); const [params, setParams] = useSearchParams();
+  const phone = useSize() === 'phone'; const { can, meta } = useMeta(); const { message } = App.useApp(); const [params, setParams] = useSearchParams();
   const allowed = OBJECTS.filter((o) => can(`${o}.edit`)); const object = allowed.find((o) => o === params.get('tab')) ?? allowed[0];
   const lists = useQueries({ queries: allowed.map((o) => ({ queryKey: ['duplicate-pairs', o], queryFn: () => api<{ pairs: Pair[] }>('/api/actions/list_duplicate_pairs', { json: { object: o } }) })) }); const pairs = lists[allowed.indexOf(object!)];
   const mayMembers = useMayMergeMembers(); const [picked, setPicked] = useState<string[]>([]); const [merging, setMerging] = useState<Pair | null>(null); const [likely, setLikely] = useState(false);
@@ -53,15 +55,17 @@ export function DuplicatesPage() {
   };
   if (!object) return <Page cards><Panel><Nothing title="Your role can’t review duplicates">Somebody who may change members can: ask your supervisor.</Nothing></Panel></Page>;
   const plural = (key: string) => meta.objects.find((o) => o.key === key)?.plural ?? key;
+  const mixed = all.some((p) => p.score >= VERY) && all.some((p) => p.score < VERY);
+  const which = <Choose view label="Show" value={likely ? 'likely' : 'all'} onChange={(v) => { setPicked([]); setLikely(v === 'likely'); }} options={[{ value: 'all', label: 'All pairs' }, { value: 'likely', label: 'Very likely' }]} />;
   return (
-    <Page cards>
+    <Page cards className="lk">
       <Helped place="duplicates"><Head title="Duplicates" /></Helped>
-      <div className="ml-tools">
-        <Chips label="Duplicates" items={allowed.map((o, i) => ({ key: o, label: plural(o), count: lists[i]?.data?.pairs.length, on: o === object, onPick: () => { setPicked([]); setParams({ tab: o }, { replace: true }); } }))} />
-        {all.some((p) => p.score >= VERY) && all.some((p) => p.score < VERY) && <Choose view label="Show" value={likely ? 'likely' : 'all'} onChange={(v) => { setPicked([]); setLikely(v === 'likely'); }} options={[{ value: 'all', label: 'All pairs' }, { value: 'likely', label: 'Very likely' }]} />}
-      </div>
+      <ListViews label="Duplicates" help={<PlaceHelp object="member" place="duplicates" />} items={allowed.map((o, i) => ({ key: o, label: plural(o), count: lists[i]?.data?.pairs.length, on: o === object, onPick: () => { setPicked([]); setParams({ tab: o }, { replace: true }); } }))}>
+        {mixed && which}
+      </ListViews>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected pairs"><b aria-live="polite">{picked.length} selected</b><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button><Button size="small" type="text" icon={<Icon name="check" />} onClick={() => void answer(all.filter((p) => picked.includes(keyOf(p))), 'different')}>Not duplicates</Button></div>}
       <Panel className="lk-card">
+        {phone && mixed && <div className="ss-list-toolbar lk-bar"><span className="lk-count">{count(rows.length, 'pair')}</span><FilterLines set={likely ? 1 : 0} lines={[{ label: 'Show', children: which }]} /></div>}
         {pairs?.error ? <Nothing title="Duplicates could not load" action={<Button onClick={() => void pairs.refetch()}>Try again</Button>} /> : (
           <DataTable<Pair> opens={merges ? { run: (p) => setMerging(p) } : null} rowKey={keyOf} className="ml-pairs" loading={pairs?.isLoading} dataSource={rows} cards={['Why']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No possible duplicates">When two records share a name, a birth date, a phone number or an ID, they show here side by side.</Nothing> }}
             rowSelection={{ selectedRowKeys: picked, onChange: (keys) => setPicked(keys.map(String)), getCheckboxProps: (p) => ({ 'aria-label': `Select ${p.a.name} and ${p.b.name}` }) as object }}

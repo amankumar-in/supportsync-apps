@@ -303,7 +303,31 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .fl-panel .ss-filter-actions > .ant-btn-text { padding-inline: var(--ss-4); font-weight: 500; }
 /* The way to the columns stands at the right end of the last line. */
 .fl-panel > .fl-columns { position: absolute; inset: auto 0 0 auto; padding-inline: var(--ss-4); font-weight: 500; }
-@media (max-width: 767px) { .fl-panel { width: 100%; } .fl-picks > div { grid-template-columns: minmax(0, 1fr) minmax(0, 56%); min-height: var(--ss-touch); } .fl-title { padding-inline-end: var(--ss-32); } }
+/* On a phone the filters are the lines of a sheet, from edge to edge, each a name with the choice as a word at its end and a hairline under it (after Linktree's filters and Character AI's, looked
+   at on Mobbin). Nothing in it is a box but what was added by hand. */
+@media (max-width: 600px) {
+  .fl-title { padding-inline-end: var(--ss-32); }
+  .fl-title > .ant-btn { font-size: var(--ss-text-body); }
+  .fl-panel, .fl-panel .ss-filter-builder.is-panel { width: 100%; gap: 0; }
+  .fl-picks { gap: 0; }
+  .fl-picks + .ss-filter-builder.is-panel { padding: 0; border: 0; }
+  .fl-panel :is(.fl-picks > div, .fl-other, .fl-lines button) { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: var(--ss-48); box-sizing: border-box; padding: 0; border: 0; border-bottom: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; text-align: start; }
+  .fl-panel :is(.fl-picks > div, .fl-other) > span:first-child { flex: none; color: var(--ss-ink); font-weight: 500; }
+  .fl-lines { margin: 0; padding: 0; list-style: none; }
+  .fl-lines button { font-weight: 500; cursor: pointer; }
+  .fl-lines .ss-icon { color: var(--ant-color-text-quaternary); }
+  :root:root .fl-panel :is(.fl-picks > div, .fl-other) > .ant-select { flex: 0 1 auto; width: auto; min-width: 7rem; max-width: 62%; padding: 0; text-align: end; }
+  .fl-panel :is(.fl-picks > div, .fl-other) > .ant-select :is(.ant-select-content, .ant-select-placeholder, .ant-select-content-value, .ant-select-selection-item) { justify-content: flex-end; text-align: end; }
+  :root:root .fl-picks .ss-states { flex: none; min-width: 13rem; }
+  :root:root:root .fl-picks .ss-states > .ant-radio-button-wrapper { min-height: 34px; height: 34px; line-height: 34px; padding-inline: var(--ss-12); }
+  .fl-panel .ss-filter-row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 40px; padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
+  .fl-panel .ss-filter-row :is(.ant-select, .ant-input, .ant-input-affix-wrapper, .ant-picker, .ant-input-number) { min-height: 40px; border-color: transparent; background: var(--ss-surface-sunken); }
+  .fl-panel .ss-filter-row > .ss-filter-field { font-weight: 500; }
+  .fl-panel .ss-filter-actions { padding-top: var(--ss-4); }
+  .ant-modal.ss-drop .ant-modal-container { border-radius: var(--ss-radius-tray, 16px) var(--ss-radius-tray, 16px) 0 0; }
+  .ant-modal.ss-drop .ant-modal-container > .ant-modal-header { margin-bottom: var(--ss-4); }
+  .ant-modal.ss-drop .ant-modal-container > .ant-modal-footer { margin-top: var(--ss-16); }
+}
 .ss-filter-match { display: flex; align-items: center; gap: 8px; }
 .ss-filter-row { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
 .ss-filter-field { width: 180px; }
@@ -542,9 +566,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-modal-wrap:not(.ss-keep) .ant-modal { position: fixed; inset: auto 0 0; top: auto !important; width: 100% !important; max-width: 100%; margin: 0; padding: 0; }
   .ant-modal-wrap:not(.ss-keep) .ant-modal .ant-modal-container { max-height: 92dvh; overflow-y: auto; border-radius: 12px 12px 0 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   /* A dialog that is filled in takes the whole screen, its buttons at the bottom; a short question stays a sheet. */
-  .ant-modal-wrap:not(.ss-keep) .ant-modal:has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) { inset: 0; height: 100dvh; }
-  .ant-modal-wrap:not(.ss-keep) .ant-modal:has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) .ant-modal-container { display: flex; flex-direction: column; height: 100dvh; max-height: none; border-radius: 0; box-sizing: border-box; }
-  .ant-modal:has(.ant-modal-body :is(input, textarea)):not(.ant-modal-confirm) .ant-modal-body { flex: 1; min-height: 0; overflow-y: auto; }
+  .ant-modal-wrap:not(.ss-keep) .ant-modal:not(.ss-drop):has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) { inset: 0; height: 100dvh; }
+  .ant-modal-wrap:not(.ss-keep) .ant-modal:not(.ss-drop):has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) .ant-modal-container { display: flex; flex-direction: column; height: 100dvh; max-height: none; border-radius: 0; box-sizing: border-box; }
+  .ant-modal:not(.ss-drop):has(.ant-modal-body :is(input, textarea)):not(.ant-modal-confirm) .ant-modal-body { flex: 1; min-height: 0; overflow-y: auto; }
   .ant-modal .ant-modal-footer { display: flex; gap: var(--ss-8); }
   .ant-modal .ant-modal-footer .ant-btn { flex: 1; margin: 0 !important; }
   .ant-modal-confirm .ant-modal-confirm-btns { display: flex; gap: var(--ss-8); }

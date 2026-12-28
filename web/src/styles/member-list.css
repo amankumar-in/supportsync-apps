@@ -48,38 +48,44 @@
 .lk-link.ant-btn { color: inherit; }
 
 @media (max-width: 600px) {
-  /* The bar of a phone names the place already; the title stays for a screen reader. */
+  /* A list on a phone (after Quo's contacts, Linktree's audience and Jobber's rows, looked at on Mobbin): the bar names the view, one line searches, sorts and filters, and the rows run from
+     edge to edge of the screen, with no card around them and one hairline between them. */
+  .fr-body > .ss-content:has(> .lk) { background: var(--ss-surface); }
   .lk > .pg-head > .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .lk > .pg-head { min-height: 0; margin: 0; padding: 0; }
-  .lk .cd-chips { margin-bottom: var(--ss-12); }
-  .lk-card .lk-bar { gap: 0; min-height: var(--ss-48); margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16) var(--ss-4); }
-  .lk-bar > .lk-search { min-height: var(--ss-touch); }
-  .lk-card .lk-bar:has(> .pg-choose) { flex-wrap: wrap; padding-inline-end: var(--ss-16); padding-bottom: var(--ss-12); }
-  .lk-card .lk-bar > .pg-choose { flex: 1 0 100%; }
-  .lk-bar > .pg-choose > .ant-radio-button-wrapper { flex: 1; text-align: center; }
+  .ss-page.lk { padding-top: var(--ss-4); }
+  .pg-cards.lk .pg-panel.lk-card, .pg-cards.lk .pg-panel.lk-card.is-rows { padding: 0 var(--ss-pad) var(--ss-8); background: none; }
+  .lk-card .lk-bar, .lk-card.is-rows .lk-bar { gap: 0; min-height: var(--ss-48); margin: 0 calc(var(--ss-8) * -1) var(--ss-4) 0; padding: 0; border-bottom: 0; }
+  :root:root:root .lk-bar > .lk-search { height: 40px; min-height: 40px; margin-inline-end: var(--ss-4); padding-inline: var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+  .lk-bar > .lk-search .ant-input-prefix { margin-inline-end: var(--ss-8); }
+  :root:root .lk-bar :is(.ant-btn-icon-only, .ant-btn:has(> .ls-word)) { flex: none; width: 40px; min-width: 0; padding: 0; }
+  .lk-bar > .lk-count { flex: 1; color: var(--ant-color-text-secondary); }
 
-  /* A row is one block: the face, the name with the call at its right, and under it, as wide as the card, what to do next and how the case stands. */
-  .pg-cards .pg-panel.lk-card { padding-inline: var(--ss-16); }
-  :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row { position: relative; grid-template-columns: minmax(0, 1fr) !important; align-items: center; gap: 0; min-height: 88px; padding-block: var(--ss-12); padding-inline: 0; }
+  /* A row: the face, the name with how the case stands at its right, under it when and what to do next; the call stands at the end, as high as the row. */
+  :root:root:root .lk-card .ss-short tbody > tr.ant-table-row { min-height: 64px; margin-inline: calc(var(--ss-pad) * -1); padding: 10px var(--ss-pad); border-top: 1px solid var(--ss-line); border-radius: 0; }
+  :root:root:root .lk-card .ss-short tbody > tr.ant-table-row:first-child { border-top-color: transparent; }
+  .lk-card .ss-short tbody > tr.ant-table-row > td { height: auto; border-top: 0 !important; }
+  :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row { grid-template-columns: minmax(0, 1fr) auto !important; align-items: center; gap: 0 var(--ss-4); padding-inline-end: var(--ss-4); }
   :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='first'] { grid-area: 1 / 1 !important; padding: 0 !important; }
-  .lk-card .ss-short.lk-list tbody > tr.ant-table-row + tr.ant-table-row { border-top: 1px solid var(--ss-line); }
-  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td { height: auto; border-top: 0; }
   .lk-card .ss-short.lk-list tbody > tr > td:is([data-place='right'], [data-place='under'], [data-place='more']) { display: none; }
-  :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: absolute !important; inset: -10px calc(var(--ss-12) * -1) auto auto !important; display: block; width: auto !important; margin: 0; padding: 0 !important; }
-  .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { padding-inline-start: 36px; }
-  .lk-who { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-  .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-who .ss-row-link { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
-  /* The name, then the step on its own lines; when it is due and how the case stands share the last one. */
-  .lk-words { display: flex; flex-wrap: wrap; gap: 2px var(--ss-12); }
-  .lk-name { flex: 1 0 100%; box-sizing: border-box; flex-wrap: wrap; min-height: 24px; padding-inline-end: 80px; }
-  .lk-step, .lk-card .ss-short.lk-list .lk-step > .ls-next { display: contents; }
-  .lk-step > .ss-quiet { flex: 1 0 100%; }
-  .lk-step > .lk-wait { flex: 0 0 60%; margin-inline-end: 40%; }
+  :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: static !important; grid-area: 1 / 2 !important; display: block; width: auto !important; margin: 0; padding: 0 !important; }
+  :root:root:root .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { position: relative; padding-inline-start: 52px; }
+  .lk-who { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .lk-card .ss-short tbody > tr > td[data-place='first'] :is(.lk-who .ss-row-link, .lk-words > strong a) { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
+  .lk-list .lk-words { grid-template-columns: minmax(0, 1fr) auto; gap: 1px var(--ss-8); align-items: baseline; }
+  .lk-list .lk-words > :is(.lk-step, .lk-line) { grid-column: 1 / -1; min-width: 0; }
   .lk-words > small { display: none; }
-  .lk-card .ss-short.lk-list .lk-step > .ls-next > span { flex: 1 0 100%; line-height: 20px; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  .lk-card .ss-short.lk-list .lk-step > .ls-next > small { font-weight: 600; line-height: 18px; }
+  .lk-stage { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; white-space: nowrap; }
+  .lk-step { min-height: 20px; line-height: 20px; }
+  /* When and what are one text of two lines at most. */
+  .lk-card .lk-step > .ls-next { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 20px; }
+  .lk-card .lk-step > .ls-next > :is(span, small) { display: inline; white-space: normal; overflow: visible; font-weight: 400; }
+  .lk-card .lk-step > .ls-next > small { margin-inline-end: 6px; font-size: inherit; font-weight: 600; }
   .lk-line { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
   .lk-acts > .ant-btn { width: var(--ss-touch); height: var(--ss-touch); }
+  /* The dots of a row lead to what its page holds too: on a phone the row opens the page, and the call keeps the place. */
+  .lk-acts:has(> :nth-child(2)) > .ant-dropdown-trigger { display: none; }
+  .lk-card .ant-pagination { margin: var(--ss-8) 0 0; }
 }
 
 /* What a row still waits for keeps its place, so nothing jumps when it comes. */
@@ -101,7 +107,9 @@
 .ml-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .ml-tools > .cd-chips { flex: 1 1 100%; }
 @media (max-width: 600px) { .ml-people .lk-words > b { overflow-wrap: anywhere; } .lk-card .dt-empty { padding-inline: 0; }
-  /* The second line of a person's row stands under the name, not under the face. */
+  /* The second line of a person's row stands under the name, not under the face; the face stands beside both. */
+  .lk-card .ml-people.ss-short tbody > tr > td[data-place='first'] .lk-who { min-height: 0; }
+  .lk-card .ml-people.ss-short tbody > tr > td[data-place='first'] .ss-face { margin-block: 0 -20px; }
   .lk-card .ml-people.ss-short tbody > tr > td[data-place='under'] { padding-inline-start: 48px !important; } }
 .ml-said { display: grid; gap: 2px; }
 .ml-said b { font-weight: 600; color: var(--ss-ink); }

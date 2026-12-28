@@ -12,10 +12,12 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { memberAddress } from '../../lib/member-places';
-import { Chips } from '../../ui/Cards';
 import { Choose } from '../../ui/Choose';
 import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
+import { FilterLines, ListViews } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
+import { PlaceHelp } from '../help/PlaceHelp';
 import { Head, MoreActions, Nothing, Notice, Page, Panel, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { MemberLink } from '../clinical/shared';
@@ -44,7 +46,7 @@ const Who = ({ id, name, note }: { id: string; name: string; note?: string }) =>
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Not saved. Try again.');
 
 export function AuthorizationsPage() {
-  const [params, setParams] = useSearchParams(); const [mine, setMine] = useState(false); const [q, setQ] = useState(''); const [clearing, setClearing] = useState<Outside | null>(null); const [picked, setPicked] = useState<string[]>([]); const [assigning, setAssigning] = useState(false); const [settings, setSettings] = useState(false); const { can, option } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
+  const phone = useSize() === 'phone'; const [params, setParams] = useSearchParams(); const [mine, setMine] = useState(false); const [q, setQ] = useState(''); const [clearing, setClearing] = useState<Outside | null>(null); const [picked, setPicked] = useState<string[]>([]); const [assigning, setAssigning] = useState(false); const [settings, setSettings] = useState(false); const { can, option } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
   const work = useQuery({ queryKey: ['authorizations', 'worklist', mine], queryFn: () => api<Work>(`/api/authorizations/worklist${mine ? '?mine=1' : ''}`) }); const files = usePlanFileAuthorizations(); const d = work.data;
   const show = (['file', 'waiting', 'attention', 'active', 'ended', 'denied', 'outside'].includes(params.get('show') ?? '') ? params.get('show') : 'attention') as Show;
   const find = q.trim().toLowerCase(); const hit = (r: { member: string; payer: string; number?: string; reference?: string | null }) => !find || [r.member, r.payer, r.number, r.reference].some((x) => String(x ?? '').toLowerCase().includes(find));
@@ -54,7 +56,7 @@ export function AuthorizationsPage() {
     { title: 'Member', key: 'm', sorter: (a, b) => a.member.localeCompare(b.member), render: (_, r) => <Who id={r.member_id} name={r.member} note={r.payer} /> }, { title: 'Status', render: (_, r) => <><StateTag state={r.state} />{r.coverage_ended_on && <div><Status tone="bad">Coverage ended</Status></div>}{r.imported && <div><Status tone="warn">Imported, not confirmed</Status></div>}</> },
     { title: 'Authorization', render: (_, r) => <span className="lk-words"><span>{r.number}</span><small>{[r.reference, r.type && option('auth_type', r.type)?.label].filter(Boolean).join(', ')}</small></span> }, { title: 'Units used', align: 'right', render: (_, r) => (r.approved === null ? 'Not stated' : `${r.used} of ${r.approved}`) },
     ...(show === 'active' ? [{ title: 'Booked', align: 'right' as const, render: (_: unknown, r: Row) => r.booked ?? '' }, { title: 'Left', align: 'right' as const, render: (_: unknown, r: Row) => r.left ?? '' }, { title: 'Units run out about', render: (_: unknown, r: Row) => formatDate(r.runs_out ?? null) }] : []),
-    show === 'waiting' ? { title: 'Due', sorter: (a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'), render: (_, r) => <>{formatDate(r.due)}{late(r.due) && <div><Status tone="bad">Overdue</Status></div>}</> } : { title: 'End date', sorter: (a, b) => (a.end ?? '9').localeCompare(b.end ?? '9'), render: (_, r) => <>{formatDate(r.end) || 'No end date'}{r.days_left !== null && r.days_left >= 0 && r.days_left <= 60 && <div>{r.days_left} {r.days_left === 1 ? 'day' : 'days'} left</div>}</> },
+    show === 'waiting' ? { title: 'Due', sorter: (a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'), render: (_, r) => <>{formatDate(r.due)}{late(r.due) && <div><Status tone="bad">Overdue</Status></div>}</> } : { title: 'End date', sorter: (a, b) => (a.end ?? '9').localeCompare(b.end ?? '9'), render: (_, r) => phone ? [r.payer, r.end ? `ends ${formatDate(r.end)}` : 'no end date', r.days_left !== null && r.days_left >= 0 && r.days_left <= 60 && `${r.days_left} ${r.days_left === 1 ? 'day' : 'days'} left`].filter(Boolean).join(', ') : <>{formatDate(r.end) || 'No end date'}{r.days_left !== null && r.days_left >= 0 && r.days_left <= 60 && <div>{r.days_left} {r.days_left === 1 ? 'day' : 'days'} left</div>}</> },
     { title: 'Care manager', render: (_, r) => r.owner ?? <Status tone="warn">Unassigned</Status> },
     ...(['attention', 'waiting'].includes(show) && can('member.view') ? [{ title: <span className="ss-sr-only">What to do</span>, key: 'do', render: (_: unknown, r: Row) => { const [words, to] = next(r); return words && <Link to={to}><Button size="small">{words}</Button></Link>; } }] : []),
   ];
@@ -63,18 +65,18 @@ export function AuthorizationsPage() {
   const items = [{ key: 'all', label: <Link to="/o/authorization">All authorizations and saved views</Link> }, { key: 'flags', label: <Link to="/o/auth_flag">Services without an authorization, including resolved ones</Link> }, ...(can('payer.view') ? [{ key: 'arr', label: <Link to="/o/streamlined_arrangement">Streamlined arrangements</Link> }] : []), ...(can('data.export&authorization.export') && show !== 'file' ? [{ key: 'csv', label: 'Export this list', onClick: save }] : []), ...(can('setup.agency') ? [{ key: 'set', label: 'Reminders', onClick: () => setSettings(true) }] : [])];
   const none: Record<Exclude<Show, 'file'>, [string, string?]> = { attention: ['Nothing needs attention', 'An authorization shows here when it ends soon, runs low on units or ended without a renewal.'], waiting: ['Nothing waits for a plan', 'Requests that are not sent, not decided or need more information show here.'], outside: ['No services without an authorization'], active: ['No active authorizations'], ended: ['No ended authorizations'], denied: ['No denied or withdrawn requests'] };
   const empty = (key: Exclude<Show, 'file'>) => (find ? <Nothing title="No authorizations found" action={<Button onClick={() => setQ('')}>Clear search</Button>} /> : <Nothing title={none[key][0]}>{none[key][1]}</Nothing>);
+  const whose = <Choose view label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'Everyone’s' }, { value: 'mine', label: 'My members' }]} />;
   return (
-    <Page cards>
-      <Helped place="authorizations"><Head title="Authorizations" actions={<MoreActions items={items} />} /></Helped>
-      <div className="ml-tools">
-        <Chips label="Authorizations" items={[tab('attention', 'Needs attention', true), tab('waiting', 'With the plan'), tab('outside', 'Services without authorization', true), ...(show === 'file' || n('file') > 0 ? [tab('file', 'From plan files')] : []), tab('active', 'Active'), tab('ended', 'Ended'), tab('denied', 'Denied or withdrawn')]} />
-      </div>
+    <Page cards className="lk">
+      <Helped place="authorizations"><Head title="Authorizations" actions={phone ? undefined : <MoreActions items={items} />} /></Helped>
+      <ListViews label="Authorizations" help={<PlaceHelp object="member" place="authorizations" />} items={[tab('attention', 'Needs attention', true), tab('waiting', 'With the plan'), tab('outside', 'Services without authorization', true), ...(show === 'file' || n('file') > 0 ? [tab('file', 'From plan files')] : []), tab('active', 'Active'), tab('ended', 'Ended'), tab('denied', 'Denied or withdrawn')]} />
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected authorizations"><b aria-live="polite">{picked.length} selected</b><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button><Button size="small" type="text" icon={<Icon name="tasks" />} onClick={() => { form.resetFields(); setAssigning(true); }}>{picked.length === 1 ? 'Add a task' : `Add ${picked.length} tasks`}</Button></div>}
       <Panel className="lk-card">
         <div className="ss-list-toolbar lk-bar">
           <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Member, payer or number" aria-label="Search authorizations" value={q} onChange={(e) => setQ(e.target.value)} />
           <span className="ls-sort-slot" />
-          {show !== 'file' && <Choose view label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'Everyone’s' }, { value: 'mine', label: 'My members' }]} />}
+          {show !== 'file' && (phone ? <FilterLines set={mine ? 1 : 0} lines={[{ label: 'Members', children: whose }]} /> : whose)}
+          {phone && <MoreActions items={items} />}
         </div>
         {work.error && show !== 'file' ? <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void work.refetch()}>Try again</Button>}>{said(work.error)}</Nothing> : show === 'file' ? <PlanFileAuthorizations find={find} /> : show === 'outside' ? (
           <DataTable<Outside> rowKey="id" size="middle" className="ml-people" loading={work.isLoading} dataSource={(d?.outside ?? []).filter(hit)} opens={{ to: (r) => `/billing/charges?charge=${r.line_id}` }} cards={['Reason', 'Date of service']} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: empty('outside') }} columns={[

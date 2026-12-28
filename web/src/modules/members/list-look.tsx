@@ -101,7 +101,7 @@ function useCaseOwn(rows: RecordRow[]) {
   const { can } = useMeta(); const phone = useSize() === 'phone'; const [privacy] = usePrivacy(); const c = useContacts(rows.map((r) => String(r.member_id)));
   const step = (r: RecordRow) => {
     if (!r.next_task) return r.stage === 'closed' ? <Quiet>Closed</Quiet> : null; const due = dueWords(r.next_task_due ? String(r.next_task_due) : null, agencyToday()); const title = privacy ? hideName(String(r.next_task), String(r._labels?.member_id ?? '')) : String(r.next_task);
-    const words = <><span title={title}>{title}</span>{due.words && <small>{due.words}</small>}</>; const look = `ls-next${due.look ? ` ${due.look}` : ''}`;
+    const what = <span title={title}>{title}</span>; const when = due.words && <small>{due.words}</small>; const words = phone ? <>{when}{what}</> : <>{what}{when}</>; const look = `ls-next${due.look ? ` ${due.look}` : ''}`;
     return phone || !can('member.view') ? <span className={look}>{words}</span> : <Link to={`${memberAddress(String(r.member_id), 'tasks')}&case=${r.id}`} className={look}>{words}</Link>;
   };
   return { step: can('task.view') ? step : null, visit: c.visit && ((r: RecordRow) => c.visit!(String(r.member_id))) };
@@ -125,8 +125,8 @@ const menuOf = (id: string, noText: boolean, can: (p: string) => boolean) => [
   can('task.create') && { key: 'task', label: 'Add a task', icon: <Icon name="tasks" />, to: `${memberAddress(id, 'tasks')}&add=task` },
 ];
 const noTexts = (r: RecordRow) => r.unsafe_to_text === true || r.ok_text === false;
-/** What a phone says under a name: what to do next, then how the case stands and the next visit. The first line is always there, so that the rows are of one height. */
-const Under = ({ step, stage, visit }: { step: ReactNode; stage: string | null; visit: ReactNode }) => <><span className="lk-step">{step ?? <Quiet>Nothing is due</Quiet>}</span><span className="lk-line">{[stage ?? 'No open case', visit && <>Visit {visit}</>].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</span></>;
+/** What a phone says of a person beside the name: how the case stands at the right, under both when and what to do next (after Jobber's rows, looked at on Mobbin), and a last line only where there is more. */
+const Under = ({ step, stage, more }: { step: ReactNode; stage: string | null; more: ReactNode[] }) => { const line = more.filter(Boolean); return <><span className="lk-stage">{stage ?? 'No open case'}</span><span className="lk-step">{step ?? <Quiet>Nothing is due</Quiet>}</span>{line.length > 0 && <span className="lk-line">{line.map((x, i) => <span key={i}>{x}</span>)}</span>}</>; };
 /** What the search reads as a day: "Sep 9, 2011" as well as 09/09/2011. */
 const says = (q: string) => { const t = q.trim(); if (!/^[a-z]{3,9}\.? \d{1,2},? \d{4}$/i.test(t)) return q; const d = dayjs(t.replace('.', '')); return d.isValid() ? d.format('YYYY-MM-DD') : q; };
 const SEARCH = 'Name, phone, Medi-Cal ID or birth date';
@@ -135,12 +135,12 @@ registerListLook('member', {
   help: <PlaceHelp object="member" place="list" />, search: SEARCH, says, chips: CHIPS, useViews: useMemberViews, first: (meta) => (cares(meta) ? 'mine' : 'all'), usePicks: useMemberPicks,
   columns: (meta) => ['number', 'last_name', 'first_name', 'case_stages', ...(cares(meta) ? [] : ['care_manager_id'])],
   own: [{ key: 'step', title: 'What to do next', wide: true }, { key: 'last', title: 'Last contact' }, { key: 'visit', title: 'Next visit' }], useOwn: useMemberOwn,
-  under: (r, own) => <Under step={own('step')} stage={r.case_stages ? String(r.case_stages) : null} visit={own('visit')} />,
+  under: (r, own) => { const visit = own('visit'); return <Under step={own('step')} stage={r.case_stages ? String(r.case_stages) : null} more={[visit && <>Visit {visit}</>]} />; },
   acts: (r) => <MemberReach row={r} />, menu: (r, can) => menuOf(r.id, noTexts(r), can), create: NewMember,
 });
 function MemberReach({ row }: { row: RecordRow }) { const { can } = useMeta(); return <Reach member={row.id} name={String(row._name ?? 'this member')} can={can} noText={noTexts(row)} />; }
 function CaseReach({ row }: { row: RecordRow }) { const { can } = useMeta(); return can('member.view') && row.member_id ? <Reach member={String(row.member_id)} name={String(row._labels?.member_id ?? 'this member')} can={can} /> : null; }
-function CaseUnder({ row, own }: { row: RecordRow; own: (key: string) => ReactNode }) { const { option } = useMeta(); return <Under step={own('step')} stage={[option('episode_stage', String(row.stage))?.label ?? String(row.stage ?? ''), row._labels?.program_id].filter(Boolean).join(', ')} visit={own('visit')} />; }
+function CaseUnder({ row, own }: { row: RecordRow; own: (key: string) => ReactNode }) { const { option } = useMeta(); const visit = own('visit'); return <Under step={own('step')} stage={option('episode_stage', String(row.stage))?.label ?? String(row.stage ?? '')} more={[row._labels?.program_id, visit && <>Visit {visit}</>]} />; }
 
 /** A case is found by what people type about its member, or by its own number. */
 function useCaseFind(q: string): FilterSet[] | null | undefined {
