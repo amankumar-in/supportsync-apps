@@ -101,6 +101,7 @@
   .plc-page > .plc-warn { margin-bottom: var(--ss-12); }
   .plc-page > .plc-warn:not(:has(> *)) { margin: 0; }
   .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) { min-height: 0; justify-content: space-between; }
-  .plc.is-one .plc-main:not(.is-alone, :has(.plc-says)) > .plc-head:not(.is-first) > h2 { position: static; width: auto; height: auto; clip-path: none; font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
+  .plc.is-one .plc-main:not(.is-alone):has(.plc-says) > .plc-head:not(.is-first) { position: static; width: auto; height: auto; clip-path: none; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) > h2 { position: static; width: auto; height: auto; clip-path: none; font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:not(:empty) { width: auto; margin: 0; padding: 0; background: none; flex-wrap: wrap; }
 }

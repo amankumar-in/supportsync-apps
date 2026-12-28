@@ -1917,9 +1917,10 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 :root:root:root .cd-now-do .ant-btn.ant-btn-icon-only { width: 40px; min-width: 40px; padding: 0; background: none; }
 :root:root:root .cd-now-do .ant-btn.ant-btn-primary, :root:root:root:root .mpn-left .cd-row-acts .ant-btn.ant-btn-primary { background: var(--ss-ink); color: var(--ss-surface-raised); }
 :root:root:root .cd-now-do .ant-btn.ant-btn-primary.ant-btn-dangerous { background: var(--ss-bad-fill); color: var(--ss-white); }
-/* A word at the end of a title leads on and does not lead: gray, small. */
-:root:root:root:root:root .plc.is-one .pg-panel > header :is(.ant-btn-link, a) { height: auto; padding: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
-:root:root:root:root:root .plc.is-one .pg-panel > header :is(.ant-btn-link, a):hover { color: var(--ss-ink); }
+/* What is pressed at the end of a title is a small gray pill on every place of a member, so that nobody takes it for a label. */
+:root:root:root:root:root .plc.is-one .pg-panel > header :is(.ant-btn-link, a:not(.ant-btn), a > .ant-btn) { display: inline-flex; align-items: center; height: var(--ss-32); min-height: 0; padding: 0 var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); text-decoration: none; }
+:root:root:root:root:root .plc.is-one .pg-panel > header :is(.ant-btn-link, a:not(.ant-btn), a > .ant-btn):hover { background: var(--ss-selected); color: var(--ss-ink); }
+:root:root:root:root:root .plc.is-one .pg-panel > header a:has(> .ant-btn) { height: auto; padding: 0; background: none; }
 /* While a person is in danger the red call is the one strong button: every other one of the place is gray. */
 :root:root:root:root:root .plc-page:has(> .plc-warn .cd-now) > .plc-main .ant-btn.ant-btn-primary { background: var(--ss-selected); color: var(--ss-ink); }
 .rc-placed :is(.pg-about, .pg-panel > header, .pg-panel-body, .pg-notice) a:not(.ant-btn, .cd-row, .cd-chip, .cd-pick, :has(> .ant-btn)), .rc-placed :is(.mb-links a, .mb-all) { color: var(--ss-ink); }

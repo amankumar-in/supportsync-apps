@@ -60,7 +60,7 @@ function Standing({ view, name, acts, page, today, over, dots }: { view: PlanVie
 const ACT: Array<[RegExp, string]> = [[/at least one ECM core service/i, 'Choose a core service'], [/add at least one action/i, 'Add a first action'], [/choose the area of need/i, 'Choose the area of need'], [/target date is before/i, 'Set a target date after the start'], [/^Add at least one goal/i, 'Add the first goal'], [/^Member participation/i, 'Say whether the member helped make the plan']];
 const actOf = (words: string) => ACT.find(([is]) => is.test(words))?.[1] ?? `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, '')}`;
 /** A draft is what is left of it: each thing is a row that opens where it is done, and only what somebody has to do elsewhere first has a button (the assessment, assessment-state.ts). */
-function Left({ list, assessment, page, over, dots, goals, state }: { goals: number; /** How it stands, where the name stands over it. */ state: ReactNode; list: string[]; assessment: AssessmentState; page: string; over: ReactNode; dots: ReactNode }) {
+function Left({ list, assessment, page, over, dots, goals, state }: { goals: number; /** How it stands, on a phone, where the name of the place stands over the card. */ state: ReactNode; list: string[]; assessment: AssessmentState; page: string; over: ReactNode; dots: ReactNode }) {
   const mine = list.filter((w) => !/assessment/i.test(w)); const waits = mine.length < list.length; const [all, setAll] = useState(false); const m = assessment.missing; const topics = useTopics(m?.to); const phone = useSize() === 'phone';
   const rows: RowItem[] = [
     ...(waits && m ? [{ key: 'assessment', title: 'Assessment', note: topics?.done ? `${topics.done} of ${topics.total} parts done` : m.short ?? m.title, actions: m.to ? <Link to={m.to}><Button type="primary">{m.act ?? m.action}</Button></Link> : undefined }] : waits ? [{ key: 'assessment', title: list.find((w) => /assessment/i.test(w))! }] : []),
@@ -73,7 +73,7 @@ function Left({ list, assessment, page, over, dots, goals, state }: { goals: num
   const max = 6; const shown = all ? rows : rows.slice(0, max); const left = rows.length === 1 ? '1 thing left to do' : `${rows.length} things left to do`;
   return (
     <section className="mpn-left" aria-label="What is left to do on the care plan">
-      <header>{phone ? <div><h2>Care plan</h2><p>{state}. {left}</p></div> : <div><small>{over}</small><h2>{left}</h2></div>}{dots}</header>
+      <header><div><small>{phone ? state : over}</small><h2>{left}</h2></div>{dots}</header>
       <Rows label="Left to do" items={shown} />{rows.length > max && <Button type="link" className="mpn-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
     </section>
   );

@@ -9,7 +9,6 @@
 .mpn-left > header > div { flex: 1; min-width: 0; }
 .mpn-left > header small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: var(--ss-20); }
 .mpn-left > header h2 { margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title, -0.01em); }
-.mpn-left > header p { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-section); }
 .mpn-left .is-late { color: var(--ss-bad); }
 @media (max-width: 600px) {
   .mpn-left { padding: var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
