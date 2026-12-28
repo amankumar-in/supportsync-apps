@@ -1,19 +1,16 @@
 // A document (a form, a note, a care plan) belongs to a place on its member. Its way back leads there (lib/trail.ts), and the menu marks the area it was opened from.
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { useLocation } from 'react-router';
-import { levelUp, type Crumb } from './trail';
+import { useEffect, useSyncExternalStore } from 'react';
+import type { Crumb } from './trail';
 
-let marked: string | null = null; const listeners = new Set<() => void>();
-const mark = (path: string | null) => { if (marked === path) return; marked = path; for (const l of listeners) l(); };
-/** The place the menu marks instead of the address, while a document is open. */
+let marked: readonly string[] = []; const listeners = new Set<() => void>();
+const mark = (paths: readonly string[]) => { if (marked.join() === paths.join()) return; marked = paths; for (const l of listeners) l(); };
+/** The places an open document stands under, the nearest first. */
 export const useMarked = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => marked);
 
 export interface WayBack extends Crumb { above?: Crumb[] }
-/** Marks in the menu where this document belongs: the queue it was opened from, or the list of the page it stands under. `on` is false for a document shown inside another page. */
-export function useWayBack(parent: WayBack, on = true): WayBack {
-  const { pathname } = useLocation(); const find = () => { const up = levelUp(pathname, parent); return (up.queue ? up.to : parent.to).split('?')[0]!; };
-  const [held, setHeld] = useState(() => ({ at: `${pathname} ${parent.to}`, place: find() })); if (held.at !== `${pathname} ${parent.to}`) setHeld({ at: `${pathname} ${parent.to}`, place: find() });
-  const place = held.place;
-  useEffect(() => { if (!on) return undefined; mark(place); return () => mark(null); }, [place, on]);
+/** Tells the menu where this document stands (`standing` in shell/nav.tsx decides what it marks). `on` is false for a document shown inside another page. */
+export function useWayBack<T extends WayBack>(parent: T, on = true): T {
+  const places = [parent, ...(parent.above ?? [])].map((c) => c.to.split('?')[0]!).join();
+  useEffect(() => { if (!on) return undefined; mark(places.split(',')); return () => mark([]); }, [places, on]);
   return parent;
 }
