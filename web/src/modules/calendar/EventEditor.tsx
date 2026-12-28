@@ -291,6 +291,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
   // An entry opened without a time stands at the next half hour, which nobody chose: nothing is said against that time until the person picks one. The save still asks.
   const unchosen = Boolean(noTime) && v.start_day === initial.start_day && v.start_min === initial.start_min;
   const warnings = unchosen ? [] : conflicts.data?.warnings ?? [];
+  // A conflict that this person may not override stops the save, so the button says so by itself.
+  const blocked = warnings.length > 0 && !warnings.every((w) => w.ask) && (conflicts.data?.can_override === false || boot?.me.can_override_conflicts === false);
   const hasMemberOrGuests = Boolean(v.member_id) || v.attendees.length > 0;
 
   const details = (
@@ -393,8 +395,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
         </Field>
         {(isAppt || v.kind === 'event') && (
           <Field icon={<EnvironmentOutlined />} label="Location">
-            <Segmented
-              className="cal-editor-where" value={v.location_type ?? 'none'} onChange={(val) => set('location_type', val === 'none' ? null : String(val))} aria-label="Location type"
+            <Select
+              className="ss-full" value={v.location_type ?? 'none'} onChange={(val) => set('location_type', val === 'none' ? null : String(val))} aria-label="Location type"
               options={[{ value: 'none', label: 'Not set' }, ...listOpts('event_location_type').filter((o) => isAppt || ['site', 'telehealth', 'phone', 'address'].includes(o.value))]}
             />
             {(v.location_type === 'site' || (!v.location_type && Boolean(v.site_id || v.room_id))) && (
@@ -568,11 +570,12 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
           ? <Typography.Title level={4} className="cal-editor-name">{event && !duplicateOf ? 'Visit' : 'New visit'}</Typography.Title>
           : <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />}
         {event && event.can_edit && !event.external_source && (boot?.permissions.calendar_event.delete || event.organizer_id === boot?.me.id) && <Tooltip title="Delete"><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={isLocked(event)} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
-        {!phone && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button>}
+        {!phone && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards || blocked}>{saveWord}</Button>}
       </div>
       <div className="cal-editor-kinds">
         {event && event.kind === 'appointment'
           ? <Tag className="cal-editor-kindtag">Appointment</Tag>
+          : phone ? <Select value={v.kind} onChange={(k) => patch({ kind: k as Kind, all_day: k === 'appointment' ? false : v.all_day, show_as: k === 'focus_time' ? 'busy' : v.show_as, auto_decline: k === 'out_of_office' })} options={KINDS.filter((k) => !event || k.value !== 'appointment')} aria-label="Entry type" className="ss-full" />
           : <Segmented value={v.kind} onChange={(k) => patch({ kind: k as Kind, all_day: k === 'appointment' ? false : v.all_day, show_as: k === 'focus_time' ? 'busy' : v.show_as, auto_decline: k === 'out_of_office' })} options={KINDS.filter((k) => !event || k.value !== 'appointment')} aria-label="Entry type" className="cal-editor-kind" />}
         {duplicateOf && <Tag color="blue">Copy of {duplicateOf.title || 'entry'}</Tag>}
         {event && isRepeating(event) && <Tag icon={<RetweetOutlined />}>Repeating</Tag>}
@@ -581,7 +584,6 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
       {warnings.length > 0 && (
         <Alert type="warning" showIcon icon={<ExclamationCircleOutlined />} className="cal-editor-alert" title={warnings.length === 1 ? warnings[0]!.message : `${warnings.length} scheduling warnings`}
           description={warnings.every((w) => w.ask) ? undefined : warnings.length > 1 ? <ul className="cal-editor-warnlist">{warnings.slice(0, 8).map((w, i) => <li key={i}>{w.occurrence ? <strong>{shortDate(`${w.occurrence.slice(0, 4)}-${w.occurrence.slice(4, 6)}-${w.occurrence.slice(6, 8)}`)}: </strong> : null}{w.message}</li>)}{warnings.length > 8 && <li>{warnings.length - 8} more</li>}</ul> : (conflicts.data?.can_override === false || boot?.me.can_override_conflicts === false ? 'You can’t save over this conflict. Select another time.' : 'You can still save. You will be asked for a reason.')}
-          action={<Button size="small" onClick={() => setTab('find')}>Find a time</Button>}
         />
       )}
       <Tabs
@@ -599,7 +601,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
         </div>
       )}
       {customOpen && <CustomRepeat day={v.start_day} value={v.rrule} onClose={() => setCustomOpen(false)} onSave={(rule) => { set('rrule', rule); setCustomOpen(false); }} />}
-      {phone && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button></div>}
+      {phone && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving} disabled={backwards || blocked}>{saveWord}</Button></div>}
       <Typography.Text className="ss-sr-only">Times are in {shownTz}. {longDate(v.start_day)}.</Typography.Text>
     </div>
   );
@@ -776,12 +778,18 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
       <Typography.Title level={5} className="ss-gap-top">Suggested times</Typography.Title>
       {!required.length ? <Typography.Text type="secondary">Mark at least one guest as required.</Typography.Text> : suggestions.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : suggestions.isError ? <Alert type="error" showIcon title={errorText(suggestions.error)} /> : suggestions.data?.suggestions.length ? (
         <div className="cal-ft-suggestions">
-          {suggestions.data.suggestions.map((s) => (
-            <Button key={s.start_at} onClick={() => onPick(new Date(s.start_at), new Date(s.end_at))} className="cal-ft-suggestion">
-              <span>{shortDate(dayOf(s.start_at, tz))}, {timeRange(s.start_at, s.end_at, tz, format)}</span>
-              {s.room_id && <Typography.Text type="secondary"> · {suggestions.data.rooms[s.room_id]}</Typography.Text>}
-              {s.optional_busy.length > 0 && <Typography.Text type="warning"> · {s.optional_busy.length} optional busy</Typography.Text>}
-            </Button>
+          {/* A day is named once, with its times beside it. */}
+          {[...new Set(suggestions.data.suggestions.map((s) => dayOf(s.start_at, tz)))].map((d) => (
+            <div key={d} className="cal-ft-day l-flex l-mid l-g8 l-wrap">
+              <b>{shortDate(d)}</b>
+              {suggestions.data.suggestions.filter((s) => dayOf(s.start_at, tz) === d).map((s) => (
+                <Button key={s.start_at} onClick={() => onPick(new Date(s.start_at), new Date(s.end_at))} className="cal-ft-suggestion">
+                  <span>{timeRange(s.start_at, s.end_at, tz, format)}</span>
+                  {s.room_id && <Typography.Text type="secondary"> · {suggestions.data.rooms[s.room_id]}</Typography.Text>}
+                  {s.optional_busy.length > 0 && <Typography.Text type="warning"> · {s.optional_busy.length} optional busy</Typography.Text>}
+                </Button>
+              ))}
+            </div>
           ))}
         </div>
       ) : <Typography.Text type="secondary">No times available in the next two weeks</Typography.Text>}

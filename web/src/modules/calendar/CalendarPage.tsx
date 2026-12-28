@@ -411,11 +411,14 @@ function Calendar() {
     { key: 'trash', icon: <Icon name="trash" />, label: 'Trash' },
     ...(side ? [] : [
       { type: 'divider' as const },
-      { key: 'density', icon: <Icon name="list" />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },
-      ...(!phone && grid_ ? [{ key: 'zoom-in', label: 'Zoom in', disabled: zoom >= ZOOMS.length - 1 }, { key: 'zoom-out', label: 'Zoom out', disabled: zoom <= 0 }] : []),
-      { key: 'weekends', label: settings.show_weekends ? 'Hide weekends' : 'Show weekends' },
-      { key: 'weeknums', label: settings.show_week_numbers ? 'Hide week numbers' : 'Show week numbers' },
-      { key: 'sidebyside', label: settings.side_by_side_day === false ? 'Show calendars side by side' : 'Show calendars in one column' },
+      // One entry for how the grid is drawn: the menu stays short enough for a phone.
+      { key: 'view', icon: <Icon name="list" />, label: 'View options', children: [
+        ...[15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} ${d === 60 ? 'row' : 'rows'} per hour` })),
+        ...(!phone && grid_ ? [{ key: 'zoom-in', label: 'Zoom in', disabled: zoom >= ZOOMS.length - 1 }, { key: 'zoom-out', label: 'Zoom out', disabled: zoom <= 0 }] : []),
+        { key: 'weekends', label: settings.show_weekends ? 'Hide weekends' : 'Show weekends' },
+        { key: 'weeknums', label: settings.show_week_numbers ? 'Hide week numbers' : 'Show week numbers' },
+        { key: 'sidebyside', label: settings.side_by_side_day === false ? 'Show calendars side by side' : 'Show calendars in one column' },
+      ] },
       { type: 'divider' as const },
       { key: 'legend', icon: <Icon name="appearance" />, label: 'Legend' },
     ]),
@@ -501,13 +504,13 @@ function Calendar() {
 
   const findTime = () => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); };
   // On a phone the days of the week stand under the bar wherever single days are shown.
-  const strip = phone && !side && !fixed && (shown === 'day' || shown === 'custom' || shown === 'staff' || shown === 'rooms' || shown === 'schedule');
+  const strip = phone && !side && !fixed && !searchOpen && (shown === 'day' || shown === 'custom' || shown === 'staff' || shown === 'rooms' || shown === 'schedule');
   const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : at, d); setRailDrawer(false); }} />;
 
   return (
     <div ref={pageRef} className={cx('cal-page ss-list ls-led', railOpen && !railOver && !side && 'rail-open', phone && 'is-phone', strip && 'has-week', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone && !side ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <ListHead title="Calendar" view={viewSwitch} actions={<>{more}{!phone && !side && <CreateButton onCreate={createAt} onFindTime={findTime} />}</>}>
-        {!fixed && (
+        {!fixed && !searchOpen && (
           <div className="cal-when">
             <Tooltip title={longDate(today)}><Button onClick={() => go(at, today)} className="cal-today">Today</Button></Tooltip>
             {!strip && (
@@ -530,7 +533,7 @@ function Calendar() {
             </Popover>
           </div>
         )}
-        {fixed && <span className="cal-title cal-title-fixed">{title}</span>}
+        {fixed && !searchOpen && <span className="cal-title cal-title-fixed">{title}</span>}
         <span className="ss-toolbar-spacer" />
         {(events.isFetching || hours.isFetching) && events.data && !phone && <span className="cal-syncing" aria-live="polite">Updating…</span>}
         {otherZone && !phone && (

@@ -216,7 +216,7 @@ function CalendarList({ calendars, onOpen }: { calendars: CalendarInfo[]; onOpen
         dataSource={calendars} locale={{ emptyText: 'No calendars yet' }}
         renderItem={(c) => (
           <List.Item className="cals-item" actions={[<Button key="o" onClick={() => onOpen(c.id)}>Open</Button>]}>
-            <List.Item.Meta avatar={<ColorDot color={c.color} />} title={<a onClick={() => onOpen(c.id)}>{c.name}</a>} description={<Space size={4} wrap><Tag>{CALENDAR_TYPE_LABELS[c.type]}</Tag><Typography.Text type="secondary">{LEVEL_LABELS[c.level]}</Typography.Text>{c.external_error && <Tag color="red">Could not refresh</Tag>}</Space>} />
+            <List.Item.Meta avatar={<ColorDot color={c.color} />} title={<a onClick={() => onOpen(c.id)}>{c.name}</a>} description={<><div>{CALENDAR_TYPE_LABELS[c.type]}</div><div>{LEVEL_LABELS[c.level]}</div>{c.external_error && <Tag color="red">Could not refresh</Tag>}</>} />
           </List.Item>
         )}
       />
@@ -397,7 +397,7 @@ function AgencyRules() {
         <SwitchRow label="Require a signature or identity check for group sessions" help="A participant’s charge is held until one is recorded." checked={d.participation_evidence_required === true} onChange={(on) => void save({ participation_evidence_required: on })} />
         <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
         <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
-        <Row label="Locked statuses" help="Appointments in these statuses can’t be moved or deleted." htmlFor="ag-lock">
+        <Row label="Locked statuses" help="Appointments in these statuses can’t be moved or deleted." htmlFor="ag-lock" shown={(d.locked_statuses ?? []).map((s) => ({ confirmed: 'Confirmed', checked_in: 'Checked in', in_session: 'In session', completed: 'Completed', no_show: 'No-show' } as Record<string, string>)[s] ?? s).join(', ') || 'None'}>
           <Select id="ag-lock" mode="multiple" className="ss-full" value={d.locked_statuses ?? []} onChange={(v) => void save({ locked_statuses: v })} options={[{ value: 'confirmed', label: 'Confirmed' }, { value: 'checked_in', label: 'Checked in' }, { value: 'in_session', label: 'In session' }, { value: 'completed', label: 'Completed' }, { value: 'no_show', label: 'No-show' }]} />
         </Row>
         <Row label="Room double booking" help="Shareable rooms are never checked." htmlFor="ag-room">

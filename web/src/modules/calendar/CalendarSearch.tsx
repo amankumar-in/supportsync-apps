@@ -12,7 +12,7 @@ import { errorText, useCalContext } from './api';
 import { cx } from './dyncss';
 import { entryProps, eventClasses, eventLabel, eventTitle, type LookContext } from './grid/appearance';
 import { RecordSelect, StatusTag } from './shared';
-import { dayOf, longDate, timeRange } from './time';
+import { dayOf, longDate, timeRange, today as todayIn } from './time';
 import type { CalEvent } from './types';
 
 export interface SearchFilters { appointment_type_id?: string; statuses?: string[]; calendar_ids?: string[]; program_id?: string; from?: string; to?: string; upcoming_only?: boolean }
@@ -47,7 +47,7 @@ export function SearchResults({ results, total, loading, error, look, term, onOp
   const mayDelete = (e: CalEvent) => Boolean(e.can_edit && boot?.permissions.calendar_event.delete && !e.external_source && !isLocked(e));
   return (
     <div className="cal-search-results" role="list" aria-label={term ? `Search results for ${term}` : 'Search results'}>
-      <Typography.Text type="secondary" className="cal-search-count">{total === results.length ? `${total} ${total === 1 ? 'entry' : 'entries'}` : `Showing ${results.length} of ${total}`} · Upcoming first</Typography.Text>
+      <Typography.Text type="secondary" className="cal-search-count">{total === results.length ? `${total} ${total === 1 ? 'entry' : 'entries'}` : `Showing ${results.length} of ${total}`} · {results.some((e) => dayFor(e) >= todayIn(look.tz)) ? 'Upcoming first' : 'Newest first'}</Typography.Text>
       {results.map((e, i) => {
         const day = dayFor(e);
         const head = i === 0 || dayFor(results[i - 1]!) !== day ? <div className="cal-search-day">{longDate(day)}</div> : null;

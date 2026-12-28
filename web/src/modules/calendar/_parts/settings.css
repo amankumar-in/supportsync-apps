@@ -9,7 +9,8 @@
 .cals-content { min-width: 0; max-width: var(--ss-w-960); display: grid; gap: var(--ss-20); }
 .cals-content-wide { max-width: var(--ss-w-960); }
 
-.cals-saved { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: 24px; font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); transition: opacity var(--ss-motion-slow); }
+.cals-content { position: relative; }
+.cals-saved { position: absolute; inset-inline-end: 0; top: calc(var(--ss-24) * -1); display: inline-flex; align-items: center; gap: var(--ss-8); min-height: 24px; font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); transition: opacity var(--ss-motion-slow); }
 .cals-saved.is-saved { color: var(--ant-color-success-text); }
 .cals-saved.is-failed { color: var(--ant-color-error-text); }
 .cals-saved.is-idle { opacity: 0; }
@@ -72,12 +73,15 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 .cals-hours-summary { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 @media (max-width: 900px) {
+  /* The list above already names the part that is open. */
+  .cals-content > section:first-of-type > header { justify-content: flex-end; }
+  .cals-content > section:first-of-type > header > h2 { display: none; }
+  .cals-content > section:first-of-type > header:not(:has(button)) { display: none; }
   .cals-layout { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
   .cals-nav { display: contents; }
   .cals-nav .ant-menu { display: none; }
   .cals-nav-select { display: flex; width: 100%; }
   .cals-content { max-width: none; }
-  .cals-saved.is-idle { display: none; }
   .cals-schedule-fields { grid-template-columns: var(--ss-cols-two); }
 }
 @media (max-width: 600px) {

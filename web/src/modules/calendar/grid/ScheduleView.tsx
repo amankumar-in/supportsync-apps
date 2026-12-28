@@ -73,7 +73,8 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
   if (query.isPending) return <div className="cal-sv"><Skeleton active paragraph={{ rows: 8 }} /></div>;
   if (query.isError) return <div className="cal-sv"><Alert type="error" showIcon title="Could not load the schedule" description={errorText(query.error)} action={<Button onClick={() => void query.refetch()}>Retry</Button>} /></div>;
 
-  let lastMonth = '';
+  // The toolbar already names the month the list starts in.
+  let lastMonth = start.slice(0, 7);
   return (
     <div className="cal-sv" role="list" aria-label="Schedule">
       {query.hasPreviousPage && (

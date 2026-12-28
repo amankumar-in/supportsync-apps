@@ -49,7 +49,7 @@ export function BookingPagesPage() {
       {pages.error ? <Alert type="error" showIcon title={errorText(pages.error)} /> : pages.isPending ? <Skeleton active /> : pages.data!.pages.length === 0 ? (
         <Empty description="No booking pages yet">{may('create') && <Button type="primary" onClick={() => setEditing('new')}>New booking page</Button>}</Empty>
       ) : (
-        <DataTable<PageRow> size="middle" rowKey="id" pagination={false} dataSource={pages.data!.pages} opens={may('edit') ? { run: (p) => setEditing(p.id) } : null}
+        <DataTable<PageRow> size="middle" rowKey="id" cards={[]} pagination={false} dataSource={pages.data!.pages} opens={may('edit') ? { run: (p) => setEditing(p.id) } : null}
           columns={phoneCells<PageRow>([
             { title: 'Name', dataIndex: 'name', render: (_, p) => <><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag className="ss-gap-left">Off</Tag>}<br />{(p.appointment_type_ids ?? []).length ? <Typography.Text type="secondary">{p.appointment_type_ids.map(typeName).join(', ')}</Typography.Text> : p.active ? <Tag color="error">Nothing to book</Tag> : null}</> },
             { title: 'Staff', key: 'staff', render: (_, p) => (p.staff_ids ?? []).map((id) => boot?.staff.find((x) => x.id === id)?.name).filter(Boolean).join(', ') || 'Nobody' },
@@ -130,7 +130,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: false, access: 'public', cancel_cutoff_hours: 24, offer_text_consent: true, follow_up_hours: 2, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
-      extra={id ? <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button> : null}
+      extra={id ? <Button type="text" icon={<DeleteOutlined />} aria-label="Delete booking page" onClick={remove} /> : null}
       footer={<Flex justify="flex-end" gap={8}><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>{id ? 'Save' : 'Create booking page'}</Button></Flex>}>
       <Form form={form} layout="vertical" initialValues={initial}>
         <Row gutter={16}>
@@ -150,7 +150,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="client_rule" required label="Eligibility"><Select options={opts('booking_client_rule').length ? opts('booking_client_rule') : [{ value: 'anyone', label: 'Anyone' }, { value: 'new', label: 'New only' }, { value: 'existing', label: 'Existing members (personal link)' }]} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="access" required label="Who can open it"><Select options={opts('booking_access')} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="program_id" label="Program"><RecordSelect object="program" placeholder="Program" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="program_id" label="Program"><RecordSelect object="program" placeholder="Any program" /></Form.Item></Col>
         </Row>
         {assignment?.startsWith('round_robin') && (staffIds?.length ?? 0) > 1 && <Form.Item label="Priority" extra="A higher number gets more bookings."><div className="calf-weights">{staffIds!.map((id) => <label key={id}><span>{boot?.staff.find((s) => s.id === id)?.name}</span><InputNumber min={1} max={10} value={weightsNow[id] ?? 1} onChange={(n) => setWeights({ ...weightsNow, [id]: Number(n ?? 1) })} /></label>)}</div></Form.Item>}
         <Collapse ghost size="small" className="ss-gap-bottom" items={[{ key: 'm', label: 'Different rules for existing members', children: (
@@ -161,12 +161,12 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
           </Row>) }]} />
         <Typography.Title level={5}>Availability</Typography.Title>
         <Row gutter={16}>
-          <Col xs={12} md={6}><Form.Item name="window_days" label="Booking window (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="min_notice_minutes" label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="max_per_day" label="Maximum per day"><InputNumber min={1} max={100} className="ss-full" placeholder="No limit" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="slot_increment" label="Start time interval"><Select options={[10, 15, 20, 30, 60].map((m) => ({ value: m, label: `${m} min` }))} /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="buffer_before" label="Buffer before (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="buffer_after" label="Buffer after (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="window_days" label="Booking window (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="min_notice_minutes" label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="max_per_day" label="Maximum per day"><InputNumber min={1} max={100} className="ss-full" placeholder="No limit" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="slot_increment" label="Start time interval"><Select options={[10, 15, 20, 30, 60].map((m) => ({ value: m, label: `${m} min` }))} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="buffer_before" label="Buffer before (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="buffer_after" label="Buffer after (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="time_zone" label="Time zone"><ZoneSelect allowClear placeholder="Agency default" /></Form.Item></Col>
         </Row>
         <Checkbox checked={Boolean(customHours)} onChange={(e) => setHours(e.target.checked ? (boot?.staff.length ? Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, [{ start: '09:00', end: '17:00' }]])) : {}) : null)}>Use custom hours (otherwise each person’s working hours)</Checkbox>

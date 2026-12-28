@@ -108,7 +108,7 @@ export function eventLabel(event: CalEvent, ctx: LookContext): string {
 /** The short line under the title on a chip: the place. The member is in the title. */
 export function chipDetail(event: CalEvent): string | null {
   if (event.access !== 'details') return null;
-  const bits = [event._labels?.room_id ?? (event.location_type === 'telehealth' ? 'Video' : event.location_type === 'phone' ? 'Phone' : event.location_type === 'member_home' ? 'Home visit' : event.address ?? null)].filter(Boolean);
+  const bits = [event._labels?.room_id ?? (event.location_type === 'telehealth' ? 'Video' : event.location_type === 'phone' ? 'Phone' : event.location_type === 'member_home' ? 'Home visit' : event.address ?? null)].filter((bit) => bit && !event.title?.includes(bit));
   return bits.length ? bits.join(' · ') : null;
 }
 

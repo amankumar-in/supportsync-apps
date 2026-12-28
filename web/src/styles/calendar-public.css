@@ -39,6 +39,7 @@
 .calb-back.ant-btn { display: flex; margin: calc(var(--ss-24) * -1) 0 var(--ss-8) calc(var(--ss-12) * -1); }
 .calb-intro .calb-when { display: grid; gap: var(--ss-2); margin-top: var(--ss-24); }
 .calb-when strong { font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); color: var(--ant-color-text); }
+.sp-left > .calb-intro h1 { font-size: var(--ss-text-title); }
 .sp-left > .calb-intro { margin-bottom: var(--ss-40); }
 .sp-go.ant-btn { min-width: var(--ss-w-130); }
 .calb-two { display: grid; grid-template-columns: var(--ss-cols-list-wide); gap: var(--ss-64); }
