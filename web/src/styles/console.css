@@ -116,3 +116,7 @@
 /* What a console page tells on arrival stands clear of the first card, white like it; only what is late or broken is red. */
 #pc-main .pg-cards.is-sheet > .pg-notice { margin-bottom: var(--ss-16); }
 #pc-main .pg-cards.is-sheet > .pg-notice:is(.is-info, .is-warn) { background: var(--ss-surface-raised); }
+#pc-main .pg-cards.is-sheet > .lk-card + :is(.pg-section, .pg-panel) { margin-top: var(--ss-24); }
+.pc-wrap ~ .pg-tag.is-word, .ant-table-cell > .pg-tag.is-word { white-space: nowrap; }
+#pc-main .pg-cards .ant-tabs-content .pg-section ~ .pg-section { margin-top: var(--ss-32); }
+#pc-main .pg-cards :is(.pg-main, .pg-side, .ant-tabs-content) .pg-notice:is(.is-info, .is-warn) { background: var(--ss-surface-sunken); }

@@ -6,7 +6,6 @@ import { Link, useSearchParams } from 'react-router';
 import { count, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
 import { Facts, Fold, MoreActions, Notice, Page, Section } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
 import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';

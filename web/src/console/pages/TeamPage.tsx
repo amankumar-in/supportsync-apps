@@ -6,7 +6,6 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
 import { ListViews, NewButton } from '../../ui/ListBar';
 import { Facts, Page, Section } from '../../ui/Page';
 import { useConsole, type ConsoleOption } from '../api';

@@ -8,7 +8,6 @@ import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { AnnouncementFull, AnnouncementLine, type StaffNotice } from '../../shell/Announcements';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
 import { ListViews, NewButton } from '../../ui/ListBar';
 import { Facts, Fold, MoreActions, Notice, Page, Section, type Tone } from '../../ui/Page';
 import { capi, errorText, useConsole, useOperator, useOptions, type ConsoleOption } from '../api';

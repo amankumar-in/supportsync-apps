@@ -37,7 +37,7 @@ export function RuleChangePage() {
           <Columns side={<>
             <Side title="Who works on it" extra={may && c.open && <Button type="link" size="small" onClick={() => setOpen('people')}>Edit</Button>}><Facts items={[['Checks it', c.owner ?? 'Nobody'], [c.review === 'clinical' ? 'Clinical reviewer' : 'Reviewer', c.reviewer ?? 'Any other Operator']]} /></Side>
             <Side title="Agencies it touches">{c.touched.length ? c.touched.map((a) => <div key={a.id} className="pc-place-line"><Link to={`/console/agencies/${a.id}`}>{a.name}</Link>{a.unsure && <div className="pc-quiet">County not known</div>}</div>) : <p className="pc-quiet">None</p>}</Side>
-            <Side title="History">{c.events.map((e, i) => <div key={i} className="pc-place-line">{e.what}<div className="pc-quiet">{e.by_name}, {formatDateTime(e.at)}</div></div>)}</Side>
+            {c.events.length > 0 && <Side title="History">{c.events.map((e, i) => <div key={i} className="pc-place-line">{e.what}<div className="pc-quiet">{e.by_name}, {formatDateTime(e.at)}</div></div>)}</Side>}
           </>}>
             {c.state !== 'not_for_us' && <Stages label="Steps" at={at} items={[{ key: 'read', label: 'Source read', note: c.checkedAt ? `${c.checkedBy}, ${formatDate(c.checkedAt)}` : undefined }, { key: 'ok', label: 'Confirmed', note: c.confirmedAt ? `${c.confirmedBy}, ${formatDate(c.confirmedAt)}` : undefined }, { key: 'work', label: 'Tasks', note: left ? `${left} open` : undefined }, { key: 'tell', label: 'Agencies told', note: c.toldAt ? `${c.toldBy}, ${formatDate(c.toldAt)}` : undefined, skipped: c.state === 'done' && !c.toldAt }, { key: 'done', label: 'Done' }]} />}
             <Section title="What changes">
