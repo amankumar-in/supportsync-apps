@@ -241,12 +241,13 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   // The button waits for this answer, so that it never changes from Mark complete to another one under the pointer.
   const { data: needs, isLoading: asking } = useQuery({ queryKey: ['tasks', 'needs', taskId], queryFn: () => act<Needs>('get_task_needs', { task_id: taskId! }), enabled: Boolean(taskId && t && !isSafety(t)) });
   const openAt = item ? null : t && !fromWorkflow && !done && !safety && t.status !== 'cancelled' ? needs?.open ?? null : null;
-  const itemName = !t ? '' : openAt ? openAt.label : t.source_key?.startsWith('card_scan:') ? 'Open insurance card' : t.source_key?.startsWith('todo') ? 'Open to-do' : ['Assessment', 'Plan form'].includes(String(t.source)) ? `Open ${String(t.source).toLowerCase()}` : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing'].includes(String(t.source)) ? `Go to ${String(t.source).toLowerCase()}` : t.source === 'Member website' ? 'Go to medications' : 'Go to compliance';
+  const itemName = !t ? '' : openAt ? openAt.label : t.source_key?.startsWith('card_scan:') ? 'Open insurance card' : /^todo:.*:ask$/.test(t.source_key ?? '') ? 'Record answer' : t.source_key?.startsWith('todo') ? 'Open to-do' : ['Assessment', 'Plan form'].includes(String(t.source)) ? `Open ${String(t.source).toLowerCase()}` : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing'].includes(String(t.source)) ? `Go to ${String(t.source).toLowerCase()}` : t.source === 'Member website' ? 'Go to medications' : 'Go to compliance';
   const tick = t ? editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
             <Button type={done || safety || item || openAt ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun) && !item && !openAt} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : onComplete && !done && !inRun ? onComplete(t) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {work ? work.label : fromWorkflow ? (done ? 'Open step' : step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
             </Button>
           ) : null;
+  const needed = needs && needs.facts.length > 0 && <TaskNeeds of={needs} />;
   const place = item ?? openAt?.to ?? null;
   const forward = asking && !item && !fromWorkflow && !done ? null : place ? <>{tick}<Button type="primary" autoFocus={Boolean(inRun)} onClick={() => go(place)}>{itemName}</Button></> : tick;
   const extra = t ? <Space>{others}{forward}</Space> : null;
@@ -269,11 +270,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           ]} />
           {safety && <TaskCrisis taskId={t.id} onChanged={() => void task.refetch()} />}
           {safety && rich && <RichTextView html={rich} />}
-          </section>
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
           {!safety && isWritten(rich) && !has('description') && <Told html={said.rest} onEdit={editable ? () => begin('description') : undefined} />}
-          {t.member_id && can('member.view') && <MemberWork task={t} />}
-          {needs && needs.facts.length > 0 && <TaskNeeds of={needs} />}
+          </section>
+          {t.member_id && can('member.view') && <MemberWork task={t}>{phone && needed}</MemberWork>}
+          {(!phone || !t.member_id || !can('member.view')) && needed}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
               {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
@@ -443,17 +444,17 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
 interface Needs { facts: Array<{ label: string; value: string; phone?: string; to?: string }>; open: { label: string; to: string } | null; medications: boolean }
 /** What the work needs from the record it is about: whom to call, the visit, the stay, the question to ask (api modules/tasks/needs.ts). */
 const TaskNeeds = ({ of }: { of: Needs }) => (
-  <section className="tk-part tk-needs" aria-label="What this task needs">
+  <section className="tk-needs" aria-label="What this task needs">
     <dl className="tk-fields l-m0">{of.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.phone ? <a href={`tel:${f.phone.replace(/[^\d+]/g, '')}`}>{formatPhone(f.value)}</a> : f.to ? <Link to={f.to}>{f.value}</Link> : f.value}</dd></div>)}</dl>
     {of.medications && <LeftOut what="Restricted medications are not listed here." />}
   </section>
 );
 
 /** The way into the work for a task about a member: the number to call, the case, and a note (Epic In Basket's patient actions). */
-function MemberWork({ task }: { task: TaskRow }) {
+function MemberWork({ task, children }: { task: TaskRow; /** On a phone what the work needs stands in the same card. */ children?: ReactNode }) {
   const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
-  if (!member) return null;
+  if (!member) return children ? <section className="tk-part">{children}</section> : null;
   const called = ((task as { _labels?: Record<string, string | null> })._labels ?? {}).member_id;
   const stops = phoneNotes(member, 'phone').some((n) => n !== 'No texts' && n !== 'No voicemail'); const { dial } = dialOf(member);
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
@@ -471,6 +472,7 @@ function MemberWork({ task }: { task: TaskRow }) {
         {dial && !['done', 'cancelled'].includes(task.status) && <Button href={`tel:${dial.replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />}>Call</Button>}
         {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button icon={<Icon name="note" />}>Write note</Button></Link>}
       </span>
+      {children}
     </section>
   );
 }

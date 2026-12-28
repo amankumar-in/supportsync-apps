@@ -1,6 +1,7 @@
 // What keeps charges from being billed, one entry per problem: a provider whose enrollment with a payer is not active, a case without an authorization, a contract that is not finished. A problem has one owner
 // and at most one task, and says how many charges and how much money wait for it, wherever it is shown: Billing home, payer enrollment, the member's case, a person's fixes and their tasks. The checks write one
 // line per charge and code (billing_fix); this file says which lines are the same problem. Precedent: the hold buckets of athenahealth's claim worklists, where one fix releases every claim that waits for it.
+import { calledNameSql } from '../../platform/member-name.js';
 import { taskLines, type Line } from '../../platform/task-lines.js';
 import { authorizationToLink } from '../casework/auth-use.js';
 import { query } from '../../db/client.js';
@@ -107,7 +108,7 @@ export const syncAllBlockers = async (ctx: Ctx): Promise<void> => syncBlockers(c
 export async function fixLines(ctx: Ctx, ownerId: string): Promise<Array<Record<string, unknown> & { problem: string; line_id: string; member_id: string | null; charges: number }>> {
   return query(
     `select * from (select distinct on (f.problem, case when f.problem like 'charge:%' then f.code end) f.problem, f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, n.status as note_status, l.outreach_attempt_id as attempt_id,
-            f.created_at as since, l.authorization_id, l.contract_id, l.coverage_id, l.episode_id, l.rendering_user_id, l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name,
+            f.created_at as since, l.authorization_id, l.contract_id, l.coverage_id, l.episode_id, l.rendering_user_id, l.member_id, (select ${calledNameSql('m')} from o_member m where m.id = l.member_id) as member_name,
             (select count(distinct o.line_id)::int from billing_fix o join o_service_line x on x.id = o.line_id and x.deleted_at is null and x.status = 'held' where o.agency_id = $1 and o.problem = f.problem) as charges
        from ${FROM} left join o_note n on n.id = l.note_id and n.deleted_at is null
       where f.agency_id = $1 and f.owner_id = $2 and f.problem is not null order by f.problem, case when f.problem like 'charge:%' then f.code end, f.created_at) q order by q.since, q.service_date`, [ctx.agency.id, ownerId]);

@@ -56,6 +56,9 @@ const TO_DO: Record<string, string> = {
   note_not_signed: 'Sign the note', minutes_missing: 'Add minutes to the note', missing_diagnosis: 'Add a diagnosis to the note', invalid_diagnosis: 'Correct the diagnosis on the note', place_of_service_unmapped: 'Add the place of service', participation_evidence: 'Add proof that the member took part',
   member_address_incomplete: 'Complete the member’s address', member_not_enrolled: 'Finish the enrollment', coverage_not_verified: 'Check coverage', coverage_conflict: 'Review the coverage change', consent_missing: 'Get the missing consent',
 };
+/** The reason in one sentence for all charges it holds, where the sentence of one charge would speak of "this service". */
+const WHY_MANY: Record<string, string> = { authorization_to_link: 'An authorization was approved after these services were flagged, and it may cover them. Link each service to it under Authorizations.' };
+export const whyOf = (code: string, words: string, n: number) => (n > 1 ? WHY_MANY[code] : undefined) ?? words;
 export const doOf = (code: string, words: string) => TO_DO[code] ?? firstOf(words);
 
 /** The reason alone; what to do about it is said where it is fixed. */

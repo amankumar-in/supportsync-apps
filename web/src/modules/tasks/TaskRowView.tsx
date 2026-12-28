@@ -110,7 +110,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
         onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
-        <span className="tk-subject l-cut" title={task.subject}>{task.subject}</span>
+        <span className="tk-subject l-cut" title={task.subject}>{task.subject.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011')}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{done && task.completed_at ? `Completed ${dayjs(String(task.completed_at)).format('MMM D')}` : lateBy ?? due.words}{task.due_time && !done ? `, ${dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}` : ''}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}

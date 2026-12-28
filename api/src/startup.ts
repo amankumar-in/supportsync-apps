@@ -57,6 +57,7 @@ import { joinComments } from './modules/documents/comments.js';
 import { joinSameWork } from './modules/tasks/same-work.js';
 import { joinOwnFunds } from './modules/time/funding.js';
 import { countBroadcasts } from './modules/messaging/broadcast.js';
+import { nameOldAsks } from './modules/tasks/old-asks.js';
 import { sortBlockers } from './modules/billing/lines.js';
 import { factsChanged, settleEverywhere } from './platform/facts.js';
 import { repairSignatureNames } from './platform/signatures.js';
@@ -120,6 +121,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'text_numbers', failed: 'The texting numbers could not be moved out of the sending rules', run: moveNumbers },
   { key: 'auto_close', failed: 'Closing conversations by themselves could not be turned off', run: clearAutoClose },
   { key: 'signature_names', failed: 'Names of signatures could not be repaired', run: () => repairSignatureNames() },
+  { key: 'care_plan_asks', failed: 'Tasks to ask about the care plan could not be named by what they ask', run: nameOldAsks },
   { key: 'billing_tasks', failed: 'Old billing tasks could not be repaired', run: repairOldBillingTasks },
   { key: 'claim_money', failed: 'Balances of replaced claims could not be repaired', run: repairClaimMoney },
   { key: 'remittance_dates', failed: 'Remittance dates could not be repaired', run: repairRemittanceDates },

@@ -69,7 +69,7 @@ async function taskNeeds(ctx: Ctx, input: { task_id: string }): Promise<Needs> {
     } else if (id === 'episode' && member && await see('episode', step)) open = { label: 'Open case', to: `/o/member/${member}?tab=case` };
   } else if (kind === 'todo' && step === 'ask' && member && await see('member', member)) {
     const [todo] = await query<{ question: string | null; detail: string | null; episode_id: string | null }>(`select question, detail, episode_id from portal_todo where agency_id = $1 and id = $2 and member_id = $3`, [ctx.agency.id, id, member]);
-    if (todo && (!todo.episode_id || await see('episode', todo.episode_id))) facts.push(...fact('To ask', text(todo.question)), ...fact('Details', text(todo.detail)));
+    if (todo && (!todo.episode_id || await see('episode', todo.episode_id))) facts.push(...fact('To ask', String(task.subject ?? '').includes((text(todo.question) ?? '').slice(0, 60).replace(/\.$/, '')) ? null : text(todo.question)), ...fact('Details', text(todo.detail)));
   }
 
   if (member && MEDICINE.test(String(task.subject ?? '')) && await see('member', member)) {

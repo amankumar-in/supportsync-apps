@@ -14,7 +14,7 @@ import { groupTasks } from './grouping';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { agencyToday } from '../../lib/format';
+import { agencyToday, count } from '../../lib/format';
 import { listEvery, useRecord } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Notice, Page } from '../../ui/Page';
@@ -167,6 +167,7 @@ export function TasksPage() {
   const tasksShown = view === 'my' && mayTasks && (kind === 'all' || kind === 'task');
   const layouts = [['list', 'List'], ['board', 'Board'], ['calendar', 'Calendar'], ['timeline', 'Timeline']] as const;
   // Beside the title on a computer, over the list on a phone: one row, never two rows of pills.
+  const reviews = waiting('reviews');
   const kinds = several && <States value={kind} go={(v) => set({ kind: v === 'all' ? null : v, ...(v === 'approve' || v === 'fix' ? { type: null, priority: null, due: null, show: null } : {}) })} options={[mayTasks && { value: 'all', label: 'All', count: counts.all }, kind === 'task' && { value: 'task', label: 'Tasks', count: counts.task }, (found.approvals.length > 0 || kind === 'approve') && { value: 'approve', label: 'To approve', count: counts.approve }, (waitingRows.fixes.length > 0 || kind === 'fix') && { value: 'fix', label: 'To fix', count: counts.fix }]} />;
   const find = view === 'my' && <ListSearch what="tasks" value={typed} onChange={setTyped} open={phone} />;
   // A phone looks for a word in the same panel as the filters: the top bar has the one search sign.
@@ -196,14 +197,14 @@ export function TasksPage() {
       </ListHead>
       <h2 className="tk-print-title">{title}</h2>
       {phone && view === 'member' && member && <Link to={`/o/member/${member.id}`} className="tk-about"><Face name={String(member._name)} size="head" /><strong>{String(member._name)}</strong><Icon name="right" size={20} /></Link>}
-      {phone && view === 'my' && <div className="tk-kinds">{kinds}{filterButton}</div>}
-      {view === 'my' && (kind === 'all' || (kind === 'approve' && counts.approve > 0)) && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
+      {phone && view === 'my' && <div className="tk-kinds">{kinds || (reviews > 0 ? <Link to="/supervision" className="tk-review"><b>{reviews}</b>For your review<Icon name="right" size={12} /></Link> : <span className="l-quiet">{counts.all === undefined ? '' : count(counts.all, 'task')}</span>)}{filterButton}</div>}
+      {view === 'my' && (!phone || kinds) && (kind === 'all' || (kind === 'approve' && counts.approve > 0)) && reviews > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${reviews}`, action: <Link to="/supervision">Open supervision</Link> }]} />}
       <BesideTask value={pane}>
       <div className={beside ? 'tk-layout is-beside' : 'tk-layout'}>
         <section className={beside ? 'tk-beside' : 'l-grid l-g10 l-one l-min0'}>
           {view === 'my' ? <>
             {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : kind === 'fix' && size === 'web' && found.fixes.length > 0 ? <Fixes fixes={found.fixes} onTask={choose} /> : (kind === 'approve' || kind === 'fix') && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
-            {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && (kind === 'approve' && waiting('reviews') > 0 ? <Clear title={`${waiting('reviews')} for your review`} action={<Link to="/supervision"><Button type="primary">Open supervision</Button></Link>} /> : <Clear title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />)}
+            {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && (kind === 'approve' && reviews > 0 ? <Clear title={`${reviews} for your review`} action={<Link to="/supervision"><Button type="primary">Open supervision</Button></Link>} /> : <Clear title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />)}
             {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks waiting={together && !apart && !waitingRows.failed && found.approvals.length + found.fixes.length > 0 ? <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden) => setTally({ kept, hidden })} same={same} hide={withOthers} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={shown ?? null} onOpen={choose} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
             {/* Beside a board, a calendar or a timeline the approvals and fixes stand under it. */}
             {together && apart && !waitingRows.failed && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
