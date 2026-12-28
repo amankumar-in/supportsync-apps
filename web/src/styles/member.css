@@ -4,6 +4,7 @@
 .rc-placed > .pg-head > .pg-head-main { flex: 1 1 24rem; min-width: 0; align-items: flex-start; }
 @media (min-width: 901px) and (max-width: 1439px) { .rc-placed > .pg-head .pg-title { align-items: flex-start; } }
 .rc-placed > .pg-head .pg-title > h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); overflow-wrap: anywhere; white-space: normal; }
+.rc-placed > .pg-head .pg-status { margin: 0; }
 .rc-placed > .pg-head .pg-about { font-size: var(--ss-text-body); }
 .rc-placed > .pg-head > .pg-actions { display: flex; flex: none; align-items: center; gap: var(--ss-8); margin: 0; }
 :root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: 40px; padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: var(--ss-shadow-lift); }

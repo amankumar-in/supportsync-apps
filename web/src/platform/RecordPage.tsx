@@ -169,7 +169,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
 
   if (!def) return <Stopped kind="missing" />;
   // While it loads: the ground the page will have, with the way back in the bar.
-  if (isLoading) return layoutFor(object) ? <Page cards><Head back={{ to: listPath(def), label: def.plural }} title="" /><Panel><Skeleton active avatar paragraph={{ rows: 2 }} /></Panel><Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel></Page> : <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
+  if (isLoading) return layoutFor(object) ? <Page cards><Head back={{ to: listPath(def), label: def.plural }} title="" /><div className="pg-main"><Panel><Skeleton active avatar paragraph={{ rows: 2 }} /></Panel><Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel></div></Page> : <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
   if (error || !record) {
     const status = error instanceof ApiError ? error.status : 500;
     return (

@@ -419,6 +419,8 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const never = urlState && Boolean(data) && !error && total === 0 && !q && !searchText && !filterCount && !filterOpen && viewId === firstView && counts.every((c) => c.data === 0);
   // A person who sees only their own, or their team's, is told so: an empty list is not an empty agency (R-274).
   const ownOnly = def.fields.some((f) => f.key === 'owner_id') ? (meta.role.record_access === 'own' ? 'of yours' : meta.role.record_access === 'team' ? 'of your team' : '') : '';
+  // A look's list (people) says it too, though a person has a care manager and no owner.
+  const scoped = meta.role.record_access !== 'all';
   const few = plain && total <= pageSize; const none = never || ((plain || (embedded && !q && !searchText && !filterCount && !filterOpen)) && Boolean(data) && total === 0 && !error);
   // The last record of the last page is gone: the page before it is shown.
   useEffect(() => { if (data && !isFetching && total > 0 && !data.records.length && page > 1) setPage(Math.max(1, Math.ceil(total / pageSize))); }, [data, isFetching, total, page, pageSize]);
@@ -516,7 +518,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       ) : error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${called?.items ?? itemsOf(def)}${ownOnly ? ` ${ownOnly}` : ''}`} action={embedded && !fixedFilters ? <>{!noCreate && !def.kept ? listActionFor(object) : null}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
+        <Nothing title={`No ${called?.items ?? itemsOf(def)}${ownOnly ? ` ${ownOnly}` : look && scoped ? ' in your care yet' : look ? ' yet' : ''}`} action={embedded && !fixedFilters ? <>{!noCreate && !def.kept ? listActionFor(object) : null}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined}>{look && !embedded ? scoped ? 'You see only people in your own care. If someone is missing, an administrator can give you access.' : `Add the first with ${called?.add ?? `New ${def.label.toLowerCase()}`}${importItem ? ', or import a list' : ''}.` : null}</Nothing>
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === startColumns.join() ? undefined : columns} />
       ) : (
