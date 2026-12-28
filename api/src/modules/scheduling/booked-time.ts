@@ -1,7 +1,8 @@
 // Booked and available time: for each staff member the hours they work in a period, what holidays and time off take away, and how much of the rest is booked with
 // appointments. Precedents: provider utilization in athenaOne and NextGen practice management, capacity reports of Microsoft Bookings.
 //   Available   Working hours (with changed days) less closed holidays and time off that takes the time.
-//   Booked      Appointments that were not canceled, repeating ones date by date. Two at the same time count once.
+//   Booked      Appointments that were not canceled, repeating ones date by date. Two at the same time count once. An all-day
+//               appointment books the person’s working hours of those days, not the whole day.
 // A repeating appointment stands once in the table, so this cannot be a report over records: the dates are worked out here.
 import { z } from 'zod';
 import { assertCan, type Ctx } from '../../lib/context.js';
@@ -41,11 +42,12 @@ export async function bookedTime(ctx: Ctx, i: { from: string; to: string; site_i
   const out = people.map((p): BookedRow => {
     const mine = instances.filter((x) => (x.row.staff_id ? x.row.staff_id === p.user_id : false)); const visits = mine.filter((x) => x.row.kind === 'appointment');
     const taken = visits.filter((x) => !INACTIVE_STATUSES.includes(x.row.status) && x.row.status !== 'requested');
-    const period: Interval[] = [{ start: from.getTime(), end: end.getTime() }]; const booked = hours(intersect(merge(taken.map((x) => ({ start: x.start.getTime(), end: x.end.getTime() }))), period));
+    const blocks = working[p.user_id]; const works = merge(blocks ?? []);
+    const times = taken.flatMap((x) => { const at = [{ start: x.start.getTime(), end: x.end.getTime() }]; return x.row.all_day ? intersect(at, works) : at; });
+    const period: Interval[] = [{ start: from.getTime(), end: end.getTime() }]; const booked = hours(intersect(merge(times), period));
     const counts = { appointments: taken.length, kept: taken.filter((x) => x.row.status === 'completed').length, missed: taken.filter((x) => x.row.status === 'no_show').length, canceled: visits.length - visits.filter((x) => !['cancelled_by_member', 'cancelled_by_agency'].includes(x.row.status)).length };
     const base = { user_id: p.user_id, name: p.name, job_title: p.job_title, site_id: p.site_id, site: p.site_id ? sites.get(p.site_id) ?? null : null, booked, ...counts };
-    const blocks = working[p.user_id]; if (!blocks) return { ...base, working: null, away: null, available: null, share: null };
-    const works = merge(blocks);
+    if (!blocks) return { ...base, working: null, away: null, available: null, share: null };
     const closed = holidays.filter((h) => h.closed && (!h.site_id || h.site_id === p.site_id)).map((h) => { const at = startOfDay(h.date, tz).getTime(); return { start: at, end: startOfDay(localDate(new Date(at + 26 * HOUR), tz), tz).getTime() }; });
     // Time off counts once it is approved, and a sick day at once, as in booking.
     const off = mine.filter((x) => x.row.kind === 'out_of_office' && !INACTIVE_STATUSES.includes(x.row.status) && x.row.approval_status !== 'declined' && (x.row.approval_status !== 'pending' || x.row.time_off_type === 'sick')).map((x) => ({ start: x.start.getTime(), end: x.end.getTime() }));

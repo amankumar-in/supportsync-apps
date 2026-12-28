@@ -119,6 +119,9 @@ describe.skipIf(!url)('calendar tools', () => {
     await visit(17, 9, kai, { staff_id: ben.user.id }, admin); await visit(17, 9, kai, { end_at: at(17, 11),  staff_id: ben.user.id }, admin); await visit(18, 9, kai, { rrule: 'FREQ=DAILY;COUNT=3',  staff_id: ben.user.id }, admin); const gone = await visit(20, 14, kai, { staff_id: ben.user.id }, admin); await db.query(`update o_calendar_event set status = 'cancelled_by_member' where id = $1`, [gone]);
     const row = await of(admin); expect(row).toMatchObject({ booked: 5, appointments: 5, canceled: 1 });
     if (row.available) { expect(row.share).toBe(Math.round((5 / row.available) * 1000) / 10); await actions.createEvent(admin, { kind: 'out_of_office', title: 'Sick', time_off_type: 'sick', start_at: at(17, 0), end_at: at(22, 0), staff_id: ben.user.id }, { override_reason: 'Test' }); const off = await of(admin); expect(off.away).toBeGreaterThan(0); expect(off.available).toBe(Math.round((off.working! - off.away!) * 100) / 100); }
+    // An all-day appointment books the working hours of that day, never 24.
+    const had = await of(admin); await actions.createEvent(admin, { kind: 'appointment', member_id: kai, staff_id: ben.user.id, all_day: true, start_date: '2027-05-21', end_date: '2027-05-21' }, { override_reason: 'Test' }); const full = await of(admin);
+    expect(full.appointments).toBe(had.appointments + 1); expect(full.booked - had.booked).toBeLessThanOrEqual(works === null ? 0 : 12);
     await db.query(`delete from o_calendar_event where agency_id = $1 and (member_id = $2 or kind = 'out_of_office' and staff_id = $3)`, [admin.agency.id, kai, ben.user.id]);
     // Somebody who neither schedules nor manages staff sees their own time only.
     const plain = { ...ana, can: (p: string) => !['scheduling.manage_others', 'workforce.manage', 'workforce.hr'].includes(p) && ana.can(p) } as Ctx; expect((await bookedTime(plain, week)).rows.map((r) => r.user_id)).toEqual([ana.user.id]);
