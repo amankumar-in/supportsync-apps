@@ -27,7 +27,7 @@ export function DisclosuresPage() {
     <>
       <ComplianceFrame at="disclosures" actions={<>{can('report_release.view') && (phone ? <MoreActions items={[{ key: 'releases', label: 'Report releases', onClick: () => void navigate('/tasks?view=releases') }]} /> : <Button onClick={() => navigate('/tasks?view=releases')}>Report releases</Button>)}{can('disclosure.create') && <NewButton words="Log disclosure" onClick={() => setAdding(true)} />}</>}>
         {refused && <States value={tab} options={[{ value: 'log', label: 'Disclosures' }, { value: 'refused', label: 'Refused' }]} />}
-        {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate onPhone={['member_id', 'recipient_name', 'disclosed_at']} /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate onPhone={['member_id', 'recipient_name', 'tried_at', 'reason']} />}
+        {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate without={['categories', 'legal_basis', 'purpose', ...(phone ? ['disclosed_at', 'recipient_name'] : [])]} /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate onPhone={['member_id', 'recipient_name', 'tried_at', 'reason']} />}
       </ComplianceFrame>
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
     </>
@@ -67,14 +67,24 @@ export function DisclosureActions({ record: r }: { record: RecordRow }) {
   );
 }
 
-/** The log's own column: which entries were replaced, entered in error, or are kept from the member for now. */
+/** The log's own column: what was shared and on which legal basis, and whether the entry was replaced, entered in error or is kept from the member for now.
+ *  A phone row has this one line under the member's name, so it says to whom and when as well. */
 export function useEntryStates(ids: string[]) {
+  const { option } = useMeta(); const phone = useSize() === 'phone';
   const q = useQuery({ queryKey: ['records', 'disclosure', 'states', ids], enabled: ids.length > 0, queryFn: () => listRecords('disclosure', { filters: [{ field: 'corrects_id', op: 'in', value: ids }, { field: 'id', op: 'in', value: ids }], match: 'or', pageSize: 200 }) });
   const rows = q.data?.records ?? [];
   return (id: string) => {
-    const r = rows.find((x) => x.id === id); const newer = rows.find((x) => x.corrects_id === id);
-    if (r?.voided || newer?.voided) return <span className="cp-replaced"><Status tone="none">Entered in error</Status></span>; if (newer) return <span className="cp-replaced"><Status tone="none">Replaced</Status></span>;
-    return (day(r?.suspended_until) ?? '') >= agencyToday() ? <Status tone="warn">Not shown to member</Status> : r?.corrects_id ? <Status tone="none">Correction</Status> : q.data ? '—' : null;
+    const r = rows.find((x) => x.id === id); if (!r) return null; const newer = rows.find((x) => x.corrects_id === id);
+    const state = r.voided || newer?.voided ? <span className="cp-replaced"><Status tone="none">Entered in error</Status></span> : newer ? <span className="cp-replaced"><Status tone="none">Replaced</Status></span>
+      : (day(r.suspended_until) ?? '') >= agencyToday() ? <Status tone="warn">Not shown to member</Status> : r.corrects_id ? <Status tone="none">Correction</Status> : null;
+    const shared = ((r.categories as string[] | null) ?? []).map((v) => option('disclosure_category', v)?.label ?? v).join(', ') || 'Not recorded';
+    const basis = option('disclosure_basis', r.legal_basis)?.label;
+    return (
+      <span className="cp-stack">
+        {phone && <span>{String(r.recipient_name ?? '')}, {formatDate(r.disclosed_at)}</span>}
+        <span>{shared}</span>{basis && <small>{basis}</small>}{state}
+      </span>
+    );
   };
 }
 

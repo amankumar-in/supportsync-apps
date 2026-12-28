@@ -22,11 +22,12 @@ export function Outages() {
   if (!d) return q.isError ? <p className="cp-quiet">Outages could not be loaded.</p> : <Skeleton active />;
   return (
     <Section title="Outages" extra={<Button data-saves onClick={() => setAsking({})}>Record outage</Button>}>
-      {d.measured.map((m) => <div key={m.from} className="cp-bar"><span>SupportSync did not answer from {formatDateTime(m.from)} to {formatDate(m.from) === formatDate(m.to) ? formatClock(m.to) : formatDateTime(m.to)}.</span><Button data-saves size="small" onClick={() => setAsking({ started_at: m.from, ended_at: m.to, cause: 'system' })}>Record this outage</Button></div>)}
-      <DataTable<Outage> rowKey="id" dataSource={d.outages} opens={{ run: (o) => setOpen(o.id) }} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Cause', 'Entered after', 'Paper log']} locale={{ emptyText: 'No outages recorded' }} columns={[
+      {d.measured.length > 0 && <p className="cp-quiet">SupportSync noticed these itself. They are not recorded yet.</p>}
+      {d.measured.map((m) => <div key={m.from} className="cp-bar"><span>SupportSync did not answer, {formatDateTime(m.from)} to {formatDate(m.from) === formatDate(m.to) ? formatClock(m.to) : formatDateTime(m.to)}.</span><Button data-saves size="small" onClick={() => setAsking({ started_at: m.from, ended_at: m.to, cause: 'system' })}>Record this outage</Button></div>)}
+      {(d.outages.length > 0 || d.measured.length === 0) && <DataTable<Outage> rowKey="id" dataSource={d.outages} opens={{ run: (o) => setOpen(o.id) }} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Cause', 'Entered after', 'Paper log']} locale={{ emptyText: 'No outages recorded' }} columns={[
         { title: 'Outage', render: (_, o) => <strong>{over(o.started_at, o.ended_at)}</strong> }, { title: 'Cause', render: (_, o) => d.causes[o.cause] }, { title: 'Site', dataIndex: 'place' },
         { title: 'Entered after', render: (_, o) => (o.entered === null ? '' : count(o.entered, 'record')) }, { title: 'Paper log', render: (_, o) => (o.checked_at ? <Status tone="good">Compared</Status> : o.ended_at ? <Status tone="warn">Not compared</Status> : <Status tone="bad">Still down</Status>) },
-      ]} />
+      ]} />}
       {asking && <Save outage={asking} causes={d.causes} onClose={() => setAsking(null)} />}
       {open && <Compare id={open} onClose={() => setOpen(null)} onEdit={(o) => { setOpen(null); setAsking(o); }} />}
     </Section>

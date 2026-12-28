@@ -103,3 +103,9 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-page .pg-notice + * { margin-top: var(--ss-16); }
 .cp-page .pg-section + .pg-section { margin-top: var(--ss-24); }
 @media (max-width: 600px) { .cp-range { display: grid; grid-template-columns: var(--ss-cols-two); } .cp-range .cp-inline { display: grid; } .cp-range .ant-picker { width: 100%; } }
+.cp-proc { display: grid; gap: var(--ss-8); max-width: 76ch; margin: 0; padding-left: var(--ss-20); }
+.cp-figures h3 { margin: var(--ss-16) 0 var(--ss-4); font-size: var(--ant-font-size); font-weight: var(--ss-weight-strong); }
+.cp-figures dl { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-4) var(--ss-16); margin: 0; }
+.cp-figures dt { color: var(--ant-color-text-secondary); }
+.cp-figures dd { margin: 0; text-align: right; }
+.cp-page .ss-stack .cp-stack > * { overflow: visible; white-space: normal; }

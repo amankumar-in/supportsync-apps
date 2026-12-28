@@ -26,7 +26,7 @@ export function registerListAction(object: string, fn: () => ReactNode) { listAc
 export const listActionFor = (object: string): ReactNode => { const all = listActions.get(object); return all ? <>{all.map((fn, i) => <Fragment key={i}>{fn()}</Fragment>)}</> : null; };
 /** Adds a column that is worked out on the screen, after the name, to the list of one record type. `useValues` is a hook: it gets the rows'
  *  ids and answers what to draw for one of them, or null when the person may not see it. */
-export interface ListColumn { title: string; /** Long sentences stand in it. */ wide?: boolean; useValues: (ids: string[]) => ((id: string) => ReactNode) | null }
+export interface ListColumn { title: string; /** Long sentences stand in it. */ wide?: boolean; /** Left out while no row on the page has a value. */ optional?: boolean; /** Stands after the list's own columns on a computer. */ last?: boolean; useValues: (ids: string[]) => ((id: string) => ReactNode) | null }
 /** Ready-made views of a list, beside All, My and Added this week. */
 export interface ListView { id: string; name: string; config: import('../lib/types').ViewConfig }
 const listViews = new Map<string, ListView[]>();

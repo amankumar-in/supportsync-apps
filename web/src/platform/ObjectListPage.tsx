@@ -118,7 +118,7 @@ const parts = (def: ObjectDef): FieldDef[] => [...def.fields.filter((f) => ['pic
 /** What says who a member is, besides the name: hidden with it while privacy mode is on. */
 const PRIVATE = /^(date_of_birth|cin|ssn|mbi|medicare|plan_member_id|phone|email|street|unit|city|zip|address|preferred_name|also_known|policy_numbers|family_names)/;
 
-export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, meetings, called: given, words = '' }: { /** Calendar entries of a contact or an organization are its meetings. */ meetings?: boolean; /** What this list calls its rows where the record type's own name would mislead. */ called?: { items: string; add: string }; /** Words of the address that belong to the page around the list and stay when the list writes its own. */ keep?: string[] } &  { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; /** More that the list is bound to, as sets (the case chosen on a member's page, or no case). */ fixedWithin?: FilterSet[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, meetings, called: given, words = '', without, empty }: { /** Calendar entries of a contact or an organization are its meetings. */ meetings?: boolean; /** What this list calls its rows where the record type's own name would mislead. */ called?: { items: string; add: string }; /** Words of the address that belong to the page around the list and stay when the list writes its own. */ keep?: string[] } &  { /** What the list is searched for from the start. */ words?: string; /** Columns left out for now, because they would say the same in every row. */ without?: string[]; /** An empty list here: what belongs in it, and the button that starts one when the list has none of its own. */ empty?: { says: string; action?: ReactNode }; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; /** More that the list is bound to, as sets (the case chosen on a member's page, or no case). */ fixedWithin?: FilterSet[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta, option } = useMeta();
   const def = meetings ? { ...getObject(object)!, label: 'Meeting', plural: 'Meetings', items: 'meetings' } : getObject(object)!;
   const navigate = useNavigate();
@@ -261,7 +261,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   // A record that is known by its number alone is known by its member: the name leads, with the number under it.
   const byMember = Boolean(look?.plain && look.who);
   const same = embedded ? (fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => f.field) : [];
-  const shown = (byMember ? ['member_id', ...columns.filter((k) => k !== 'member_id' && k !== 'number')] : pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : !wide && onPhone && columns.join() === (activeView.config.columns ?? startColumns).join() ? onPhone : columns).filter((k) => !same.includes(k));
+  const shown = (byMember ? ['member_id', ...columns.filter((k) => k !== 'member_id' && k !== 'number')] : pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : !wide && onPhone && columns.join() === (activeView.config.columns ?? startColumns).join() ? onPhone : columns).filter((k) => !same.includes(k) && !without?.includes(k));
   const [privacy, setPrivacy] = usePrivacy(); const hideNames = privacy && object === 'member'; const [shownRows, setShownRows] = useState<Set<string>>(new Set());
   const masked = (id: string) => hideNames && !shownRows.has(id);
   // Columns this person pinned follow the first one and stay in sight.
@@ -332,7 +332,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
     // On a phone the row says them under the name.
     if (wide) { tableColumns.splice(stage > 0 ? stage + 1 : 1, 0, ...there.filter((c) => !c.wide && !off.includes(c.key)).map(col)); tableColumns.splice(1, 0, ...there.filter((c) => c.wide).map(col)); }
   }
-  if (own && values && !inRecord) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
+  if (own && values && !inRecord && (!own.optional || data?.records.some((r) => values(r.id)))) tableColumns.splice(own.last && wide ? tableColumns.length : 1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) ?? (own.optional && wide ? '—' : null) });
 
   if (!inRecord) tableColumns.push(...origin as ColumnsType<RecordRow>);
   tableColumns.push({
@@ -553,7 +553,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       ) : error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${called?.items ?? itemsOf(def)}${ownOnly ? ` ${ownOnly}` : look && !look.plain && scoped ? ' in your care yet' : look ? ' yet' : ''}`} action={embedded && !fixedFilters ? <>{!noCreate && !def.kept ? listActionFor(object) : null}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined}>{look && !embedded ? scoped && !look.plain ? 'You see only people in your own care. If someone is missing, an administrator can give you access.' : `Add the first with ${called?.add ?? `New ${def.label.toLowerCase()}`}${importItem ? ', or import a list' : ''}.` : null}</Nothing>
+        <Nothing title={`No ${called?.items ?? itemsOf(def)}${ownOnly ? ` ${ownOnly}` : look && !look.plain && scoped ? ' in your care yet' : look ? ' yet' : ''}`} action={empty?.action ? empty.action : embedded && !fixedFilters ? <>{!noCreate && !def.kept ? listActionFor(object) : null}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined}>{empty ? empty.says : look && !embedded ? scoped && !look.plain ? 'You see only people in your own care. If someone is missing, an administrator can give you access.' : `Add the first with ${called?.add ?? `New ${def.label.toLowerCase()}`}${importItem ? ', or import a list' : ''}.` : null}</Nothing>
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === startColumns.join() ? undefined : columns} />
       ) : (
@@ -579,8 +579,8 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (
               <Nothing
                 title={q || (look ? added.length : filterCount) ? `No ${called?.items ?? itemsOf(def)} found` : nothing ? nothing : ownOnly ? `No ${called?.items ?? itemsOf(def)} ${ownOnly}` : `No ${called?.items ?? itemsOf(def)} yet`}
-                action={q || (look ? added.length : filterCount) ? <Button onClick={clear}>Clear filters</Button> : nothing ? undefined : begin}
-              >{!q && !filterCount && viewId === 'all' && !fixedFilters?.length ? def.description : undefined}</Nothing>
+                action={q || (look ? added.length : filterCount) ? <Button onClick={clear}>Clear filters</Button> : empty?.action ?? (nothing ? undefined : begin)}
+              >{!q && !filterCount && viewId === 'all' && !fixedFilters?.length ? empty?.says ?? def.description : undefined}</Nothing>
             ),
           }}
         />

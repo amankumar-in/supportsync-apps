@@ -66,12 +66,12 @@ function Items() {
     : tab === 'safety' ? <Safety /> : tab === 'emergency-access' ? <EmergencyAccessTab /> : tab === 'restricted-access' ? <RestrictedAccessTab /> : tab === 'support-access' ? <SupportAccessList />
       : tab === 'signals' ? <PrivacySignals /> : tab === 'service' ? <ServiceIncidents /> : tab === 'reports' ? <Reports />
         : <OpenItems items={open} loading={q.isLoading} show={show} setShow={setShow} manages={manages} />;
-  const lacking = limits.data && [!limits.data.settings.ack_days || !limits.data.settings.resolution_days ? 'the time limits for grievances' : null, !limits.data.settings.privacy_officer_id ? 'a privacy officer' : null].filter(Boolean);
+  const lacking = limits.data && [!limits.data.settings.ack_days || !limits.data.settings.resolution_days ? 'grievance time limits' : null, !limits.data.settings.privacy_officer_id ? 'privacy officer' : null].filter(Boolean);
   return (
     <>
       <ComplianceFrame at={tab}
         actions={phone ? <MoreActions items={[{ key: 'concern', label: 'Report a concern', onClick: () => setReporting(true) }]} /> : <Button onClick={() => setReporting(true)}>Report a concern</Button>}
-        notice={<Notice of={[lacking?.length && (tab === 'open' || tab === 'grievances') ? { tone: 'warn', title: `Not set: ${lacking.join(' and ')}`, why: phone ? undefined : 'Some grievances get no due date, and new items go to nobody by name.', action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />}>
+        notice={<Notice of={[lacking?.length && (tab === 'open' || tab === 'grievances') ? { tone: 'warn', title: `No ${lacking.join(' or ')} set`, why: phone ? undefined : 'Some grievances get no due date, and new items are assigned to no one.', action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />}>
         {body}
       </ComplianceFrame>
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}

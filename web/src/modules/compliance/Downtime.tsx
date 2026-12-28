@@ -24,7 +24,7 @@ export function Downtime() {
   return (
     <>
       <div className="cp-bar"><span>{last ? `Last printed ${formatDate(last.made_at)} by ${last.made_by_name}` : 'No kit printed yet'}{d.practice && `. Next practice ${formatDate(d.practice.next_due)}`}</span><Button type="primary" onClick={() => setAsking('kit')}>Print downtime kit</Button></div>
-      <Section title="Procedure" extra={<>{!d.confirmed && <Status tone="warn">Not confirmed</Status>}<Button onClick={() => setAsking('steps')}>Edit</Button></>}><p className="cp-steps l-grid l-g12">{d.steps}</p></Section>
+      <Section title="Procedure" extra={<>{!d.confirmed && <Status tone="warn">Not confirmed</Status>}<Button onClick={() => setAsking('steps')}>Edit</Button></>}><ol className="cp-proc">{d.steps.split('\n').filter((line) => line.trim()).map((line, i) => <li key={i}>{line.replace(/^\s*\d+[.)]\s*/, '')}</li>)}</ol></Section>
       <Section title="Incident contacts" extra={<Link to="/admin/compliance">Edit in Compliance settings</Link>}>
         <DataTable rowKey={(c) => `${c.role}${c.name}`} dataSource={d.contacts} opens={null} pagination={false} cards={['Name', 'Phone']} locale={{ emptyText: 'No incident contacts' }} columns={[{ title: 'Role', render: (_, c) => <strong>{c.role}</strong> }, { title: 'Name', render: (_, c) => c.name }, { title: 'Phone', render: (_, c) => <a href={`tel:${c.phone}`}>{c.phone}</a> }, { title: 'Email', render: (_, c) => c.email }]} />
       </Section>
