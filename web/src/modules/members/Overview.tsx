@@ -10,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { Dial } from '../../platform/Dial';
-import { useOpenPlaces } from '../../platform/Places';
+import { useBeside, useOpenPlaces } from '../../platform/Places';
 import { Band, Path, Rows, type PathStep, type RowItem } from '../../ui/Cards';
 import type { IconName } from '../../ui/Icon';
 import { Panel } from '../../ui/Page';
@@ -103,12 +103,12 @@ const ends = (due: string | null, today: string) => { if (!due) return {}; const
 
 /** On a computer the work stands at the left and what to know beside it. On a phone what to know comes first in a crisis, and otherwise is behind the name and at the end of the page. */
 function Layout({ member, d, crisis, lead, children }: { member: RecordRow; d?: Overview; crisis: boolean; lead?: ReactNode; children: ReactNode }) {
-  const phone = useSize() === 'phone';
+  const phone = useSize() === 'phone'; const beside = useBeside();
   return (
     <div className="mo">
       {lead}
       {phone && crisis && <ToKnow member={member} crisis />}
-      <div className="mo-two"><div className="mo-work">{children}<MoreAbout member={member} d={d} /></div>{!phone && <aside aria-label="What to know"><ToKnow member={member} crisis={crisis} /></aside>}</div>
+      <div className="mo-two"><div className="mo-work">{children}<MoreAbout member={member} d={d} /></div>{!phone && <aside aria-label="What to know"><ToKnow member={member} crisis={crisis} />{beside}</aside>}{phone && beside}</div>
     </div>
   );
 }

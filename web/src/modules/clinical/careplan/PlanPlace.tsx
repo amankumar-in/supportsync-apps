@@ -7,7 +7,6 @@ import { dueWords, formatDate, formatDateTime, formatPhone } from '../../../lib/
 import { useMeta } from '../../../lib/meta';
 import { quoted } from '../../../lib/quote';
 import { filesItem, historyItem } from '../../../platform/FieldValue';
-import { Why } from '../../../platform/Why';
 import { Band, Rows, type RowItem } from '../../../ui/Cards';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { MoreActions, Panel, Status, type Tone } from '../../../ui/Page';
@@ -73,7 +72,7 @@ function Left({ list, assessment, page, over, dots }: { list: string[]; assessme
   const few = 6; const shown = all ? rows : rows.slice(0, few);
   return (
     <section className="mpn-left" aria-label="What is left to do on the care plan">
-      <header><div><small>{over}</small><h2>{rows.length === 1 ? '1 thing left to do' : `${rows.length} things left to do`}</h2></div><Why rule="care_plan.complete" />{dots}</header>
+      <header><div><small>{over}</small><h2>{rows.length === 1 ? '1 thing left to do' : `${rows.length} things left to do`}</h2></div>{dots}</header>
       <Rows label="Left to do" items={shown} />{rows.length > few && <Button type="link" className="mpn-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
     </section>
   );

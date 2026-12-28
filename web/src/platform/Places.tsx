@@ -42,16 +42,21 @@ const OpenPlaces = createContext<() => void>(() => undefined);
 /** Opens the list of all places, for a line on a phone that leads to several of them. */
 export const useOpenPlaces = () => useContext(OpenPlaces);
 
+/** What other parts of the app add beside the first place of a record with a line of its own (`side` of its extras). The first place draws it under its own facts. */
+const Beside = createContext<ReactNode>(null);
+export const useBeside = () => useContext(Beside);
+
 const State = ({ s }: { s?: PlaceState }) => (s ? <em className={s.tone ? `is-${s.tone}` : undefined}>{s.words}</em> : null);
 
 function List({ places, at, states, href, onGo, name }: { places: Place[]; at: Place | null; states: Record<string, PlaceState | undefined>; href: (p: Place) => string; onGo?: () => void; name: string }) {
+  /* On a quiet page only what is late has a word beside its name. */ const quiet = useContext(Quiet);
   const groups = places.reduce<Array<{ title: string; places: Place[] }>>((all, p) => { const title = p.section ?? ''; const last = all.at(-1); if (last && last.title === title) last.places.push(p); else all.push({ title, places: [p] }); return all; }, []);
   return (
     <nav className="plc-list" aria-label={`Places of ${name}`}>
       {groups.map((g) => (
         <section key={g.title || 'first'}>
           {g.title && <h3>{g.title}</h3>}
-          <ul>{g.places.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p.key === at?.key ? 'page' : undefined} onClick={onGo}><Icon name={p.icon ?? 'file'} size={16} on={p.key === at?.key} /><span>{p.label}</span><State s={states[p.key]} /></Link></li>)}</ul>
+          <ul>{g.places.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p.key === at?.key ? 'page' : undefined} onClick={onGo}><Icon name={p.icon ?? 'file'} size={16} on={p.key === at?.key} /><span>{p.label}</span><State s={quiet && states[p.key]?.tone !== 'late' ? undefined : states[p.key]} /></Link></li>)}</ul>
         </section>
       ))}
     </nav>
@@ -101,7 +106,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
           {!alone && !first && !shut && !(ownTop && small) && <PlaceHelp object={object} place={place.key} />}
           <div ref={setSlot} className={signs && !ownTop ? 'plc-do is-signs' : 'plc-do'} />
         </header>
-        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
+        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
         {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
       </div>
     </Doing>
@@ -113,7 +118,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
   </Drawer>;
   // With a first line of its own, the record is two white panels: its places, and beside them the person with the place that is open (docs/design-rules.md, section 15).
   if (ownTop) return (
-    <Quiet value><OpenPlaces value={() => setOpen(true)}>
+    <Quiet value><OpenPlaces value={() => setOpen(true)}><Beside value={side}>
       <div className="plc is-one" ref={top}>
         {!phone && <div className="plc-panel"><aside className="plc-side" ref={aside}>{list}</aside></div>}
         <div className="plc-page">
@@ -124,7 +129,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
         </div>
         {drawer}
       </div>
-    </OpenPlaces></Quiet>
+    </Beside></OpenPlaces></Quiet>
   );
   return (
     <div className="plc" ref={top}>

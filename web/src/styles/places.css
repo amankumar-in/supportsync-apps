@@ -86,6 +86,7 @@
 .plc.is-one { align-items: stretch; gap: var(--ss-16); }
 .plc-panel, .plc-page { min-width: 0; box-sizing: border-box; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 .plc-panel { padding: var(--ss-12); }
+.plc-panel .plc-list { gap: var(--ss-8); }
 .plc-page { display: grid; grid-template-columns: var(--ss-cols-one); align-content: start; gap: var(--ss-24); padding: var(--ss-24) var(--ss-32) var(--ss-32); }
 .plc-warn { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); }
 .plc-warn:empty, .plc-warn > :empty { display: none; }

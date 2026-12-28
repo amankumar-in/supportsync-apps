@@ -312,10 +312,10 @@ async function numberOf(ctx: Ctx, t: { subject: string; description: string | nu
 }
 /** The reason as the task gives it: what they wrote, or what their answer says. A line that only says how it was found is no reason. */
 const FOUND = /^(?:The assistant read the message|Their answer says so|Found by .*)\.?$/;
-export function reasonOf(details: unknown): { why: string | null; from: string | null } {
+export function reasonOf(details: unknown, subject?: unknown): { why: string | null; from: string | null } {
   const text = String(details ?? ''); const line = (label: string) => new RegExp(`(?:^|\\n)\\s*${label}:\\s*(.+)`).exec(text)?.[1]?.trim() ?? null;
   const mark = markOfDetails(text)?.mark; const answer = line('Why')?.replace(mark ? `${mark}.` : '', '').trim() ?? '';
-  return { why: line('They wrote') ?? (answer && !FOUND.test(answer) ? answer.replace(/\.$/, '') : null), from: line('How it came') };
+  return { why: line('They wrote') ?? (answer && !FOUND.test(answer) ? answer.replace(/\.$/, '') : /\brestricted answer\b/.test(String(subject ?? '')) ? 'A restricted answer' : null), from: line('How it came') ?? line('From')?.replace(/\s*\([A-Z]+-\d+\)$/, '') ?? null };
 }
 export async function openCrisis(ctx: Ctx, of: { memberId?: string | null; threadId?: string | null; taskId?: string | null }): Promise<OpenCrisis | null> {
   const [first] = await query<{ source_key: string }>(of.taskId ? `select source_key from o_task where agency_id = $1 and id = $2 and source = '${CRISIS}' and status in ${OPEN_TASK} and deleted_at is null` : of.threadId
@@ -326,7 +326,7 @@ export async function openCrisis(ctx: Ctx, of: { memberId?: string | null; threa
   const mine = rows.find((r) => r.assignee_id === ctx.user.id) ?? rows[0]!; const started = rows.filter((r) => r.status === 'in_progress').sort((a, b) => Number(b.care) - Number(a.care));
   const may_close = closesAlarms(ctx) && (rows.some((r) => r.assignee_id === ctx.user.id) || !(await closedLink(ctx.agency.id, ctx.user.id, mine)));
   // The task is read with this person's own access, so the reason stands on the page only where they could open it.
-  const seen = readsAlarms(ctx) ? await getRecord(ctx, 'task', mine.id, { audit: false }).catch(ifMissing(null)) : null; const reason = seen && !(seen._masked as string[] | undefined)?.includes('description') ? reasonOf(seen.description) : { why: null, from: null };
+  const seen = readsAlarms(ctx) ? await getRecord(ctx, 'task', mine.id, { audit: false }).catch(ifMissing(null)) : null; const reason = seen && !(seen._masked as string[] | undefined)?.includes('description') ? reasonOf(seen.description, seen.subject) : { why: null, from: null };
   return { ...reason, task_id: mine.id, mark: readsAlarms(ctx) ? markOfDetails(mine.description)?.mark ?? 'Possible crisis' : CALL_CARE_TEAM, may_close, since: rows[0]!.created_at, on_it: started[0]?.name ?? null, care_on_it: Boolean(started[0]?.care), people: rows.flatMap((r) => (r.name ? [r.name] : [])), on_me: rows.some((r) => r.status === 'in_progress' && r.assignee_id === ctx.user.id), call: await numberOf(ctx, mine, first.source_key.replace(/:[^:]*$/, '')) };
 }
 

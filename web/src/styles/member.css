@@ -22,6 +22,9 @@
 .mt-know > :is(ul, p) { margin: 0; padding: 0; list-style: none; }
 .mt-know small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
+/* Add does it for this person, so the app's own New steps back, and the bell needs no word. */
+.fr-body:has(.mt) .fr-create, .fr-body:has(.mt) .fr-tool-word { display: none; }
+
 /* What opens on the name. */
 .mt-sheet { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); width: min(var(--ss-w-420), 86vw); max-height: min(72vh, 44rem); padding: var(--ss-4); overflow-y: auto; }
 .mt-sheet > dl { display: grid; gap: var(--ss-12); margin: 0; }
