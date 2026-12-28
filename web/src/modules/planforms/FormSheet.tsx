@@ -2,19 +2,21 @@
 // typed or ticked here. Precedent: Adobe Acrobat's Fill and Sign, and its list of fields on a phone.
 import { Button, Checkbox, Input, Radio, Select, Space, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useCallback, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyDay, formatDate, formatDateTime } from '../../lib/format';
 import { DatePicker } from '../../platform/pickers';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Nothing } from '../../ui/Page';
+import { Nothing, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { checkAddress } from '../eligibility/shared';
 import { errorText } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import type { ControlState, FormSuggestion, PlanFormView } from './api';
 import { Why } from '../../platform/Why';
+import { shortName, type OpenLine } from './open-items';
 
 export const clean = (label: string) => label.replace(/\*/g, '').replace(/^[\s:;,.)]+|:\s*$/g, '').trim();
 /** The printed name of a population begins with its short name in capitals. */
@@ -104,60 +106,103 @@ const ofTick = (x: ControlState) => (x.asked!.who ? `Answered by the ${whose(x.a
 const inFull = (label: string) => (/representative/i.test(label) ? label : label.replace(/\(AR\)/, '(authorized representative)'));
 /** A tick box of its own: empty, it is not checked; any other box has no answer. */
 const lone = (g: ControlState[]) => g.length === 1 && g[0]!.type === 'check';
-/** An email address that is longer than its line goes on after the @. */
-const atSign = (text: string) => (/^\S+@\S+$/.test(text) ? <>{text.slice(0, text.indexOf('@') + 1)}<wbr />{text.slice(text.indexOf('@') + 1)}</> : text);
+/** An email address that is longer than its line goes on after the @; a phone number stays whole. */
+const atSign = (text: string) => (/^\S+@\S+$/.test(text) ? <>{text.slice(0, text.indexOf('@') + 1)}<wbr />{text.slice(text.indexOf('@') + 1)}</> : /\(\d{3}\) \d{3}-\d{4}$/.test(text) ? <>{text.slice(0, -14)}<span className="ss-keep">{text.slice(-14)}</span></> : text);
 
-/** The answers part by part, in the order of the form. What comes from a record stands first as names and values; an answer is read as words and opens for a change; only a question without an answer shows its choices or its
- *  box by itself, and keeps them until the page is left. Precedent: the review step of a long application (Glassdoor), with the plain facts of Vestiaire. Tick boxes that share one answer are one question. */
-export function FormList({ v, w, only, from: signed }: { v: PlanFormView; w: Writing; /** The day of the signed assessment that filled it in. */ from: string | null; /** Only what is still missing or has no answer. */ only: boolean }) {
+/** What the head of the page says already; a phone does not say it again. */
+/** The form prints some parts in pieces: over the page, or with a heading of its own for one more list of the same question. */
+const partOf = (section: string) => (/^(housing: where|if .*staying at$)/i.test(section) ? 'Housing' : section);
+/** The topics of a plan's long assessment form on a phone, each with the part that begins it. */
+const TOPICS: Array<[RegExp, string]> = [[/^emergency department/i, 'Health'], [/^behavioral health/i, 'Behavioral health and safety'], [/^activities of daily living$/i, 'Home and daily living'], [/^social determinants/i, 'Support and community'], [/priorities/i, 'Priorities and summary']];
+const IN_HEAD = new Set(['First name', 'Last name', 'Date of birth', 'Age']);
+
+/** The answers part by part, in the order of the form. First what a record gives, then the answers, which open for a change; all of them are rows of one kind. What is still open stands in its place among them, marked, with
+ *  the one button that leads to where it is done; on a phone it stands first in its part. On a phone the parts are closed lines under a few topics, each says how it stands, and the first one with something open is open by itself. On a form filled in by hand a question without an answer shows its
+ *  choices or its box, and keeps them until the page is left. Precedent: the review step of a long application (Glassdoor), with the plain facts of Vestiaire. Tick boxes that share one answer are one question. */
+export function FormList({ v, w, only, from: signed, open: lines, waits, go }: { v: PlanFormView; w: Writing; /** The day of the signed assessment that filled it in. */ from: string | null; /** Only what is still missing or has no answer. */ only: boolean; /** What is still open, as everywhere on the page. */ open: OpenLine[]; /** Questions still wait: then what stayed blank is no open item. */ waits: boolean; /** Leads to the entry in the list of what is left. */ go: (key: string) => void }) {
+  const phone = useSize() === 'phone'; const filled = Boolean(v.behind); const taken = useMemo(() => new Set(lines.flatMap((l) => l.of)), [lines]);
   // “☐ Asked” before a question and “☐ Member” before its answer are no answers of their own: they are read with the answer.
   const asked = useMemo(() => { const out = new Map<string, ControlState[]>(); for (const c of v.controls) if (c.asked && v.controls.some((x) => x.name === c.asked!.answer)) out.set(c.asked.answer, [...(out.get(c.asked.answer) ?? []), c]); return out; }, [v.controls]);
-  const pages = useMemo(() => {
-    const open = new Set(v.todo.map((t) => t.control)); const seen = new Set<string>(); const out = new Map<number, ControlState[][]>();
-    for (const c of inOrder(v.controls)) { const once = c.type === 'check' ? c.one ?? c.name : `${c.page} ${c.name}`; if (c.mode === 'never' || seen.has(once) || (c.asked && asked.has(c.asked.answer))) continue; seen.add(once); const group = c.type === 'check' ? v.controls.filter((x) => x.type === 'check' && (c.one ? x.one === c.one : x.name === c.name)) : [c]; if (only && !group.some((g) => open.has(g.key)) && !(group[0]!.mode === 'entry' && !group.some((g) => g.checked || g.text || v.said[g.name])) && !(asked.get(c.name) ?? []).some((x) => x.mode === 'entry' && !x.checked)) continue; out.set(c.page, [...(out.get(c.page) ?? []), group]); } return [...out];
-  }, [v.controls, v.todo, v.said, only, asked]);
-  // Open for typing: what had no answer when the page came, and what somebody opened.
-  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(v.controls.filter((c) => c.mode === 'entry' && !v.controls.some((x) => (c.one ? x.one === c.one : x.name === c.name) && (x.text || x.checked))).map((c) => c.key)));
-  if (!pages.length) return <Nothing title={only ? 'No open questions' : 'No boxes'} />; const why = (g: ControlState[]) => g.find((c) => !c.text && !c.checked && c.why)?.why;
-  const has = (g: ControlState[]) => g.some((c) => c.text || c.checked) || Boolean(v.said[g[0]!.name]);
+  const parts = useMemo(() => {
+    const required = new Set(v.todo.map((t) => t.control)); const seen = new Set<string>(); const pages = new Map<number, ControlState[][]>();
+    for (const c of inOrder(v.controls)) {
+      const once = c.type === 'check' ? c.one ?? c.name : `${c.page} ${c.name}`; if (c.mode === 'never' || seen.has(once) || (c.asked && asked.has(c.asked.answer))) continue; seen.add(once); const group = c.type === 'check' ? v.controls.filter((x) => x.type === 'check' && (c.one ? x.one === c.one : x.name === c.name)) : [c];
+      const blank = group[0]!.mode === 'entry' && (!filled || group.length > 1) && !group.some((g) => g.checked || g.text || v.said[g.name]);
+      if (only && !group.some((g) => taken.has(g.key)) && (waits || (!group.some((g) => required.has(g.key)) && !blank && (filled || !(asked.get(c.name) ?? []).some((x) => x.mode === 'entry' && !x.checked))))) continue;
+      pages.set(c.page, [...(pages.get(c.page) ?? []), group]);
+    }
+    const each = [...pages].flatMap(([page, groups]) => bySection(groups).map(([section, under], i) => ({ key: `${page} ${section}`, page, pages: [page], section: partOf(section), first: i === 0, under, lines: [] as OpenLine[] })));
+    const all = each.reduce<typeof each>((out, p) => { const same = p.section && out.find((x) => x.section === p.section); if (same) { same.under = [...same.under, ...p.under]; same.pages = [...new Set([...same.pages, p.page])]; } else out.push(p); return out; }, []);
+    for (const l of lines) (all.find((p) => p.under.some((g) => g.some((c) => c.key === l.control))) ?? all.find((p) => p.under.some((g) => g.some((c) => l.of.includes(c.key)))) ?? all.find((p) => p.page === l.page) ?? all[0])?.lines.push(l);
+    return all;
+  }, [v.controls, v.todo, v.said, only, asked, lines, taken, waits, filled]);
+  // Open for typing: on a form filled in by hand what had no answer when the page came, and what somebody opened.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(filled ? [] : v.controls.filter((c) => c.mode === 'entry' && !v.controls.some((x) => (c.one ? x.one === c.one : x.name === c.name) && (x.text || x.checked))).map((c) => c.key)));
+  const has = (g: ControlState[]) => g.some((c) => c.text || c.checked) || Boolean(v.said[g[0]!.name]); const free = (g: ControlState[]) => g[0]!.mode === 'entry' && w.editable;
+  /** What a part still needs, for its line on a phone. On a form filled in from the assessment a question is one with choices, as the count of blank questions has it: a comment may rightly stay empty. */
+  const stand = (p: (typeof parts)[number]) => { const blank = p.under.filter((g) => g[0]!.mode === 'entry' && (filled ? g[0]!.type === 'check' && !lone(g) : !lone(g)) && !has(g) && !g.some((c) => taken.has(c.key))).length; const open = p.lines.length + (filled || !w.editable ? 0 : blank); return { open, blank: open ? 0 : blank, none: !p.under.some(has) }; };
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => { const p = parts.find((x) => stand(x).open > 0) ?? parts[0]; return new Set(p ? [p.key] : []); });
+  const focused = w.focus && parts.find((p) => p.under.some((g) => g.some((c) => c.key === w.focus)) || p.lines.some((l) => l.of.includes(w.focus!)))?.key;
+  useEffect(() => { if (focused) setUnfolded((was) => new Set([...was, focused])); }, [focused]);
+  if (!parts.length) return <Nothing title={only ? 'No open questions' : 'No boxes'} />;
   /** Where a value comes from, or who entered it. Said once over a part of the form; a line that differs says its own. */
   const origin = (g: ControlState[]) => { const c = g[0]!; const by = v.enteredBy[c.name]; return !has(g) ? null : c.mode === 'record' ? `From ${c.from ?? 'a record'}` : !by || (signed && by.name.startsWith('From the signed assessment')) ? null : `${by.name}, ${formatDateTime(by.at)}`; };
   const most = (under: ControlState[][]) => { const n = new Map<string, number>(); for (const g of under) { const o = origin(g); if (o) n.set(o, (n.get(o) ?? 0) + 1); } const top = [...n].sort((a, b) => b[1] - a[1])[0]; return top && top[1] > 1 ? top[0] : null; };
-  const free = (g: ControlState[]) => g[0]!.mode === 'entry' && w.editable; const before = (g: ControlState[]) => asked.get(g[0]!.name) ?? []; const ticked = (x: ControlState) => (free([x]) ? w.checks[x.name] === x.on : Boolean(x.checked));
-  const named = (g: ControlState[]) => { const of = before(g); const who = of.find((x) => x.asked!.who)?.asked!.who; return of.length ? `${clean(of[0]!.asked!.question)}${who ? ` (${whose(who)})` : ''}` : g[0]!.section === 'Populations of focus' ? population(g[0]!.label) : inFull((g.length > 1 ? clean(g[0]!.asks ?? '') || 'Choose one' : clean(g[0]!.label)) || 'No label printed'); }; const at = (g: ControlState[]) => [...g, ...before(g)].some((x) => x.key === w.focus);
+  const before = (g: ControlState[]) => asked.get(g[0]!.name) ?? []; const ticked = (x: ControlState) => (free([x]) ? w.checks[x.name] === x.on : Boolean(x.checked));
+  const named = (g: ControlState[]) => { const of = before(g); const who = of.find((x) => x.asked!.who)?.asked!.who; return of.length ? `${clean(of[0]!.asked!.question)}${who ? ` (${whose(who)})` : ''}` : g[0]!.mode === 'record' && g[0]!.type === 'text' ? shortName(g[0]!, v.controls) : g[0]!.section === 'Populations of focus' ? population(g[0]!.label) : inFull((g.length > 1 ? clean(g[0]!.asks ?? '') || 'Choose one' : clean(g[0]!.label)) || 'No label printed'); }; const at = (g: ControlState[]) => [...g, ...before(g)].some((x) => x.key === w.focus);
   const offers = (g: ControlState[]) => v.suggestions.filter((s) => g.some((x) => x.key === s.control)); const words = (g: ControlState[]) => { const c = g[0]!; const chosen = g.find((x) => (free(g) ? w.checks[x.name] === x.on : x.checked)); return c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text ?? ''; };
-  /** The form says that nobody signs for the member: then nothing about that person is missing. */
-  const nobody = v.controls.some((c) => c.type === 'check' && /^has an authorized representative/i.test(clean(c.asks ?? '')) && /^no$/i.test(answer(c, [c])) && ticked(c));
-  /** What is not on record, together: one reason and one way to add it for all of them. */
-  const lacking = (under: ControlState[][]) => { const out = new Map<string, { why: string; fix: ControlState['fix']; rule: string; of: ControlState[][] }>(); for (const g of under) { const c = g[0]!; const said = why(g); const plan = said === v.identity.why; const text = !said ? 'Not recorded' : plan ? 'Waiting for the coverage check' : said.replace(/\.$/, ''); const key = text === 'Not recorded' ? text : `${text} ${c.fix?.path ?? ''}`; const was = out.get(key); if (was) { was.of.push(g); was.fix ??= plan ? undefined : c.fix; } else out.set(key, { why: text, fix: plan ? undefined : c.fix, rule: plan ? 'form.identity' : 'form.record', of: [g] }); } return [...out.values()]; };
-  const Names = ({ of }: { of: ControlState[][] }) => { const all = [...new Map(of.map((g) => [population(named(g)), g])).entries()]; /* “Name, Phone (authorized representative)”: what every name ends with is said once. */ const end = all.length > 1 ? / \([^)]+\)$/.exec(all[0]![0])?.[0] : undefined; const names = end && all.every(([n]) => n.endsWith(end)) ? all.map(([n, g], i) => [i < all.length - 1 ? n.slice(0, -end.length) : n, g] as const) : all; const each = names.map(([n, g]) => <span key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}>{n}</span>); return <span className="pf-names">{each}</span>; };
+  const Names = ({ of }: { of: ControlState[][] }) => <span className="pf-names">{[...new Map(of.map((g) => [population(named(g)), g])).entries()].map(([n, g]) => <span key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}>{n}</span>)}</span>;
+  const topics = new Map<string, string>(); { let last = ''; for (const p of parts) { const t = TOPICS.find(([begins]) => begins.test(p.section))?.[1]; if (t && t !== last && ![...topics.values()].includes(t)) { topics.set(p.key, t); last = t; } } }
+  /** What is still open in a part, by the box it stands at: facts that a record lacks, and what waits for an answer. */
+  const placed = (p: (typeof parts)[number]) => ({ missing: new Set(p.lines.filter((l) => l.state === 'Missing')), asks: new Set(p.lines.filter((l) => l.state !== 'Missing')) });
+  /** The rows of a part in the order of the form; on a phone what is open comes first. */
+  const inPlace = (p: (typeof parts)[number], groups: ControlState[][], open: Set<OpenLine>): Array<ControlState[] | OpenLine> => {
+    const spot = (keys: string[]) => { const i = p.under.findIndex((g) => g.some((c) => keys.includes(c.key))); return i < 0 ? -1 : i; };
+    const all = [...[...open].map((l) => ({ x: l as ControlState[] | OpenLine, n: spot([l.control, ...l.of]) - (phone ? 10_000 : 0) })), ...groups.map((g) => ({ x: g as ControlState[] | OpenLine, n: p.under.indexOf(g) }))];
+    return all.sort((a, b) => a.n - b.n).map(({ x }) => x);
+  };
+  const openRow = (l: OpenLine) => {
+    const focus = l.key === 'focus'; const title = focus ? 'Suggested by the assessment' : l.title; const said = focus ? v.controls.filter((c) => l.of.includes(c.key)).map((c) => population(c.label)).join(', ') : l.said;
+    return <div key={l.key} data-control={l.control} className={`pf-row is-open${w.focus && l.of.includes(w.focus) ? ' is-focus' : ''}`}><span className="pf-label">{title}</span><div className="pf-value"><div><Status tone="warn">{l.word ?? l.state}</Status>{said && <small>{said}</small>}</div>
+      {l.state === 'Missing' ? l.fix && w.editable && <Link to={checkAddress(l.fix.path)}><Button type="link" size="small" aria-label={l.said ? undefined : `Add ${title.toLowerCase()}`}>{l.said ? l.fix.label : 'Add'}</Button></Link> : <Button type="link" size="small" aria-label={`${l.state === 'To confirm' ? 'Review' : 'Answer'} ${l.title}`} onClick={() => go(l.key)}>{l.state === 'To confirm' ? 'Review' : 'Answer'}</Button>}</div></div>;
+  };
   return (
     <div className="pf-list">
-      {signed && <p className="pf-left-from">Answers are from the assessment signed {formatDate(signed)}, unless another source is shown.</p>}
-      {pages.flatMap(([page, groups]) => bySection(groups).map(([section, under], i) => {
-        const from = most(under); const record = under.filter((g) => g[0]!.mode === 'record'); const facts = record.filter((g) => has(g) || offers(g).length > 0); const none = lacking(record.filter((g) => !facts.includes(g) && !(nobody && /\(AR\)/.test(g[0]!.label))));
+      {signed && !phone && <p className="pf-left-from">Answers are from the assessment signed {formatDate(signed)}, unless another source is shown.</p>}
+      {parts.map((p) => {
+        const under = p.under.filter((g) => !g.some((c) => taken.has(c.key))); const from = most(under); const record = under.filter((g) => g[0]!.mode === 'record'); const facts = record.filter((g) => (has(g) && !(phone && v.member && IN_HEAD.has(named(g)))) || offers(g).length > 0);
+        // What only the coverage check can fill in: one notice above the form says it for all of them.
+        const later = record.filter((g) => !facts.includes(g) && g.some((c) => c.why && c.why === v.identity.why));
         const rest = under.filter((g) => !record.includes(g)); const idle = rest.filter((g) => !free(g) && !has(g) && !offers(g).length && !before(g).some(ticked)); const says = (g: ControlState[]) => { const own = origin(g); return own && own !== from && <small className="pf-by">{own}</small>; };
-        return <section key={`${page} ${section}`} className="pf-part" aria-label={section || `Page ${page}`}>
-          <header><h3>{section || `Page ${page}`}</h3>{section && i === 0 && <span>Page {page}</span>}</header>
-          {from && <p className="pf-from">{from}</p>}
-          {facts.length > 0 && <dl className="pf-facts">{facts.map((g) => <div key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}><dt>{named(g)}</dt><dd>{atSign(words(g))}{says(g)}{offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}</dd></div>)}</dl>}
-          {none.map((n) => <div key={n.why + (n.fix?.path ?? '')} className="pf-none"><Names of={n.of} /><div><span>{n.why}</span>{(n.fix || n.of.some(why)) && <>{n.fix && <Link to={checkAddress(n.fix.path)}>{n.fix.label}</Link>}<Why rule={n.rule} /></>}</div></div>)}
-          {rest.filter((g) => !idle.includes(g)).map((g) => {
-            const c = g[0]!; const label = named(g); const id = `box-${c.key.replace(/\W+/g, '-')}`; const box = c.type === 'check' && g.length === 1; const waits = free(g) && !has(g) && offers(g).some((s) => s.from === 'the assessment'); const open = free(g) && !waits && (box || at(g) || g.some((x) => opened.has(x.key))); const now = g.find((x) => x.on && w.checks[x.name] === x.on);
+        const answers = rest.filter((g) => !idle.includes(g)); const { missing, asks } = placed(p); const topic = phone && p.section && !only ? topics.get(p.key) : null; const focus = p.lines.find((l) => l.key === 'focus');
+        const title = p.section || `Page ${p.page}`; const { open, blank, none } = stand(p); const shown = !phone || unfolded.has(p.key); const mark = open ? <Status tone="warn">{open} open</Status> : null;
+        return <Fragment key={p.key}>{topic && <h3 className="pf-topic">{topic}</h3>}<section className={`pf-part${shown ? ' is-shown' : ''}`} aria-label={title}>
+          {phone ? <h3><button type="button" aria-expanded={shown} onClick={() => setUnfolded((was) => { const next = new Set(was); if (!next.delete(p.key)) next.add(p.key); return next; })}><span>{title}</span>{mark ?? (blank ? <small>{blank} blank</small> : none ? <small>Nothing entered</small> : <Icon name="check" size={16} label="Answered" />)}<Icon name={shown ? 'up' : 'down'} size={16} /></button></h3>
+            : <header><h3>{title} {mark}</h3>{p.section && (p.first || p.pages.length > 1) && <span>{p.pages.length > 1 ? `Pages ${p.pages.join(', ')}` : `Page ${p.page}`}</span>}</header>}
+          {shown && <>
+          {(facts.length > 0 || missing.size > 0) && <p className="pf-from">{from ?? 'From the record'}</p>}
+          {inPlace(p, facts, missing).map((x) => ('key' in x ? openRow(x) : <div key={x[0]!.key} data-control={x[0]!.key} className={`pf-row is-read${at(x) ? ' is-focus' : ''}`}><span className="pf-label">{named(x)}</span><div className="pf-value">{atSign(words(x))}{says(x)}{offers(x).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}</div></div>))}
+          {later.length > 0 && <div className="pf-none"><Names of={later} /><div><span>Waiting for the coverage check</span><Why rule="form.identity" /></div></div>}
+          {(facts.length > 0 || missing.size > 0) && (answers.length > 0 || asks.size > 0) && <p className="pf-from">Answers</p>}
+          {focus && openRow(focus)}{focus && answers.length > 0 && <p className="pf-from">Other populations</p>}
+          {inPlace(p, answers, asks).map((g) => {
+            if ('key' in g) return g === focus ? null : openRow(g);
+            const c = g[0]!; const label = named(g); const id = `box-${c.key.replace(/\W+/g, '-')}`; const box = c.type === 'check' && g.length === 1; const editing = free(g) && (box || at(g) || g.some((x) => opened.has(x.key))); const now = g.find((x) => x.on && w.checks[x.name] === x.on);
             const change = () => { setOpened(new Set([...opened, ...g.map((x) => x.key)])); window.setTimeout(() => (document.getElementById(id)?.querySelector<HTMLElement>('input:checked, button[aria-checked="true"], input, button') ?? document.getElementById(id))?.focus(), 30); };
             return (
-              <div key={c.key} data-control={c.key} className={`pf-row${open ? '' : ' is-read'}${at(g) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
-                {!(open && box) && <label htmlFor={open ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
-                {waits ? <div className="pf-value">{offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}</div> : open ? <div className="pf-entry"><BoxInput v={v} w={w} g={g} id={id} label={label} />{c.type === 'check' && g.length > 1 && now && <Button className="pf-clear" type="link" size="small" aria-label={`Clear ${label}`} onClick={() => w.tick(now.name, '')}>Clear</Button>}{before(g).length > 0 && <div className="pf-ticks">{before(g).map((x) => <span key={x.key} data-control={x.key}><Checkbox checked={ticked(x)} onChange={(e) => w.tick(x.name, e.target.checked ? x.on ?? '' : '')}>{ofTick(x)}</Checkbox></span>)}</div>}{says(g)}</div>
-                  : <div className="pf-value">{atSign(words(g)) || <span className="ss-empty">{before(g).some(ticked) ? 'Asked, no answer' : 'No answer'}</span>}{has(g) && before(g).some((x) => !ticked(x)) && <small>Not checked on the form: {before(g).filter((x) => !ticked(x)).map(ofTick).join(', ')}</small>}{says(g)}</div>}
-                {!open && !waits && free(g) && <Button className="pf-change" type="text" aria-label={`Change ${label}`} icon={<Icon name="edit" size={16} />} onClick={change} />}
-                {!waits && offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}
+              <div key={c.key} data-control={c.key} className={`pf-row${editing ? '' : ' is-read'}${at(g) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
+                {!(editing && box) && <label htmlFor={editing ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
+                {editing ? <div className="pf-entry"><BoxInput v={v} w={w} g={g} id={id} label={label} />{c.type === 'check' && g.length > 1 && now && <Button className="pf-clear" type="link" size="small" aria-label={`Clear ${label}`} onClick={() => w.tick(now.name, '')}>Clear</Button>}{before(g).length > 0 && <div className="pf-ticks">{before(g).map((x) => <span key={x.key} data-control={x.key}><Checkbox checked={ticked(x)} onChange={(e) => w.tick(x.name, e.target.checked ? x.on ?? '' : '')}>{ofTick(x)}</Checkbox></span>)}</div>}{says(g)}</div>
+                  : <div className="pf-value">{atSign(words(g)) || <span className="ss-empty">{before(g).some(ticked) ? 'Asked, no answer' : 'Left blank'}</span>}{has(g) && before(g).some((x) => !ticked(x)) && <small>Not checked on the form: {before(g).filter((x) => !ticked(x)).map(ofTick).join(', ')}</small>}{says(g)}</div>}
+                {!editing && free(g) && <Button className="pf-change" type="text" aria-label={`Change ${label}`} icon={<Icon name="edit" size={16} />} onClick={change} />}
+                {offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}
               </div>
             );
           })}
-          {([['Not checked', idle.filter(lone)], ['No answer', idle.filter((g) => !lone(g))]] as const).map(([title, of]) => of.length > 0 && <div key={title} className="pf-none"><Names of={of} /><div><span>{title}</span></div></div>)}
-        </section>;
-      }))}
+          {([['Not checked', idle.filter(lone)], ['Left blank', idle.filter((g) => !lone(g))]] as const).map(([words_, of]) => of.length > 0 && <div key={words_} className="pf-none"><Names of={of} /><div><span>{words_}</span></div></div>)}
+          </>}
+        </section></Fragment>;
+      })}
     </div>
   );
 }
