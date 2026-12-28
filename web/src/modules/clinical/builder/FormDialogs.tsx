@@ -84,11 +84,12 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
 }
 
 /** Records that a person checked the licence terms before the form is used with members. */
-export function LicenseModal({ form, onClose, onDone }: { form: FormRow | null; onClose: () => void; onDone: (detail: FormDetail) => void }) {
+export function LicenseModal({ form, sourceUrl, okText = 'Confirm license', onClose, onDone }: { form: FormRow | null; /** The owner's page, where the terms stand. */ sourceUrl?: string; okText?: string; onClose: () => void; onDone: (detail: FormDetail) => void }) {
   const { message } = App.useApp();
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => setReference(''), [form]);
+  const given = sourceUrl ?? form?.draft?.source?.url; const url = given && /^https:\/\//.test(given) ? given : undefined;
   const save = async () => {
     if (!form) return;
     setSaving(true);
@@ -97,13 +98,14 @@ export function LicenseModal({ form, onClose, onDone }: { form: FormRow | null; 
     finally { setSaving(false); }
   };
   return (
-    <Modal title={form ? `Confirm license: ${form.name}` : ''} open={Boolean(form)} onCancel={onClose} okText="Confirm license" confirmLoading={saving} okButtonProps={{ disabled: reference.trim().length < 3 }} onOk={() => void save()} destroyOnHidden>
+    <Modal title={form ? `Confirm license: ${form.name}` : ''} open={Boolean(form)} onCancel={onClose} okText={okText} confirmLoading={saving} okButtonProps={{ disabled: reference.trim().length < 3 }} onOk={() => void save()} destroyOnHidden>
       {form && (
         <div className="l-flex l-col l-g8 l-min0">
           {form.source_name && <div><Typography.Text type="secondary">Source</Typography.Text><div>{form.source_name}{form.source_edition ? ` · ${form.source_edition}` : ''}</div></div>}
-          <div><Typography.Text type="secondary">License terms</Typography.Text><div className="cl-pre l-any l-pre">{form.license_note || 'No terms recorded'}</div></div>
-          <label className="clb-row"><span className="clb-row-label">License reference</span>
+          <div><Typography.Text type="secondary">License terms</Typography.Text><div className="cl-pre l-any l-pre">{form.license_note || 'No terms recorded'}</div>{url && <a href={url} target="_blank" rel="noopener noreferrer">Read the owner’s terms</a>}</div>
+          <label className="clb-row"><span className="clb-row-label">Where did you check the terms?</span>
             <Input autoFocus maxLength={250} value={reference} onChange={(e) => setReference(e.target.value)} />
+            <Typography.Text type="secondary">For example, the owner’s website and today’s date. This is asked once for your agency.</Typography.Text>
           </label>
         </div>
       )}

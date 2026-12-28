@@ -159,6 +159,7 @@ function Clock({ c, id, value, onChange, disabled }: { c: { signedIn: boolean };
 // ----- One input -----
 interface InputCtx { lang: Lang; t: Words; findAddress?: FormRendererProps['findAddress']; touch: boolean; narrow: boolean; signedIn: boolean; evaluation: FormEvaluation | null; attachTo?: { object: string; id: string }; upload?: FormRendererProps['upload']; assets?: FormRendererProps['assets']; tiles?: boolean; tool?: FormRendererProps['tool'] }
 const optionValue = (o: FormOption) => o.value;
+const choiceWords = (o: FormOption, lang: Lang) => (o.hint ? <>{tr(o.label, lang)}<small className="cl-choice-hint">{tr(o.hint, lang)}</small></> : tr(o.label, lang));
 const sameValue = (a: unknown, b: unknown) => String(a) === String(b);
 
 function ChoiceList({ field, value, onChange, id, c, labelledBy }: { field: FormField; value: unknown; onChange: (v: unknown) => void; id: string; c: InputCtx; labelledBy: string }) {
@@ -166,7 +167,7 @@ function ChoiceList({ field, value, onChange, id, c, labelledBy }: { field: Form
   const selected = options.find((o) => sameValue(o.value, value));
   return (
     <Radio.Group id={id} aria-labelledby={labelledBy} className={`cl-choices${options.length <= 4 && !c.narrow && !c.tiles && options.every((o) => tr(o.label, c.lang).length < 28) ? ' cl-choices-row' : ''}`} value={selected ? optionValue(selected) : undefined} onChange={(e) => onChange(e.target.value)}>
-      {options.map((o) => <Radio key={String(o.value)} value={o.value} className="cl-choice">{tr(o.label, c.lang)}</Radio>)}
+      {options.map((o) => <Radio key={String(o.value)} value={o.value} className="cl-choice">{choiceWords(o, c.lang)}</Radio>)}
     </Radio.Group>
   );
 }
@@ -188,7 +189,31 @@ function MultiChoice({ field, value, onChange, c, labelledBy }: { field: FormFie
   );
   return (
     <div className="cl-choices" role="group" aria-labelledby={labelledBy}>
-      {options.map((o) => <Checkbox key={String(o.value)} className="cl-choice" checked={list.some((v) => sameValue(v, o.value))} onChange={(e) => toggle(o, e.target.checked)}>{tr(o.label, c.lang)}</Checkbox>)}
+      {options.map((o) => <Checkbox key={String(o.value)} className="cl-choice" checked={list.some((v) => sameValue(v, o.value))} onChange={(e) => toggle(o, e.target.checked)}>{choiceWords(o, c.lang)}</Checkbox>)}
+    </div>
+  );
+}
+
+/** Ideas for a question that is answered in the person's own words. They wait behind a button, so that the question is asked first and the person is not steered; what was chosen stays in sight. */
+function Ideas({ field, value, onChange, c, labelledBy }: { field: FormField; value: unknown; onChange: (v: unknown) => void; c: InputCtx; labelledBy: string }) {
+  const [open, setOpen] = useState(false); const list = Array.isArray(value) ? value : []; const picked = (field.options ?? []).filter((o) => list.some((v) => sameValue(v, o.value))); const shown = open ? field : { ...field, options: picked };
+  return (
+    <div className="cl-ideas" data-field={field.key}>
+      <button type="button" className={open ? 'cl-ideas-open is-open' : 'cl-ideas-open'} aria-expanded={open} aria-describedby={labelledBy} onClick={() => setOpen(!open)}><Icon name="idea" size={20} />{open ? 'Hide ideas' : 'Ideas'}{picked.length > 0 && <b aria-label={`${picked.length} chosen`}>{picked.length}</b>}<Icon name={open ? 'up' : 'down'} size={12} /></button>
+      {open && <p>One to three is plenty.</p>}
+      {(open || picked.length > 0) && <MultiChoice field={shown} value={value} onChange={(v) => onChange(field.options?.some((o) => o.exclusive) && Array.isArray(v) && !v.length ? undefined : v)} c={{ ...c, tiles: true }} labelledBy={labelledBy} />}
+    </div>
+  );
+}
+
+/** Ideas for a short list of lines, such as the top goals. A tap writes the words on the next empty line, where they can be changed like any others; another tap takes them off again. */
+function LineIdeas({ options, field, value, onChange, c, labelledBy }: { options: FormOption[]; field: FormField; value: unknown; onChange: (v: unknown) => void; c: InputCtx; labelledBy: string }) {
+  const [open, setOpen] = useState(false); const key = field.columns![0]!.key; const rows = (Array.isArray(value) ? value as Array<Record<string, unknown>> : []).filter((r) => !isEmpty(r[key])); const on = (o: FormOption) => rows.some((r) => String(r[key]).trim() === tr(o.label, c.lang)); const full = rows.length >= (field.validation?.maxRows ?? Infinity); const picked = options.filter(on).length;
+  return (
+    <div className="cl-ideas">
+      <button type="button" className={open ? 'cl-ideas-open is-open' : 'cl-ideas-open'} aria-expanded={open} aria-describedby={labelledBy} onClick={() => setOpen(!open)}><Icon name="idea" size={20} />{open ? 'Hide ideas' : 'Ideas'}{picked > 0 && <b aria-label={`${picked} chosen`}>{picked}</b>}<Icon name={open ? 'up' : 'down'} size={12} /></button>
+      {open && <><p>{full ? 'All the lines are full. Clear one to pick another.' : 'Tap one to add it. You can change the words.'}</p>
+        <div className="cl-choices" role="group" aria-labelledby={labelledBy}>{options.map((o) => <Checkbox key={String(o.value)} className="cl-choice" checked={on(o)} disabled={full && !on(o)} onChange={(e) => onChange(e.target.checked ? [...rows, { [key]: tr(o.label, c.lang) }] : rows.filter((r) => String(r[key]).trim() !== tr(o.label, c.lang)))}>{choiceWords(o, c.lang)}</Checkbox>)}</div></>}
     </div>
   );
 }
@@ -250,12 +275,14 @@ function Lines({ rows, options, values, onChange, c, id, labelledBy }: { rows: A
 const PART_WORDS: Record<ContactPart, string> = { name: 'Name', relationship: 'Relationship', organization: 'Organization', phone: 'Phone', last_visit: 'Last visit', next_visit: 'Next visit' };
 /** Somebody in the member's life or care: the parts this question asks for. */
 function ContactInput({ field, value, onChange, id, c, labelledBy }: { field: FormField; value: unknown; onChange: (v: unknown) => void; id: string; c: InputCtx; labelledBy: string }) {
-  const v = (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}) as Partial<Record<ContactPart, string>>; const size = c.touch ? 'large' : 'middle';
+  const { unknown, ...v } = (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}) as Partial<Record<ContactPart, string>> & { unknown?: true }; const size = c.touch ? 'large' : 'middle';
+  // Somebody typed after all: then it is known.
   const set = (k: ContactPart, x: unknown) => { const next = { ...v, [k]: x || undefined }; onChange(Object.values(next).some((y) => !isEmpty(y)) ? next : null); };
   return (
     <div className="cl-contact" role="group" aria-labelledby={labelledBy}>
-      {(field.contact?.parts ?? []).map((k, i) => <label key={k}><span>{PART_WORDS[k]}</span>{k === 'last_visit' || k === 'next_visit' ? <Day c={c} id={`${id}-${k}`} value={v[k]} onChange={(x) => set(k, x)} />
+      {(field.contact?.parts ?? []).map((k, i) => <label key={k}><span>{k === 'name' && field.contact?.office ? 'Name or office' : PART_WORDS[k]}</span>{k === 'last_visit' || k === 'next_visit' ? <Day c={c} id={`${id}-${k}`} value={v[k]} onChange={(x) => set(k, x)} />
         : <Input id={i ? `${id}-${k}` : id} size={size} autoComplete="off" type={k === 'phone' ? 'tel' : undefined} inputMode={k === 'phone' ? 'tel' : undefined} maxLength={200} value={v[k] ?? ''} onChange={(e) => set(k, e.target.value)} />}</label>)}
+      {field.contact?.unknown && <Checkbox className="cl-contact-unknown" checked={unknown === true} onChange={(e) => onChange(e.target.checked ? { unknown: true } : null)}>Don’t know</Checkbox>}
     </div>
   );
 }
@@ -406,6 +433,10 @@ function RepeatingGroup({ field, value, onChange, c, id }: { field: FormField; v
   const columns = field.columns ?? [];
   const max = field.validation?.maxRows;
   const t = c.t;
+  // A short list of single lines, such as the top goals, has all of its lines from the start: nothing has to be added before the first one can be written.
+  const line = c.tiles && max && max <= 5 && columns.length === 1 && columns[0]!.type === 'short_text' ? columns[0]! : null;
+  if (line) { const filled = (r: Record<string, unknown> | undefined) => !isEmpty(r?.[line.key]); const write = (at: number, v: string) => { const next = Array.from({ length: Math.max(rows.length, at + 1) }, (_, i) => (i === at ? (v ? { [line.key]: v } : {}) : rows[i] ?? {})); while (next.length && !filled(next.at(-1))) next.pop(); onChange(next); };
+    return <ol className="cl-short" id={id} onBlur={() => { if (rows.some((r) => !filled(r))) onChange(rows.filter(filled)); }}>{Array.from({ length: max ?? 0 }, (_, i) => <li key={i}><Input size={c.touch ? 'large' : 'middle'} maxLength={line.validation?.maxLength ?? 500} aria-label={`${tr(line.label, c.lang)} ${i + 1}`} value={String(rows[i]?.[line.key] ?? '')} onChange={(e) => write(i, e.target.value)} /></li>)}</ol>; }
   const setRow = (index: number, key: string, v: unknown) => onChange(rows.map((row, i) => (i === index ? { ...row, [key]: v } : row)));
   return (
     <div className="l-grid l-g12 l-left" id={id}>
@@ -425,7 +456,7 @@ function RepeatingGroup({ field, value, onChange, c, id }: { field: FormField; v
           </div>
         </div>
       ))}
-      <Button icon={<Icon name="plus" />} size={c.touch ? 'large' : 'middle'} disabled={max !== undefined && rows.length >= max} onClick={() => onChange([...rows, {}])}>{t.addRow}</Button>
+      <Button icon={<Icon name="plus" />} size={c.touch ? 'large' : 'middle'} disabled={max !== undefined && rows.length >= max} onClick={() => onChange([...rows, {}])}>{rows.length ? t.addRow : t.addFirst}</Button>
     </div>
   );
 }
@@ -522,7 +553,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     }
     case 'matrix': {
       const current = (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
-      if (c.tiles && (field.options?.length ?? 0) <= 3) return <Lines rows={field.rows ?? []} options={field.options ?? []} values={current} onChange={onChange} c={c} id={id} labelledBy={labelledBy} />;
+      const count = field.options?.length ?? 0; if (c.tiles && (count <= 3 || (count === 4 && field.options!.every((o) => tr(o.label, c.lang).length <= 10)))) return <Lines rows={field.rows ?? []} options={field.options ?? []} values={current} onChange={onChange} c={c} id={id} labelledBy={labelledBy} />;
       return <ChoiceGrid rows={(field.rows ?? []).map((r) => ({ ...r }))} options={field.options ?? []} values={current} onPick={(rowKey, v) => onChange({ ...current, [rowKey]: v })} c={c} idFor={(rowKey) => `${id}-${rowKey}`} />;
     }
     case 'contact': return <ContactInput field={field} value={value} onChange={onChange} id={id} c={c} labelledBy={labelledBy} />;
@@ -551,9 +582,12 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
 
 /** A screening tool with a form of its own: started and opened here, its result comes back into this answer. */
 function ToolButtons({ field, value, c, id }: { field: FormField; value: ToolAnswer | null | undefined; c: InputCtx; id: string }) {
-  if (value?.done) return <div id={id} className="cl-tool-done"><Icon name="ok" /><b>{value.name}</b><span>{value.result ?? 'Completed'}</span></div>;
-  if (!c.tool) return <div id={id} className="l-quiet">{value ? `${value.name}, in progress` : 'Not started'}</div>;
-  return <div id={id} className="cl-tools">{(value ? [value.form_key] : field.tools ?? []).map((k) => <span key={k}>{c.tool!(field, k)}</span>)}</div>;
+  const done = [...(value?.earlier ?? []), ...(value?.done ? [value] : [])]; const given = done.map((x) => x.form_key);
+  // The result of a first screening decides whether the full one is asked. Where the choices are separate screenings, the others stay on offer.
+  const others = (field.tools ?? []).filter((k) => !given.includes(k)); const keys = !value ? field.tools ?? [] : !value.done ? [value.form_key] : value.next ? [value.next, value.form_key] : [...(field.tools?.includes('phq2') ? [] : others), value.form_key];
+  const results = done.map((x) => <div key={x.response_id} className="cl-tool-done"><Icon name="ok" /><b>{x.name}</b><span>{x.result ?? 'Completed'}</span></div>);
+  if (!c.tool) return <div id={id}>{results}{!value?.done && <div className="l-quiet">{value ? `${value.name}, in progress` : 'Not started'}</div>}</div>;
+  return <div id={id} className="cl-tool">{results}<div className="cl-tools">{keys.map((k) => <span key={k}>{c.tool!(field, k)}</span>)}</div></div>;
 }
 
 function ReadValue({ field, value, lang, t, open }: { field: FormField; value: unknown; lang: Lang; t: Words; open?: string }) {
@@ -611,6 +645,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   const evaluation = given ?? local;
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const t = useMemo(() => formWords(def, lang), [def, lang]);
+  /** Among questions that are asked aloud, the ones staff answer for themselves say so. */
+  const mixed = def.pages.some((p) => p.sections.some((x) => x.fields.some((f) => !f.staffOnly && isInput(f))));
   const c: InputCtx = { lang, t, findAddress, touch: touch ?? narrow, narrow, signedIn, evaluation, attachTo, upload, assets, tiles, tool };
   const words = (text: LText | undefined) => pipe(tr(text, lang), def, evaluation?.values ?? answers, ctx, lang);
   const errors = useMemo(() => {
@@ -636,7 +672,10 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     return stripLabel(message, tr(labelOf(field, evaluation), lang));
   };
 
+  const everyField = def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)); const ideasOf = (field: FormField) => everyField.find((f) => f.ideasFor === field.key && visible(f.key) && !isHidden(answers[f.key]));
   const renderField = (field: FormField) => {
+    // Ideas stand under the question they belong to while it can be answered; a form that is read lists them as an answer.
+    if (field.ideasFor && editable && !isHidden(answers[field.key]) && everyField.some((f) => f.key === field.ideasFor && !f.readOnly)) return null;
     const id = fieldDomId(idPrefix, field.key);
     const label = words(labelOf(field, evaluation)); const help = evaluation?.wording?.[field.key]?.help ?? field.help;
     if (field.type === 'heading') return <Typography.Title key={field.key} level={5} className="cl-ff-heading cl-span-4">{label}</Typography.Title>;
@@ -685,15 +724,19 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
       const other = otherKey(field.key);
       body = <><FieldControl field={shown} value={answers[field.key]} onChange={(v) => set(field.key, v)} id={id} c={c} labelledBy={`${id}-l`} /><OtherWords field={field} value={answers[field.key]} c={c} words={String(answers[other] ?? '')} onWords={(v) => set(other, v)} /></>;
     }
+    const ideas = !locked && !hidden && field.type === 'long_text' ? ideasOf(field) : undefined; const offeredIdeas = (f: FormField): FormField => { const now = evaluation?.options?.[f.key]; return now ? { ...f, options: f.options?.filter((o) => now.includes(o.value)) } : f; };
+    // The ideas of the first goal question, for the top goals too. One that was already chosen there is not offered twice.
+    const source = tiles && !locked && !hidden && field.ideasFrom ? everyField.find((f) => f.key === field.ideasFrom && visible(f.key)) : undefined; const had = source && Array.isArray(answers[source.key]) ? (answers[source.key] as unknown[]).map(String) : []; const lineIdeas = source ? (offeredIdeas(source).options ?? []).filter((o) => !had.includes(String(o.value))) : [];
     const head = (
         <label className="cl-ff-label" id={`${id}-l`} htmlFor={['short_text', 'long_text', 'number', 'currency', 'url', 'barcode', 'date', 'time', 'dropdown', 'email', 'phone', 'lookup'].includes(field.type) && !locked ? id : undefined}>
           {field.number && <span className="cl-ff-num">{field.number}.</span>} {label}
           {required && isInput(field) && editable ? <span className="cl-ff-req" title={t.required} aria-label={t.required}> *</span> : null}
           {field.sensitive && <Tag className="cl-ff-tag" variant="outlined">Restricted</Tag>}
+          {tiles && field.staffOnly && mixed && <span className="cl-ff-staff">For staff</span>}
         </label>
     );
     return (
-      <div key={field.key} className={`l-flex l-col l-g6 l-min0 cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
+      <div key={field.key} className={`l-flex l-col l-g6 l-min0 cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}${tiles && field.staffOnly && mixed ? ' is-staff' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
         {ai && field.type === 'long_text' && !locked && !field.sensitive ? <WriteWithAi {...ai} field={field.key} name={label} value={(answers[field.key] as string) ?? ''} onChange={(v) => set(field.key, v)} label={head}>
           {help && <div className="l-quiet l-small">{words(help)}</div>}
           {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
@@ -702,6 +745,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
         {help && field.type !== 'terms' && <div className="l-quiet l-small">{words(help)}</div>}
         {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
         {body}</>}
+        {ideas && <Ideas field={offeredIdeas(ideas)} value={answers[ideas.key]} onChange={(v) => set(ideas.key, v)} c={c} labelledBy={`${id}-l`} />}
+        {lineIdeas.length > 0 && <LineIdeas options={lineIdeas} field={field} value={answers[field.key]} onChange={(v) => set(field.key, v)} c={c} labelledBy={`${id}-l`} />}
         {mark && <div className="cl-ff-mark">{mark}</div>}
         {error && <div className="cl-ff-error" role="alert">{error}</div>}
         {!error && editable && warnings.has(field.key) && <div className="cl-ff-warn">{stripLabel(warnings.get(field.key)!, tr(labelOf(field, evaluation), lang))}</div>}

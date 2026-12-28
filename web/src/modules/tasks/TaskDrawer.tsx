@@ -44,6 +44,7 @@ import { searchBox } from '../../ui/Choose';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { act } from '../documents/api';
 import { CopyTask } from './CopyTask';
+import { suggestedSteps } from './suggestedSteps';
 
 interface ChecklistItem { id: string; text: string; done: boolean }
 interface ActivityEntry extends Said { type: string; subject: string | null; created_at: string; updated_at: string; meta?: { rich?: string } | null }
@@ -326,6 +327,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             ))}
             {editable && <Input size="small" prefix={<PlusOutlined />} placeholder="Add item" value={newItem} onChange={(e) => setNewItem(e.target.value)} onPressEnter={() => { if (newItem.trim()) { setChecklist([...checklist, { id: crypto.randomUUID(), text: newItem.trim(), done: false }]); setNewItem(''); } }} aria-label="Add checklist item" />}
           </div>
+          {editable && !done && t.status !== 'cancelled' && suggestedSteps(t, checklist).length > 0 && (
+            <div className="tk-suggest" role="group" aria-label="Suggested checklist items"><span>Suggestions: tap what fits</span><div>
+              {suggestedSteps(t, checklist).map((line) => <Button key={line} size="small" icon={<PlusOutlined />} onClick={() => setChecklist([...checklist, { id: crypto.randomUUID(), text: line, done: false }])}>{line}</Button>)}
+            </div></div>
+          )}
 
           {(can('task.create') || (subtasks.data?.records.length ?? 0) > 0) && <Typography.Title level={5} className="ss-gap-top">Subtasks {(subtasks.data?.records.length ?? 0) > 0 && <Typography.Text type="secondary">{subtasks.data!.records.filter((x) => x.status === 'done').length}/{subtasks.data!.records.length}</Typography.Text>}</Typography.Title>}
           <div className="l-grid l-g2">

@@ -432,7 +432,7 @@ export async function formToStart(ctx: Ctx, input: Pick<StartResponseInput, 'for
     if (where.source === 'plan' && !where.choice && !where.carried) throw badRequest(`${where.planName} has its own assessment form, which serves as this member’s assessment. Open it from the member’s assessments so questions aren’t asked twice.`);
   }
   const published = await publishedForm(ctx, formRecord.id, COMPREHENSIVE_KEYS.has(String(formRecord.key)) ? await ownWork.formVersionToUse(ctx, formRecord.id) : undefined);
-  if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its license terms (Setup, Forms).');
+  if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw needs('Before this form is used with members, an administrator must confirm its license terms (Setup, Forms).', { to: `/setup/forms?license=${formRecord.id}`, label: 'Confirm license', may: 'forms.publish' });
   const def = published.definition;
   const language = input.language ?? 'en';
   if (!(def.languages as string[]).includes(language)) throw badRequest('This form isn’t available in that language.');
@@ -572,6 +572,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   const restrictedBy = typed.length ? { restricted_by: { ...(response.restricted_by as Record<string, string> | null), ...Object.fromEntries(typed.map((f) => [f.key, ctx.user.id])) } } : {};
   const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...restrictedBy, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
   await raiseFollowUps(ctx, saved, evaluation, ctx.user.id, true);
+  if (ownWork.isInterview(def)) await ownWork.medicinesLater(ctx, saved, current, next);
   return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluation);
 }
 /** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */
@@ -728,7 +729,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   if (String(response.form_key).startsWith('dhcs_8765_') && (!response.answer_source || response.answer_source === 'paper') && response.fill_source !== 'member') throw badRequest('Select how the answers were collected: in person, phone, or video.');
   const open = unansweredOf(response, def, evaluation, unanswered);
   await refuseRepeats(ctx.agency.id, response.form_id, id, def, evaluation.values);
-  response.answers = { ...((response.answers ?? {}) as Answers), ...(await ownWork.settleTier(ctx, response, def, evaluation, facts)) };
+  response.answers = { ...((response.answers ?? {}) as Answers), ...(await ownWork.settleTier(ctx, response, def, evaluation, facts)), ...(await ownWork.medicinesCopy(ctx, response, def, evaluation)) };
   const final = finalAnswers(def, (response.answers ?? {}) as Answers, evaluation);
   const at = now().toISOString();
   const verified = response.fill_source !== 'member';
@@ -749,6 +750,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const tasks = await raiseFollowUps(ctx, saved, evaluation, ctx.user.id);
   if (verified) await ownWork.joinCareTeam(ctx, saved, def, evaluation);
   await ownWork.toolDone(ctx, saved);
+  if (verified && ownWork.isInterview(def) && !isTrainee(ctx)) await ownWork.medicinesReviewed(ctx, saved, evaluation);
   const after = await (await import('../forms/after.js')).afterComplete(ctx, saved, def, evaluation);
   return { ...presentResponse(ctx, after, def, evaluation), tasks, needsSignature: Boolean(def.settings?.requireSignature) };
 }

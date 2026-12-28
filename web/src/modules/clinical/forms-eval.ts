@@ -49,7 +49,9 @@ export type Condition =
   | { any: Condition[] }
   | { not: Condition };
 
-export interface FormOption { value: string | number; label: LText; score?: number; /** Choosing this clears the other choices (for "None of the above"). */ exclusive?: boolean; /** "Other, please specify": the words typed are kept in <field>__other. */ other?: boolean; /** Offered only while this is true. */ showIf?: Condition }
+export interface FormOption { value: string | number; label: LText; /** The goals of the care plan that this choice belongs to, the first that the answers also ask for. */ goal?: string[]; /** Small words under the choice, such as what an abbreviation stands for. */ hint?: LText; score?: number; /** Choosing this clears the other choices (for "None of the above"). */ exclusive?: boolean; /** "Other, please specify": the words typed are kept in <field>__other. */ other?: boolean; /** Offered only while this is true. */ showIf?: Condition; /** What this choice says for the care plan (planNotes). */ plan?: PlanWords }
+/** What an answer says for the care plan: a strength, a small step the member can take, what staff can do for it, what gets in the way, what to respect in their care, or something to come back to in the conversation. */
+export interface PlanWords { strength?: LText; step?: LText; staff?: LText; barrier?: LText; culture?: LText; follow?: LText }
 
 export interface FieldValidation {
   min?: number; max?: number; integer?: boolean; decimals?: number;
@@ -71,6 +73,12 @@ export interface FieldValidation {
 
 export interface FormField {
   key: string;
+  /** Choices to offer beside a question that is answered in the person's own words: the key of that question. They are drawn under it, behind a button, and either one answers it. */
+  ideasFor?: string;
+  /** A short list of lines: the choices of this other question are offered here too. Tapping one writes its words on the next empty line. */
+  ideasFrom?: string;
+  /** What the person's own words here are for the care plan (planNotes); `steps`: the small steps of these choices count only then, and `keep`: as something to keep up. */
+  forPlan?: { own?: keyof PlanWords | 'why'; steps?: Condition; keep?: Condition };
   type: FormFieldType;
   label: LText;
   /** Item number as printed on a standard form, e.g. "10a". */
@@ -140,7 +148,9 @@ export interface FormField {
   /** date: "about when" is enough, so a year or a month and year may stand alone. */
   about?: boolean;
   /** contact: which parts are asked for. */
-  contact?: { parts: ContactPart[] };
+  contact?: { parts: ContactPart[]; /** A doctor’s or dentist’s: the name of the office answers it as well. */ office?: true; /** Offers “Don’t know” beside the parts. The answer is then { unknown: true }. */ unknown?: true };
+  /** table: the member's own records of this kind, shown and changed on the record itself. The answer is only the copy that a finished form keeps. */
+  chart?: 'medication';
   /** The person named here joins the member's care team when the form is completed, once. */
   team?: { role: string };
   /** The field of the record this answer comes from. A corrected answer offers to update it, for example "member.phone". */
@@ -150,7 +160,7 @@ export interface FormField {
 }
 export type ContactPart = 'name' | 'relationship' | 'organization' | 'phone' | 'last_visit' | 'next_visit';
 /** The answer of a `tool` question: the screening that was opened from it, and what it said once it was completed. */
-export interface ToolAnswer { response_id: string; form_key: string; name: string; done?: boolean; result?: string | null; on?: string | null }
+export interface ToolAnswer { response_id: string; form_key: string; name: string; done?: boolean; result?: string | null; on?: string | null; /** The screening this result asks for, not given yet. */ next?: string; /** The completed ones before it, the oldest first. */ earlier?: ToolAnswer[] }
 
 export interface FormSection { key: string; title?: LText; description?: LText; showIf?: Condition; collapsible?: boolean; fields: FormField[] }
 export interface FormPage {
@@ -213,8 +223,12 @@ export interface FindingRule {
   goal?: string;
   /** Asks for a safety plan and not only for care. */
   crisis?: boolean; always?: boolean;
+  /** The first thing to do about it, offered as the next step. */
+  step?: LText;
+  /** Other next steps that often help, offered beside the first one. */
+  more?: LText[];
 }
-export interface FiredFinding { key: string; area: string; words: string; goal: string | null; crisis: boolean; /** Read from a sensitive answer. */ restricted: boolean; fields: string[] }
+export interface FiredFinding { key: string; area: string; words: string; step?: string; more?: string[]; goal: string | null; crisis: boolean; /** Read from a sensitive answer. */ restricted: boolean; fields: string[] }
 /** How often staff are in contact with the member, with the reasons one health plan gives for each tier. */
 export interface ContactTiers {
   /** The plans these tiers belong to, by the start of their name. Empty: every plan without tiers of its own. */
@@ -266,6 +280,8 @@ export interface FormDefinition {
   contactTiers?: ContactTiers[];
   /** The names of the areas its findings belong to. */
   areas?: Record<string, LText>;
+  /** Answers that already say whether the member wants help in an area, so that it is not asked again. The first that applies. */
+  saidHelp?: Array<{ area: string; help: 'now' | 'later' | 'no'; when: Condition }>;
   prefill?: PrefillMap[];
   writeback?: WritebackMap[];
   settings?: {
@@ -324,8 +340,8 @@ export function isEmpty(value: unknown): boolean {
   return false;
 }
 
-/** A screening tool that was opened but not completed is no answer yet. */
-const toolOpen = (field: FormField, value: unknown): boolean => field.type === 'tool' && !(value as ToolAnswer | null)?.done;
+/** A screening tool that was opened but not completed is no answer yet, nor is one whose result asks for another. */
+const toolOpen = (field: FormField, value: unknown): boolean => { const t = value as ToolAnswer | null; return field.type === 'tool' && (!t?.done || Boolean(t.next)); };
 /** Whether a question has an answer: like isEmpty, for one kind of question. */
 export const unanswered = (field: FormField, value: unknown): boolean => isEmpty(value) || (!isHidden(value) && toolOpen(field, value)) || (field.type === 'matrix' && typeof value === 'object' && value !== null && Object.values(value).every(isEmpty));
 
@@ -908,7 +924,7 @@ export const FORM_WORDS: Record<string, { en: string; es: string; for?: readonly
   sign: { en: 'Sign now', es: 'Firmar ahora', for: ['signature', 'initials'] }, signLater: { en: 'You sign after you send the form', es: 'Usted firma después de enviar el formulario', for: ['signature', 'initials'] }, signStaff: { en: 'Signed when staff sign the form', es: 'Se firma cuando el personal firma el formulario', for: ['signature', 'initials'] }, signRecord: { en: 'Collected by e-signature', es: 'Se firma con firma electrónica', for: ['signature', 'initials'] },
   yes: { en: 'Yes', es: 'Sí' }, no: { en: 'No', es: 'No' }, required: { en: 'required', es: 'obligatorio' }, notAnswered: { en: 'Not answered', es: 'Sin respuesta' },
   choose: { en: 'Choose', es: 'Elija', for: ['dropdown', 'multi_choice', 'grid'] }, other: { en: 'Please specify', es: 'Especifique', for: ['single_choice', 'multi_choice', 'dropdown'] }, search: { en: 'Type to search', es: 'Escriba para buscar', for: ['lookup'] },
-  addRow: { en: 'Add another', es: 'Agregar otro', for: ['table'] }, remove: { en: 'Remove', es: 'Quitar', for: ['table', 'body_map'] }, row: { en: 'Entry', es: 'Entrada', for: ['table'] },
+  addRow: { en: 'Add another', es: 'Agregar otro', for: ['table'] }, addFirst: { en: 'Add', es: 'Agregar', for: ['table'] }, remove: { en: 'Remove', es: 'Quitar', for: ['table', 'body_map'] }, row: { en: 'Entry', es: 'Entrada', for: ['table'] },
   typedName: { en: 'Type your full name', es: 'Escriba su nombre completo', for: ['signature'] },
   street: { en: 'Street address', es: 'Dirección', for: ['address'] }, unit: { en: 'Apt or unit', es: 'Apto. o unidad', for: ['address'] }, city: { en: 'City', es: 'Ciudad', for: ['address'] }, state: { en: 'State', es: 'Estado', for: ['address'] }, zip: { en: 'ZIP code', es: 'Código postal', for: ['address'] },
   attach: { en: 'Attach a file', es: 'Adjuntar un archivo', for: ['file'] }, photo: { en: 'Take a photo', es: 'Tomar una foto', for: ['file'] }, audio: { en: 'Record audio', es: 'Grabar audio', for: ['file'] }, video: { en: 'Record video', es: 'Grabar video', for: ['file'] },
@@ -1027,6 +1043,43 @@ export const labelOf = (field: FormField, evaluation?: Pick<FormEvaluation, 'wor
 /** Questions the person saw and left open, that the form does not insist on. Free text is left out: an empty "anything else" says nothing was added. */
 export interface OpenQuestion { field: string; label: string; section: string }
 const ASKED = new Set<FormFieldType>(['single_choice', 'multi_choice', 'dropdown', 'yes_no', 'scale', 'matrix', 'date', 'number', 'tool']);
+/** The questions that were answered with an idea that was offered, whether or not the person said more. */
+export const answeredByIdeas = (fields: FormField[], values: Answers): Set<string> => new Set(fields.filter((f) => f.ideasFor && !isEmpty(values[f.key])).map((f) => f.ideasFor!));
+
+/** Pure: the next step of a need as it was written: the steps that were picked, then the staff member's own words. Between them stands "; ". */
+export function splitNext(value: string, known: string[]): { picked: string[]; own: string } {
+  const picked: string[] = []; let own = value; const long = [...known].sort((a, b) => b.length - a.length);
+  for (;;) { const k = long.find((x) => own === x || own.startsWith(`${x}; `)); if (!k) return { picked, own }; if (!picked.includes(k)) picked.push(k); own = own.slice(k.length + 2); }
+}
+
+/** One line for the care plan, with the question it came from. `own`: in the person's own words. */
+export interface PlanNote { text: string; own: boolean; field: string; /** The choice as it was offered. */ said?: string; /** What staff can do for this step. */ staff?: string; /** The goals it belongs to. */ goal?: string[] }
+export type PlanNotes = Record<keyof PlanWords | 'why', PlanNote[]>;
+/** Pure: what the answers say for the care plan beside the needs. An answer that not everybody may read is left out. */
+export function planNotes(def: FormDefinition, evaluation: Pick<FormEvaluation, 'values' | 'visible' | 'scores'>, scope: { ctx?: Record<string, unknown>; today?: string } = {}): PlanNotes {
+  const out: PlanNotes = { strength: [], step: [], staff: [], barrier: [], culture: [], follow: [], why: [] };
+  const holds = (c: Condition | undefined) => testCondition(c, { answers: evaluation.values, scores: evaluation.scores, ctx: scope.ctx ?? {}, today: scope.today ?? '' });
+  const add = (kind: keyof PlanNotes, note: PlanNote) => { if (!out[kind].some((n) => n.text.toLowerCase() === note.text.toLowerCase())) out[kind].push(note); };
+  for (const f of allFields(def)) {
+    const value = evaluation.values[f.key]; if (f.sensitive || f.private || evaluation.visible[f.key] === false || isEmpty(value) || isHidden(value)) continue;
+    if (f.forPlan?.own && typeof value === 'string' && value.trim()) add(f.forPlan.own, { text: value.trim(), own: true, field: f.key });
+    if (f.ideasFrom && Array.isArray(value)) {
+      const lines = (value as Array<Record<string, unknown>>).flatMap((r) => Object.values(r)).map((x) => String(x ?? '').trim());
+      for (const o of allFields(def).find((x) => x.key === f.ideasFrom)?.options ?? []) if (o.plan?.step && (lines.includes(tr(o.label)) || lines.includes(tr(o.label, 'es')))) add('step', { text: tr(o.plan.step), own: false, field: f.key, said: tr(o.label), ...(o.plan.staff ? { staff: tr(o.plan.staff) } : {}), ...(o.goal ? { goal: o.goal } : {}) });
+    }
+    const chosen = (Array.isArray(value) ? value : [value]).map(String);
+    for (const o of f.options ?? []) {
+      if (!o.plan || !chosen.includes(String(o.value))) continue; const said = tr(o.label);
+      for (const kind of ['strength', 'step', 'staff', 'barrier', 'culture', 'follow'] as const) {
+        const text = tr(o.plan[kind]); if (!text || (kind === 'step' && f.forPlan?.steps && !holds(f.forPlan.steps))) continue;
+        const kept = kind === 'step' && f.forPlan?.keep && holds(f.forPlan.keep) ? `Keep up: ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
+        add(kind, { text: kept, own: false, field: f.key, said, ...(kind === 'step' && o.plan.staff ? { staff: tr(o.plan.staff) } : {}), ...(kind === 'step' && o.goal ? { goal: o.goal } : {}) });
+      }
+    }
+  }
+  return out;
+}
+
 export function openQuestions(def: FormDefinition, evaluation: Pick<FormEvaluation, 'values' | 'visible' | 'required' | 'stop'> & Partial<Pick<FormEvaluation, 'wording'>>, lang: Lang = 'en'): OpenQuestion[] {
   if (evaluation.stop) return [];
   const noAnswer = (f: FormField) => unanswered(f, evaluation.values[f.key]);
@@ -1219,7 +1272,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
   for (const rule of def.alerts ?? []) {
     if (testCondition(rule.when, rule.always ? everGiven : scope)) alerts.push({ key: rule.key, severity: rule.severity, message: tr(rule.message, lang), flag: rule.flag ?? null, task: rule.task ?? null, ...(rule.always ? { standing: true as const } : {}), notifySupervisor: Boolean(rule.notifySupervisor), ...(!readsHidden(def, rule.when) ? {} : standsWithout(def, rule.when, rule.always ? everGiven : scope) ? { open: true as const } : { restricted: true }) });
   }
-  const findings: FiredFinding[] = (def.findings ?? []).filter((f) => testCondition(f.when, f.always ? everGiven : scope)).map((f) => ({ key: f.key, area: f.area, words: tr(f.words, lang), goal: f.goal ?? null, crisis: Boolean(f.crisis), restricted: readsHidden(def, f.when), fields: [...new Set(conditionFields(f.when).map((x) => x.split('.')[0]!).filter((x) => map.has(x)))] }));
+  const findings: FiredFinding[] = (def.findings ?? []).filter((f) => testCondition(f.when, f.always ? everGiven : scope)).map((f) => ({ key: f.key, area: f.area, words: tr(f.words, lang), ...(f.step ? { step: tr(f.step, lang) } : {}), ...(f.more ? { more: f.more.map((m) => tr(m, lang)) } : {}), goal: f.goal ?? null, crisis: Boolean(f.crisis), restricted: readsHidden(def, f.when), fields: [...new Set(conditionFields(f.when).map((x) => x.split('.')[0]!).filter((x) => map.has(x)))] }));
 
   return {
     values: effective, visible, required,
@@ -1243,8 +1296,8 @@ export function suggestTier(def: FormDefinition, evaluation: Pick<FormEvaluation
   if (!set) return null;
   const lang = context.lang ?? 'en'; const scope: Scope = { answers: evaluation.values, scores: {}, ctx: context.ctx ?? {}, today: context.today ?? '' };
   const reasons = set.tiers.flatMap((t) => t.reasons.filter((x) => testCondition(x.when, scope)).map((x) => ({ tier: t.key, key: x.key, label: tr(x.label, lang) })));
-  // "Not sure" and "Not today" are no answer to go by.
-  const known = (key: string) => { const v = evaluation.values[key]; return !isEmpty(v) && !['not_sure', 'not_today', HIDDEN_ANSWER].includes(String(v)); };
+  // "Not sure", "Not today" and "Declined to answer" are no answer to go by.
+  const known = (key: string) => { const v = evaluation.values[key]; return !isEmpty(v) && !['not_sure', 'not_today', 'declined', HIDDEN_ANSWER].includes(String(v)); };
   const open = set.needs.map((n) => ({ label: tr(n.label, lang), fields: n.fields.filter((f) => evaluation.visible[f] && !known(f)) })).filter((n) => n.fields.length);
   const lead = set.tiers.find((t) => reasons.some((x) => x.tier === t.key))?.key ?? null;
   return { set, tier: lead === set.tiers[0]?.key || !open.length ? lead : null, reasons, open };
@@ -1355,8 +1408,8 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'matrix': return (field.rows ?? []).filter((r) => !r.showIf || !isEmpty((value as Record<string, unknown>)[r.key])).map((r) => `${tr(r.label, lang)}: ${optionLabel((value as Record<string, unknown>)[r.key]) || '—'}`).join('\n');
     case 'table': return (value as Array<Record<string, unknown>>).map((row, i) => `${i + 1}. ${(field.columns ?? []).map((c) => `${tr(c.label, lang)}: ${displayValue(c, row[c.key], lang, words) || '—'}`).join(', ')}`).join('\n');
     case 'address': { const a = value as Record<string, unknown>; return [a.street, a.unit, a.city, a.state, a.zip].filter((x) => !isEmpty(x)).join(', '); }
-    case 'contact': { const c = value as Partial<Record<ContactPart, unknown>>; return [c.name, c.relationship, c.organization, isEmpty(c.phone) ? '' : phoneWords(c.phone), isEmpty(c.last_visit) ? '' : `last visit ${dayWords(c.last_visit, lang)}`, isEmpty(c.next_visit) ? '' : `next visit ${dayWords(c.next_visit, lang)}`].filter((x) => !isEmpty(x)).join(', '); }
-    case 'tool': { const t = value as ToolAnswer; return t.done ? [t.name, t.result, t.on ? dayWords(t.on, lang) : ''].filter(Boolean).join(', ') : ''; }
+    case 'contact': { const c = value as Partial<Record<ContactPart | 'unknown', unknown>>; if (c.unknown === true) return lang === 'es' ? 'No sabe' : 'Don’t know'; return [c.name, c.relationship, c.organization, isEmpty(c.phone) ? '' : phoneWords(c.phone), isEmpty(c.last_visit) ? '' : `last visit ${dayWords(c.last_visit, lang)}`, isEmpty(c.next_visit) ? '' : `next visit ${dayWords(c.next_visit, lang)}`].filter((x) => !isEmpty(x)).join(', '); }
+    case 'tool': { const t = value as ToolAnswer; return [...(t.earlier ?? []), t].filter((x) => x.done).map((x) => [x.name, x.result, x.on ? dayWords(x.on, lang) : ''].filter(Boolean).join(', ')).join('; '); }
     case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${momentWords(s.signedAt, lang)})` : ''}`; }
     case 'file': return (value as Array<Record<string, unknown>>).map((f) => String(f.name ?? f.id ?? '')).join('; ');
     case 'lookup': return typeof value === 'object' ? String((value as Record<string, unknown>).name ?? (value as Record<string, unknown>).id ?? '') : String(value);
@@ -1532,6 +1585,7 @@ export function checkDefinition(def: FormDefinition): string[] {
   }
   for (const rule of def.alerts ?? []) checkCondition(`Alert "${rule.key}"`, rule.when);
   for (const rule of def.findings ?? []) checkCondition(`Finding "${rule.key}"`, rule.when);
+  for (const rule of def.saidHelp ?? []) checkCondition(`Help with "${rule.area}"`, rule.when);
   for (const set of def.contactTiers ?? []) for (const t of set.tiers) for (const x of t.reasons) checkCondition(`Contact tier reason "${x.key}"`, x.when);
   for (const rule of def.stops ?? []) checkCondition(`Stop rule "${rule.key}"`, rule.when);
   for (const rule of def.validations ?? []) checkCondition(`Check "${rule.key}"`, rule.when);
@@ -1586,7 +1640,7 @@ export function textsOf(def: FormDefinition): FormText[] {
     add(at, where, f, 'label'); add(`${at}/help`, 'Help text', f, 'help'); add(`${at}/placeholder`, 'Placeholder', f, 'placeholder');
     f.wordings?.forEach((x, i) => { add(`${at}/words/${i}`, 'Question in other words', x, 'label'); add(`${at}/words/${i}/help`, 'Help text', x, 'help'); });
     if (f.validation) add(`${at}/pattern`, 'Message', f.validation, 'patternMessage');
-    for (const o of f.options ?? []) add(`${at}/choice/${o.value}`, 'Choice', o, 'label');
+    for (const o of f.options ?? []) { add(`${at}/choice/${o.value}`, 'Choice', o, 'label'); add(`${at}/choice/${o.value}/hint`, 'Words under the choice', o, 'hint'); }
     for (const r of f.rows ?? []) add(`${at}/line/${r.key}`, 'Line', r, 'label');
     for (const c of f.grid?.cols ?? []) add(`${at}/column/${c.key}`, 'Column', c, 'label');
     if (f.scale) { add(`${at}/low`, 'Low label', f.scale, 'minLabel'); add(`${at}/high`, 'High label', f.scale, 'maxLabel'); }

@@ -103,6 +103,10 @@
 .tk-item-text { border: 0; background: none; padding: 2px 4px; font: inherit; color: var(--ant-color-text); text-align: start; cursor: pointer; flex: 1; min-width: 0; border-radius: 4px; }
 .tk-item-text:hover { background: var(--ant-color-fill-tertiary); }
 .tk-check-item { display: flex; align-items: center; gap: 6px; }
+.tk-suggest { display: grid; gap: var(--ss-8); margin-top: var(--ss-8); }
+.tk-suggest > span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.tk-suggest > div { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
+:root:root:root .tk-suggest .ant-btn.ant-btn-default { height: auto; min-height: 32px; padding: var(--ss-4) var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); text-align: start; white-space: normal; }
 .tk-subtask-meta { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ant-color-text-secondary); }
 .tk-post.ant-btn { justify-self: end; }
 .tk-comment-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }

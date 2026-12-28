@@ -105,10 +105,10 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const [busy, setBusy] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(params.get('send') === '1');
   const [verifying, setVerifying] = useState(() => params.get('check') === '1' && initial.response.fill_source === 'member' && !initial.response.verified && initial.response.status !== 'draft' && can('form_response.edit'));
-  // The conditions of a form ask for the member's age and sex at birth, which the response does not carry: they come from the member's record.
+  // The conditions of a form ask for the member's age and sex at birth, which the response does not carry: they come from the member's record. So does the first name that a question may show.
   const member = useRecord('member', r.member_id).data;
   const born = member?.date_of_birth ? String(member.date_of_birth).slice(0, 10) : null;
-  const ctx = useMemo(() => ({ member: { age: born ? ageOn(born, agencyToday()) : null, sex_at_birth: member?.sex_at_birth ?? null } }), [born, member]);
+  const ctx = useMemo(() => ({ member: { age: born ? ageOn(born, agencyToday()) : null, sex_at_birth: member?.sex_at_birth ?? null, first_name: member?.first_name ?? null } }), [born, member]);
   const local = useFormEvaluation(def, answers, { ctx, lang });
   // The same work on the answers as they were last saved: what differs from it is what this person typed since, and that is told at once beside the server's part.
   const savedAnswers = useMemo(() => r.answers ?? {}, [r.answers]); const asSaved = useFormEvaluation(def, savedAnswers, { ctx, lang });
@@ -129,7 +129,8 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     try {
       const saved = await cPatch<ResponseView>(`/responses/${r.id}`, { answers: next, version: versionRef.current });
       versionRef.current = saved.response.updated_at as string | undefined;
-      setView((old) => ({ ...saved, definition: old.definition }));
+      // A save answers with the form alone: what came with the page, such as the contact tiers of the plan, stays.
+      setView((old) => ({ ...saved, tier: saved.tier ?? old.tier, definition: old.definition }));
       setSaveState(pending.current ? 'unsaved' : 'saved');
     } catch (e) {
       setSaveState('failed');
@@ -172,7 +173,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
       window.clearTimeout(timer.current); await flush();
       const next = await work();
       // Only a read of the response says whether it may be corrected; the answer to a step does not.
-      if (next) { setView((old) => ({ correctable: (old as unknown as { correctable?: boolean }).correctable, ...next, definition: next.definition ?? old.definition })); setAnswers(next.response.answers ?? answers); versionRef.current = next.response.updated_at as string | undefined; }
+      if (next) { setView((old) => ({ correctable: (old as unknown as { correctable?: boolean }).correctable, tier: old.tier, ...next, definition: next.definition ?? old.definition })); setAnswers(next.response.answers ?? answers); versionRef.current = next.response.updated_at as string | undefined; }
       if (done) void message.success(done);
       refresh();
       return next;

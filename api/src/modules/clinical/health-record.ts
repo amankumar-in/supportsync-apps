@@ -98,16 +98,17 @@ defineAction({
   name: 'record_no_medications', title: 'Record that the member takes no medication', effect: 'change', permission: ['medication_reconciliation.create'],
   description: 'Records a medication review with the answer that the member takes no medication, with the reviewer and the date.',
   input: z.object({ member_id: id('Member'), source: z.string().max(60).describe('Who said so, from the list of information sources.') }),
-  run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id);
-    const [open] = await query<{ n: number }>(`select count(*)::int as n from o_medication where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active', 'on_hold')`, [ctx.agency.id, i.member_id]);
-    if (open!.n) throw conflict('There are medications on the list. Stop them first, each with its reason.');
-    const signer = signerOf(ctx);
-    const record = await createRecord(ctx, 'medication_reconciliation', { member_id: i.member_id, sources: [i.source], items: [] });
-    await sysUpdate(ctx, 'medication_reconciliation', record.id, { no_medications: true, completed_at: now().toISOString(), completed_by_name: `${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}` });
-    return { ok: true };
-  },
+  run: (ctx, i) => recordNoMedications(ctx, i.member_id, i.source),
 });
+export async function recordNoMedications(ctx: Ctx, memberId: string, source: string) {
+  await getRecord(ctx, 'member', memberId);
+  const [open] = await query<{ n: number }>(`select count(*)::int as n from o_medication where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active', 'on_hold')`, [ctx.agency.id, memberId]);
+  if (open!.n) throw conflict('There are medications on the list. Stop them first, each with its reason.');
+  const signer = signerOf(ctx);
+  const record = await createRecord(ctx, 'medication_reconciliation', { member_id: memberId, sources: [source], items: [] });
+  await sysUpdate(ctx, 'medication_reconciliation', record.id, { no_medications: true, completed_at: now().toISOString(), completed_by_name: `${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}` });
+  return { ok: true };
+}
 
 defineAction({
   name: 'record_no_known_allergies', title: 'Record no known allergies', effect: 'change', permission: ['allergy.create'],
