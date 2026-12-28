@@ -7,7 +7,7 @@
 .cp-report-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cp-report-head .ant-typography { margin: 0; }
 .cp-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cp-side dt { font-size: 12px; color: var(--ant-color-text-tertiary); }
+.cp-side dt { font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
 .cp-side dd { margin: 2px 0 0; }
 .cp-why { white-space: normal; display: inline-block; max-width: 260px; }
 .cp-addendum { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }

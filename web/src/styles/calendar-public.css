@@ -7,7 +7,7 @@
 .calp-form { max-width: 460px; }
 .calp-name { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .calp-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
-.calp-note.ant-typography { font-size: 12px; }
+.calp-note.ant-typography { font-size: var(--ss-text-tag); }
 .calp-when.ant-typography { font-size: 17px; margin: 4px 0; display: flex; gap: 8px; align-items: center; }
 .calp-actions { margin-top: 20px; }
 @media (max-width: 767px) {
@@ -46,14 +46,14 @@
   .calb-head { margin-bottom: 20px; }
   .calb-logo img { height: 20px; max-width: 124px; }
   .calb-tools { gap: 0; }
-  .calb-tools .ant-btn, .calb-zone-text, .calb-tools .calb-zone.ant-select { font-size: 12px; }
+  .calb-tools .ant-btn, .calb-zone-text, .calb-tools .calb-zone.ant-select { font-size: var(--ss-text-tag); }
   .calb-back.ant-btn { margin-top: -8px; }
   .calb-tools .ant-btn { padding-inline: 6px; }
   .calb-tools .calb-zone.ant-select { padding-inline-start: 4px; }
   .calb-tools:has(.calb-zone) .calb-lang span { display: none; }
   .calb-tools:has(.calb-zone) .calb-lang abbr { display: inline; text-decoration: none; }
   .calb-intro h1 { font-size: 28px; }
-  .calb-intro p { margin-top: 4px; font-size: 14px; }
+  .calb-intro p { margin-top: 4px; font-size: var(--ss-text-body); }
   .sp-left > .calb-intro { margin-bottom: 20px; }
   .calb-two { grid-template-columns: 1fr; gap: 28px; }
   .calb-two h2 { font-size: 20px; margin-bottom: 16px; }

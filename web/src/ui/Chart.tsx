@@ -1,6 +1,6 @@
 /* The one chart of the product. Every chart starts at the same left edge as its title and ends at the same right edge, where the
    scale or the value stands; the grid can be seen but stays behind the data; the same series always has the same color. Colors are
-   checked for color blindness and contrast on both surfaces (tokens.css, --ss-chart-…), in fixed order, never repeated: from the
+   checked for color blindness and contrast on both surfaces (design.css, --ss-chart-…), in fixed order, never repeated: from the
    eighth series on they are gray and named when pointed at. A mark that opens its records works with the keyboard too. */
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import '../styles/chart.css';

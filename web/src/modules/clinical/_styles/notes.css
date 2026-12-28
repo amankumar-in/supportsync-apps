@@ -1,6 +1,6 @@
 /* Notes: list, editor, sign dialog, group session (classes start "cln-") */
 .cln-tags { display: inline-flex; flex-wrap: wrap; gap: 4px 0; align-items: center; }
-.cln-count { display: inline-block; min-width: 20px; padding: 0 6px; margin-inline-start: 4px; border-radius: 10px; font-size: 12px; line-height: 20px; text-align: center; background: var(--ant-color-fill-secondary); color: var(--ant-color-text); font-variant-numeric: tabular-nums; }
+.cln-count { display: inline-block; min-width: 20px; padding: 0 6px; margin-inline-start: 4px; border-radius: 10px; font-size: var(--ss-text-tag); line-height: 20px; text-align: center; background: var(--ant-color-fill-secondary); color: var(--ant-color-text); font-variant-numeric: tabular-nums; }
 .cln-aging-default { color: var(--ant-color-text-secondary); }
 .cln-aging-warn { color: var(--ant-color-warning-text); font-weight: 550; }
 .cln-aging-bad { color: var(--ant-color-error-text); font-weight: 550; }
@@ -29,7 +29,7 @@
 .cln-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cln-field-wide { grid-column: 1 / -1; }
 .cln-field-label { font-weight: 550; }
-.cln-field-hint { font-size: 12px; color: var(--ant-color-text-tertiary); }
+.cln-field-hint { font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
 .cln-switch-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .cln-template-select { min-width: 150px; max-width: 46vw; }
 .cln-shared { padding: 10px 12px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); border-inline-start: 3px solid var(--ant-color-border); }
@@ -55,7 +55,7 @@
 
 /* Read-only note */
 .cln-doc { display: grid; gap: 16px; min-width: 0; }
-.cln-doc-heading.ant-typography { margin: 0 0 4px; font-size: 14px; }
+.cln-doc-heading.ant-typography { margin: 0 0 4px; font-size: var(--ss-text-body); }
 .cln-doc-goals { margin: 0; padding-inline-start: 20px; display: grid; gap: 8px; }
 .cln-late { padding: 8px 12px; border: 1px solid var(--ant-color-warning-border); background: var(--ant-color-warning-bg); border-radius: var(--ant-border-radius); }
 .cln-signatures { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
@@ -65,7 +65,7 @@
 .cln-amendments { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
 .cln-amendment { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--ant-color-border-secondary); border-inline-start: 3px solid var(--ant-color-info); border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); break-inside: avoid; }
 .cln-amendment-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
-.cln-intact { color: var(--ant-color-success-text); font-weight: 400; font-size: 13px; }
+.cln-intact { color: var(--ant-color-success-text); font-weight: 400; font-size: var(--ss-text-small); }
 .cln-review.ant-card { border-color: var(--ant-color-primary-border); }
 
 /* Sign dialog */

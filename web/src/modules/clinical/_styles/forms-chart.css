@@ -19,7 +19,7 @@
 .cl-response-steps.ant-steps { margin-bottom: 4px; }
 .cl-response-progress.ant-progress { margin: 0; }
 .cl-response-nav { display: flex; gap: 8px; margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
-.cl-save-state.ant-typography { font-size: 13px; }
+.cl-save-state.ant-typography { font-size: var(--ss-text-small); }
 .cl-score-row { display: grid; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cl-score-row:last-of-type { border-bottom: 0; }
 .cl-verify-list.ant-checkbox-group { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
@@ -41,11 +41,11 @@
 .cl-summary .ant-card { height: 100%; }
 .cl-flag-list { margin: 4px 0 0; padding-inline-start: 18px; }
 .cl-mini-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 0; }
-.cl-mini-facts dt { font-size: 12px; color: var(--ant-color-text-secondary); }
+.cl-mini-facts dt { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
 .cl-mini-facts dd { margin: 0; font-weight: 600; }
 .cl-latest-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .cl-latest-score { display: flex; align-items: baseline; gap: 8px; font-size: 22px; }
-.cl-latest-score span { font-size: 13px; color: var(--ant-color-text-secondary); }
+.cl-latest-score span { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 
 /* Health record */
 .cl-health-tabs.ant-tabs { min-height: 420px; }
@@ -54,9 +54,9 @@
 .cl-vitals { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
 .cl-vital { display: grid; gap: 2px; text-align: start; padding: 10px 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); cursor: pointer; font: inherit; color: var(--ant-color-text); }
 .cl-vital.is-on { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1px var(--ant-color-primary); }
-.cl-vital-label { font-size: 12px; color: var(--ant-color-text-secondary); }
+.cl-vital-label { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
 .cl-vital-value { font-size: 20px; font-weight: 600; }
-.cl-vital-value small { font-size: 12px; font-weight: 400; color: var(--ant-color-text-secondary); }
+.cl-vital-value small { font-size: var(--ss-text-tag); font-weight: 400; color: var(--ant-color-text-secondary); }
 
 /* Printed form */
 .cl-print-header { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 16px; margin: 0 0 16px; }

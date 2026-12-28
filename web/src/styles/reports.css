@@ -28,7 +28,7 @@
 /* ----- Result tables (summary, pivot, heat map) ----- */
 .ss-rt-wrap { overflow: auto; max-width: 100%; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .ss-rt-wrap:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }
-.ss-rt { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ss-rt { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
 .ss-rt th, .ss-rt td { padding: 6px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); white-space: nowrap; text-align: left; }
 .ss-rt thead th { background: var(--ant-color-fill-quaternary); font-weight: 600; color: var(--ant-color-text-secondary); position: sticky; top: 0; z-index: 1; border-inline-start: 1px solid var(--ant-color-border-secondary); }
 .ss-rt thead th.ss-rt-corner { border-inline-start: 0; vertical-align: bottom; min-width: 180px; }
@@ -111,7 +111,7 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .rp-trend circle { fill: var(--ant-color-primary); }
 .rp-trend small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .rp-layout rect { fill: var(--ss-surface-sunken); stroke: var(--ss-line); }
-.rp-layout text { fill: var(--ss-ink); font-size: 12px; }
+.rp-layout text { fill: var(--ss-ink); font-size: var(--ss-text-tag); }
 .rp-board-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); padding-bottom: var(--ss-8); margin-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); }
 .rp-board-head h2 { display: flex; align-items: center; gap: var(--ss-8); margin: 0; font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
 .ss-dash-embedded > .ss-dash-bar .ss-dash-name { flex: 1; }
@@ -224,7 +224,7 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 /* ----- Print: the report alone, on white, without the app around it ----- */
 @media print {
   .ss-sider, .ss-header, .ss-no-print, .rp-bar, .pg-actions, .ant-drawer, .ant-pagination { display: none !important; }
-  .ss-shell, .ss-content, .ss-page { background: #fff !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  .ss-shell, .ss-content, .ss-page { background: var(--ss-white) !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
   .ss-report .ant-card { border: 0; box-shadow: none; break-inside: avoid; }
   .ss-rt-wrap { overflow: visible; border: 0; }
   .ss-rt thead th, .ss-rt .ss-rt-label { position: static; }

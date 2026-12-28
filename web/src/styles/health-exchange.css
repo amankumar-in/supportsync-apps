@@ -1,8 +1,8 @@
 /* Health record exchange: outside records, sharing a summary, connected apps, the page an app sends a person to. */
-.hx-quiet { color: var(--ant-color-text-secondary); font-size: 13px; }
+.hx-quiet { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .hx-cell { min-width: 180px; max-width: 480px; white-space: normal; overflow-wrap: anywhere; }
 .hx-tag.ant-tag { margin-inline: 8px 0; }
-.hx-diff { color: var(--ant-color-warning-text); font-size: 13px; }
+.hx-diff { color: var(--ant-color-warning-text); font-size: var(--ss-text-small); }
 .hx-only { margin: 12px 0 0; }
 .hx-lines { margin: 0; padding-inline-start: 18px; }
 .hx-text.ant-typography { white-space: pre-wrap; margin: 0; }

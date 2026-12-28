@@ -9,7 +9,7 @@
 .mb-entry-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mb-entry-line .ant-tag { margin: 0; }
 .mb-time.ant-typography { font-variant-numeric: tabular-nums; min-width: 64px; }
-.mb-entry-text { color: var(--ant-color-text); font-size: 13px; }
+.mb-entry-text { color: var(--ant-color-text); font-size: var(--ss-text-small); }
 .ss-subtabs.ant-tabs > .ant-tabs-nav { margin-bottom: 12px; }
 
 /* Case overview (CM-S06). */
@@ -28,7 +28,7 @@
 .cs-contact { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .cs-contact-how { display: grid; gap: 8px; padding-right: 20px; border-right: 1px solid var(--ant-color-border-secondary); }
 .cs-contact-how h5.ant-typography { margin: 6px 0 0; }
-.cs-contact-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
+.cs-contact-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: var(--ss-text-small); }
 .cs-contact-facts dt { color: var(--ant-color-text-secondary); }
 .cs-contact-facts dd { margin: 0; overflow-wrap: anywhere; }
 .cs-contact-form { display: grid; gap: 0; min-width: 0; }
@@ -54,7 +54,7 @@
 @media (max-width: 767px) { .cs-auth-facts { grid-template-columns: 1fr; } }
 .cs-auth-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .cs-auth-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
-.cs-auth-detail { display: block; font-size: 13px; }
+.cs-auth-detail { display: block; font-size: var(--ss-text-small); }
 .cs-yes { color: var(--ant-color-success); } .cs-no { color: var(--ss-warn); } .cs-maybe { color: var(--ant-color-text-quaternary); }
 @media (max-width: 767px) { .cs-auth-list li { grid-template-columns: auto minmax(0, 1fr); } .cs-auth-list li > a { grid-column: 2; } }
 .cs-auth-list.is-plain li { grid-template-columns: minmax(0, 1fr); }
@@ -76,7 +76,7 @@
 .mb-sticky { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 6px; background: var(--ant-color-warning-bg); color: var(--ant-color-text); }
 .mb-sticky > .anticon { margin-top: 4px; color: var(--ant-color-warning-text); }
 .mb-sticky-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
-.mb-sticky-text small { display: block; color: var(--ant-color-text-secondary); font-size: 12px; }
+.mb-sticky-text small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
 .mb-sticky-edit { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; white-space: pre-line; }
 .mb-sticky-edit:hover { text-decoration: underline; }
 .fs-top { display: flex; gap: 20px; align-items: flex-start; }
@@ -94,14 +94,14 @@
 .ap-note h2 { font-size: var(--ant-font-size-lg); margin: 0; }
 .ap-note h3 { font-size: var(--ant-font-size); margin: var(--ss-8) 0 0; }
 .ap-note p { margin: 0; }
-@media (max-width: 767px) { .fs-facts { grid-template-columns: 1fr; } .fs-facts > div { grid-template-columns: 1fr; gap: 0; } .fs-top { flex-direction: column; } .fs-table { font-size: 12px; } }
+@media (max-width: 767px) { .fs-facts { grid-template-columns: 1fr; } .fs-facts > div { grid-template-columns: 1fr; gap: 0; } .fs-top { flex-direction: column; } .fs-table { font-size: var(--ss-text-tag); } }
 
-.mb-back { display: inline-block; font-size: 13px; margin-bottom: 2px; }
+.mb-back { display: inline-block; font-size: var(--ss-text-small); margin-bottom: 2px; }
 
 .cs-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .cs-tools > .ant-input-affix-wrapper { width: var(--ss-side); max-width: 100%; }
 .cs-standing { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 8px; }
-.cs-standing dt { font-size: 12px; color: var(--ant-color-text-tertiary); }
+.cs-standing dt { font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
 .cs-standing dd { margin: 2px 0 0; }
 .cs-link-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cs-link-head .ant-typography { margin: 0; }

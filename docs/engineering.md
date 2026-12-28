@@ -38,8 +38,8 @@ A module that needs its own table (logs, queues, tokens) calls `registerDdl("cre
 Give it an `agency_id`, or name it in `db/shared-tables.ts`: the rule that keeps agencies apart is put on it at the next start.
 
 ## Design standard
-The owner approved the look on 2026-12-23. It is built once and shared: `web/src/styles/tokens.css` (every size, space and color by name),
-`web/src/theme.ts` (the same values for Ant Design), and `web/src/ui/`:
+The owner approved the look on 2026-12-23. It is built once and shared: `web/src/styles/design.css` (every color, font, size, space and corner by name, and the
+parts every page uses), `web/src/theme.ts` (hands those values to Ant Design), and `web/src/ui/`:
 
 | Part | Use |
 | --- | --- |
@@ -55,7 +55,7 @@ The owner approved the look on 2026-12-23. It is built once and shared: `web/src
 - **Five layouts.** List; record (`Columns`); document; canvas (`Page fill`: calendar, inbox, boards); form in a side panel. A long form is a document.
 - **Color.** Blue is for what can be pressed. Coral is for where you are, what is new, and what AI or the system prepared. Crimson is for errors and late
   work only; work that is not finished is amber. Totals are gray. One solid button per screen, at the right edge; only `…` stands after it.
-- **Text.** 28 title, 20 lead and figures, 16 section, 14 body, 13 second line, 12 tag; 16 and 18 inside a document. No capitals as decoration.
+- **Text.** Eight sizes: 44 hero, 30 greeting, 26 title, 20 lead and figures, 16 section, 14 body, 13 second line, 12 tag. No capitals as decoration.
 - **Spaces.** 4, 8, 12, 16, 24, 32, 48.
 - **Late work** has a clock or warning icon. A ticked box means done, never something still to do.
 - **Upright tablet and phone:** the right column goes under the main one, in documents too; only the next step stays above, as one line.

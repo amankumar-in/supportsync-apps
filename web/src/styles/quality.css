@@ -3,7 +3,7 @@
 .qm-low { color: var(--ant-color-error-text); }
 .qm-settings { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px 16px; align-items: center; }
 .qm-facts { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0 0 8px; }
-.qm-facts dt { color: var(--ant-color-text-secondary); font-size: 13px; }
+.qm-facts dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .qm-facts dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .qm-how { margin: 0 0 8px -12px; }
 .qm-def { display: grid; grid-template-columns: 140px minmax(0, 72ch); gap: 8px 16px; margin: 0; }
