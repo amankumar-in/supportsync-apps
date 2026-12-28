@@ -75,3 +75,14 @@ A copy with made-up people ran on its own server and database, in the environmen
 - New member saves the person, the plan and the case one after the other. When a later one is refused, the panel goes on from there, but it is not one save.
 - The reason of a charge on hold is cut in the middle of a word.
 - A link around a button (`<Link><Button>`) stands in about 170 places of the app; a keyboard stops twice on each. `Link className="ant-btn"` or a shared part would mend it.
+
+## For the guide in CLAUDE.md
+That file was left as it is on main in this change. These lines take the place of its line "Member record":
+
+- **A member's page** has places, not tabs (`docs/design-rules.md`, sections 14 to 16). `registerRecordExtras('member', …)` adds a part, and
+  `registerRecordLayout('member', …)` in `modules/members/index.tsx` says in which place it stands; a part in no place is hidden. A part puts its main button beside the
+  title of its place with `PlaceActions`, and a window that adds something opens from the address too (`useAsked('allergy')`, `?add=allergy`; also in `members/AddMenu.tsx`).
+  A new record type about a member names its place in `lib/member-places.ts`, a new place its help in `help/place-help.ts` and its word in `casework/places.ts`. An old address goes in
+  `registerMovedTabs`. Link to a place with `memberAddress(id, 'notes')`, never with a typed address.
+- **The way back** of a page is `useWayBack(parent)` or `belongsTo(…)`, one level up; never `navigate(-1)`. `api/test/web-trail.test.ts` walks it.
+- **A list with a look of its own** (members, cases, groups) registers it with `registerListLook` (`platform/list/Look.tsx`): the head, the chips and the rows; the search, filters, columns and bulk edit stay the shared ones.
