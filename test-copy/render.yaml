@@ -1,0 +1,56 @@
+# A private copy of SupportSync to look at a branch before it goes online. It is a Blueprint of its own: it makes two things, the server and its database, both named "test",
+# and shares nothing with the app that is online (render.yaml in the folder above). See README.md beside this file.
+previews:
+  generation: 'off'
+
+projects:
+  - name: SupportSync
+    environments:
+      - name: Test
+        databases:
+          - name: supportsync-test-db
+            databaseName: supportsync_test
+            plan: 0.1c-256mb
+            diskSizeGB: 1
+            postgresMajorVersion: '17'
+            region: oregon
+            # Nobody outside Render's own network can connect.
+            ipAllowList: []
+        services:
+          # Pages and server under one address, because the sign-in cookie needs that.
+          - type: web
+            name: supportsync-test
+            runtime: node
+            region: oregon
+            plan: 1c-2g
+            branch: claude/members-redo
+            autoDeployTrigger: 'off'
+            buildCommand: cd web && npm ci --include=dev && npm run build && cd ../api && npm ci --include=dev && npm run build
+            startCommand: node test-copy/start.mjs
+            healthCheckPath: /up
+            envVars:
+              - key: NODE_VERSION
+                value: '22'
+              - key: NODE_ENV
+                value: production
+              - key: DATABASE_URL
+                fromDatabase:
+                  name: supportsync-test-db
+                  property: connectionString
+              - key: DATABASE_POOL
+                value: '6'
+              - key: BETTER_AUTH_SECRET
+                generateValue: true
+              - key: SENSITIVE_RECORDS_KEY
+                generateValue: true
+              - key: CALENDAR_TOKEN_KEY
+                generateValue: true
+              # The one password of all made-up staff. It is made by Render and stands only on the Environment page of this service.
+              - key: SEED_ADMIN_PASSWORD
+                generateValue: true
+              - key: ELIGIBILITY_TRANSPORT
+                value: simulator
+              - key: ASSISTANT_ON
+                value: 'false'
+              - key: NODE_OPTIONS
+                value: --max-old-space-size=1200
