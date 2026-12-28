@@ -39,6 +39,6 @@ export const taskHere = (memberId: string, link: string) => { const task = /^\/t
 export interface MemberWay { to: string; label: string; above: Array<{ to: string; label: string }> }
 /** The way back of a page about a member: to its place there, with the member and the list over it. `name` is how the member is called; the page of the member says it better once it was open. */
 export function memberWay(memberId: string, name: string | null | undefined, place: MemberPlace = 'overview'): MemberWay {
-  const list = { to: '/o/member', label: 'Members' }; const member = { to: memberAddress(memberId), label: name || 'Member' };
+  const list = { to: '/o/member', label: 'Members' }; const member = { to: memberAddress(memberId), label: name?.replace(/^([^,]+), (.+)$/, '$2 $1') || 'Member' };
   return place === 'overview' ? { ...member, above: [list] } : { to: memberAddress(memberId, place), label: MEMBER_PLACES[place], above: [list, member] };
 }

@@ -5,7 +5,7 @@
 .lk > .lk-bar { gap: var(--ss-8); margin-bottom: var(--ss-12); }
 .lk-bar > .lk-search { flex: 1 1 var(--ss-menu-col); width: auto; max-width: var(--ss-panel); }
 .lk-bar > .ant-btn { color: var(--ss-ink); }
-.lk-pick.ant-select { width: auto; min-width: 8em; max-width: 14em; }
+.lk-pick.ant-select { width: auto; min-width: 10.5em; max-width: 14em; }
 .lk-picks { display: grid; gap: var(--ss-12); margin-bottom: var(--ss-16); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 .lk-picks > .lk-pick.ant-select { width: 100%; max-width: none; }
 
@@ -44,11 +44,11 @@
 
   /* A row is one block: the face, the whole name, what to do next, then how the case stands and the next visit; the call stands at its right. */
   .pg-cards .pg-panel.lk-card { padding-inline: var(--ss-16); }
-  .lk-card .ss-short.lk-list tbody > tr.ant-table-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--ss-8); min-height: 104px; padding-block: var(--ss-12); padding-inline: 0; }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0; min-height: 104px; padding-block: var(--ss-12); padding-inline: 0; }
   .lk-card .ss-short.lk-list tbody > tr.ant-table-row + tr.ant-table-row { border-top: 1px solid var(--ss-line); }
   .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td { border-top: 0; }
   .lk-card .ss-short.lk-list tbody > tr > td:is([data-place='right'], [data-place='under'], [data-place='more']) { display: none; }
-  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: static; display: block; grid-area: 1 / 2; align-self: center; margin: 0; padding: 0 !important; }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: static; display: block; grid-area: 1 / 2; align-self: center; margin: 0 calc(var(--ss-8) * -1) 0 0; padding: 0 !important; }
   .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { padding-inline-start: 36px; }
   .lk-who { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-who .ss-row-link { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }

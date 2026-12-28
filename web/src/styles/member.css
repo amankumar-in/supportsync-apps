@@ -2,6 +2,7 @@
 /* The head on a warm tray, as Home greets: who this is, and what a person comes for. */
 .rc-placed > .pg-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-16) var(--ss-24); margin: 0 0 var(--ss-16); padding: var(--ss-20) var(--ss-24); border: 0; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: linear-gradient(160deg, var(--ss-coral-tint), var(--ss-warm)); }
 .rc-placed > .pg-head > .pg-head-main { flex: 1 1 24rem; min-width: 0; align-items: flex-start; }
+@media (min-width: 901px) and (max-width: 1439px) { .rc-placed > .pg-head .pg-title { align-items: flex-start; } }
 .rc-placed > .pg-head .pg-title > h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); overflow-wrap: anywhere; white-space: normal; }
 .rc-placed > .pg-head .pg-about { font-size: var(--ss-text-body); }
 .rc-placed > .pg-head > .pg-actions { display: flex; flex: none; align-items: center; gap: var(--ss-8); margin: 0; }

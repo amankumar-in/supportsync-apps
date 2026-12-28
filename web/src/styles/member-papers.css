@@ -74,6 +74,7 @@ section.mpp-part + section.mpp-part { margin-top: var(--ss-16); padding-top: var
 @media (max-width: 600px) { .mpp-days .cd-mark { display: none; } .mpp-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mpp-paper { display: flex; flex-wrap: wrap; gap: 0 var(--ss-24); }
 .mpp-paper > .ant-form-item { min-width: calc(var(--ss-card) / 2); }
+@media (max-width: 600px) { .mpp-paper { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-12); } .mpp-paper > .ant-form-item { min-width: 0; } }
 .mpp-hit { color: var(--ss-ink); }
 .mpp-hit mark { padding: 0; background: var(--ss-coral-soft); color: inherit; font-weight: 600; }
 .mpp-now { margin-bottom: var(--ss-24); }
