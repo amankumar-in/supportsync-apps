@@ -85,6 +85,7 @@
 .iv-you { margin: 0 0 var(--ss-24); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-canvas); color: var(--ss-ink); }
 .iv-helps .iv-ask { margin-bottom: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .iv-from { display: block; margin-top: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.iv-source { margin: var(--ss-24) 0 0; padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .iv-write { display: grid; gap: var(--ss-8); padding: var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-coral-soft); }
 .iv-write > div { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .iv-rewrite .ant-input { flex: 1 1 14rem; min-width: 0; }

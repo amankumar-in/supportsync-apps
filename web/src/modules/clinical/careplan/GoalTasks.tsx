@@ -1,5 +1,5 @@
 // The first tasks of a proposed goal, where a plan starts from our own assessment: press one to change its words or day, take one away, or add one. A task here is an action of staff with a date;
-// it reaches somebody's list when the plan is approved (tasksFromActions on the server). Precedent: the subtasks of a task in Asana.
+// it reaches somebody's list when the plan is approved (tasksFromActions on the server). What the member named as a step of their own stands with them, for the member to do. Precedent: the subtasks of a task in Asana.
 import dayjs from 'dayjs';
 import { Button, Dropdown, Form, Input, Modal } from 'antd';
 import { useState } from 'react';
@@ -9,7 +9,8 @@ import { Icon } from '../../../ui/Icon';
 import type { GoalDraft } from './GoalFields';
 
 type Action = GoalDraft['interventions'][number];
-export const isTask = (a: Action) => (a.responsible_type ?? 'staff') === 'staff' && a.days !== null && a.days !== undefined;
+const dated = (a: Action) => a.days !== null && a.days !== undefined; const byMember = (a: Action) => a.responsible_type === 'member' && dated(a);
+export const isTask = (a: Action) => ((a.responsible_type ?? 'staff') === 'staff' && dated(a)) || byMember(a);
 const USUAL_DAYS = 7;
 
 export function GoalTasks({ goal, ideas, start, onChange }: { goal: GoalDraft; ideas: string[]; /** The day the plan starts: the days of a task count from it. */ start: string; onChange: (interventions: Action[]) => void }) {
@@ -21,7 +22,7 @@ export function GoalTasks({ goal, ideas, start, onChange }: { goal: GoalDraft; i
     <div className="pl-tasks">
       {!none && <ul>{all.map((a, i) => isTask(a) && (
         <li key={i}>
-          <button type="button" className="pl-task" onClick={() => edit(i)} aria-label={`Change task: ${a.description}, due ${formatDate(day(a.days!))}`}><span>{a.description}</span><time>Due {formatDate(day(a.days!))}</time></button>
+          <button type="button" className="pl-task" onClick={() => edit(i)} aria-label={`Change task: ${a.description}, ${byMember(a) ? 'for the member' : `due ${formatDate(day(a.days!))}`}`}><span>{a.description}</span><time>{byMember(a) ? 'For the member' : `Due ${formatDate(day(a.days!))}`}</time></button>
           <Button className="pl-x" type="text" size="small" icon={<Icon name="close" size={16} />} aria-label={`Remove task: ${a.description}`} onClick={() => onChange(all.filter((_, j) => j !== i))} />
         </li>))}</ul>}
       <Dropdown trigger={['click']} menu={{ items: [...more.map((d) => ({ key: d, label: d, onClick: () => onChange([...all, { description: d, responsible_type: 'staff', frequency: null, days: USUAL_DAYS }]) })), ...(more.length ? [{ type: 'divider' as const }] : []), { key: 'own', label: 'Write a task', onClick: () => edit('new') }] }}>{none ? <Button className="pl-first" icon={<Icon name="plus" size={16} />}>Add a first task</Button> : <Button className="pl-plus" type="text" icon={<Icon name="plus" size={16} />} aria-label={`Add task: ${goal.text}`} />}</Dropdown>

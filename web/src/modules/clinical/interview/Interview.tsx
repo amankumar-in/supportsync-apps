@@ -61,6 +61,7 @@ export function Interview(p: Props) {
   const opening = step.page.opening?.find((o) => testCondition(o.when, scope)); const firstAsked = steps.find((s) => s.page.key === step.page.key && s.fields.some((f) => !f.staffOnly)); const opens = firstAsked?.key === step.key;
   const last = at === steps.length - 1; const closesPage = steps[at + 1]?.page.key !== step.page.key;
   const known = step.fields.filter((f) => p.carried?.sources?.[f.key] && !changing.has(f.key) && !isEmpty(answers[f.key]) && !isHidden(answers[f.key])); const who = known.filter((f) => !wasAsked(f)); const told = known.filter(wasAsked); const toConfirm = known.filter((f) => f.key in (p.carried?.values ?? {})); const rest = step.fields.filter((f) => !known.includes(f));
+  const sources = (step.section.sources ?? []).filter((s) => testCondition(s.when, scope)).map((s) => s.name);
   const areas = helpAreas(step.section).filter((a) => evaluation.visible[`${a}_help`]); const heard = evaluation.findings ?? [];
   // What the member already said about help is filled in when the page opens, not asked again; and an offered step that no longer fits the answers makes way for the one that does.
   const asked = (a: string) => def.saidHelp?.find((x) => x.area === a && testCondition(x.when, scope))?.help;
@@ -127,6 +128,7 @@ export function Interview(p: Props) {
             </div>}
             {runs(rest).map((x) => (Array.isArray(x) ? <Fragment key={x[0]!.key}>{draw(x)}</Fragment> : <Medicines key={x.key} memberId={String(view.response.member_id)} said={answers.medicine_list as string | undefined} typing={typing} reading={reading} />))}
           </Phrases>}
+          {sources.length > 0 && <p className="iv-source">{sources.length === 1 ? 'Source' : 'Sources'}: {sources.join('; ')}</p>}
         </section>
         {closesPage && step.page.pause && !reading && <div className="iv-pause"><Icon name="pause" /><p>{tr(step.page.pause, 'en')}</p><Button onClick={p.onStop}>Save and finish later</Button></div>}
         <footer className="iv-foot">

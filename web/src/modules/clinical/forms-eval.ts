@@ -162,7 +162,7 @@ export type ContactPart = 'name' | 'relationship' | 'organization' | 'phone' | '
 /** The answer of a `tool` question: the screening that was opened from it, and what it said once it was completed. */
 export interface ToolAnswer { response_id: string; form_key: string; name: string; done?: boolean; result?: string | null; on?: string | null; /** The screening this result asks for, not given yet. */ next?: string; /** The completed ones before it, the oldest first. */ earlier?: ToolAnswer[] }
 
-export interface FormSection { key: string; title?: LText; description?: LText; showIf?: Condition; collapsible?: boolean; fields: FormField[] }
+export interface FormSection { key: string; title?: LText; description?: LText; showIf?: Condition; collapsible?: boolean; fields: FormField[]; /** interview: where the questions of this part come from, for the first condition that is true; a source without one always counts. */ sources?: Array<{ when?: Condition; name: string }> }
 export interface FormPage {
   key: string; title?: LText; showIf?: Condition; sections: FormSection[];
   /** interview: words to open the topic with, the first whose condition is true. */

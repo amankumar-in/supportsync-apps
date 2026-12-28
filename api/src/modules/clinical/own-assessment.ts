@@ -85,7 +85,18 @@ const named = (list: string, start: string, who: Array<[value: string, label: st
 const orUnknown = (fields: FormField[]): FormField[] => fields.map((f) => ({ ...f, contact: { ...f.contact!, unknown: true } }));
 const tool = (key: string, label: string, tools: string[], x: Extra = {}): FormField => ({ key, label, type: 'tool', tools, exact: true, ...x });
 const detail = (key: string, label: string, of: string, x: Extra = {}): FormField => text(key, label, { showIf: yes(of), ...x });
-const section = (key: string, title: string, fields: FormField[], showIf?: Condition): FormSection => ({ key, title, fields, ...(showIf ? { showIf } : {}) });
+/** The pages of the health plan's forms with the same questions, by part: Form C for adults and Form H under 21. A part that is on neither has our own questions. The state's own come from its guide. */
+const ON_FORM: Record<string, { C?: number[]; H?: number[] }> = {
+  visit: { C: [1], H: [1] }, member: { C: [1], H: [1] }, services: { C: [2, 16], H: [2, 14] }, agency: { C: [1], H: [1] }, housing: { C: [1, 14], H: [1, 10, 11] }, strengths: { C: [2, 3], H: [2] }, culture: { C: [3], H: [3] }, money: { C: [14], H: [11] }, food: { C: [14], H: [11] }, connection: { C: [15], H: [12] },
+  your_health: { H: [4] }, hospital: { C: [4], H: [3] }, conditions: { C: [6, 7], H: [4] }, medicines: { C: [8], H: [5] }, understanding: { C: [4], H: [3] }, daily: { C: [11], H: [8] }, home_safety: { C: [12], H: [9] }, senses: { C: [5] }, checkups: { C: [5], H: [4] }, equipment: { C: [6, 7, 13], H: [10] }, serious: { C: [8, 16], H: [5, 13] },
+  mental_health: { C: [9], H: [6] }, memory: { C: [10], H: [6] }, substance_use: { C: [9], H: [6] }, safety: { C: [10], H: [7] }, legal: { C: [15], H: [13] }, goals: { C: [17], H: [15, 16] }, finish: { C: [18], H: [17] },
+};
+export const STATE_SOURCE = 'DHCS PHM Policy Guide, Appendix 3 (July 2026)';
+const sourcesOf = (key: string, fields: FormField[]): NonNullable<FormSection['sources']> => {
+  const pages = (n: number[]) => (n.length === 1 ? `page ${n[0]}` : `pages ${n.slice(0, -1).join(', ')} and ${n.at(-1)}`); const on = ON_FORM[key]; const state = fields.filter((f) => /^State question/.test(String(f.note ?? ''))).length;
+  return [...(['C', 'H'] as const).map((form) => ({ when: form === 'C' ? ADULT : YOUNG, name: on?.[form] ? `CenCal Form ${form}, ${pages(on[form])}` : state ? '' : 'Our own questions' })).filter((s) => s.name), ...(state ? [{ name: STATE_SOURCE }] : [])];
+};
+const section = (key: string, title: string, fields: FormField[], showIf?: Condition): FormSection => ({ key, title, fields, ...(showIf ? { showIf } : {}), ...(key.startsWith('help_') ? {} : { sources: sourcesOf(key, fields) }) });
 const quiet = (fields: FormField[]): FormField[] => fields.map((f) => ({ ...f, sensitive: true, private: true }));
 const STATE = (n: string): Extra => ({ exact: true, note: `State question ${n}` });
 
@@ -105,7 +116,7 @@ const known: FormPage = {
   sections: [
     section('visit', 'This visit', [
       one('visit_version', 'Questions for', [['adult', 'Adult'], ['under_21', 'Child or youth under 21']], { required: true, staffOnly: true }),
-      { key: 'visit_date', label: 'Assessment date', type: 'date', required: true, staffOnly: true, validation: { notFuture: true } },
+      { key: 'visit_date', label: 'Assessment date', type: 'date', required: true, staffOnly: true, validation: { notFuture: true } }, text('lcm_name', 'Lead Care Manager name', { readOnly: true, staffOnly: true }),
       one('visit_method', 'How the assessment was done', ['In person', 'Phone', 'Both', 'Video'], { required: true, staffOnly: true }),
       one('visit_location', 'Where did you meet?', ['Home', 'Shelter or street', 'School', 'Clinic', 'Hospital or nursing facility', 'Our office', ['other', 'Other (say where)']], { staffOnly: true, showIf: oneOf('visit_method', 'in_person', 'both') }),
       one('visit_not_in_person', 'Why not in person?', [['choice', 'Member’s choice'], ['barrier', 'Something got in the way']], { staffOnly: true, showIf: oneOf('visit_method', 'phone', 'video') }), text('visit_barrier', 'What got in the way?', { staffOnly: true, showIf: all(oneOf('visit_method', 'phone', 'video'), eq('visit_not_in_person', 'barrier')) }),
@@ -148,7 +159,7 @@ const known: FormPage = {
       when('services_center_plan', 'About when was your last Regional Center plan?', { optional: true, showIf: IN_CENTER, help: 'Staff may know it as the IPP, or the IFSP for a child under 3.', ...parent('About when was your child’s last Regional Center plan?', 'Staff may know it as the IPP, or the IFSP for a child under 3.') }),
     ]),
     section('agency', 'Agency details', [
-      text('org_name', 'ECM agency name', { readOnly: true }), { key: 'org_phone', label: 'ECM agency phone', type: 'phone', readOnly: true }, text('lcm_name', 'Lead Care Manager name', { readOnly: true }), { key: 'lcm_phone', label: 'Lead Care Manager phone', type: 'phone', readOnly: true }, { key: 'lcm_email', label: 'Lead Care Manager email', type: 'email', readOnly: true },
+      text('org_name', 'ECM agency name', { readOnly: true }), { key: 'org_phone', label: 'ECM agency phone', type: 'phone', readOnly: true }, { key: 'lcm_phone', label: 'Lead Care Manager phone', type: 'phone', readOnly: true }, { key: 'lcm_email', label: 'Lead Care Manager email', type: 'email', readOnly: true },
     ]),
   ],
 };
