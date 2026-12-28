@@ -243,7 +243,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
         <div className="tk-detail">
           {inRun && <div className="tk-run is-inside"><span className="tk-run-at">{run.at + 1} of {run.ids.length}</span><span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button><Button type="text" onClick={() => { stop(); onClose(); }}>End</Button></span></div>}
           <section className="tk-part is-first">
-          <Input.TextArea variant="borderless" className="tk-detail-title" value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={() => subject.trim() && subject !== t.subject && void save({ subject: subject.trim() })} autoSize maxLength={255} aria-label="Task title" disabled={!editable} />
+          <Input.TextArea variant="borderless" className="tk-detail-title" value={subject.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011')} onChange={(e) => setSubject(e.target.value.replace(/\u2011/g, '-'))} onBlur={() => subject.trim() && subject !== t.subject && void save({ subject: subject.trim() })} autoSize maxLength={255} aria-label="Task title" disabled={!editable} />
           <p className="tk-says">{late > 0 && <span className="is-late">{count(late, 'day')} late</span>}{t.due_date && <span>Due {dayjs(t.due_date).format('ddd, MMM D')}</span>}{pressing && <span>{pressing} priority</span>}{t.source && sourceLabel(t.source) ? <span>{sourceLabel(t.source)}</span> : null}{t.recurrence && <span>{describeRepeat(t.recurrence)}</span>}</p>
           <Notice of={[
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open task</Button> },

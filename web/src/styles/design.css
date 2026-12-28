@@ -2065,3 +2065,15 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
 :root .tk-drawer .ant-drawer-extra .ant-btn-icon-only.ant-btn { width: var(--ss-control-touch); height: var(--ss-control-touch); border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
 :root .tk-people.ant-dropdown-menu { max-height: 60vh; overflow-y: auto; }
 :root .tk-page:has(.tk-up-go) > .ss-list-toolbar .ant-btn-primary:not(:disabled) { border-color: transparent; background: none; color: var(--ss-ink); box-shadow: none; }
+:root .tk-cause-name { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); color: var(--ss-ink); }
+:root .tk-charges { margin: 0; padding: 0; list-style: none; }
+:root .tk-charges > li > * { display: grid; grid-template-columns: var(--ss-face) minmax(0, 1fr) auto auto; align-items: center; gap: var(--ss-12); width: 100%; padding: var(--ss-12) 0; border: 0; border-top: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; text-align: start; }
+:root .tk-charges > li > :is(a, button):hover b { color: var(--ss-coral-text); } :root .tk-charges b { display: block; font-weight: var(--ss-weight-medium); }
+:root .tk-charges small, :root .tk-charge-to { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+:root .tk-told .ss-richtext > p > a:only-child { display: inline-flex; align-items: center; height: var(--ss-control-touch); margin-top: var(--ss-4); padding-inline: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-medium); text-decoration: none; }
+/* On a phone the ways to put a task off are signs with a word under them, as under a contact's name on the phone itself. */
+@media (max-width: 600px) {
+  :root .tk-paper .tk-detail .tk-wait { display: grid; grid-template-columns: var(--ss-cols-four); gap: var(--ss-4); }
+  :root .tk-paper .tk-detail .tk-wait .ant-btn.ant-btn-default { flex-direction: column; justify-content: flex-start; gap: var(--ss-8); width: 100%; height: auto; padding: 0; background: none; font-size: var(--ss-text-tag); white-space: normal; }
+  :root .tk-paper .tk-detail .tk-wait .ant-btn > .ant-btn-icon { display: grid; place-items: center; width: var(--ss-touch); height: var(--ss-touch); border-radius: 50%; background: var(--ss-surface-sunken); }
+}

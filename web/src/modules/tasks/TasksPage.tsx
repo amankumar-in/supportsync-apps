@@ -7,7 +7,10 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Popover, Select, Skeleton, Space, Tag, Dropdown } from 'antd';
 import dayjs from 'dayjs';
 import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Bundled } from './Bundled';
 import { Clear } from './Clear';
+import { Fixes } from './Fixes';
+import { groupTasks } from './grouping';
 import { ListFoot, UpNext, type DayCounts } from './UpNext';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -75,7 +78,7 @@ export function TasksPage() {
   // On a computer the list and the open task stand side by side (Asana's list with its task, Lightfield): the first one is open until another is chosen. A narrower page and the other layouts open a panel.
   const [first, setFirst] = useState<string | null | undefined>(undefined);
   const tasksHere = view === 'my' ? layout === 'list' && mayTasks && (askedKind !== 'approve' && askedKind !== 'fix') : ['queue', 'unassigned', 'person', 'member'].includes(view);
-  const shown = openId ?? (tasksHere ? first : null); const beside = useSize() === 'web' && (view !== 'my' || layout === 'list') && shown !== null;
+  const shown = openId ?? (tasksHere ? first : null); const beside = useSize() === 'web' && (view !== 'my' || (layout === 'list' && askedKind !== 'fix')) && shown !== null;
   const pane = useMemo(() => ({ on: beside, first: setFirst }), [beside]); const { note: typing, ask } = useTyped(beside);
   const choose = (id: string | null) => (beside && id !== shown ? ask(() => open(id)) : open(id));
   const [creating, setCreating] = useState(false);
@@ -187,13 +190,13 @@ export function TasksPage() {
       </ListHead>
       <h2 className="tk-print-title">{title}</h2>
       {tasksShown && layout === 'list' && !beside && !phone && dueNow.length > 0 && <UpNext day={tally?.day} fix={together ? found.fixes.length : 0} approve={together ? found.approvals.length : 0} onStart={run ? undefined : () => start(dueNow)} />}
-      {view === 'my' && (kind === 'approve' || kind === 'all') && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
       {phone && view === 'my' && <div className="tk-kinds">{kinds}{filterButton}</div>}
+      {view === 'my' && (kind === 'approve' || kind === 'all') && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
       <BesideTask value={pane}>
       <div className={beside ? 'tk-layout is-beside' : 'tk-layout'}>
         <section className={beside ? 'tk-beside' : 'l-grid l-g10 l-one l-min0'}>
           {view === 'my' ? <>
-            {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : (kind === 'approve' || kind === 'fix') && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
+            {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : kind === 'fix' && size === 'web' && found.fixes.length > 0 ? <Fixes fixes={found.fixes} onTask={choose} /> : (kind === 'approve' || kind === 'fix') && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
             {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && <Clear title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />}
             {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks onStart={run || !dueNow.length ? undefined : () => start(dueNow)} waiting={together && !apart && !waitingRows.failed && found.approvals.length + found.fixes.length > 0 ? <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden, day) => setTally({ kept, hidden, day })} same={same} hide={withOthers} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={shown ?? null} onOpen={choose} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
             {/* Beside a board, a calendar or a timeline the approvals and fixes stand under it. */}
@@ -317,9 +320,7 @@ function PersonList({ personId, day, openId, onOpen }: { personId: string; day: 
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
   if (!rows.length) return <Clear title="No open tasks" />;
-  return (
-    <div className="tk-list tk-list-my"><section className="tk-group tk-section" aria-label="Open tasks">
-      {rows.map((t) => (
+  const row = (t: TaskRow) => (
         <Fragment key={t.id}>
         <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} onAddBelow={() => setBelow(t.id)}
           trailing={<Dropdown trigger={['click']} menu={{ className: 'tk-people', selectedKeys: t.assignee_id ? [t.assignee_id] : [], items: [{ type: 'group', label: 'Assign to', children: people.map((p) => ({ key: p.id, label: off(p.id, p.name) })) }],
@@ -328,8 +329,15 @@ function PersonList({ personId, day, openId, onOpen }: { personId: string; day: 
           </Dropdown>} />
         {below === t.id && <QuickRow today={today} label={`Add task below ${t.subject}`} values={{ assignee_id: personId, due_date: day }} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(id); actions.refresh(); }} />}
         </Fragment>
-      ))}
-    </section></div>
+  );
+  // By when, as everywhere: what is late stands first, under its own name.
+  return (
+    <div className="tk-list tk-list-my">
+      {groupTasks(rows, 'due', null, today, (_, v) => v).map((g) => <section key={g.key} className={`tk-group tk-section${g.key === 'd0' ? ' is-late' : ''}`} aria-label={g.key === 'd0' ? 'Late' : g.name}>
+        <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{g.key === 'd0' ? 'Late' : g.name}</span> <span className="tk-group-count">{g.rows.length}</span></span></div>
+        <Bundled rows={g.rows} row={row} />
+      </section>)}
+    </div>
   );
 }
 
@@ -347,13 +355,14 @@ function MemberList({ memberId, openId, onOpen }: { memberId: string; openId: st
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
   if (!rows.length) return <Clear title="No open tasks" />;
   return (
-    <div className="tk-list tk-list-my"><section className="tk-group tk-section" aria-label="Open tasks">
-      {rows.map((t) => (
+    <div className="tk-list tk-list-my">{groupTasks(rows, 'due', null, today, (_, v) => v).map((g) => <section key={g.key} className={`tk-group tk-section${g.key === 'd0' ? ' is-late' : ''}`} aria-label={g.key === 'd0' ? 'Late' : g.name}>
+      <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{g.key === 'd0' ? 'Late' : g.name}</span> <span className="tk-group-count">{g.rows.length}</span></span></div>
+      {g.rows.map((t) => (
         <Fragment key={t.id}>
           <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} showAssignee onAddBelow={() => setBelow(t.id)} />
           {below === t.id && <QuickRow today={today} label={`Add task below ${t.subject}`} values={{ member_id: memberId }} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(id); actions.refresh(); }} />}
         </Fragment>
       ))}
-    </section></div>
+    </section>)}</div>
   );
 }

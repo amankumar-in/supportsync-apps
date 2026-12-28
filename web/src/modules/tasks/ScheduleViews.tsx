@@ -49,6 +49,7 @@ function Piece({ t, day, today, label, onOpen }: { t: TaskRow; day: string; toda
 }
 
 function Undated({ tasks, onOpen }: { tasks: TaskRow[]; onOpen: (id: string) => void }) {
+  if (!tasks.length) return null;
   return (
     <aside className="tk-cal-tray ss-box" aria-label="No due date">
       <Typography.Text strong>No due date <span className="tk-group-count">{tasks.length}</span></Typography.Text>
@@ -81,7 +82,7 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
   return (
     <div className="l-grid l-g10">
       <Move unit="month" title={month.format('MMMM YYYY')} back={() => setMonth(month.subtract(1, 'month'))} forward={() => setMonth(month.add(1, 'month'))} reset={() => setMonth(dayjs(today).startOf('month'))} />
-      <div className="tk-cal-wrap">
+      <div className={`tk-cal-wrap${tasks.some((t) => !t.due_date) ? '' : ' is-alone'}`}>
         <div className="tk-cal-grid ss-box" role="group" aria-label={month.format('MMMM YYYY')}>
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow">{d}</div>)}
           {days.map((d) => {
@@ -113,7 +114,8 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
 
 const DAYS = 35;
 export function Timeline({ tasks, today, onOpen, actions }: Props) {
-  const from = () => dayjs(today).startOf('week').subtract(1, 'week');
+  // A phone shows about a week of it: that week begins with today.
+  const phone = useSize() === 'phone'; const from = () => (phone ? dayjs(today) : dayjs(today).startOf('week').subtract(1, 'week'));
   const [start, setStart] = useState(from); const drop = useDrop({ tasks, actions });
   const days = Array.from({ length: DAYS }, (_, i) => start.add(i, 'day'));
   const [first, last] = [iso(days[0]!), iso(days[DAYS - 1]!)];

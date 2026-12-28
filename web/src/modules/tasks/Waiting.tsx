@@ -51,14 +51,17 @@ function shared(messages: string[]): { head: string; own: string[] } {
 }
 
 /** The reason alone; what to do about it is said where it is fixed. */
-const first = (words: string) => words.split(/(?<=[a-z0-9])\. /)[0]!.replace(/\.$/, '');
+export const firstOf = (words: string) => words.split(/(?<=[a-z0-9])\. /)[0]!.replace(/\.$/, '');
+export const restOf = (words: string) => words.split(/(?<=[a-z0-9])\. /).slice(1).join('. ');
+/** The fixes by what causes them, each with the sentence they share. */
+export const causesOf = (fixes: Fix[]) => { const by = new Map<string, Fix[]>(); for (const f of fixes) { const key = `${f.code}:${f.message.split(' ').length}`; by.set(key, [...(by.get(key) ?? []), f]); } return [...by].map(([key, group]) => [key, group, shared(group.map((f) => f.message))] as const); };
 
 /** The rows, as a section of the list, above the tasks in every layout. `kind` leaves one sort. */
 export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: { rows: { approvals: Request[]; fixes: Fix[] }; kind: Kind; openId: string | null; onTask: (id: string) => void; onRequest: (id: string) => void; actions: ApprovalActions }) {
   const phone = useNarrow(); const { object } = useMeta(); const [closed, setClosed] = useState(false); const today = agencyToday();
   const approvals = kind === 'fix' ? [] : rows.approvals; const fixes = useMemo(() => (kind === 'approve' ? [] : rows.fixes), [kind, rows.fixes]);
   const [opened, setOpened] = useState<string[]>([]);
-  const causes = useMemo(() => { const by = new Map<string, Fix[]>(); for (const f of fixes) { const key = `${f.code}:${f.message.split(' ').length}`; by.set(key, [...(by.get(key) ?? []), f]); } return [...by].map(([key, group]) => [key, group, shared(group.map((f) => f.message))] as const); }, [fixes]);
+  const causes = useMemo(() => causesOf(fixes), [fixes]);
   // How long it has waited: in the column of the dates, on a phone in the line under the name.
   const held = (since: unknown) => (String(since).slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={String(since)} /></>); const day = (words: ReactNode) => (phone ? null : <span className="tk-wait-day">{words}</span>);
   const n = approvals.length + fixes.length; if (!n) return null;
@@ -93,7 +96,7 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
               <div className="tk-row tk-row-wait tk-cause">
                 <span className="tk-check-gap" aria-hidden /><span className="tk-face" aria-hidden><span className="tk-mark is-warm"><Icon name="billing" size={16} /></span></span>
                 <button type="button" className="tk-main" aria-expanded={shown} onClick={() => setOpened(opened.includes(code) ? opened.filter((c) => c !== code) : [...opened, code])}>
-                  <span className="tk-subject l-cut" title={said.head}>{first(said.head)}</span>
+                  <span className="tk-subject l-cut" title={said.head}>{firstOf(said.head)}</span>
                   <span className="tk-meta"><span>Billing fix</span><span>{count(group.length, 'charge')}</span>{phone && <span>{held(oldest)}</span>}</span>
                 </button>
                 {day(held(oldest))}

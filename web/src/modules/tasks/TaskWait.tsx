@@ -26,7 +26,7 @@ export function TaskWait({ taskId, overdue, size, onDone }: Props) {
   return (
     <>
       <Button size={size} icon={<Icon name="clock" />} onClick={() => open('snooze')}>Snooze</Button>
-      {overdue && <Button size={size} onClick={() => open('extend')}>Extend</Button>}
+      {overdue && <Button size={size} icon={<Icon name="calendar" />} onClick={() => open('extend')}>Extend</Button>}
       <Button size={size} icon={<Icon name="swap" />} onClick={() => void run('hand_to_backup', { task_id: taskId }, 'Handed to the backup')}>Hand to backup</Button>
       <Modal open={Boolean(kind)} title={kind === 'extend' ? 'Extend task' : 'Snooze task'} okText={kind === 'extend' ? 'Extend' : 'Snooze'} onOk={() => form.submit()} onCancel={() => setKind(null)} forceRender>
         <Form form={form} layout="vertical" onFinish={(v) => void submit(v)}>

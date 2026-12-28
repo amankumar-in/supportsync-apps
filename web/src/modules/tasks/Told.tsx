@@ -22,7 +22,7 @@ export function Told({ html, onEdit }: { html: string; /** Selecting the text op
   const found = useMemo(() => causes(html), [html]);
   return (
     <section className="tk-part tk-told" aria-label="Description" onDoubleClick={onEdit}>
-      {found && <ul className="tk-causes">{found.groups.map((g) => <li key={g.said}><b>{g.of.length}</b><div><p>{g.said}</p><small>{g.of.join(', ')}</small></div></li>)}</ul>}
+      {found && <ul className="tk-causes">{found.groups.map((g) => <li key={g.said}><b>{g.of.length}</b><div><p>{g.said}</p><small title={g.of.join(', ')}>{g.of.length > 3 ? `${g.of.slice(0, 2).join(', ')} and ${g.of.length - 2} more` : g.of.join(', ')}</small></div></li>)}</ul>}
       {(!found || found.rest.trim()) && <RichTextView html={found ? found.rest : html} />}
     </section>
   );

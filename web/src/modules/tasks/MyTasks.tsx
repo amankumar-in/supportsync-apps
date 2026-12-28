@@ -17,11 +17,12 @@ import { listEvery } from '../../lib/records';
 import { Clear } from './Clear';
 import { Face } from '../../ui/Face';
 import { BulkBar } from './BulkBar';
+import { Bundled } from './Bundled';
 import { byOwn, groupFields, groupTasks, type Group, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
 import { MonthCalendar, Timeline } from './ScheduleViews';
 import { useTaskCovers } from './TaskCover';
-import { TaskRowView, useLeading, useTaskActions } from './TaskRowView';
+import { TaskRowView, useLeading, useNarrow, useTaskActions } from './TaskRowView';
 import { useSaidHere } from '../../lib/said-here';
 import { compareTasks, isSafety, isToRead, type TaskRow } from './taskUtils';
 
@@ -114,7 +115,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
   // The first row of the list: open beside it on a computer, a card of its own over it on a phone.
   const leading = [SAFETY, READ, OVERDUE, todayKey, ...(board.data?.sections ?? []).map((s) => s.id)].map((k) => (k ? bySection.get(k)?.[0] : undefined)).find(Boolean);
   useLeading(loaded ? leading?.id ?? null : undefined);
-  const phone = useSize() === 'phone'; const [column, setColumn] = useState<string | null>(null);
+  const phone = useSize() === 'phone'; const beside = useNarrow() && !phone; const [empties, setEmpties] = useState(false); const [column, setColumn] = useState<string | null>(null);
   const lead = phone && layout === 'list' && !group && !selecting && show === 'incomplete' ? bySection.get(OVERDUE)?.[0] ?? (inSection(SAFETY) + inSection(READ) ? undefined : bySection.get(todayKey ?? '')?.[0]) : undefined;
   useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
@@ -305,6 +306,36 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     );
   }
 
+  // What is finished is read back by its day: the days are the sections, and the same work for many people is one line.
+  if (show === 'completed') {
+    const days = new Map<string, TaskRow[]>(); for (const t of [...all].sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')))) { const day = t.completed_at ? dayjs(String(t.completed_at)).format('YYYY-MM-DD') : ''; days.set(day, [...(days.get(day) ?? []), t]); }
+    const named = (day: string) => (!day ? 'Earlier' : day === today ? 'Today' : day === dayjs(today).subtract(1, 'day').format('YYYY-MM-DD') ? 'Yesterday' : dayjs(day).format('ddd, MMM D'));
+    // A phone shows one day at a time, chosen from the tiles over it, as its board does with the columns: one short list and not a log.
+    if (phone && days.size > 0) {
+      const day = column !== null && days.has(column) ? column : [...days.keys()][0]!; const list = days.get(day)!;
+      return (
+        <div className="tk-done-days">
+          {bar}{cut}
+          <div className="tk-days" role="group" aria-label="Day">{[...days].map(([d, l]) => <button key={d} type="button" className={d === day ? 'is-on' : undefined} aria-pressed={d === day} onClick={() => setColumn(d)}><b>{l.length}</b>{d ? dayjs(d).format('ddd D') : 'Earlier'}</button>)}</div>
+          <div className="tk-list tk-list-my"><section className="tk-group tk-section" aria-label={named(day)}>
+            <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{named(day)}</span></span></div>
+            {selecting ? some(day, list).map((t) => <Fragment key={t.id}>{row(t, day)}</Fragment>) : <Bundled rows={some(day, list)} row={(t) => row(t, day)} />}{more(day, list)}
+          </section></div>
+        </div>
+      );
+    }
+    return (
+      <div className="tk-list tk-list-my tk-done-days">
+        {bar}{cut}
+        {total === 0 ? <Clear title="No completed tasks" /> : [...days].map(([day, list]) => <section key={day} className="tk-group tk-section" aria-label={named(day)}>
+          <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{named(day)}</span> <span className="tk-group-count">{list.length}</span></span></div>
+          {selecting ? some(day, list).map((t) => <Fragment key={t.id}>{row(t, day)}</Fragment>) : <Bundled rows={some(day, list)} row={(t) => row(t, day)} />}{more(day, list)}
+        </section>)}
+      </div>
+    );
+  }
+
+  const without = ordered.filter((s) => !fixed(s.id) && !bySection.get(s.id)?.length).length;
   return (
     <>{lead && <LeadTask subject={lead.subject} who={(lead._labels as Record<string, string | null> | undefined)?.member_id ?? null} late={lead.due_date && lead.due_date < today ? `${count(dayjs(today).diff(dayjs(lead.due_date), 'day'), 'day')} late` : 'Today'} more={lead.priority && lead.priority !== 'normal' ? `${label('priority', lead.priority)} priority` : null} onOpen={() => onOpen(lead.id)} onStart={onStart} />}
     <div className="tk-list tk-list-my">
@@ -315,6 +346,8 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
         const closed = collapsed.includes(s.id);
         if (s.id === OVERDUE && !list.length) return <Fragment key={s.id}>{at === firstOwn && waiting}</Fragment>;
         const due = s.builtin === 'today' ? today : null;
+        // Beside the open task a section without tasks waits under one word, and comes when something is dragged.
+        if (beside && !whole.length && !empties && !dragging) return <Fragment key={s.id}>{at === firstOwn && waiting}</Fragment>;
         return (
           <Fragment key={s.id}>{at === firstOwn && waiting}
           <section className={`tk-group tk-section${dragging ? ' is-drop' : ''}${s.id === OVERDUE ? ' is-late' : s.id === SAFETY ? ' is-danger' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
@@ -333,7 +366,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
                   </div>
                 ))}
                 {more(s.id, list)}
-                {show !== 'completed' && !fixed(s.id) && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
+                {!fixed(s.id) && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
               </>
             )}
           </section>
@@ -341,7 +374,10 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
         );
       })}
       {firstOwn < 0 && waiting}
+      <div className="tk-list-end">
       {(total > 0 || waiting || show !== 'incomplete') && <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>}
+      {beside && without > 0 && <Button type="text" onClick={() => setEmpties(!empties)} className="tk-add-section">{empties ? 'Hide empty sections' : `Show ${count(without, 'empty section')}`}</Button>}
+      </div>
     </div>
     {lead && <div className="tk-end"><TaskSummaryButton purpose="first" /></div>}</>
   );
