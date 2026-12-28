@@ -8,9 +8,11 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Page } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { Head, MoreActions, Nothing, Notice, Page } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useFilterOptions } from './api';
+import { Sheet } from './Frame';
 import { daysOf, PeriodPicker, type Range } from './PeriodPicker';
 
 interface Totals { working: number | null; away: number | null; available: number | null; booked: number; share: number | null; appointments: number; kept: number; missed: number; canceled: number }
@@ -20,33 +22,36 @@ const PERIODS = ['this_week', 'next_week', 'last_month', 'this_month', 'next_mon
 const h = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', { maximumFractionDigits: 1 })); const pct = (v: number | null) => (v === null ? <span className="ss-quiet">n/a</span> : `${v.toLocaleString('en-US')}%`); const n = (v: number) => (v || <span className="ss-quiet">0</span>);
 
 export function BookedTimePage() {
-  const { can } = useMeta(); const { message } = App.useApp(); const options = useFilterOptions(); const [range, setRange] = useState<Range>(() => daysOf('this_month')); const [site, setSite] = useState<string>(); const [team, setTeam] = useState<string>();
+  const { can } = useMeta(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const options = useFilterOptions(); const [range, setRange] = useState<Range>(() => daysOf('this_month')); const [site, setSite] = useState<string>(); const [team, setTeam] = useState<string>();
   const ask = { from: range[0], to: range[1], ...(site ? { site_id: site } : {}), ...(team ? { team_id: team } : {}) }; const allowed = can('reports.view') && can('calendar_event.view');
   const q = useQuery({ queryKey: ['reports', 'booked-time', ask], queryFn: () => act<Booked>('show_booked_time', ask), placeholderData: (was) => was, enabled: allowed, retry: false }); const d = q.data;
-  if (!allowed) return <Page><Nothing title="Your role does not allow you to open this report" /></Page>;
+  if (!allowed) return <Page open className="rp-page"><Nothing title="Your role does not allow you to open this report" /></Page>;
   const save = (format: string) => void download('/api/calendar/booked-time/export', { ...ask, format }).catch((e: Error) => message.error(e.message));
   const list = (of: Array<{ id: string; name: string }> | undefined) => (of ?? []).map((x) => ({ value: x.id, label: x.name })); const sites = list(options.data?.sites); const teams = list(options.data?.teams);
+  // Where nobody has working hours there is nothing to take a share of: the three columns would say nothing on every line.
+  const unset = Boolean(d?.rows.length) && d!.no_hours === d!.rows.length;
   // The total stands last in the table, like in every report.
   const rows: Array<Row & { sum?: true }> = d?.rows.length ? [...d.rows, ...(d.rows.length > 1 ? [{ ...d.total, ...(d.no_hours === d.rows.length ? { working: null, available: null } : {}), user_id: 'total', name: 'Total', job_title: null, site: null, sum: true as const }] : [])] : [];
   return (
-    <Page className="ss-report">
+    <Page open className="ss-report rp-page">
       <Head title="Booked and available time" tab="Booked and available time" back={{ to: '/reports', label: 'Reports' }}
-        actions={can('data.export&calendar_event.export') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'pdf', label: 'PDF' }, { key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }], onClick: ({ key }) => save(key) }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>} />
+        actions={can('data.export&calendar_event.export') && (phone ? <MoreActions items={[{ key: 'pdf', label: 'PDF' }, { key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }].map((o) => ({ key: o.key, label: `Download ${o.label}`, onClick: () => save(o.key) }))} /> : <Dropdown trigger={['click']} menu={{ items: [{ key: 'pdf', label: 'PDF' }, { key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }], onClick: ({ key }) => save(key) }}><Button icon={<Icon name="download" />}>Export</Button></Dropdown>)} />
       <div className="ss-dash-filters ss-no-print" role="group" aria-label="Filters">
         <PeriodPicker value={range} usual="this_month" periods={PERIODS} onChange={setRange} />
         {sites.length > 1 && <Select className="ss-dash-filter" allowClear placeholder="Site" aria-label="Site" value={site} onChange={setSite} options={sites} showSearch={searchBox(sites.length)} />}
         {teams.length > 0 && <Select className="ss-dash-filter" allowClear placeholder="Team" aria-label="Team" value={team} onChange={setTeam} options={teams} showSearch={searchBox(teams.length)} />}
       </div>
-      {q.error ? <Nothing title="Could not load booked time" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : <>
-        <DataTable<Row & { sum?: true }> rowKey="user_id" loading={q.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No staff' }} cards={['Share booked', 'Booked hours', 'Available hours']}
+      <Notice of={[unset && { tone: 'info', title: 'No working hours are set', why: 'Available hours and share booked show once they are.', action: can('scheduling.manage_others') && <Link to="/calendar/availability"><Button>Set working hours</Button></Link> }]} />
+      {q.error ? <Nothing title="Could not load booked time" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : <Sheet>
+        <DataTable<Row & { sum?: true }> rowKey="user_id" loading={q.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No staff' }} cards={unset ? ['Booked hours', 'Appointments'] : ['Share booked', 'Booked hours', 'Available hours']}
           opens={{ to: (r) => (r.sum ? null : `/workforce/staff/${r.user_id}`), when: (r) => !r.sum }} columns={[
             { title: 'Staff member', key: 'name', render: (_, r) => <><strong>{r.name}</strong>{(r.job_title || r.site) && <small className="l-quiet l-block l-tiny">{[r.job_title, r.site].filter(Boolean).join(', ')}</small>}</> },
-            { title: 'Working hours', key: 'w', align: 'right', render: (_, r) => (r.working === null ? r.sum ? '' : <span className="ss-quiet">Not set</span> : h(r.working)) }, { title: 'Time off and holidays', key: 'a', align: 'right', render: (_, r) => (r.away ? h(r.away) : '') },
-            { title: 'Available hours', key: 'v', align: 'right', render: (_, r) => h(r.available) }, { title: 'Booked hours', key: 'b', align: 'right', render: (_, r) => h(r.booked) || '0' }, { title: 'Share booked', key: 's', align: 'right', render: (_, r) => r.share === null ? pct(null) : <b>{pct(r.share)}</b> },
+            { title: 'Working hours', key: 'w', align: 'right', hidden: unset, render: (_, r) => (r.working === null ? r.sum ? '' : <span className="ss-quiet">Not set</span> : h(r.working)) }, { title: 'Time off and holidays', key: 'a', align: 'right', hidden: !rows.some((r) => r.away), render: (_, r) => (r.away ? h(r.away) : '') },
+            { title: 'Available hours', key: 'v', align: 'right', hidden: unset, render: (_, r) => h(r.available) }, { title: 'Booked hours', key: 'b', align: 'right', render: (_, r) => h(r.booked) || '0' }, { title: 'Share booked', key: 's', align: 'right', hidden: unset, render: (_, r) => r.share === null ? pct(null) : <b>{pct(r.share)}</b> },
             { title: 'Appointments', key: 'n', align: 'right', render: (_, r) => n(r.appointments) }, { title: 'Kept', key: 'k', align: 'right', render: (_, r) => n(r.kept) }, { title: 'Missed', key: 'm', align: 'right', render: (_, r) => n(r.missed) }, { title: 'Canceled', key: 'c', align: 'right', render: (_, r) => n(r.canceled) },
           ]} />
-        <p className="rp-note">Available hours leave out holidays and approved time off. Overlapping appointments count once.{d && d.rows.length > 1 && d.no_hours > 0 && <> {d.no_hours === 1 ? '1 person has' : `${d.no_hours} people have`} no working hours, so their booked hours are not in the total share. {can('scheduling.manage_others') && <Link to="/calendar/availability">Set working hours</Link>}</>}</p>
-      </>}
+        <p className="rp-note">Available hours leave out holidays and approved time off. Overlapping appointments count once.{d && !unset && d.rows.length > 1 && d.no_hours > 0 && <> {d.no_hours === 1 ? '1 person has' : `${d.no_hours} people have`} no working hours, so their booked hours are not in the total share. {can('scheduling.manage_others') && <Link to="/calendar/availability">Set working hours</Link>}</>}</p>
+      </Sheet>}
     </Page>
   );
 }

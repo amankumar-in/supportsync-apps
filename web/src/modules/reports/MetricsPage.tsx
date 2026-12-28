@@ -2,7 +2,7 @@
 // the reason. Precedent: Looker's data dictionary and Tableau's certified metrics.
 import { App, Button, Drawer, Input, Skeleton } from 'antd';
 import { States } from '../../platform/Views';
-import { ReportsFrame } from './Frame';
+import { ReportsFrame, Sheet } from './Frame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -24,7 +24,7 @@ function MetricPanel({ metric, onClose }: { metric: MetricRow | null; onClose: (
   const retire = () => void modal.confirm({ title: `Retire “${metric!.name}”?`, content: 'Reports that use it keep their numbers. It can’t be chosen for new reports.', okText: 'Retire metric', onOk: async () => { try { await act('retire_metric', { key: metric!.key, retired: true }); void message.success('Metric retired'); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); } catch (error) { void message.error((error as Error).message); } } });
   return (
     <Drawer open={Boolean(metric)} onClose={onClose} size={640} title={metric?.name} destroyOnHidden extra={metric?.may_open && can('reports.build') && <Button onClick={() => navigate(`/reports/new?metric=${metric.key}`)}>Use in a new report</Button>} footer={own && can('setup.customize') ? <Button danger type="text" onClick={retire}>Retire metric</Button> : undefined}>
-      {metric && <><p className="rp-means">{metric.means}</p><HowCountedBody how={metric.how} /></>}
+      {metric && <><p className="rp-means">{metric.means}</p><HowCountedBody how={metric.how} bare /></>}
       {own && (versions.data?.versions.length ?? 0) > 1 && <Section title="Versions"><Facts items={versions.data!.versions.map((v) => [`Version ${v.version}`, `${v.saved_by_name ?? ''}, ${formatDateTime(v.saved_at)}${v.note ? `. ${v.note}` : ''}`])} /></Section>}
     </Drawer>
   );
@@ -38,7 +38,7 @@ export function MetricsPage() {
       {!data ? (metrics.error ? <Nothing title="Could not load the definitions" action={<Button onClick={() => void metrics.refetch()}>Try again</Button>}>{(metrics.error as Error).message}</Nothing> : <Skeleton active />) : (
         <>
           <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'metrics', label: 'Metrics', count: all.length }, { value: 'uncounted', label: 'Not available', count: data.uncounted.length }]} /></div>
-          {tab === 'metrics' ? (
+          <Sheet>{tab === 'metrics' ? (
             <>
               <div className="ss-list-toolbar"><Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search metrics" value={q} onChange={(e) => setQ(e.target.value)} /></div>
               <DataTable<MetricRow> opens={{ run: (m) => setOpen(m.key) }} rowKey="key" dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No results' }} cards={['Area', 'Defined by']}
@@ -50,7 +50,7 @@ export function MetricsPage() {
           ) : (
             <DataTable<Uncounted> opens={null} rowKey="key" dataSource={data.uncounted} pagination={false} cards={['Status', 'Reason']}
               columns={[{ title: 'Metric', key: 'n', render: (_, m) => <b>{m.name}</b> }, { title: 'Area', dataIndex: 'area', width: 150 }, { title: 'Status', key: 's', width: 170, render: (_, m) => <Status tone={m.state === 'not_yet' ? 'warn' : 'none'}>{m.state === 'not_yet' ? 'Not yet available' : 'Not available'}</Status> }, { title: 'Reason', dataIndex: 'why' }]} />
-          )}
+          )}</Sheet>
         </>
       )}
       <MetricPanel metric={all.find((m) => m.key === open) ?? null} onClose={() => setOpen(null)} />

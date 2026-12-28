@@ -16,14 +16,14 @@ const list = (items: string[]) => (items.length === 1 ? items[0] : <ul className
 const part = (p: Part) => <>{p.label}{p.only.length > 0 && <small className="l-quiet l-block l-small">Only {p.only.join('; ')}</small>}</>;
 
 /** The body, also on the page of a released copy. */
-export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
+export function HowCountedBody({ how, bare }: { how: HowCountedAnswer; /** In the panel of one metric, which has its name as the title and its meaning above: neither is said again. */ bare?: boolean }) {
   return (
     <>
       <Facts items={[
         ['Records', how.records], how.only.length > 0 && ['Only', list(how.only)], how.logic && ['Filters', how.logic === 'any' ? 'Match any' : `Combined as ${how.logic}`],
         how.period && ['Period', `By ${how.period.toLowerCase()}`], ['Shown to reader', how.readers], how.left_out.length > 0 && ['Not counted', list(how.left_out)],
       ]} />
-      {how.measures.map((m) => (
+      {bare && how.measures.length === 1 ? <Facts items={[['Counts', how.measures[0]!.what], how.measures[0]!.only.length > 0 && ['Only', list(how.measures[0]!.only)], how.measures[0]!.metric && ['Defined by', how.measures[0]!.metric.basis_label], how.measures[0]!.metric?.source && ['Source', how.measures[0]!.metric.source], how.measures[0]!.metric && ['Version', how.measures[0]!.metric.version]]} /> : how.measures.map((m) => (
         <Section key={m.id} title={m.label} extra={m.metric && <Status tone="none">{m.metric.basis_label}</Status>}>
           {m.metric && <p className="rp-means">{m.metric.means}</p>}
           <Facts items={[

@@ -49,7 +49,7 @@ export function MetricView({ result, measure, target, goal = 'at_least', onDrill
   return (
     <div className="ss-metric">
       {onDrill && meta && !result.suppressed && value ? <button type="button" className="ss-metric-value ss-num ss-rt-drill" aria-label={`${meta.label}: ${shown}. Show the records`} onClick={() => onDrill({ rows: [], cols: [], measure: meta.id, label: meta.label })}>{shown}</button> : <span className={`ss-metric-value ss-num${hidden ? ' is-words' : ''}`}>{shown}</span>}
-      <span className="ss-metric-label l-quiet">{meta?.label}</span>
+      <span className="ss-metric-label l-quiet">{value === 1 ? meta?.label.replace(/(?<=[^su])s$/, '') : meta?.label}</span>
       {base && <span className="ss-metric-base">{base}</span>}
       {target !== undefined && typeof value === 'number' && <span className="ss-metric-target"><Status tone={(goal === 'at_least' ? value >= target : value <= target) ? 'good' : 'warn'}>{(goal === 'at_least' ? value >= target : value <= target) ? 'On target' : goal === 'at_least' ? 'Below target' : 'Over target'}</Status> {goal === 'at_least' ? 'At least' : 'At most'} {formatMeasure(target, meta)}</span>}
       {result.previous && (

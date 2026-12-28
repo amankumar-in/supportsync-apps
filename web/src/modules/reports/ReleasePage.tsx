@@ -12,8 +12,9 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side } from '../../ui/Page';
+import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Side } from '../../ui/Page';
 import type { ReportDefinition, ReportResult } from './api';
+import { Sheet } from './Frame';
 import { count } from './format';
 import { HowCountedBody, type HowCountedAnswer } from './HowCounted';
 import { ReleaseStatus } from './ReportView';
@@ -39,14 +40,14 @@ const paged = (result: ReportResult, [page, size]: [number, number]): ReportResu
 export function ReleasePage() {
   const { id } = useParams(); const { message } = App.useApp(); const client = useQueryClient(); const { meta, picklist } = useMeta(); const [form] = Form.useForm(); const [asking, setAsking] = useState<'approve' | 'decline' | 'pdf' | 'xlsx' | null>(null); const [busy, setBusy] = useState(false); const [page, setPage] = useState<[number, number]>([1, 25]);
   const q = useQuery({ queryKey: ['reports', 'release', id], queryFn: () => act<Release>('show_report_release', { id }), retry: false }); const r = q.data; const back = r ? { to: `/reports/${r.report_id}`, label: 'Report' } : { to: '/reports', label: 'Reports' };
-  if (!r) return <Page><Head title="Report release" back={back} tab="Report release" />{q.error ? <Nothing title="Could not open this request">{(q.error as Error).message}</Nothing> : <Skeleton active paragraph={{ rows: 8 }} />}</Page>;
+  if (!r) return <Page open className="rp-page"><Head title="Report release" back={back} tab="Report release" />{q.error ? <Nothing title="Could not open this request">{(q.error as Error).message}</Nothing> : <Skeleton active paragraph={{ rows: 8 }} />}</Page>;
   const run = async (work: () => Promise<unknown>, done: string) => { setBusy(true); try { await work(); void message.success(done); setAsking(null); await client.invalidateQueries({ queryKey: ['reports'] }); } catch (error) { void message.error((error as Error).message); } finally { setBusy(false); } };
   const label = (list: string, value: string | null) => picklist(list)?.options.find((o) => o.value === value)?.label ?? value; const deciding = asking === 'approve' || asking === 'decline';
   // The first time a copy with names leaves, the disclosure log needs to know how.
   const file = (format: 'pdf' | 'xlsx') => { if (r.names_members && !r.disclosed_at) { form.resetFields(); setAsking(format); return; } void run(() => download(`/api/reports/releases/${r.id}/file?format=${format}`), 'Downloaded'); };
   const waiting = r.status === 'requested'; const over = Boolean(r.expires_on && r.expires_on < agencyToday()); const c = r.copy; const drawn = c && !r.names_members && isChart(c.definition.chart.type); const others = r.history.filter((h) => h.id !== r.id); const mine = r.requested_by === meta.user.id;
   return (
-    <Page>
+    <Page open className="rp-page">
       <Head title={r.report_name} back={back} tab="Report release" status={<ReleaseStatus of={r.status} />} about={<><span>{r.number}</span><span>For {r.recipient}</span>{r.names_members && <span>Names {count(r.members.length, 'member')}</span>}</>} actions={<>
         {!(r.may_download && !over) && <MoreActions items={[historyItem('report_release', r.id)]} />}
         {waiting && mine && <Button onClick={() => void run(() => act('withdraw_report_release', { id: r.id }), 'Request withdrawn')} loading={busy}>Withdraw</Button>}
@@ -65,13 +66,13 @@ export function ReleasePage() {
         </>}>
           {c.description && <p className="rp-means">{c.description}</p>}
           {drawn && <ReportVisual result={c.result} definition={c.definition} height={280} />}
-          {r.names_members ? <Section title="Records" count={c.result.details?.rows.length}><DetailTable result={paged(c.result, page)} onPage={(n, size) => setPage([n, size])} /></Section> : <><Section title="Figures"><SummaryTable result={c.result} definition={c.definition} /></Section><NotShownNote result={c.result} /></>}
+          {r.names_members ? <Sheet title="Records" count={c.result.details?.rows.length}><DetailTable result={paged(c.result, page)} onPage={(n, size) => setPage([n, size])} /></Sheet> : <><Sheet title="Figures"><SummaryTable result={c.result} definition={c.definition} /></Sheet><NotShownNote result={c.result} /></>}
           {r.names_members && (
-            <Section title="Left out" count={r.kept_back.length || undefined}>
+            <Sheet title="Left out" count={r.kept_back.length || undefined}>
               <DataTable<Kept> opens={null} size="small" rowKey={(x) => `${x.member_id}|${x.why}`} dataSource={r.kept_back} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'Nobody was left out' }} cards={['Rows']} columns={[{ title: 'Member', key: 'm', render: (_, x) => <b>{x.name ?? 'No member'}</b> }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Rows', dataIndex: 'rows', align: 'right' }]} />
-            </Section>
+            </Sheet>
           )}
-          <Folds>
+          <Sheet><Folds>
             {r.names_members && <Fold title="Members in this copy" summary={count(r.members.length, 'member')}><DataTable<Shared> opens={{ to: (x) => `/o/member/${x.id}` }} size="small" rowKey="id" dataSource={r.members} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Member', key: 'm', render: (_, x) => <b>{x.name}</b> }, { title: 'Legal basis', key: 'b', render: (_, x) => label('disclosure_basis', x.basis) }, { title: 'Why', dataIndex: 'reason' }, { title: 'Rows', dataIndex: 'rows', align: 'right' }]} /></Fold>}
             {!r.names_members && <Fold title="How it is counted" summary={c.how.measures.map((m) => m.label).join(', ')}><HowCountedBody how={c.how} /></Fold>}
             {!r.names_members && <Fold title="Left out" summary={c.left_out.length ? count(c.left_out.length, 'number') : 'Nothing was left out'}>
@@ -79,9 +80,9 @@ export function ReleasePage() {
               <DataTable<Left> opens={null} size="small" rowKey={(x) => `${x.row.join('/')}|${x.column.join('/')}|${x.measure}`} dataSource={c.left_out} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'Nothing was left out' }} columns={[{ title: 'Row', key: 'r', render: (_, x) => x.row.join(', ') || 'Total' }, { title: 'Column', key: 'c', render: (_, x) => x.column.join(', ') || 'Total' }, { title: 'Figure', dataIndex: 'measure' }, { title: 'Reason', key: 'w', render: (_, x) => WHY[x.reason] ?? x.reason }]} />
             </Fold>}
             <Fold title="File fingerprints" summary="SHA-256"><Facts items={[['PDF', <code key="p" className="l-small l-any">{c.pdf_sha256}</code>], ['Excel', <code key="x" className="l-small l-any">{c.data_sha256}</code>]]} /></Fold>
-          </Folds>
-          {r.events.length > 0 && <Section title="Downloads" count={r.events.length}><DataTable<Event> opens={null} rowKey="at" size="small" dataSource={r.events} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Date and time', key: 'd', render: (_, e) => <b>{formatDateTime(e.at)}</b> }, { title: 'By', dataIndex: 'user_name' }, { title: 'File', key: 'f', render: (_, e) => (e.format === 'pdf' ? 'PDF' : 'Excel') }, { title: 'Sent by', key: 'r', render: (_, e) => label('share_route', e.route) ?? '' }]} /></Section>}
-          {others.length > 0 && <Section title="Other copies of this report" count={others.length}><DataTable<History> opens={{ to: (h) => `/reports/releases/${h.id}` }} rowKey="id" size="small" dataSource={others} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Number', key: 'n', render: (_, h) => <b>{h.number}</b> }, { title: 'For', dataIndex: 'recipient' }, { title: 'Period', key: 'p', render: (_, h) => h.period_text ?? 'All time' }, { title: 'Status', key: 's', render: (_, h) => <ReleaseStatus of={h.status} /> }, { title: 'Downloads', dataIndex: 'downloads', align: 'right' }]} /></Section>}
+          </Folds></Sheet>
+          {r.events.length > 0 && <Sheet title="Downloads" count={r.events.length}><DataTable<Event> opens={null} rowKey="at" size="small" dataSource={r.events} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Date and time', key: 'd', render: (_, e) => <b>{formatDateTime(e.at)}</b> }, { title: 'By', dataIndex: 'user_name' }, { title: 'File', key: 'f', render: (_, e) => (e.format === 'pdf' ? 'PDF' : 'Excel') }, { title: 'Sent by', key: 'r', render: (_, e) => label('share_route', e.route) ?? '' }]} /></Sheet>}
+          {others.length > 0 && <Sheet title="Other copies of this report" count={others.length}><DataTable<History> opens={{ to: (h) => `/reports/releases/${h.id}` }} rowKey="id" size="small" dataSource={others} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Number', key: 'n', render: (_, h) => <b>{h.number}</b> }, { title: 'For', dataIndex: 'recipient' }, { title: 'Period', key: 'p', render: (_, h) => h.period_text ?? 'All time' }, { title: 'Status', key: 's', render: (_, h) => <ReleaseStatus of={h.status} /> }, { title: 'Downloads', dataIndex: 'downloads', align: 'right' }]} /></Sheet>}
         </Columns>
       )}
       <p className="rp-asof"><Link to="/tasks?view=releases">All report releases</Link></p>

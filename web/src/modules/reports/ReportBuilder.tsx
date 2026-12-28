@@ -7,8 +7,9 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { emptyDefinition, useReportRun, useSavedReport, type ReportDefinition } from './api';
+import { Sheet } from './Frame';
 import { blockIsWhole } from './build/Blocks';
 import { ExportDialog } from './ExportDialog';
 import { SaveReportDialog, type SaveValues } from './build/forms';
@@ -60,16 +61,16 @@ export function ReportBuilderPage() {
   const to = id ? `/reports/${id}` : '/reports'; const back = { to, label: id ? 'Report' : 'Reports' };
   const leave = () => { const go = () => navigate(to); if (dirty) void modal.confirm({ title: 'Discard changes?', content: 'Your changes to this report will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: go }); else go(); };
 
-  const stop = (title: string, why?: string, action?: React.ReactNode) => <Page><Head title="Report" back={back} tab="Report" /><Nothing title={title} action={action}>{why}</Nothing></Page>;
+  const stop = (title: string, why?: string, action?: React.ReactNode) => <Page open className="rp-page"><Head title="Report" back={back} tab="Report" /><Nothing title={title} action={action}>{why}</Nothing></Page>;
   if (!can('reports.build')) return stop('Your role can’t build reports');
   if (id && saved.error) return stop('Report not found', 'It was deleted, or it is not shared with you.');
-  if ((id && !saved.data) || !objects.ready) return <Page><Head title="Report" back={back} tab="Report" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  if ((id && !saved.data) || !objects.ready) return <Page open className="rp-page"><Head title="Report" back={back} tab="Report" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (saved.data && !saved.data.canChange) return stop('You can open this report but not change it', 'Make a copy to change it.', <Link to={to}><Button>Open report</Button></Link>);
   if (!root) return stop('These records are not available to you');
 
   const first = isChart(definition.chart.type) || definition.chart.type === 'metric' || definition.chart.type === 'gauge'; const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0; const things = (n: number) => count(n, root.label.toLowerCase(), root.plural.toLowerCase());
   return (
-    <Page className="rb-page">
+    <Page open className="rb-page rp-page">
       <Head title={saved.data?.name ?? 'New report'} back={back} tab="Report builder" status={dirty ? <Status tone="warn">Not saved</Status> : undefined} actions={<>
         <MoreActions items={[...(id ? [{ key: 'share', label: 'Name and sharing', onClick: () => setSaveOpen(true) }] : []), ...(can(`data.export&${definition.object}.export`) && saved.data?.audience !== 'outside' ? [{ key: 'export', label: 'Export', onClick: () => setExporting(true) }] : [])]}><Button onClick={leave}>Cancel</Button></MoreActions>
         <Button type="primary" loading={saving} disabled={Boolean(id) && !dirty} onClick={ask}>Save report</Button>
@@ -82,10 +83,10 @@ export function ReportBuilderPage() {
           {needsReason(run.error) ? <ReasonToOpen onOpened={() => run.refetch()} /> : run.error ? <Nothing title="Could not run the report" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing> : !result ? (complete ? <Skeleton active paragraph={{ rows: 8 }} /> : <Nothing title="A figure still needs its field or formula" />) : result.missing ? <MissingModule result={result} /> : (
             <div className={run.isFetching ? 'ss-widget-loading' : undefined}>
               <p className="rp-asof"><b>{things(result.recordCount ?? 0)}, </b>{formatDateTime(result.asOf)}</p>
-              {first && <ReportVisual result={result} definition={definition} height={320} onDrill={result.suppressed ? undefined : setDrill} />}
-              {grouped && <Section title={first ? 'Figures' : 'Summary'}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={result.suppressed ? undefined : setDrill} /></Section>}
+              {first && <Sheet><ReportVisual result={result} definition={definition} height={320} onDrill={result.suppressed ? undefined : setDrill} /></Sheet>}
+              {grouped && <Sheet title={first ? 'Figures' : 'Summary'}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={result.suppressed ? undefined : setDrill} /></Sheet>}
               <NotShownNote result={result} />
-              {result.details && definition.showDetails !== false && <Section title={result.details.total > result.details.rows.length ? `First ${result.details.rows.length} of ${things(result.details.total)}` : root.plural}><DetailTable result={result} highlights={definition.highlights} /></Section>}
+              {result.details && definition.showDetails !== false && <Sheet title={result.details.total > result.details.rows.length ? `First ${result.details.rows.length} of ${things(result.details.total)}` : root.plural}><DetailTable result={result} highlights={definition.highlights} /></Sheet>}
               {!grouped && !first && !result.details && <ReportVisual result={result} definition={{ ...definition, chart: { ...definition.chart, type: 'metric' } }} height={160} />}
             </div>
           )}

@@ -63,9 +63,6 @@
  "src/modules/documents/sign/SignaturePad.tsx": {
   "color": 1
  },
- "src/modules/reports/RequiredOne.tsx": {
-  "color": 1
- },
  "src/modules/visits/Whiteboard.tsx": {
   "color": 7
  },
@@ -382,29 +379,12 @@
  "src/styles/programs.css": {
   "part": 1
  },
- "src/styles/quality.css": {
-  "size": 1,
-  "space": 2,
-  "columns": 2,
-  "screen": 1
- },
  "src/styles/record.css": {
   "space": 1,
   "part": 3
  },
  "src/styles/referrals.css": {
   "columns": 1,
-  "card": 1
- },
- "src/styles/reports.css": {
-  "size": 3,
-  "weight": 2,
-  "corner": 4,
-  "space": 6,
-  "shadow": 1,
-  "columns": 6,
-  "screen": 4,
-  "part": 5,
   "card": 1
  },
  "src/styles/required.css": {

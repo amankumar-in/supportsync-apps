@@ -1,7 +1,10 @@
 // Reports › Quality measures. Precedent: athenaOne Quality Management and Azara DRVS measure lists: rate against target, last year, gaps.
 import { SettingOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { ReportsFrame } from '../reports/Frame';
+import { count } from '../reports/format';
+import { useSize } from '../../ui/size';
+import { MoreActions } from '../../ui/Page';
+import { ReportsFrame, Sheet } from '../reports/Frame';
 import { App, Button, Checkbox, InputNumber, Modal, Radio, Tag } from 'antd';
 import { useState } from 'react';
 import { LeftOut } from '../../platform/LeftOut';
@@ -17,19 +20,19 @@ import { ScopeBar, useScope } from './Filters';
 type Row = Facts & Rate & { last_year: number | null };
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 export function QualityPage() {
-  const [scope, set, search] = useScope(); const { data, isLoading, error, refetch } = useMeasures(scope); const [settings, setSettings] = useState(false); const [exporting, setExporting] = useState(false); const { can } = useMeta();
+  const phone = useSize() === 'phone'; const [scope, set, search] = useScope(); const { data, isLoading, error, refetch } = useMeasures(scope); const [settings, setSettings] = useState(false); const [exporting, setExporting] = useState(false); const { can } = useMeta();
   if (error) return <ReportsFrame><LoadError error={error} onRetry={() => void refetch()} /></ReportsFrame>;
   return (
-    <ReportsFrame actions={<>{can('data.export&member.export') && <Button onClick={() => setExporting(true)}>Export results</Button>}{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</>}>
+    <ReportsFrame actions={<MoreActions items={[]}>{can('data.export&member.export') && <Button onClick={() => setExporting(true)}>Export results</Button>}{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</MoreActions>}>
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
-      <DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No quality measures' }} columns={[
+      <Sheet><DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} cards={['Rate', 'Gaps']} locale={{ emptyText: 'No quality measures' }} columns={[
         { title: 'Measure', render: (_, m) => <><strong>{m.name}</strong>{m.id && <small className="l-quiet l-block l-tiny">{m.id}{m.version}</small>}</> },
         { title: 'Rate', align: 'right', render: (_, m) => { const ok = onTarget(m, m.rate, m.target); return <span className={ok === false ? 'qm-rate qm-low' : 'qm-rate'}>{pct(m.rate)}</span>; } },
         ...(data?.measures.some((m) => m.target !== null) ? [{ title: 'Target', align: 'right' as const, render: (_: unknown, m: Row) => (m.target === null ? '' : `${m.higher ? '' : 'up to '}${m.target}%`) }] : []), { title: 'Last year', align: 'right', render: (_, m) => pct(m.last_year) },
-        { title: 'Eligible', align: 'right', render: (_, m) => `${m.eligible} ${m.eligible === 1 ? m.unit.slice(0, -1) : m.unit}` }, { title: 'Gaps', align: 'right', render: (_, m) => (m.gap ? <Tag color="gold">{m.gap}</Tag> : 'None') }, { title: 'Not counted', align: 'right', render: (_, m) => m.exception + m.excluded || '' },
+        { title: 'Eligible', align: 'right', render: (_, m) => `${m.eligible} ${m.eligible === 1 ? m.unit.slice(0, -1) : m.unit}` }, { title: 'Gaps', align: 'right', render: (_, m) => (m.gap ? <Tag color="gold">{phone ? count(m.gap, 'gap') : m.gap}</Tag> : phone ? 'No gaps' : 'None') }, { title: 'Not counted', align: 'right', render: (_, m) => m.exception + m.excluded || '' },
       ]} />
-      <p className="l-quiet l-small l-mt12">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p>
+      <p className="l-quiet l-small l-mt12">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p></Sheet>
       {exporting && <ExportResults scope={scope} onClose={() => setExporting(false)} />}
       {settings && data && <SettingsDialog all={data.all} onClose={() => setSettings(false)} />}
     </ReportsFrame>
