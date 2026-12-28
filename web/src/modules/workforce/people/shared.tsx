@@ -1,4 +1,5 @@
 // Shared by the Staff screens: the page frame, the data calls and the labels for states.
+import { PartsFrame } from '../../../platform/PartsFrame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Avatar, Typography } from 'antd';
 import type { ReactNode } from 'react';
@@ -8,7 +9,7 @@ import { initials, formatNumber } from '../../../lib/format';
 import '../../../styles/workforce.css';
 import { toneOf } from '../../../ui/tone';
 import { Status, Head, Page } from '../../../ui/Page';
-import { ViewTabs, viewPath, type ViewDef } from '../../../platform/Views';
+import { viewPath, type ViewDef } from '../../../platform/Views';
 
 /** A page of the Staff area. */
 export function StaffPageFrame({ title, about, actions, children, tag }: { title: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode }) {
@@ -19,7 +20,7 @@ export function StaffPageFrame({ title, about, actions, children, tag }: { title
 export type PeopleView = 'directory' | 'onboarding' | 'productivity';
 export const PEOPLE_VIEWS: Array<ViewDef<PeopleView>> = [{ key: 'directory', label: 'Directory' }, { key: 'onboarding', label: 'Onboarding', may: ['workforce.manage', 'workforce.hr'] }, { key: 'productivity', label: 'Productivity' }];
 export const peopleView = (view: PeopleView, query = '') => viewPath('/workforce/staff', 'directory', view, query);
-export function PeopleFrame({ actions, children }: { actions?: ReactNode; children: ReactNode }) { return <Page className="l-flex l-col l-g12"><Head title="Staff" actions={actions} /><ViewTabs views={PEOPLE_VIEWS} />{children}</Page>; }
+export function PeopleFrame({ actions, children }: { actions?: ReactNode; children: ReactNode }) { return <PartsFrame title="Staff" views={PEOPLE_VIEWS} actions={actions}>{children}</PartsFrame>; }
 
 export const useWorkforce = <T,>(path: string, enabled = true) => useQuery({ queryKey: ['workforce', path], queryFn: () => api<T>(`/api/workforce/${path}`), enabled });
 export function useWorkforceRefresh() {

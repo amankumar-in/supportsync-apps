@@ -42,7 +42,7 @@ function Body({ summary }: { summary: GrantSummary }) {
   ];
   const tab = tabs.find((t) => t.key === params.get('tab')) ?? tabs[0]!; const asked = move ? MOVE[move] : null; const reason = Boolean(asked?.reason || (status === 'closing' && move === 'active'));
   return (
-    <Page>
+    <Page cards parts>
       <Head tab="Grant" back={BACK} title={String(g.name)} status={<PickTag list="grant_status" value={status} />} about={[g.number, g._labels?.funder_id, `${formatDate(g.period_start)} to ${formatDate(g.period_end)}`].filter(Boolean).join(', ')}
         actions={<><MoreActions items={[...next.filter((s) => s !== main).map((s) => ({ key: s, label: MOVE[s]?.ok ?? s, danger: MOVE[s]?.danger, onClick: () => setMove(s) })), historyItem('grant', String(g.id))]}>{can('grant.edit') && !closed && <Button onClick={() => setEditing(true)}>Edit</Button>}</MoreActions>{main && <Button type="primary" disabled={main === 'closed' && summary.close_out_problems.length > 0} onClick={() => setMove(main)}>{MOVE[main]!.ok}</Button>}</>} />
       <Notice of={[

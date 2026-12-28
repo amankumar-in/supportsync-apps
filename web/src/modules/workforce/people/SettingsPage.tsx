@@ -1,15 +1,16 @@
 // Staff › Staff settings. Follows the Workday and BambooHR company settings pages: one list of settings per topic, each
 // saved when changed. A value that came from research shows "Not confirmed" until a named person confirms it with the
 // source they checked, as the credentialing and training rules are the agency's own choice.
+import { Head, Page, Section } from '../../../ui/Page';
 import { ClearanceRules } from './Clearance';
-import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tooltip, Typography } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Select, Switch, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useRecords } from '../../../lib/records';
 import { Loading, errorText } from './helpers';
-import { StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { useWorkforce, useWorkforceRefresh } from './shared';
 import { Choose } from '../../../ui/Choose';
 import { DataTable } from '../../../platform/DataTable';
 import { Status } from '../../../ui/Page';
@@ -29,9 +30,10 @@ const RULES: Array<{ value: Rule; label: string }> = [{ value: 'warn', label: 'W
 export function SettingsPage() {
   const data = useWorkforce<Data>('settings');
   return (
-    <StaffPageFrame title="Staff settings">
+    <Page cards parts>
+      <Head title="Staff settings" />
       <Loading query={data}>{(d) => <Body data={d} />}</Loading>
-    </StaffPageFrame>
+    </Page>
   );
 }
 
@@ -67,31 +69,31 @@ function Body({ data }: { data: Data }) {
   const types = (picklist('wf_credential_type')?.options ?? []).filter((o) => o.active !== false);
   const options = (list: string) => (picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
-    <div className="wf-stack l-flex l-col l-g16">
+    <>
       <ClearanceRules />
-      <Card size="small" title="Staff profile">
+      <Section title="Staff profile">
         {options('wf_staff_classification').map((t) => <div key={t.value}>{row(`Required for ${t.label.toLowerCase()} staff`, <Select mode="multiple" aria-label={`Required for ${t.label.toLowerCase()} staff`} disabled={!canEdit} value={s.requiredByType[t.value] ?? []} options={data.requirable.map((key) => ({ value: key, label: object('staff_profile')?.fields.find((f) => f.key === key)?.label ?? key }))} showSearch={{ optionFilterProp: 'label' }} onChange={(v) => void patch({ requiredByType: { ...s.requiredByType, [t.value]: v } })} />)}</div>)}
         {row('Supervisors see', <Select mode="multiple" aria-label="Supervisors see" disabled={!canEdit} value={s.supervisorSees} options={SEES} onChange={(v) => void patch({ supervisorSees: v })} />)}
-      </Card>
-      <Card size="small" title="Credentials">
+      </Section>
+      <Section title="Credentials">
         {row('Reminder days before expiration', <Select mode="tags" aria-label="Reminder days before expiration" disabled={!canEdit} value={s.reminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('reminderDays', v)} />, 'reminderDays')}
         {row('Months between recredentialing reviews', number('Months between recredentialing reviews', 'recredentialMonths', s.recredentialMonths, { min: 1, max: 120, nullable: true }), 'recredentialMonths', s.recredentialMonths != null)}
         {row('Days between CAQH attestations', number('Days between CAQH attestations', 'caqhAttestationDays', s.caqhAttestationDays, { min: 1, max: 730, nullable: true }), 'caqhAttestationDays', s.caqhAttestationDays != null)}
         {row('Days between exclusion checks', number('Days between exclusion checks', 'screeningEveryDays', s.screeningEveryDays, { min: 1, max: 365 }), 'screeningEveryDays')}
         {row('Exclusion lists', <Select mode="multiple" aria-label="Exclusion lists" disabled={!canEdit} value={s.screeningLists} options={options('wf_screening_list')} onChange={(v) => void patch({ screeningLists: v })} />)}
-      </Card>
-      <Card size="small" title="Expired credential rule" extra={status('credentialRules')}>
+      </Section>
+      <Section title="Expired credential rule" extra={status('credentialRules')}>
         <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={types} cards={[]} columns={[
           { title: 'Credential type', dataIndex: 'label' },
           { title: 'When expired', key: 'r', render: (_, t) => <Select aria-label={`${t.label} rule`} className="wf-rule-select" disabled={!canEdit} value={s.credentialRules[t.value] ?? 'warn'} options={RULES} onChange={(v: Rule) => { const next = { ...s.credentialRules }; if (v === 'warn') delete next[t.value]; else next[t.value] = v; void patch({ credentialRules: next }); }} /> },
         ]} />
-      </Card>
+      </Section>
       <Scope scope={s.scope} canEdit={canEdit} onSave={(scope) => patch({ scope })} />
-      <Card size="small" title="Training">
+      <Section title="Training">
         {row('Reminder days before due date', <Select mode="tags" aria-label="Reminder days before due date" disabled={!canEdit} value={s.trainingReminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('trainingReminderDays', v)} />, 'trainingReminderDays')}
         {row('Grace period for pending certificates (days)', number('Grace period for pending certificates (days)', 'pendingCertificateGraceDays', s.pendingCertificateGraceDays, { min: 0, max: 365 }), 'pendingCertificateGraceDays')}
-      </Card>
-      <Card size="small" title="Supervision and time off">
+      </Section>
+      <Section title="Supervision and time off">
         {row('Warning days before a placement ends', <Select mode="tags" aria-label="Warning days before a placement ends" disabled={!canEdit} value={s.placementReminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('placementReminderDays', v)} />, 'placementReminderDays')}
         {row('Hour categories that count as supervision', <Select mode="multiple" aria-label="Hour categories that count as supervision" disabled={!canEdit} value={s.supervisionCategories} options={options('wf_hours_category')} onChange={(v) => void patch({ supervisionCategories: v })} />)}
         {row('Minimum supervision hours per week', number('Minimum supervision hours per week', 'minSupervisionHoursPerWeek', s.minSupervisionHoursPerWeek, { min: 0, max: 40, step: 0.25, nullable: true }), 'supervisionHours', s.minSupervisionHoursPerWeek != null || s.maxWorkHoursPerWeek != null)}
@@ -102,14 +104,14 @@ function Body({ data }: { data: Data }) {
         ]} />
         {row('Licensing setting', <Choose label="Licensing setting" disabled={!canEdit} value={s.supervisionSetting ?? 'unknown'} options={[{ value: 'unknown', label: 'Unknown' }, { value: 'exempt', label: 'Exempt' }, { value: 'non_exempt', label: 'Non-exempt' }]} onChange={(v) => void patch({ supervisionSetting: v === 'unknown' ? null : v })} />)}
         {row('Time off needs approval', <Switch aria-label="Time off needs approval" disabled={!canEdit} checked={s.timeOffNeedsApproval} onChange={(v) => void patch({ timeOffNeedsApproval: v })} />)}
-      </Card>
+      </Section>
       <Modal open={Boolean(confirming)} title={`Confirm: ${confirming ? confirmable[confirming] : ''}`} okText="Confirm" confirmLoading={busy} onCancel={() => setConfirming(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { setBusy(true); const ok = await patch({ confirm: { key: confirming, source: v.source.trim() } }); setBusy(false); if (ok) setConfirming(null); }).catch(() => null)}>
         <Form form={form} layout="vertical">
           <Form.Item name="source" label="Source" rules={[{ required: true, whitespace: true, message: 'Source is required.' }, { min: 3, message: 'Enter at least 3 characters.' }]}><Input maxLength={300} placeholder="Document, page or person" /></Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }
 
@@ -134,12 +136,12 @@ function Scope({ scope, canEdit, onSave }: { scope: Record<string, string[]>; ca
   const rows = levels.filter((l) => scope[l.value]?.length || added.includes(l.value)); const free = levels.filter((l) => !rows.includes(l));
   const save = (level: string, list: string[]) => { const next = { ...scope }; if (list.length) next[level] = list; else delete next[level]; void onSave(next).then((ok) => { if (ok) setAdded((a) => a.filter((x) => x !== level)); }); };
   return (
-    <Card size="small" title="Services by license level" extra={canEdit && <Select aria-label="Add license level" className="wf-level-add" placeholder="Add license level" value={null} options={free} showSearch={{ optionFilterProp: 'label' }} onChange={(v: string | null) => { if (v) setAdded((a) => [...a, v]); }} />}>
+    <Section title="Services by license level" extra={canEdit && <Select aria-label="Add license level" className="wf-level-add" placeholder="Add license level" value={null} options={free} showSearch={{ optionFilterProp: 'label' }} onChange={(v: string | null) => { if (v) setAdded((a) => [...a, v]); }} />}>
       <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={rows} locale={{ emptyText: 'No limits' }} cards={[]} columns={[
         { title: 'License level', dataIndex: 'label' },
         { title: 'Procedure codes', key: 'c', render: (_, l) => <CodesInput label={`Procedure codes, ${l.label}`} value={scope[l.value] ?? []} names={names} disabled={!canEdit} onSave={(list) => save(l.value, list)} /> },
       ]} />
-    </Card>
+    </Section>
   );
 }
 /** Saved when the list closes, so that choosing ten codes is one change. */

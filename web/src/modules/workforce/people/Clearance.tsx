@@ -8,7 +8,7 @@ import { act } from '../../../lib/act';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { DateInput } from '../../../platform/FieldInput';
-import { Notice, Status } from '../../../ui/Page';
+import { Notice, Status, Section } from '../../../ui/Page';
 import { Ask } from '../../programs/Ask';
 import { Why } from '../../../platform/Why';
 
@@ -100,7 +100,7 @@ export function ClearanceRules() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
   return (
-    <Card size="small" title="Clearance to work with members" extra={<Status tone="warn">Not confirmed</Status>}>
+    <Section title="Clearance to work with members" extra={<Status tone="warn">Not confirmed</Status>}>
       <label className="l-top l-flex l-g8 l-mb8"><Switch checked={v.on} onChange={(on) => setDraft({ ...draft, on })} aria-label="Enforce clearance" /><span>Enforce clearance</span></label>
       <Typography.Paragraph type="secondary">Staff who are not cleared cannot be assigned members or open member records.</Typography.Paragraph>
       <Typography.Text strong>Roles that need clearance</Typography.Text>
@@ -117,6 +117,6 @@ export function ClearanceRules() {
       </ul>
       <Button type="primary" loading={busy} disabled={!Object.keys(draft).length}
         onClick={() => (v.on && !q.data.on ? modal.confirm({ title: 'Enforce clearance?', content: 'People in these roles who miss a blocking requirement lose access to member records until it is on file or an override is approved.', okText: 'Enforce', onOk: save }) : void save())}>Save rules</Button>
-    </Card>
+    </Section>
   );
 }

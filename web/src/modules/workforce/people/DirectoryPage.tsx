@@ -16,7 +16,7 @@ import { AddStaffDialog } from './AddStaffDialog';
 import { PeopleFrame, PersonCell, StatusTag, caseloadText, statusOf, useWorkforce, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
-import { Notice, Status } from '../../../ui/Page';
+import { MoreActions, Notice, Status } from '../../../ui/Page';
 import { ViewDialog } from '../../../platform/list/Views';
 import { api } from '../../../lib/api';
 import type { SavedView } from '../../../lib/types';
@@ -88,7 +88,7 @@ export function Directory() {
     <Select aria-label="Status" value={status} onChange={(v: string) => filter('status')(v === 'current' ? undefined : v)} options={[{ value: 'current', label: 'Current' }, { value: 'invited', label: 'Invited' }, { value: 'external', label: 'External' }, { value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }, { value: 'former', label: 'Inactive' }, { value: 'all', label: 'All' }]} />
   </>;
   return (
-    <PeopleFrame actions={can('setup.users') && <>{can('data.import') && <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)}>Import</Button>}{can('data.export') && shown.length > 0 && <Button loading={saving} onClick={() => void download()}>Export</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
+    <PeopleFrame actions={can('setup.users') && <>{phone ? <MoreActions items={[...(can('data.import') ? [{ key: 'i', label: 'Import', onClick: () => setImporting(true) }] : []), ...(can('data.export') && shown.length > 0 ? [{ key: 'e', label: 'Export', onClick: () => void download() }] : [])]} /> : <>{can('data.import') && <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)}>Import</Button>}{can('data.export') && shown.length > 0 && <Button loading={saving} onClick={() => void download()}>Export</Button>}</>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
       {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
           <StaffFigures />

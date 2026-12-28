@@ -1,6 +1,7 @@
 // Staff › Credentials. Follows the Medallion provider dashboard and CAQH ProView: every license, certification and
 // check with its expiration and verification state, a worklist of what needs action, exclusion checks against the
 // federal and state lists, and each provider's enrollment with each payer.
+import { PartsFrame } from '../../../platform/PartsFrame';
 import { App, Button, Form, Input, Modal, Select, Skeleton, Tabs, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
@@ -15,7 +16,7 @@ import { LogContact, Rosters } from './Enrollment';
 import { usePick } from './helpers';
 import { ExclusionChecks } from './ExclusionChecks';
 import { LookupsTab } from './Lookups';
-import { count, CREDENTIAL_STATE, CredentialTag, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { count, CREDENTIAL_STATE, CredentialTag, useWorkforce, useWorkforceRefresh } from './shared';
 import { DateInput, PicklistInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
@@ -50,15 +51,17 @@ export function CredentialsPage() {
   const guided = can('release.hiring_checks'); const asked = params.get('tab') ?? 'credentials'; const tab = asked === 'lookups' ? 'credentials' : asked;
   const manage = can('credentialing.manage');
   const [adding, setAdding] = useState(false);
+  const views = [
+    { key: 'credentials', label: 'Licenses' }, { key: 'screening', label: 'Exclusion checks' }, { key: 'enrollment', label: 'Payer enrollment' },
+    ...(manage || can('workforce.manage') ? [{ key: 'rosters', label: 'Provider rosters' }] : []),
+  ];
+  const shown = views.some((v) => v.key === tab) ? tab : 'credentials';
   return (
-    <StaffPageFrame title="Credentials" actions={tab === 'credentials' && (manage || !guided) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>}>
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'credentials' ? {} : { tab: key }, { replace: true })} items={[
-        { key: 'credentials', label: 'Licenses and certifications', children: guided ? <LookupsTab adding={adding} setAdding={setAdding} /> : <CredentialList manage={manage} adding={adding} setAdding={setAdding} /> },
-        { key: 'screening', label: 'Exclusion checks', children: guided ? <ExclusionChecks /> : <ScreeningTab manage={manage} /> },
-        { key: 'enrollment', label: 'Payer enrollment', children: <EnrollmentTab manage={manage} /> },
-        ...(manage || can('workforce.manage') ? [{ key: 'rosters', label: 'Provider rosters', children: <Rosters /> }] : []),
-      ]} />
-    </StaffPageFrame>
+    <PartsFrame title="Credentials" by="tab" views={views} bare={guided && shown === 'screening'} actions={shown === 'credentials' && (manage || !guided) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>}>
+      {shown === 'credentials' ? (guided ? <LookupsTab adding={adding} setAdding={setAdding} /> : <CredentialList manage={manage} adding={adding} setAdding={setAdding} />)
+        : shown === 'screening' ? (guided ? <ExclusionChecks /> : <ScreeningTab manage={manage} />)
+          : shown === 'enrollment' ? <EnrollmentTab manage={manage} /> : <Rosters />}
+    </PartsFrame>
   );
 }
 
@@ -187,7 +190,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         {manage && <Button data-saves disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
         {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<Icon name="upload" />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
       </div>
-      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={d.lists} scroll={{ x: 'max-content' }}
         rowSelection={manage ? { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) } : undefined}
         columns={[
           { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}?tab=credentials`} className="ss-row-link">{r.name}</Link> },

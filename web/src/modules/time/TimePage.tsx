@@ -1,6 +1,7 @@
 // Staff › Time. Time cards when the agency uses the clock, staff time by funding source, the team's cards to approve, reports and payroll files, time off, and mileage and expenses.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Skeleton, Tabs } from 'antd';
+import { Button, Skeleton } from 'antd';
+import { PartsFrame } from '../../platform/PartsFrame';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -34,5 +35,5 @@ export function TimePage() {
   const first = items[0]!.key; const tab = params.get('tab') ?? first;
   if (time && me.isLoading) return <StaffPageFrame title="Time"><Skeleton active /></StaffPageFrame>;
   const shown = items.some((i) => i.key === tab) ? tab : first;
-  return <StaffPageFrame title="Time" actions={shown === 'expenses' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setParams((now) => { const next = new URLSearchParams(now); next.set('new', '1'); return next; }, { replace: true })}>New expense</Button>}><Tabs className="ss-view-tabs" destroyOnHidden activeKey={items.some((i) => i.key === tab) ? tab : first} onChange={(key) => go(key === first ? {} : { tab: key })} items={items} /></StaffPageFrame>;
+  return <PartsFrame title="Time" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} actions={shown === 'expenses' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setParams((now) => { const next = new URLSearchParams(now); next.set('new', '1'); return next; }, { replace: true })}>New expense</Button>}>{items.find((i) => i.key === shown)!.children}</PartsFrame>;
 }

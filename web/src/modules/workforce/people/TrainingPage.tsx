@@ -1,6 +1,7 @@
 // Staff › Training. Follows Relias and the BambooHR training tab: a person's assigned and completed courses with
 // their transcript, a people-by-courses matrix for managers, the course catalog with each requirement's source,
 // and the completions waiting for someone to verify the proof.
+import { PartsFrame } from '../../../platform/PartsFrame';
 import { SyncOutlined } from '@ant-design/icons';
 import { Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Space, Tabs, Tooltip, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
@@ -16,7 +17,7 @@ import type { RecordRow } from '../../../lib/types';
 import { RecordForm } from '../../../platform/RecordForm';
 import { downloadDocument, uploadFile } from '../../documents/api';
 import { Loading, errorText, useActions, usePick } from './helpers';
-import { count, PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { count, PersonCell, useWorkforce, useWorkforceRefresh } from './shared';
 import { DateInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
@@ -54,12 +55,13 @@ export function TrainingPage() {
     { key: 'mine', label: 'My training', children: <MyTraining userId={person ?? meta.user.id} self={!person || person === meta.user.id} /> },
     ...(showTeam ? [{ key: 'team', label: 'Team', children: <TeamTab manage={manage} /> }] : []),
     ...(manage ? [{ key: 'courses', label: 'Courses and requirements', children: <CoursesTab /> }] : []),
-    ...(can('training_completion.view') && (manage || waiting > 0) ? [{ key: 'verify', label: <Badge count={waiting} size="small" offset={[8, -2]}>To verify</Badge>, children: <VerifyTab rows={pending.data?.records ?? []} manage={manage} /> }] : []),
+    ...(can('training_completion.view') && (manage || waiting > 0) ? [{ key: 'verify', label: 'To verify', children: <VerifyTab rows={pending.data?.records ?? []} manage={manage} /> }] : []),
   ];
+  const shown = items.find((i) => i.key === tab) ?? items[0]!;
   return (
-    <StaffPageFrame title="Training">
-      <Tabs activeKey={items.some((i) => i.key === tab) ? tab : 'mine'} onChange={(key) => { refresh(); setParams(key === 'mine' ? (person ? { person } : {}) : { tab: key }, { replace: true }); }} items={items} />
-    </StaffPageFrame>
+    <PartsFrame title="Training" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} count={{ verify: waiting }}>
+      {shown.children}
+    </PartsFrame>
   );
 }
 

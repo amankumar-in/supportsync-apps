@@ -1,5 +1,5 @@
 .wf-head-actions { display: flex; gap: var(--ss-8); flex-wrap: wrap; align-items: center; }
-.wf-person > .ant-avatar { flex: none; }
+.wf-person > .ant-avatar { flex: none; min-width: var(--ss-32); white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
 .wf-person-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .wf-person-text .ant-typography { font-size: var(--ss-text-tag); }
 .wf-filters { display: flex; gap: var(--ss-8); flex-wrap: wrap; align-items: center; }

@@ -21,7 +21,7 @@ export function SourcesPage() {
   const query = useQuery({ queryKey: ['funding', 'setup'], queryFn: () => act<Setup>('get_funding_setup', {}), enabled: allowed });
   if (!allowed) return <Page><NoAccess what="see funding sources" /></Page>; const done = () => { void refresh(); void client.invalidateQueries(); };
   return (
-    <Page>
+    <Page cards parts>
       <Head title="Funding sources and cost codes" />
       <Loaded query={query} rows={8} title="Could not load the funding sources">{(d) => <><Sources d={d} /><CostCodes d={d} onDone={done} />{d.cost_codes.some((c) => c.active) && d.payers.length > 0 && <Defaults d={d} onDone={done} />}<ProgramCodes d={d} /><Reminders /></>}</Loaded>
     </Page>
