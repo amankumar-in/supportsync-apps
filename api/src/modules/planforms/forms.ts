@@ -39,7 +39,7 @@ import { recordConsent } from '../clinical/consents.js';
 import { planOfPayer } from '../platform-console/send-gate.js';
 import { builtInSets, foreignForms, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { endsBox, neededAnswers, populationBoxes, ruleFindings } from './form-rules.js';
-import { boxName, cleanLabel, dayWritten, inWords, writeDay } from './names.js';
+import { askedBoxes, boxName, cleanLabel, dayWritten, inWords, writeDay } from './names.js';
 import { formByMap, freshLibrary } from './library/store.js';
 import { officerFor } from '../compliance/settings.js';
 import { fieldByPath } from './library/fields.js';
@@ -51,7 +51,7 @@ import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } fr
 /** What staff put on the form. `by`: who gave each answer last, and when. `suggested`: answers the assistant offers; they are on no form until a person takes them. */
 export interface Entries { /** A single box prints only a Yes; No and Not sure stay on record here. */ answers?: Record<string, 'no' | 'unsure'>; by?: Record<string, { name: string; at: string }>; suggested?: Record<string, { value: string; kind: 'text' | 'check'; at: string }>; /** Our own signed assessment, when the form was filled in from it (own-fill.ts). */ assessment?: FromAssessment; text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
 export interface ControlState {
-  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; date?: Control['date']; past?: true; one?: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
+  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; date?: Control['date']; past?: true; one?: string; /** Says only that a question was asked, or who answered it: where the answer stands. */ asked?: { answer: string; question: string; who: string | null }; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
   /** record: prefilled and locked. entry: a person fills it. never: left for a person's signature. */
   mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; options?: string[]; required: boolean; attests?: string; why?: string; fix?: Fix; from?: string;
 }
@@ -152,9 +152,9 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
   // A group of choices is prefilled only when every choice in it comes from a record.
   const groupFromRecord = (c: Control) => (byGroup.get(c.name) ?? [c]).every(fromRecord);
 
-  const ends = endsBox(form);
+  const ends = endsBox(form); const asked = askedBoxes(form.controls.map((c) => ({ name: c.name, type: c.type, label: boxName(c), ...(c.section ? { section: c.section } : {}), ...(c.asks ? { asks: c.asks } : {}), ...(c.one ? { one: c.one } : {}) })));
   for (const c of form.controls) {
-    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*') || (c.type === 'text' && c.name === ends), ...(c.extra ? { extra: true as const } : {}), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}) };
+    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*') || (c.type === 'text' && c.name === ends), ...(c.extra ? { extra: true as const } : {}), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}), ...(asked.has(c.name) ? { asked: asked.get(c.name)! } : {}) };
     const title = cleanLabel(base.label) || c.name;
     if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: c.byHand ?? 'Filled in by the signer on the final copy. Software never signs.' }); continue; }
     const recordMode = c.type === 'check' ? groupFromRecord(c) : fromRecord(c);

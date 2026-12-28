@@ -35,10 +35,11 @@ input.pf-input { white-space: nowrap; }
 .pf-list { display: grid; gap: var(--ss-32); }
 .pf-part > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ss-16); }
 .pf-part h3 { margin: 0; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+.pf-part > header > span { white-space: nowrap; }
 .pf-part > header > span, .pf-from { margin: 0; color: var(--ant-color-text-secondary); }
 .pf-facts { margin: var(--ss-12) 0; }
 .pf-facts > div { display: grid; grid-template-columns: var(--ss-cols-two-three-sign); gap: var(--ss-4) var(--ss-16); padding: var(--ss-4) 0; }
-.pf-facts dt { color: var(--ant-color-text-secondary); }
+.pf-facts dt { font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 .pf-row > .pf-entry, .pf-facts dd { grid-column: 2 / -1; }
 .pf-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .pf-none { display: grid; gap: var(--ss-2); margin: var(--ss-12) 0; padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
@@ -58,6 +59,7 @@ input.pf-input { white-space: nowrap; }
 .pf-entry > :is(textarea, .ant-select, .ant-input-textarea-affix-wrapper, div:not(.ant-radio-group)) { flex: 1 1 100%; min-width: 0; }
 .pf-entry > .pf-radios { flex: 1 1 100%; }
 .pf-entry > .pf-clear { padding: 0; }
+.pf-entry > .pf-ticks { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); }
 :is(.pf-row, .pf-facts > div, .pf-names > span, .pf-none li > span).is-focus { background: var(--ss-warn-bg); }
 .pf-row.is-assistant { border-inline-start: 2px dotted var(--ss-coral); padding-inline-start: var(--ss-8); }
 .pf-value { min-width: 0; white-space: pre-wrap; }
@@ -77,6 +79,7 @@ input.pf-input { white-space: nowrap; }
 .pf-how > p { margin: 0 0 var(--ss-8); color: var(--ss-ink); }
 .pf-all { display: flex; align-items: flex-start; gap: var(--ss-8); margin: 0 0 var(--ss-12); }
 .pf-all .ss-icon { flex: none; color: var(--ss-good); }
+.pf-all.is-open .ss-icon { color: var(--ant-color-text-secondary); }
 .pf-all b { font-weight: var(--ss-weight-strong); }
 .pf-value small { display: block; color: var(--ant-color-text-secondary); white-space: normal; }
 
@@ -90,7 +93,9 @@ input.pf-input { white-space: nowrap; }
 @media (max-width: 600px) {
   .pf-row { grid-template-columns: var(--ss-cols-one); }
   .pf-row > .pf-entry { grid-column: 1 / -1; }
-  .pf-facts > div { grid-template-columns: var(--ss-cols-two); }
+  .pf-facts { margin-bottom: 0; }
+  .pf-facts > div { grid-template-columns: var(--ss-cols-one); gap: 0; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
+  .pf-facts dd { grid-column: 1; }
   .pf-row.is-read { grid-template-columns: var(--ss-cols-text-end); gap: 0 var(--ss-12); }
   .pf-row.is-read > :is(label, .pf-value) { grid-column: 1; }
   .pf-row.is-read > .pf-change { grid-area: 1 / 2 / span 2; align-self: center; min-width: var(--ss-touch); min-height: var(--ss-touch); } /* own: a sign for a thumb */

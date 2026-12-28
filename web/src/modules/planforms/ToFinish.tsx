@@ -50,7 +50,8 @@ function Line({ title, said, state, act, children }: { title: string; said?: Rea
 const merge = <T,>(was: T[], now: T[], key: (x: T) => string) => [...was.map((x) => now.find((y) => key(y) === key(x)) ?? x), ...now.filter((x) => !was.some((y) => key(y) === key(x)))];
 
 /** Nothing waits any more. */
-export const All = ({ n, see }: { n: number; /** Opens the list with only those. */ see: () => void }) => <p className="pf-all"><Icon name="ok" size={20} /><span><b>Nothing is left to confirm.</b>{n > 0 && ` ${n === 1 ? '1 question on the form stays' : `${n} questions on the form stay`} empty. `}{n > 0 && <button type="button" className="pf-left-page" onClick={see}>See {n === 1 ? 'it' : 'them'}</button>}</span></p>;
+export const All = ({ n, see }: { n: number; /** Opens the list with only those. */ see: () => void }) => n > 0 ? <p className="pf-all is-open"><Icon name="info" size={20} /><span><b>{n === 1 ? '1 question has no answer.' : `${n} questions have no answer.`}</b> All answers from the assessment are confirmed. <button type="button" className="pf-left-page" onClick={see}>See {n === 1 ? 'it' : 'them'}</button></span></p>
+  : <p className="pf-all"><Icon name="ok" size={20} /><span><b>Every question has an answer.</b></span></p>;
 
 export function ToFinish({ v, w, goTo, answered: done, questions, see }: { see: () => void; v: PlanFormView; w: Writing; goTo: (control: string) => void; answered: number; questions: number }) {
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({}); const seen = useRef(new Map<string, Asked>()); const now = leftToFinish(v); const b = v.behind!;
