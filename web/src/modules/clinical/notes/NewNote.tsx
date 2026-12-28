@@ -47,7 +47,8 @@ export function NewNote() {
   const episodes = useMemberEpisodes(memberId);
   const open = (episodes.data ?? []).filter((e) => !e.closed_on);
   const programId = String(episodes.data?.find((e) => e.id === episodeId)?.program_id ?? '');
-  const templates = useClinical<{ forms: FormRow[]; default_template_id: string | null }>(['note-templates', type ?? '', programId], !quick && type ? `/note-templates?noteType=${encodeURIComponent(type)}${programId ? `&programId=${programId}` : ''}` : null);
+  const wanted = params.get('template'); // chosen on the way here: shown at once, before there is a note type
+  const templates = useClinical<{ forms: FormRow[]; default_template_id: string | null }>(['note-templates', type ?? '', programId], !quick && (type || wanted) ? `/note-templates?${new URLSearchParams({ ...(type ? { noteType: type } : {}), ...(programId ? { programId } : {}) })}` : null);
   const authorizations = useRecords('authorization', { filters: [{ field: 'episode_id', op: 'eq', value: episodeId }, { field: 'status', op: 'in', value: ['approved', 'partial'] }], pageSize: 20 }, Boolean(episodeId) && !quick && can('authorization.view'));
   const settings = useClinicalSettings(); const sites = useRecords('site', { sort: [{ field: 'name', dir: 'asc' }], pageSize: 100 }, !quick && can('site.view')).data?.records ?? [];
   // A note that is opened from a goal is about it, and starts in the DIRT format (offered with our own assessment).
@@ -71,7 +72,7 @@ export function NewNote() {
   // The template: the one asked for, then the type's own, then the one used last for this type.
   useEffect(() => {
     if (!templates.data) return; const offered = (id: string | null | undefined) => (id && templates.data.forms.some((f) => f.id === id) ? id : undefined);
-    form.setFieldsValue({ template_form_id: offered(params.get('template')) ?? (goalId ? templates.data.forms.find((f) => f.key === 'note_dirt')?.id : undefined) ?? offered(templates.data.default_template_id) ?? offered(last.templates?.[type ?? '']) ?? '' });
+    form.setFieldsValue({ template_form_id: offered(wanted) ?? (goalId ? templates.data.forms.find((f) => f.key === 'note_dirt')?.id : undefined) ?? offered(templates.data.default_template_id) ?? offered(last.templates?.[type ?? '']) ?? '' });
   }, [templates.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (values: Values) => {
@@ -142,7 +143,7 @@ export function NewNote() {
               <LookupInput key={member.data?._name ?? ''} object="member" initialLabel={member.data?._name ?? undefined} onPick={() => form.setFieldsValue({ episode_id: undefined })} />
             </Form.Item>
             <Form.Item name="type" label="Note type" rules={[{ required: true, message: 'Note type is required.' }]}><PicklistInput picklist="note_type" /></Form.Item>
-            {!quick && type && (
+            {!quick && (type || wanted) && (
               <Form.Item name="template_form_id" label="Template" extra={templates.data && !offered.length ? (can('setup.customize') ? <a href="/notes/settings?tab=templates">No approved template. Approve templates</a> : 'No approved template') : undefined}>
                 <Select showSearch={searchBox(offered.length + 1)} loading={templates.isLoading} options={[{ value: '', label: 'No template' }, ...offered.map((f) => ({ value: f.id, label: f.name }))]} />
               </Form.Item>
