@@ -7,7 +7,7 @@ import { now } from '../lib/clock.js';
 import { logFailure } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { registerDdl } from '../platform/ddl.js';
-import { policyOf, type SecurityPolicy } from './policy.js';
+import type { SecurityPolicy } from './policy.js';
 
 registerDdl(
   `create table if not exists staff_device (id uuid primary key default gen_random_uuid(), user_id text not null, mark text not null, name text not null, first_seen_at timestamptz not null, last_seen_at timestamptz not null, ip text, place text, removed_at timestamptz, removed_by text)`,
@@ -164,8 +164,18 @@ export async function removeDevice(userId: string, id: string, by: { id: string;
   return d.name;
 }
 
-/** Whether the password opens a locked screen: not where the agency signs in with passkeys and the person has one, and not after too many wrong tries. */
-export async function passwordUnlocks(userId: string): Promise<boolean> {
-  if (await switchedOffByTries(userId, 'password') || !(await queryAs('sign-in', `select 1 from account where user_id = $1 and password is not null`, [userId])).length) return false; if (!(await waysOf(userId)).passkeys) return true;
-  return (await queryAs<{ settings: Record<string, unknown> }>('sign-in', `select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [userId])).every((a) => policyOf(a).passwordSignIn);
+/** Whether the password opens a locked screen. The lock asks for what the person signed in with: after a password (with or without a code) the password opens it, after a passkey only the passkey,
+ *  and after an agency's provider that provider. It gives back the same sign-in and no more: a place that asks for the passkey still asks for it. Never after too many wrong tries. */
+export async function passwordUnlocks(userId: string, sessionId: string): Promise<boolean> {
+  if (await switchedOffByTries(userId, 'password') || !(await queryAs('sign-in', `select 1 from account where user_id = $1 and password is not null`, [userId])).length) return false;
+  const fact = await factOf(sessionId); const keys = (await waysOf(userId)).passkeys > 0;
+  if (fact.method === 'sso') return !keys && !(await (await import('./sso.js')).askAgain(sessionId));
+  // How a sign-in was made is known for each one; if it ever is not, the stricter way holds.
+  return !keys || (fact.method !== null && !usedPasskey(fact));
+}
+
+/** The person used their own passkey after signing in another way: from now on this sign-in counts as one with it, for the lock too. */
+export async function confirmedByPasskey(sessionId: string, userId: string, credentialId: string): Promise<void> {
+  await queryAs('sign-in', `insert into session_fact (session_id, user_id, method, key_bound, at) values ($1, $2, 'passkey', $3, $4)
+    on conflict (session_id) do update set method = case when session_fact.method = 'sso' then 'sso' else 'passkey' end, second = case when session_fact.method = 'sso' then 'passkey' else session_fact.second end, key_bound = excluded.key_bound, fresh = case when session_fact.method = 'sso' then true else session_fact.fresh end`, [sessionId, userId, await boundKey(credentialId), now()]);
 }
