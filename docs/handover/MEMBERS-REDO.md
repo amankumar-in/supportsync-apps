@@ -5,7 +5,7 @@ Started from main `82e67a494`. Pull request 20 (the assessment by JahshuaSamuel)
 Other open branches, `claude/member-messages` (Home and member Messages) above all, have to join main before they go on.
 
 ## What changed for people
-- A member's page has eighteen places in a list at the left, each with a word that says how it stands, in place of tabs in tabs. On a phone the list opens from one line. The app's own menu folds to its icons beside it.
+- A member's page has eighteen places in a list at the left, each with a word that says how it stands, in place of tabs in tabs. On a phone the list opens from one line. A person in danger is a white card under the head with two buttons and the rest behind `…`; other notices are a row under the next step (`members/MemberNotice.tsx`). The app's own menu folds to its icons beside it.
 - The Overview says the one thing to do now, the way through the program, what is coming and the last contacts.
 - Add, Log a call and Message are on every place. Everything that can be added is in Add, with a search.
 - After signing, finishing or sending, a page says what comes next and leads there.
@@ -17,7 +17,7 @@ Other open branches, `claude/member-messages` (Home and member Messages) above a
 - Members list, by case, New member (with plan and case in one step), groups, to-dos, duplicates and the authorizations list are in the same look.
 
 ## Shared parts used as they are
-Frame, top bar, side menu, phone bar and Ask, `Page`, `Head`, `Panel`, `Notice`, `Nothing`, `MoreActions`, `Status`, `Face`, `DataTable`, `RecordForm`, `Drop`, `Icon`, the assessment's topics, tokens.css.
+Frame, top bar, side menu, phone bar and Ask, `Page`, `Head`, `Panel`, `Notice`, `Nothing`, `MoreActions`, `Status`, `Face`, `DataTable`, `RecordForm`, `Drop`, `Icon`, the assessment's topics, and the values of `styles/design.css`.
 
 ## Shared parts added, and what each was drawn after
 | Part | Where | Drawn after |
