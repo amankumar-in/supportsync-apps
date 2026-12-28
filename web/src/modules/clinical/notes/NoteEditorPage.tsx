@@ -27,7 +27,7 @@ import { cPost, errorText, useChart, useClinical, useClinicalSettings, useRefres
 import { focusFormField, useFormEvaluation } from '../FormRenderer';
 import { tr, type Answers } from '../forms-eval';
 import { NewReferralDrawer } from '../referrals/NewReferral';
-import { LoadError, memberPath, useAsk, usePickLabel } from '../shared';
+import { LoadError, MemberLink, useAsk, usePickLabel } from '../shared';
 import { useCorrections } from './Corrections';
 import { HEADER_LABELS, useMemberGoals, useNote, useNoteTemplates, type NoteView, type SignatureCheck, type NoteRow } from './data';
 import { AmendModal, ReferenceDrawer, SignDialog, VersionsDrawer } from './EditorParts';
@@ -200,7 +200,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, onDone }: { /** Si
   return (
     <div className="pl nt">
       <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions} reach={phone ? main : undefined}
-        tab="Note" about={<span className="pg-who"><span>{stands} · {note.number}</span>{note.member_id && <MemberFacts id={note.member_id} />}{about}{note.member_id && <Link to={memberPath(note.member_id)}>{who ? `${who}’s record` : 'Member’s record'}</Link>}{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
+        tab="Note" about={<span className="pg-who"><span>{stands} · {note.number}</span>{note.member_id && <MemberFacts id={note.member_id} />}{about}{note.member_id && <MemberLink id={note.member_id} name={who ? `${who}’s record` : undefined} />}{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       <Notice of={situations} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       <input ref={picker} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { void files(e.target.files); e.target.value = ''; }} />

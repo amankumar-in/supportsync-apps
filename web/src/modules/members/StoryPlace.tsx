@@ -24,7 +24,8 @@ const day = (d: string) => formatDate(d).replace(new RegExp(`, ${agencyToday().s
 
 /** The contacts of this month against what the agency asks for. What is still missing comes first, with the last day of the month; the next one only when the month is done. */
 function useContacts(d: Overview): [string, string?] {
-  const ep = d.episode!; const c = useCaseWork(ep.id).data?.program?.contacts; const now = c?.months.at(-1); const next = ep.next_contact_due ? `Next one by ${day(ep.next_contact_due)}` : undefined;
+  const ep = d.episode!; const work = useCaseWork(ep.id); const c = work.data?.program?.contacts; const now = c?.months.at(-1); const next = ep.next_contact_due ? `Next one by ${day(ep.next_contact_due)}` : undefined;
+  if (work.isLoading) return ['…'];
   if (!c || !now) return [ep.next_contact_due ? `By ${day(ep.next_contact_due)}` : 'None planned', ep.last_contact_on ? `Last on ${day(ep.last_contact_on)}` : undefined];
   const left = c.least - now.n; const [y, m] = d.today.split('-').map(Number); const end = new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10);
   return left > 0 ? [`${count(left, 'contact')} missing by ${day(end)}`, `${now.n} of ${c.least} made this month`] : [`${now.n} of ${c.least} made this month`, next];
@@ -34,7 +35,7 @@ function Now({ member, d }: { member: RecordRow; d: Overview }) {
   const ep = d.episode!; const id = String(member.id); const program = d.cases.find((c) => c.id === ep.id)?.program ?? 'The case'; const at = d.stages.findIndex((s) => s.state === 'current'); const contacts = useContacts(d); const { service } = d.authorizations; const path = usePath(id);
   const on = (key: string) => (key === 'enrolled' && ep.enrolled_on ? `Since ${day(ep.enrolled_on)}` : key === 'referral' ? (ep.key_dates ?? []).find((k) => /referral/i.test(k.label))?.on : undefined); const note = (key: string) => { const v = on(key); return v && /^\d{4}-/.test(v) ? day(v) : v; };
   const go = (words: string, place: Parameters<typeof memberAddress>[1]) => <Link to={memberAddress(id, place)}>{words}</Link>; const late = (due: string | null) => Boolean(due && due < d.today); const said = (due: string | null) => (due ? dueWords(due, d.today).words.replace(/^Today$/, 'today').replace(/^(?!Late|today)/, 'Due ').replace(/^today$/, 'Due today') : 'No day set');
-  const step = (key: string) => { const n = path.find((p) => p.key === key)?.note; return typeof n === 'string' && !/^Due /.test(n) ? n : undefined; };
+  const step = (key: string) => { const n = path.find((p) => p.key === key)?.note; return typeof n === 'string' && !/^(Due|Was due|Late)/.test(n) ? n : undefined; };
   return (
     <Panel title={program}>
       <Stages label="Where the case stands" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label, note: note(s.key) }))} />

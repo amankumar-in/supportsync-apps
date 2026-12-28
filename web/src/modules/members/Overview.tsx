@@ -40,7 +40,7 @@ function Steps({ id, path, lead }: { id: string; path: PathStep[]; lead: Overvie
   const how = (p: PathStep) => { const word = p.key === 'assessed' ? places?.assessments?.words : p.key === 'planned' ? places?.['care-plan']?.words : null; const said = typeof p.note === 'string' ? p.note : null; return word && said && !said.includes(word) && !/^(Signed|Approved)/.test(said) ? `${word}, ${said.charAt(0).toLowerCase()}${said.slice(1)}` : said ?? word ?? undefined; };
   const title = all ? 'The way through the program' : !left.length ? 'All steps are done' : rest.length < left.length ? (!rest.length ? 'This is the last step' : left[0]!.key === at ? 'After that' : 'Other steps') : count(left.length, 'step left', 'steps left');
   return (
-    <Panel title={title} extra={<Button type="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `See all ${path.length} steps`}</Button>}>
+    <Panel title={title} extra={<Button type="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `See all ${count(path.length, 'step')}`}</Button>}>
       {all ? <Path label="Steps of the program" items={path} /> : rest.length > 0 && <Rows label={title} items={rest.map((p) => ({ key: p.key, icon: SIGN[p.key], title: p.title, note: how(p), to: p.to }))} />}
     </Panel>
   );

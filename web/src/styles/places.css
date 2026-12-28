@@ -101,6 +101,7 @@
 .pp-head > div:first-child { flex: 1 1 var(--ss-card); min-width: 0; }
 .pp-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title, -0.02em); }
 .pp-head .pg-status { margin: 0; }
+.pp-head .pg-tag:not(.is-bad) { background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
 .pp-about { margin-top: var(--ss-2); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 /* In that frame links are ink, what is missing is a list of plain lines, and a warning is a gray block with a red sign, as everywhere on a member. */
 .is-paper .plc-main :is(.pl-fix, .pg-side a, .pp-about a, .pl-step a, .pl-lock a):not(.ant-btn) { color: var(--ss-ink); text-decoration: underline; text-decoration-color: var(--ss-edge); text-underline-offset: 3px; }
@@ -116,6 +117,8 @@
   .plc-page > .plc-main > .pp-head { margin-bottom: var(--ss-4); }
   .is-paper .pl > .dc { padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
   .is-paper .pg-notice.is-bad { background: var(--ss-surface-raised); }
+  .pp-head > div:first-child { flex-basis: calc(var(--ss-places) / 2); }
+  .pp-head .pg-tag:not(.is-bad) { background: var(--ss-surface-raised); }
   .pp-head h2 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .plc-more { background: var(--ss-surface-raised); }
   .plc.is-one > .plc-page { display: block; padding: 0; border-radius: 0; background: none; box-shadow: none; }

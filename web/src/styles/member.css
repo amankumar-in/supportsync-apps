@@ -67,6 +67,7 @@
 .plc.is-one .pg-panel > header h2 { font-size: var(--ss-text-section); }
 .plc.is-one .plc-page :is(.plc-part, .plc-stack, .mo, .pg-main) > .ant-skeleton { padding: 0; background: none; box-shadow: none; }
 .plc.is-one .plc-page .pg-notice { margin: 0; }
+.plc.is-one .plc-page .pg-notice:is(.is-warn, .is-info) { background: var(--ss-surface-sunken); }
 /* Rows without lines between them: their distance tells them apart. */
 .plc.is-one :is(.cd-rows, .cd-path) > li + li::before { content: none; }
 .plc.is-one .cd-row { gap: var(--ss-16); min-height: var(--ss-48); }
@@ -96,7 +97,7 @@
 
 @media (max-width: 600px) {
   /* The person's own line takes the place of the bar of the app; search and the bell are on Home and on every list. */
-  .fr-body:has(.mt) > .fr-top, .fr-body:has(.mt) > .ss-content > .fr-tabs { display: none; }
+  .fr-body:has(.mt, .is-paper) > .fr-top, .fr-body:has(.mt, .is-paper) > .ss-content > .fr-tabs { display: none; }
   .fr-body > .ss-content:has(.rc-placed, .rc-coming) { background: var(--ss-surface-sunken); }
   .rc-placed.ss-page { padding-top: 0; }
   /* White from edge to edge: who this is, the signs, and under them the one button that leads to every place. */
@@ -113,6 +114,7 @@
   .mt-at > button { display: inline-flex; align-items: center; gap: var(--ss-8); height: 36px; padding: 0 var(--ss-16) 0 var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font: inherit; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); cursor: pointer; }
   .plc.is-one .cd-chip { min-height: 36px; padding-inline: var(--ss-16); background: var(--ss-surface-raised); font-size: var(--ss-text-body); }
   .plc.is-one .cd-chip.is-on { background: var(--ss-ink); }
+  .plc.is-one .plc-main > .plc-parts > .pg-notice, .is-paper .pg-notice:is(.is-warn, .is-info) { background: var(--ss-surface-raised); }
   .mt-says { margin-bottom: var(--ss-12); font-size: var(--ss-text-small); }
   .mt-sheet { width: auto; max-height: none; gap: var(--ss-20); }
   .mt-act { min-height: 48px; padding-inline: 0; }
