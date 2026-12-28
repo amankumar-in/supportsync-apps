@@ -11,7 +11,6 @@ import { Bundled } from './Bundled';
 import { Clear } from './Clear';
 import { Fixes } from './Fixes';
 import { groupTasks } from './grouping';
-import { ListFoot, UpNext, type DayCounts } from './UpNext';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -23,7 +22,7 @@ import { ListHead, ListSearch, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { MyTasks, type MyFilter, type MyLayout, type MyShow, type MySort } from './MyTasks';
 import { Deleted, Workload } from './TaskExtras';
 import { Face } from '../../ui/Face';
-import { TaskSummaryButton } from './Summary';
+import { TaskSummaryButton, useTaskSummary } from './Summary';
 import { TaskCreate } from './TaskCreate';
 import { TaskDrawer } from './TaskDrawer';
 import { useSize } from '../../ui/size';
@@ -92,7 +91,7 @@ export function TasksPage() {
   usePrintTasks(openId);
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<Queues>('/api/tasks/queues'), refetchInterval: 60_000, enabled: mayTasks });
   // What is due today or late, in the order a person would take it.
-  const { run, start } = useRun(); const dueNow = can('task.edit') ? queues.data?.mine.now ?? [] : [];
+  const summary = useTaskSummary('first'); const { run, start } = useRun(); const dueNow = can('task.edit') ? queues.data?.mine.now ?? [] : [];
   const supervisor = Boolean(queues.data?.canRoute);
   const queue = queues.data?.queues.find((q) => q.id === queueId);
 
@@ -107,7 +106,7 @@ export function TasksPage() {
   const withOthers = show !== 'completed' && !narrowed; const together = kind === 'all' && withOthers;
   const everything = (queues.data?.mine.open ?? 0) + waitingRows.approvals.length + waitingRows.fixes.length - (mayTasks ? waitingRows.same.length : 0);
   // The buttons count what the list shows: the tasks as the status, the search and the filters leave them, said by the list itself.
-  const [tally, setTally] = useState<{ kept: number; hidden: number; day: DayCounts } | null>(null); const usual = !narrowed && show === 'incomplete' && !params.get('q');
+  const [tally, setTally] = useState<{ kept: number; hidden: number } | null>(null); const usual = !narrowed && show === 'incomplete' && !params.get('q');
   const tasksNow = tally?.kept ?? (usual ? queues.data?.mine.open : undefined); const sameNow = withOthers ? tally?.hidden ?? (usual && mayTasks ? same.length : 0) : 0;
   // The parts add up to All: a task that an approval or a fix stands for is counted there, not under Tasks.
   const others = tasksNow === undefined ? undefined : tasksNow - sameNow;
@@ -148,10 +147,12 @@ export function TasksPage() {
       {filtered > 0 && <Button type="link" onClick={() => set({ type: null, priority: null, due: null, show: null, sort: null, group: null, then: null })}>Clear filters</Button>}
     </div>
   );
+  // The kinds are named only when there is something of them; with tasks alone the title says it all.
+  const several = view === 'my' && (kind !== 'all' || waitingRows.approvals.length + waitingRows.fixes.length > 0);
   // The lists of tasks are the views of this one page (Attio: "My tasks" with its arrow): mine, the team's queues, and what I asked for or approve.
   const waitingOn = (key: string) => (key === 'scheduling' ? waiting('booking', 'time_off') : key === 'releases' ? toRelease : 0);
   const lists = [
-    { key: 'my', name: 'My tasks', count: queues.data || !mayTasks ? everything : undefined },
+    { key: 'my', name: 'My tasks', count: !several && (queues.data || !mayTasks) ? everything : undefined },
     ...(queues.data?.queues ?? []).map((q) => ({ key: `queue:${q.id}`, name: q.name, count: q.open || undefined })),
     supervisor && { key: 'unassigned', name: 'Unassigned', count: queues.data?.unassigned || undefined },
     supervisor && { key: 'workload', name: 'Workload' },
@@ -166,7 +167,7 @@ export function TasksPage() {
   const tasksShown = view === 'my' && mayTasks && (kind === 'all' || kind === 'task');
   const layouts = [['list', 'List'], ['board', 'Board'], ['calendar', 'Calendar'], ['timeline', 'Timeline']] as const;
   // Beside the title on a computer, over the list on a phone: one row, never two rows of pills.
-  const kinds = view === 'my' && <States value={kind} go={(v) => set({ kind: v === 'all' ? null : v, ...(v === 'approve' || v === 'fix' ? { type: null, priority: null, due: null, show: null } : {}) })} options={[mayTasks && { value: 'all', label: 'All', count: counts.all }, mayTasks && { value: 'task', label: 'Tasks', count: counts.task }, { value: 'approve', label: 'To approve', count: counts.approve }, (waitingRows.fixes.length > 0 || kind === 'fix') && { value: 'fix', label: 'To fix', count: counts.fix }]} />;
+  const kinds = several && <States value={kind} go={(v) => set({ kind: v === 'all' ? null : v, ...(v === 'approve' || v === 'fix' ? { type: null, priority: null, due: null, show: null } : {}) })} options={[mayTasks && { value: 'all', label: 'All', count: counts.all }, kind === 'task' && { value: 'task', label: 'Tasks', count: counts.task }, (found.approvals.length > 0 || kind === 'approve') && { value: 'approve', label: 'To approve', count: counts.approve }, (waitingRows.fixes.length > 0 || kind === 'fix') && { value: 'fix', label: 'To fix', count: counts.fix }]} />;
   const find = view === 'my' && <ListSearch what="tasks" value={typed} onChange={setTyped} open={phone} />;
   // A phone looks for a word in the same panel as the filters: the top bar has the one search sign.
   const set_ = filtered + (phone && typed.trim() ? 1 : 0);
@@ -177,6 +178,8 @@ export function TasksPage() {
         view={<ViewSwitch label="List" views={lists} value={view === 'queue' ? `queue:${queueId}` : view} onChange={(key) => go(key === 'my' ? {} : key.startsWith('queue:') ? { view: 'queue', queue: key.slice(6) } : key === 'person' || key === 'member' ? { view: key, person: personId || null, member: params.get('member') } : { view: key })} />}
         actions={<>
           <MoreActions items={[
+            ...(tasksShown && dueNow.length > 0 && !run ? [{ key: 'queue', label: 'Go through due tasks one by one', onClick: () => start(dueNow) }] : []),
+            ...(tasksShown && dueNow.length > 0 && summary.item ? [summary.item] : []),
             ...(tasksShown && small ? layouts.filter(([l]) => l !== layout).map(([l, name]) => ({ key: `layout-${l}`, label: `Show as ${name.toLowerCase()}`, onClick: () => set({ layout: l === 'list' ? null : l }) })) : []),
             ...(tasksShown && layout === 'list' ? [{ key: 'select', label: selecting ? 'Stop selecting' : 'Select tasks', onClick: () => setSelecting(!selecting) }] : []),
             ...(tasksShown && phone && layout === 'list' ? [{ key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange sections and tasks', onClick: () => setArranging(!arranging) }] : []),
@@ -193,7 +196,6 @@ export function TasksPage() {
       </ListHead>
       <h2 className="tk-print-title">{title}</h2>
       {phone && view === 'member' && member && <Link to={`/o/member/${member.id}`} className="tk-about"><Face name={String(member._name)} size="head" /><strong>{String(member._name)}</strong><Icon name="right" size={20} /></Link>}
-      {tasksShown && layout === 'list' && !beside && !phone && dueNow.length > 0 && <UpNext day={tally?.day} fix={together ? found.fixes.length : 0} approve={together ? found.approvals.length : 0} onStart={run ? undefined : () => start(dueNow)} />}
       {phone && view === 'my' && <div className="tk-kinds">{kinds}{filterButton}</div>}
       {view === 'my' && (kind === 'all' || (kind === 'approve' && counts.approve > 0)) && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
       <BesideTask value={pane}>
@@ -202,7 +204,7 @@ export function TasksPage() {
           {view === 'my' ? <>
             {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : kind === 'fix' && size === 'web' && found.fixes.length > 0 ? <Fixes fixes={found.fixes} onTask={choose} /> : (kind === 'approve' || kind === 'fix') && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
             {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && (kind === 'approve' && waiting('reviews') > 0 ? <Clear title={`${waiting('reviews')} for your review`} action={<Link to="/supervision"><Button type="primary">Open supervision</Button></Link>} /> : <Clear title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />)}
-            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks onStart={run || !dueNow.length ? undefined : () => start(dueNow)} waiting={together && !apart && !waitingRows.failed && found.approvals.length + found.fixes.length > 0 ? <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden, day) => setTally({ kept, hidden, day })} same={same} hide={withOthers} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={shown ?? null} onOpen={choose} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
+            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks waiting={together && !apart && !waitingRows.failed && found.approvals.length + found.fixes.length > 0 ? <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden) => setTally({ kept, hidden })} same={same} hide={withOthers} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={shown ?? null} onOpen={choose} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
             {/* Beside a board, a calendar or a timeline the approvals and fixes stand under it. */}
             {together && apart && !waitingRows.failed && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
           </>
@@ -215,7 +217,6 @@ export function TasksPage() {
                     : view === 'scheduling' || view === 'releases' || view === 'services' ? <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>{view === 'scheduling' ? <SchedulingRequests /> : view === 'releases' ? <ReportReleases /> : <MyServices />}</Suspense>
                     : view === 'member' && memberId ? <MemberList memberId={memberId} openId={shown ?? null} onOpen={choose} />
                       : null}
-          {beside && tasksShown && dueNow.length > 0 && <ListFoot onStart={run ? undefined : () => start(dueNow)} />}
         </section>
         {beside && <div className="ss-contents" onInputCapture={typing}>{shown ? <TaskDrawer pane key={shown} taskId={shown} onClose={() => open(null)} onComplete={(t) => { void actions.complete(t).then(() => open(null)); }} onChanged={actions.refresh} onOpenTask={choose} onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} /> : <section className="tk-pane"><Skeleton active /></section>}</div>}
       </div>
@@ -223,7 +224,7 @@ export function TasksPage() {
       <TaskDrawer taskId={beside ? null : openId} onClose={() => open(null)} onChanged={actions.refresh} onOpenTask={(id) => open(id)}
         onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} />
       {requestId && <RequestPanel id={requestId} onClose={() => set({ request: null })} actions={approving} />}
-      {approving.element}
+      {approving.element}{summary.element}
       <TaskCreate open={creating} due={createDue} onClose={() => { setCreating(false); setCreateDue(null); }} onCreated={(id) => { actions.refresh(); open(id); }} queueId={view === 'queue' ? queueId : null} memberId={view === 'member' ? memberId : null} />
     </Page>
   );

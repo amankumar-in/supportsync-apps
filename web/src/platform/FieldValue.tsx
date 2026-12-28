@@ -2,7 +2,7 @@ import { showRecordPanel } from './record-panels';
 import { lazy, Suspense } from 'react';
 import { Presence } from './Presence';
 import { cinNote } from '../lib/cin';
-import { dialOf, phoneNotes } from '../lib/phone-note';
+import { noteLook, dialOf, phoneNotes } from '../lib/phone-note';
 import { Dial } from './Dial';
 import { Stars } from './Stars';
 import { ListNames } from './ListInput';
@@ -108,7 +108,7 @@ export function FieldValue({ field, record, compact, plain }: { field: FieldDef;
       // A record page asks how the call went as soon as its own number is dialed (ActivityTimeline).
       const link = <a href={`tel:${String(value)}`} data-dial={record.id} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
       const notes = phoneNotes(record, field.key);
-      return notes.length ? <span>{link} <span className="ss-phone-note">{notes.join(', ')}</span></span> : link;
+      return notes.length ? <span>{link} <span className={noteLook(notes)}>{notes.join(', ')}</span></span> : link;
     }
     case 'url': return <a href={String(value)} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{String(value).replace(/^https?:\/\//, '')}</a>;
     case 'richtext':

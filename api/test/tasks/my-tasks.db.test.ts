@@ -50,11 +50,14 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
     return board.sections.find((s) => s.id === placed?.sectionId)?.name ?? null;
   };
 
-  it('has the four built-in sections; a new assignment lands in Recently assigned', async () => {
+  it('has the four built-in sections; a new assignment stands with its date, and without one in Recently assigned', async () => {
     const board = await my.myBoard(ana, { show: 'incomplete' });
-    expect(board.sections.map((s) => s.name)).toEqual(['Recently assigned', 'Do today', 'Next 7 days', 'Do later']);
+    expect(board.sections.map((s) => s.name)).toEqual(['Do today', 'Next 7 days', 'Recently assigned', 'Do later']);
     const task = await engine.createRecord(admin, 'task', { subject: 'Zztest call the member', assignee_id: ana.user.id, due_date: '2027-03-20' });
-    expect(await sectionOf(ana, task.id)).toBe('Recently assigned');
+    expect(await sectionOf(ana, task.id)).toBe('Do later');
+    expect((await my.myBoard(ana, { show: 'incomplete' })).placements.find((p) => p.taskId === task.id)?.isNew).toBe(true);
+    const open = await engine.createRecord(admin, 'task', { subject: 'Zztest without a date', assignee_id: ana.user.id });
+    expect(await sectionOf(ana, open.id)).toBe('Recently assigned');
     const near = await engine.createRecord(admin, 'task', { subject: 'Zztest call the county', assignee_id: ana.user.id, due_date: '2027-03-04' });
     expect(await sectionOf(ana, near.id)).toBe('Next 7 days'); // due in three days: the section says what it holds
     // Only my own tasks: Ben sees nothing of Ana's.

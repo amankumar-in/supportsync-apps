@@ -50,9 +50,16 @@ function shared(messages: string[]): { head: string; own: string[] } {
   return { head, own: words.map((w) => w.filter((_, i) => !same[i]).join(' ')) };
 }
 
+/** A billing fix as its row says it: what to do, starting with a verb. The reason stands with it where it is opened. A code without a line here keeps its reason. */
+const TO_DO: Record<string, string> = {
+  authorization_to_link: 'Link services to their authorization', no_authorization: 'Request an authorization for these services', outside_authorization_dates: 'Check the dates of the authorization', authorization_units_used_up: 'Check the units left on the authorization', authorization_other_provider: 'Check the provider on the authorization',
+  note_not_signed: 'Sign the note', minutes_missing: 'Add minutes to the note', missing_diagnosis: 'Add a diagnosis to the note', invalid_diagnosis: 'Correct the diagnosis on the note', place_of_service_unmapped: 'Add the place of service', participation_evidence: 'Add proof that the member took part',
+  member_address_incomplete: 'Complete the member’s address', member_not_enrolled: 'Finish the enrollment', coverage_not_verified: 'Check coverage', coverage_conflict: 'Review the coverage change', consent_missing: 'Get the missing consent',
+};
+export const doOf = (code: string, words: string) => TO_DO[code] ?? firstOf(words);
+
 /** The reason alone; what to do about it is said where it is fixed. */
 export const firstOf = (words: string) => words.split(/(?<=[a-z0-9])\. /)[0]!.replace(/\.$/, '');
-export const restOf = (words: string) => words.split(/(?<=[a-z0-9])\. /).slice(1).join('. ');
 /** The fixes by what causes them, each with the sentence they share. */
 export const causesOf = (fixes: Fix[]) => { const by = new Map<string, Fix[]>(); for (const f of fixes) { const key = `${f.code}:${f.message.split(' ').length}`; by.set(key, [...(by.get(key) ?? []), f]); } return [...by].map(([key, group]) => [key, group, shared(group.map((f) => f.message))] as const); };
 
@@ -96,7 +103,7 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
               <div className="tk-row tk-row-wait tk-cause">
                 <span className="tk-check-gap" aria-hidden /><span className="tk-face" aria-hidden><span className="tk-mark is-warm"><Icon name="billing" size={16} /></span></span>
                 <button type="button" className="tk-main" aria-expanded={shown} onClick={() => setOpened(opened.includes(code) ? opened.filter((c) => c !== code) : [...opened, code])}>
-                  <span className="tk-subject l-cut" title={said.head}>{firstOf(said.head)}</span>
+                  <span className="tk-subject l-cut" title={said.head}>{doOf(group[0]!.code, said.head)}</span>
                   <span className="tk-meta"><span>Billing fix</span><span>{count(group.length, 'charge')}</span>{phone && <span>{held(oldest)}</span>}</span>
                 </button>
                 {day(held(oldest))}

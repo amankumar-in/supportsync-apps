@@ -2,8 +2,6 @@
 // arrange (Recently assigned, Do today, Next 7 days, Do later and my own), shown as a list, a board or a month calendar.
 // Dates move tasks up on their own (the server decides where each task sits); I can drag a task anywhere, or use its
 // menu to move it without dragging.
-import { TaskSummaryButton } from './Summary';
-import { LeadTask, type DayCounts } from './UpNext';
 import { useSize } from '../../ui/size';
 import { agencyToday, count } from '../../lib/format';
 import { DeleteOutlined, DownOutlined, EditOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
@@ -30,7 +28,7 @@ export type MyLayout = 'list' | 'board' | 'calendar' | 'timeline';
 export type MyShow = 'incomplete' | 'completed' | 'all';
 export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'updated' | `own:${string}`;
 interface Section { id: string; name: string; builtin: string | null; position: number }
-interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
+interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number; /** Given to this person in the last days, by somebody else or by a rule. */ isNew?: boolean }>; today: string }
 
 const SAFETY = 'safety'; const READ = 'read'; const OVERDUE = 'overdue'; const fixed = (id: string) => id === OVERDUE || id === SAFETY || id === READ; const STEP = 100;
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -43,7 +41,7 @@ const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, 
 };
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
-export function MyTasks({ waiting, layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide, same, onCount, onStart }: { /** The queue of the day, offered on the first card of a phone. */ onStart?: () => void; /** The rows of approvals and fixes, placed among the sections of the list. */ waiting?: ReactNode; /** How many tasks the status, the search and the filters leave, and how many of them are `same`. */ onCount?: (kept: number, same: number, day: DayCounts) => void; /** Tasks that an approval or a billing fix about the same record stands for: counted always, left out with `hide`. */ same?: string[]; /** Leave the `same` tasks out: their other row is in the list. */ hide?: boolean; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
+export function MyTasks({ waiting, layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide, same, onCount }: { /** The rows of approvals and fixes, placed among the sections of the list. */ waiting?: ReactNode; /** How many tasks the status, the search and the filters leave, and how many of them are `same`. */ onCount?: (kept: number, same: number) => void; /** Tasks that an approval or a billing fix about the same record stands for: counted always, left out with `hide`. */ same?: string[]; /** Leave the `same` tasks out: their other row is in the list. */ hide?: boolean; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
   const { meta, option, object } = useMeta();
   const { message, modal } = App.useApp();
   const actions = useTaskActions(onOpen);
@@ -87,7 +85,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     const map = new Map<string, Array<TaskRow & { _pos: number }>>();
     for (const p of board.data?.placements ?? []) {
       const t = rows.get(p.taskId);
-      if (t) map.set(p.sectionId, [...(map.get(p.sectionId) ?? []), { ...t, _pos: p.position }]);
+      if (t) map.set(p.sectionId, [...(map.get(p.sectionId) ?? []), { ...t, _pos: p.position, _new: p.isNew }]);
     }
     // What is late or due today is seen first, whatever section it sits in: late in its own group on top, today's under Today.
     if (show !== 'completed') {
@@ -109,14 +107,12 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     return Object.assign(map, { kept: passing.length, hidden: twice });
   }, [tasks.data, board.data, sort, filter, show, hide, same]);
   const loaded = Boolean(tasks.data && board.data); const { kept, hidden } = bySection;
-  // The band over the list says the same numbers as the heads of the sections.
-  const todayKey = board.data?.sections.find((s) => s.builtin === 'today')?.id; const inSection = (id?: string) => (id ? bySection.get(id)?.length ?? 0 : 0); const urgentNow = inSection(SAFETY); const readNow = inSection(READ); const lateNow = inSection(OVERDUE); const todayNow = inSection(todayKey);
-  useEffect(() => { if (loaded) onCount?.(kept, hidden, { urgent: urgentNow, read: readNow, late: lateNow, today: todayNow }); }, [loaded, kept, hidden, urgentNow, readNow, lateNow, todayNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const todayKey = board.data?.sections.find((s) => s.builtin === 'today')?.id;
+  useEffect(() => { if (loaded) onCount?.(kept, hidden); }, [loaded, kept, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first row of the list: open beside it on a computer, a card of its own over it on a phone.
   const leading = [SAFETY, READ, OVERDUE, todayKey, ...(board.data?.sections ?? []).map((s) => s.id)].map((k) => (k ? bySection.get(k)?.[0] : undefined)).find(Boolean);
   useLeading(loaded ? leading?.id ?? null : undefined);
   const phone = useSize() === 'phone'; const beside = useNarrow() && !phone; const [empties, setEmpties] = useState(false); const [column, setColumn] = useState<string | null>(null);
-  const lead = phone && layout === 'list' && !group && !selecting && show === 'incomplete' ? bySection.get(OVERDUE)?.[0] ?? (inSection(SAFETY) + inSection(READ) ? undefined : bySection.get(todayKey ?? '')?.[0]) : undefined;
   useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
@@ -127,8 +123,8 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
   const read = bySection.get(READ)?.length ? [{ id: READ, name: 'Messages to read first', builtin: READ, position: 0 }] : [];
   const late = bySection.get(OVERDUE)?.length ? [{ id: OVERDUE, name: 'Late', builtin: OVERDUE, position: 0 }] : [];
   const ordered: Section[] = [...urgent, ...read, ...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
-  // What waits for an approval or a fix stands under danger and what is late, above the person's own sections.
-  const firstOwn = ordered.findIndex((s) => !fixed(s.id));
+  // What waits for an approval or a fix stands under what is late and what is due today.
+  const firstOwn = ordered.findIndex((s, i) => !fixed(s.id) && s.builtin !== 'today' && i > 0);
   const movable = sections.filter((s) => s.builtin !== 'today');
 
   const place = async (taskId: string, sectionId: string, beforeId?: string) => {
@@ -337,12 +333,12 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
 
   const without = ordered.filter((s) => !fixed(s.id) && !bySection.get(s.id)?.length).length;
   return (
-    <>{lead && <LeadTask subject={lead.subject} who={(lead._labels as Record<string, string | null> | undefined)?.member_id ?? null} late={lead.due_date && lead.due_date < today ? `${count(dayjs(today).diff(dayjs(lead.due_date), 'day'), 'day')} late` : 'Today'} more={lead.priority && lead.priority !== 'normal' ? `${label('priority', lead.priority)} priority` : null} onOpen={() => onOpen(lead.id)} onStart={onStart} />}
+    <>
     <div className="tk-list tk-list-my">
       {bar}{cut}
       {/* With something to approve or to fix the list is not empty: its rows lead, and nothing is said above them. */}
       {total === 0 && show === 'incomplete' && !waiting ? <Clear title="No tasks assigned" /> : ordered.map((s, at) => {
-        const whole = bySection.get(s.id) ?? []; const list = lead ? whole.filter((t) => t.id !== lead.id) : whole;
+        const whole = bySection.get(s.id) ?? []; const list = whole;
         const closed = collapsed.includes(s.id);
         if (s.id === OVERDUE && !list.length) return <Fragment key={s.id}>{at === firstOwn && waiting}</Fragment>;
         const due = s.builtin === 'today' ? today : null;
@@ -379,6 +375,6 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
       {beside && without > 0 && <Button type="text" onClick={() => setEmpties(!empties)} className="tk-add-section">{empties ? 'Hide empty sections' : `Show ${count(without, 'empty section')}`}</Button>}
       </div>
     </div>
-    {lead && <div className="tk-after"><TaskSummaryButton purpose="first" /></div>}</>
+    </>
   );
 }

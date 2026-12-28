@@ -32,11 +32,13 @@ registerDdl(
 );
 
 export const BUILTIN = [
-  { key: 'recent', name: 'Recently assigned' }, { key: 'today', name: 'Do today' }, { key: 'upcoming', name: 'Next 7 days' }, { key: 'later', name: 'Do later' },
+  { key: 'today', name: 'Do today', at: 2000 }, { key: 'upcoming', name: 'Next 7 days', at: 3000 }, { key: 'recent', name: 'Recently assigned', at: 3500 }, { key: 'later', name: 'Do later', at: 4000 },
 ] as const;
 /** The names these sections had before, so that whoever never renamed one gets today's name. */
 const EARLIER: Record<string, string[]> = { today: ['Today'], upcoming: ['Upcoming', 'Do next week'], later: ['Later'] };
 type Builtin = typeof BUILTIN[number]['key'];
+/** Where Recently assigned stood when it led the list. Whoever never moved it gets today's order: late, today, the next 7 days, then the rest. */
+const LED = 1000; const NEW_DAYS = 2;
 export interface Section { id: string; name: string; builtin: Builtin | null; position: number }
 
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -45,11 +47,13 @@ const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`)
 export async function sectionsOf(ctx: Ctx): Promise<Section[]> {
   const existing = await query<Section>(`select id, name, builtin, position from task_section where agency_id = $1 and user_id = $2 order by position, created_at`, [ctx.agency.id, ctx.user.id]);
   for (const s of existing) { const b = BUILTIN.find((x) => x.key === s.builtin); if (b && EARLIER[b.key]?.includes(s.name)) { await query(`update task_section set name = $2 where id = $1 and agency_id = $3`, [s.id, b.name, ctx.agency.id]); s.name = b.name; } }
+  const led = existing.find((s) => s.builtin === 'recent' && Number(s.position) === LED);
+  if (led) { await query(`update task_section set position = $2 where id = $1 and agency_id = $3`, [led.id, 3500, ctx.agency.id]); return sectionsOf(ctx); }
   const missing = BUILTIN.filter((b) => !existing.some((s) => s.builtin === b.key));
   if (!missing.length) return existing;
-  for (const [i, b] of BUILTIN.entries()) {
+  for (const b of BUILTIN) {
     if (!missing.some((m) => m.key === b.key)) continue;
-    await query(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,$3,$4,$5) on conflict do nothing`, [ctx.agency.id, ctx.user.id, b.name, b.key, (i + 1) * 1000]);
+    await query(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,$3,$4,$5) on conflict do nothing`, [ctx.agency.id, ctx.user.id, b.name, b.key, b.at]);
   }
   return sectionsOf(ctx);
 }
@@ -66,7 +70,7 @@ function byDate(due: string | null, start: string | null, today: string): Builti
 /**
  * Where each of my tasks sits. A placement a person made is kept, except that the date moves a task up out of
  * Recently assigned, Upcoming or Later (never down, and never out of a custom section). Tasks never placed go by date,
- * and undated ones to Later.
+ * and undated ones to Later. A new assignment with a date stands with its date at once and is marked as new; without one it waits in Recently assigned.
  */
 export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed' | 'all' }) {
   const sections = await sectionsOf(ctx);
@@ -88,15 +92,16 @@ export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed
     // A snoozed task is not of today until its day comes, as on Home.
     if (r.snoozed) { if (!placed || placed.builtin === 'today') section = byKey.get('upcoming')!; }
     else if ((!placed || placed.builtin) && first && first < today) section = byKey.get('today')!;
+    else if (placed?.builtin === 'recent' && !r.by_person && first) section = byKey.get(byDate(r.due, r.start, today) ?? 'later')!;
     else if (placed?.builtin && placed.builtin !== 'today' && r.placed_on) {
       const d = [r.due, r.start].filter(Boolean).sort()[0] ?? null;
       if (d) {
         const todayFrom = d; const upcomingFrom = addDays(d, -7);
         if (today >= todayFrom && (r.placed_on < todayFrom || !r.by_person)) section = byKey.get('today')!;
-        else if (today >= upcomingFrom && (placed.builtin === 'later' ? r.placed_on < upcomingFrom : placed.builtin === 'recent' && !r.by_person)) section = byKey.get('upcoming')!;
+        else if (today >= upcomingFrom && placed.builtin === 'later' && r.placed_on < upcomingFrom) section = byKey.get('upcoming')!;
       }
     }
-    return { taskId: r.id, sectionId: section.id, position: placed && section.id === placed.id ? Number(r.position ?? 0) : 0 };
+    return { taskId: r.id, sectionId: section.id, position: placed && section.id === placed.id ? Number(r.position ?? 0) : 0, isNew: r.by_person === false && r.placed_on !== null && r.placed_on > addDays(today, -NEW_DAYS) };
   });
   return { sections, placements, today };
 }
@@ -151,7 +156,7 @@ export function installMyTasks(): void {
     let sectionId = section?.id;
     if (!sectionId) {
       // Their sections are made the first time they open My tasks; make Recently assigned now so the task lands there.
-      const [made] = await query<{ id: string }>(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,'Recently assigned','recent',1000) on conflict (agency_id, user_id, builtin) do update set name = task_section.name returning id`, [event.ctx.agency.id, assignee]);
+      const [made] = await query<{ id: string }>(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,'Recently assigned','recent',3500) on conflict (agency_id, user_id, builtin) do update set name = task_section.name returning id`, [event.ctx.agency.id, assignee]);
       sectionId = made!.id;
     }
     await query(`insert into task_placement (agency_id, user_id, task_id, section_id, position, placed_at, by_person) values ($1,$2,$3,$4,$5,$6, false)

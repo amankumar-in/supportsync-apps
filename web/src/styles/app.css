@@ -26,7 +26,7 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-rating { font-size: inherit; white-space: nowrap; }
 .ss-nowrap { white-space: nowrap; }
 .ss-empty { color: var(--ant-color-text-tertiary); }
-.ss-phone-note { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.ss-phone-note { color: var(--ss-bad); font-weight: var(--ss-weight-strong); } .ss-phone-note.is-mild { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-medium); }
 .ss-field-note { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 .ss-did-you-mean { padding: 0; height: auto; font-weight: var(--ss-weight-strong); vertical-align: baseline; }
 .ss-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ant-margin-sm); }

@@ -2002,13 +2002,10 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 
 /* ==== 6. A list of work ====
    The one large line over it, its days, and its panel made of cards. The rows stand in tasks.css. */
-:root .tk-up { display: flex; align-items: end; justify-content: space-between; gap: var(--ss-12) var(--ss-20); margin-block: var(--ss-16) var(--ss-20); color: var(--ss-ink); }
-:root .tk-page .tk-up .tk-up-do > .ant-btn:not(.tk-up-go), :root .tk-page .tk-up .tk-up-do > .ant-btn:not(.tk-up-go):hover { height: var(--ss-control-touch); border-color: transparent; background: none; color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); box-shadow: none; }
-:root .tk-page .tk-up .tk-up-do > .tk-up-go.ant-btn { height: var(--ss-control-touch); padding-inline: var(--ss-24); }
 :root .tk-page .tk-card { position: relative; gap: var(--ss-16); padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 :root .tk-drawer .ant-drawer-body { padding: var(--ss-8) var(--ss-24) var(--ss-24); }
 :root .tk-drawer .ant-drawer-header { border-bottom: 0; }
-:root .tk-drawer .ant-drawer-footer { padding: var(--ss-12) var(--ss-16) var(--ss-16); border-top: 0; box-shadow: var(--ss-shadow-lift); }
+:root .tk-drawer .ant-drawer-footer { position: relative; z-index: var(--ss-layer-2); padding: var(--ss-12) var(--ss-16) var(--ss-16); border-top: 0; box-shadow: var(--ss-shadow-lift); }
 :root .tk-part { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); min-width: 0; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 :root .tk-part .tk-detail-title.ant-input { padding: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); }
 @media (min-width: 601px) {
@@ -2017,8 +2014,6 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 }
 @media (max-width: 600px) {
   :root .tk-page .tk-filter-button.ant-btn { position: relative; flex: none; width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-radius: 50%; background: var(--ss-surface-raised); color: var(--ss-ink); }
-  :root .tk-up { flex-wrap: wrap; margin-block: var(--ss-12) var(--ss-16); padding-inline: var(--ss-4); }
-  :root .tk-page .tk-up .tk-up-do > .ant-btn:not(.tk-up-go) { padding-inline: 0; }
   :root .tk-page .tk-row-wait > .tk-wait-act a > .ant-btn { height: var(--ss-32); padding-inline: 0; }
   :root .tk-drawer .ant-drawer-body { padding: var(--ss-4) var(--ss-20) var(--ss-24); }
 }
@@ -2038,16 +2033,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 :root .tk-causes b { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-coral-text); }
 :root .tk-causes p { margin: 0; color: var(--ss-ink); } :root .tk-causes small { display: block; margin-top: var(--ss-4); font-size: var(--ss-text-small); line-height: 1.6; color: var(--ant-color-text-secondary); }
 :root .tk-pane-do .ant-btn { height: var(--ss-control-touch); }
-:root .tk-foot { position: sticky; bottom: 0; z-index: var(--ss-layer-1); display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); padding: var(--ss-12) var(--ss-20); border-top: 1px solid var(--ss-line); background: var(--ss-surface-raised); }
-:root .tk-foot > .ant-btn.ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
-:root .tk-first { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-16) var(--ss-12); align-items: start; margin-block: var(--ss-4) var(--ss-16); padding: var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); color: var(--ss-ink); }
-:root .tk-first h2 { margin: var(--ss-4) 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); text-wrap: balance; }
-:root .tk-first p { margin: 0; color: var(--ant-color-text-secondary); }
-:root .tk-first small { font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
-:root .tk-first-do { grid-column: 1 / -1; }
-:root .tk-first-do > .ant-btn { height: var(--ss-touch); }
-:root .tk-first-do > .ant-btn-default { border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
-:root .tk-page .tk-first .tk-first-do > .ant-btn.ant-btn-default { border-color: transparent; background: var(--ss-surface-sunken); color: var(--ss-ink); }
+:root .ss-page .tk-pane .tk-pane-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(.ant-btn-primary):not(.ant-btn-link) { border-color: transparent; background: var(--ss-surface-sunken); color: var(--ss-ink); box-shadow: none; }
 :root .tk-pane-do .ant-btn-icon-only.ant-btn { width: var(--ss-control-touch); border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
 :root .tk-paper .tk-part .ss-rich:not(:focus-within) { border-color: var(--ss-line); }
 /* A place to type is white with a line around it; gray is a card that holds something. Words in a task are read far more often than written: they stand as text, and the box with its signs comes when somebody writes. */
@@ -2063,7 +2049,6 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
 :root .tk-paper .at-note { margin-bottom: 0; }
 :root .tk-drawer .ant-drawer-extra .ant-btn-icon-only.ant-btn { width: var(--ss-control-touch); height: var(--ss-control-touch); border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
 :root .tk-people.ant-dropdown-menu { max-height: 60vh; overflow-y: auto; }
-:root .tk-page:has(.tk-up-go) > .ss-list-toolbar .ant-btn-primary:not(:disabled) { border-color: transparent; background: none; color: var(--ss-ink); box-shadow: none; }
 :root .tk-cause-name { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); color: var(--ss-ink); }
 :root .tk-charges { margin: 0; padding: 0; list-style: none; }
 :root .tk-charges > li > * { display: grid; grid-template-columns: var(--ss-face) minmax(0, 1fr) auto auto; align-items: center; gap: var(--ss-12); width: 100%; padding: var(--ss-12) 0; border: 0; border-top: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; text-align: start; }
@@ -2106,6 +2091,7 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
 
 /* An open task on a phone: gray ground, and on it a card with what to do, one with the person, one with the facts, one with what was said (Todoist). */
 @media (max-width: 600px) {
+  :root .tk-paper .tk-part.tk-needs { padding-block: var(--ss-4); }
   :root .tk-drawer.tk-paper :is(.ant-drawer-header, .ant-drawer-body) { background: var(--ss-surface-sunken); } :root .tk-drawer .ant-drawer-footer { background: var(--ss-surface-raised); } :root .tk-drawer.tk-paper .tk-detail { gap: var(--ss-12); } :root .tk-drawer .ant-drawer-body { padding-inline: var(--ss-16); }
   :root .tk-drawer.tk-paper .tk-detail > :is(.tk-part, .tk-part.tk-work, .pg-folds) { padding: var(--ss-20); border: 0; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
   :root .tk-drawer.tk-paper .tk-detail > .tk-part.is-first:has(+ .tk-told) { margin-bottom: calc(-1px - var(--ss-12)); padding-bottom: 0; border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: none; } :root .tk-drawer.tk-paper .tk-detail > .tk-part.is-first + .tk-told { padding-top: var(--ss-12); clip-path: inset(0 -40px -40px); border-start-start-radius: 0; border-start-end-radius: 0; } /* own: one pixel over the joined card, or a seam shows */

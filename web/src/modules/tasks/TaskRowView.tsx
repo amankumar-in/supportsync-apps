@@ -83,7 +83,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const rename = () => { const next = naming?.trim(); setNaming(null); if (!next || next === task.subject) return; const before = task.subject; void actions.patch(task, { subject: next }).then(() => actions.undoable('Renamed', () => void actions.patch(task, { subject: before }, 'Name restored'))); };
   const done = task.status === 'done';
   const waiting = useWaiting().has(task.id);
-  const subs = useSubtasks()[task.id];
+  const subs = useSubtasks()[task.id]; const isNew = !done && (task as { _new?: boolean })._new === true;
   const overdue = !done && task.due_date && task.due_date < today;
   // On a phone (after Attio's tasks) the date and the member stand right under the title; the date is changed in the task's panel.
   const small = useSize() === 'phone'; const phone = useNarrow(); const beside = phone && !small;
@@ -114,10 +114,12 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{done && task.completed_at ? `Completed ${dayjs(String(task.completed_at)).format('MMM D')}` : lateBy ?? due.words}{task.due_time && !done ? `, ${dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}` : ''}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}
+          {phone && isNew && <span className="tk-new">New</span>}
           {phone && waiting && <span className="tk-waiting">Waiting</span>}
           {phone && priority && <span className="tk-priority-inline">{priority.label}<span className="ss-sr-only"> priority</span></span>}
           {!phone && <>
           {who && <span className="tk-who">{who}</span>}
+          {isNew && <span className="tk-new">New</span>}
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
           {category && (category.color && category.color !== 'default' ? <Tag color={category.color} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag> : <span>{category.label}</span>)}
           {from && <span>{from}</span>}

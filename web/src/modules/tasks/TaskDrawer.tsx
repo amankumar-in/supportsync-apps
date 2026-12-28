@@ -14,7 +14,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, ApiError, isMissing } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
-import { count, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
+import { count, fromNow, initials, agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { usePickLabel } from '../clinical/shared';
 import { listRecords, useRecord } from '../../lib/records';
@@ -38,6 +38,7 @@ import { StartSigningButton } from '../documents/sign/StartSigning';
 import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { Face } from '../../ui/Face';
+import { LeftOut } from '../../platform/LeftOut';
 import { useSize } from '../../ui/size';
 import { Fold, Folds, Notice } from '../../ui/Page';
 import { howAnswered, Told } from './Told';
@@ -237,13 +238,17 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   ) : null;
   // Work that is done on another page leads there; ticking it off by hand stands beside it.
   const item = t && !fromWorkflow && !done && !safety && t.status !== 'cancelled' ? complianceTarget(t.source_key, t.member_id) : null;
-  const itemName = !t ? '' : t.source_key?.startsWith('card_scan:') ? 'Open insurance card' : t.source_key?.startsWith('todo') ? 'Open to-do' : ['Assessment', 'Plan form'].includes(String(t.source)) ? `Open ${String(t.source).toLowerCase()}` : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing'].includes(String(t.source)) ? `Go to ${String(t.source).toLowerCase()}` : t.source === 'Member website' ? 'Go to medications' : 'Go to compliance';
+  // The button waits for this answer, so that it never changes from Mark complete to another one under the pointer.
+  const { data: needs, isLoading: asking } = useQuery({ queryKey: ['tasks', 'needs', taskId], queryFn: () => act<Needs>('get_task_needs', { task_id: taskId! }), enabled: Boolean(taskId && t && !isSafety(t)) });
+  const openAt = item ? null : t && !fromWorkflow && !done && !safety && t.status !== 'cancelled' ? needs?.open ?? null : null;
+  const itemName = !t ? '' : openAt ? openAt.label : t.source_key?.startsWith('card_scan:') ? 'Open insurance card' : t.source_key?.startsWith('todo') ? 'Open to-do' : ['Assessment', 'Plan form'].includes(String(t.source)) ? `Open ${String(t.source).toLowerCase()}` : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing'].includes(String(t.source)) ? `Go to ${String(t.source).toLowerCase()}` : t.source === 'Member website' ? 'Go to medications' : 'Go to compliance';
   const tick = t ? editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
-            <Button type={done || safety || item ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun) && !item} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : onComplete && !done && !inRun ? onComplete(t) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
+            <Button type={done || safety || item || openAt ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun) && !item && !openAt} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : onComplete && !done && !inRun ? onComplete(t) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {work ? work.label : fromWorkflow ? (done ? 'Open step' : step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
             </Button>
           ) : null;
-  const forward = item ? <>{tick}<Button type="primary" autoFocus={Boolean(inRun)} onClick={() => go(item)}>{itemName}</Button></> : tick;
+  const place = item ?? openAt?.to ?? null;
+  const forward = asking && !item && !fromWorkflow && !done ? null : place ? <>{tick}<Button type="primary" autoFocus={Boolean(inRun)} onClick={() => go(place)}>{itemName}</Button></> : tick;
   const extra = t ? <Space>{others}{forward}</Space> : null;
   const late = t?.due_date && !done && t.status !== 'cancelled' ? dayjs(agencyToday()).diff(dayjs(String(t.due_date).slice(0, 10)), 'day') : 0;
   const statusName = t ? (t.status_detail ? setup.data?.statuses.find((x) => x.key === t.status_detail)?.label : null) ?? picklist('task_status')?.options.find((o) => o.value === t.status)?.label : null;
@@ -268,6 +273,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
           {!safety && isWritten(rich) && !has('description') && <Told html={said.rest} onEdit={editable ? () => begin('description') : undefined} />}
           {t.member_id && can('member.view') && <MemberWork task={t} />}
+          {needs && needs.facts.length > 0 && <TaskNeeds of={needs} />}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
               {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
@@ -434,13 +440,22 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   );
 }
 
+interface Needs { facts: Array<{ label: string; value: string; phone?: string; to?: string }>; open: { label: string; to: string } | null; medications: boolean }
+/** What the work needs from the record it is about: whom to call, the visit, the stay, the question to ask (api modules/tasks/needs.ts). */
+const TaskNeeds = ({ of }: { of: Needs }) => (
+  <section className="tk-part tk-needs" aria-label="What this task needs">
+    <dl className="tk-fields l-m0">{of.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.phone ? <a href={`tel:${f.phone.replace(/[^\d+]/g, '')}`}>{formatPhone(f.value)}</a> : f.to ? <Link to={f.to}>{f.value}</Link> : f.value}</dd></div>)}</dl>
+    {of.medications && <LeftOut what="Restricted medications are not listed here." />}
+  </section>
+);
+
 /** The way into the work for a task about a member: the number to call, the case, and a note (Epic In Basket's patient actions). */
 function MemberWork({ task }: { task: TaskRow }) {
   const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
   if (!member) return null;
   const called = ((task as { _labels?: Record<string, string | null> })._labels ?? {}).member_id;
-  const notes = phoneNotes(member, 'phone'); const { dial } = dialOf(member);
+  const stops = phoneNotes(member, 'phone').some((n) => n !== 'No texts' && n !== 'No voicemail'); const { dial } = dialOf(member);
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
   // Known before the call starts, so that an interpreter is on the line (NFR-194).
   const spoken = String(member.spoken_language ?? member.written_language ?? ''); const speaks = [spoken && spoken !== 'english' ? `Speaks ${label('language', spoken)}` : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', ');
@@ -449,7 +464,7 @@ function MemberWork({ task }: { task: TaskRow }) {
       {called && <Face name={called} size="head" />}
       <div>
       <Link to={`/o/member/${task.member_id}`}>{called ? `${called}’s record` : 'Member’s record'}</Link>
-      <span className={notes.length || dialOf(member).safe ? 'tk-work-alert' : undefined}><Dial of={member} /></span>
+      <span className={stops || dialOf(member).safe ? 'tk-work-alert' : undefined}><Dial of={member} /></span>
       {speaks && <span className={member.interpreter_needed ? 'tk-work-alert' : undefined}>{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
       </div>
       <span className="tk-work-do">

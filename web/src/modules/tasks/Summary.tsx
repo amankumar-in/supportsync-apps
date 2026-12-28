@@ -3,23 +3,22 @@ import { App, Modal, Spin } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
-import { AiButton } from '../ai/AiButton';
+import { AiButton, awayItem, useAiAway } from '../ai/AiButton';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { act } from '../cards/data';
 
 interface Answer { summary: string; tasks: Array<{ id: string; subject: string; due_date: string | null; why: string | null }> }
 
-export function TaskSummaryButton({ purpose, userId, name, size }: { purpose: 'first' | 'handover'; userId?: string; name?: string; size?: 'small' }) {
-  const on = useAiButtons(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [answer, setAnswer] = useState<Answer | null>(null);
-  if (!on) return null;
+interface Asked { purpose: 'first' | 'handover'; userId?: string; name?: string }
+/** The question and its answer, for a button or for an entry of a menu. */
+export function useTaskSummary(purpose: Asked['purpose'], { userId, name }: Omit<Asked, 'purpose'> = {}) {
+  const on = useAiButtons(); const away = useAiAway(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [answer, setAnswer] = useState<Answer | null>(null);
   const title = purpose === 'first' ? 'What needs me first' : 'Handover summary';
   const ask = async () => {
     setBusy(true);
     try { setAnswer(await act<Answer>('summarize_tasks', { purpose, user_id: userId ?? null })); } catch (e) { void message.error(e instanceof Error ? e.message : 'The AI could not write this.'); } finally { setBusy(false); }
   };
-  return (
-    <>
-      <AiButton plain size={size} loading={busy} onClick={() => void ask()}>{title}</AiButton>
+  return { on, busy, ask, title, item: on ? awayItem(away, { key: 'summary', label: title, onClick: () => void ask() }) : null, element: (
       <Modal open={Boolean(answer)} title={name ? `${title}: ${name}` : title} footer={null} onCancel={() => setAnswer(null)} destroyOnHidden>
         {answer ? <>
           <p>{answer.summary}</p>
@@ -29,6 +28,10 @@ export function TaskSummaryButton({ purpose, userId, name, size }: { purpose: 'f
           <p className="tk-summary-note">Written with AI. Open a task to check it.</p>
         </> : <Spin />}
       </Modal>
-    </>
-  );
+  ) };
+}
+
+export function TaskSummaryButton({ purpose, size, ...who }: Asked & { size?: 'small' }) {
+  const { on, busy, ask, title, element } = useTaskSummary(purpose, who);
+  return on ? <><AiButton plain size={size} loading={busy} onClick={() => void ask()}>{title}</AiButton>{element}</> : null;
 }
