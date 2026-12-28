@@ -1,20 +1,4 @@
 {
- "src/modules/calendar/SettingsPage.tsx": {
-  "color": 2
- },
- "src/modules/calendar/_parts/settings.css": {
-  "size": 4,
-  "corner": 1,
-  "space": 18,
-  "width": 4,
-  "columns": 4,
-  "screen": 4,
-  "part": 3,
-  "capitals": 3
- },
- "src/modules/calendar/dyncss.ts": {
-  "color": 77
- },
  "src/modules/clinical/_styles/builder.css": {
   "weight": 3,
   "columns": 7,
@@ -114,30 +98,6 @@
   "screen": 1,
   "part": 5,
   "card": 1
- },
- "src/styles/calendar-public.css": {
-  "size": 8,
-  "space": 10,
-  "shadow": 1,
-  "width": 5,
-  "columns": 1,
-  "screen": 3,
-  "part": 9,
-  "card": 2
- },
- "src/styles/calendar.css": {
-  "size": 33,
-  "family": 1,
-  "corner": 6,
-  "space": 91,
-  "shadow": 19,
-  "motion": 1,
-  "width": 8,
-  "columns": 37,
-  "screen": 14,
-  "part": 25,
-  "card": 1,
-  "capitals": 1
  },
  "src/styles/cards.css": {
   "space": 2,
