@@ -96,6 +96,7 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-group { display: grid; gap: var(--ss-2); }
 .cp-group + .cp-group { margin-top: var(--ss-8); }
 .cp-group > .ri-view { padding-block: var(--ss-4); }
+.cp-fold > span { font-weight: var(--ss-weight-medium); }
 .cp-group > b { padding: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
 
 .cp-page .ri-views { position: static; }

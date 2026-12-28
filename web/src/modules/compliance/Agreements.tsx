@@ -17,7 +17,7 @@ export function Agreements() {
     <>
       <Notice of={[d?.practice && { tone: 'info', title: 'This is a demo or practice agency', why: 'It holds made-up records and needs no agreement.' }]} />
       <Section title="With SupportSync">
-        <DataTable<Agreement> rowKey="key" loading={q.isLoading} dataSource={d?.agreements ?? []} opens={null} pagination={false} scroll={{ x: 'max-content' }} cards={['Signed', 'Reference']} locale={{ emptyText: said }} columns={[
+        <DataTable<Agreement> rowKey="key" loading={q.isLoading} dataSource={d?.agreements ?? []} opens={null} pagination={false} scroll={d?.practice ? undefined : { x: 'max-content' }} cards={['Signed', 'Reference']} locale={{ emptyText: said }} columns={[
           { title: 'Agreement', render: (_, a) => <strong>{a.name}</strong> }, ...(d?.practice ? [{ title: 'Signed', render: () => <Status tone="none">Not required</Status> }] : [{ title: 'Reference', render: (_: unknown, a: Agreement) => a.reference ?? 'Not recorded' }, { title: 'Signed', render: (_: unknown, a: Agreement) => (a.signed_on ? formatDate(a.signed_on) : <Status tone={a.key === 'part2' ? 'none' : 'warn'}>Not recorded</Status>) }]),
           ...(some ? [{ title: 'Exhibits', render: (_: unknown, a: Agreement) => a.exhibits }] : []),
         ]} />

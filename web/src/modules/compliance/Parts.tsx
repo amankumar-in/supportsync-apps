@@ -8,6 +8,7 @@ import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { useViews } from '../../platform/Views';
 import { NameSlot } from '../../ui/Frame';
+import { Icon } from '../../ui/Icon';
 import { ViewSwitch } from '../../ui/ListBar';
 import { Head, Page } from '../../ui/Page';
 import { useSize } from '../../ui/size';
@@ -55,16 +56,20 @@ export function ComplianceFrame({ at, actions, notice, children }: { at: string;
       {notice}
       <div className="ri-layout">
         {!phone && <nav className="ri-views" aria-label="Compliance lists">
-          {groups.map((g) => (
-            <div key={g} className="cp-group">
-              <b>{g}</b>
-              {lists.filter((l) => l.group === g).map((l) => (
-                <button key={l.key} type="button" className={`ri-view${at === l.key ? ' is-on' : ''}${l.late ? ' is-late' : ''}`} aria-current={at === l.key ? 'page' : undefined} onClick={() => open(l.key)}>
-                  <span>{l.label}</span><span className="ri-count">{l.count || ''}</span>
-                </button>
-              ))}
-            </div>
-          ))}
+          {/* The daily lists stand open. The others are one line each, open while one of theirs is shown, so that the list stays short. */}
+          {groups.map((g) => {
+            const rows = lists.filter((l) => l.group === g); const fixed = g === 'To do' || g === 'Registers'; const shown = fixed || now?.group === g;
+            return (
+              <div key={g} className="cp-group">
+                {fixed ? <b>{g}</b> : <button type="button" className="ri-view cp-fold" aria-expanded={shown} onClick={() => open(rows[0]!.key)}><span>{g}</span><Icon name={shown ? 'down' : 'right'} size={12} /></button>}
+                {shown && rows.map((l) => (
+                  <button key={l.key} type="button" className={`ri-view${at === l.key ? ' is-on' : ''}${l.late ? ' is-late' : ''}`} aria-current={at === l.key ? 'page' : undefined} onClick={() => open(l.key)}>
+                    <span>{l.label}</span><span className="ri-count">{l.count || ''}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>}
         <section className="ri-main" aria-label={now?.label}>{children}</section>
       </div>

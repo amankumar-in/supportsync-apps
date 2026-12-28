@@ -74,7 +74,7 @@ export function useEntryStates(ids: string[]) {
   return (id: string) => {
     const r = rows.find((x) => x.id === id); const newer = rows.find((x) => x.corrects_id === id);
     if (r?.voided || newer?.voided) return <span className="cp-replaced"><Status tone="none">Entered in error</Status></span>; if (newer) return <span className="cp-replaced"><Status tone="none">Replaced</Status></span>;
-    return (day(r?.suspended_until) ?? '') >= agencyToday() ? <Status tone="warn">Not shown to member</Status> : r?.corrects_id ? <Status tone="none">Correction</Status> : null;
+    return (day(r?.suspended_until) ?? '') >= agencyToday() ? <Status tone="warn">Not shown to member</Status> : r?.corrects_id ? <Status tone="none">Correction</Status> : q.data ? '—' : null;
   };
 }
 
