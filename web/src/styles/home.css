@@ -106,3 +106,348 @@
 /* Supervisor's Workload on a phone: under each name what needs the supervisor first, overdue tasks and then deadlines at risk, in words. */
 .hm-load { display: none; }
 @media (max-width: 600px) { .hm-workload .hm-load { display: inline; color: var(--ant-color-text-secondary); } .hm-load .is-late { color: var(--ss-bad); font-weight: 600; } .hm-workload .hm-fig { display: none; } .hm-workload td[data-place='under']::before { content: none; } }
+
+/* Home has a face (after Asana's Home: the greeting on a colored band with the day's figures; Aboard: every card with weight of its own; Jobber: the day's appointments under the greeting).
+   The band says the day and carries the visit that leads it with the page's one solid button; under it every part is a card on a quiet ground. */
+.fr-body > .ss-content:has(.hm-page) { background: var(--ss-surface-sunken); }
+.hm-hero { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--ss-24); margin-bottom: var(--ss-24); padding: var(--ss-32); border-radius: var(--ss-radius-tray); background: radial-gradient(circle at 88% -20%, var(--ss-hero-sun) 0, transparent 38%), linear-gradient(120deg, var(--ss-hero-a), var(--ss-hero-b)); color: var(--ss-hero-ink); }
+.hm-hero.has-lead { grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem); }
+.hm-hero-words { display: grid; gap: var(--ss-8); min-width: 0; }
+.hm-hero time { font-weight: 600; opacity: 0.92; }
+.hm-hero h1 { margin: 0; color: inherit; font-family: var(--ss-font-display); font-size: var(--ss-text-hero); line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
+.hm-hero-words > p { margin: 0; max-width: 44rem; font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+.hm-hero-words > p b { font-weight: 700; }
+.hm-chips { flex-wrap: wrap; margin-top: var(--ss-8); }
+.hm-chips a { display: inline-flex; align-items: baseline; gap: var(--ss-4); min-height: var(--ss-touch); box-sizing: border-box; padding: var(--ss-4) var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 500; }
+.hm-chips a:hover { text-decoration: none; box-shadow: var(--ss-shadow-lift); }
+.hm-chips b { font-size: var(--ss-text-section); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hm-chips .is-late a { color: var(--ss-bad); }
+.hm-lead { display: grid; gap: var(--ss-12); padding: var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-shadow-lift); }
+.hm-lead p { margin: 0; }
+.hm-lead-word { color: var(--ss-coral-text); font-size: var(--ss-text-small); font-weight: 700; }
+.hm-lead-time { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hm-lead .hm-visit-who b { font-weight: 600; }
+/* Parts as cards. */
+.hm-page .pg-columns { gap: var(--ss-24); }
+.hm-page .pg-main { display: grid; gap: var(--ss-24); }
+.hm-page :is(.pg-main, .pg-side) > .pg-panel { padding: var(--ss-16) var(--ss-24) var(--ss-12); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-page :is(.pg-main, .pg-side) > .pg-panel > header h2 { font-family: var(--ss-font-display); font-size: var(--ss-text-lead); }
+.hm-page .pg-panel .mw-pad, .hm-page .pg-panel .mw-group h3, .hm-page .pg-panel .mw-item > button, .hm-page .pg-panel .mw-line { padding-inline: 0; }
+.hm-page .pg-panel .mw-item > button, .hm-page .pg-panel .mw-line { margin-inline: calc(var(--ss-12) * -1); padding-inline: var(--ss-12); width: calc(100% + var(--ss-24)); border-radius: var(--ss-radius); }
+.hm-page .mw-sign { width: var(--ss-32); height: var(--ss-32); background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+.hm-page .mw-item > button, .hm-page .mw-line { grid-template-columns: var(--ss-32) minmax(0, 1fr) auto 12px; }
+.hm-page .mw-group.is-late h3 { display: inline-flex; margin: var(--ss-16) 0 var(--ss-8); padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-bad-bg); }
+/* The days ahead: each day a leaf with its visits beside it. */
+.hm-leaf { display: grid; justify-items: center; flex: none; width: var(--ss-48); padding: var(--ss-4) 0; border-radius: var(--ss-radius); background: var(--ss-coral-tint); color: var(--ss-coral-text); line-height: 1.1; }
+.hm-leaf small { font-size: var(--ss-text-small); font-weight: 600; }
+.hm-leaf b { font-size: var(--ss-text-section); font-weight: 700; }
+.hm-page .mw-day { gap: var(--ss-12); min-height: var(--ss-row); padding-block: var(--ss-8); }
+.hm-page .mw-day > span { white-space: normal; color: var(--ss-ink); }
+/* The caseload as figures. */
+.hm-facts.is-tiles { grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: var(--ss-12); }
+.hm-facts.is-tiles > div { display: grid; align-content: start; justify-content: stretch; gap: var(--ss-4); padding: var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.hm-facts.is-tiles dd { order: -1; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: 1.1; font-weight: 700; text-align: start; }
+.hm-facts.is-tiles dt { font-size: var(--ss-text-small); }
+@media (max-width: 900px) { .hm-hero.has-lead { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .hm-hero { margin-inline: 0; padding: var(--ss-24) var(--ss-16); gap: var(--ss-16); } .hm-hero h1 { font-size: var(--ss-text-greeting); } .hm-page :is(.pg-main, .pg-side) > .pg-panel { padding-inline: var(--ss-16); } }
+.hm-page .pg-side { gap: var(--ss-24); align-content: start; }
+.hm-facts.is-tiles { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.hm-facts.is-tiles > div { grid-template-columns: 5.5rem minmax(0, 1fr); align-items: baseline; gap: var(--ss-12); padding: var(--ss-12) 0; border-top: 1px solid var(--ss-line); border-radius: 0; background: none; }
+.hm-facts.is-tiles > div:first-child { border-top: 0; padding-top: 0; }
+.hm-facts.is-tiles dt { font-size: var(--ss-text-body); }
+.hm-facts.is-tiles > div { grid-template-columns: 7rem minmax(0, 1fr); } .hm-facts.is-tiles dd { white-space: nowrap; }
+/* The figures under the day: the same cards, their board's name as the heading of this part, charts in the page's own warm colors. */
+.hm-figures { --ss-chart-1: var(--ss-coral-fill); --ss-chart-2: var(--ss-warm-3); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-coral-fill); --ss-chart-step-3: var(--ss-warm-5); }
+.hm-figures .rp-board-head { border-bottom: 0; margin-bottom: var(--ss-8); }
+.hm-figures .rp-board-head h2 { font-family: var(--ss-font-display); font-size: var(--ss-text-lead); }
+/* A Home with nothing beside the list gives the list the whole width; the supervisor's figures are cards like the rest. */
+.hm-page .pg-columns:has(> .pg-side:empty) { grid-template-columns: minmax(0, 1fr); }
+.hm-figures > .pg-section, .hm-figures > .hm-two > * { margin-top: 0; padding: var(--ss-16) var(--ss-24); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-figures:has(> .pg-section) { display: grid; gap: var(--ss-24); }
+.hm-figures > .hm-two { margin-top: 0; gap: var(--ss-24); }
+.hm-figures > .pg-section > header h2, .hm-figures > .hm-two h2 { font-family: var(--ss-font-display); font-size: var(--ss-text-lead); }
+@media (max-width: 600px) { .hm-figures > .pg-section, .hm-figures > .hm-two > * { padding-inline: var(--ss-16); } }
+.hm-figures:has(> .pg-section) { grid-template-columns: minmax(0, 1fr); }
+.hm-page > .pg-panel { padding: var(--ss-16) var(--ss-24) var(--ss-24); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-page > .pg-panel > header h2 { font-family: var(--ss-font-display); font-size: var(--ss-text-lead); }
+.hm-page > .pg-panel .pg-figures b, .hm-page > .pg-panel .pg-figures strong { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: 1.2; }
+/* Second look (first opinion, Dec 27): everything under the band as finished as the band. */
+.hm-chips a { align-items: center; line-height: 1; } .hm-chips b { line-height: 1; }
+.hm-page .mw-more { margin-inline-start: var(--ss-sheet); } 
+.hm-facts.is-tiles > div { grid-template-columns: minmax(2.5rem, auto) minmax(0, 1fr); gap: var(--ss-16); }
+.hm-figures { margin-top: var(--ss-24); --ss-chart-1: var(--ss-chart-4); --ss-chart-2: var(--ss-coral-fill); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-chart-4); --ss-chart-step-3: var(--ss-warm-2); }
+.hm-figures .ant-table-wrapper .ant-table-sticky-holder { position: static; }
+.hm-figures .hm-counts { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--ss-12); }
+.hm-figures .hm-counts a, .hm-figures .hm-counts li > div { flex-direction: column-reverse; align-items: flex-start; justify-content: flex-end; gap: var(--ss-4); min-height: 0; height: 100%; box-sizing: border-box; padding: var(--ss-12) var(--ss-16); border: 0; border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.hm-figures .hm-counts b { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: 1.1; }
+.hm-figures .hm-two .hm-counts { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+/* Setup steps: how far it is as a bar, each step with its number, the next one marked. */
+.hm-setup-bar.ant-progress { margin: 0 0 var(--ss-8); padding-inline: var(--ss-sheet); }
+.hm-setup > li { gap: var(--ss-12); padding: var(--ss-8) var(--ss-12); border-top: 0; border-radius: var(--ss-radius); }
+.hm-setup > li.is-next { background: var(--ss-coral-tint); }
+.hm-setup-mark { flex: none; display: grid; place-items: center; width: var(--ss-touch); height: var(--ss-touch); border-radius: var(--ss-radius-pill); border: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hm-setup > li.is-next > .hm-setup-mark { border-color: transparent; background: var(--ss-coral-fill); color: var(--ss-surface-raised); }
+/* A first day: three things worth doing, as three cards across. */
+.hm-first-part h2 { margin: 0 0 var(--ss-12); font-family: var(--ss-font-display); font-size: var(--ss-text-lead); font-weight: 650; }
+.hm-first { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--ss-16); }
+.hm-first a { gap: var(--ss-4); height: 100%; box-sizing: border-box; margin: 0; padding: var(--ss-20); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-first a:hover { background: var(--ss-surface-raised); text-decoration: none; }
+.hm-first b { font-size: var(--ss-text-section); }
+.hm-first-mark { display: grid; place-items: center; width: var(--ss-48); height: var(--ss-48); margin-bottom: var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-coral-soft); color: var(--ss-coral-text); }
+.hm-page .pg-side .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-16); }
+@media (max-width: 600px) { .hm-page .hm-visit-who :is(b, small) { white-space: normal; overflow: visible; } }
+/* Third look. The band: words, then the day's figures; without a visit that leads the figures stand large at its right. */
+.hm-hero { grid-template-areas: 'words chips'; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.hm-hero.has-lead { grid-template-areas: 'words lead' 'chips lead'; }
+.hm-hero > .hm-hero-words { grid-area: words; } .hm-hero > .hm-chips { grid-area: chips; margin-top: 0; } .hm-hero > .hm-lead { grid-area: lead; }
+.hm-hero:not(.has-lead) > .hm-chips { flex-wrap: nowrap; gap: var(--ss-12); }
+.hm-hero:not(.has-lead) > .hm-chips a { flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--ss-4); min-width: 7rem; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-card); line-height: 1.2; }
+.hm-hero:not(.has-lead) > .hm-chips b { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); }
+@media (max-width: 900px) { .hm-hero, .hm-hero.has-lead { grid-template-areas: 'words' 'chips' 'lead'; grid-template-columns: minmax(0, 1fr); } .hm-hero:not(.has-lead) > .hm-chips { flex-wrap: wrap; } .hm-hero:not(.has-lead) > .hm-chips a { min-width: 0; flex: 1 1 6rem; padding: var(--ss-12) var(--ss-16); } }
+.hm-page .mw-more, .hm-page .mw-all { margin-inline-start: 0; padding-inline-start: calc(var(--ss-sheet) + var(--ss-touch) + var(--ss-12)); }
+/* Your members: the caseload as one large figure, contacts as a ring. */
+.hm-mine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-16); align-items: center; padding-bottom: var(--ss-12); }
+.hm-mine-lead { display: grid; gap: 2px; color: var(--ant-color-text-secondary); }
+.hm-mine-lead b { font-family: var(--ss-font-display); font-size: var(--ss-text-hero); line-height: 1; color: var(--ss-ink); }
+.hm-mine-lead small, .hm-mine-ring span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.hm-mine-ring { display: flex; align-items: center; gap: var(--ss-12); }
+.hm-mine-ring .ant-progress-text { color: var(--ss-ink); font-weight: 650; }
+/* Figures of the agency in the logo's dark blue with coral second; counts as a strip of figures, not boxes; a zero steps back. */
+.hm-figures { --ss-chart-1: var(--ss-ink); --ss-chart-2: var(--ss-coral-fill); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-coral-fill); --ss-chart-step-3: var(--ss-ink); }
+.hm-figures .hm-counts { gap: var(--ss-16) 0; }
+.hm-figures .hm-counts a, .hm-figures .hm-counts li > div { padding: 0 var(--ss-16); border-radius: 0; background: none; border-inline-start: 2px solid var(--ss-coral-soft); }
+.hm-zero { color: var(--ant-color-text-quaternary); }
+.hm-mine { grid-template-columns: minmax(0, 1fr); }
+.hm-figures { --ss-chart-1: var(--ss-chart-3); --ss-chart-step-3: var(--ss-chart-3); }
+/* Fourth look. */
+@media (max-width: 900px) { .hm-hero > .hm-chips a, .hm-hero:not(.has-lead) > .hm-chips a { flex: 1 1 0; justify-content: center; } .hm-hero.has-lead > .hm-chips a { justify-content: center; } }
+.hm-page .mw-all { margin-top: var(--ss-8); padding: var(--ss-12) var(--ss-sheet) 0; border-top: 1px solid var(--ss-line); text-align: center; }
+.hm-mine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-16); margin: 0; padding-bottom: var(--ss-12); align-items: start; }
+.hm-mine > div { display: grid; gap: var(--ss-4); }
+.hm-mine dd { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-hero); font-weight: 650; line-height: 1; color: var(--ss-ink); }
+.hm-mine dt { display: grid; gap: 2px; color: var(--ant-color-text-secondary); font-weight: 400; }
+.hm-mine dt small { font-size: var(--ss-text-small); }
+.hm-figures .hm-counts, .hm-figures .hm-two .hm-counts { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+.ss-content .hm-figures .ss-holds .ant-table-thead > tr > th { position: static; }
+/* The lower half of Home is one zone of its own: a warm tray that holds the board, its name and its period, as the band holds the day. Charts take the band's colors. */
+.hm-page .hm-figures:has(> .ss-dash) { margin-top: var(--ss-32); padding: var(--ss-24); border-radius: var(--ss-radius-tray); background: linear-gradient(160deg, var(--ss-coral-tint), var(--ss-warm)); --ss-chart-1: var(--ss-hero-b); --ss-chart-2: var(--ss-coral-fill); --ss-chart-3: var(--ss-hero-deep); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-hero-b); --ss-chart-step-3: var(--ss-coral-fill); }
+.hm-figures:has(> .ss-dash) .rp-board-head { margin-bottom: var(--ss-4); padding-bottom: 0; }
+.hm-figures:has(> .ss-dash) .rp-board-head h2 { font-size: var(--ss-text-title); letter-spacing: -0.01em; }
+.hm-figures:has(> .ss-dash) .rp-bar { margin-bottom: var(--ss-16); }
+.hm-figures .ch-track { fill: var(--ss-warm); }
+.hm-figures .ch-area { opacity: 0.22; }
+.hm-figures .ch-line { stroke-width: 2.5; }
+@media (max-width: 600px) { .hm-page .hm-figures:has(> .ss-dash) { margin-inline: 0; padding: var(--ss-16); } }
+/* One side card: the coming days as a strip of equal tiles with a dot for each visit, who comes as a line a day, then the person's own members as two facts with a mark. */
+.hm-week { display: grid; gap: var(--ss-12); }
+.hm-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--ss-8); }
+.hm-strip-day { display: grid; justify-items: center; gap: 2px; padding: var(--ss-8) 0 var(--ss-12); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); line-height: 1.15; }
+.hm-strip-day:hover { text-decoration: none; box-shadow: var(--ss-shadow-lift); }
+.hm-strip-day small { font-size: var(--ss-text-small); font-weight: 600; }
+.hm-strip-day b { font-family: var(--ss-font-display); font-size: var(--ss-text-lead); font-weight: 700; }
+.hm-strip-day.is-booked { background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+.hm-strip-dots { display: flex; gap: 3px; height: 6px; margin-top: var(--ss-4); }
+.hm-strip-dots i { width: 6px; height: 6px; border-radius: var(--ss-radius-pill); background: var(--ss-coral-fill); }
+.hm-page .hm-week .hm-lines li.hm-week-day { align-items: baseline; gap: var(--ss-12); min-height: 0; padding-block: var(--ss-4); border-bottom: 0; }
+.hm-week-day strong { flex: none; width: 2.5rem; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
+.hm-week-day span { min-width: 0; color: var(--ss-ink); }
+.hm-page ul.hm-mine { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-12); margin: 0; padding: 0; }
+.hm-page ul.hm-mine.is-after { margin-top: var(--ss-16); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
+.hm-mine > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-12); color: var(--ss-ink); }
+.hm-mine-mark { display: grid; place-items: center; width: var(--ss-touch); height: var(--ss-touch); border-radius: var(--ss-radius-pill); background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+.hm-mine > li b { font-family: var(--ss-font-display); font-size: var(--ss-text-lead); font-weight: 700; }
+.hm-mine > li small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }
+.hm-mine-bar { grid-column: 2 / -1; height: 6px; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); overflow: hidden; }
+.hm-mine-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ss-hero-b); }
+.hm-mine-bar .is-0 { width: 0; } .hm-mine-bar .is-1 { width: 10%; } .hm-mine-bar .is-2 { width: 20%; } .hm-mine-bar .is-3 { width: 30%; } .hm-mine-bar .is-4 { width: 40%; } .hm-mine-bar .is-5 { width: 50%; } .hm-mine-bar .is-6 { width: 60%; } .hm-mine-bar .is-7 { width: 70%; } .hm-mine-bar .is-8 { width: 80%; } .hm-mine-bar .is-9 { width: 90%; } .hm-mine-bar .is-10 { width: 100%; }
+/* On a phone the band's figures share its width, and its sentence leaves the late count to the figure under it. */
+@media (max-width: 900px) { .hm-hero > .hm-chips { display: flex; flex-wrap: nowrap; width: 100%; gap: var(--ss-8); } .hm-hero > .hm-chips > li { flex: 1 1 0; min-width: 0; display: flex; } .hm-hero > .hm-chips > li > a { flex: 1; } }
+/* The list's two ways further belong to the list: "N more" in the rows' own ink under their words, "All N" as one soft bar across the foot. */
+.hm-page .mw-more { color: var(--ss-coral-text); font-weight: 600; }
+.hm-page p.mw-all { margin-top: var(--ss-12); padding: 0 var(--ss-sheet); border-top: 0; }
+.hm-page p.mw-all > a:not(.ant-btn) { display: block; padding: var(--ss-12); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: 600; text-align: center; }
+.hm-page p.mw-all > a:not(.ant-btn):hover { background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+/* The supervisor's lower half is the same warm zone: counts stand as white tiles, each with its number large, in rows that fill the width; the two tables follow as cards. */
+.hm-page .hm-figures:has(> .pg-section) { margin-top: var(--ss-32); padding: var(--ss-24); gap: var(--ss-24); border-radius: var(--ss-radius-tray); background: linear-gradient(160deg, var(--ss-coral-tint), var(--ss-warm)); }
+.hm-page .hm-figures > .pg-section.hm-figures, .hm-page .hm-figures > .hm-two > .pg-section { padding: 0; background: none; box-shadow: none; }
+.hm-page .hm-figures > .hm-two { align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.hm-page .hm-figures .hm-counts, .hm-page .hm-figures .hm-two .hm-counts { display: flex; flex-wrap: wrap; gap: var(--ss-12); }
+.hm-page .hm-figures .hm-counts > li { flex: 1 1 10rem; min-width: 0; display: grid; }
+.hm-page .hm-figures .hm-counts a, .hm-page .hm-figures .hm-counts li > div { display: flex; flex-direction: column-reverse; align-items: flex-start; justify-content: flex-end; gap: var(--ss-4); height: 100%; padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-page .hm-figures .hm-counts a:hover { text-decoration: none; color: var(--ss-coral-text); }
+.hm-page .hm-figures .hm-counts span { color: var(--ant-color-text-secondary); }
+.hm-count-of { order: 1; margin: 0 0 var(--ss-4); color: var(--ss-coral-text); font-size: var(--ss-text-small); font-weight: 600; }
+.hm-page .hm-figures .hm-counts small.hm-count-of { margin-inline-start: 0; color: var(--ss-coral-text); }
+@media (max-width: 600px) { .hm-page .hm-figures:has(> .pg-section) { padding: var(--ss-16); } .hm-page .hm-figures .hm-counts > li { flex-basis: calc(50% - var(--ss-12)); } }
+.hm-page .hm-figures > .hm-two { align-items: stretch; } .hm-page .hm-figures > .hm-two > .pg-section { display: flex; flex-direction: column; } .hm-page .hm-figures > .hm-two .hm-counts { flex: 1; }
+/* Three things worth setting up are rows of one card: a mark, what it is and why, and the way there. On the first day that card stands in the band, where a day's next visit stands later. */
+.hm-page .hm-first { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.hm-page .hm-first a, .hm-page .hm-first a:hover { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); height: auto; margin: 0; padding: var(--ss-12) 0; border-radius: 0; background: none; box-shadow: none; color: var(--ant-color-text-secondary); text-decoration: none; }
+.hm-page .hm-first li + li a { border-top: 1px solid var(--ss-line); }
+.hm-page .hm-first a:hover b { color: var(--ss-coral-text); }
+.hm-first-words { display: grid; gap: 2px; min-width: 0; }
+.hm-page .hm-first-mark { width: var(--ss-touch); height: var(--ss-touch); margin: 0; background: var(--ss-coral-tint); }
+.hm-page .hm-first-part.hm-lead { gap: var(--ss-4); padding: var(--ss-16) var(--ss-24); } .hm-page .hm-first-part.hm-lead h2 { margin: 0; font-family: inherit; }
+.hm-page .hm-first-part.is-card { padding: var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-page .hm-first-part.is-card h2 { margin-bottom: var(--ss-4); }
+@media (max-width: 600px) { .hm-figures:has(> .ss-dash) .rp-board-head h2 { font-size: var(--ss-text-lead); } }
+.hm-page .mw-rest { color: var(--ss-coral-text); font-weight: 600; } .hm-page .mw-rest.is-late { color: var(--ss-bad); }
+
+/* How the agency is doing (pages/AgencyGlance.tsx): drawn for Home. One card leads, with the figure and its curve; the others say what a total is made of. */
+.ag { margin-top: var(--ss-32); }
+.ag-head { justify-content: space-between; margin-bottom: var(--ss-16); }
+.ag-head h2 { margin: 0; font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: var(--ss-tight-title); }
+.ag-head h2 small { margin-left: var(--ss-8); font-size: var(--ss-text-body); font-weight: 400; letter-spacing: 0; color: var(--ant-color-text-secondary); }
+.ag-head a, .ag-title a { display: inline-flex; align-items: center; gap: var(--ss-4); color: var(--ss-coral-text); font-weight: 600; }
+.ag-stack { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); }
+.ag-board { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--ss-16); }
+.ag-board.is-single { grid-template-columns: minmax(0, 1fr); }
+.ag-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--ss-16); }
+.ag-card { display: grid; align-content: start; gap: var(--ss-16); min-width: 0; padding: var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.ag-title { margin: 0; font-size: var(--ss-text-section); font-weight: 600; }
+.ag-title a { color: inherit; }
+.ag-title a .ss-icon { color: var(--ant-color-text-tertiary); }
+.ag-card.is-lead { gap: var(--ss-8); background: linear-gradient(180deg, var(--ss-coral-tint), var(--ss-surface-raised) 55%); }
+.ag-big { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-face-large); line-height: 1; font-weight: 700; letter-spacing: var(--ss-tight-title); color: var(--ss-ink); }
+.ag-quiet, .ag-foot { margin: 0; color: var(--ant-color-text-secondary); }
+.ag > .ag-foot { margin-top: var(--ss-12); }
+.ag-curve { margin-inline: calc(-1 * var(--ss-24)); min-height: 132px; }
+.ag-curve svg { display: block; }
+.ag-area { fill: url(#ag-fill); }
+.ag-fill-a { stop-color: var(--ss-hero-b); stop-opacity: 0.45; }
+.ag-fill-b { stop-color: var(--ss-hero-b); stop-opacity: 0; }
+.ag-line { fill: none; stroke: var(--ss-coral); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.ag-dot { fill: var(--ss-surface-raised); stroke: var(--ss-coral); stroke-width: 2.5; }
+.ag-at { fill: var(--ss-ink); font-size: var(--ss-text-small); font-weight: 600; }
+.ag-when { fill: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
+.ag-facts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--ss-16); margin: 0; }
+.ag-facts.is-ruled { padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
+.ag-card.is-lead .ag-facts { padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.ag-fact { display: grid; gap: 2px; min-width: 0; }
+.ag-fact + .ag-fact { padding-left: var(--ss-16); border-left: 1px solid var(--ss-line); }
+.ag-fact dd { margin: 0; font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); font-weight: 700; color: var(--ss-ink); }
+.ag-fact dt { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.ag-fact dt small { display: block; font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
+.ag-split { display: grid; gap: var(--ss-12); }
+.ag-split-bar { display: block; width: 100%; height: var(--ss-12); border-radius: var(--ss-radius-pill); }
+.ag-thin { display: block; width: 100%; height: 6px; border-radius: var(--ss-radius-pill); background: var(--ss-warm); }
+rect.ag-c1, i.ag-c1 { fill: var(--ss-hero-b); background: var(--ss-hero-b); }
+rect.ag-c2, i.ag-c2 { fill: var(--ss-coral-fill); background: var(--ss-coral-fill); }
+rect.ag-c3, i.ag-c3 { fill: var(--ss-hero-deep); background: var(--ss-hero-deep); }
+rect.ag-c4, i.ag-c4 { fill: var(--ss-hero-sun); background: var(--ss-hero-sun); }
+.ag-key { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-24); }
+.ag-key li { display: inline-flex; align-items: center; gap: var(--ss-8); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.ag-key i { width: var(--ss-8); height: var(--ss-8); border-radius: 50%; }
+.ag-key b { color: var(--ss-ink); }
+.ag-rows { display: grid; gap: var(--ss-12); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
+.ag-rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) 2rem; align-items: center; gap: var(--ss-12); }
+.ag-rows.is-words { padding-top: 0; border-top: 0; }
+.ag-rows.is-words li { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 2rem; }
+.ag-row-name { min-width: 0; font-size: var(--ss-text-body); }
+.ag-rows b { text-align: right; }
+.ag-sub { margin: var(--ss-8) 0 0; padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); font-size: var(--ss-text-small); font-weight: 600; color: var(--ant-color-text-secondary); }
+.ag-sub a { color: inherit; }
+.ag-facts { grid-auto-columns: minmax(min-content, 1fr); }
+.ag-fact { align-content: start; }
+.ag .ss-face.is-c1, .ag .ss-face.is-c4 { background: var(--ss-warm-1); } .ag .ss-face.is-c2, .ag .ss-face.is-c5 { background: var(--ss-warm-2); } .ag .ss-face.is-c3, .ag .ss-face.is-c6 { background: var(--ss-warm-3); }
+.ag-rows.is-words li { grid-template-columns: minmax(0, 1fr) 2rem; gap: var(--ss-4) var(--ss-12); }
+.ag-rows.is-words .ag-row-name { grid-column: 1 / -1; }
+.ag-fact dd { white-space: nowrap; }
+
+/* The supervisor's part of Home (pages/SupervisorHome.tsx), in the same drawing: the team leads, each person with what they carry. */
+.ag-head { gap: var(--ss-12); }
+.ag-counts { display: grid; }
+.ag-counts li + li { border-top: 1px solid var(--ss-line); }
+.ag-counts a, .ag-counts div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--ss-12); min-height: var(--ss-row); padding-block: var(--ss-8); color: var(--ss-ink); }
+.ag-counts small { display: block; font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
+.ag-counts b { font-size: var(--ss-text-section); }
+.ag-counts b.is-late, .ag-chip.is-late { color: var(--ss-bad); }
+.ag-counts .ss-icon { color: var(--ant-color-text-tertiary); }
+.ag-team { display: grid; }
+.ag-team li + li { border-top: 1px solid var(--ss-line); }
+.ag-team a { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 6rem) minmax(0, 1.4fr); align-items: center; gap: var(--ss-8) var(--ss-16); padding-block: var(--ss-12); color: var(--ss-ink); }
+.ag-team-who { display: grid; min-width: 0; }
+.ag-team-who small { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.ag-chips { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-8); }
+.ag-chips:empty { display: none; }
+.ag-chip { padding: 2px var(--ss-8); border-radius: var(--ss-radius-pill); background: color-mix(in srgb, var(--ss-ink) 6%, transparent); font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
+.ag-chip.is-late { background: var(--ss-bad-bg); }
+.ag-clocks { display: grid; gap: var(--ss-12); }
+.ag-clocks li { display: grid; gap: var(--ss-8); }
+.ag-clocks li + li { padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.ag-foot a { color: var(--ss-coral-text); font-weight: 600; }
+.ag-big small { margin-left: var(--ss-8); font-family: var(--ss-font); font-size: var(--ss-text-body); font-weight: 400; letter-spacing: 0; color: var(--ant-color-text-secondary); }
+.ag-over { margin: var(--ss-12) 0 0; font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
+.ag-rows li.is-alone { grid-template-columns: auto minmax(0, 1fr) auto; }
+.ag-ranked { display: grid; gap: var(--ss-12); }
+.ag-ranked li { display: grid; grid-template-columns: var(--ss-face) minmax(0, 1fr); align-items: center; gap: var(--ss-12); }
+.ag-ranked b { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-coral-text); font-size: var(--ss-text-section); }
+.ag-ranked li:first-child b { background: var(--ss-coral-fill); color: var(--ss-hero-ink); }
+.ag-money { display: grid; }
+.ag-money li { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: var(--ss-row); padding-block: var(--ss-8); }
+.ag-money li + li, .ag-split + .ag-money { border-top: 1px solid var(--ss-line); }
+.ag-split + .ag-money { padding-top: var(--ss-4); }
+.ag-money small { display: block; font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
+.ag-money b { font-size: var(--ss-text-section); }
+a.ag-start { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; color: var(--ss-ink); }
+.ag-start-mark { display: grid; place-items: center; width: var(--ss-face-large); height: var(--ss-face-large); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+.ag-start small { display: block; color: var(--ss-coral-text); font-weight: 600; }
+.ag-one { margin: 0; color: var(--ant-color-text-secondary); } .ag-one b { margin-right: var(--ss-4); font-size: var(--ss-text-lead); color: var(--ss-ink); }
+@media (max-width: 991px) { .ag-team a { grid-template-columns: auto minmax(0, 1fr); } .ag-team .ag-thin { grid-column: 2; } .ag-team .ag-chips { grid-column: 2; } .ag-team a > span:empty { display: none; } }
+/* One figure alone in the band keeps its own width: a lone white box across the phone reads as empty. */
+@media (max-width: 900px) { .hm-hero > .hm-chips > li:only-child { flex: 0 0 auto; } .hm-hero > .hm-chips > li:only-child a { flex: 0 0 auto; flex-direction: row; align-items: baseline; gap: var(--ss-8); min-width: 0; padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-pill); } }
+/* The band on a phone ends where its last part ends, and its figures stand on one line however long their words are. */
+@media (max-width: 900px) { .hm-hero:not(.has-lead) { grid-template-areas: 'words' 'chips'; } .hm-hero:not(.has-lead) > .hm-chips > li:not(:only-child) a { justify-content: flex-start; padding: var(--ss-12); } }
+@media (min-width: 992px) { .pg-side .hm-setup .ov-what { display: grid; gap: 0; } .pg-side .hm-setup .ov-what > :first-child { white-space: normal; } .pg-side .hm-visit { grid-template-columns: auto minmax(0, 1fr) auto; } .pg-side .hm-visit-none { display: none; } }
+@media (max-width: 900px) { .hm-hero > .hm-chips > li:not(:only-child) a { font-size: var(--ss-text-tag); } }
+.ag-team a { grid-template-columns: auto 15rem 5rem minmax(0, 1fr); }
+@media (max-width: 991px) { .ag-team a { grid-template-columns: auto minmax(0, 1fr); } }
+.hm-page .mw-rest { margin-inline-start: calc(var(--ss-sheet) + var(--ss-face-list) + var(--ss-12)); }
+@media (max-width: 900px) {
+  .hm-page .mw-rest { margin-inline-start: calc(var(--ss-sheet) + var(--ss-face) + var(--ss-12)); }
+  /* The figures of the band look the same with and without a visit beside them. */
+  .hm-hero.has-lead > .hm-chips > li > a { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: var(--ss-4); min-width: 0; padding: var(--ss-12); border-radius: var(--ss-radius-tray); font-size: var(--ss-text-tag); }
+  .hm-hero.has-lead > .hm-chips b { font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); }
+  /* What the figures and the visit under them say already is not said a third time. */
+  .hm-hero.has-lead > .hm-hero-words > p.is-told { display: none; }
+}
+/* The first day on a computer: the three steps stand side by side under the greeting, as wide as the band. */
+@media (min-width: 992px) {
+  .hm-hero:has(> .hm-first-part) { grid-template-areas: 'words' 'lead'; grid-template-columns: minmax(0, 1fr); }
+  .hm-hero > .hm-first-part { width: 100%; max-width: none; box-sizing: border-box; }
+  .hm-page .hm-first-part .hm-first { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--ss-32); }
+  .hm-page .hm-first-part ul.hm-first > li > a { align-items: start; }
+  .hm-page .hm-first-part ul.hm-first > li > a > :last-child { align-self: center; }
+  .hm-page .hm-first-part ul.hm-first > li, .hm-page .hm-first-part ul.hm-first > li > a { border-top: 0; }
+}
+/* The director's totals lead that Home: large figures in a divided grid. */
+.hm-page .hm-agency .pg-figures dd, .hm-page .pg-side .pg-figures dd:not(.pg-figure-note) { font-family: var(--ss-font-display); font-size: var(--ss-text-section); }
+.hm-page .hm-agency .pg-figures dd { font-size: var(--ss-text-greeting); }
+.ag-ranked small { display: block; color: var(--ant-color-text-secondary); }
+@media (max-width: 600px) {
+  .hm-page .hm-agency .pg-figures dd { font-size: var(--ss-text-lead); } .hm-agency .pg-figures button { text-align: start; }
+  .ag-head h2 small { display: block; margin: 0; }
+  .hm-page .hm-first-part.is-card { padding-inline: var(--ss-16); }
+  .hm-page .ag-card { padding-inline: var(--ss-16); }
+  .hm-page .ag-curve { margin-inline: calc(-1 * var(--ss-16)); }
+}
+/* On a phone a long task keeps to three lines; opened, it is there in full. */
+@media (max-width: 600px) { .hm-page .mw-item:not(.is-open) > button .dy-what > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; } }
+.hm-hero-words > p { text-wrap: balance; }
+/* On a computer every row of Home keeps the same two columns, and two cards side by side end at one height. */
+@media (min-width: 1101px) {
+  .hm-page .ag-board:not(.is-single) { grid-template-columns: minmax(0, 1fr) var(--ss-side); }
+  .hm-page :is(.ag-board, .ag-stack, .ag-pair) { gap: var(--ss-24); }
+  .hm-page .pg-columns:has(.hm-setup) { align-items: stretch; }
+  .hm-page .pg-columns:has(.hm-setup) > .pg-main { grid-template-rows: 1fr; }
+  .hm-page .pg-columns:has(.hm-setup) > .pg-side { grid-template-rows: 1fr; }
+  .hm-page .pg-columns:has(.hm-setup) > .pg-side > .pg-panel:has(.hm-setup), .hm-page .pg-columns:has(.hm-setup) > .pg-main > .pg-panel:has(.mw-group) { display: flex; flex-direction: column; }
+  .hm-page .pg-columns:has(.hm-setup) .pg-panel-body:has(> .mw-all) { display: flex; flex: 1; flex-direction: column; }
+}
+/* The way to the whole list is a quiet line there, lighter than the rows above it. */
+@media (min-width: 992px) {
+  .hm-page p.mw-all { margin-top: auto; padding: var(--ss-12) 0 var(--ss-4); text-align: start; }
+  .hm-page p.mw-all > a:not(.ant-btn), .hm-page p.mw-all > a:not(.ant-btn):hover { display: inline; padding: 0; background: none; color: var(--ss-coral-text); }
+}
+/* A day of meetings only has no faces: their column goes, so that time and name stand together. */
+.hm-page ol:not(:has(.ss-face)) .hm-visit { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ss-16); } .hm-page ol:not(:has(.ss-face)) .hm-visit-none { display: none; }
