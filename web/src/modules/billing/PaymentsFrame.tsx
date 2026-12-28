@@ -3,7 +3,7 @@
 // Billing stands on the quiet ground of Home and Tasks: the views are the title, the states of a view stand on one tray with their count and their money, and the list lies on one white sheet.
 // Layout after Stripe's invoices (a state is a tile with its count, and choosing it filters the list), Midday's (the money of each state in the same tile) and Airwallex's (filters inside the sheet of the list).
 import { Dropdown } from 'antd';
-import { createContext, useContext, useState, type MouseEvent, type ReactNode } from 'react';
+import { type MouseEvent, type ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { formatMoney, formatNumber } from '../../lib/format';
@@ -18,9 +18,12 @@ interface State<V extends string> { value: V; label: string; count?: number; lat
 /** The states of a view. With money they are tiles on one tray, without it the pills that every page has. */
 export function States<V extends string>({ options, value, onChange, go }: { options: Array<State<V> | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void }) {
   const slot = useContext(TraySlot); const [, setParams] = useSearchParams(); const shown = options.filter((o): o is State<V> => Boolean(o));
+  // On a phone the tray is wider than the screen: it opens with the chosen state in sight, also after the figures arrive.
+  const tray = useRef<HTMLDivElement>(null); const sizes = shown.map((o) => o.count).join();
+  useEffect(() => { const box = tray.current; const on = box?.querySelector<HTMLElement>('[aria-checked="true"]'); if (box && on && (on.offsetLeft + on.offsetWidth > box.clientWidth + box.scrollLeft || on.offsetLeft < box.scrollLeft)) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes, slot]);
   const leave = useLeave(); const pick = (v: V) => leave(() => { if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); });
   const drawn = shown.some((o) => o.sum !== undefined)
-    ? <div className="bl-tray" role="radiogroup" aria-label="Show">{shown.map((o) => (
+    ? <div className="bl-tray" ref={tray} role="radiogroup" aria-label="Show">{shown.map((o) => (
       <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={[!o.count && o.count !== undefined && 'is-none', o.late && o.count && 'is-late'].filter(Boolean).join(' ') || undefined} onClick={() => pick(o.value)}>
         <span>{o.label}</span>{o.count !== undefined && <b>{formatNumber(o.count)}</b>}{o.sum !== undefined && o.sum !== null && o.count !== 0 && <small>{formatMoney(o.sum)}</small>}
       </button>))}</div>
@@ -37,7 +40,7 @@ export function BillFrame<K extends string>({ title, views, status, about, actio
   // As many as fit in one line; the one that is open always stands in it.
   const entry = (v: ViewDef<K>) => ({ key: v.key, label: <Link to={to(v.key)} onClick={go(v.key)}>{v.label}</Link> }); const line = mine.length > 4 ? mine.slice(0, 3) : mine; const shown = now && !line.includes(now) ? [...line, now] : line; const rest = mine.filter((v) => !shown.includes(v));
   return (
-    <Page className="bl-ground">
+    <Page cards parts className="bl-ground">
       <div className="bl-top">
         {mine.length < 2 ? <p className="bl-views"><b>{title}</b></p> : phone
           ? <Dropdown trigger={['click']} menu={{ selectedKeys: view ? [view] : [], items: mine.map(entry) }}><button type="button" className="bl-views"><b>{now?.label ?? title}</b><Icon name="down" size={16} /></button></Dropdown>

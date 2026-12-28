@@ -46,15 +46,15 @@ export function PayerFiles() {
         {filtered && <Button type="text" onClick={() => { setText(''); narrow(Object.fromEntries(KEYS.map((k) => [k, null]))); }}>Clear</Button>}
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load payer files" /> : (
-        <DataTable<PayerFileRow> rowKey={(f) => `${f.source}-${f.id}`} loading={list.isLoading} dataSource={list.data?.files ?? []} scroll={{ x: 'max-content' }} opens={{ run: go }} cards={['Type', 'Result', 'Payer', 'Date']}
-          locale={{ emptyText: <Nothing title={filtered ? 'No files found' : 'No payer files'} /> }}
+        <DataTable<PayerFileRow> rowKey={(f) => `${f.source}-${f.id}`} loading={list.isLoading} dataSource={list.data?.files ?? []} scroll={{ x: 'max-content' }} opens={{ run: go }} cards={['Date']}
+          locale={{ emptyText: <Nothing sign={filtered ? 'search' : 'file'} title={filtered ? 'No files found' : 'No payer files'} /> }}
           pagination={{ current: page, pageSize: SIZE, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (n) => count(n, 'file') }}
           columns={[
-            { title: 'File', key: 'file', render: (_, f) => <><b className="bl-file-name">{fileName(f)}</b>{f.name && f.number && <span className="bl-under">{f.number}</span>}</> },
-            { title: 'Type', key: 'type', render: (_, f) => FILE_KIND[f.kind] ?? f.kind },
-            { title: 'Result', key: 'result', render: (_, f) => <span className={f.attention ? 'bl-needs bl-attention' : 'bl-needs'}>{f.result}</span> },
-            { title: 'Date', key: 'at', render: (_, f) => <><span className="bl-nowrap">{f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Created'} {formatDateTime(f.at)}</span>{f.who && <span className="bl-under">{f.who}</span>}</> },
-            { title: 'Payer', key: 'payer', render: (_, f) => <span className="bl-nowrap">{f.payer}</span> },
+            { title: 'File', key: 'file', render: (_, f) => phone ? <><b>{FILE_KIND[f.kind] ?? f.kind}</b><span className="bl-under">{fileName(f)}</span>{Boolean(f.attention) && <span className="bl-under bl-attention">{f.result}</span>}</> : <><b className="bl-file-name">{fileName(f)}</b>{f.name && f.number && <span className="bl-under">{f.number}</span>}</> },
+            ...(phone ? [] : [{ title: 'Type', key: 'type', render: (_: unknown, f: PayerFileRow) => FILE_KIND[f.kind] ?? f.kind }]),
+            ...(phone ? [] : [{ title: 'Result', key: 'result', render: (_: unknown, f: PayerFileRow) => <span className={f.attention ? 'bl-needs bl-attention' : 'bl-needs'}>{f.result}</span> }]),
+            { title: 'Date', key: 'at', render: (_, f) => <><span className="bl-nowrap">{f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Created'} {formatDateTime(f.at)}</span>{f.who && !phone && <span className="bl-under">{f.who}</span>}</> },
+            ...(phone ? [] : [{ title: 'Payer', key: 'payer', render: (_: unknown, f: PayerFileRow) => <span className="bl-nowrap">{f.payer}</span> }]),
             { title: '', key: 'more', width: 48, render: (_, f) => { const to = aboutPath(f); return to && mayOpen ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'about', label: <Link to={to}>{ABOUT[f.about!]}</Link> }] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More actions for ${fileName(f)}`} /></Dropdown> : null; } },
           ]} />
       )}

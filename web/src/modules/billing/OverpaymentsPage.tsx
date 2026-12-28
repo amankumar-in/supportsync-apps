@@ -18,7 +18,7 @@ import { RecordFiles } from '../documents/files/RecordFiles';
 import { ReturnFields } from './BalancesPage';
 import { billingPost, useBilling, useAlone, useBillingRefresh } from './data';
 import { useSecondPerson } from './SecondPerson';
-import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, useListExport } from './shared';
+import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, useListExport, usePhone } from './shared';
 
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
 /** What is still to return: the payer may have taken part of it back already. */
@@ -28,17 +28,17 @@ const lines = (of: Array<{ key: string; label: string }>) => <span className="bl
 const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.notice_approved_by && !(r.notice_checklist as string[] | null)?.length ? 'Write the notice' : !r.notice_approved_by ? 'Approve the notice' : !r.approved_by ? 'Approve the return' : 'Refund payer');
 
 export function OverpaymentsPage() {
-  const { can } = useMeta(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [params] = useSearchParams(); const tab = params.get('tab') === 'closed' ? 'closed' : 'open'; const [page, setPage] = useState(1); const [adding, setAdding] = useState(false); const allowed = can('overpayment_case.view');
+  const { can } = useMeta(); const phone = usePhone(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [params] = useSearchParams(); const tab = params.get('tab') === 'closed' ? 'closed' : 'open'; const [page, setPage] = useState(1); const [adding, setAdding] = useState(false); const allowed = can('overpayment_case.view');
   const ask = (t: string) => ({ filters: [{ field: 'status', op: t === 'open' ? 'in' as const : 'not_in' as const, value: OPEN }], sort: [{ field: 'return_by', dir: t === 'open' ? 'asc' as const : 'desc' as const }] });
   const files = useListExport(); const list = useRecords('overpayment_case', { ...ask(tab), page, pageSize: 50 }, allowed); const open = useRecords('overpayment_case', { ...ask('open'), page: 1, pageSize: 1 }, allowed);
   if (!allowed) return null;
   return (
-    <PaymentsFrame actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>}>
+    <PaymentsFrame actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)} aria-label="New overpayment">{phone ? 'New' : 'New overpayment'}</Button>}</>}>
       <States value={tab} onChange={() => setPage(1)} options={[{ value: 'open', label: 'To return', count: open.data?.total ?? 0 }, { value: 'closed', label: 'Closed' }]} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load overpayments" /> : (
-        <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount', tab === 'open' ? 'Return by' : 'Returned', tab === 'open' ? 'Next step' : 'Status']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}
+        <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount', tab === 'open' ? 'Return by' : 'Returned', tab === 'open' ? 'Next step' : 'Status']} locale={{ emptyText: <Nothing sign="check" title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'overpayment') }} columns={[
-            { title: 'Case', key: 'n', render: (_, r) => <b className="ss-keep">{String(r.number)}</b> }, { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'No payer') }, { title: 'Claim', key: 'c', render: (_, r) => label(r, 'claim_id', 'None') }, { title: 'Cause', key: 'w', render: (_, r) => <PickTag list="overpayment_cause" value={r.cause} fallback="None" /> },
+            { title: 'Case', key: 'n', render: (_, r) => <b className="ss-keep">{String(r.number)}</b> }, { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'No payer') }, { title: 'Claim', key: 'c', render: (_, r) => label(r, 'claim_id', 'None') }, { title: 'Cause', key: 'w', render: (_, r) => r.cause ? <PickTag list="overpayment_cause" value={r.cause} /> : <span className="ss-quiet">Not recorded</span> },
             ...(tab === 'open' ? [{ title: 'Next step', key: 's', render: (_: unknown, r: RecordRow) => nextStep(r) }, { title: 'Return by', key: 'd', render: (_: unknown, r: RecordRow) => <DeadlineTag date={r.return_by as string | null} warnDays={14} showDate /> }] : [{ title: 'Status', key: 's', render: (_: unknown, r: RecordRow) => <PickTag list="overpayment_status" value={r.status} /> }, { title: 'Returned', key: 'd', render: (_: unknown, r: RecordRow) => formatDate(r.returned_on) || 'No' }]),
             { title: 'Assigned to', key: 'o', render: (_, r) => label(r, 'assignee_id', 'Unassigned') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={size(r)} strong /> },
           ]} />
@@ -98,7 +98,7 @@ function Case({ c }: { c: RecordRow }) {
   const saveNotice = async (v: { reason: string; checked?: string[] }) => { if (v.reason.trim() !== c.reason_sent) await api(`/api/o/overpayment_case/${c.id}`, { method: 'PATCH', json: { reason_sent: v.reason.trim() } }); await billingPost(`/overpayments/${c.id}/notice`, { checked: v.checked ?? [] }); refresh(); message.success('Notice saved'); };
   const late = open && Boolean(c.return_by) && String(c.return_by) < agencyToday();
   return (
-    <Page className="bl-ground">
+    <Page cards parts>
       <Head tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={open ? left(c) : size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
         actions={<><MoreActions items={[...(canEdit && at > 0 ? [{ key: 'notice', label: 'Change notice', onClick: () => setAsk('notice') }] : []), ...(canEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }] : []), { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('overpayment_case', c.id)) }]} />{main}</>} />
       <Stages label="Steps of the return" at={at} items={[{ key: 'write', label: 'Write notice' }, { key: 'notice', label: 'Approve notice' }, { key: 'return', label: 'Approve return' }, { key: 'back', label: 'Refund payer' }]} />

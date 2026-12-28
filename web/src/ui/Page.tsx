@@ -20,8 +20,8 @@ export { Back };
  *  the panels are the sheets and stand on the paper, so each kind of thing has its own ground (Shopify: content in cards, nothing but the title on the background). */
 /** `sheet`, with `cards`: a page whose content is one table or one record of sections stands on the same ground as the pages of cards: its columns are the cards. */
 /** `cards`: its parts stand as white cards on a quiet ground (ui/Cards.tsx), the newest look, which every page gets when it is redone. */
-export function Page({ children, className, fill, open, cards, sheet }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean; cards?: boolean; sheet?: boolean }) {
-  return <div className={[fill ? 'pg-fill' : open || cards ? 'ss-page pg-open' : 'ss-page', cards && 'pg-cards', sheet && 'is-sheet', className].filter(Boolean).join(' ')}>{children}</div>;
+export function Page({ children, className, fill, open, cards, sheet, parts }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean; cards?: boolean; sheet?: boolean; /** With `cards`: every Section and Side of the page is a card of its own (a claim, a denial, a payment). */ parts?: boolean }) {
+  return <div className={[fill ? 'pg-fill' : open || cards ? 'ss-page pg-open' : 'ss-page', cards && 'pg-cards', sheet && 'is-sheet', parts && 'is-parts', className].filter(Boolean).join(' ')}>{children}</div>;
 }
 
 /** One panel of an open page: a title, perhaps one quiet control at its right, and its content. `flush`: rows run from edge to edge. On a phone a panel runs from edge to edge of the screen. */
@@ -104,6 +104,11 @@ export function Columns({ children, side, document }: { children: ReactNode; sid
   return <div className={`pg-columns${document ? ' is-document' : ''}`}><div className="pg-main">{children}</div><aside className="pg-side" aria-label="Details">{side}</aside></div>;
 }
 
+/** What the page is about in money, above everything else: large figures in a row, with the stages of the record under them. */
+export const Sums = ({ of, children }: { of: Array<[ReactNode, ReactNode, ('bad' | 'main')?] | false | null | undefined | 0 | ''>; children?: ReactNode }) => (
+  <section className="pg-sums"><dl>{of.filter((x): x is [ReactNode, ReactNode, ('bad' | 'main')?] => Boolean(x)).map(([name, value, tone], i) => <div key={i} className={tone ? `is-${tone}` : undefined}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>{children}</section>
+);
+
 /** One block in the right column. */
 export function Side({ title, extra, children }: { title: ReactNode; extra?: ReactNode; children: ReactNode }) {
   return <section className="pg-block"><header><h2>{title}</h2>{extra}</header>{children}</section>;
@@ -150,12 +155,14 @@ export interface Situation { tone: 'bad' | 'warn' | 'info'; title: ReactNode; /*
 const WEIGHT = { bad: 0, warn: 1, info: 2 };
 /** What is in the way on this page, said once. A page has one of these, under its head. Give it every situation that applies: the heaviest stands on top,
  *  the others are lines in the same box, and nothing is shown when there is none. Never a second box, banner or card about the same thing. */
+/** A payer's words without spaces ("authorization/notification") break after the stroke, not inside a word. */
+const breaks = (words: ReactNode) => (typeof words === 'string' ? words.replace(/\/(?=\p{L})/gu, '/\u200b') : words);
 export function Notice({ of, others }: { of: Array<Situation | null | false | undefined | ''>; /** A heavier line already stands above this one (a person in danger): these are folded to "2 other notices", which opens them. */ others?: boolean; }) {
   const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => WEIGHT[a.tone] - WEIGHT[b.tone]); const [open, setOpen] = useState(false); const [shown, setShown] = useState(false); if (!all.length) return null; const details = all.filter((x) => x.details); const more = all.filter((x, i) => i > 0 && !x.next && x.tone !== 'bad').length;
   return (
     <section className={`pg-notice is-${all[0]!.tone}${shown ? ' is-shown' : ''}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
       {(others || more > 0) && <button type="button" className={others ? 'pg-notice-fold is-others' : 'pg-notice-fold'} aria-expanded={shown} onClick={() => setShown(!shown)}><Icon name="warning" />{others ? <span>{all.length === 1 ? '1 other notice' : `${all.length} other notices`}</span> : <><b>{all[0]!.title}</b><span>{shown ? 'Show less' : `and ${more} more`}</span></>}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}
-      <ul>{all.map((x, i) => <li key={i} className={x.next ? `is-${x.tone} is-next` : `is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{x.title}</b>{x.why && <span className="pg-notice-why">{x.why}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
+      <ul>{all.map((x, i) => <li key={i} className={x.next ? `is-${x.tone} is-next` : `is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{breaks(x.title)}</b>{x.why && <span className="pg-notice-why">{x.why}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
       {details.length > 0 && <><button type="button" className="pg-notice-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Show details'}<Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="pg-notice-details">{details.map((x, i) => <div key={i}>{x.details}</div>)}</div>}</>}
     </section>
   );

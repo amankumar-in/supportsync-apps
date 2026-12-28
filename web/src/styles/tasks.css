@@ -307,7 +307,7 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 @media (max-width: 600px) {
   .tk-detail .tk-part .pg-notice li.is-bad > .pg-notice-do { display: block; grid-column: 1 / -1; }
   :root .cr-do.is-task > .ant-btn { flex: 1 1 40%; background: var(--ss-surface-raised); } /* own: a button on red needs a ground of its own */
-  :root .cr-do.is-task > .cr-call.ant-btn, :root .cr-do.is-task > .ant-btn-primary { flex-basis: 100%; background: var(--ss-ink); } :root .cr-do.is-task > .cr-wrong.ant-btn { flex: 1 1 100%; margin: 0; background: none; }
+  :root .cr-do.is-task > .cr-call.ant-btn, :root .cr-do.is-task > .ant-btn-primary { flex-basis: 100%; background: var(--ss-ink); } :root .cr-do.is-task > .cr-wrong.ant-btn { flex: 1 1 100%; margin: 0; background: none; } /* own: on a phone the call is one wide dark button on the red ground */
   .tk-detail .tk-part .pg-notice li.is-bad .pg-notice-why { line-height: 1.45; }
 }
 .tk-detail .tk-part.is-first .pg-notice { margin: var(--ss-12) 0 0; }

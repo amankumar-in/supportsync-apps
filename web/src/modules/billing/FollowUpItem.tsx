@@ -8,7 +8,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
-import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Status, type Situation } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Status, type Situation, Sums } from '../../ui/Page';
 import { TextDraft } from '../ai/Drafts';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { placeOf } from './claimShared';
@@ -17,7 +17,7 @@ import { isOpen, logAction, parseLog, parseReasonCodes, patchItem, type CodeRef 
 import { AcknowledgedDialog, AmendmentDialog, CloseDialog, DECISION, DecisionDialog, KIND, NoteDialog, SentDialog, useFollowUpWork, type FollowUpWork, type Step, type Way } from './FollowUpWork';
 import { PlaybookPanel } from './PlaybookPage';
 import { Service } from './Service';
-import { AdjustmentLine, AgeTag, DeadlineTag, DueSoon, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest, Sums } from './shared';
+import { AdjustmentLine, AgeTag, DeadlineTag, DueSoon, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import type { Claim, ClaimDetail, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 
@@ -117,7 +117,7 @@ function Item({ item }: { item: WorkItem }) {
     ['eligibility', 'coordination_of_benefits'].includes(item.root_cause ?? '') && !!item.member_id && can('eligibility_check.view') && ['Eligibility', <Link key="el" to={`${paths.record('member', item.member_id)}?tab=eligibility`}>History for this member</Link>],
   ];
   return (
-    <Page className="bl-ground">
+    <Page cards parts>
       <Head tab="Follow-up item" back={BACK} title={label(item, 'member_id', words1)} status={<><PickTag list="work_item_status" value={item.status} />{open && !waiting && <DueSoon date={item.deadline} />}</>}
         about={<span>{words1} {item.number}, {label(item, 'payer_id', 'no payer')}, {can('claim.view') ? <Link to={paths.claim(item.claim_id)}>{label(item, 'claim_id', 'claim')}</Link> : label(item, 'claim_id', 'claim')}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />

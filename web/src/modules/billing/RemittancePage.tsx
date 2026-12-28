@@ -10,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Side } from '../../ui/Page';
+import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Side, Sums } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBillingRefresh, useRemittance } from './data';
 import { HoldMoney } from './PayerCredits';
@@ -18,7 +18,7 @@ import { OpenLines, RemitLines, waitingCount } from './RemitLines';
 import { NotPaidTable, type NotPaid } from './RemitRoster';
 import { depositOff, isOpenDifference, isWaiting, plbWords, sum } from './remitShared';
 import { entryReason } from './Ledger';
-import { copyText, count, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, saveText, usePickLabel, Sums } from './shared';
+import { copyText, count, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, saveText, usePickLabel } from './shared';
 import type { LedgerEntry, Remittance, RemittanceDetail } from './types';
 
 const BACK = { to: paths.remittances, label: 'Remittances' }; const TABS = ['lines', 'unmatched', 'not-paid', 'payment', 'file'];
@@ -43,7 +43,7 @@ function Detail({ d }: { d: RemittanceDetail }) {
     message[out.held || out.unmatched ? 'warning' : 'success'](`${out.posted ? `${count(out.posted, 'line')} posted` : 'Nothing posted'}${work ? `, ${work} sent to Denials and follow-up` : ''}${out.held ? `, ${out.held} waiting for a correction` : ''}${out.unmatched ? `, ${out.unmatched} without a charge` : ''}`, 6);
   };
   return (
-    <Page className="bl-ground">
+    <Page cards parts>
       <Head tab="Remittance" back={BACK} title={label(r, 'payer_id', r.payer_name_on_file ?? 'Remittance')} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span>Remittance {r.number}, {formatDate(r.payment_date)}</span>}
         actions={<><MoreActions items={[...(canPost ? [{ key: 'dep', label: off === null ? 'Record deposit' : 'Change deposit', onClick: () => setAsk('deposit') }] : []), ...(canPost && left > 0.004 && r.payer_id ? [{ key: 'hold', label: 'Hold as unapplied money', onClick: () => setAsk('hold') }] : []), { key: 'print', label: 'Print', onClick: () => window.print() }, { key: 'rec', label: 'Full record', onClick: () => navigate(paths.record('remittance', r.id)) }]} />{canPost && ready > 0 && <Button type="primary" onClick={() => setPosting('all')}>Post {count(ready, 'line')}</Button>}</>} />
       <Notice of={[

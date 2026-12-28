@@ -113,7 +113,7 @@ function ClaimList() {
     { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
     ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <ClaimStatus claim={r} /> }] : []),
     ...(before && tab !== 'rejected' ? [{ title: 'Checks', key: 'checks', render: (_: unknown, r: Claim) => <ScrubTag claim={r} /> }] : []),
-    ...(sent ? [{ title: 'Last answer', key: 'answer', render: (_: unknown, r: Claim) => <span className="bl-needs">{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) : 'None')}</span> }, { title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),
+    ...(sent ? [{ title: 'Last answer', key: 'answer', render: (_: unknown, r: Claim) => <span className="bl-needs">{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) : 'No answer yet')}</span> }, { title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),
     ...(tab === 'submitted' || tab === 'no_response' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => <AgeTag since={r.submitted_at} /> }] : []),
     ...(before ? [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Claim) => <DeadlineTag date={r.filing_deadline} warnDays={warnDays} /> }] : []),
     ...(tab === 'approved' ? [{ title: 'Batch', key: 'batch', render: (_: unknown, r: Claim) => r.batch_id ?? 'None' }] : []),
@@ -166,7 +166,7 @@ function ClaimList() {
         <DataTable<Claim> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.claim(r.id) }}
           cards={before && tab !== 'rejected' ? ['Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Balance', 'Paid', 'Payer'] : ['Last answer', 'Sent', 'Charged', 'Payer']}
           rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
-          locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}
+          locale={{ emptyText: <Nothing sign={filtered ? 'search' : 'check'} title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}
           pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'claim') }} />
       )}
       <ApproveModal claims={approving} onClose={() => setApproving(null)} onDone={() => setChosen([])} />

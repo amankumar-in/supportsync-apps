@@ -30,11 +30,6 @@ export function Money({ value, strong, muted }: { value: unknown; strong?: boole
   return <span className={`ss-num l-nowrap${strong ? ' l-strong' : ''}${muted ? ' l-faint' : ''}`}>{money(value)}</span>;
 }
 
-/** What the page is about in money, above everything else: large figures in a row, with the stages of the record under them. */
-export const Sums = ({ of, children }: { of: Array<[ReactNode, ReactNode, ('bad' | 'main')?] | false | null | undefined | 0 | ''>; children?: ReactNode }) => (
-  <section className="bl-sums"><dl>{of.filter((x): x is [ReactNode, ReactNode, ('bad' | 'main')?] => Boolean(x)).map(([name, value, tone], i) => <div key={i} className={tone ? `is-${tone}` : undefined}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>{children}</section>
-);
-
 /** The first column of a list of claims, charges and denials: whose it is, and under it the number that people read to a payer. */
 export const Who = ({ name, under }: { name: ReactNode; under?: ReactNode }) => <span className="bl-who"><b>{name}</b>{under && <small>{under}</small>}</span>;
 

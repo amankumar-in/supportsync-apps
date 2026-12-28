@@ -1645,20 +1645,20 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
 
 /* What is in the way on Home is a card like the others (the other pages take it with their own redesign): a round sign that carries the color, what it is, one line under it, and at the right what to do. */
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), :is(.hm-page, .tk-page, .bl-ground) > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice, :is(.hm-page, .tk-page, .bl-ground) > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice li { gap: var(--ss-16); padding-block: var(--ss-12); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice li + li { border-top: 1px solid var(--ss-line); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); margin: 0; padding: var(--ss-8); border-radius: 50%; background: var(--ss-info-bg); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice li.is-warn > .ss-icon { background: var(--ss-warn-bg); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice li.is-bad > .ss-icon { background: var(--ss-bad-bg); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice li > div:first-of-type { flex: 1 1 0; }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice b { font-size: var(--ss-text-section); }
-:is(.hm-page, .tk-page, .bl-ground) > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
-@media (max-width: 1100px) { :is(.hm-page, .tk-page, .bl-ground) > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } :is(.hm-page, .tk-page, .bl-ground) > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } :is(.hm-page, .tk-page, .bl-ground) > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
-@media (max-width: 600px) { :is(.hm-page, .tk-page, .bl-ground) > .pg-notice, :is(.hm-page, .tk-page, .bl-ground) > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } :is(.hm-page, .tk-page, .bl-ground) > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } :is(.hm-page, .tk-page, .bl-ground) > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice, :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li { gap: var(--ss-16); padding-block: var(--ss-12); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li + li { border-top: 1px solid var(--ss-line); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); margin: 0; padding: var(--ss-8); border-radius: 50%; background: var(--ss-info-bg); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li.is-warn > .ss-icon { background: var(--ss-warn-bg); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li.is-bad > .ss-icon { background: var(--ss-bad-bg); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li > div:first-of-type { flex: 1 1 0; }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice b { font-size: var(--ss-text-section); }
+:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
+@media (max-width: 1100px) { :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
+@media (max-width: 600px) { :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice, :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }
 
 /* ==== 3. The soft finish ==== */
 /* The soft finish of the shared parts (FINISH in theme.ts; follows Linear's phone and desktop apps). Every rule begins with the mark

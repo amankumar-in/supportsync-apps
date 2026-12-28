@@ -9,12 +9,12 @@ import { useMeta } from '../../lib/meta';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
-import { Columns, Facts, Fold, Head, MoreActions, Notice, Page, Section, Side, Stages, Status, type Tone } from '../../ui/Page';
+import { Columns, Facts, Fold, Head, MoreActions, Notice, Page, Section, Side, Stages, Status, type Tone, Sums } from '../../ui/Page';
 import { act } from '../cards/data';
 import { AckImportDrawer } from './AckImport';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { FILE_KIND, PayerFileDrawer, type PayerFileRow } from './PayerFile';
-import { ClaimStatus, count, FormDialog, label, Loaded, Money, NoAccess, paths, ReasonModal, usePickLabel, type ReasonRequest, Sums } from './shared';
+import { ClaimStatus, count, FormDialog, label, Loaded, Money, NoAccess, paths, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import { BatchStatus } from './BatchesPage';
 import type { Batch, Transport } from './types';
 
@@ -26,7 +26,7 @@ interface SendResult { batch: Batch; results: Array<{ file: string; ok: boolean;
 export function BatchPage() {
   const { id } = useParams(); const { can } = useMeta(); const query = useBilling<BatchDetail>(['batch', id], id ? `/batches/${id}` : null);
   if (!can('claim.view')) return <Page><NoAccess what="see claim batches" /></Page>;
-  return <Page className="bl-ground"><Loaded query={query} rows={10} title="Could not load this batch">{(d) => <BatchView key={d.batch.id} detail={d} />}</Loaded></Page>;
+  return <Page cards parts><Loaded query={query} rows={10} title="Could not load this batch">{(d) => <BatchView key={d.batch.id} detail={d} />}</Loaded></Page>;
 }
 
 /** Where one claim of the batch stands, in one line: the last thing somebody said about it. */

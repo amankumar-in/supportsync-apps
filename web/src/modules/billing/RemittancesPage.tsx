@@ -56,7 +56,7 @@ export function RemittancesView() {
           {phone ? <MoreFilters active={on}>{main}{rest}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}{(on > 0 || q) && <Button type="text" onClick={clear}>Clear</Button>}
         </div>
         {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load remittances" /> : (
-          <DataTable<Remittance> opens={{ to: (r) => paths.remittance(r.id) }} rowKey="id" loading={list.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Paid', 'Paid on', 'Claims', 'Status']} locale={{ emptyText: <Nothing title={on || q ? 'Nothing found' : EMPTY[tab]} /> }}
+          <DataTable<Remittance> opens={{ to: (r) => paths.remittance(r.id) }} rowKey="id" loading={list.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Paid', 'Paid on', 'Claims', 'Status']} locale={{ emptyText: <Nothing sign={on || q ? 'search' : 'check'} title={on || q ? 'Nothing found' : EMPTY[tab]} /> }}
             pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'remittance') }} columns={[
               { title: 'Remittance', key: 'n', render: (_, r) => <><b className="ss-keep">{r.number}</b><span className="bl-under">{pick('remit_source', r.source)}</span></> },
               { title: 'Payer', key: 'p', render: (_, r) => <><span className="bl-payer">{label(r, 'payer_id', r.payer_name_on_file ?? 'No payer')}</span>{r.payment_reference && <span className="bl-under">{pick('payment_method', r.payment_method)} {r.payment_reference}</span>}</> },
@@ -81,7 +81,7 @@ function Unmatched() {
   const [page, setPage] = useState(1); const list = useRecords('remittance_line', { filters: [{ field: 'service_line_id', op: 'is_empty' }], sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 });
   if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the lines" />;
   return (
-    <DataTable<RemitLine> opens={{ to: (l) => `${paths.remittance(l.remittance_id)}?tab=unmatched` }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RemitLine[]} scroll={{ x: 'max-content' }} cards={['Paid', 'Service', 'Why']} locale={{ emptyText: <Nothing title={EMPTY.unmatched} /> }}
+    <DataTable<RemitLine> opens={{ to: (l) => `${paths.remittance(l.remittance_id)}?tab=unmatched` }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RemitLine[]} scroll={{ x: 'max-content' }} cards={['Paid', 'Service', 'Why']} locale={{ emptyText: <Nothing sign="check" title={EMPTY.unmatched} /> }}
       pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'line') }} columns={[
         { title: 'Name from payer', key: 'm', render: (_, l) => <><b className="ss-keep">{l.patient_name ?? 'No name'}</b><span className="bl-under">{l.claim_number_on_file ?? l.payer_claim_number ?? ''}</span></> }, { title: 'Remittance', key: 'r', render: (_, l) => label(l, 'remittance_id', '') },
         { title: 'Service', key: 's', render: (_, l) => <>{formatDate(l.service_date)}<span className="bl-under"><Service row={l} short inline /></span></> }, { title: 'Why', key: 'w', render: (_, l) => <span className="bl-needs">{whyOpen(l)}</span> },

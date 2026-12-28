@@ -14,7 +14,7 @@ import { useRecord, useRecords } from '../../lib/records';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { ResultTag } from './remitShared';
 import { DataTable } from '../../platform/DataTable';
-import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, type Situation } from '../../ui/Page';
+import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, type Situation, Sums } from '../../ui/Page';
 import { useFundingFlag } from '../workforce/funding/flagNotice';
 import { act } from '../cards/data';
 import { ProofLink } from '../planforms/ProofFields';
@@ -30,7 +30,7 @@ import { billingPost, useBillingRefresh, useClaim, useClaimFiling, useSettings }
 import { FacilityDrawer, FacilitySection } from './FacilityTab';
 import { MoveBalance, NegativePayment } from './PayerCredits';
 import { useSecondPerson } from './SecondPerson';
-import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest, Sums } from './shared';
+import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import { StatusChecks, Submissions } from './claimSending';
 import { entryReason, inOrder, useReverseWriteOff } from './Ledger';
 import type { Charge, Claim, ClaimDetail, ClaimSource, LedgerEntry, RemitLine } from './types';
@@ -150,7 +150,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const tabLabel = (words: string, n?: number) => <>{words}{n ? <Count n={n} /> : null}</>;
   const attach = attachments.find((a) => a.id === sending);
   return (
-    <Page className="bl-ground">
+    <Page cards parts>
       <Head tab="Claim" back={back} title={label(claim, 'member_id', 'Member')} status={<ClaimTags claim={claim} />}
         about={<span>Claim {claim.number}, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
