@@ -6,9 +6,12 @@ const SAFETY = ['Check that they are safe right now, and call 911 if not', 'Tell
 const BY_ANSWER: Record<string, string[]> = {
   no_narcan: ['Find a place that gives Narcan', 'Take Narcan to the member, or mail it', 'Show the member and family how to use it', 'Write a note on what was done'],
   baby_sleep: ['Go over safe sleep with the parent', 'Ask if they have a crib or bassinet', 'Help them get a crib or bassinet', 'Look at the sleep space at the next visit'],
+  other_program: ['Call the health plan and ask which program fits', 'Ask the other program who the contact is', 'Write a note with the answer'],
+  other_ecm: ['Call the health plan about moving the member here', 'Ask the member which agency they want', 'Write a note with the answer'],
+  icf_home: ['Call the health plan and ask whether ECM is possible', 'Write a note with the answer'],
   ltss: ['Tell the member why this assessment helps', 'Call the health plan to ask for the assessment', 'Write down the date of the assessment', 'Check back after the assessment'],
 };
-const ALSO_SAFETY = new Set(['hurt', 'money_taken', 'pressured']);
+const ALSO_SAFETY = new Set(['hurt', 'money_taken', 'pressured', 'place_unsafe', 'uninvited']);
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The lines to offer, without those that are on the checklist already. */
