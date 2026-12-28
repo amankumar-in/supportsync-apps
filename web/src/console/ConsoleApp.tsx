@@ -54,21 +54,46 @@ const DeletionPage = page(() => import('./pages/DeletionPage'), 'DeletionPage');
 const DemosPage = page(() => import('./pages/DemosPage'), 'DemosPage');
 const DemoHoursPage = page(() => import('./pages/DemoHoursPage'), 'DemoHoursPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
+const TodayPage = page(() => import('./pages/TodayPage'), 'TodayPage');
+const ApprovalsPage = page(() => import('./pages/ApprovalsPage'), 'ApprovalsPage');
+const PlaybooksPage = page(() => import('./pages/PlaybooksPage'), 'PlaybooksPage');
+const GuidedSetupPage = page(() => import('./pages/GuidedSetupPage'), 'GuidedSetupPage');
+const PeoplePage = page(() => import('./pages/PeoplePage'), 'PeoplePage');
+const SignalsPage = page(() => import('./pages/SignalsPage'), 'SignalsPage');
+const PlanProfilesPage = page(() => import('./pages/PlanProfilesPage'), 'PlanProfilesPage');
+const RuleChangesPage = page(() => import('./pages/RuleChangesPage'), 'RuleChangesPage');
+const StarterSetsPage = page(() => import('./pages/StarterSetsPage'), 'StarterSetsPage');
+const DriftPage = page(() => import('./pages/DriftPage'), 'DriftPage');
+const StuckWorkPage = page(() => import('./pages/StuckWorkPage'), 'StuckWorkPage');
+const AnnouncementsPage = page(() => import('./pages/AnnouncementsPage'), 'AnnouncementsPage');
+const ProofPage = page(() => import('./pages/ProofPage'), 'ProofPage');
+const TeamPage = page(() => import('./pages/TeamPage'), 'TeamPage');
+const PlanProfilePage = page(() => import('./pages/PlanProfilePage'), 'PlanProfilePage');
+const RuleChangePage = page(() => import('./pages/RuleChangePage'), 'RuleChangePage');
+const PackEditPage = page(() => import('./pages/PackEditPage'), 'PackEditPage');
+const PlaybookRunPage = page(() => import('./pages/PlaybookRunPage'), 'PlaybookRunPage');
 
 type Item = { path: string; label: string; needs?: string };
-/** Four areas of work, so that a page is found by what it is for: serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
+/** Five areas of work, so that a page is found by what it is for: what waits for you, serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
 const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
+  { key: 'home', label: 'Home', icon: 'home', pages: [
+    { path: '/console/today', label: 'Today' }, { path: '/console/approvals', label: 'Approvals' }, { path: '/console/playbooks', label: 'Playbooks' },
+  ] },
   { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
     { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage|entitlements.edit|readiness.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
+    { path: '/console/people', label: 'Find a person', needs: 'tenants.manage|operations.manage' }, { path: '/console/signals', label: 'Agency signals' },
   ] },
   { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
+    { path: '/console/plan-profiles', label: 'Plans and counties' }, { path: '/console/rule-changes', label: 'Rule changes' }, { path: '/console/starter-sets', label: 'Starter sets', needs: 'packs.manage' }, { path: '/console/drift', label: 'Differences', needs: 'packs.manage' },
   ] },
   { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
     { path: '/console/health', label: 'System health' }, { path: '/console/upkeep', label: 'Upkeep', needs: 'operations.manage' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/accessibility', label: 'Accessibility reports' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' }, { path: '/console/wording', label: 'Spanish wording' },
+    { path: '/console/stuck-work', label: 'Stuck work', needs: 'operations.manage' }, { path: '/console/announcements', label: 'Announcements', needs: 'operations.manage' }, { path: '/console/proof', label: 'Proof and answers' },
   ] },
   { key: 'setup', label: 'Setup', icon: 'settings', pages: [
     { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
+    { path: '/console/team', label: 'Roles and cover', needs: 'operators.manage' },
   ] },
 ];
 
@@ -123,7 +148,25 @@ export function ConsoleApp() {
           {operator.twoStep.off && <Alert type="error" banner showIcon className="ss-gap-bottom" title="Two-step verification is not required on this console" description="The server lets Operators in without it. A console that holds a real agency cannot be run this way." />}
           <Suspense fallback={<Loading />}>
             <Routes>
-              <Route index element={<Navigate to="/console/agencies" replace />} />
+              <Route index element={<Navigate to="/console/today" replace />} />
+              <Route path="today" element={<TodayPage />} />
+              <Route path="approvals" element={<ApprovalsPage />} />
+              <Route path="playbooks" element={<PlaybooksPage />} />
+              <Route path="agencies/setup" element={<GuidedSetupPage />} />
+              <Route path="people" element={<PeoplePage />} />
+              <Route path="signals" element={<SignalsPage />} />
+              <Route path="plan-profiles" element={<PlanProfilesPage />} />
+              <Route path="rule-changes" element={<RuleChangesPage />} />
+              <Route path="starter-sets" element={<StarterSetsPage />} />
+              <Route path="drift" element={<DriftPage />} />
+              <Route path="stuck-work" element={<StuckWorkPage />} />
+              <Route path="announcements" element={<AnnouncementsPage />} />
+              <Route path="proof" element={<ProofPage />} />
+              <Route path="team" element={<TeamPage />} />
+              <Route path="plan-profiles/:key" element={<PlanProfilePage />} />
+              <Route path="rule-changes/:id" element={<RuleChangePage />} />
+              <Route path="packs/:id/edit" element={<PackEditPage />} />
+              <Route path="playbooks/runs/:id" element={<PlaybookRunPage />} />
               <Route path="agencies" element={<AgenciesPage />} />
               <Route path="agencies/new" element={<NewAgencyPage />} />
               <Route path="agencies/:id" element={<AgencyPage />} />

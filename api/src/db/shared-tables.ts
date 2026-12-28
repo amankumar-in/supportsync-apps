@@ -75,6 +75,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   credential_link: ['read', 'Addresses of official license searches that changed since the release'],
   exclusion_source: ['ways', 'How SupportSync fetches the official exclusion lists, with its own sealed key'],
   upkeep_job: ['ways', 'What SupportSync does to keep the lists and links of all agencies current'],
+  pc_approval: ['ways', 'Changes that wait for a second Operator'],
   pc_seat_type: ['read', 'Kinds of seats'],
   pc_package: ['read', 'What a package holds'],
   pc_pack: ['ways', 'Setup packs'],
