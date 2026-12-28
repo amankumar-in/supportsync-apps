@@ -20,13 +20,13 @@ function Go({ n, short }: { n: StaffNotice; short?: boolean }) {
 }
 
 /** The line itself; the console shows the same one as its preview. */
-export function AnnouncementLine({ n, busy, onRead }: { n: StaffNotice; busy?: boolean; onRead?: () => void }) {
+export function AnnouncementLine({ n, busy, more = 0, onRead }: { n: StaffNotice; busy?: boolean; /** How many others wait behind it. */ more?: number; onRead?: () => void }) {
   const text = n.text.replace(/\s+/g, ' '); const long = text.length > SHORT;
   return (
     <section className="tk-run" role="status" aria-label={n.title}>
       <Icon name={n.kind === 'action' ? 'warning' : 'flag'} />
       <button type="button" className="tk-run-words" onClick={(e) => e.currentTarget.classList.toggle('is-all')}><b>{stop(n.title)}</b>{n.correction && ` Corrected: ${stop(n.correction)}`} {long ? `${text.slice(0, SHORT).replace(/\s+\S*$/, '')}…` : text}{n.act_by && ` Act by ${formatDate(n.act_by)}.`}</button>
-      <span className="tk-run-do">{long ? <Link to="/whats-new">Read all</Link> : <Go n={n} short />}
+      <span className="tk-run-do">{more > 0 && <Link to="/whats-new">{more} more</Link>}{long ? <Link to="/whats-new">Read all</Link> : <Go n={n} short />}
         {n.must_read ? <Button size="small" loading={busy} onClick={onRead}>Mark as read</Button> : <Button size="small" className="tk-run-hide" disabled={busy} onClick={onRead}><span>Dismiss</span><Icon name="close" /></Button>}</span>
     </section>
   );
@@ -38,7 +38,9 @@ function useRead() {
 }
 export function Announcements() {
   const query = useAnnouncements(); const { busy, read } = useRead();
-  return <>{(query.data?.announcements ?? []).filter((n) => !n.read).map((n) => <AnnouncementLine key={n.id} n={n} busy={busy === n.id} onRead={() => void read(n.id)} />)}</>;
+  // One line at a time, what has to be read first: a page never starts with a pile of them.
+  const open = (query.data?.announcements ?? []).filter((n) => !n.read); const n = open.find((x) => x.must_read) ?? open[0]; if (!n) return null;
+  return <AnnouncementLine key={n.id} n={n} more={open.length - 1} busy={busy === n.id} onRead={() => void read(n.id)} />;
 }
 
 /** All of it, as it stands on What's new. */
