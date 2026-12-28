@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { ageFrom, count as counted, formatClock, formatDate, formatDateTime } from '../../lib/format';
+import { ageFrom, count as counted, formatClock, formatDate, formatDateTime, timesWhole } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
@@ -33,9 +33,9 @@ export function MedPass({ programs }: { programs: Array<{ id: string; name: stri
   const rows = d.members.filter(wanted[show]!); const m = rows.find((x) => x.id === params.get('member')) ?? rows[0]; const move = (n: number) => set({ day: dayjs(d.day).add(n, 'day').format('YYYY-MM-DD') });
   const phone = size === 'phone';
   const views = SHOW.map(([value, label]) => ({ value, label, count: value === 'all' ? undefined : count(value), late: value === 'overdue' }));
-  const buttons = (order: RecordRow, due_at: string | null) => d.can.give && order.method !== 'family' && <Space className="pg-line-do"><Button type="text" onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'not_given' })}>Not given</Button><Button icon={<Icon name="check" />} onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'given' })}>Given</Button></Space>;
+  const buttons = (order: RecordRow, due_at: string | null) => d.can.give && order.method !== 'family' && <Space className="md-give"><Button onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'not_given' })}>Not given</Button><Button onClick={() => setTarget({ order, due_at, member: m!.name, mode: 'given' })}>Given</Button></Space>;
   const done = (dose: Dose, order: RecordRow) => <button type="button" className="md-done" onClick={() => setSeen({ dose, order })}><MedStatus list="dose_outcome" value={dose.outcome} /><span>{formatClock(dose.at)}, {dose.given_by_name}</span>{dose.witness_status === 'waiting' && <Status tone="warn">Waiting for witness</Status>}</button>;
-  const about = (o: RecordRow, warnings?: string[]) => <div className="md-med"><span className="md-tags"><Link to={`/medications/orders/${o.id}`}><b>{nameOf(o)}</b></Link>{Boolean(o.controlled_schedule) && <Status tone="warn">Controlled</Status>}</span><div>{String(o.directions ?? '')}</div>{Boolean(o.instructions) && <small>{String(o.instructions)}</small>}{warnings?.map((w) => <div key={w} className="md-bad">{w}</div>)}</div>;
+  const about = (o: RecordRow, warnings?: string[]) => <div className="md-med"><span className="md-tags"><Link to={`/medications/orders/${o.id}`}><b>{nameOf(o)}</b></Link>{Boolean(o.controlled_schedule) && <Status tone="warn">Controlled</Status>}</span><div>{timesWhole(o.directions)}</div>{Boolean(o.instructions) && <small>{String(o.instructions)}</small>}{warnings?.map((w) => <div key={w} className="md-bad">{w}</div>)}</div>;
   const state = (s: Slot) => (s.state === 'overdue' ? <Late /> : s.state === 'due' ? <Status tone="warn">Due now</Status> : s.state === 'held' ? <Status tone="warn">On hold</Status> : null);
   const checks = m?.follow_ups.filter((f) => f.state === 'due') ?? [];
   return (

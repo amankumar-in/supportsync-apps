@@ -302,7 +302,8 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const signedHere = !practice && ['signed', 'amended'].includes(r.status) && Boolean(r.member_id && r.episode_id);
   const leads = useAfterAssessment(r.member_id, r.episode_id, signedHere && r.category === 'assessment' && step === null);
   // While the answers are typed the one solid button is in the head, which stays in view; a finished form has it on the band.
-  const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
+  const begun = done > 0 || showErrors;
+  const main = step === 'missing' ? begun && <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>{asksSignature && can('notes.sign') ? 'Finish, then sign' : 'Finish'}</Button>
       : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
   const mark = (name: 'signature' | 'person' | 'clock' | 'next' | 'target') => <Icon name={name} size={24} />;
@@ -374,10 +375,10 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const crisisButton = crisis ? <Popover open={crisisShown} onOpenChange={setCrisisShown} trigger="click" placement="bottomLeft" title={crisis} content={<div className="rs-crisis"><p><b>Crisis protocol: </b><Calls>{protocol}</Calls></p>{openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link> : null}</div>}><Button size="small" danger type="primary">Safety: crisis protocol</Button></Popover> : null;
   const bar = (
     <div className={`rs-bar${needed.length && showErrors ? ' is-bad' : ''}`} role="status">
-      <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
+      <Icon name={needed.length && begun ? 'warning' : done >= total ? 'check' : 'info'} />
       {crisisButton}
       {correcting && <b>Correcting answers</b>}
-      {drafting && needed.length > 0 && <b>{missing === needed.length ? `${count(needed.length, 'required answer')} missing` : `${answers_(needed.length)} to correct or add`}</b>}
+      {drafting && begun && needed.length > 0 && <b>{missing === needed.length ? `${count(needed.length, 'required answer')} missing` : `${answers_(needed.length)} to correct or add`}</b>}
       <span className="rs-count">{done} of {total} answered</span>
       <span className="rs-bar-end">
         {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small" type="text" icon={<Icon name="list" />}>Sections</Button></Dropdown>}

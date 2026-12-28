@@ -66,9 +66,12 @@
   .lk-card .ss-short tbody > tr > td[data-place='first'] :is(.lk-who .ss-row-link, .lk-words > strong a) { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
   .lk-list .lk-words { grid-template-columns: var(--ss-cols-text-end); gap: 0 var(--ss-8); align-items: baseline; }
   .lk-list .lk-words > :is(.lk-step, .lk-line) { grid-column: 1 / -1; min-width: 0; }
+  /* A record whose facts stand under it: its name has the whole line, how it stands is at the end of the next one. */
+  .lk-list .lk-words:has(> .lk-facts) > strong { grid-column: 1 / -1; }
+  .lk-list .lk-words:has(> .lk-facts) > .lk-stage { grid-area: 2 / 2; }
   .lk-words > small { display: none; }
   .lk-stage { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; white-space: nowrap; }
-  .lk-list .lk-words > .lk-facts { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 0 var(--ss-12); min-width: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; }
+  .lk-list .lk-words > .lk-facts { display: flex; flex-wrap: wrap; grid-column: 1; gap: 0 var(--ss-12); min-width: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; }
   .lk-facts :is(.ss-face, .ss-avatar) { display: none; }
   .lk-facts a { color: inherit !important; text-decoration: none !important; }
   .lk-who.is-bare { grid-template-columns: var(--ss-cols-one); }

@@ -102,3 +102,6 @@ button.md-cell { cursor: pointer; }
 }
 .md-count { width: 10rem; }
 .md-report span { min-width: 0; overflow-wrap: anywhere; }
+/* A date is one figure and stays on one line; on a phone it is as large as the space of three allows. */
+.md-day-whole { white-space: nowrap; }
+@media (max-width: 600px) { .pg-sums:has(.md-day-whole) > dl { grid-template-columns: var(--ss-cols-two); } }

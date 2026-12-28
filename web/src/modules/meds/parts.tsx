@@ -36,9 +36,9 @@ export function useFile() {
 }
 
 /** The line under the title of a page about one member: who, born when, allergic to what. */
-export function About({ id, name, tab, children }: { id: string; name: string; /** The tab of the member record the name opens. */ tab: string; children?: ReactNode }) {
+export function About({ id, name, tab, asked, children }: { id: string; name: string; /** False while a notice of the page asks for the allergies. */ asked?: boolean; /** The tab of the member record the name opens. */ tab: string; children?: ReactNode }) {
   const { can } = useMeta();
-  return <span className="pg-who">{can('member.view') ? <Link to={`/o/member/${id}?tab=${tab}`}>{name}</Link> : <b>{name}</b>}<MemberFacts id={id} />{children}</span>;
+  return <span className="pg-who">{can('member.view') ? <Link to={`/o/member/${id}?tab=${tab}`}>{name}</Link> : <b>{name}</b>}<MemberFacts id={id} asked={asked} />{children}</span>;
 }
 
 /** The page when a record cannot be read: no access, not there, or a failure that can be tried again. */

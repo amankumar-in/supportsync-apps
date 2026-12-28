@@ -6,6 +6,7 @@
 
 .hx-lines { margin: 0; padding-inline-start: var(--ss-20); }
 
+.hx-first { margin: 0 0 var(--ss-8); }
 .hx-other { display: flex; gap: var(--ss-8); margin-top: var(--ss-12); max-width: var(--ss-w-460); }
 .hx-other .ant-select { flex: 1; min-width: 0; }
 

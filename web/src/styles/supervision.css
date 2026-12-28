@@ -59,6 +59,7 @@
 .cls-many.ant-table-wrapper :is(.ant-table-thead > tr > th.ant-table-cell, .ant-table-thead > tr > th.ant-table-cell *, .ant-table-measure-row > td, .ant-table-measure-row > td *) { white-space: normal; }
 .cls-under { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cls-wrong { display: flex; flex-wrap: wrap; gap: var(--ss-4); }
+.cls-people { justify-content: space-between; margin-top: var(--ss-16); } .pg-sums:has(+ .cls-people) { padding: 0; } .pg-sums:has(+ .cls-people) > .cl-statline { margin: var(--ss-16) 0 0; }
 .cls-asof { margin: var(--ss-16) 0 0; font-size: var(--ss-text-small); }
 .cls-rows { display: grid; gap: var(--ss-16); }
 .cls-rows > li { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: var(--ss-12); }

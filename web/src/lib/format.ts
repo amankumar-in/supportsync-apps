@@ -68,6 +68,8 @@ export const formatClock = (value: unknown, lang: 'en' | 'es' = 'en') => {
   const d = new Date(String(value));
   return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: clockZone, hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) }).format(d);
 };
+/** Words that name a time of day keep it on one line: never “8:00” and under it “AM”. */
+export const timesWhole = (text: unknown) => String(text ?? '').replace(/(\d) (?=[AP]M\b)/g, '$1\u00a0');
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 /** How long ago. A moment that this clock has not reached yet (a server a little ahead) is "just now", never "in 3 minutes" for something that happened. */
 /** Words that hold days ("Dec 23, 2026 3:00 PM"): a day within half a year of today needs no year, and a day or a time never breaks over two lines. */

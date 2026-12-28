@@ -29,6 +29,7 @@
 .mhl-sheet .cd-row { min-height: var(--ss-48); }
 /* An entry of a record from another place: what the chart has beside it stands on a line of its own. */
 .mhl-beside { display: block; }
+.mhl-more > ul { margin-top: var(--ss-4); }
 .mhl-beside b { display: block; color: var(--ss-warn); }
 @media (max-width: 600px) {
   .mhl { gap: var(--ss-16); }
@@ -39,3 +40,4 @@
   .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row { flex: 1 1 0; }
   .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row-acts { flex: none; }
 }
+@media (max-width: 600px) { .mhl-decide .cd-row { align-items: flex-start; } }

@@ -1,13 +1,13 @@
 // One prescription as a record: how it stands, what is in the way, what was written, and the one next step. The prescriber
 // approves and signs here; a controlled substance also asks for the code from their authenticator app.
-import { historyItem } from '../../platform/FieldValue';
+import { historyItem, recordPath } from '../../platform/FieldValue';
 import { AllergyLine } from '../meds/AllergyLine';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, download } from '../../lib/api';
-import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { formatDate, formatDateTime, formatPhone, timesWhole } from '../../lib/format';
 import { memberWay } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useWayBack } from '../../lib/way-back';
@@ -52,25 +52,25 @@ export function PrescriptionPage() {
   ];
   // How it stands and whose step is next, in one line each.
   const STAND: Record<string, [string, string]> = {
-    draft: ['This prescription is a draft', d.can.submit ? `${d.prescriber} approves it after you send it.` : 'Whoever prepared it sends it for approval.'], pending: d.can.approve ? ['This prescription needs your approval', d.blocked ? 'What is in the way stands above.' : 'Read it, and choose how it goes to the pharmacy.'] : ['Waiting for the prescriber', `${d.prescriber} approves it.`],
+    draft: ['This prescription is a draft', d.can.submit ? `${d.prescriber} approves it after you send it.` : 'Whoever prepared it sends it for approval.'], pending: d.can.approve ? ['This prescription needs your approval', d.blocked ? 'What is in the way stands above.' : 'Read it, and choose how it goes to the pharmacy.'] : [`Waiting for ${d.prescriber} to approve`, ''],
     signed: ['Not at the pharmacy yet', 'The prescriber signs the printed copy by hand before it is handed over or faxed.'], error: ['The pharmacy did not receive it', String(r.transmission_error ?? '')],
   };
   const stand = STAND[String(r.status)] ?? ['The prescription is done', [d.pharmacy?.name, r.sent_at ? formatDateTime(r.sent_at) : null].filter(Boolean).join(', ') || 'It is on the medicine list of the member.'];
   const controlled = Boolean(r.controlled_schedule); const waiting = r.status === 'draft' || r.status === 'pending';
   return (
     <Page cards parts>
-      <Head title={name} tab="Prescription" back={back} status={<RxStatus value={r.status} />} about={<span className="pg-who"><Link to={`/o/member/${d.member.id}?tab=medicines`}>{who}</Link><MemberFacts id={d.member.id} /></span>}
+      <Head title={name} tab="Prescription" back={back} status={<RxStatus value={r.status} />} about={<span className="pg-who"><Link to={`/o/member/${d.member.id}?tab=medicines`}>{who}</Link><MemberFacts id={d.member.id} asked={!waiting || d.allergies.asked} /></span>}
         actions={<MoreActions items={menu} />} />
       <Notice of={[
         ...(waiting ? allergyNotice(d.allergies, d.member.id) : []), d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
         // One reason given for several warnings is said once, under the last of them.
-        ...d.warnings.map((w, i, all) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: (w.reason ?? r.override_reason) && !all.slice(i + 1).some((x) => String(x.reason ?? r.override_reason) === String(w.reason ?? r.override_reason)) ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
+        ...d.warnings.map((w, i, all) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: (w.reason ?? r.override_reason) && !all.slice(i + 1).some((x) => String(x.reason ?? r.override_reason) === String(w.reason ?? r.override_reason)) ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : w.about ? <Link to={w.about.object === 'med_order' ? `/medications/orders/${w.about.id}` : recordPath(w.about.object, w.about.id)}>Open {w.about.object === 'med_order' ? 'the order' : w.about.object === 'prescription' ? 'the prescription' : 'the medication'}</Link> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },
       ]} />
-      {!['cancelled'].includes(String(r.status)) && <Band calm={!main} mark={<Icon name={main ? 'signature' : waiting || r.status === 'signed' ? 'clock' : r.status === 'error' ? 'error' : 'ok'} size={24} />} title={stand[0]} actions={main ? <Button type="primary" onClick={main.run}>{main.label}</Button> : undefined}>{stand[1]}</Band>}
+      {!['cancelled'].includes(String(r.status)) && <Band calm={!main} mark={<Icon name={main ? 'signature' : waiting || r.status === 'signed' ? 'clock' : r.status === 'error' ? 'error' : 'ok'} size={24} className={!main && !waiting && !['signed', 'error'].includes(String(r.status)) ? 'is-good' : undefined} />} title={stand[0]} actions={main ? <Button type="primary" onClick={main.run}>{main.label}</Button> : undefined}>{stand[1] || null}</Band>}
       <Columns side={<>
-        <Panel title="Pharmacy">{d.pharmacy ? <Facts items={[['Name', d.pharmacy.name], ['Address', [d.pharmacy.street, d.pharmacy.city, d.pharmacy.state, d.pharmacy.zip].filter(Boolean).join(', ')], d.pharmacy.phone && ['Phone', formatPhone(d.pharmacy.phone)], d.pharmacy.fax && ['Fax', formatPhone(d.pharmacy.fax)]]} /> : <Typography.Text type="secondary">No pharmacy</Typography.Text>}</Panel>
+        <Panel title="Pharmacy" extra={!d.pharmacy && d.can.edit ? <span className="pg-line-do"><Button onClick={() => setOpen('edit')}>Add pharmacy</Button></span> : undefined}>{d.pharmacy ? <Facts items={[['Name', d.pharmacy.name], ['Address', [d.pharmacy.street, d.pharmacy.city, d.pharmacy.state, d.pharmacy.zip].filter(Boolean).join(', ')], d.pharmacy.phone && ['Phone', formatPhone(d.pharmacy.phone)], d.pharmacy.fax && ['Fax', formatPhone(d.pharmacy.fax)]]} /> : <Typography.Text type="secondary">No pharmacy</Typography.Text>}</Panel>
         {controlled && <Panel title={d.pdmp_name || 'Prescription monitoring database'} extra={d.pdmp_url ? <a href={d.pdmp_url} target="_blank" rel="noreferrer noopener">Open database</a> : undefined}>
           {r.pdmp_checked_at ? <Facts items={[['Checked by', d.pdmp_checked_by], ['Date and time', formatDateTime(r.pdmp_checked_at)], Boolean(r.pdmp_note) && ['Note', String(r.pdmp_note)]]} /> : <Typography.Paragraph type="secondary">Not checked</Typography.Paragraph>}
           {d.can.pdmp && <Button data-saves onClick={() => setOpen('pdmp')}>Record check</Button>}
@@ -78,7 +78,7 @@ export function PrescriptionPage() {
       </>}>
         <Panel title="Prescription">
           <Facts items={[
-            ['Directions', String(r.directions ?? '')], ['Quantity', amountWords(Number(r.quantity), unit)], ['Days’ supply', String(Number(r.days_supply))], ['Refills', String(Number(r.refills))],
+            ['Directions', timesWhole(r.directions)], ['Quantity', amountWords(Number(r.quantity), unit)], ['Days’ supply', String(Number(r.days_supply))], ['Refills', String(Number(r.refills))],
             Boolean(r.daw) && ['Dispense as written', 'Yes'], Boolean(r.earliest_fill_on) && ['Earliest fill date', formatDate(r.earliest_fill_on)], Boolean(r.indication) && ['Reason for the medication', String(r.indication)],
             Boolean(r.pharmacy_note) && ['Note to the pharmacist', String(r.pharmacy_note)], Boolean(r.ingredients) && ['Ingredients', String(r.ingredients)], controlled && ['Controlled substance', option('med_schedule_class', r.controlled_schedule)?.label],
             Boolean(r.weight_lb) && ['Weight used', `${Number(r.weight_lb)} lb, ${formatDate(r.weight_on)}`], Boolean(r.sensitive) && ['Restricted', 'Yes'],

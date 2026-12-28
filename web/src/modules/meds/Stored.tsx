@@ -3,6 +3,7 @@
 import { DrugName } from '../../platform/DrugName';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Space } from 'antd';
+import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -27,6 +28,9 @@ interface Row { id: string; number: string; name: string; strength: string | nul
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 const others = (people: Person[], me: string) => people.filter((p) => p.id !== me).map((p) => ({ value: p.id, label: p.name }));
 
+const NONE = <span className="ss-empty">—</span>;
+const daysTo = (on: string) => { const n = dayjs(on.slice(0, 10)).diff(dayjs(agencyToday()), 'day'); return n <= 0 ? 'Expires today' : n === 1 ? 'Expires tomorrow' : `Expires in ${n} days`; };
+
 export function StoredList() {
   const { meta, option } = useMeta(); const [show, setShow] = useState('all'); const [find, setFind] = useState(''); const soon = agencyToday().slice(0, 7);
   const q = useQuery({ queryKey: ['meds', 'stored'], queryFn: () => api<{ rows: Row[] }>('/api/meds/stored') }); const all = q.data?.rows ?? []; const refill = (meta.agency.settings.meds as { refill_days?: number } | undefined)?.refill_days ?? 7;
@@ -39,7 +43,7 @@ export function StoredList() {
       <div className="ss-list-toolbar"><Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Medication, number, or member" aria-label="Search stored medications" value={find} onChange={(e) => setFind(e.target.value)} /><span className="ls-sort-slot" /></div>
       <DataTable<Row> className="pg-rows" when={(r) => amountOf(r.on_hand, option('med_unit', r.unit)?.label ?? r.unit)} rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/medications/stored/${r.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'On hand', 'Expiration']} locale={{ emptyText: q.error ? problem(q.error, 'Stored medications could not be loaded.') : <Nothing sign="check" title="No stored medications" /> }} columns={[
         { title: 'Medication', render: (_, r) => <span className="md-tags"><strong className="md-wrap">{[r.name, r.strength].filter(Boolean).join(' ')}</strong>{r.controlled && <Status tone="warn">Controlled</Status>}</span>, sorter: (a, b) => a.name.localeCompare(b.name) }, { title: 'Member', render: (_, r) => r.member ?? 'Agency stock' }, { title: 'On hand', align: 'right', render: (_, r) => <span className="md-tags">{amountOf(r.on_hand, option('med_unit', r.unit)?.label ?? r.unit)}{r.waiting && <Status tone="warn">Waiting for witness</Status>}</span>, sorter: (a, b) => a.on_hand - b.on_hand },
-        { title: 'Days left', align: 'right', render: (_, r) => (r.days_left === null ? '' : r.days_left <= refill ? <Status tone="warn">{r.days_left}</Status> : r.days_left), sorter: (a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999) }, { title: 'Expiration', render: (_, r) => <span className="md-tags">{formatDate(r.expires_on)}{r.expired ? <Late>Expired</Late> : r.expires_on?.startsWith(soon) && <Status tone="warn">This month</Status>}{r.order_open === false && <Status tone="warn">Order stopped</Status>}</span> }, { title: 'Storage', dataIndex: 'storage' }, { title: 'Last count', render: (_, r) => formatDate(r.last_counted_on) }, { title: 'Number', dataIndex: 'number' },
+        ...(all.some((r) => r.days_left !== null) ? [{ title: 'Days left', align: 'right' as const, render: (_: unknown, r: Row) => (r.days_left === null ? NONE : r.days_left <= refill ? <Status tone="warn">{r.days_left}</Status> : r.days_left), sorter: (a: Row, b: Row) => (a.days_left ?? 9999) - (b.days_left ?? 9999) }] : []), { title: 'Expiration', render: (_, r) => <span className="md-tags">{r.expires_on ? formatDate(r.expires_on) : NONE}{r.expired ? <Late>Expired</Late> : r.expires_on?.startsWith(soon) && <Status tone="warn">{daysTo(r.expires_on)}</Status>}{r.order_open === false && <Status tone="warn">Order stopped</Status>}</span> }, { title: 'Storage', render: (_, r) => r.storage || NONE }, { title: 'Last count', render: (_, r) => (r.last_counted_on ? formatDate(r.last_counted_on) : NONE) }, { title: 'Number', dataIndex: 'number' },
       ]} />
       </section>
     </>
@@ -92,7 +96,7 @@ function StoredDocument({ d, back }: { d: Stored; back: WayBack }) {
         about={r.member_id ? <About id={String(r.member_id)} name={labels.member_id ?? 'Member'} tab="medicines"><span>Stored medication {String(r.number)}</span></About> : <span className="pg-who"><span>Agency stock</span><span>Stored medication {String(r.number)}</span></span>}
         actions={moves.length > 0 ? <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: moves.flatMap((m) => [...(m.danger ? [{ type: 'divider' as const }] : []), { key: m.type, label: m.label, danger: m.danger, onClick: () => start(m) }]) }}><Button type="primary">Record entry <Icon name="down" size={12} /></Button></Dropdown> : undefined} />
       <Notice of={[expired && { tone: 'bad', title: `This medication expired ${formatDate(r.expires_on)}.` }]} />
-      <Sums of={[['On hand', amountOf(r.on_hand, unit)], ['Expiration date', formatDate(r.expires_on) || 'Not recorded', expired ? 'bad' : undefined], ['Last count', formatDate(r.last_counted_on) || 'Not yet']]} />
+      <Sums of={[['On hand', amountOf(r.on_hand, unit)], ['Expiration date', <span key="e" className="md-day-whole">{formatDate(r.expires_on) || 'Not recorded'}</span>, expired ? 'bad' : undefined], Boolean(r.last_counted_on) && ['Last count', <span key="c" className="md-day-whole">{formatDate(r.last_counted_on)}</span>]]} />
       <Columns side={<>
         {Boolean(r.order_id) && <Panel title="Linked records"><ul className="md-links l-list l-grid l-g8"><li><Link to={`/medications/orders/${String(r.order_id)}`}>Medication order {labels.order_id}</Link></li></ul></Panel>}
         <Panel title="Container"><Facts items={([['Prescription number', String(r.rx_number ?? '')], ['Pharmacy', String(r.pharmacy ?? '')], ['Prescriber', String(r.prescriber_name ?? '')], ['Date filled', formatDate(r.filled_on)], ['Refills', r.refills === null || r.refills === undefined ? '' : String(r.refills)], ['Lot number', String(r.lot_number ?? '')], ['Program', labels.program_id ?? ''], ['Site', labels.site_id ?? ''], ['Storage', String(r.storage ?? '')], ['Custody and control instructions', String(r.custody ?? '')], ['Received', formatDate(r.received_on)]] as Array<[string, string]>).filter(([, v]) => v)} /></Panel>

@@ -57,7 +57,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
   return (
     <>
       <div className="ss-list-toolbar">
-        <Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Search responses" aria-label="Search responses" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Search" aria-label="Search responses" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <Filters on={[status, category, alerts].filter(Boolean).length}>
         {choose}
         <Select popupMatchSelectWidth={false} allowClear placeholder="Alerts" aria-label="Alerts" value={alerts} onChange={(v) => { setAlerts(v); setPage(1); }} options={[{ value: 'flagged', label: 'With alerts' }]} />
@@ -70,7 +70,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
       </div>
       <Loadable query={query}>
         {(data) => { const rows = data.records as unknown as ResponseRow[]; return (
-          <DataTable<ResponseRow> className="pg-rows" opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={rows} cards={['Member', 'Status']}
+          <DataTable<ResponseRow> className="pg-rows is-named" opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={rows} cards={['Member', 'Status']}
             pagination={{ current: page, pageSize: 50, total: data.total ?? 0, onChange: setPage, hideOnSinglePage: true }} locale={{ emptyText: 'No form responses' }}
             columns={[
               { title: 'Form', key: 'f', render: (_, r) => <><b>{r.form_name}</b>{r.alerts?.length ? <span className="l-block"><Space size={4} wrap>{worstFirst(r.alerts).slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}{r.alerts.length > 2 && <span>+{r.alerts.length - 2}</span>}</Space></span> : null}{!phone && <div className="l-faint">{r.number}</div>}</> },

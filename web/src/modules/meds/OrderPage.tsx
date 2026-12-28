@@ -89,7 +89,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: WayBack }) {
 
   // What came back is why the page is opened: it stands above what was ordered, and what is outside the range above the rest.
   const rank = (flag: string) => ['critical', 'abnormal', 'high', 'low'].indexOf(flag) + 1 || 9;
-  const outcome = HAS_RESULT.includes(type) && (status !== 'cancelled' || results.length > 0) && (
+  const outcome = HAS_RESULT.includes(type) && (status !== 'cancelled' || results.length > 0) && (<>
     <Panel title="Results" extra={d.results.some((x) => x.replaced_by_id) ? <Quiet onClick={() => setOld(!old)}>{old ? 'Hide earlier results' : 'Show earlier results'}</Quiet> : undefined}>
       {results.length === 0 ? <p className="mhl-none">No results yet</p> : <Rows label="Results" items={[...results].sort((a, b) => Number(Boolean(a.replaced_by_id)) - Number(Boolean(b.replaced_by_id)) || rank(a.flag) - rank(b.flag)).map((x): RowItem => ({
         key: x.id, icon: x.flag === 'critical' && !x.replaced_by_id ? 'error' : ICON[type] ?? 'flask', tone: x.replaced_by_id ? 'none' : x.flag === 'critical' || x.flag === 'high' || x.flag === 'low' || x.flag === 'abnormal' ? 'warn' : 'good', past: Boolean(x.replaced_by_id),
@@ -97,16 +97,21 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: WayBack }) {
         note: line(formatDate(x.collected_on ?? x.resulted_on), x.reference_range && `normal ${x.reference_range}`, x.lab_name, x.lot_number && `test kit lot ${x.lot_number}`), end: type === 'imaging' ? undefined : <b className="mhl-value">{x.value}{x.unit && <small> {x.unit}</small>}</b>, onClick: () => setTrend(x.test_name),
       }))} />}
       {type === 'imaging' && results.map((x) => <p key={x.id} className="mhl-text">{x.value}</p>)}
-      {current.length > 0 && <Facts items={[
+    </Panel>
+    {current.length > 0 && <Panel title="Review and sharing"><Facts items={[
         one && [d.outside && one.review_comment?.startsWith('Reviewed by') ? 'Recorded by' : 'Reviewed by', `${one.reviewer} · ${formatDateTime(one.reviewed_at)}`], one?.review_comment && ['Comment for staff', one.review_comment],
         shared.length > 0 ? ['Shared with the member', formatDateTime(shared[0]!.released_at)] : ['Shared with the member', one?.withheld_reason ? `No: ${one.withheld_reason}` : current.some((x) => x.sensitive) ? 'No. A restricted result is shared only after a provider decides.' : 'Not yet'], shared[0]?.member_comment && ['Message to the member', shared[0].member_comment],
-      ]} />}
-    </Panel>
-  );
+      ]} /></Panel>}
+  </>);
   const memberName = labelOf(r, 'member_id'); const waitingFor = inWords(current.filter((x) => x.review === 'needed'));
   const place = memberAddress(String(r.member_id), 'orders');
   const urgent = critical.length > 0; const TITLE: Record<string, string> = { sign: 'This order needs your signature', review: urgent ? 'A critical result to read now' : 'A result to read', result: type === 'point_of_care' ? 'Enter the result of the test' : 'Waiting for the result', collect: 'Take the sample', send: 'Send the order', complete: 'Is it delivered or done?' };
-  const title = main ? TITLE[main.key] ?? main.label : status === 'completed' ? (HAS_RESULT.includes(type) ? 'The result was read' : 'This order is done') : DONE.includes(status) ? 'Waiting for a provider' : status === 'unsigned' ? 'Waiting for the signature' : 'Waiting';
+  const outside = current.filter((x) => x.flag && !['normal', 'unknown'].includes(String(x.flag))); const isLab = HAS_RESULT.includes(type) && type !== 'imaging';
+  // Whoever has nothing to do reads one line: what came out, or whom the order waits for.
+  const title = main ? TITLE[main.key] ?? main.label : status === 'completed' ? (!isLab || !current.length ? 'This order is done' : outside.length ? (current.length === 1 ? 'The result is outside the normal range' : `${outside.length} of ${current.length} results ${outside.length === 1 ? 'is' : 'are'} outside the normal range`) : current.every((x) => x.flag === 'normal') ? (current.length === 1 ? 'The result is normal' : `All ${current.length} results are normal`) : 'This order is done') : String(nextWords ?? 'Waiting').replace(/\.$/, '');
+  const by = one?.reviewer ? `Reviewed by ${one.reviewer}, ${formatDate(one.reviewed_at)}` : null;
+  // Many tests are named by the first one and how many come with it; all of them stand under What was ordered.
+  const heading = items.length > 2 ? `${items[0]!.name} and ${items.length - 1} more` : String(r.summary ?? r.number);
   // Something was read or done: the next likely steps, instead of a page without one.
   const after: RowItem[] = status === 'completed' ? [
     ...(shared.length === 0 && can('outreach_attempt.create') ? [{ key: 'call', icon: 'phone' as const, title: 'Tell the member', note: 'Log the call about the result', to: `${memberAddress(String(r.member_id), 'calls')}&add=contact` }] : []),
@@ -115,7 +120,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: WayBack }) {
   ] : [];
   return (
     <Page cards parts>
-      <Head title={String(r.summary ?? r.number)} tab={`Order ${String(r.number)}`} status={<MedStatus list="order_status" value={r.status} />} back={back}
+      <Head title={heading} tab={`Order ${String(r.number)}`} status={<MedStatus list="order_status" value={r.status} />} back={back}
         about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="orders"><span>{option('order_type', r.type)?.label} order {String(r.number)}</span></About>}
         actions={<MoreActions items={menu} />} />
       <Notice of={[
@@ -123,7 +128,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: WayBack }) {
         status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },
         d.results.some((x) => x.result_status === 'corrected' && !x.replaced_by_id) && status !== 'completed' && { tone: 'warn', title: 'The lab corrected a result.', why: 'Earlier values are under Results.' },
       ]} />
-      {status !== 'cancelled' && (nextWords || main || status === 'completed') && <Band calm={!main || (main.key === 'result' && type !== 'point_of_care' && !overdue)} mark={<Icon name={main ? MARK[main.key] ?? 'next' : status === 'completed' ? 'ok' : 'clock'} size={24} />} title={title} actions={main ? <>{main.key === 'send' && can('feature.print') && <Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>}<Button type="primary" onClick={main.run}>{main.label}</Button></> : status === 'completed' ? <Link to={place}><Button>All orders and results</Button></Link> : undefined}>{main?.key === 'review' && waitingFor ? <>{waitingFor}. </> : null}{overdue && <span className="is-late">It was due {formatDate(r.due_on)}. </span>}{nextWords}</Band>}
+      {status !== 'cancelled' && (nextWords || main || status === 'completed') && <Band calm={!main || (main.key === 'result' && type !== 'point_of_care' && !overdue)} mark={<Icon name={main ? MARK[main.key] ?? 'next' : status === 'completed' ? 'ok' : 'clock'} size={24} className={status === 'completed' && !outside.length ? 'is-good' : undefined} />} title={title} actions={main ? <>{main.key === 'send' && can('feature.print') && <Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>}<Button type="primary" onClick={main.run}>{main.label}</Button></> : status === 'completed' ? <Link to={place}><Button>All orders and results</Button></Link> : undefined}>{main?.key === 'review' && waitingFor ? <>{waitingFor}. </> : null}{overdue && <span className="is-late">It was due {formatDate(r.due_on)}. </span>}{main ? nextWords : by}</Band>}
       <Columns side={<>
         {status !== 'cancelled' && <Panel title="Where it stands"><Path label="Steps of the order" items={stages.map((s, i) => ({ key: s.key, title: s.label, note: s.note, state: s.done ? 'done' : i === at ? 'now' : 'todo' }))} /></Panel>}
         {after.length > 0 && <Panel title="What comes next"><Rows label="Likely next steps" items={after} /></Panel>}

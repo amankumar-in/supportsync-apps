@@ -54,7 +54,7 @@ export function States<V extends string>({ options, value, onChange, go, keeps }
   const [, setParams] = useSearchParams(); const ask = useLeave(); const leave = keeps ? (run: () => void) => run() : ask; const shown = options.filter((o): o is Exclude<typeof o, false> => Boolean(o));
   // A row that is wider than the phone opens with the chosen one in sight.
   const row = useRef<HTMLDivElement>(null); const sizes = shown.map((o) => o.count).join();
-  useEffect(() => { const box = row.current; const on = box?.querySelector<HTMLElement>('.ant-radio-button-wrapper-checked'); if (box && on && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes]);
+  useEffect(() => { const box = row.current; const on = box?.querySelector<HTMLElement>('.ant-radio-button-wrapper-checked'); if (box && on && on.offsetLeft + on.offsetWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes]);
   return <Radio.Group ref={row} className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
     onChange={(e) => leave(() => { const v = e.target.value as V; if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); })} />;
 }

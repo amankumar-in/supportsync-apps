@@ -98,12 +98,12 @@ function Forms() {
       {tab === 'assigned' && (
         <Loadable query={asked}>
           {(d) => (
-            <DataTable<Asked> className="pg-rows" when={(r) => (r.due_date ? formatDate(r.due_date) : null)} opens={{ to: (r) => `/o/member/${r.member_id}?tab=chart-assessments` }} rowKey="id" dataSource={d.assignments} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="check" title="No forms waiting" /> }} cards={['Name', 'Due']}
+            <DataTable<Asked> className="pg-rows" when={(r) => (r.due_date ? formatDate(r.due_date) : 'No due date')} opens={{ to: (r) => `/o/member/${r.member_id}?tab=chart-assessments` }} rowKey="id" dataSource={d.assignments} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="check" title="No forms waiting" /> }} cards={['Member', 'Due']}
               columns={[
-                { title: 'Member', key: 'm', render: (_, r) => <b>{r.member}</b> },
-                { title: 'Name', dataIndex: 'name' },
-                { title: 'Due', key: 'd', render: (_, r) => (r.due_date ? <>{formatDate(r.due_date)} {r.due_date < (due.data?.today ?? '') && <Status tone="bad">Overdue</Status>}</> : '') },
-                { title: 'Sent by', dataIndex: 'sent_how' },
+                { title: 'Form', key: 'n', render: (_, r) => <b>{r.name}</b> },
+                { title: 'Member', dataIndex: 'member' },
+                { title: 'Due', key: 'd', render: (_, r) => (r.due_date ? <>{formatDate(r.due_date)} {r.due_date < (due.data?.today ?? '') && <Status tone="bad">Overdue</Status>}</> : <span className="l-quiet">No due date</span>) },
+                { title: 'Sent as', dataIndex: 'sent_how' },
               ]} />
           )}
         </Loadable>
@@ -117,7 +117,7 @@ function Forms() {
             {() => (
               <DataTable<Scheduled> className="pg-rows" opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms?tab=responses&form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={[]}
                 columns={[
-                  { title: phone ? '' : 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{blocked(f) && <div className="rs-why l-warn l-small"><Icon name="lock" />{blocked(f)}. An administrator confirms it before the form can be started.</div>}{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}</> },
+                  { title: phone ? '' : 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}{blocked(f) && <div className="rs-why l-quiet l-small"><Icon name="lock" />{phone ? `Locked: ${blocked(f)!.toLowerCase()}` : `${blocked(f)}. An administrator confirms it before the form can be started.`}</div>}</> },
                   ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: Scheduled) => categoryOf(f) }, { title: 'Languages', key: 'lang', render: (_: unknown, f: Scheduled) => languagesOf(f) }]),
                   { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[{ key: 'r', label: 'Responses', onClick: () => navigate(`/forms?tab=responses&form=${f.id}`) }]} /> },
                 ]} />

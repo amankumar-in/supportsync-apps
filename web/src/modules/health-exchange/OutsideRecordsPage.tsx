@@ -39,7 +39,7 @@ export function OutsideRecordsPage() {
   return (
     <PartsFrame title="Outside records" actions={q.data?.can_upload && <Button type="primary" icon={<Icon name="upload" />} onClick={() => setAdding(true)}>Upload record</Button>}
       between={<States value={tab} go={(k) => { setPage(1); setParams({ tab: k }, { replace: true }); }} options={TABS.map(([key, label]) => ({ value: key, label, count: counts?.[key] }))} />}>
-      <div className="ss-list-toolbar"><Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Search outside records" aria-label="Search outside records" value={find} onChange={(e) => { setPage(1); setFind(e.target.value); }} /><Narrow label="Whose records" value={mine ? 'mine' : 'all'} onChange={(v) => { setPage(1); setMine(v === 'mine'); }} options={[{ value: 'all', label: 'Everyone’s records' }, { value: 'mine', label: 'My records' }]} /></div>
+      <div className="ss-list-toolbar"><Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Search" aria-label="Search outside records" value={find} onChange={(e) => { setPage(1); setFind(e.target.value); }} /><Narrow label="Whose records" value={mine ? 'mine' : 'all'} onChange={(v) => { setPage(1); setMine(v === 'mine'); }} options={[{ value: 'all', label: 'Everyone’s records' }, { value: 'mine', label: 'My records' }]} /></div>
       <RecordsTable rows={q.data?.rows ?? []} loading={q.isLoading} tab={tab} page={page} total={q.data?.total} onPage={setPage} />
       {adding && <UploadRecord onClose={() => setAdding(false)} />}
     </PartsFrame>

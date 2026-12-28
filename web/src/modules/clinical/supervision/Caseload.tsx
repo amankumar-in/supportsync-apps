@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
-import { Status } from '../../../ui/Page';
+import { Status, Sums } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { Blank, Loadable, MemberLink, PickTag, StatLine } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
@@ -93,7 +93,7 @@ export function Caseload() {
   // On a phone a care manager is a name and two lines: the cases, and what is wrong.
   const lines: ColumnsType<Manager> = [columns[0]!, { title: 'Status', key: 'open', render: (_, m) => `${m.total} open` }, { title: 'Cases', key: 'cases', render: (_: unknown, m: Manager) => {
     const kinds: Array<{ key: (typeof CASE_METRICS | typeof WORK_METRICS)[number]['key']; label: string; short?: string }> = [...shownCases, ...shownWork];
-    const wrong = kinds.filter((x) => Number(m[x.key]) && !FINE.includes(x.key));
+    const late = (x: { label: string; short?: string }) => /overdue/i.test(x.short ?? x.label); const wrong = kinds.filter((x) => Number(m[x.key]) && !FINE.includes(x.key)).sort((a, b) => Number(late(b)) - Number(late(a)));
     return wrong.length ? <span className="cls-wrong">{wrong.map((x) => <Status key={x.key} tone={/overdue/i.test(x.short ?? x.label) ? 'bad' : 'warn'}>{Number(m[x.key])} {one((x.short ?? x.label).toLowerCase(), Number(m[x.key]))}</Status>)}</span> : stages.filter((x) => m.stages[x]).map((x) => `${m.stages[x]} ${stageLabel(x).toLowerCase()}`).join(' · ');
   } }];
 
@@ -122,7 +122,8 @@ export function Caseload() {
       {() => (
         <>
           {/* On a computer the row "All" says the same under each column. */}
-          {(phone || managers.length === 1) && <StatLine items={[{ label: 'open cases', value: sum('total') }, ...[...shownCases, ...shownWork].filter((x) => !FINE.includes(x.key)).map((x) => ({ label: one((x.short ?? x.label).toLowerCase(), sum(x.key as CountKey)), value: sum(x.key as CountKey), tone: /overdue/i.test(x.short ?? x.label) ? 'bad' as const : 'warn' as const }))]} />}
+          {phone && <><Sums of={[['Open cases', sum('total')], ['Overdue tasks', sum('overdue_tasks'), sum('overdue_tasks') ? 'bad' : undefined]]}><StatLine items={[...shownCases, ...shownWork].filter((x) => !FINE.includes(x.key) && x.key !== 'overdue_tasks').map((x) => ({ label: one((x.short ?? x.label).toLowerCase(), sum(x.key as CountKey)), value: sum(x.key as CountKey) }))} /></Sums><div className="ss-list-toolbar cls-people"><b>Care managers</b><span className="ls-sort-slot" /></div></>}
+          {!phone && managers.length === 1 && <StatLine items={[{ label: 'open cases', value: sum('total') }, ...[...shownCases, ...shownWork].filter((x) => !FINE.includes(x.key)).map((x) => ({ label: one((x.short ?? x.label).toLowerCase(), sum(x.key as CountKey)), value: sum(x.key as CountKey), tone: /overdue/i.test(x.short ?? x.label) ? 'bad' as const : 'warn' as const }))]} />}
             <DataTable<Manager> opens={{ run: (m) => setDrill({ managerId: m.care_manager_id, metric: 'total' }) }}
               rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={phone ? lines : columns} dataSource={managers} pagination={false} cards={['Status', 'Cases']} className="cls-many" tableLayout="auto" scroll={{ x: true }} showSorterTooltip={false}
               summary={managers.length > 1 && !phone ? () => (

@@ -5,9 +5,9 @@ import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
-import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
+import { agencyToday, formatClock, formatDate, formatDateTime, timesWhole } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { belongsTo } from '../../lib/belongs';
 import { memberAddress } from '../../lib/member-places';
@@ -56,19 +56,22 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: WayBack }) {
     { key: 'ordered', label: 'Ordered', done: true, note: formatDate(r.ordered_on) },
     r.origin === 'staff' ? { key: 'signed', label: 'Signed', done: Boolean(r.signed_at), note: r.signed_at ? formatDate(r.signed_at) : undefined } : null,
     r.checked_at || status === 'unchecked' || status === 'unsigned' ? { key: 'checked', label: 'Checked', done: Boolean(r.checked_at), note: r.checked_at ? formatDate(r.checked_at) : undefined } : null,
-    { key: 'active', label: status === 'held' ? 'On hold' : 'Active', done: ended && status !== 'cancelled', note: ['active', 'held'].includes(status) || ended ? formatDate(r.start_at) : undefined },
+    { key: 'active', label: status === 'held' ? 'On hold' : 'Active', done: status === 'active' || (ended && status !== 'cancelled'), note: ['active', 'held'].includes(status) || ended ? formatDate(r.start_at) : undefined },
     { key: 'end', label: status === 'stopped' ? 'Stopped' : status === 'replaced' ? 'Replaced' : 'Completed', done: ended, note: r.stopped_at ? formatDate(r.stopped_at) : status === 'completed' ? formatDate(r.end_at) : undefined },
   ].filter((x) => x !== null);
-  const at = path.findIndex((s) => !s.done);
-  const next: ReactNode = main ? (main.key === 'sign' ? 'Read the order and sign it.' : main.key === 'check' ? 'A second person compares the order with its source.' : `${hold?.until ? `Until ${formatDateTime(hold.until)}` : 'Until someone resumes it'}. ${hold?.reason ? `${hold.reason.replace(/\.$/, '')}. ` : ''}No doses are due meanwhile.`) : status === 'unsigned' ? `Waiting for ${String(r.prescriber_name ?? 'the prescriber')} to sign.` : status === 'unchecked' ? 'Waiting for a second person to check the order.' : status === 'active' ? 'Staff record each dose on the medication pass.' : null;
+  const at = status === 'active' ? -1 : path.findIndex((s) => !s.done);
+  const next: ReactNode = main ? (main.key === 'sign' ? 'Read the order and sign it.' : main.key === 'check' ? 'A second person compares the order with its source.' : `${hold?.until ? `Until ${formatDateTime(hold.until)}` : 'Until someone resumes it'}. ${hold?.reason ? `${hold.reason.replace(/\.$/, '')}. ` : ''}No doses are due meanwhile.`) : null;
   const place = memberAddress(String(r.member_id), 'medicines'); const pass = `/medications?member=${String(r.member_id)}`;
-  const title = main ? { sign: 'This order needs your signature', check: 'This order needs a second check', resume: 'The order is on hold' }[main.key] ?? main.label : status === 'unsigned' ? 'Waiting for the signature' : status === 'unchecked' ? 'Waiting for the second check' : 'The order is active';
+  const title = main ? { sign: 'This order needs your signature', check: 'This order needs a second check', resume: 'The order is on hold' }[main.key] ?? main.label : status === 'unsigned' ? `Waiting for ${String(r.prescriber_name ?? 'the prescriber')} to sign` : status === 'unchecked' ? 'Waiting for a second person to check the order' : null;
   const words = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
   const unit = words('med_unit', r.dose_unit) ?? '';
+  // What the name and the directions already say is not said a third time under them.
+  const told = ` ${nameOf(r)} ${String(r.directions ?? '')} `.toLowerCase(); const fact = (label: string, v: string | null): [string, string] | false => Boolean(v) && !told.split(/[\s(),.;]+/).join(' ').includes(` ${v!.toLowerCase()} `) && [label, v!];
+  const from = formatClock(r.start_at) === '12:00 AM' ? formatDate(r.start_at) : formatDateTime(r.start_at);
   return (
     <Page cards parts>
       <Head title={nameOf(r)} tab={`Medication order ${String(r.number)}`} status={<MedStatus list="med_order_status" value={r.status} />} back={back}
-        about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="medicines"><span>Medication order {String(r.number)}</span></About>}
+        about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="medicines" asked={d.allergies.asked}><span>Medication order {String(r.number)}</span></About>}
         actions={<MoreActions items={menu} />} />
       <Notice of={[
         ...allergyNotice(d.allergies, String(r.member_id)), ...d.allergy_warnings.map((text) => ({ tone: 'warn' as const, title: text })),
@@ -76,25 +79,26 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: WayBack }) {
         open && !authorized && { tone: 'bad', title: `The authorization for this medication ended ${formatDate(r.authorization_expires)}.` },
         (status === 'stopped' || status === 'cancelled') && Boolean(r.stop_reason) && { tone: 'info', title: status === 'stopped' ? 'Stopped' : 'Canceled', why: String(r.stop_reason) },
       ]} />
-      {(main || next) && <Band calm={!main} mark={<Icon name={main ? (main.key === 'sign' ? 'signature' : main.key === 'check' ? 'group' : 'clock') : status === 'active' ? 'ok' : 'clock'} size={24} />} title={title} actions={main ? <Button type="primary" onClick={() => start(main)}>{main.label}</Button> : status === 'active' && d.gives ? <Link to={pass}><Button>Open the medication pass</Button></Link> : undefined}>{next}</Band>}
+      {title && <Band calm={!main} mark={<Icon name={main?.key === 'sign' ? 'signature' : main?.key === 'check' ? 'group' : 'clock'} size={24} />} title={title} actions={main ? <Button type="primary" onClick={() => start(main)}>{main.label}</Button> : undefined}>{next}</Band>}
       {sensitive.dialog}
       <Columns side={<>
         {status !== 'cancelled' && <Panel title="Where it stands"><Path label="Steps of the order" items={path.map((s, i) => ({ key: s.key, title: s.label, note: s.note, state: s.done ? 'done' : i === at ? 'now' : 'todo' }))} /></Panel>}
         <Panel title="Linked records"><Rows label="Linked records" items={[
+          ...(status === 'active' && d.gives ? [{ key: 'pass', icon: 'assessment' as const, tone: 'none' as const, title: 'Medication pass', note: 'Record a dose', to: pass }] : []),
           { key: 'list', icon: 'pill', tone: 'none', title: 'All medicines of the member', to: place },
           ...(d.replaces ? [{ key: 'old', icon: 'history' as const, tone: 'none' as const, title: `Replaces ${d.replaces.number}`, to: `/medications/orders/${d.replaces.id}` }] : []), ...(d.replaced_by ? [{ key: 'new', icon: 'next' as const, tone: 'none' as const, title: `Replaced by ${d.replaced_by.number}`, to: `/medications/orders/${d.replaced_by.id}` }] : []),
           ...d.supplies.map((x): RowItem => ({ key: x.id, icon: 'data', tone: 'none', title: `Stored medication ${x.number}`, note: line(`${amountOf(x.on_hand, words('med_unit', x.unit) ?? x.unit)} on hand`, x.expires_on && `expires ${formatDate(x.expires_on)}`), to: `/medications/stored/${x.id}` })),
         ]} /></Panel>
       </>}>
         <Panel title="Directions">
-          <p className="mhl-lead">{String(r.directions ?? '')}</p>
+          <p className="mhl-lead">{timesWhole(r.directions)}</p>
           {Boolean(r.instructions) && <p>{String(r.instructions)}</p>}
           <Facts items={[
-            ['Reason for the medication', String(r.indication ?? '') || 'Not recorded'], ['Dose', `${amountOf(r.dose_amount, unit)}`], ['Route', words('med_route', r.route)], Boolean(r.strength) && ['Strength', String(r.strength)],
-            Boolean(r.units_per_dose) && Boolean(r.stock_unit) && ['One dose from the container', amountOf(r.units_per_dose, words('med_unit', r.stock_unit) ?? '')], Boolean(r.med_class) && ['Medication class', words('med_class', r.med_class)], Boolean(r.controlled_schedule) && ['Controlled substance', words('med_schedule_class', r.controlled_schedule)],
+            ['Reason for the medication', String(r.indication ?? '') || <Status key="why" tone={open ? 'warn' : 'none'}>Not recorded</Status>], fact('Dose', amountOf(r.dose_amount, unit)), fact('Route', words('med_route', r.route)), fact('Strength', r.strength ? String(r.strength) : null),
+            Boolean(r.units_per_dose) && Boolean(r.stock_unit) && fact('One dose from the container', amountOf(r.units_per_dose, words('med_unit', r.stock_unit) ?? '')), Boolean(r.med_class) && ['Medication class', words('med_class', r.med_class)], Boolean(r.controlled_schedule) && ['Controlled substance', words('med_schedule_class', r.controlled_schedule)],
             ['How it is given', words('med_method', r.method)], r.two_person === true && ['Second person checks each dose', 'Yes'], ((r.check_before as string[] | null) ?? []).length > 0 && ['Readings before the dose', (r.check_before as string[]).map((x) => words('med_vital', x)).join(', ')], Boolean(r.hold_when) && ['Hold the dose when', String(r.hold_when)],
             prn && Boolean(r.prn_symptoms) && ['Indicated symptoms', String(r.prn_symptoms)], prn && Boolean(r.prn_min_hours) && ['Hours between doses', String(Number(r.prn_min_hours))], prn && Boolean(r.prn_max_doses) && ['Maximum doses in 24 hours', String(Number(r.prn_max_doses))], prn && Boolean(r.prn_ability) && ['Member can request it', words('med_ability', r.prn_ability)], prn && Boolean(r.prn_stop_when) && ['When to stop and call the prescriber', String(r.prn_stop_when)],
-            ['Program', labelOf(r, 'program_id')], Boolean(labelOf(r, 'episode_id')) && ['Episode', labelOf(r, 'episode_id')], ['Start', formatDateTime(r.start_at)], Boolean(r.end_at) && ['End', formatDateTime(r.end_at)],
+            ['Program', labelOf(r, 'program_id')], Boolean(labelOf(r, 'episode_id')) && ['Episode', labelOf(r, 'episode_id')], ['Start', from], Boolean(r.end_at) && ['End', formatDateTime(r.end_at)],
             Boolean(labelOf(r, 'medication_id')) && ['Medication on the list', labelOf(r, 'medication_id')], Boolean(r.sensitive) && ['Restricted', 'Yes'], Boolean(r.notes) && ['Notes', String(r.notes)],
           ]} />
         </Panel>
