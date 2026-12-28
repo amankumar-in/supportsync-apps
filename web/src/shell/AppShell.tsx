@@ -26,7 +26,7 @@ import { AppearanceContext } from '../lib/appearance';
 import { isCompany, useMeta } from '../lib/meta';
 import { LockedPage } from './Locked';
 import '../modules';
-import { moduleRoutes, areaOf } from '../modules/registry';
+import { moduleRoutes, areaOf, layoutFor } from '../modules/registry';
 import { ClockButton } from '../modules/time/ClockButton';
 import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
 import { useChat } from '../modules/assistant/useChat';
@@ -72,6 +72,8 @@ const SearchPage = lazy(() => import('./Search').then((m) => ({ default: m.Searc
 const BulkChangesPage = lazy(() => import('./BulkBar').then((m) => ({ default: m.BulkChangesPage })));
 const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ default: m.RecordPage })));
 
+/** A record that lists its own places at the left (platform/Places.tsx). */
+const hasPlaces = (path: string) => { const [, object, id] = /^\/o\/([^/]+)\/([^/]+)\/?$/.exec(path) ?? []; return Boolean(id && layoutFor(object!)?.some((g) => g.icon)); };
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
   const { meta, can } = useMeta(); const paper = can('feature.print');
@@ -219,7 +221,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(listed(areas), front, meta.role, isCompany(meta)).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a))}
+      mainId="ss-main" rest={hasPlaces(location.pathname)} going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(listed(areas), front, meta.role, isCompany(meta)).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a))}
       phoneMore={createMenu}
       foot={(onGo) => (
         <>

@@ -215,7 +215,7 @@ export interface FrameProps {
   foot?: (onGo?: () => void) => ReactNode;
   /** The bar at the bottom of a phone: up to four areas, the same in Admin and Settings, then More. */
   phone?: MenuArea[]; phoneMore?: ReactNode;
-  mainId: string; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
+  mainId: string; /** This page has a list of its own places (a person's record): the menu stands as its rail of icons beside it, so one list is read and not two. The button in the bar brings the whole menu back and is remembered for such pages. */ rest?: boolean; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
 }
 
 /** Everything that can stand above a page, as one line: the passing notices and the lines that stay while work goes on. The others wait behind "and 2 more". */
@@ -225,7 +225,7 @@ function OneLine({ going }: { going: ReactNode }) {
   return <div ref={box} className={more.open ? 'fr-above is-open' : 'fr-above'}><Notices /><div className="fr-going">{going}</div>{more.lead?.isConnected ? createPortal(<RestButton rest={more.rest} open={more.open} toggle={more.toggle} />, more.lead) : null}</div>;
 }
 
-export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
+export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, rest, beside, going, children, className }: FrameProps) {
   const { pathname, search: asked, key: entry } = useLocation();
   const at = menu.areas.find((a) => a.key === menu.area);
   useEffect(() => { visit(pathname, asked); }, [pathname, asked, entry]); useEffect(() => forget, []); useScrollPlace();
@@ -237,12 +237,13 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   const phoneWide = useSize() === 'phone';
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
   const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide, phone: phoneWide ? actsSlot : null }), [wide, actsSlot, phoneWide]);
-  const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
+  // Two answers are kept: one for every page, one for the pages that have a list of their own.
+  const kept = rest ? 'supportsync.nav.record' : 'supportsync.nav'; const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ 'supportsync.nav': localStorage.getItem('supportsync.nav') === 'collapsed', 'supportsync.nav.record': localStorage.getItem('supportsync.nav.record') !== 'open' })); const rail = Boolean(folds[kept]);
   const [more, setMore] = useState(false); const [all, setAll] = useState(false); const [looking, setLooking] = useState(false);
   useEffect(() => { setMore(false); setAll(false); setLooking(false); }, [pathname]);
   // Admin has groups named like areas (Tasks, Billing), so the phone bar marks an area only in the main menu.
   const here = menu.back ? undefined : menu.area;
-  const flip = () => { setRail(!rail); localStorage.setItem('supportsync.nav', rail ? 'open' : 'collapsed'); };
+  const flip = () => { setFolds({ ...folds, [kept]: !rail }); localStorage.setItem(kept, rail ? 'open' : 'collapsed'); };
   return (
     <div className={['ss-shell fr', rail && 'is-rail', beside && 'has-assistant', className].filter(Boolean).join(' ')}>
       <a href={`#${mainId}`} className="ss-skip-link">Skip to main content</a>

@@ -1,7 +1,7 @@
-// A record with many parts (a person): its places in one row of tabs over the work, as many as fit, and all of them behind "More", in their groups, each with its sign and, beside its name,
-// how it stands ("3 of 8", "1 late"). A dot on a tab says that something waits there. On a phone the place stands as one line over the page, and a press on it opens the whole list from the bottom.
-// The page has one menu, the app's own: a second one beside it left no room for the person. Drawn after Bonsai's client and Attio's person (looked at on Mobbin on 2026-12-28).
-import { Drawer, Popover } from 'antd';
+// A record with many parts (a person): its places in a list at the left, each with its sign and, beside its name, how it stands ("3 of 8", "1 late"). One press goes from any place to any
+// other, and the list never leaves while a place is open. On a phone the place stands as one line over the page, and a press on it opens the whole list from the bottom.
+// Drawn after the topics of the comprehensive assessment (modules/clinical/interview/Interview.tsx) and, for the counts beside the names, a contact in Zoho CRM.
+import { Drawer } from 'antd';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
@@ -54,33 +54,6 @@ function List({ places, at, states, href, onGo, name }: { places: Place[]; at: P
   );
 }
 
-/** The places in one row. What does not fit stands behind "More" with all the others; the place that is open always has its tab. */
-function Row({ places, at, states, href, name }: { places: Place[]; at: Place | null; states: Record<string, PlaceState | undefined>; href: (p: Place) => string; name: string }) {
-  const [fit, setFit] = useState(7); const [open, setOpen] = useState(false); const line = useRef<HTMLElement>(null); const ruler = useRef<HTMLUListElement>(null);
-  const now = at ? places.indexOf(at) : -1; const names = places.map((p) => p.key).join();
-  useLayoutEffect(() => {
-    const el = line.current; const all = ruler.current; if (!el || !all) return undefined;
-    const measure = () => {
-      const wide = [...all.children].map((li) => (li as HTMLElement).offsetWidth); const more = wide.pop() ?? 0; const room = el.clientWidth - more; const own = now >= 0 ? wide[now]! : 0;
-      let n = 0; let sum = 0; while (n < wide.length && sum + wide[n]! <= room) { sum += wide[n]!; n += 1; }
-      if (now >= n) while (n > 1 && sum + own > room) { n -= 1; sum -= wide[n]!; }
-      setFit(n);
-    };
-    measure(); const watch = new ResizeObserver(measure); watch.observe(el); watch.observe(all); return () => watch.disconnect();
-  }, [names, now]);
-  const shown = [...places.slice(0, fit), ...(now >= fit && at ? [at] : [])]; const behind = places.filter((p) => !shown.includes(p)); const waits = (p: Place) => ['late', 'warn'].includes(states[p.key]?.tone ?? '');
-  const tab = (p: Place) => <><span data-words={typeof p.label === 'string' ? p.label : undefined}>{p.label}</span>{waits(p) && <i title={states[p.key]!.words}><span className="ss-sr-only">, {states[p.key]!.words}</span></i>}</>;
-  return (
-    <nav className="plc-tabs" aria-label={`Places of ${name}`} ref={line}>
-      <ul>
-        {shown.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p === at ? 'page' : undefined}>{tab(p)}</Link></li>)}
-        {behind.length > 0 && <li><Popover trigger="click" placement="bottomRight" arrow={false} open={open} onOpenChange={setOpen} classNames={{ root: 'plc-all' }} content={<List places={places} at={at} states={states} name={name} href={href} onGo={() => setOpen(false)} />}><button type="button" aria-expanded={open}>More{behind.some(waits) && <i><span className="ss-sr-only">, something waits there</span></i>}<Icon name="down" size={12} /></button></Popover></li>}
-      </ul>
-      <ul ref={ruler} className="plc-ruler" aria-hidden inert>{places.map((p) => <li key={p.key}><button type="button" tabIndex={-1}>{tab(p)}</button></li>)}<li><button type="button" tabIndex={-1}>More<i /><Icon name="down" size={12} /></button></li></ul>
-    </nav>
-  );
-}
-
 export function Places({ object, record, places, shut, tab, sub, side, name }: { object: string; record: RecordRow; places: Place[]; /** The place that was asked for and that this person's role does not open. */ shut?: RecordGroup; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
   const useStates = placeStatesOf(object); const states: PlaceStates = useStates(record); const phone = ['phone', 'upright'].includes(useSize());
   const { pathname, key } = useLocation(); const [params] = useSearchParams(); const how = useNavigationType(); const [open, setOpen] = useState(false); const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -101,6 +74,16 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
     const watch = new ResizeObserver(go); if (top.current) watch.observe(top.current); const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']; const stop = () => { watch.disconnect(); window.clearTimeout(timer); for (const e of events) window.removeEventListener(e, stop); };
     const timer = window.setTimeout(stop, 3000); for (const e of events) window.addEventListener(e, stop, { passive: true }); return stop;
   }, [at, alone, place, shut]);
+  // The list is as high as the window has room for under the head, so the last places are within reach before the page moves; the open one is always in sight.
+  const aside = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = aside.current; if (!el || phone) return undefined;
+    const fit = () => { el.style.setProperty('--plc-room', `${Math.max(240, Math.round(window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16))}px`); el.classList.toggle('is-more', el.scrollHeight - el.scrollTop - el.clientHeight > 8); };
+    const see = () => { const on = el.querySelector<HTMLElement>('[aria-current]'); if (!on) return; const top = on.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop; if (top < el.scrollTop || top + on.offsetHeight > el.scrollTop + el.clientHeight - 48) el.scrollTop = Math.max(0, top - el.clientHeight / 2); };
+    fit(); see(); fit(); const watch = new ResizeObserver(() => fit()); watch.observe(document.body); if (el.firstElementChild) watch.observe(el.firstElementChild);
+    window.addEventListener('scroll', fit, { passive: true }); window.addEventListener('resize', fit); el.addEventListener('scroll', fit, { passive: true });
+    return () => { watch.disconnect(); window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); el.removeEventListener('scroll', fit); };
+  }, [phone, now]);
   const rest = alone ? [] : place.items.filter((i) => onRow(place, i));
   const body = alone ? <Shown item={alone} as={place.show?.[alone.key] === 'own' ? 'bare' : 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] === 'card' ? 'card' : 'bare'} alone={place.items.length === 1} />);
   const list = <List places={places} at={current} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1; const seen = shut ?? place;
@@ -108,7 +91,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
     <div className="plc" ref={top}>
       {phone
         ? <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} on /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span><small>{shut ? 'All places' : `${where} of ${places.length}`}</small><Icon name="down" size={12} /></span></button>
-        : <Row places={places} at={current} states={states} name={name} href={(p) => href(p)} />}
+        : <aside className="plc-side" ref={aside}>{list}</aside>}
       {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
       <Doing value={slot}>
         <div className={alone && !shut ? 'plc-main is-alone' : 'plc-main'}>

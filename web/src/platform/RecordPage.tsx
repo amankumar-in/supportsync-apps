@@ -160,7 +160,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const aboutId = object === 'member' ? id : typeof record?.member_id === 'string' ? record.member_id : undefined;
   const about = useRecord('member', aboutId && object !== 'member' && can('member.view') ? aboutId : undefined).data;
   const leftOut = useTabsLeftOut(object, record); const narrowedNow = useRelatedNarrowed(object, id);
-  const size = useSize(); const phone = size === 'phone';
+  const phone = useSize() === 'phone';
   const main = useMainContact(def, id);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
@@ -289,7 +289,6 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   return (
     <div className={placed ? 'ss-page pg-open pg-cards rc-placed' : `ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
       {inError.dialog}
-      <Who on={placed} facts={size === 'web' ? <>{own?.facts}{extra.side}</> : null}>
       <Head stay={placed}
         back={back} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && !(whole && phone) && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
         about={own ? <>{own.about}{reach}</> : (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? <>{whose}<span>{`${def.label} ${number}`}</span></> : <>{whose}{whole && phone && statusField && <span><FieldValue field={statusField} record={record} /></span>}{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
@@ -316,9 +315,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           </>
         )}
       />
-      </Who>
-      {!placed && extra.banner && <div className="rc-notices">{extra.banner}</div>}
-      {placed ? <div className="rc-work">{extra.banner && <div className="rc-notices">{extra.banner}</div>}<Places object={object} record={record} places={places} shut={shut} tab={tabKey} sub={sub} name={nameNow} side={size === 'web' ? undefined : <>{own?.facts}{extra.side}</>} /></div> :
+      {extra.banner && <div className="rc-notices">{extra.banner}</div>}
+      {placed ? <Places object={object} record={record} places={places} shut={shut} tab={tabKey} sub={sub} name={nameNow} side={<>{own?.facts}{extra.side}</>} /> :
       <Columns side={whole ? (phone ? null : <>{facts}{own?.facts}{extra.side}</>) : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}
@@ -339,10 +337,6 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     </div>
   );
 }
-
-/** A person's page on a wide screen: who this is stands in a narrow column at the left and stays there on every place, with the facts of the day under the name; the work stands beside it (Bonsai's
- *  client and Attio's person, looked at on Mobbin). Narrower, the head stands over the work and the facts among the parts of the first place. */
-const Who = ({ on, facts, children }: { on: boolean; facts: ReactNode; children: ReactNode }) => (on ? <div className="rc-who"><div>{children}{facts}</div></div> : <>{children}</>);
 
 /** Lists on a record whose records are started with the button in the record's head, the one way to do it (a member's outreach attempt is Log contact). */
 const STARTED_IN_HEAD: Record<string, string[]> = { member: ['outreach_attempt'] };

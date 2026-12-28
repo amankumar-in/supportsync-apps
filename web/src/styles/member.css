@@ -1,42 +1,23 @@
-/* The page of a member: who this is, the first place and small pieces of the others. The places are in places.css, cards and rows in page-cards.css. */
-/* The page is one white sheet, not cards on a ground: a hairline parts what stands one under the other. Color is kept for what it says: coral for the person and the next step, red for what is
-   late or can harm, everything else is ink and gray (after Bonsai's client and Attio's person on the web, Shopify's customer and Jobber's client on a phone; looked at on Mobbin on 2026-12-28). */
-.fr-body > .ss-content:has(.rc-placed), :root[data-theme='dark'] .fr-body > .ss-content:has(.rc-placed) { background: var(--ss-surface); }
-.rc-placed .pg-panel { padding: 0 0 var(--ss-24); border-bottom: 1px solid var(--ss-line); border-radius: 0; background: none; box-shadow: none; }
-.rc-placed .pg-panel .pg-panel { padding: 0; border: 0; }
-.rc-placed :is(.plc-parts, .plc-two, .pg-columns, .pg-main, .mb-stack) > :last-child:is(.pg-panel), .rc-placed :is(.plc-parts > .plc-part, .pg-main > .plc-part):last-child > :is(.pg-panel, .plc-stack > .pg-panel:last-child, .mb-stack > .pg-panel:last-child) { border-bottom: 0; }
-.rc-placed :is(.plc-stack, .mb-stack) > .pg-panel:last-child { border-bottom: 0; }
-.rc-placed :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { padding: 0 0 var(--ss-24); border-radius: 0; background: none; box-shadow: none; }
-.rc-placed .pg-panel > header h2 { font-size: var(--ss-text-section); line-height: var(--ss-24); }
-/* A sign before a row says what kind of thing it is; it is no color of its own. */
-.rc-placed .cd-mark:not(.is-warn, .is-good, .is-info), .rc-placed .cd-leaf { background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
-/* What can be pressed is ink: in a text with a line under it, in a head or at the end of a row in bold. */
-.rc-placed :is(.pg-about, .pg-panel-body, .pg-notice) a:not(.ant-btn, .cd-row, .cd-chip, .cd-pick, :has(> .ant-btn)), .rc-placed .mb-links a, .rc-placed .mb-all { color: var(--ss-ink); }
-.rc-placed .pg-panel-body :is(p, small, .pg-nothing) a:not(.ant-btn, :has(> .ant-btn)) { text-decoration: underline; text-decoration-color: var(--ss-edge); text-underline-offset: 3px; }
-.rc-placed :is(.mb-links a, .mb-all) { font-weight: 600; }
-:root:root:root:root .rc-placed .ant-btn:is(.ant-btn-default, .ant-btn-link):not(.ant-btn-primary, .ant-btn-dangerous, .ant-btn-icon-only, :disabled, .cd-band:not(.is-calm) *, .pg-actions *) { color: var(--ss-ink); font-weight: 600; }
-
-/* Who this is: a warm tray, as Home greets. */
-.rc-who .pg-head { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-16) var(--ss-24); margin: 0 0 var(--ss-16); padding: var(--ss-20) var(--ss-24); border: 0; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: linear-gradient(160deg, var(--ss-coral-tint), var(--ss-warm)); }
-.rc-who .pg-head-main { flex: 1 1 24rem; min-width: 0; align-items: flex-start; }
-.rc-who .pg-title { align-items: flex-start; }
-.rc-who .pg-title > h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); overflow-wrap: anywhere; white-space: normal; }
-.rc-who .pg-status { margin: 0; }
-.rc-who .pg-about { font-size: var(--ss-text-body); }
-.rc-who .pg-actions { display: flex; flex: none; align-items: center; gap: var(--ss-8); margin: 0; }
-:root:root .rc-who .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: 40px; padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: var(--ss-shadow-lift); }
-:root:root .rc-who .pg-actions .ant-btn:not(.ant-btn-icon-only) .ss-icon { color: var(--ss-coral-text); }
+/* The page of a member: the head, the first place and small pieces of the others. The places are in places.css, cards and rows in page-cards.css. */
+/* The head on a warm tray, as Home greets: who this is, and what a person comes for. */
+.rc-placed > .pg-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-16) var(--ss-24); margin: 0 0 var(--ss-16); padding: var(--ss-20) var(--ss-24); border: 0; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: linear-gradient(160deg, var(--ss-coral-tint), var(--ss-warm)); }
+.rc-placed > .pg-head > .pg-head-main { flex: 1 1 24rem; min-width: 0; align-items: flex-start; }
+@media (min-width: 901px) and (max-width: 1439px) { .rc-placed > .pg-head .pg-title { align-items: flex-start; } }
+.rc-placed > .pg-head .pg-title > h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); overflow-wrap: anywhere; white-space: normal; }
+.rc-placed > .pg-head .pg-status { margin: 0; }
+.rc-placed > .pg-head .pg-about { font-size: var(--ss-text-body); }
+.rc-placed > .pg-head > .pg-actions { display: flex; flex: none; align-items: center; gap: var(--ss-8); margin: 0; }
+:root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: 40px; padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: var(--ss-shadow-lift); }
 /* The dots stand last. */
-.rc-who .pg-actions > .ant-btn-icon-only { order: 9; }
-.rc-who .mh { display: grid; gap: var(--ss-4); }
-.rc-who .mh p { margin-block: 0; }
-.rc-who .mh-danger { width: fit-content; padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-bad-bg); }
-
+.rc-placed > .pg-head > .pg-actions > .ant-btn-icon-only { order: 9; }
+.rc-placed .mh { display: grid; gap: var(--ss-4); }
+.rc-placed .mh p { margin-block: 0; }
+.rc-placed .mh-danger { width: fit-content; padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-bad-bg); }
 /* What is in the way: one quiet line, and the others behind it. Only a person in danger has a ground. */
-.rc-work > .rc-notices { gap: var(--ss-8); margin-bottom: var(--ss-16); }
-.rc-placed .pg-notice.is-line { display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0; border-radius: 0; background: none; }
+.rc-placed > .rc-notices { gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.rc-placed .pg-notice.is-line { display: flex; flex-wrap: wrap; align-items: center; margin: 0; padding: 0 var(--ss-12); border-radius: 0; background: none; }
 .rc-placed .pg-notice.is-line > ul { flex: 1 1 100%; }
-.rc-placed .pg-notice.is-line li { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ss-8); min-height: var(--ss-32); padding: 0; }
+.rc-placed .pg-notice.is-line li { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ss-12); min-height: var(--ss-32); padding: 0; }
 .rc-placed .pg-notice.is-line li > .ss-icon { margin: 0; }
 .rc-placed .pg-notice.is-line li > div:first-of-type { flex: 0 1 auto; min-width: 0; }
 .rc-placed .pg-notice.is-line .pg-notice-do { flex: none; margin: 0; }
@@ -45,30 +26,20 @@
 .pg-notice-rest > .ss-icon:first-child:not(:last-child) { color: var(--ss-warn); }
 .pg-notice.is-line > .pg-notice-rest { margin-inline-start: 0; }
 
-/* On a wide screen the person has a column of their own at the left, on every place, and the work stands beside it. */
-@media (min-width: 1221px) {
-  .rc-placed { display: grid; grid-template-columns: 304px minmax(0, 1fr); align-items: stretch; }
-  .rc-who { box-sizing: border-box; padding-inline-end: var(--ss-24); border-inline-end: 1px solid var(--ss-line); }
-  .rc-who > div { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-20); align-content: start; }
-  .rc-work { min-width: 0; padding-inline-start: var(--ss-24); }
-  .rc-who .pg-head { gap: var(--ss-12); margin: 0; padding: var(--ss-16); }
-  .rc-who .pg-head-main { flex: 1 1 100%; flex-wrap: wrap; gap: var(--ss-12); }
-  .rc-who .pg-head-words { flex: 1 1 100%; display: grid; gap: var(--ss-8); }
-  .rc-who .pg-title > h1 { flex: 1 1 0; min-width: 0; gap: var(--ss-8); font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
-  .rc-who .pg-title > .ant-btn { position: absolute; inset: var(--ss-20) 52px auto auto; }
-  .rc-who .pg-actions { flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: auto; justify-content: stretch; gap: 6px; }
-  .rc-who .pg-actions > .ant-btn-icon-only { position: absolute; inset: var(--ss-20) var(--ss-16) auto auto; }
-  :root:root .rc-who .pg-actions .ant-btn:not(.ant-btn-icon-only) { width: 100%; min-height: 36px; height: 36px; padding: 0 10px; gap: 5px; font-size: var(--ss-text-small); }
-  .rc-who .pg-panel { padding: 0 var(--ss-16) var(--ss-20); }
-  .rc-who .pg-panel:last-child { border-bottom: 0; }
-  .rc-who .pg-facts > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); padding-block: 6px; border-top: 0; }
-  .rc-who .pg-facts dd { font-weight: 500; text-align: start; }
-}
+/* Coral is for one thing at a time: the step that waits. A sign before a row only says what kind of thing it is, and what can be pressed is ink. */
+.rc-placed .cd-mark:not(.is-warn, .is-good, .is-info), .rc-placed .cd-leaf { background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
+.rc-placed :is(.pg-about, .pg-panel > header, .pg-panel-body, .pg-notice) a:not(.ant-btn, .cd-row, .cd-chip, .cd-pick, :has(> .ant-btn)), .rc-placed :is(.mb-links a, .mb-all) { color: var(--ss-ink); }
+.rc-placed .pg-panel-body :is(p, small, .pg-nothing) a:not(.ant-btn, :has(> .ant-btn)) { text-decoration: underline; text-decoration-color: var(--ss-edge); text-underline-offset: 3px; }
+:root:root:root:root .rc-placed .ant-btn:is(.ant-btn-default, .ant-btn-link):not(.ant-btn-primary, .ant-btn-dangerous, .ant-btn-icon-only, :disabled, .cd-band:not(.is-calm) *, .pg-actions *) { color: var(--ss-ink); font-weight: 600; }
+/* The next step among the cards is a card too; its sign carries the color. */
+.rc-placed .mb-stack .cd-band.is-calm { background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.rc-placed .mb-stack .cd-band.is-calm .cd-band-mark > .ss-icon { background: var(--ss-coral-tint); color: var(--ss-coral-text); }
 
 .mb-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
 .mb-links { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); font-weight: 500; }
 .mb-none { margin: 0; padding: var(--ss-8) 0; color: var(--ant-color-text-secondary); }
 .mb-all { display: inline-block; padding-top: var(--ss-12); font-weight: 500; }
+.rc-placed .pg-facts dd a { color: var(--ss-ink); }
 .rc-placed .pg-facts dd a:hover { color: var(--ss-coral-text); }
 .rc-placed .pg-facts dd .is-late { color: var(--ss-bad); }
 .rc-placed .pg-side .pg-panel .cd-row { min-height: var(--ss-48); }
@@ -76,45 +47,51 @@
 /* Sticky notes: slips of the team on the first place. */
 .rc-placed .mb-sticky { padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-card); }
 
-@media (max-width: 1220px) { .rc-placed .pg-side .pg-facts dd { text-align: start; } }
 @media (max-width: 900px) {
   .rc-placed .mb-stack { gap: var(--ss-16); }
-  .rc-who .pg-head { padding: var(--ss-16); }
+  .rc-placed > .pg-head { padding: var(--ss-16); }
 }
 @media (max-width: 600px) {
-  /* The head begins at the bar and runs from edge to edge. */
-  .rc-who .pg-head { gap: var(--ss-12); margin: calc(var(--ss-pad-top) * -1) calc(var(--ss-pad) * -1) 0; padding: var(--ss-12) var(--ss-16) var(--ss-16); border-radius: 0; }
-  /* The facts run on as one text of two or three lines, in place of a line for each. */
-  .rc-who .mh { display: flex; flex-wrap: wrap; align-items: center; gap: 0; margin-inline-start: calc(var(--ss-16) * -1); clip-path: inset(0 0 0 var(--ss-16)); }
-  .rc-who .mh > .mh-id { display: contents; }
-  .rc-who .mh .hp-ask.ant-btn { width: var(--ss-24); min-width: var(--ss-24); height: var(--ss-24); min-height: var(--ss-24); }
-  .rc-who .mh > .mh-danger { margin: var(--ss-4) 0 0 var(--ss-16); border-radius: var(--ss-radius); }
-  .rc-who .mh-born-apart { display: none; }
-  /* Three equal buttons with their words; the dots stand at the name. */
-  .rc-who .pg-actions { flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .rc-who .pg-actions > .ant-btn-icon-only { position: absolute; inset: var(--ss-12) var(--ss-12) auto auto; }
-  .rc-who .pg-title { padding-inline-end: var(--ss-32); }
-  /* A long status takes a second line and never pushes the star off the card. */
-  .rc-who .pg-title > h1 { flex: 1 1 0; min-width: 0; }
-  .rc-who .pg-status { min-width: 0; }
-  .rc-who .pg-status > * { height: auto; white-space: normal; line-height: 1.4; }
-  .rc-who .pg-actions :is(a, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
-  :root:root .rc-who .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: var(--ss-touch); height: var(--ss-touch); padding: 0 var(--ss-8); gap: 6px; }
-  /* The notice is one line between hairlines. */
-  .rc-work > .rc-notices { gap: 0; margin: 0; }
-  .rc-work > .rc-notices > .pg-notice { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
+  /* The head begins at the bar and runs from edge to edge. Under it every part does the same on one white, with a hairline between: no strips of ground, no boxes. */
+  .fr-body > .ss-content:has(.rc-placed) { background: var(--ss-surface); }
+  .rc-placed > .pg-head { position: relative; gap: var(--ss-12); margin: calc(var(--ss-pad-top) * -1) calc(var(--ss-pad) * -1) 0; padding: var(--ss-12) var(--ss-16) var(--ss-16); border-radius: 0; }
+  .rc-placed > .rc-notices { gap: 0; margin: 0; }
+  .rc-placed > .rc-notices > .pg-notice { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
   .rc-placed .pg-notice.is-line { padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); }
   .rc-placed .pg-notice.is-line li { min-height: var(--ss-48); }
   .rc-placed .pg-notice.is-line li > div:first-of-type > span { display: none; }
   .pg-notice-rest { min-height: var(--ss-48); }
-  .rc-placed .mb-sticky { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
-  /* Every part runs from edge to edge with a hairline under it, and nothing stands on a ground of its own. */
-  .rc-placed :is(.mb-stack, .plc-stack, .plc-parts, .pg-main, .pg-side) { gap: 0; }
-  .rc-placed .pg-columns { gap: 0; }
-  .rc-placed .pg-panel { padding: var(--ss-20) var(--ss-pad); }
-  .rc-placed .pg-main .pg-panel:last-child { border-bottom: 1px solid var(--ss-line); }
+  .rc-placed .plc { gap: 0; }
+  .rc-placed .plc-now { border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
+  .rc-placed .plc-main:not(.is-alone) > .plc-head > .plc-do:not(.is-signs, :empty) { margin-top: 0; padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); background: none; }
+  .rc-placed :is(.plc-main, .plc-stack, .plc-parts, .plc-two, .pg-columns, .pg-main, .pg-side) { gap: 0; }
+  .rc-placed .pg-panel { padding: var(--ss-20) var(--ss-pad); border-bottom: 1px solid var(--ss-line); border-radius: 0; background: none; box-shadow: none; }
+  .rc-placed .pg-panel .pg-panel { padding: 0; border: 0; }
   .rc-placed .pg-side .pg-panel:last-child { border-bottom: 0; }
-  .rc-placed :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { padding: var(--ss-20) var(--ss-pad); }
+  .rc-placed .mb-stack .cd-band.is-calm { border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
+  .rc-placed :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { padding: var(--ss-20) var(--ss-pad); border-radius: 0; background: none; box-shadow: none; }
+  .rc-placed :is(.cd-band:not(.is-calm), .cd-chips, .mpn-tools) { margin-block: var(--ss-12); }
+  /* Buttons under the words of a row begin where the words do and end at the margin. */
+  .rc-placed .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn:not(.ant-btn-icon-only)):not(:has(> .cd-row-acts > :only-child)) > .cd-row-acts { flex: 1 1 100%; box-sizing: border-box; justify-content: flex-start; margin: 0; padding: 0 var(--ss-12) var(--ss-8) 64px; }
+  /* The facts run on as one text of two or three lines, in place of a line for each. */
+  .rc-placed > .pg-head .mh { display: flex; flex-wrap: wrap; align-items: center; gap: 0; margin-inline-start: calc(var(--ss-16) * -1); clip-path: inset(0 0 0 var(--ss-16)); }
+  .rc-placed > .pg-head .mh > .mh-id { display: contents; }
+  .rc-placed > .pg-head .mh .hp-ask.ant-btn { width: var(--ss-24); min-width: var(--ss-24); height: var(--ss-24); min-height: var(--ss-24); }
+  .rc-placed > .pg-head .mh > .mh-danger { margin: var(--ss-4) 0 0 var(--ss-16); }
+  .rc-placed .mb-stack { gap: 0; }
+  .rc-placed .mb-sticky { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
+  /* Three equal buttons with their words; the dots stand at the name. */
+  .rc-placed > .pg-head > .pg-actions { flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .rc-placed > .pg-head > .pg-actions > .ant-btn-icon-only { position: absolute; inset: var(--ss-12) var(--ss-12) auto auto; }
+  .rc-placed > .pg-head .pg-title { align-items: flex-start; padding-inline-end: var(--ss-32); }
+  /* A long status takes a second line and never pushes the star off the card. */
+  .rc-placed > .pg-head .pg-title > h1 { flex: 1 1 0; min-width: 0; }
+  .rc-placed > .pg-head .pg-status { min-width: 0; margin: 0; }
+  .rc-placed > .pg-head .pg-status > * { height: auto; white-space: normal; line-height: 1.4; }
+  .rc-placed > .pg-head > .pg-actions :is(a, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
+  :root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: var(--ss-touch); height: var(--ss-touch); padding: 0 var(--ss-8); gap: 6px; }
+  .rc-placed > .pg-head .mh-born-apart { display: none; }
+  .rc-placed > .pg-head .mh-danger { border-radius: var(--ss-radius); }
 }
 
 /* On the overview the next step stands among the cards: one size down from the band that leads a page of its own. */

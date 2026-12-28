@@ -38,14 +38,13 @@ function NoCase({ member }: { member: RecordRow }) {
   return (
     <div className="mb-stack">
       {step && <Band calm mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
-      <Nones items={[{ key: 'case', icon: 'flag', title: 'No open case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}.`, action: can('referral.view') || can('episode.create') ? <OpenCase member={member} /> : undefined }]} />
-      <Coming member={member} today={agencyToday()} led={step?.title} />
+      <Coming member={member} today={agencyToday()} led={step?.title} before={[{ key: 'case', icon: 'flag', title: 'No open case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}.`, action: can('referral.view') || can('episode.create') ? <OpenCase member={member} /> : undefined }]} />
     </div>
   );
 }
 
 /** Visits, steps of the case and tasks by day: what is late, then today, then later. The task that leads the page is not said again. */
-function Coming({ member, d, today, led }: { member: RecordRow; d?: Overview; today: string; /** The task that leads the page of a member without a case. */ led?: string }) {
+function Coming({ member, d, today, led, before }: { member: RecordRow; d?: Overview; today: string; /** The task that leads the page of a member without a case. */ led?: string; /** What else is not there yet: with nothing planned either, all of it is said in one card. */ before?: Parameters<typeof Nones>[0]['items'] }) {
   const { personName, can, meta } = useMeta(); const id = String(member.id);
   const visits = useRecords('calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: id }, { field: 'start_at', op: 'gte', value: `${today}T00:00:00` }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }], pageSize: 2 }, can('calendar_event.view')).data?.records ?? [];
   const open = useRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, can('task.view')); const total = open.data?.total ?? d?.tasks.total ?? 0;
@@ -57,11 +56,16 @@ function Coming({ member, d, today, led }: { member: RecordRow; d?: Overview; to
     ...(d?.steps ?? []).map((s) => ({ key: `s-${s.title}`, on: s.due_date ?? '9', first: 2, icon: 'flag' as const, title: s.title, note: s.owner_id ? who(s.owner_id) : 'Step of the case', ...ends(s.due_date, today) })),
     ...tasks.map((t) => { const now = t.now ?? t.source === 'Safety check'; return { key: t.id, on: now ? '0' : t.due_date ?? '9', first: now ? 0 : 2, icon: 'tasks' as const, title: t.subject, note: who(t.assignee_id), to: taskHere(id, `/tasks?task=${t.id}`), ...(now ? { end: 'Now', late: true } : ends(t.due_date, today)) }; }),
   ].sort((x, y) => x.on.localeCompare(y.on) || x.first - y.first);
+  const none = d?.lead || led ? 'Nothing else is planned' : 'Nothing is planned'; const book = can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>{items.length ? 'Book visit' : <Button>Book visit</Button>}</Link>; const add = can('task.create') && <Link to="?add=task">{items.length ? 'Add task' : <Button>Add task</Button>}</Link>;
+  if (!items.length && !total) return open.isLoading ? null : <Nones items={[...(before ?? []), { key: 'coming', icon: 'calendar', title: none, note: 'Visits and tasks stand here by day.', action: book || add ? <>{book}{add}</> : undefined }]} />;
   return (
-    <Panel title="Coming up" extra={<span className="mb-links">{can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>Book visit</Link>}{can('task.create') && <Link to="?add=task">Add task</Link>}</span>}>
-      {items.length ? <Rows items={items.slice(0, 5)} /> : <p className="mb-none">{d?.lead || led ? 'Nothing else is planned.' : 'Nothing is planned. Book visit or add a task.'}</p>}
+    <>
+    {before && <Nones items={before} />}
+    <Panel title="Coming up" extra={<span className="mb-links">{book}{add}</span>}>
+      {items.length ? <Rows items={items.slice(0, 5)} /> : <p className="mb-none">{none}.</p>}
       {total > 0 && <Link className="mb-all" to={memberAddress(id, 'tasks')}>{total === 1 ? 'Open the task list' : `All ${total} tasks`}</Link>}
     </Panel>
+    </>
   );
 }
 const ends = (due: string | null, today: string) => { if (!due) return {}; const w = dueWords(due, today); return { end: w.words, late: w.look === 'is-late' }; };

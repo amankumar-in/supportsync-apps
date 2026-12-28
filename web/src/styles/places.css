@@ -1,18 +1,8 @@
-/* The places of a record (platform/Places.tsx): one row of tabs, drawn like the tabs of an area (.fr-tabs), and the list behind "More" and on a phone. */
-.plc-tabs { position: relative; min-width: 0; padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); }
-.plc-tabs > ul { display: flex; margin: 0; padding: 0; list-style: none; }
-.plc-tabs :is(a, button) { display: inline-flex; align-items: center; gap: 6px; height: var(--ss-tab, 36px); box-sizing: border-box; padding: 0 var(--ss-pill-pad, 12px); border: 0; border-radius: var(--ss-radius-pill); background: none; color: var(--ant-color-text-secondary); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
-.plc-tabs :is(a, button):hover { background: var(--ss-hover); color: var(--ss-ink); text-decoration: none; }
-.plc-tabs a[aria-current] { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
-/* The bold word is as wide as the plain one, so no tab moves when it opens. */
-.plc-tabs span[data-words] { display: inline-grid; }
-.plc-tabs span[data-words]::after { content: attr(data-words); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
-/* Something waits there; the words stand in the list and in the tip. */
-.plc-tabs i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ss-coral); }
-.plc-tabs > .plc-ruler { position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none; }
-.plc-all .plc-list { display: block; width: min(44rem, 80vw); max-height: 70dvh; overflow-y: auto; columns: 2; column-gap: var(--ss-16); }
-.plc-all .plc-list > section { break-inside: avoid; padding-bottom: var(--ss-12); }
-.plc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); align-items: start; scroll-margin-top: calc(var(--ss-top) + var(--ss-8)); }
+/* The places of a record (platform/Places.tsx), after the topics of the assessment (.iv-topics and .iv-top in styles/interview.css). */
+.plc { display: grid; grid-template-columns: var(--ss-places) minmax(0, 1fr); gap: var(--ss-24); align-items: start; scroll-margin-top: calc(var(--ss-top) + var(--ss-8)); }
+/* As high as the window leaves room under where it stands (--plc-room, set by Places.tsx), so every place is within reach before the page moves. */
+.plc-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: var(--plc-room, calc(100dvh - var(--ss-top) - var(--ss-32))); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.plc-side.is-more { mask-image: linear-gradient(to bottom, var(--ss-ink) calc(100% - var(--ss-48)), transparent); }
 .plc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); }
 .plc-list h3 { margin: 0; padding: 0 var(--ss-12) var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
 .plc-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 0; padding: 0; list-style: none; }
@@ -20,13 +10,14 @@
 .plc-list a:hover { background: var(--ss-selected); color: var(--ss-ink); text-decoration: none; }
 .plc-list a > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
 .plc-list a > span { flex: 1 0 auto; }
-.plc-list a[aria-current] { background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: 600; }
-.plc-list a[aria-current] > .ss-icon { color: var(--ss-coral); }
+/* Where the person is, in ink: coral says it in the menu of the app, and two coral lists would be two menus. */
+.plc-list a[aria-current] { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
+.plc-list a[aria-current] > .ss-icon { color: var(--ss-ink); }
 .plc em { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-:is(.plc, .plc-sheet, .plc-all) em.is-late { color: var(--ss-bad); font-weight: 600; }
-:is(.plc, .plc-sheet, .plc-all) em.is-warn { color: var(--ss-warn); font-weight: 600; }
-:is(.plc, .plc-sheet, .plc-all) em.is-new { color: var(--ss-coral-text); font-weight: 600; }
-:is(.plc-sheet, .plc-all) em { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-style: normal; font-weight: 500; }
+:is(.plc, .plc-sheet) em.is-late { color: var(--ss-bad); font-weight: 600; }
+:is(.plc, .plc-sheet) em.is-warn { color: var(--ss-warn); font-weight: 600; }
+:is(.plc, .plc-sheet) em.is-new { color: var(--ss-ink); font-weight: 600; }
+.plc-sheet em { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-style: normal; font-weight: 500; }
 .plc-sheet .plc-list a { min-height: var(--ss-48); }
 
 .plc-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); min-width: 0; }
@@ -65,9 +56,9 @@
 }
 /* On a phone the line that opens the list of places names the place already; the title stays for a screen reader and the buttons close up. */
 @media (max-width: 900px) { .plc-head:not(.is-first) { justify-content: flex-end; min-height: 0; } .plc-main:not(.is-alone) > .plc-head > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-@media (max-width: 900px) { .plc-parts, .plc-stack, .plc-two { gap: var(--ss-16); } }
+@media (max-width: 900px) { .plc { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } .plc-parts, .plc-stack, .plc-two { gap: var(--ss-16); } }
 @media (max-width: 600px) {
-  .plc, .plc-main { gap: 0; }
+  .plc, .plc-main, .plc-parts, .plc-stack, .plc-two { gap: var(--ss-8); }
   .plc { position: relative; }
   .plc-now { width: calc(100% + var(--ss-pad) * 2); }
   /* The arrow stands behind the name, and the place's own signs at the end of the same line: a plus, the dots, help. Only a button that says more than "add" has a line of its own. */
@@ -85,4 +76,4 @@
   .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .plc-do.is-signs :is([data-icon='plus'], [data-icon='phone']) { width: 20px; height: 20px; }
 }
-@media print { .plc-tabs, .plc-now, .plc-do { display: none; } .plc { display: block; } }
+@media print { .plc-side, .plc-now, .plc-do { display: none; } .plc { display: block; } }
