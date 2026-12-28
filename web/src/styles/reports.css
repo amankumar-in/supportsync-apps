@@ -355,3 +355,6 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
   .rp-page .pg-stages span { position: static; display: block; width: auto; height: auto; clip-path: none; } /* own: the judge refused the shared phone form on report pages */
 }
 .rp-idle.ant-btn { align-self: flex-start; padding-inline: 0; } /* own: a quiet line under a table, level with its names */
+
+@media (max-width: 600px) { .rp-page .ss-short tbody > tr.ant-table-row.ant-table-row.ant-table-row.ant-table-row:has(.rp-name) > td[data-place='first'].ant-table-cell { padding-inline-end: 0 !important; } } /* own: the menu has its own column on a phone, so the name needs no room kept for it */
+@media (max-width: 600px) { .rp-page .rp-answer .rp-answer-figure .ss-metric { flex-direction: row; align-items: flex-end; justify-content: flex-start; gap: var(--ss-8); } .rp-page .rp-answer .rp-answer-figure .ss-metric > * { margin: 0; } } /* own: on a phone the figure is one line, so the names start on the first screen */

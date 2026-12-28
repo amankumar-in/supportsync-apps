@@ -165,7 +165,7 @@ function ReportPage({ id }: { id: string }) {
                 {answer}
                 {broken && <Sheet title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={openable} /><NotShownNote result={result} /></Sheet>}
                 {!broken && <NotShownNote result={result} />}
-                {records && <Sheet id="rp-names" title="List" count={short ? undefined : result.details!.total} extra={tools}>{table}</Sheet>}
+                {records && <Sheet id="rp-names" title={/^member/i.test(result.measures[0]?.label ?? '') ? 'Members' : things.charAt(0).toUpperCase() + things.slice(1)} count={short ? undefined : result.details!.total} extra={tools}>{table}</Sheet>}
                 </>}
               </div>
             )}
@@ -179,7 +179,7 @@ function ReportPage({ id }: { id: string }) {
         try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: values }); void message.success('Report saved'); await client.invalidateQueries({ queryKey: ['reports'] }); setPanel(null); } catch (error) { void message.error((error as Error).message); } finally { setSavingShare(false); }
       }} />
       <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports?view=schedules'); }} />
-      {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.full_name} />}
+      {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title="" />}
       {named && <ShareNamed report={report} open={panel === 'named'} onClose={() => setPanel(null)} />}
       {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}
       {!isPack && !outside && <ExportDialog source={file} open={panel === 'export'} onClose={() => setPanel(null)} />}
