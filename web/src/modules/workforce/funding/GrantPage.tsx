@@ -43,7 +43,7 @@ function Body({ summary }: { summary: GrantSummary }) {
   const tab = tabs.find((t) => t.key === params.get('tab')) ?? tabs[0]!; const asked = move ? MOVE[move] : null; const reason = Boolean(asked?.reason || (status === 'closing' && move === 'active'));
   return (
     <Page cards parts>
-      <Head tab="Grant" back={BACK} title={String(g.name)} status={<PickTag list="grant_status" value={status} />} about={[g.number, g._labels?.funder_id, `${formatDate(g.period_start)} to ${formatDate(g.period_end)}`].filter(Boolean).join(', ')}
+      <Head tab="Grant" back={BACK} title={String(g.name)} status={<PickTag list="grant_status" value={status} />} about={[g.number, `${formatDate(g.period_start)} to ${formatDate(g.period_end)}`].filter(Boolean).join(', ')}
         actions={<><MoreActions items={[...next.filter((s) => s !== main).map((s) => ({ key: s, label: MOVE[s]?.ok ?? s, danger: MOVE[s]?.danger, onClick: () => setMove(s) })), historyItem('grant', String(g.id))]}>{can('grant.edit') && !closed && <Button onClick={() => setEditing(true)}>Edit</Button>}</MoreActions>{main && <Button type="primary" disabled={main === 'closed' && summary.close_out_problems.length > 0} onClick={() => setMove(main)}>{MOVE[main]!.ok}</Button>}</>} />
       <Notice of={[
         ...summary.close_out_problems.map((p) => ({ tone: 'warn' as const, title: p.replace(/\.$/, ''), why: 'Needed before the grant can be closed.' })),
@@ -63,17 +63,17 @@ function Overview({ summary: s }: { summary: GrantSummary }) {
   const at = (when: unknown, who: unknown) => `${formatDateTime(when)}${who ? `, ${personName(who)}` : ''}`;
   return (
     <Columns side={<>
-      <Side title="Award"><Facts items={[
+      <Side title="Details"><Facts items={[
         ['Funder', g.funder_id ? <Link key="f" to={`/o/organization/${String(g.funder_id)}`}>{g._labels?.funder_id}</Link> : 'None'], Boolean(g.funder_type) && ['Funder type', <PickTag key="t" list="funder_type" value={g.funder_type} />], ['Award number', text(g.grant_number)], ['Grant manager', g.manager_id ? personName(g.manager_id) : 'No one'],
         Boolean(g.contact_id) && ['Funder contact', text(g._labels?.contact_id)], Boolean(g.program_id) && ['Program', text(g._labels?.program_id)], Boolean(g.retention_end) && ['Keep records until', formatDate(g.retention_end)], Boolean(g.activated_at) && ['Activated', at(g.activated_at, g.activated_by)], Boolean(g.closed_at) && ['Closed', at(g.closed_at, g.closed_by)], Boolean(g.status_reason) && ['Status reason', text(g.status_reason)],
       ]} /></Side>
     </>}>
       <Section title="Status"><Facts items={[
         ['Award', award > 0 ? <Money key="a" value={award} strong /> : 'Not entered'], ['Used', <span key="u"><Money value={s.budget.actual} />{award > 0 && `, ${pct(Math.round((s.budget.actual / award) * 1000) / 10)} of the award`}</span>], passed !== null && ['Period passed', pct(passed)],
-        ['Next due', s.deliverables.next_due ? <DeadlineTag key="d" date={s.deliverables.next_due} /> : 'Nothing'], ['Services', `${s.services.counts_toward} counted, ${s.services.charged_to} charged`], s.documents.outstanding > 0 && ['Documents missing', `${s.documents.outstanding} of ${s.documents.total}`],
+        ['Next due', s.deliverables.next_due ? <DeadlineTag key="d" date={s.deliverables.next_due} /> : 'Nothing due'], ['Services', s.services.counts_toward + s.services.charged_to ? `${s.services.counts_toward} counted, ${s.services.charged_to} charged` : 'None yet'], s.documents.outstanding > 0 && ['Documents missing', `${s.documents.outstanding} of ${s.documents.total}`],
       ]} /></Section>
       <Section title="Terms"><Facts items={[
-        ['Restrictions', <span key="r" className="l-any l-pre">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Source clause', text(g.restrictions_source)], ['Services a plan paid may count', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="l-any l-pre">{text(g.notes)}</span>],
+        ['Restrictions', <span key="r" className="l-any l-pre">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Source clause', text(g.restrictions_source)], ['May also count services a health plan paid', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="l-any l-pre">{text(g.notes)}</span>],
       ]} /></Section>
     </Columns>
   );
