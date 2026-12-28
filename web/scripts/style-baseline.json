@@ -321,13 +321,9 @@
   "card": 1
  },
  "src/styles/messaging.css": {
-  "size": 3,
   "family": 2,
-  "weight": 6,
-  "corner": 2,
-  "space": 58,
   "width": 1,
-  "columns": 14,
+  "columns": 5,
   "screen": 3,
   "part": 17
  },
