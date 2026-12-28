@@ -11,6 +11,9 @@ Other open branches, `claude/member-messages` (Home and member Messages) above a
 - After signing, finishing or sending, a page says what comes next and leads there.
 - The back arrow goes one level up and never in a circle. Every old address leads to its new place.
 - A place that a role may not open says so, with the way on.
+- Before enrollment, Assessments and Care plan lead with the same step as the Overview (`members/NextBand.tsx`; `toward` in `casework/overview.ts`), and an early start is one press below it.
+- "Start a form" has the comprehensive assessment first, by the rules of the band (`mainRows` in `forms/assessment-data.ts`): what was started is opened, never started twice; a plan's own form stands beside ours where staff may choose.
+- An open form saves one save at a time (`lib/one-save.ts`), so a quick answer is no longer refused as another person's change. Eleven titles of the assessment say what they ask; the edition before is in `EARLIER` (`own-assessment-work.ts`).
 - Members list, by case, New member (with plan and case in one step), groups, to-dos, duplicates and the authorizations list are in the same look.
 
 ## Shared parts used as they are
