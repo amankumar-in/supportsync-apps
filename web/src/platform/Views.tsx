@@ -23,7 +23,7 @@ export function useViews<K extends string>(views: Array<ViewDef<K>>) {
 /** A view with an editor of its own says while it holds changes that are not saved: the tabs and the states beside it then ask before they leave. */
 let unsaved = false;
 export function useUnsavedView(changed: boolean) { useEffect(() => { unsaved = changed; return () => { unsaved = false; }; }, [changed]); }
-function useLeave() { const { modal } = App.useApp(); return (go: () => void) => (unsaved ? void modal.confirm({ title: 'Discard changes?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: go }) : go()); }
+export function useLeave() { const { modal } = App.useApp(); return (go: () => void) => (unsaved ? void modal.confirm({ title: 'Discard changes?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: go }) : go()); }
 
 /** The views as tabs, for a page that draws its own head. */
 export function ViewTabs<K extends string>({ views }: { views: Array<ViewDef<K>> }) {

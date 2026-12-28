@@ -10,7 +10,8 @@ import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Side } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Side, Sums } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBillingRefresh, useRemittance } from './data';
 import { HoldMoney } from './PayerCredits';
@@ -32,7 +33,7 @@ export function RemittancePage() {
 
 interface PostResult { posted: number; unmatched: number; held: number; denials: number; underpayments: number }
 function Detail({ d }: { d: RemittanceDetail }) {
-  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const [ask, setAsk] = useState<'hold' | 'deposit' | null>(null); const [posting, setPosting] = useState<string[] | 'all' | null>(null);
+  const phone = useSize() === 'phone'; const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const [ask, setAsk] = useState<'hold' | 'deposit' | null>(null); const [posting, setPosting] = useState<string[] | 'all' | null>(null);
   const r = d.remittance; const canPost = can('billing.post'); const waiting = waitingCount(d.lines); const held = d.lines.filter((l) => isWaiting(l) && d.proposals[l.id]?.held); const unsaid = held.filter(isOpenDifference); const ready = waiting - held.length; const left = Number(r.unposted ?? 0); const off = depositOff(r); const plb = Number(r.provider_adjustment_total ?? 0);
   const roster = r.source === 'roster'; const months = useQuery({ queryKey: ['billing', 'roster-not-paid', r.id], queryFn: () => act<{ members: NotPaid[] }>('list_roster_not_paid', { remittance_id: r.id }), enabled: roster });
   const asked = params.get('tab') ?? ''; const tab = TABS.includes(asked) ? asked : 'lines'; const setTab = (t: string) => setParams(t === 'lines' ? {} : { tab: t }, { replace: true });
@@ -43,8 +44,8 @@ function Detail({ d }: { d: RemittanceDetail }) {
     message[out.held || out.unmatched ? 'warning' : 'success'](`${out.posted ? `${count(out.posted, 'line')} posted` : 'Nothing posted'}${work ? `, ${work} sent to Denials and follow-up` : ''}${out.held ? `, ${out.held} waiting for a correction` : ''}${out.unmatched ? `, ${out.unmatched} without a charge` : ''}`, 6);
   };
   return (
-    <Page>
-      <Head tab="Remittance" back={BACK} title={`Remittance ${r.number}`} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span><Money value={r.total_paid} /> from {label(r, 'payer_id', r.payer_name_on_file ?? 'the payer')}, {formatDate(r.payment_date)}</span>}
+    <Page cards parts>
+      <Head tab="Remittance" back={BACK} title={label(r, 'payer_id', r.payer_name_on_file ?? 'Remittance')} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span>Remittance {r.number}, {formatDate(r.payment_date)}</span>}
         actions={<><MoreActions items={[...(canPost ? [{ key: 'dep', label: off === null ? 'Record deposit' : 'Change deposit', onClick: () => setAsk('deposit') }] : []), ...(canPost && left > 0.004 && r.payer_id ? [{ key: 'hold', label: 'Hold as unapplied money', onClick: () => setAsk('hold') }] : []), { key: 'print', label: 'Print', onClick: () => window.print() }, { key: 'rec', label: 'Full record', onClick: () => navigate(paths.record('remittance', r.id)) }]} />{canPost && ready > 0 && <Button type="primary" onClick={() => setPosting('all')}>Post {count(ready, 'line')}</Button>}</>} />
       <Notice of={[
         r.balanced === false && { tone: 'bad', title: r.source === '835' ? 'The payer’s figures don’t add up' : 'A line needs a correction', why: r.source === '835' ? 'The payment total doesn’t equal claims paid less adjustments. Ask the payer for a corrected remittance.' : 'Lines marked as posting errors wait until they are corrected.', details: (r.issues ?? []).length > 0 && <ul className="bl-plain">{r.issues!.map((x) => <li key={x}>{x}</li>)}</ul> },
@@ -54,8 +55,9 @@ function Detail({ d }: { d: RemittanceDetail }) {
         extra && { tone: 'warn', title: `${money(left)} of the payment is on no claim`, why: 'Hold it as unapplied money until you know what it’s for.', action: canPost && r.payer_id && <Button size="small" onClick={() => setAsk('hold')}>Hold money</Button> },
         off !== null && off !== 0 && { tone: 'warn', title: `The deposit is ${money(Math.abs(off))} ${off > 0 ? 'more' : 'less'} than the remittance`, why: 'Check the bank statement and the check number.' },
       ]} />
+      <Sums of={[['Paid', <Money key="p" value={r.total_paid} />], plb !== 0 && ['On claims', money(r.claims_paid ?? sum([...d.lines, ...d.unmatched].map((l) => l.paid)))], plb !== 0 && [plb < 0 ? 'Added by the payer' : 'Kept by the payer', money(Math.abs(plb))], ['Posted', money(r.posted ?? 0)], ['Not posted', money(Math.abs(left) > 0.004 ? left : 0), Math.abs(left) > 0.004 ? 'main' : undefined]]} />
       <Columns side={<>
-        <Side title="Payment"><Facts items={[['Paid', <Money key="p" value={r.total_paid} strong />], ['On claims', money(r.claims_paid ?? sum([...d.lines, ...d.unmatched].map((l) => l.paid)))], plb !== 0 && [plb < 0 ? 'Added by the payer' : 'Kept by the payer', money(Math.abs(plb))], ['Posted', money(r.posted ?? 0)], ['Not posted', Math.abs(left) > 0.004 ? money(left) : 'Nothing'], [pick('payment_method', r.payment_method) || 'Reference', r.payment_reference ?? 'No number'], ['Payment date', formatDate(r.payment_date)], r.issued_on ? ['Remittance date', formatDate(r.issued_on as string)] : false, ['Source', pick('remit_source', r.source)], r.payer_name_on_file && r.payer_name_on_file !== label(r, 'payer_id', '') && ['Payer’s name on it', r.payer_name_on_file], ['Added', `${formatDateTime(r.created_at)}${r._labels?.created_by ? `, ${r._labels.created_by}` : ''}`]]} /></Side>
+        <Side title="Payment"><Facts items={[[pick('payment_method', r.payment_method) || 'Reference', r.payment_reference ?? 'No number'], ['Payment date', formatDate(r.payment_date)], r.issued_on ? ['Remittance date', formatDate(r.issued_on as string)] : false, ['Source', pick('remit_source', r.source)], r.payer_name_on_file && r.payer_name_on_file !== label(r, 'payer_id', '') && ['Payer’s name on it', r.payer_name_on_file], ['Added', `${formatDateTime(r.created_at)}${r._labels?.created_by ? `, ${r._labels.created_by}` : ''}`]]} /></Side>
         <Side title="Bank deposit" extra={canPost && <Button size="small" type="text" onClick={() => setAsk('deposit')}>{off === null ? 'Record' : 'Change'}</Button>}>{off === null ? <p className="bl-under">No deposit yet</p> : <Facts items={[['Amount', money(r.deposit_amount)], ['Date', formatDate(r.deposit_date)], r.deposit_reference && ['Reference', r.deposit_reference]]} />}</Side>
         {r.notes && <Side title="Notes"><p className="ss-longtext">{r.notes}</p></Side>}
       </>}>
@@ -63,7 +65,7 @@ function Detail({ d }: { d: RemittanceDetail }) {
           { key: 'lines', label: <>Lines{waiting ? <Count n={waiting} /> : null}</>, children: <><RemitLines remittance={r} lines={d.lines} proposals={d.proposals} canPost={canPost} onPost={setPosting} />{d.hidden > 0 && <p className="bl-under">{count(d.hidden, 'line')} outside your caseload.</p>}</> },
           { key: 'unmatched', label: <>Without a charge{d.unmatched.length ? <Count n={d.unmatched.length} /> : null}</>, children: <OpenLines lines={d.unmatched} payerId={r.payer_id} canPost={canPost} /> },
           ...(roster ? [{ key: 'not-paid', label: <>Caseload not paid{months.data?.members.length ? <Count n={months.data.members.length} /> : null}</>, children: months.error ? <LoadError error={months.error} onRetry={() => void months.refetch()} /> : !months.data ? <Skeleton active /> : months.data.members.length ? <NotPaidTable rows={months.data.members} /> : <Nothing title="Every month on the caseload is paid" /> }] : []),
-          ...(adjusts || r.source === '835' ? [{ key: 'payment', label: 'Adjustments of the payment', children: <PaymentLevel d={d} /> }] : []),
+          ...(adjusts || r.source === '835' ? [{ key: 'payment', label: phone ? 'Adjustments' : 'Adjustments of the payment', children: <PaymentLevel d={d} /> }] : []),
           ...(d.hasFile ? [{ key: 'file', label: 'File', children: <OriginalFile r={r} /> }] : []),
         ]} />
       </Columns>

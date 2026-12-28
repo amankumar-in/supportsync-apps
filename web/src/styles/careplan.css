@@ -186,7 +186,8 @@
 .gc h3 { margin: 0; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); line-height: 1.4; color: var(--ss-ink); }
 .gc-goal > p { margin: var(--ss-4) 0 0; }
 .gc-from { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.gc .pl-tasks { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: start; gap: var(--ss-4); }
+.gc .pl-tasks { display: grid; grid-template-columns: var(--ss-cols-one); align-content: start; justify-items: start; gap: var(--ss-4); }
+.gc .pl-tasks > ul { width: 100%; }
 .gc .pl-tasks li:last-child { margin-bottom: 0; }
 .pl-drop.ant-btn { float: inline-start; }
 .gc .pl-first { justify-self: start; grid-column: 1 / -1; }

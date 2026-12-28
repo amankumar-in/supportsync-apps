@@ -7,7 +7,7 @@
 import { nameOf } from './title';
 
 export interface Crumb { to: string; label: string }
-interface Stop { /** Its entry in the browser's history. */ at: number; path: string; url: string }
+interface Stop { /** Its entry in the browser's history. */ at: number; path: string; url: string; /** The area the menu marked there. */ area?: string }
 const entry = () => (window.history.state as { idx?: number } | null)?.idx ?? 0;
 let stops: Stop[] = []; const names = new Map<string, string>(); const kinds = new Map<string, string>(); let read = false;
 const KEY = 'supportsync.trail'; const WORDS = ['q', 'f', 'find'];
@@ -17,8 +17,12 @@ function keep(): void { try { sessionStorage.setItem(KEY, JSON.stringify(stops.m
 
 /** A page is on screen. The list holds what stands before it in the browser's history, entry by entry, and nothing else: what was left with the way back is gone from it. */
 export function visit(path: string, search: string): void {
-  load(); const at = entry(); stops = stops.filter((s) => s.at < at); stops.push({ at, path, url: path + search }); if (stops.length > 60) stops = stops.slice(-60); keep();
+  load(); const at = entry(); const area = stops.find((s) => s.at === at && s.path === path)?.area; stops = stops.filter((s) => s.at < at); stops.push({ at, path, url: path + search, area }); if (stops.length > 60) stops = stops.slice(-60); keep();
 }
+/** The menu marks this area while the page is on screen. */
+export function stoodIn(path: string, area: string | undefined): void { const last = stops.at(-1); if (last?.path !== path || last.area === area) return; last.area = area; keep(); }
+/** The page this person came from, and the area the menu marked there. */
+export function cameFrom(path: string): { path: string; area?: string } | null { load(); const now = entry(); return stops.findLast((s) => s.at < now && s.path !== path) ?? null; }
 /** What a page calls itself, such as the name of the record. */
 export const named = (path: string, name: string) => { names.set(path, name); };
 export const nameFor = (path: string): string | null => names.get(path) ?? null;

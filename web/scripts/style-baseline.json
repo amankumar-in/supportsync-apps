@@ -115,18 +115,6 @@
   "part": 5,
   "card": 1
  },
- "src/styles/benefits.css": {
-  "columns": 2
- },
- "src/styles/billing.css": {
-  "size": 7,
-  "family": 3,
-  "space": 16,
-  "width": 1,
-  "columns": 20,
-  "screen": 11,
-  "part": 4
- },
  "src/styles/calendar-public.css": {
   "size": 8,
   "space": 10,
@@ -163,7 +151,7 @@
   "corner": 3,
   "space": 3,
   "shadow": 1,
-  "columns": 25,
+  "columns": 24,
   "screen": 1,
   "part": 3
  },
@@ -273,11 +261,9 @@
   "space": 1
  },
  "src/styles/eligibility.css": {
-  "size": 7,
+  "size": 6,
   "family": 2,
-  "weight": 1,
-  "space": 2,
-  "columns": 2,
+  "columns": 1,
   "screen": 3,
   "part": 3
  },
@@ -356,16 +342,6 @@
  },
  "src/styles/integrations.css": {
   "screen": 1
- },
- "src/styles/interview.css": {
-  "weight": 21,
-  "space": 8,
-  "layer": 2,
-  "columns": 23,
-  "screen": 3,
-  "name": 2,
-  "part": 9,
-  "card": 2
  },
  "src/styles/lock.css": {
   "weight": 1
@@ -521,8 +497,8 @@
  },
  "src/styles/tasks.css": {
   "width": 2,
-  "columns": 18,
-  "screen": 10,
+  "columns": 15,
+  "screen": 4,
   "part": 13,
   "card": 1,
   "capitals": 1

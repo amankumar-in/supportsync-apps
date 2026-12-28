@@ -27,7 +27,7 @@ export const isInterview = (def: FormDefinition | null | undefined): boolean => 
 
 // ---------- The questions ----------
 /** Checksums of our earlier editions of the questions: a form that still has one of them, unchanged, gets the next edition. */
-const EARLIER: string[] = ['fe7d145b19ea86fd21413cbb9ebe040520ace7b5b8ffeb39dc5671eb032ece4c', '72bcb133786ad5ea11066a4ea63479d72f5a953d84da536d10aad8e554e0d7a5'];
+const EARLIER: string[] = ['fe7d145b19ea86fd21413cbb9ebe040520ace7b5b8ffeb39dc5671eb032ece4c', '72bcb133786ad5ea11066a4ea63479d72f5a953d84da536d10aad8e554e0d7a5', '92b2dffb10d68ab60fc405a4945886f5329d5379752fe760871f93a1cfcbbeb6'];
 export interface QuestionsState { state: 'ours' | 'changed'; version: number; form_id: string }
 /** Brings our questions to an agency as the next version of the built-in assessment. A form that the agency changed stays as it is until an administrator takes ours. */
 export async function ownQuestions(ctx: Ctx, take = false): Promise<QuestionsState | null> {

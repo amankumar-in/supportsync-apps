@@ -177,21 +177,22 @@ function PlaceTabs({ menu }: { menu: Menu }) {
   const area = menu.back || menu.groups ? undefined : menu.areas.find((a) => a.key === menu.area);
   // A row that is wider than the screen is never cut: the pages that do not fit join the others under More. The page the person is on always stands in the row.
   const list = useRef<HTMLUListElement>(null); const wide = useRef<Record<string, number>>({}); const [fit, setFit] = useState(99);
-  const names = area?.pages.map((p) => p.key).join() ?? '';
+  const usual = area?.pages.filter((p) => !p.more || p.key === menu.page) ?? []; const names = usual.map((p) => p.key).join();
+  const always = (area?.pages.length ?? 0) > usual.length; // Some pages always stand under More, so its own width counts.
   useLayoutEffect(() => {
     const ul = list.current; if (!ul) return;
     const measure = () => {
       for (const li of ul.querySelectorAll<HTMLElement>('li[data-tab]')) wide.current[li.dataset.tab!] = li.offsetWidth;
       const gap = parseFloat(getComputedStyle(ul).columnGap) || 0; const more = ul.querySelector<HTMLElement>('li[data-more]')?.offsetWidth ?? 88;
-      const all = [...ul.querySelectorAll<HTMLElement>('li[data-tab]')].map((li) => li.dataset.tab!); const known = names.split(',').filter((k) => wide.current[k] !== undefined);
-      const room = ul.clientWidth; const sum = (keys: string[]) => keys.reduce((n, k) => n + wide.current[k]! + gap, 0);
-      const behind = menu.area === 'members' && menu.page !== 'exchange' && names.split(',').length > known.length; // In Members some pages always stand under More, so its own width counts.
-      if (known.length > all.length || sum(known) + (behind ? more : -gap) > room) { let n = known.length; while (n > 1 && sum(known.slice(0, n)) + more > room) n -= 1; setFit(n); } else setFit(99);
+      const known = names.split(',').filter((k) => wide.current[k] !== undefined); const room = ul.clientWidth; const here = menu.page;
+      const sum = (keys: string[]) => keys.reduce((n, k) => n + wide.current[k]! + gap, 0);
+      // The page the person is on takes the last place of a row it would not stand in, with its own width.
+      const row = (n: number) => { const keys = known.slice(0, n); return here && known.includes(here) && !keys.includes(here) ? [...keys.slice(0, -1), here] : keys; };
+      if (sum(known) + (always ? more : -gap) > room) { let n = known.length; while (n > 1 && sum(row(n)) + more > room) n -= 1; setFit(n); } else setFit(99);
     };
     measure(); const watch = new ResizeObserver(measure); watch.observe(ul); return () => watch.disconnect();
-  }, [names, menu.page]);
+  }, [names, menu.page, always]);
   if (!area || area.pages.length < 2) return null;
-  const usual = area.pages.filter((p) => !p.more || p.key === menu.page);
   const front = usual.slice(0, fit); const here = usual.find((p) => p.key === menu.page);
   const daily = here && !front.includes(here) ? [...front.slice(0, -1), here] : front;
   const rest = area.pages.filter((p) => !daily.includes(p));
