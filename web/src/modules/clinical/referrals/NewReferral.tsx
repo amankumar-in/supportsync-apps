@@ -21,6 +21,7 @@ import { Part2Notice } from '../consents/Part2Notice';
 import { ShareDecisions } from '../consents/ShareCheck';
 import { usePickLabel } from '../shared';
 import { useRoutesOf, type From } from './data';
+import '../../../styles/member-contact.css';
 
 interface Need extends RecordRow { services: string[] | null; required_fields: string[] | null }
 /** What each kind of need asks for (Referral setup). */
@@ -77,12 +78,12 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
   const must = (key: string, words: string) => (asked.includes(key) ? [required(words)] : undefined);
   const categories = (picklist('disclosure_category')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
-    <Drawer open size={640} onClose={close} title={draft ? `Send referral ${String(draft.number ?? '')}` : 'New referral'} rootClassName="bl-phone-drawer cr-panel" destroyOnHidden
+    <Drawer open size={640} onClose={close} title={draft ? `Send referral ${String(draft.number ?? '')}` : member ? `Refer out: ${member.name}` : 'New referral'} rootClassName="bl-phone-drawer cr-panel mc-drawer" destroyOnHidden
       footer={<div className="bl-dialog-foot"><span><Button data-saves loading={busy === 'draft'} onClick={() => void save('draft')}>Save draft</Button></span><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={Boolean(refused)} onClick={() => void save('send')}>{byLink ? 'Send link' : 'Record as sent'}</Button></div>}>
-      <Form<Values> form={form} layout="vertical" requiredMark="optional" initialValues={initial} className="cr-form">
-        <Section title="Need">
+      <Form<Values> form={form} layout="vertical" requiredMark="optional" initialValues={initial} className="cr-form mc-referral">
+        <Section title="What is needed">
           {!draft && !member && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" onPick={() => form.setFieldValue('episode_id', undefined)} /></Form.Item>}
-          {(member || draft) && <p className="cr-fixed">{member?.name ?? draft?._labels?.member_id}</p>}
+          {draft && <p className="cr-fixed">{member?.name ?? draft._labels?.member_id}</p>}
           {(episodes.data?.length ?? 0) > 1 && <Form.Item name="episode_id" label="Episode" rules={must('episode_id', 'Episode')}><Select allowClear placeholder="Select" showSearch={searchBox(episodes.data!.length)} options={episodes.data!.map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} /></Form.Item>}
           <Form.Item name="handover" label="Kind" rules={[required('Kind')]}><Choose label="Kind" onChange={(k) => { if (k === 'crisis_escalation') form.setFieldValue('priority', 'urgent'); }} options={(picklist('referral_handover')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           {['warm_handoff', 'crisis_escalation'].includes(String(w('handover') ?? '')) && <div className="bl-form-row"><Form.Item name="taken_over_by" label="Taken over by" rules={[required('Taken over by')]}><Input maxLength={200} autoComplete="off" /></Form.Item><Form.Item name="taken_over_at" label="Taken over" rules={[{ required: true, message: 'Taken over is required.' }]}><DateInput showTime /></Form.Item></div>}
@@ -91,7 +92,7 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
           <Form.Item noStyle dependencies={['reason']}>{(f) => <WriteWithAi place="referral" memberId={memberId} field="reason" name="Reason for referral" value={f.getFieldValue('reason') as string} onChange={(x) => f.setFieldValue('reason', x)} canStartEmpty={Boolean(service)} label={<b>Reason for referral</b>} around={() => ({ Service: label('referral_out_service', service), 'Service details': detail ?? '' })}><Form.Item name="reason" rules={[required('Reason for referral')]}><Input.TextArea aria-label="Reason for referral" autoSize={{ minRows: 3, maxRows: 12 }} maxLength={4000} /></Form.Item></WriteWithAi>}</Form.Item>
           {extra.map((f) => <Form.Item key={f.key} name={f.key} label={f.label} rules={[{ required: true, message: `${f.label} is required.` }]}><FieldInput field={f} /></Form.Item>)}
         </Section>
-        <Section title="Receiving organization" extra={memberId && service && !tracked && can('resource.view') && <SuggestListings memberId={memberId} service={service} words={() => [detail, form.getFieldValue('reason') as string | undefined].filter(Boolean).join('\n').slice(0, 4000)} onPick={(l) => { setPicked(l); form.setFieldsValue({ organization_id: l.organization_id ?? undefined, organization_name: l.organization_id ? l.organization ?? l.name : l.name, contact_id: undefined, route_id: undefined }); }} />}>
+        <Section title="Who can help" extra={memberId && service && !tracked && can('resource.view') && <SuggestListings memberId={memberId} service={service} words={() => [detail, form.getFieldValue('reason') as string | undefined].filter(Boolean).join('\n').slice(0, 4000)} onPick={(l) => { setPicked(l); form.setFieldsValue({ organization_id: l.organization_id ?? undefined, organization_name: l.organization_id ? l.organization ?? l.name : l.name, contact_id: undefined, route_id: undefined }); }} />}>
           <Form.Item name="organization_id" label="Organization"><LookupInput object="organization" key={picked?.resource_id ?? 'org'} initialLabel={picked?.organization ?? draft?._labels?.organization_id ?? from?.organizationName ?? undefined} onPick={(name) => form.setFieldsValue({ organization_name: name ?? undefined, contact_id: undefined, route_id: undefined })} /></Form.Item>
           {!org && <Form.Item name="organization_name" label="Name (if not in your organizations)" rules={[required('Organization')]}><Input maxLength={250} /></Form.Item>}
           {org && <Form.Item name="contact_id" label="Contact" rules={must('contact_id', 'Contact')}><LookupInput object="contact" filters={[{ field: 'organization_id', op: 'eq', value: org }]} initialLabel={draft?._labels?.contact_id} /></Form.Item>}
@@ -99,14 +100,14 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
           <Form.Item name="tracked" label="Tracked by the health plan" extra={tracked ? 'ECM and Community Supports. The state’s referral statuses apply, after the plan’s decision.' : undefined} rules={[required('Tracked by the health plan')]}><Choose options={[{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes', disabled: service === 'sobering_center' }]} /></Form.Item>
           {tracked && <><Form.Item name="payer_id" label="Health plan" extra="If blank, uses the member’s active Medi-Cal plan."><LookupInput object="payer" initialLabel={draft?._labels?.payer_id} filters={[{ field: 'type', op: 'eq', value: 'medi_cal_mcp' }]} /></Form.Item><div className="bl-form-row"><Form.Item name="referral_type" label="Referral type" rules={[required('Referral type')]}><PicklistInput picklist="referral_type" /></Form.Item><Form.Item name="referrer_kind" label="Referring individual relationship" rules={[required('Relationship')]}><PicklistInput picklist="referrer_kind" /></Form.Item></div></>}
         </Section>
-        <Section title="Information to share">
+        <Section title="What they are told">
           <Form.Item name="shared" aria-label="Information to share"><Checkbox.Group className="cr-kinds" options={categories} /></Form.Item>
           {check && <ShareDecisions check={check} />}
           <Notice of={[blocked.length > 0 && { tone: 'warn', title: 'The member’s consent does not cover all of it', why: 'The referral can go without that information.', action: <span className="bl-row"><Button size="small" onClick={drop}>Leave it out</Button><Button size="small" loading={busy === 'ask'} onClick={() => void askMember()}>Ask member</Button></span> }]} />
           {part2 && memberId && <Part2Notice memberId={memberId} recipientName={orgName} organizationId={org} purpose="care_coordination" value={notice} onChange={setNotice} />}
           <Form.Item name="what_was_sent" label="Documents and details sent" rules={must('what_was_sent', 'Documents and details sent')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} /></Form.Item>
         </Section>
-        <Section title="Sending">
+        <Section title="How it goes there">
           <Form.Item name="via" label="Sent" rules={[required('Sent')]}><Choose options={[{ value: 'direct', label: 'To the organization' }, { value: 'network', label: 'In a referral network' }]} /></Form.Item>
           {network ? <div className="bl-form-row"><Form.Item name="external_network" label="Network" rules={[required('Network')]}><PicklistInput picklist="referral_network" /></Form.Item><Form.Item name="external_reference" label="Reference number" rules={[required('Reference number')]}><Input maxLength={100} /></Form.Item></div>
             : <Form.Item name="route" label="Submission method" extra={byLink && !refused ? 'The organization gets an email with a link. After a code it sees the member’s name, date of birth and phone, the service, the reason, the screening result and what you wrote under documents and details.' : undefined} rules={[required('Submission method')]}><PicklistInput picklist="share_route" /></Form.Item>}

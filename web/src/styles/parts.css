@@ -629,7 +629,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* A phone has one search, in the top bar; the chart search stands under the dots there. */
 @media (max-width: 600px) { .ss-record.pg-open > .pg-head > .pg-actions > .mh-find { display: none; } }
 /* On the member's task button: how many of the open tasks are late. */
-.mt-late { margin-inline-start: var(--ss-8); color: var(--ss-bad); font-weight: 600; }
 
 /* Settings read as text first (ui/reading.tsx). While a group is read, a value is words; a control that cannot say itself
    in words stands there as plain as words and cannot be pressed. */
