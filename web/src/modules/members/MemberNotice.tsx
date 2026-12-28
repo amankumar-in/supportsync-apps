@@ -3,7 +3,6 @@
 import type { ObjectDef, RecordRow } from '../../lib/types';
 import { Panel, type Situation } from '../../ui/Page';
 import { Rows, type RowItem } from '../../ui/Cards';
-import { Icon } from '../../ui/Icon';
 import { useDuplicateSituation } from '../crm/Duplicates';
 import { useCoverageSituations } from '../eligibility/MemberCoverage';
 import { useState } from 'react';
@@ -11,7 +10,6 @@ import { Link } from 'react-router';
 import { Button } from 'antd';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useCase, useHolds } from './case';
-import { useOpenCrisis } from '../crisis/CrisisMark';
 import { useLookAt } from './Head';
 import { useOnOverview } from './places';
 import { taskHere } from '../../lib/member-places';
@@ -28,17 +26,18 @@ export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRo
     // A hold whose task is late says so where it stands and comes before the others: the task button counts it as late, and the page must show which one it is.
     .map((h) => ({ ...h, late: Boolean(h.due && h.due < today) })).sort((a, b) => Number(b.late) - Number(a.late))
     .map((h) => ({ tone: h.late ? 'bad' as const : 'warn' as const, title: h.late ? `${h.reason.replace(/\.$/, '')}. Late, due ${formatDate(h.due)}` : h.reason.replace(/\.$/, ''), why: h.owner ?? undefined, action: h.link ? <Link to={taskHere(member.id, h.link)}><Button size="small">Open</Button></Link> : undefined }));
-  // What can harm somebody stands in the head, once; how to reach the member safely opens from there.
-  const look = useLookAt(member); const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
+  const look = useLookAt(member);
   if (!here) return <>{coverage.window}{duplicates.window}</>;
-  const of = [...coverage.of, ...holds, ...look, duplicates.situation];
-  return <><InRows of={of} others={danger} />{coverage.window}{duplicates.window}</>;
+  return <><InRows of={[...coverage.of, ...holds, ...look, duplicates.situation]} />{coverage.window}{duplicates.window}</>;
 }
-/** As rows of a card: one notice with what to do about it, several as one row that opens them. What is late is never folded away, but for a person in danger everything else waits. */
-function InRows({ of, others }: { of: Array<Situation | null | false | undefined | ''>; others: boolean }) {
-  const [open, setOpen] = useState(false); const all = of.filter((x): x is Situation => Boolean(x)); if (!all.length) return null;
-  const late = others ? [] : all.filter((x) => x.tone === 'bad'); const rest = all.filter((x) => !late.includes(x));
-  const row = (x: Situation, i: number): RowItem => ({ key: `${x.tone}-${i}`, icon: x.tone === 'info' ? 'info' : 'warning', tone: x.tone === 'info' ? 'info' : x.tone, title: x.title, note: x.why, actions: x.action });
-  const folded = !open && rest.length > 1; const words = rest.map((x) => x.title).filter((w): w is string => typeof w === 'string').join(', ');
-  return <Panel className="mb-notices"><Rows label="Notices" items={[...late.map(row), ...(folded ? [{ key: 'rest', icon: 'warning' as const, tone: 'warn' as const, title: `${rest.length} ${others ? 'other ' : late.length ? 'more ' : ''}notices`, note: words, onClick: () => setOpen(true), actions: <Icon name="down" size={16} /> }] : rest.map((x, i) => row(x, i + late.length)))]} /></Panel>;
+const FEW = 3;
+/** What else waits, in rows: the late ones first, three in view and the others one press away. */
+function InRows({ of }: { of: Array<Situation | null | false | undefined | ''> }) {
+  const [open, setOpen] = useState(false); const weight = { bad: 0, warn: 1, info: 2 }; const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => weight[a.tone] - weight[b.tone]); if (!all.length) return null;
+  const late = all.filter((x) => x.tone === 'bad').length; const shown = open ? all : all.slice(0, Math.max(FEW, late));
+  return (
+    <Panel title="Also to do" className="mb-notices" extra={all.length > Math.max(FEW, late) && <Button type="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : `See all ${all.length}`}</Button>}>
+      <Rows label="Also to do" items={shown.map((x, i): RowItem => ({ key: `${x.tone}-${i}`, icon: x.tone === 'bad' ? 'late' : 'todo', title: x.title, note: x.why, late: x.tone === 'bad', actions: x.action }))} />
+    </Panel>
+  );
 }

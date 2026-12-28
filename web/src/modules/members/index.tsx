@@ -11,9 +11,10 @@ import { MemberListSwitch } from './ListSwitch';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
 import { CaseTasks, ExportCounts } from './CaseTasks';
 import { StickyNotes } from './ChartNotes';
-import { memberHead } from './Head';
+import { SAID_IN_TOP, holdWays, saidName } from './Head';
+import { MemberTop } from './Top';
+import { useOnOverview } from './places';
 import { ConfidentialAddressActions } from './ConfidentialAddress';
-import './places';
 import { Waitlist } from './Waitlist';
 import { useNextStep } from './next-step';
 import '../../styles/members.css';
@@ -23,7 +24,7 @@ import { MEMBER_PLACES, type MemberPlace } from '../../lib/member-places';
 import type { IconName } from '../../ui/Icon';
 import { CopyFromMember } from './CopyFromMember';
 
-const CaseOverview = later(() => import('./Overview'), 'CaseOverview'); const AtAGlance = later(() => import('./Overview'), 'AtAGlance', true);
+const CaseOverview = later(() => import('./Overview'), 'CaseOverview');
 const CareGaps = later(() => import('../quality/CareGaps'), 'CareGaps');
 const CareTeam = later(() => import('./CaseOverview'), 'CareTeam');
 const CasePart = later(() => import('./CasePart'), 'CasePart');
@@ -63,7 +64,12 @@ registerRecordExtras('authorization', (record) => ({ head: { status: <Authorizat
 
 registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs: [{ key: 'renewal', label: 'Renewal packet', ownWork: true, children: <RenewalRules payer={record} /> }] } : {}));
 registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
-registerRecordExtras('member', (record, _def, can) => ({ head: memberHead(record), side: <><AtAGlance member={record} />{Boolean(record.case_stages) && <CareTeam member={record} />}</>, actions: <ConfidentialAddressActions member={record} />, banner: <><MemberCrisis memberId={record.id} hold={Boolean(record.safety_hold)} /><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(record.case_stages && can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CasePart member={record} part="workflow" /> }, { key: 'case-program', label: 'Program', children: <CasePart member={record} part="program" /> }, { key: 'case-details', label: 'Case details', children: <CasePart member={record} part="details" /> }] : []), ...(can('authorization.view') ? [{ key: 'case-authorization', label: 'Current authorization', children: <CasePart member={record} part="authorization" /> }] : []), ...(record.case_stages && can('plan_form.view') ? [{ key: 'case-forms', label: 'Plan forms', children: <CasePart member={record} part="forms" /> }] : []), { key: 'calls', label: 'Calls and contacts', children: <MemberCalls member={record} /> }, { key: 'tasks', label: 'Tasks', children: <MemberTasks member={record} /> }, { key: 'care-gaps', label: 'Care gaps', children: <CareGaps memberId={String(record.id)} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
+/** What stands over a place: a person in danger on every one of them, in full on the first and as one line on the others. Notes of the team stand on the first. */
+function Warnings({ member }: { member: RecordRow }) {
+  const first = useOnOverview();
+  return <><MemberCrisis memberId={member.id} name={String(member.preferred_name || member.first_name || '')} slim={!first} hold={member.safety_hold ? holdWays(member) : null} /><TraineeDisclosure memberId={member.id} /><DeathNotice member={member} />{first && <StickyNotes memberId={member.id} />}</>;
+}
+registerRecordExtras('member', (record, _def, can) => ({ head: { title: saidName(record), story: 'timeline', shown: SAID_IN_TOP, top: (at) => <MemberTop member={record} at={at} /> }, actions: <ConfidentialAddressActions member={record} />, banner: <Warnings member={record} />, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(record.case_stages && can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CasePart member={record} part="workflow" /> }, { key: 'case-program', label: 'Program', children: <CasePart member={record} part="program" /> }, { key: 'case-details', label: 'Case details', children: <CasePart member={record} part="details" /> }] : []), ...(can('authorization.view') ? [{ key: 'case-authorization', label: 'Current authorization', children: <CasePart member={record} part="authorization" /> }] : []), ...(record.case_stages && can('plan_form.view') ? [{ key: 'case-forms', label: 'Plan forms', children: <CasePart member={record} part="forms" /> }] : []), { key: 'calls', label: 'Calls and contacts', children: <MemberCalls member={record} /> }, { key: 'tasks', label: 'Tasks', children: <MemberTasks member={record} /> }, { key: 'care-gaps', label: 'Care gaps', children: <CareGaps memberId={String(record.id)} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, ...(record.case_stages ? [{ key: 'care-team', label: 'Care team', children: <CareTeam member={record} /> }] : []), { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
 registerRelatedScope('member', ({ recordId, other, children }) => <MemberListScope memberId={recordId} other={other}>{children}</MemberListScope>, useNarrowed);
 /** Whether this person opens the member of a case: only then do the case's lists stand on the member's page for them. */
@@ -97,6 +103,6 @@ registerRecordLayout('member', [
   place('authorization', 'seal', ['case-authorization', 'case-forms', 'rel-authorization-member_id'], { 'case-authorization': 'bare', 'case-forms': 'bare' }, { 'rel-authorization-member_id': 'Full list with filters', 'case-forms': 'Forms of the health plan' }, MONEY),
   place('charges', 'billing', ['billing'], { billing: 'bare' }, {}, MONEY),
   place('documents', 'documents', ['chart-consents', 'rel-document-member_id', 'prior-records'], { 'chart-consents': 'bare', 'rel-document-member_id': 'card' }, { 'rel-document-member_id': 'Files' }, PAPERS),
-  place('person', 'person', ['relationships', 'member-app', 'details'], { relationships: 'bare', details: 'bare', 'member-app': 'bare' }, {}, PAPERS),
+  place('person', 'person', ['relationships', 'care-team', 'member-app', 'details'], { relationships: 'bare', 'care-team': 'bare', details: 'bare', 'member-app': 'bare' }, {}, PAPERS),
   place('story', 'briefcase', ['case-program', 'case-details', 'timeline', 'activity', 'rel-episode-member_id', 'foster', 'rel-referral-member_id', 'history', 'openings', 'compliance'], { 'case-program': 'bare', 'case-details': 'own', foster: 'own', compliance: 'own' }, { 'case-program': 'The program’s work', 'case-details': 'Dates and details of the case', timeline: 'Timeline of all records', 'rel-episode-member_id': 'All cases', 'rel-referral-member_id': 'Incoming referrals', history: 'Changes to this record', openings: 'Who opened this record', compliance: 'Records requests, complaints and incidents' }, PAPERS),
 ]);

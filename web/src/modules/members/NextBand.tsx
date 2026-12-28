@@ -3,7 +3,7 @@
 import dayjs from 'dayjs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { agencyToday, dueWords, formatDate } from '../../lib/format';
@@ -11,7 +11,7 @@ import { taskHere, memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { Why } from '../../platform/Why';
-import { Band, Ring } from '../../ui/Cards';
+import { Band, Quiet, Ring } from '../../ui/Cards';
 import { Icon, type IconName } from '../../ui/Icon';
 import { act } from '../cards/data';
 import { cGet, type ResponseView } from '../clinical/api';
@@ -42,7 +42,10 @@ export function NextBand({ d, step: s, calm, children }: { d: Overview; step: No
     if (!m && (!s.due || dated || words?.startsWith('Due'))) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, d.today); const rest = m ? all.slice(m[0].length).replace(/^, [^.]*overdue/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : '.';
     return w.look === 'is-late' ? <>{lead}<span className="is-late">{w.words}</span>{rest}</> : `${lead}Due ${w.words === 'Today' ? 'today' : w.words}${rest}`;
   })();
-  return <><Band calm={calm} mark={topics ? <Ring on={calm ? undefined : 'band'} done={topics.done} total={topics.total} label="Topics done" /> : <Icon name={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} size={24} />} title={s.title} actions={button}>{children && <>{children} </>}{topics?.next ? `Next topic: ${topics.next}. ` : null}{said}{s.rule && <Why rule={s.rule} />}</Band>{enrolling && d.episode && <Enroll episode={d.episode} onClose={() => setEnrolling(false)} />}</>;
+  // On a member's own page: when it is due over the title, and how far it is under it.
+  const quiet = useContext(Quiet); const when = quiet && s.due ? dueWords(s.due, d.today) : null; const over = when ? when.look === 'is-late' ? <span className="is-late">{when.words}</span> : `Next, due ${when.words === 'Today' ? 'today' : when.words}` : quiet ? 'Next' : undefined;
+  const rest = when && typeof said === 'string' ? said.replace(/^Due [^.]*\.?\s*/, '') : when && s.detail && /^(Urgent\. )?Due /.test(s.detail) ? s.detail.replace(/^(Urgent\. )?Due [^.]*\.?\s*/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : said;
+  return <><Band calm={calm} over={over} mark={topics ? <Ring on={calm ? undefined : 'band'} done={topics.done} total={topics.total} label="Topics done" /> : <Icon name={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} size={24} />} title={s.title} actions={button}>{children && <>{children} </>}{topics && quiet ? `${topics.done} of ${topics.total} parts done` : topics?.next ? `Next topic: ${topics.next}. ` : null}{topics && quiet ? null : rest}{s.rule && <Why rule={s.rule} />}</Band>{enrolling && d.episode && <Enroll episode={d.episode} onClose={() => setEnrolling(false)} />}</>;
 }
 
 /** Confirms the enrollment with its date. */

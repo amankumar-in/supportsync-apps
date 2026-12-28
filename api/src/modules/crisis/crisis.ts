@@ -299,7 +299,7 @@ registerChangeRule('task', async (ctx, entries) => {
 });
 
 /** What stands above a conversation or a member while a possible crisis is open. */
-export interface OpenCrisis { task_id: string; mark: string; since: Date; on_it: string | null; /** Somebody of the care team is on it. */ care_on_it: boolean; /** This person may close it. */ may_close: boolean; /** The person who asks is on it. */ on_me: boolean; people: string[]; /** The number to call, unless calling it may do harm or this person may not see it: then the task says how to reach them. */ call: string | null }
+export interface OpenCrisis { task_id: string; mark: string; since: Date; on_it: string | null; /** Somebody of the care team is on it. */ care_on_it: boolean; /** This person may close it. */ may_close: boolean; /** The person who asks is on it. */ on_me: boolean; people: string[]; /** What it rests on, in the person's own words or the answer's. Null when the words stand in a restricted conversation or form, or this person may not read the task. */ why: string | null; /** How it came, such as "Text" or "Answer on a form". */ from: string | null; /** The number to call, unless calling it may do harm or this person may not see it: then the task says how to reach them. */ call: string | null }
 async function numberOf(ctx: Ctx, t: { subject: string; description: string | null; member_id: string | null; lead_id: string | null }, mark: string): Promise<string | null> {
   if (!readsAlarms(ctx) || markOfDetails(t.description)?.kind === 'abuse') return null; const digits = (v: unknown) => (/^\+?[\d\s().-]{10,}$/.test(String(v ?? '')) ? String(v) : null);
   if (t.member_id) {
@@ -310,6 +310,13 @@ async function numberOf(ctx: Ctx, t: { subject: string; description: string | nu
   const [m] = await query<{ from_address: string | null }>(`select x.from_address from msg_message x where x.agency_id = $1 and x.direction = 'in' and x.channel = 'sms' and x.thread_id = any($2::uuid[]) order by x.created_at desc limit 1`, [ctx.agency.id, await threadsOf(ctx.agency.id, mark)]);
   return digits(m?.from_address);
 }
+/** The reason as the task gives it: what they wrote, or what their answer says. A line that only says how it was found is no reason. */
+const FOUND = /^(?:The assistant read the message|Their answer says so|Found by .*)\.?$/;
+export function reasonOf(details: unknown): { why: string | null; from: string | null } {
+  const text = String(details ?? ''); const line = (label: string) => new RegExp(`(?:^|\\n)\\s*${label}:\\s*(.+)`).exec(text)?.[1]?.trim() ?? null;
+  const mark = markOfDetails(text)?.mark; const answer = line('Why')?.replace(mark ? `${mark}.` : '', '').trim() ?? '';
+  return { why: line('They wrote') ?? (answer && !FOUND.test(answer) ? answer.replace(/\.$/, '') : null), from: line('How it came') };
+}
 export async function openCrisis(ctx: Ctx, of: { memberId?: string | null; threadId?: string | null; taskId?: string | null }): Promise<OpenCrisis | null> {
   const [first] = await query<{ source_key: string }>(of.taskId ? `select source_key from o_task where agency_id = $1 and id = $2 and source = '${CRISIS}' and status in ${OPEN_TASK} and deleted_at is null` : of.threadId
     ? `select k.source_key from msg_thread_link l join o_task k on k.id = l.record_id where l.agency_id = $1 and l.thread_id = $2 and l.object = 'task' and k.source = '${CRISIS}' and k.status in ${OPEN_TASK} and k.deleted_at is null limit 1`
@@ -318,7 +325,9 @@ export async function openCrisis(ctx: Ctx, of: { memberId?: string | null; threa
   const rows = await query<{ id: string; assignee_id: string | null; name: string | null; status: string; subject: string; description: string | null; care: boolean; created_at: Date; member_id: string | null; lead_id: string | null }>(`select t.id, t.assignee_id, u.name, t.status, t.subject, t.description, coalesce(held_permissions(t.agency_id, t.assignee_id) && $4::text[], false) as care, t.created_at, t.member_id, t.lead_id from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.source = $2 and t.source_key like $3 and t.status in ${OPEN_TASK} and t.deleted_at is null order by t.created_at, t.id`, [ctx.agency.id, CRISIS, `${first.source_key.replace(/:[^:]*$/, '')}:%`, CLOSES_ALARM]);
   const mine = rows.find((r) => r.assignee_id === ctx.user.id) ?? rows[0]!; const started = rows.filter((r) => r.status === 'in_progress').sort((a, b) => Number(b.care) - Number(a.care));
   const may_close = closesAlarms(ctx) && (rows.some((r) => r.assignee_id === ctx.user.id) || !(await closedLink(ctx.agency.id, ctx.user.id, mine)));
-  return { task_id: mine.id, mark: readsAlarms(ctx) ? markOfDetails(mine.description)?.mark ?? 'Possible crisis' : CALL_CARE_TEAM, may_close, since: rows[0]!.created_at, on_it: started[0]?.name ?? null, care_on_it: Boolean(started[0]?.care), people: rows.flatMap((r) => (r.name ? [r.name] : [])), on_me: rows.some((r) => r.status === 'in_progress' && r.assignee_id === ctx.user.id), call: await numberOf(ctx, mine, first.source_key.replace(/:[^:]*$/, '')) };
+  // The task is read with this person's own access, so the reason stands on the page only where they could open it.
+  const seen = readsAlarms(ctx) ? await getRecord(ctx, 'task', mine.id, { audit: false }).catch(ifMissing(null)) : null; const reason = seen && !(seen._masked as string[] | undefined)?.includes('description') ? reasonOf(seen.description) : { why: null, from: null };
+  return { ...reason, task_id: mine.id, mark: readsAlarms(ctx) ? markOfDetails(mine.description)?.mark ?? 'Possible crisis' : CALL_CARE_TEAM, may_close, since: rows[0]!.created_at, on_it: started[0]?.name ?? null, care_on_it: Boolean(started[0]?.care), people: rows.flatMap((r) => (r.name ? [r.name] : [])), on_me: rows.some((r) => r.status === 'in_progress' && r.assignee_id === ctx.user.id), call: await numberOf(ctx, mine, first.source_key.replace(/:[^:]*$/, '')) };
 }
 
 /** For the member's own page: whether to keep showing how to get help. True while a message of theirs has an open mark; a mark that staff closed takes it away. */

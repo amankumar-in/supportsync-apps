@@ -6,9 +6,9 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import type { RecordRow } from '../lib/types';
-import { placeStatesOf, type PlaceState, type PlaceStates, type RecordGroup } from '../modules/registry';
+import { placeStatesOf, type PlaceState, type PlaceStates, type RecordGroup, type RecordTop } from '../modules/registry';
 import { PlaceHelp } from '../modules/help/PlaceHelp';
-import { Rows } from '../ui/Cards';
+import { Quiet, Rows } from '../ui/Cards';
 import { Icon } from '../ui/Icon';
 import { Columns, Nothing, Panel } from '../ui/Page';
 import { useSize } from '../ui/size';
@@ -38,6 +38,10 @@ export function PlaceActions({ children }: { children: ReactNode }) { const slot
 /** Whether this part stands in a place of a record: its title and its buttons are then drawn by the place. */
 export const useInPlace = () => useContext(Doing) !== null;
 
+const OpenPlaces = createContext<() => void>(() => undefined);
+/** Opens the list of all places, for a line on a phone that leads to several of them. */
+export const useOpenPlaces = () => useContext(OpenPlaces);
+
 const State = ({ s }: { s?: PlaceState }) => (s ? <em className={s.tone ? `is-${s.tone}` : undefined}>{s.words}</em> : null);
 
 function List({ places, at, states, href, onGo, name }: { places: Place[]; at: Place | null; states: Record<string, PlaceState | undefined>; href: (p: Place) => string; onGo?: () => void; name: string }) {
@@ -54,9 +58,9 @@ function List({ places, at, states, href, onGo, name }: { places: Place[]; at: P
   );
 }
 
-export function Places({ object, record, places, shut, tab, sub, side, name }: { object: string; record: RecordRow; places: Place[]; /** The place that was asked for and that this person's role does not open. */ shut?: RecordGroup; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
+export function Places({ object, record, places, shut, tab, sub, side, name, top: ownTop, banner }: { /** The record's own first line, over every place (a person). */ top?: (at: Omit<RecordTop, 'back' | 'menu' | 'extra'>) => ReactNode; /** What stands under it: warnings. */ banner?: ReactNode; object: string; record: RecordRow; places: Place[]; /** The place that was asked for and that this person's role does not open. */ shut?: RecordGroup; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
   const useStates = placeStatesOf(object); const states: PlaceStates = useStates(record); const phone = ['phone', 'upright'].includes(useSize());
-  const { pathname, key } = useLocation(); const [params] = useSearchParams(); const how = useNavigationType(); const [open, setOpen] = useState(false); const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const { pathname, key } = useLocation(); const [params] = useSearchParams(); const how = useNavigationType(); const [sheet, setSheet] = useState<'list' | 'who' | null>(null); const open = sheet === 'list'; const setOpen = (on: boolean) => setSheet(on ? 'list' : null); const [slot, setSlot] = useState<HTMLElement | null>(null);
   // On a phone buttons that a sign says (a plus, a phone, dots) stand in the line of the place; one that needs its words has a line of its own.
   const [signs, setSigns] = useState(false);
   useLayoutEffect(() => { if (!slot) return undefined; const see = () => setSigns([...slot.querySelectorAll('.ant-btn')].every((b) => b.matches('.ant-btn-icon-only') || b.querySelector("[data-icon='plus'], [data-icon='phone']"))); see(); const watch = new MutationObserver(see); watch.observe(slot, { childList: true, subtree: true }); return () => watch.disconnect(); }, [slot]);
@@ -87,23 +91,46 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
   const rest = alone ? [] : place.items.filter((i) => onRow(place, i));
   const body = alone ? <Shown item={alone} as={place.show?.[alone.key] === 'own' ? 'bare' : 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] === 'card' ? 'card' : 'bare'} alone={place.items.length === 1} />);
   const list = <List places={places} at={current} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1; const seen = shut ?? place;
+  const small = useSize() === 'phone'; const label = alone && !shut ? alone.label : seen.label; const line = { place: label, first: first && !alone, sheet, onSheet: setSheet };
+  const whole = <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>{!ownTop && <Icon name={seen.icon ?? 'file'} size={20} />}<strong>{seen.label}</strong>{!shut && !ownTop && <State s={states[place.key]} />}<span>{!ownTop && <small>{shut ? 'All places' : `${where} of ${places.length}`}</small>}<Icon name="down" size={12} /></span></button>;
+  const main = (
+    <Doing value={slot}>
+      <div className={alone && !shut ? 'plc-main is-alone' : 'plc-main'}>
+        <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
+          <h2 ref={title} tabIndex={-1}>{label}</h2>
+          {!alone && !first && !shut && !(ownTop && small) && <PlaceHelp object={object} place={place.key} />}
+          <div ref={setSlot} className={signs && !ownTop ? 'plc-do is-signs' : 'plc-do'} />
+        </header>
+        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
+        {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
+      </div>
+    </Doing>
+  );
+  const drawer = phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>
+    {ownTop && <button type="button" className="plc-who" onClick={() => setSheet('who')}><b>About {name}</b><small>Phone, language, allergies and what else can be done</small><Icon name="right" size={16} /></button>}
+    {list}
+    {ownTop && small && !shut && <PlaceHelp object={object} place={place.key} row />}
+  </Drawer>;
+  // With a first line of its own, the record is two white panels: its places, and beside them the person with the place that is open (docs/design-rules.md, section 15).
+  if (ownTop) return (
+    <Quiet value><OpenPlaces value={() => setOpen(true)}>
+      <div className="plc is-one" ref={top}>
+        {!phone && <div className="plc-panel"><aside className="plc-side" ref={aside}>{list}</aside></div>}
+        <div className="plc-page">
+          {ownTop(line)}
+          {phone && !small && whole}
+          {banner && <div className="plc-warn">{banner}</div>}
+          {main}
+        </div>
+        {drawer}
+      </div>
+    </OpenPlaces></Quiet>
+  );
   return (
     <div className="plc" ref={top}>
-      {phone
-        ? <div className="plc-line"><button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span><small>{shut ? 'All places' : `${where} of ${places.length}`}</small><Icon name="down" size={12} /></span></button>{first && !alone && <PlaceHelp object={object} place={place.key} />}</div>
-        : <aside className="plc-side" ref={aside}>{list}</aside>}
-      {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
-      <Doing value={slot}>
-        <div className={alone && !shut ? 'plc-main is-alone' : 'plc-main'}>
-          <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
-            <h2 ref={title} tabIndex={-1}>{alone && !shut ? alone.label : seen.label}</h2>
-            {!alone && !first && !shut && <PlaceHelp object={object} place={place.key} />}
-            <div ref={setSlot} className={signs ? 'plc-do is-signs' : 'plc-do'} />
-          </header>
-          {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
-          {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
-        </div>
-      </Doing>
+      {phone ? <div className="plc-line">{whole}{first && !alone && <PlaceHelp object={object} place={place.key} />}</div> : <aside className="plc-side" ref={aside}>{list}</aside>}
+      {drawer}
+      {main}
     </div>
   );
 }

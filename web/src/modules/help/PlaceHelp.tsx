@@ -10,7 +10,7 @@ import { TERMS, placeHelp } from './place-help';
 import { rich } from './rich';
 import '../../styles/help.css';
 
-export function PlaceHelp({ object, place }: { object: string; place: string }) {
+export function PlaceHelp({ object, place, row }: { object: string; place: string; /** As a line of a sheet, in words. */ row?: boolean }) {
   const help = placeHelp(object, place); const [open, setOpen] = useState(false); if (!help) return null;
   return (
     <Drop title={help.title} open={open} onOpen={setOpen} content={
@@ -20,7 +20,7 @@ export function PlaceHelp({ object, place }: { object: string; place: string }) 
         {help.terms && <dl>{help.terms.map((t) => <div key={t}><dt>{TERMS[t]!.name}</dt><dd>{TERMS[t]!.means}</dd></div>)}</dl>}
         <Button type="link" onClick={() => { setOpen(false); openHelp(help.article); }}>Read the full guide</Button>
       </div>
-    }><Button type="text" shape="circle" className="hp-ask" icon={<Icon name="help" size={20} />} aria-label={`Help: ${help.title}`} /></Drop>
+    }>{row ? <button type="button" className="mt-act"><Icon name="help" size={20} />What this page is for</button> : <Button type="text" shape="circle" className="hp-ask" icon={<Icon name="help" size={20} />} aria-label={`Help: ${help.title}`} />}</Drop>
   );
 }
 

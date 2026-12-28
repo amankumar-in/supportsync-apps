@@ -50,22 +50,27 @@ const Above = createContext<Crumb[]>([]);
 /** The way back, shown in the top bar so that the title keeps its place: an arrow to the page this one belongs to (`to`), and the levels over it. The arrow and the last of the
  *  levels are always the same page (lib/trail.ts), so nobody has to guess where it leads. `above` are levels of the record's own between the list and `to`; `onBack` is a step inside the page. */
 export function Back({ to, label, onBack, above: own }: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }) {
-  const slot = useContext(BarSlot); const menu = useContext(Above); const { pathname } = useLocation(); const navigate = useNavigate();
+  const slot = useContext(BarSlot); const menu = useContext(Above); const { pathname } = useLocation(); const { up, go } = useUp({ to: to ?? '/', label });
   if (!slot) return null;
   if (!to || onBack) return createPortal(<button type="button" className="fr-back" onClick={onBack}><Icon name="back" /><span>{label}</span></button>, slot);
-  const up = levelUp(pathname, { to, label });
-  // Back goes to that page where it stands in the browser's history, so that a list is as it was left. Where it does not stand there, it takes this page's place.
-  const go = (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); void (up.back ? navigate(-up.back) : navigate(up.to, { replace: true })); };
-  const named = (c: Crumb): Crumb => ({ ...c, label: (/^\/o\/member\/[^/?]+$/.test(c.to) && nameFor(c.to)) || c.label });
   // The menu's own levels stand before a page that belongs to one of them; a record's chain begins at its own list.
   const chain = up.queue ? [up] : own ? [...own, { to, label }] : [...menu.filter((s) => s.to !== pathname && s.to !== to && s.label !== label && !isRecord(to)), { to, label }];
-  const steps = chain.map(named); const last = steps.at(-1)!;
+  const steps = chain.map(called); const last = steps.at(-1)!;
   return createPortal(
     <>
       <Link to={up.to} className="fr-back is-bare" onClick={go} aria-label={`Back to ${last.label}`} title={`Back to ${last.label}`}><Icon name="back" /><span>{last.label}</span></Link>
       <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s, i) => <li key={`${s.to}${s.label}`}><Link to={i === steps.length - 1 ? up.to : s.to} onClick={i === steps.length - 1 ? go : undefined}>{s.label}</Link></li>)}</ol></nav>
     </>, slot);
 }
+const called = (c: Crumb): Crumb => ({ ...c, label: (/^\/o\/member\/[^/?]+$/.test(c.to) && nameFor(c.to)) || c.label });
+/** The step up from this page. It goes to that page where it stands in the browser's history, so that a list is as it was left. Where it does not stand there, it takes this page's place. */
+function useUp(parent: Crumb) {
+  const { pathname } = useLocation(); const navigate = useNavigate(); const up = levelUp(pathname, parent);
+  const go = (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); void (up.back ? navigate(-up.back) : navigate(up.to, { replace: true })); };
+  return { up, go };
+}
+/** The same step as a sign alone, for a page that draws its own first line on a phone. */
+export function BackSign({ to, label }: Crumb) { const { up, go } = useUp({ to, label }); const word = `Back to ${called(up).label}`; return <Link to={up.to} onClick={go} aria-label={word} title={word}><Icon name="back" size={20} /></Link>; }
 /** Whether an address is one record's page: what stands over it is named by the record, not by the menu. */
 const isRecord = (to: string) => /^\/o\/[^/]+\/[^/?]+/.test(to);
 

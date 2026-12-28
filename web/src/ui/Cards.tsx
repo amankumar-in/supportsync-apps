@@ -2,7 +2,7 @@
    band where there is something to do, and what comes next on a pale tint. The page is <Page open cards>, its parts are Panel; the pieces below stand in them. styles/page-cards.css names
    for each piece the page it was first drawn on, so that that page can take it from here. */
 import dayjs from 'dayjs';
-import { useId, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useId, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Face } from './Face';
 import { Icon, type IconName } from './Icon';
@@ -19,13 +19,21 @@ export function Ring({ done, total, label, on }: { done: number; total: number; 
   );
 }
 
+/** Pages that say things quietly (a member, docs/design-rules.md section 15): what to do now is a gray block without a sign, and the signs of rows have no ground. */
+export const Quiet = createContext(false);
 /** What to do now, on the coral band: one title, one line, one button. A page has at most one. `calm` is the pale one, for a step that is not this person's or can wait. */
-export function Band({ mark, title, children, actions, calm, id }: { mark?: ReactNode; title: ReactNode; children?: ReactNode; actions?: ReactNode; calm?: boolean; id?: string }) {
-  const own = useId(); const name = id ?? own;
+export function Band({ mark, title, children, actions, calm, id, over, to, foot, slim }: { mark?: ReactNode; title: ReactNode; children?: ReactNode; actions?: ReactNode; calm?: boolean; id?: string; /** On a quiet page: a small line over the title (when it is due). */ over?: ReactNode; /** The title opens this. */ to?: string; /** A small line under the words. */ foot?: ReactNode; /** One line, on a page that is about something else. */ slim?: boolean }) {
+  const own = useId(); const name = id ?? own; const quiet = useContext(Quiet);
+  if (quiet) return (
+    <section className={slim ? 'cd-now is-slim' : 'cd-now'} aria-labelledby={name}>
+      <div className="cd-now-words">{over && <small>{over}</small>}<h2 id={name}>{to ? <Link to={to}>{title}<Icon name="right" size={16} /></Link> : title}</h2>{children && <div>{children}</div>}{foot && <p>{foot}</p>}</div>
+      {actions && <div className="cd-now-do">{actions}</div>}
+    </section>
+  );
   return (
     <section className={calm ? 'cd-band is-calm' : 'cd-band'} aria-labelledby={name}>
       {mark && <span className="cd-band-mark">{mark}</span>}
-      <div className="cd-band-words"><h2 id={name}>{title}</h2>{children && <div>{children}</div>}</div>
+      <div className="cd-band-words"><h2 id={name}>{title}</h2>{(over || children) && <div>{over && <>{over}. </>}{children}</div>}</div>
       {actions && <div className="cd-band-do">{actions}</div>}
     </section>
   );
@@ -50,9 +58,9 @@ export function Rows({ items, label }: { items: RowItem[]; label?: string }) {
   return <ul className="cd-rows" aria-label={label}>{items.map((r) => <RowLine key={r.key} r={r} />)}</ul>;
 }
 function RowLine({ r }: { r: RowItem }) {
-  const inside = (
+  const quiet = useContext(Quiet); const inside = (
     <>
-      {r.day ? <Leaf day={r.day} past={r.past} /> : r.face ? <Face name={r.face} /> : r.icon && <span className={`cd-mark is-${r.tone ?? 'coral'}`}><Icon name={r.icon} size={20} /></span>}
+      {r.day && !quiet ? <Leaf day={r.day} past={r.past} /> : r.face ? <Face name={r.face} /> : r.icon && <span className={quiet ? `cd-sign is-${r.tone ?? 'none'}` : `cd-mark is-${r.tone ?? 'coral'}`}><Icon name={r.icon} size={20} /></span>}
       <span className="cd-row-words"><b>{r.title}</b>{r.note && <small>{r.note}</small>}</span>
       {r.end !== undefined && r.end !== null && r.end !== false && <span className={r.late ? 'cd-row-end is-late' : 'cd-row-end'}>{r.end}</span>}
     </>

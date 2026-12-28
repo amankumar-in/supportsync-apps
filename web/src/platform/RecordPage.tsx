@@ -3,7 +3,7 @@ import { dialOf } from '../lib/phone-note';
 import { useMarkInError } from './EnteredInError';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Modal, Skeleton, Tabs } from 'antd';
+import { App, Button, Modal, Skeleton, Tabs, type MenuProps } from 'antd';
 import { Meet } from '../modules/crm/Meet';
 import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
@@ -286,27 +286,28 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const stands = placed ? placeAsked(places, tabKey, sub) : null; const nameNow = own?.title || String(record._name ?? ''); const listAbove = { to: listPath(def), label: def.plural }; const home = { to: `/o/${object}/${id}`, label: nameNow };
   // Up from a part to its place, from the place to the overview, from there to the list.
   const back = !stands ? belongsTo(record, can, object) ?? listAbove : stands.alone ? { to: object === 'member' ? memberAddress(id, stands.place.key as Parameters<typeof memberAddress>[1]) : `/o/${object}/${id}?tab=${stands.place.key}`, label: stands.place.label, above: [listAbove, home] } : shut || stands.place !== places[0] ? { ...home, above: [listAbove] } : { ...listAbove, above: [] };
+  const menu: NonNullable<MenuProps['items']> = [
+    ...(mayAsk && (placed || searchParams.get('edit') !== '1') ? [{ key: 'correct', icon: <Icon name="edit" />, label: 'Ask for a correction', onClick: () => setCorrecting(true) }] : []),
+    ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
+    ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+    ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : []),
+    ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
+    ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
+    ...(whole ? [{ key: 'info', icon: <Icon name="list" />, label: 'Record information', onClick: () => setInfo(true) }] : []),
+    ...sensitive.items, ...sendFor.items, ...inError.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
+    ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
+  ];
   return (
     <div className={placed ? 'ss-page pg-open pg-cards rc-placed' : `ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
       {inError.dialog}
-      <Head stay={placed}
+      {!(placed && own?.top) && <Head stay={placed}
         back={back} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && !(whole && phone) && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
         about={own ? <>{own.about}{reach}</> : (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? <>{whose}<span>{`${def.label} ${number}`}</span></> : <>{whose}{whole && phone && statusField && <span><FieldValue field={statusField} record={record} /></span>}{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
         actions={(
           <>
             <MoreActions
               folded={own && <>{own.folded}{extra.actions}</>}
-              items={[
-                ...(mayAsk && searchParams.get('edit') !== '1' ? [{ key: 'correct', icon: <Icon name="edit" />, label: 'Ask for a correction', onClick: () => setCorrecting(true) }] : []),
-                ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
-                ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
-                ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : []),
-                ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
-                ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
-                ...(whole ? [{ key: 'info', icon: <Icon name="list" />, label: 'Record information', onClick: () => setInfo(true) }] : []),
-                ...sensitive.items, ...sendFor.items, ...inError.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
-                ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
-              ]}
+              items={menu}
             >
               {!own && extra.actions}
             </MoreActions>
@@ -314,9 +315,9 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             {mayAsk && searchParams.get('edit') === '1' && <Button onClick={() => setCorrecting(true)}>Ask for a correction</Button>}
           </>
         )}
-      />
-      {extra.banner && <div className="rc-notices">{extra.banner}</div>}
-      {placed ? <Places object={object} record={record} places={places} shut={shut} tab={tabKey} sub={sub} name={nameNow} side={<>{own?.facts}{extra.side}</>} /> :
+      />}
+      {!(placed && own?.top) && extra.banner && <div className="rc-notices">{extra.banner}</div>}
+      {placed ? <Places object={object} record={record} places={places} shut={shut} tab={tabKey} sub={sub} name={nameNow} side={extra.side || own?.facts ? <>{own?.facts}{extra.side}</> : undefined} top={own?.top && ((at) => own.top!({ ...at, back, menu, extra: extra.actions }))} banner={extra.banner} /> :
       <Columns side={whole ? (phone ? null : <>{facts}{own?.facts}{extra.side}</>) : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}

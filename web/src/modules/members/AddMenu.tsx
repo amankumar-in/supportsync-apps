@@ -1,25 +1,24 @@
 // Everything a person comes to a member to do, behind one button in the head: it is there on every place of the member, so nobody has to know first where a thing is kept.
 // What needs only a few answers opens over the page that is open (a contact, a task, a sticky note); the rest opens its place with its window (lib/asked.ts).
-import { Button } from 'antd';
+import type { ReactElement } from 'react';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { memberAddress, type MemberPlace } from '../../lib/member-places';
 import { ActionMenu } from '../../ui/ActionMenu';
-import { Icon } from '../../ui/Icon';
 import { useCase } from './case';
 
-export function AddMenu({ member, name, on }: { member: RecordRow; /** What the member is called. */ name: string; on: (what: 'contact' | 'task' | 'sticky' | 'stay') => void }) {
+export function AddMenu({ member, name, on, children }: { /** The button that opens it. */ children: ReactElement<{ onClick?: () => void }>; member: RecordRow; /** What the member is called. */ name: string; on: (what: 'contact' | 'task' | 'sticky' | 'stay') => void }) {
   const { can } = useMeta(); const ep = useCase(member.id).data?.episode; const id = String(member.id); const about = `member=${id}${ep ? `&episode=${ep.id}` : ''}`;
   const at = (place: MemberPlace, what: string) => `${memberAddress(id, place)}&add=${what}`;
   return (
     <ActionMenu title={`Add for ${name}`} ask={`What do you want to do with ${name}?`} groups={[
       { title: 'Talk', items: [
-        can('outreach_attempt.create') && { key: 'contact', icon: 'phone', label: 'Log a call or contact', words: 'outreach attempt reached voicemail text email', run: () => on('contact') },
+        can('outreach_attempt.create') && { key: 'contact', icon: 'note', label: 'Log a call or contact', words: 'outreach attempt reached voicemail text email', run: () => on('contact') },
         can('conversation.view') && { key: 'message', icon: 'chat', label: 'Send a message', words: 'text sms email write', to: at('messages', 'message') },
         can('calendar_event.create') && { key: 'visit', icon: 'calendar', label: 'Book visit', words: 'appointment schedule home video', to: at('visits', 'visit') },
       ] },
       { title: 'Write', items: [
-        can('note.create') && { key: 'note', icon: 'note', label: 'Write note', words: 'progress service soap', to: `/notes/new?${about}` },
+        can('note.create') && { key: 'note', icon: 'edit', label: 'Write note', words: 'progress service soap', to: `/notes/new?${about}` },
         can('form_response.create') && { key: 'form', icon: 'assessment', label: 'Start an assessment or form', words: 'screening phq gad questionnaire', to: at('assessments', 'form') },
         can('care_plan.create') && { key: 'plan', icon: 'target', label: 'Start a care plan', words: 'goals', to: `/care-plans/start?${about}` },
         can('task.create') && { key: 'task', icon: 'tasks', label: 'Add a task', words: 'to do reminder', run: () => on('task') },
@@ -43,6 +42,6 @@ export function AddMenu({ member, name, on }: { member: RecordRow; /** What the 
         can('member_contact.create') && { key: 'person', icon: 'group', label: 'Add family or a helper', words: 'relative emergency contact caregiver doctor', to: at('person', 'person') },
         can('member_address.create') && { key: 'address', icon: 'home', label: 'Add another address', words: 'mailing temporary', to: at('person', 'address') },
       ] },
-    ]}><Button icon={<Icon name="plus" />}>Add</Button></ActionMenu>
+    ]}>{children}</ActionMenu>
   );
 }
