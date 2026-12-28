@@ -41,7 +41,7 @@
 .plc-now > span { display: flex; align-items: center; gap: var(--ss-4); margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 /* What stands beside the main cards goes under them when the place itself is narrow: a small laptop, or a panel open beside the page. */
 .plc-main { container: place / inline-size; }
-@container place (max-width: 48rem) {
+@container place (max-width: 56rem) {
   .plc-main :is(.plc-two, .pg-columns) { grid-template-columns: minmax(0, 1fr); }
   .plc-main .pg-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plc-main .pg-side:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
