@@ -371,7 +371,7 @@ button.bl-views { align-items: center; gap: var(--ss-8); min-height: var(--ss-to
 .bl-tray .is-none > b { color: var(--ant-color-text-tertiary); }
 .bl-tray button[aria-checked='true'] { background: var(--ss-coral-tint); }
 .bl-tray button[aria-checked='true'] > span { color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
-.bl-tray .bl-tray-more { display: flex; flex: none; align-items: center; align-content: center; min-width: 0; color: var(--ant-color-text-secondary); } .bl-tray .bl-tray-more > span { font-size: var(--ss-text-body); }
+.bl-tray .bl-tray-more { display: flex; flex: none; align-items: center; align-self: center; min-width: 0; padding-block: var(--ss-8); border-radius: var(--ss-radius-pill); color: var(--ant-color-text-secondary); } .bl-tray .bl-tray-more > span { font-size: var(--ss-text-body); }
 .bl-tray .bl-tray-more.is-on { background: var(--ss-coral-tint); color: var(--ss-coral-text); } .bl-tray .bl-tray-more.is-on > span { color: inherit; font-weight: var(--ss-weight-strong); }
 .bl-sheet-of > .ss-list-toolbar { margin-bottom: var(--ss-8); }
 .bl-ground .ss-num { font-variant-numeric: tabular-nums; }

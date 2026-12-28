@@ -191,7 +191,7 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
       const fresh = await query(`insert into task_digest_sent (agency_id, user_id, day) values ($1, $2, $3) on conflict do nothing returning user_id`, [agency.id, row.user_id, today]);
       if (!fresh.length) continue;
       digests += 1;
-      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: `${row.due_today} due today${row.overdue ? `, ${row.overdue} overdue` : ''}`, body: 'Your tasks for today', link: '/tasks' });
+      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: [row.due_today ? `${row.due_today} due today` : null, row.overdue ? `${row.overdue} overdue` : null].filter(Boolean).join(', '), body: 'Your tasks for today', link: '/tasks' });
     }
   });
   return { reminders: due.length, digests };

@@ -145,6 +145,7 @@
 .msg-bubble-subject { font-weight: var(--ss-weight-strong); margin-bottom: var(--ss-4); }
 .msg-inner-note { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); max-width: 100%; overflow-wrap: anywhere; }
 .msg-foot { display: flex; align-items: center; gap: var(--ss-4); flex-wrap: wrap; }
+:root .msg-quiet .msg-found { color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .msg-read { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .msg-hover-action { opacity: 0; }
 .msg-item:hover .msg-hover-action, .msg-hover-action:focus-visible { opacity: 1; }
@@ -254,7 +255,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .chat-phone { grid-template-columns: var(--ss-cols-one); padding: 0; }
 .chat > .chat-sidebar { gap: var(--ss-4); padding: var(--ss-16) var(--ss-8); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 .chat-phone > :is(.chat-sidebar, .chat-main) { border-radius: 0; background: none; box-shadow: none; }
-.chat-search { justify-content: flex-start; margin: 0 var(--ss-8); background: var(--ss-surface-sunken); }
+:root:root .chat-search.chat-search.chat-search { justify-content: flex-start; margin: 0 var(--ss-8); border-color: transparent; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); box-shadow: none; }
 .chat-side-head { display: flex; align-items: center; justify-content: space-between; margin-top: var(--ss-16); padding-inline: var(--ss-12) var(--ss-8); }
 .chat-side-head h2 { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
 .chat-side-empty { padding: 0 var(--ss-12); font-size: var(--ss-text-small); }
@@ -465,6 +466,12 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
   .msg-conv-title .msg-conv-subject.is-default { display: none; }
   .msg-scroll, .chat-scroll { min-height: 80px; padding-inline: var(--ss-pad); }
   .msg-item { max-width: 94%; } .msg-hover-action { opacity: 1; }
+  /* On a phone the dots of a message stand on the line of its name, or they take a line of their own under every message. */
+  .msg-bubble-wrap { position: relative; }
+  .msg-bubble-wrap .msg-foot > .msg-hover-action { position: absolute; inset-block-start: calc(-1 * var(--ss-12)); inset-inline-end: 0; }
+  .msg-item-out .msg-bubble-wrap .msg-foot > .msg-hover-action { inset-inline: 0 auto; }
+  .msg-meta { padding-inline-end: var(--ss-32); } .msg-item-out .msg-meta { padding-inline: var(--ss-32) 0; }
+  .msg-foot:has(> .msg-hover-action:only-child) { display: contents; }
   .msg-composer, .chat-writer { padding-inline: var(--ss-pad); }
   .msg-composer { flex: none; max-height: 72dvh; overflow-y: auto; }
   /* Only the icon is seen; a screen reader still says the word. */

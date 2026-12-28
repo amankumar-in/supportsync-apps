@@ -52,6 +52,7 @@
 }
 
 /* Calls and contacts. */
+.mc-place .cd-row-words > small { min-width: 0; }
 .mc-place .cd-row-words > small > span { display: block; }
 .mc-place .cd-row-words > small > .mc-said, .mc-said { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ss-ink); }
 .mc-off { color: var(--ant-color-text-secondary); text-decoration: line-through; }

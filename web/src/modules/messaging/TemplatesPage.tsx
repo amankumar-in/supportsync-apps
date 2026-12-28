@@ -55,19 +55,19 @@ export function TemplatesPage() {
           { title: 'Status', render: (_, a) => (a.own ? status(worst(a.own)) : a.words ? <Status tone="good">In use</Status> : <Status tone="warn">Not written</Status>) },
         ]} />
       ) : (
-        <>
+        <section className="bl-sheet-of">
           <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} className="ss-list-search" />{phone && origin[0] && <MoreFilters active={from ? 1 : 0}><Select allowClear placeholder="Origin" aria-label="Origin" value={from} onChange={setFrom} options={origin[0].filters.map((f) => ({ value: f.value, label: f.text }))} /></MoreFilters>}</div>
           <DataTable<TemplateRow> opens={{ to: (t) => `/messages/templates/${t.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Channel', 'Message', 'Languages']} locale={{ emptyText: <Nothing sign={word ? 'search' : tab === 'waiting' ? 'check' : 'inbox'} title={word ? 'No templates found' : tab === 'waiting' ? 'No templates pending approval' : 'No templates'} /> }} columns={[
             { title: 'Name', dataIndex: 'name', render: (name: string, t) => <><strong>{name}</strong>{t.shortcut && <div className="msg-quiet">/{t.shortcut}</div>}</> },
             ...(tab === 'todo' ? [{ title: 'Type', dataIndex: 'todo_kind', render: (v: string | null) => option('todo_kind', v ?? '')?.label ?? 'Not set' }] : ['all', 'waiting'].includes(tab) ? [{ title: 'Channel', dataIndex: 'channel', render: (v: string) => CHANNEL_NAME[v] }] : []),
             { title: 'Message', dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{plainWords(v, fields)}</span> },
             { title: 'Languages', render: (_, t) => versions(t).map((v) => language(v.language)).join(', ') },
-            { title: 'Status', render: (_, t) => status(worst(t)) },
+            { title: 'Status', render: (_, t) => (phone && worst(t) !== t ? <Status tone={standing(worst(t), overview.data).tone}>{standing(worst(t), overview.data).label}</Status> : status(worst(t))) },
             ...(phone ? [] : origin),
             { title: 'Used', dataIndex: 'use_count', align: 'right', render: (v: number | null) => v ?? 0 },
             ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Retire', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),
           ]} />
-        </>
+        </section>
       )}
       {standard && <StandardWords of={standard} fields={fields} onClose={() => setStandard(null)} onOwn={can('message_template.create') ? (start) => { setStandard(null); setForm(start); } : undefined} />}
       {form && <TemplateForm start={form} fields={fields} onClose={() => setForm(null)} onSaved={async (id) => { await list.refetch(); void refresh(); navigate(`/messages/templates/${id}`); }} />}
