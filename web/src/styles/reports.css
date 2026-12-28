@@ -24,7 +24,7 @@
 .rp-note, .rp-top { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .rp-note { margin: var(--ss-8) 0 0; }
 .rp-list { margin: 0; padding-inline-start: var(--ss-16); }
-.rp-panel-name { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
+.rp-panel-name { margin: 0 0 var(--ss-12); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); }
 
 /* ----- Result tables (summary, pivot, heat map) ----- */
 .ss-rt-wrap { overflow: auto; max-width: 100%; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
@@ -208,9 +208,9 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 
 @media (max-width: 600px) {
   .ss-dash-filter, .ss-dash-filter-wide, .rp-folder, .rp-by, .rp-period, .rp-add { width: 100%; }
-  .rp-tools { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-8); }
-  .rp-tools > :first-child { grid-column: 1 / -1; }
-  .rp-name > small { padding-inline-end: var(--ss-48); }
+  .rp-tools { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
+  .rp-tools > :first-child { flex-basis: 100%; }
+  .rp-tools > .ss-list-search { flex: 1; min-width: 0; }
   .rp-bar { gap: var(--ss-8); }
   .rp-view { width: 100%; }
   .ss-dash-filters { display: grid; grid-template-columns: var(--ss-cols-two); width: 100%; }
@@ -285,6 +285,9 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 .rp-answer.is-alone { grid-template-columns: var(--ss-cols-one); }
 .rp-answer > .rp-sheet + .rp-sheet { margin-top: 0; }
 .rp-answer-figure .ss-metric { height: auto; }
+/* The figure opens its records, and says so when it is pointed at; a line under it all the time reads as a mistake. */
+.rp-answer-figure .ss-metric-value.ss-rt-drill { text-decoration: none; }
+.rp-answer-figure .ss-metric-value.ss-rt-drill:hover { text-decoration: underline; }
 .rp-answer-figure .ss-metric-value { font-size: var(--ss-text-hero); line-height: 1.1; }
 .rp-answer-figure .ss-metric-label { font-size: var(--ss-text-section); }
 .rp-answer-links { display: flex; flex-wrap: wrap; column-gap: var(--ss-8); }
@@ -297,6 +300,7 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 @media (max-width: 600px) { :root:has(.rp-page) .fr-top { background: var(--ss-surface-sunken); } }
 .rp-answer.is-alone > .rp-sheet > .pg-panel-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-32); padding-top: 0; }
 .rp-answer.is-alone .rp-asof { margin: 0; margin-inline-end: auto; }
+@media (max-width: 600px) { .rp-answer.is-alone > .rp-sheet > .pg-panel-body { display: block; } .rp-answer.is-alone .rp-asof { margin-top: var(--ss-12); } }
 @media (max-width: 600px) { .rp-page .rp-bar > .ss-dash-filters > .ant-btn { justify-self: start; } .rp-page .rp-bar > .rp-view { width: 100%; } }
 /* The reports a person uses, each with its figure as it stands now, and beside them what was opened last and the folders. */
 .rp-home { display: grid; grid-template-columns: var(--ss-cols-main-side); gap: var(--ss-16); align-items: start; }
@@ -327,3 +331,6 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 @media (max-width: 1220px) { .rb-page .rb-side { padding: var(--ss-12) var(--ss-16); } }
 /* A name in a table is never cut off on a phone: it takes two lines. */
 @media (max-width: 600px) { .rp-page .ss-rt .ss-rt-label { white-space: normal; overflow: visible; } }
+/* A table of figures: the headings take two lines before a column is pushed out of sight. */
+.rp-page .ss-rt thead th { white-space: normal; vertical-align: bottom; }
+@media (max-width: 600px) { .rp-page .ss-rt thead th.ss-rt-corner { min-width: 0; } }

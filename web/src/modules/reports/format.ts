@@ -38,8 +38,9 @@ export const NOT_SHOWN = 'Not shown';
 /** The words under every table with numbers left out (DHCS Data De-Identification Guidelines, page 41). */
 export const NOT_SHOWN_NOTE = 'Values are not shown to protect confidentiality of the individuals summarized in the data.';
 /** What an average or a rate rests on, in words: "of 20 referrals". */
-export function baseText(cell: GridCell | undefined, index: number, result: Pick<ReportResult, 'measures' | 'objectLabel' | 'objectPlural'>): string | null {
+export function baseText(cell: GridCell | undefined, index: number, result: Pick<ReportResult, 'measures' | 'objectLabel' | 'objectPlural'>, /** In a table, where the column already says what is counted. */ bare?: boolean): string | null {
   const measure = result.measures[index]; const n = cell?.b?.[index]; if (!measure?.base || n === null || n === undefined) return null;
+  if (bare && measure.base === 'records') return `of ${formatNumber(n)}`;
   return `of ${formatNumber(n)} ${measure.base === 'records' ? (n === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : measure.base.toLowerCase()}`;
 }
 export const slugId = (label: string, taken: string[]) => {

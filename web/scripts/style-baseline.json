@@ -387,11 +387,6 @@
   "columns": 1,
   "card": 1
  },
- "src/styles/required.css": {
-  "size": 1,
-  "space": 2,
-  "part": 1
- },
  "src/styles/rx.css": {
   "space": 1,
   "columns": 1

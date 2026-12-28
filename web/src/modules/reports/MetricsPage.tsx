@@ -23,8 +23,8 @@ function MetricPanel({ metric, onClose }: { metric: MetricRow | null; onClose: (
   const versions = useQuery({ queryKey: ['reports', 'metric-versions', metric?.key], queryFn: () => act<{ versions: Array<{ version: number; note: string | null; saved_by_name: string | null; saved_at: string }> }>('show_metric_versions', { key: metric!.key }), enabled: own });
   const retire = () => void modal.confirm({ title: `Retire “${metric!.name}”?`, content: 'Reports that use it keep their numbers. It can’t be chosen for new reports.', okText: 'Retire metric', onOk: async () => { try { await act('retire_metric', { key: metric!.key, retired: true }); void message.success('Metric retired'); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); } catch (error) { void message.error((error as Error).message); } } });
   return (
-    <Drawer open={Boolean(metric)} onClose={onClose} size={640} title={metric?.name} destroyOnHidden extra={metric?.may_open && can('reports.build') && <Button onClick={() => navigate(`/reports/new?metric=${metric.key}`)}>Use in a new report</Button>} footer={own && can('setup.customize') ? <Button danger type="text" onClick={retire}>Retire metric</Button> : undefined}>
-      {metric && <><p className="rp-means">{metric.means}</p><HowCountedBody how={metric.how} bare /></>}
+    <Drawer open={Boolean(metric)} onClose={onClose} size={480} title={metric?.name} destroyOnHidden extra={metric?.may_open && can('reports.build') && <Button type="primary" onClick={() => navigate(`/reports/new?metric=${metric.key}`)}>Use in a new report</Button>} footer={own && can('setup.customize') ? <Button danger type="text" onClick={retire}>Retire metric</Button> : undefined}>
+      {metric && <><p className="rp-means">{metric.means}</p><HowCountedBody how={metric.how} /></>}
       {own && (versions.data?.versions.length ?? 0) > 1 && <Section title="Versions"><Facts items={versions.data!.versions.map((v) => [`Version ${v.version}`, `${v.saved_by_name ?? ''}, ${formatDateTime(v.saved_at)}${v.note ? `. ${v.note}` : ''}`])} /></Section>}
     </Drawer>
   );
@@ -40,11 +40,13 @@ export function MetricsPage() {
           <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'metrics', label: 'Metrics', count: all.length }, { value: 'uncounted', label: 'Not available', count: data.uncounted.length }]} /></div>
           <Sheet>{tab === 'metrics' ? (
             <>
-              <div className="ss-list-toolbar"><Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search metrics" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+              <div className="ss-list-toolbar"><Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search metrics" value={q} onChange={(e) => setQ(e.target.value)} /><span className="ls-sort-slot" /></div>
               <DataTable<MetricRow> opens={{ run: (m) => setOpen(m.key) }} rowKey="key" dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No results' }} cards={['Area', 'Defined by']}
                 columns={[
                   { title: 'Metric', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, m) => <div className="rp-name"><b>{m.name}</b><small>{m.means}</small></div> },
-                  { title: 'Area', dataIndex: 'area', width: 170, sorter: (a, b) => a.area.localeCompare(b.area) }, { title: 'Defined by', key: 'b', width: 150, render: (_, m) => m.basis_label }, { title: 'Version', dataIndex: 'version', width: 90, align: 'right' },
+                  { title: 'Area', dataIndex: 'area', width: 170, sorter: (a, b) => a.area.localeCompare(b.area), render: (v: string) => <Status tone="none">{v}</Status> },
+                  ...(new Set(all.map((m) => m.basis_label)).size > 1 ? [{ title: 'Defined by', key: 'b', width: 150, render: (_: unknown, m: MetricRow) => m.basis_label }] : []),
+                  ...(all.some((m) => m.version > 1) ? [{ title: 'Version', dataIndex: 'version', width: 90, align: 'right' as const }] : []),
                 ]} />
             </>
           ) : (

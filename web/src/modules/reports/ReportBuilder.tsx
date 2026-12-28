@@ -19,10 +19,11 @@ import { ReportSettings } from './build/Settings';
 import { count } from './format';
 import { useMetrics } from './MetricsPage';
 import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
+import { useSize } from '../../ui/size';
 import { needsReason, ReasonToOpen } from '../setup/AuditTrail';
 
 export function ReportBuilderPage() {
-  const { id } = useParams(); const [params] = useSearchParams(); const navigate = useNavigate(); const { message, modal } = App.useApp(); const client = useQueryClient(); const { can } = useMeta(); const objects = useReportObjects(); const saved = useSavedReport(id);
+  const phone = useSize() === 'phone'; const { id } = useParams(); const [params] = useSearchParams(); const navigate = useNavigate(); const { message, modal } = App.useApp(); const client = useQueryClient(); const { can } = useMeta(); const objects = useReportObjects(); const saved = useSavedReport(id);
   const given = (useLocation().state as { definition?: ReportDefinition } | null)?.definition;
   const wanted = params.get('metric'); const metrics = useMetrics(Boolean(wanted) && !id); const metric = metrics.data?.metrics.find((m) => m.key === wanted);
   const [definition, setDefinition] = useState<ReportDefinition>(() => given ?? emptyDefinition(params.get('object') ?? (can('episode.view') ? 'episode' : objects.objects[0]?.key ?? 'task')));
@@ -68,13 +69,14 @@ export function ReportBuilderPage() {
   if (saved.data && !saved.data.canChange) return stop('You can open this report but not change it', 'Make a copy to change it.', <Link to={to}><Button>Open report</Button></Link>);
   if (!root) return stop('These records are not available to you');
 
+  const keep = <Button type="primary" loading={saving} disabled={Boolean(id) && !dirty} onClick={ask}>Save report</Button>;
   const first = isChart(definition.chart.type) || definition.chart.type === 'metric' || definition.chart.type === 'gauge'; const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0; const things = (n: number) => count(n, root.label.toLowerCase(), root.plural.toLowerCase());
   return (
     <Page open className="rb-page rp-page">
       <Head title={saved.data?.name ?? 'New report'} back={back} tab="Report builder" status={dirty ? <Status tone="warn">Not saved</Status> : undefined} actions={<>
         <MoreActions items={[...(id ? [{ key: 'share', label: 'Name and sharing', onClick: () => setSaveOpen(true) }] : []), ...(can(`data.export&${definition.object}.export`) && saved.data?.audience !== 'outside' ? [{ key: 'export', label: 'Export', onClick: () => setExporting(true) }] : [])]}><Button onClick={leave}>Cancel</Button></MoreActions>
-        <Button type="primary" loading={saving} disabled={Boolean(id) && !dirty} onClick={ask}>Save report</Button>
-      </>} />
+        {!phone && keep}
+      </>} reach={phone ? keep : undefined} />
       <Notice of={[Boolean(saved.data?.official_at) && dirty && { tone: 'warn', title: 'This is an official report', why: 'Once saved, someone has to mark it as official again.' }]} />
       <Segmented className="rb-switch" block value={side} onChange={(v) => setSide(v as 'settings' | 'report')} options={[{ value: 'settings', label: 'Settings' }, { value: 'report', label: 'Report' }]} />
       <div className={`rb-layout is-${side}`}>

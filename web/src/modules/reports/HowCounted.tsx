@@ -16,19 +16,19 @@ const list = (items: string[]) => (items.length === 1 ? items[0] : <ul className
 const part = (p: Part) => <>{p.label}{p.only.length > 0 && <small className="l-quiet l-block l-small">Only {p.only.join('; ')}</small>}</>;
 
 /** The body, also on the page of a released copy. */
-export function HowCountedBody({ how, bare }: { how: HowCountedAnswer; /** In the panel of one metric, which has its name as the title and its meaning above: neither is said again. */ bare?: boolean }) {
+export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
   return (
     <>
       <Facts items={[
-        ['Records', how.records], how.only.length > 0 && ['Only', list(how.only)], how.logic && ['Filters', how.logic === 'any' ? 'Match any' : `Combined as ${how.logic}`],
-        how.period && ['Period', `By ${how.period.toLowerCase()}`], ['Shown to reader', how.readers], how.left_out.length > 0 && ['Not counted', list(how.left_out)],
+        how.measures.length !== 1 && ['Looks at', how.records], how.only.length > 0 && ['Where', list(how.only)], how.logic && ['Filters', how.logic === 'any' ? 'Match any' : `Combined as ${how.logic}`],
+        how.period && ['Period', `By ${how.period.toLowerCase()}`], ['Who sees what', how.readers], how.left_out.length > 0 && ['Not counted', list(how.left_out)],
       ]} />
-      {bare && how.measures.length === 1 ? <Facts items={[['Counts', how.measures[0]!.what], how.measures[0]!.only.length > 0 && ['Only', list(how.measures[0]!.only)], how.measures[0]!.metric && ['Defined by', how.measures[0]!.metric.basis_label], how.measures[0]!.metric?.source && ['Source', how.measures[0]!.metric.source], how.measures[0]!.metric && ['Version', how.measures[0]!.metric.version]]} /> : how.measures.map((m) => (
+      {how.measures.length === 1 ? <Facts items={[['Counts', how.measures[0]!.what], how.measures[0]!.only.length > 0 && ['Where', list(how.measures[0]!.only)], how.measures[0]!.metric && ['Defined by', how.measures[0]!.metric.basis_label], how.measures[0]!.metric?.source && ['Source', how.measures[0]!.metric.source], how.measures[0]!.metric && ['Version', how.measures[0]!.metric.version]]} /> : how.measures.map((m) => (
         <Section key={m.id} title={m.label} extra={m.metric && <Status tone="none">{m.metric.basis_label}</Status>}>
           {m.metric && <p className="rp-means">{m.metric.means}</p>}
           <Facts items={[
             ...(m.top && m.out_of ? [['Counts', part(m.top)] as [string, ReactNode], ['Out of', part(m.out_of)] as [string, ReactNode]] : [['Counts', m.what] as [string, ReactNode]]),
-            m.only.length > 0 && ['Only', list(m.only)], m.metric?.source && ['Source', m.metric.source], m.metric && ['Version', m.metric.newer ? `${m.metric.version}, a newer one exists` : m.metric.version],
+            m.only.length > 0 && ['Where', list(m.only)], m.metric?.source && ['Source', m.metric.source], m.metric && ['Version', m.metric.newer ? `${m.metric.version}, a newer one exists` : m.metric.version],
           ]} />
         </Section>
       ))}
@@ -39,7 +39,7 @@ export function HowCountedBody({ how, bare }: { how: HowCountedAnswer; /** In th
 export function HowCounted({ open, onClose, reportId, definition, title }: { open: boolean; onClose: () => void; reportId?: string; definition?: ReportDefinition; title: string }) {
   const how = useQuery({ queryKey: ['reports', 'how-counted', reportId ?? definition], queryFn: () => api<HowCountedAnswer>('/api/reports/how-counted', { json: reportId ? { reportId } : { definition } }), enabled: open, retry: false });
   return (
-    <Drawer open={open} onClose={onClose} size={640} title="How this is counted" extra={<Link to="/reports?view=metrics">All definitions</Link>} destroyOnHidden>
+    <Drawer open={open} onClose={onClose} size={480} title="How this is counted" extra={<Link to="/reports?view=metrics">All definitions</Link>} destroyOnHidden>
       <h3 className="rp-panel-name">{title}</h3>
       {how.isLoading ? <Skeleton active /> : how.data ? <HowCountedBody how={how.data} /> : <Nothing title="Could not load" action={<Button onClick={() => void how.refetch()}>Try again</Button>}>{(how.error as Error | null)?.message}</Nothing>}
     </Drawer>

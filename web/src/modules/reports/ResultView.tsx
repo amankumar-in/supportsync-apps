@@ -134,7 +134,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
           {head.map((cells, level) => (
             <tr key={level}>
               {level === 0 && <th rowSpan={head.length + (result.measures.length > 1 ? 1 : 0)} scope="col" className="ss-rt-corner">{groupTitle}</th>}
-              {cells.map((cell, i) => <th key={i} colSpan={cell.span} scope="colgroup" className={cell.total ? 'ss-rt-total-col' : undefined}>{cell.text}</th>)}
+              {cells.map((cell, i) => <th key={i} colSpan={cell.span} scope="colgroup" className={[cell.total && 'ss-rt-total-col', cell.span === 1 && 'ss-rt-num'].filter(Boolean).join(' ') || undefined}>{cell.text}</th>)}
             </tr>
           ))}
           {!head.length && blocks.length > 1 && <tr><th scope="col" className="ss-rt-corner" />{blocks.map((b, i) => <th key={i} colSpan={b.span} scope="colgroup">{b.name}</th>)}</tr>}
@@ -156,7 +156,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                   const key = `${column.id}:${measure.id}`;
                   if (!showNumbers || !cell) return <td key={key} className="ss-rt-num" />;
                   if (isHidden(cell, m)) return <td key={key} className="ss-rt-num ss-rt-hidden">{NOT_SHOWN}</td>;
-                  const value = cell.v[m]; const base = value === null || value === undefined ? null : baseText(cell, m, result);
+                  const value = cell.v[m]; const base = value === null || value === undefined ? null : baseText(cell, m, result, true);
                   const text = formatMeasure(value, measure);
                   const level = heat && m === heatIndex && row.leaf && (!column.total || !result.colGroups.length) && typeof value === 'number' && heatMax > 0 ? Math.max(1, Math.ceil((value / heatMax) * 5)) : 0;
                   const classes = `ss-rt-num ${highlightClass(definition.highlights, measure.id, value)}${level ? ` ss-heat-${level}` : ''}${column.total && head.length ? ' ss-rt-total-col' : ''}`;
@@ -226,7 +226,7 @@ export function DetailTable({ result, highlights, onPage, loading, size, view, o
       columns={columns}
       scroll={{ x: 'max-content' }}
       locale={{ emptyText: `No ${result.objectPlural.toLowerCase()}` }}
-      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, showSizeChanger: details.total > 25, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${formatNumber(total)} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
+      pagination={onPage ? { current: details.page, pageSize: details.pageSize, total: details.total, hideOnSinglePage: true, showSizeChanger: details.total > 25, pageSizeOptions: [25, 50, 100, 250], showTotal: (total) => `${formatNumber(total)} ${total === 1 ? result.objectLabel.toLowerCase() : result.objectPlural.toLowerCase()}`, onChange: onPage } : false}
     />
   );
 }

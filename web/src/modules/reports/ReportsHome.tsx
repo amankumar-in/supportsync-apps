@@ -111,13 +111,14 @@ export function ReportsHomePage() {
       </>}>
       <div className="ss-list-toolbar rp-tools l-mb12">
         <States value={tab} go={(key) => { setQ(''); set({ tab: key === 'you' ? null : key, folder: null, by: null }); }} options={[
-          { value: 'you', label: 'For you' }, { value: 'reports', label: 'All reports', count: groups.reports!.length }, { value: 'dashboards', label: 'Dashboards', count: groups.dashboards!.length }, { value: 'packs', label: 'Report packs', count: groups.packs!.length },
+          { value: 'you', label: 'For you' }, { value: 'reports', label: phone ? 'All' : 'All reports', count: groups.reports!.length }, { value: 'dashboards', label: 'Dashboards', count: groups.dashboards!.length }, { value: 'packs', label: phone ? 'Packs' : 'Report packs', count: groups.packs!.length },
           (groups.archived!.length > 0 || tab === 'archived') && { value: 'archived', label: 'Archived', count: groups.archived!.length },
         ]} />
         <Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search by name, description or record type" value={q} onChange={(e) => setQ(e.target.value)} />
         {filed && <FilterFold active={(folder ? 1 : 0) + (mine ? 1 : 0)}>{folders.length > 0 && <Select className="rp-folder" allowClear placeholder="Folder" aria-label="Folder" value={folder ?? undefined} onChange={(v?: string) => set({ folder: v ?? null })} showSearch={searchBox(folders.length)} options={[...folders, ...(unfiled ? [{ value: 'none', label: `No folder (${unfiled})` }] : [])]} />}
         <Select className="rp-by" aria-label="Created by" value={mine ? 'me' : 'all'} onChange={(v) => set({ by: v === 'me' ? 'me' : null })} options={[{ value: 'all', label: 'Everyone’s' }, { value: 'me', label: 'Created by me' }]} />
         </FilterFold>}
+        <span className="ls-sort-slot" />
       </div>
       {you && !words.length ? front : <Sheet><DataTable<Item> key={tab} opens={{ to: open }} rowKey={(i) => `${i.kind}:${i.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={[mixed ? 'Type' : tab === 'dashboards' ? 'Home page for' : 'Folder', 'Last used']}
         locale={{ emptyText: words.length || folder || mine ? 'No results' : EMPTY[tab] }}
@@ -127,8 +128,8 @@ export function ReportsHomePage() {
           ...((filed || mixed) && pool.some((i) => i.folder) ? [{ title: 'Folder', key: 'folder', width: 180, render: (_: unknown, i: Item) => data.folders.find((f) => f.id === i.folder)?.name ?? '' }] : []),
           ...(tab === 'reports' ? [{ title: 'Records', key: 'object', width: 170, render: (_: unknown, i: Item) => getObject(i.object ?? '')?.plural ?? (i.object === 'audit_entry' ? 'Audit log' : '') }] : []),
           ...(tab === 'dashboards' ? [{ title: 'Home page for', key: 'roles', width: 260, render: (_: unknown, i: Item) => i.roles.map(roleName).join(', ') }] : []),
-          ...(!mixed ? [{ title: 'Owner', key: 'owner', width: 160, render: (_: unknown, i: Item) => i.owner ?? (i.library ? 'SupportSync' : '') }] : []),
-          { title: 'Last used', key: 'used', width: 130, sorter: (a, b) => String(a.used ?? '').localeCompare(String(b.used ?? '')), render: (_, i) => (i.used ? formatDate(i.used) : i.to ? '' : 'Never') },
+          ...(!mixed && new Set(shown.map((i) => i.owner ?? (i.library ? 'SupportSync' : ''))).size > 1 ? [{ title: 'Owner', key: 'owner', width: 160, render: (_: unknown, i: Item) => i.owner ?? (i.library ? 'SupportSync' : '') }] : []),
+          ...(shown.filter((i) => i.used).length * 10 > shown.length ? [{ title: 'Last used', key: 'used', width: 130, sorter: (a: Item, b: Item) => String(a.used ?? '').localeCompare(String(b.used ?? '')), render: (_: unknown, i: Item) => (i.used ? formatDate(i.used) : '') }] : []),
           { title: '', key: 'actions', width: 56, align: 'right', render: (_, i) => (i.to ? null : <MoreActions label={`More actions for ${i.name}`} items={shelf.items(i, own(i))} />) },
         ]} /></Sheet>}
       <SettingsDialog open={dialog === 'settings'} home={data} onClose={() => setDialog(null)} />

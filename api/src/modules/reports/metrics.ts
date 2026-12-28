@@ -119,7 +119,7 @@ export async function howCounted(ctx: Ctx, def: ReportDefinition, period?: strin
   if (root.base.restrictedField) left.push(audience === 'internal' ? `Restricted ${root.plural.toLowerCase()} that you can’t open.` : `Restricted ${root.plural.toLowerCase()}.`);
   return {
     records: root.plural, only: def.filters.map((x) => words(x)), logic: def.logic?.trim() || (def.match === 'or' && def.filters.length > 1 ? 'any' : null), measures, period: period ? fieldName(period) : null, left_out: left,
-    readers: audience === 'internal' ? 'Each reader’s own records' : 'All records of the agency',
+    readers: audience === 'internal' ? 'Each person, only for the records they can open' : 'Everyone, for the whole agency',
   };
 }
 /** DATEDIFF([a], [b]) with the names people see. */

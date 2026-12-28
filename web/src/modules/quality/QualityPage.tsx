@@ -27,10 +27,10 @@ export function QualityPage() {
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
       <Sheet><DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} cards={['Rate', 'Gaps']} locale={{ emptyText: 'No quality measures' }} columns={[
-        { title: 'Measure', render: (_, m) => <><strong>{m.name}</strong>{m.id && <small className="l-quiet l-block l-tiny">{m.id}{m.version}</small>}</> },
+        { title: 'Measure', render: (_, m) => <><strong>{m.name}</strong>{(m.id || !m.higher) && <small className="l-quiet l-block l-tiny">{[m.id && `${m.id}${m.version}`, !m.higher && 'Lower is better'].filter(Boolean).join(' · ')}</small>}</> },
         { title: 'Rate', align: 'right', render: (_, m) => { const ok = onTarget(m, m.rate, m.target); return <span className={ok === false ? 'qm-rate qm-low' : 'qm-rate'}>{pct(m.rate)}</span>; } },
-        ...(data?.measures.some((m) => m.target !== null) ? [{ title: 'Target', align: 'right' as const, render: (_: unknown, m: Row) => (m.target === null ? '' : `${m.higher ? '' : 'up to '}${m.target}%`) }] : []), { title: 'Last year', align: 'right', render: (_, m) => pct(m.last_year) },
-        { title: 'Eligible', align: 'right', render: (_, m) => `${m.eligible} ${m.eligible === 1 ? m.unit.slice(0, -1) : m.unit}` }, { title: 'Gaps', align: 'right', render: (_, m) => (m.gap ? <Tag color="gold">{phone ? count(m.gap, 'gap') : m.gap}</Tag> : phone ? 'No gaps' : 'None') }, { title: 'Not counted', align: 'right', render: (_, m) => m.exception + m.excluded || '' },
+        ...(data?.measures.some((m) => m.target !== null) ? [{ title: 'Target', align: 'right' as const, render: (_: unknown, m: Row) => (m.target === null ? '' : `${m.higher ? '' : 'up to '}${m.target}%`) }] : []), ...(data?.measures.some((m) => m.last_year !== null) ? [{ title: 'Last year', align: 'right' as const, render: (_: unknown, m: Row) => pct(m.last_year) }] : []),
+        { title: 'Eligible', align: 'right', render: (_, m) => `${m.eligible} ${m.eligible === 1 ? m.unit.slice(0, -1) : m.unit}` }, { title: 'Gaps', align: 'right', render: (_, m) => (m.gap ? <Tag color="gold">{phone ? count(m.gap, 'gap') : m.gap}</Tag> : phone ? 'No gaps' : 'None') }, ...(data?.measures.some((m) => m.exception + m.excluded > 0) ? [{ title: 'Not counted', align: 'right' as const, render: (_: unknown, m: Row) => m.exception + m.excluded || '—' }] : []),
       ]} />
       <p className="l-quiet l-small l-mt12">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p></Sheet>
       {exporting && <ExportResults scope={scope} onClose={() => setExporting(false)} />}

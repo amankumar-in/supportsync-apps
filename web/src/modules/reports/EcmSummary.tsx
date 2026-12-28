@@ -34,7 +34,7 @@ export function EcmSummaryPage() {
       </div>
       {q.error ? <Nothing title="Could not load the summary" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : !d ? <Skeleton active paragraph={{ rows: 10 }} /> : (
         <div aria-busy={q.isPlaceholderData}>
-          <p className="rp-asof"><b>{d.period.text}</b> · as of {formatDateTime(d.asOf)}</p>
+          <p className="rp-asof"><b>{d.period.text}</b>, <span className="l-nowrap">as of {formatDateTime(d.asOf)}</span></p>
           {d.sections.map((s) => (
             <Sheet key={s.title} title={s.title}>
               {s.result ? s.result.recordCount ? <SummaryTable result={s.result} definition={{ showSubtotals: true, showTotals: true, highlights: [], chart: { type: 'table' } }} /> : <p className="rp-note">None in this period</p> : <p className="rp-note">{s.error ?? 'Not available'}</p>}

@@ -92,20 +92,22 @@ function ReportPage({ id }: { id: string }) {
   // A chart says something only with two groups or more; a number, a gauge and a map stand as the answer themselves.
   const drawn = chartFirst && isChart(definition.chart.type) && (groups > 1 || definition.chart.type === 'map' || definition.chart.type === 'combo');
   const labels = drawn && definition.chart.type !== 'map';
+  // A table of one group and its total repeats the figure above it; a short list under the figure needs no button that scrolls to it, and no search.
+  const broken = grouped && (groups > 1 || (result?.colGroups.length ?? 0) > 0 || !records); const short = records && (result?.details?.total ?? 0) <= 8 && !broken && !drawn;
   const openable = report.totalsOnly || outside ? undefined : setDrill;
   const answer = result ? <div className={drawn ? 'rp-answer' : 'rp-answer is-alone'}>
     <Sheet className="rp-answer-figure">
-      {definition.chart.type === 'metric' || definition.chart.type === 'gauge' ? <ReportVisual result={result} definition={definition} height={160} onDrill={openable} /> : result.measures.length ? <MetricView result={result} measure={definition.chart.measure} onDrill={openable} /> : <div className="ss-metric"><span className="ss-metric-value ss-num">{formatNumber(result.recordCount ?? 0)}</span><span className="ss-metric-label l-quiet">{things}</span></div>}
+      {definition.chart.type === 'metric' || definition.chart.type === 'gauge' ? <ReportVisual result={result} definition={definition} height={160} onDrill={short ? undefined : openable} /> : result.measures.length ? <MetricView result={result} measure={definition.chart.measure} onDrill={short ? undefined : openable} /> : <div className="ss-metric"><span className="ss-metric-value ss-num">{formatNumber(result.recordCount ?? 0)}</span><span className="ss-metric-label l-quiet">{things}</span></div>}
       <p className="rp-asof">As of {formatDateTime(result.asOf)}{result.notApplied.length > 0 && `, all ${result.notApplied.map((x) => (x === 'date range' ? 'dates' : `${x}s`)).join(' and ')}`}</p>
       <div className="rp-answer-links">
-      {records && result.details!.total > 0 && <Button type="link" className="rp-to-names" icon={<Icon name="down" size={12} />} onClick={() => document.getElementById('rp-names')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>See the list ({formatNumber(result.details!.total)})</Button>}
+      {records && !short && result.details!.total > 0 && <Button type="link" className="rp-to-names" icon={<Icon name="down" size={12} />} onClick={() => document.getElementById('rp-names')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>See the list ({formatNumber(result.details!.total)})</Button>}
       <Button type="link" className="rp-how ss-no-print" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
       </div>
     </Sheet>
     {drawn && <Sheet className="rp-answer-chart"><ReportVisual result={result} definition={looks} height={280} onDrill={openable} /></Sheet>}
   </div> : null;
   const file: FileSource = { path: `/api/reports/${report.id}/export`, reportId: report.id, body: { dashboard: filters, ...(search ? { search } : {}) }, phi: result?.phi, figures: grouped, records, columns: records && isOwn(view) ? arranged(result!.details!.columns, view).map((c) => c.field) : undefined };
-  const tools = records && result!.details && (
+  const tools = records && result!.details && (!short || search || isOwn(view) || result!.details.total > 5) && (
     <div className="rp-records-tools ss-no-print">
       <Input.Search className="rp-find" allowClear placeholder="Search records" aria-label="Search records" value={asked} onChange={(e) => { setAsked(e.target.value); if (!e.target.value) setSearch(''); }} onSearch={(text) => { setSearch(text.trim()); setPaging((p) => ({ ...p, page: 1 })); }} />
       <ColumnsMenu columns={result!.details.columns} view={view} onChange={setView} />
@@ -154,8 +156,8 @@ function ReportPage({ id }: { id: string }) {
                 {result.partial && <p className="ss-quiet">Only the records you can open are counted here.</p>}
                 {result.recordCount === 0 && !search && !report.totalsOnly && !outside ? <Sheet><NoRows reportId={report.id} things={things} /></Sheet> : <>
                 {answer}
-                {grouped && <Sheet title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={openable} /><NotShownNote result={result} /></Sheet>}
-                {!grouped && <NotShownNote result={result} />}
+                {broken && <Sheet title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={openable} /><NotShownNote result={result} /></Sheet>}
+                {!broken && <NotShownNote result={result} />}
                 {records && <Sheet id="rp-names" title="List" count={result.details!.total} extra={tools}>{table}</Sheet>}
                 </>}
               </div>
