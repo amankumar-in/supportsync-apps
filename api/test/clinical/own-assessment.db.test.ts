@@ -113,7 +113,7 @@ describe('the questions', () => {
     expect(ownAssessment.pages.flatMap((p) => p.sections).flatMap((x) => x.fields).find((f) => f.key === 'hospital_last_30')!.options!.map((o) => o.label)).toEqual(['Yes', 'No', 'Declined to answer']);
     // "Not sure" only where Health Net offers it on the same question.
     const unsure = (version: string) => all.filter((f) => ask({ visit_version: version }).options?.[f.key]?.includes('not_sure') ?? (f.options ?? []).some((o) => o.value === 'not_sure' && !o.showIf)).map((f) => f.key).sort();
-    expect(unsure('adult')).toEqual(['baby_feeding', 'baby_special_care', 'health_dentist_about', 'health_last_doctor_about', 'hospital_er_6_months', 'hospital_stays_6_months', 'learning_told', 'mind_ever_hospital', 'mind_hospital_6_months', 'mind_past_treatment', 'pregnancy_now', 'use_wants_to_talk']); expect(unsure('under_21')).toEqual(['baby_feeding', 'pregnancy_now']);
+    expect(unsure('adult')).toEqual(['baby_feeding', 'baby_special_care', 'health_dentist_about', 'health_last_doctor_about', 'hospital_er_6_months', 'hospital_stays_6_months', 'learning_told', 'mind_hospital_6_months', 'pregnancy_now', 'use_wants_to_talk']); expect(unsure('under_21')).toEqual(['baby_feeding', 'pregnancy_now']);
   });
   it('ask what only one group needs of that group, or where an answer says the same', () => {
     const v = (a: Answers, young = false) => ask({ visit_version: young ? 'under_21' : 'adult', ...a }, young ? { age: 15, sex_at_birth: 'M' } : undefined).visible; const none = v({}); const kid = v({}, true);
