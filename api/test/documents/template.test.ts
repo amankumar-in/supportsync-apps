@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateCondition, evaluateSource, fieldsUsed, parseTemplate, renderTemplate, TemplateError } from '../../src/modules/documents/template.js';
+import { emptyParts, dropEmptyOptional, evaluateCondition, evaluateSource, fieldsUsed, parseTemplate, renderTemplate, TemplateError } from '../../src/modules/documents/template.js';
 
 const TODAY = '2026-12-20';
 const data = {
@@ -113,5 +113,22 @@ describe('template merge language', () => {
     expect(evaluateSource('{{member.last_name}}, {{member.first_name}}', data, TODAY)).toBe('Rivera, ZZTEST Alex');
     expect(evaluateSource('member.middle_name', data, TODAY)).toBe('');
     expect(evaluateSource('  ', data, TODAY)).toBe('');
+  });
+});
+
+describe('parts of a letter that say nothing', () => {
+  it('names a heading with nothing under it and an empty list item', () => {
+    expect(emptyParts('Dear Ana,\n\n**Why**\n\n\n**Who can help you now**\n- \n\nCall us.')).toEqual(['Why', 'Who can help you now']);
+  });
+  it('passes a finished letter, a title over a subheading and a rule line', () => {
+    expect(emptyParts('# Notice\n\n## Your rights\nYou can ask.\n\n**Why**\nYou moved.\n- One clinic\n\n---\n1. First')).toEqual([]);
+  });
+  it('names a bold label that was left without its answer', () => {
+    expect(emptyParts('**Date and time:** \n\n**Where:** \n\n**With:** Dana\n\n**What to bring:** \n\nCall us.')).toEqual(['Date and time', 'Where']);
+    expect(emptyParts('**Date and time:** Monday\n\n**Where:**\nOur office\n\n**With:** Dana')).toEqual([]);
+  });
+  it('leaves out a part that may be empty', () => {
+    expect(dropEmptyOptional('**With:** Dana\n\n**What to bring:** \n\nCall us.')).toBe('**With:** Dana\n\nCall us.');
+    expect(dropEmptyOptional('**What to bring:**\nYour card\n\nCall us.')).toBe('**What to bring:**\nYour card\n\nCall us.');
   });
 });

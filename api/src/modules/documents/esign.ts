@@ -62,7 +62,7 @@ import {
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { assertOffered } from '../setup/offered.js';
 import { assertWordingApproved, getTemplate } from './templates.js';
-import { renderTemplate } from './template.js';
+import { dropEmptyOptional, emptyParts, emptySentence, renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
 
 // ---------- Settings ----------
@@ -328,13 +328,15 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     } else {
       const data = await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null });
       const merged = renderTemplate(template.body!, data, String(data.today));
+      const empty = emptyParts(merged.text); if (empty.length) throw badRequest(`${emptySentence(template.name, empty)} Write it on the template, or make the letter first, write it there and send that file for signature.`);
+      const body = dropEmptyOptional(merged.text);
       const relation = await relationWords(ctx.agency.id);
       const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);
-      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
+      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
       const today = todayIn(ctx.agency.timezone);
       const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
-      document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? UNNAMED, kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
-      explanation = { ...explain, font_size: template.font_size ?? 11, anchors, template_body_sha256: sha256Of(Buffer.from(template.body!, 'utf8')), words: { body: merged.text, closing: null, questions: [] } };
+      document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? UNNAMED, kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: body, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
+      explanation = { ...explain, font_size: template.font_size ?? 11, anchors, template_body_sha256: sha256Of(Buffer.from(template.body!, 'utf8')), words: { body, closing: null, questions: [] } };
     }
     await query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [template.id, ctx.agency.id]);
   } else if (input.text) {

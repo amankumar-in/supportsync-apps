@@ -14,7 +14,7 @@ import { formSets } from '../planforms/maps.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
-import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
+import { dropEmptyOptional, emptyParts, emptySentence, evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
 import { assertOffered } from '../setup/offered.js';
 import { sampleMergeData } from './sample.js';
@@ -70,14 +70,15 @@ function fillsOnlyGaps(marked: string, words: string, short: boolean): boolean {
   return ends.has(said.length);
 }
 
-export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false, words?: string): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held']; ownWords: boolean }> {
+export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false, words?: string, filed = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held']; ownWords: boolean }> {
   if (!template.body?.trim()) throw badRequest('This template has no text yet.');
   const data = (sample ? await sampleMergeData(ctx) : await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null })) as Record<string, unknown>;
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);
   // The words as the person finished them on screen, where they did.
-  const final = words ?? merged.text;
+  // A part that may be empty stays on screen, to be written in, and is not in the filed letter.
+  const final = filed ? dropEmptyOptional(words ?? merged.text) : words ?? merged.text;
   // The server compares, whatever the screen allowed: a changed document to sign is refused, a changed letter is filed as the writer's own words and names no approved version.
   const ownWords = words !== undefined && !fillsOnlyGaps(renderTemplate(template.body, { ...data, _mark_gaps: true }, String(data.today)).text, words, binds(template as Record<string, unknown>));
   if (ownWords && binds(template as Record<string, unknown>)) throw badRequest('This is a document to sign. Fill in its gaps only; the approved words stay as they are.');
@@ -108,9 +109,10 @@ export async function generateLetter(ctx: Ctx, templateId: string, input: Genera
   if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
   await assertOffered(ctx, template, input); await assertWordingApproved(ctx, template, input);
-  const { pdf, text, missing, ownWords } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text);
+  const { pdf, text, missing, ownWords } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text, true);
   // A finished PDF cannot be corrected, so a gap never goes into one.
   if (input.text !== undefined && /\[[^\]\n]+\]/.test(input.text)) throw badRequest('Fill in or remove what stands in square brackets.');
+  const empty = emptyParts(text); if (empty.length) throw badRequest(`${emptySentence(template.name, empty)} Write it in the text, or remove the heading.`);
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {
     name: `${input.name?.trim() || (ownWords ? 'Letter' : template.name)} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
