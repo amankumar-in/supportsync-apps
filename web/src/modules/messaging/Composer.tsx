@@ -7,7 +7,7 @@ import { AiWords, type Ask } from './AiWords';
 import { useQuery } from '@tanstack/react-query';
 import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
-import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, SendOutlined, WarningOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, DownOutlined, EyeOutlined, SendOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -167,18 +167,17 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   // On a phone the messages have the screen; the reply box opens when it is asked for.
   if (phone && !open) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); typeHere(60); }}>{!empty ? `Draft: ${body.trim().slice(0, 60) || files.files[0]?.name}` : channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}<Icon name="edit" /></button></div>;
 
+  // A template goes into the words, so it stands with the files at the foot; where only a template may be sent it is the first thing to choose.
+  const templatePick = (
+        <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} variant={lockedToTemplate ? undefined : 'borderless'} popupMatchSelectWidth={false} className={lockedToTemplate ? 'ss-full' : 'ss-narrow msg-template-select'} value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
+          onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
+  );
   const previewBlocked = Boolean(preview && (preview.checks.some((c) => !c.passed && c.effect === 'block') || preview.reasons.length > preview.checks.filter((c) => !c.passed).length));
   const onKey = (e: React.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } };
   const textProps = { value: body, onKeyDown: onKey, onFocus: () => onTyping(true), onBlur: () => onTyping(false), 'aria-label': channel === 'note' ? 'Internal note' : 'Message' };
 
   return (
     <div className={`msg-composer ${channel === 'note' ? 'msg-composer-note' : ''}`} ref={box}>
-      <div className="l-mid l-flex l-wrap l-g8">
-        <Segmented<Channel> size="small" value={channel} onChange={pick} className="msg-channel-picker" aria-label="Channel"
-          options={detail.channels.map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : o.reasons[0]}><span className="msg-channel-option">{channelIcon(o.channel)} <span className="msg-channel-word">{o.label}</span></span></Tooltip> }))} />
-        {phone && <Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { void draft.flush(); setOpen(false); }} />}
-        {unavailable.length > 0 && !noWay && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
-      </div>
       {noWay && (
         <div className="l-grid l-small l-g6 l-mt8" role="note">
           <strong>{detail.person?.name ?? 'This person'} can’t be written to right now.</strong>
@@ -212,19 +211,25 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       )}
       {shared.map((d) => (d.id === draft.draft?.id ? null : <div key={d.id} className="msg-hint msg-hint-info"><Icon name="edit" /> <span>{d.user_name} shared a draft. {empty && <Button type="link" size="small" onClick={() => load(d)}>Open draft</Button>}</span></div>))}
       {answered && <div className="msg-hint msg-hint-warn" role="alert"><WarningOutlined /> <span>{answered.author_name} replied at {zoned(answered.created_at).format('h:mm A')}, after you began writing.</span></div>}
-      <div className="msg-composer-tools l-flex l-wrap l-g8">
-        <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
-          onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
+      <div className="msg-box">
+      <div className="msg-box-top">
+        <Segmented<Channel> value={channel} onChange={pick} className="msg-channel-picker" aria-label="Channel"
+          options={detail.channels.map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : o.reasons[0]}><span className="msg-channel-option">{channelIcon(o.channel)} <span className="msg-channel-word">{o.label}</span></span></Tooltip> }))} />
+        {phone && <Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { void draft.flush(); setOpen(false); }} />}
+        {unavailable.length > 0 && !noWay && <Button type="text" size="small" className="msg-why-shut" onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
+      </div>
+      <div className="msg-box-how">
+        {lockedToTemplate && templatePick}
         {outside && !secure && (
-          <Select<Purpose> size="small" value={purpose} onChange={(p) => { setPurpose(p); setPreview(null); }} className="msg-purpose-select" aria-label="Purpose" disabled={Boolean(detail.thread.sensitive)}
+          <Select<Purpose> variant="borderless" popupMatchSelectWidth={false} value={purpose} onChange={(p) => { setPurpose(p); setPreview(null); }} className="ss-narrow" aria-label="Purpose" disabled={Boolean(detail.thread.sensitive)}
             options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />
         )}
         {channel === 'secure' && detail.person?.object === 'member' && (
-          <Select size="small" value={purpose === 'sensitive' ? 'sensitive' : 'operational'} onChange={(v) => setPurpose(v as Purpose)} className="msg-purpose-select" aria-label="Privacy" disabled={Boolean(detail.thread.sensitive)}
+          <Select variant="borderless" popupMatchSelectWidth={false} value={purpose === 'sensitive' ? 'sensitive' : 'operational'} onChange={(v) => setPurpose(v as Purpose)} className="ss-narrow" aria-label="Privacy" disabled={Boolean(detail.thread.sensitive)}
             options={[{ value: 'operational', label: 'Private message' }, { value: 'sensitive', label: 'Sensitive message', title: 'The notice only says “Please call us”. The member confirms who they are before reading. No preview in lists.' }]} />
         )}
         {channel === 'secure' && (
-          <Select size="small" value={promptBy ?? 'none'} onChange={(v) => setPromptBy(v === 'none' ? null : (v as 'auto' | 'sms' | 'email'))} className="msg-purpose-select" aria-label="Notify"
+          <Select variant="borderless" popupMatchSelectWidth={false} value={promptBy ?? 'none'} onChange={(v) => setPromptBy(v === 'none' ? null : (v as 'auto' | 'sms' | 'email'))} className="ss-narrow" aria-label="Notify"
             options={[{ value: 'auto', label: 'Notify by text or email' }, { value: 'sms', label: 'Notify by text' }, { value: 'email', label: 'Notify by email' }, { value: 'none', label: 'Don’t notify' }]} />
         )}
       </div>
@@ -256,8 +261,9 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       {channel !== 'sms' && <FileChips files={files} inWords={channel === 'email' ? picturesIn(doc) : []} ask={channel === 'email' && Boolean(detail.thread.member_id ?? detail.person?.memberId)} />}
       {channel === 'sms' && files.files.length > 0 && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>Texts can’t include files. The files stay in the draft and go by email or secure message.</span></div>}
       <div className="msg-composer-foot">
-        <Space size={4} wrap>
-          {channel !== 'sms' && <AttachButton files={files} word />}
+        <Space size={4}>
+          {channel !== 'sms' && <AttachButton files={files} />}
+          {!lockedToTemplate && !neutral && templates.length > 0 && templatePick}
           {outside && <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Preview" onClick={() => void runPreview()} loading={busy && !preview}><span className="pg-word">Preview</span></Button>}
           {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="l-tiny">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
           {!empty && draft.draft && <Tooltip title="Discard draft"><Button size="small" type="text" icon={<Icon name="trash" />} aria-label="Discard draft" onClick={() => void discard()} /></Tooltip>}
@@ -272,6 +278,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
             <Button type="primary" icon={<DownOutlined />} aria-label="More ways to send" disabled={channel !== 'note' && option?.available === false} />
           </Dropdown>
         </Space.Compact>
+      </div>
       </div>
       <SnoozeDialog open={ask !== null} title={ask === 'later' ? 'Send later' : channel === 'note' ? 'Add note and snooze until' : 'Remind me if no reply by'} ok={ask === 'later' ? 'Schedule' : 'Send'} onClose={() => setAsk(null)} onPick={(iso) => send(ask === 'later' ? { at: iso } : { snooze: iso })} />
       <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title={channel !== 'email' ? 'Preview' : secure ? 'Preview: secure email' : 'Preview: ordinary email, not encrypted'} width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>

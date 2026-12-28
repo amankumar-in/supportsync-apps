@@ -5,7 +5,7 @@
 import { Stopped } from '../../platform/Stopped';
 import { BellOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Dropdown, Input, Pagination, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Dropdown, Input, Pagination, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -19,7 +19,8 @@ import { SnoozeDialog } from './Dialogs';
 import { NoticePhone } from './NoticePhone';
 import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
-import { Icon } from '../../ui/Icon';
+import { Icon, type IconName } from '../../ui/Icon';
+import { States } from '../../platform/Views';
 import { useSize } from '../../ui/size';
 import { Head, Nothing, Page } from '../../ui/Page';
 import '../../styles/messaging.css';
@@ -39,6 +40,9 @@ const TEXT_CHOICES = [{ value: 'off', label: 'No text' }, { value: 'instant', la
 const STATES: Array<[Filter, string]> = [['all', 'All'], ['unread', 'Unread'], ['snoozed', 'Snoozed'], ['archived', 'Archived']];
 /** What kind it is: one word beside the tabs, so that ten tabs are four. */
 const KINDS: Array<[Filter, string]> = [['priority', 'By priority'], ['assigned', 'Assigned to me'], ['mentions', 'Mentions'], ['approvals', 'Approvals'], ['system', 'System'], ['bookmarked', 'Bookmarked']];
+/** What it is about, drawn before the words are read. */
+const SIGNS: Array<[RegExp, IconName]> = [[/^safety|crisis/, 'warning'], [/^task/, 'tasks'], [/^calendar|visit|reminder/, 'calendar'], [/^message/, 'inbox'], [/^chat/, 'chat'], [/^referral|lead/, 'referrals'], [/^authorization/, 'seal'], [/approval/, 'signature'], [/claim|billing/, 'billing'], [/escalation/, 'late'], [/action/, 'todo'], [/automation/, 'automation']];
+const signOf = (n: Notice): IconName => SIGNS.find(([is]) => is.test(n.event && n.event !== 'general' ? n.event : n.kind))?.[1] ?? 'bell';
 function Centre() {
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
@@ -99,7 +103,6 @@ function Centre() {
   const tools = [{ key: 'settings', label: 'Notification settings', onClick: () => navigate('/settings/notifications') }, ...(whole && unread > 0 && phone ? [{ key: 'read', label: 'Mark all as read', onClick: readAll }] : []), ...(whole ? [{ key: 'archive', label: 'Archive all', onClick: archiveAll }] : [])];
   return (<>
     <Head title="Notifications" tab="Notifications" actions={<Dropdown trigger={['click']} menu={{ items: tools }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>} />
-    <Tabs activeKey={kind ? 'all' : filter} onChange={pick} items={STATES.map(([key, label]) => ({ key, label: key === 'unread' && data?.unread && filter !== 'archived' ? `${label} (${data.unread})` : label }))} />
     <div className={`ss-list-toolbar notice-bar${selected.length ? ' is-picked' : ''}`}>
       {selected.length > 0 ? <>
         <span className="msg-quiet">{selected.length} selected</span>
@@ -108,20 +111,22 @@ function Centre() {
         <Button type="text" onClick={() => setSnoozing(selected)}>Snooze</Button>
         <Button type="text" onClick={() => void update({ ids: allOf(selected), archived: filter !== 'archived' }, filter === 'archived' ? 'Unarchived' : 'Archived')}>{filter === 'archived' ? 'Unarchive' : 'Archive'}</Button>
       </> : <>
+        <States keeps value={kind ? 'all' : filter} go={pick} options={STATES.map(([value, label]) => ({ value, label, count: value === 'unread' ? unread : undefined }))} />
       <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [kind ? filter : 'all'], onClick: ({ key }) => pick(key), items: [{ key: 'all', label: 'All kinds' }, { type: 'divider' as const }, ...KINDS.map(([key, label]) => ({ key, label }))] }}>
           <Button type="text" icon={<Icon name="filter" />} className={kind ? 'ls-on' : undefined}>{kind ? kind[1] : 'All kinds'}</Button>
         </Dropdown>
-        {(people.length > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />}
+        {(people.length > 1 || from) && <Select className="ss-narrow notice-from" variant="borderless" popupMatchSelectWidth={false} aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />}
         {whole && unread > 0 && !phone && <span className="l-flex l-g4 l-push"><Button type="text" icon={<Icon name="check" />} onClick={readAll}>Mark all as read</Button></span>}
       </>}
     </div>
-    {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <Nothing title="No notifications" /> : (
-      days.map(({ day, rows }) => (<section key={day ?? 'all'} className="notice-day" aria-label={day ?? 'Notifications'}>
-      {day && <h2>{day}</h2>}
+    {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <section className="pg-panel"><Nothing title={filter === 'unread' ? 'You have read everything' : 'No notifications'} sign={filter === 'unread' ? 'check' : 'bell'} /></section> : (
+      days.map(({ day, rows }) => (<section key={day ?? 'all'} className="pg-panel notice-day" aria-label={day ?? 'Notifications'}>
+      {day && <header><h2>{day}</h2></header>}
       <ul className="notice-list">
         {rows.map((n) => (
-          <li key={n.id} className={`notice-row ${n.read_at ? '' : 'is-new'}`}>
-            <Checkbox checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
+          <li key={n.id} className={`notice-row ${n.read_at ? '' : 'is-new'} ${n.severity === 'urgent' ? 'is-urgent' : ''} ${selected.includes(n.id) ? 'is-picked' : ''}`}>
+            <span className="notice-sign" aria-hidden><Icon name={signOf(n)} size={20} /></span>
+            <Checkbox className="notice-pick" checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
             <div className="notice-words l-min0 l-any">
               <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{n.title}</button>
               {n.body && <p>{n.body}</p>}
@@ -224,7 +229,7 @@ export function NotificationsPage() {
   if (params.get('tab') === 'preferences') return <Navigate to="/settings/notifications" replace />;
   if (params.get('tab') === 'messaging') return <Navigate to="/settings/signature" replace />;
   return (
-    <Page className="notice-page">
+    <Page cards className="notice-page">
       <Centre />
     </Page>
   );

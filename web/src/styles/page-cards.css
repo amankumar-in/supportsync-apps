@@ -34,7 +34,7 @@
 /* A page of one table or one record on the same ground (ui/Page.tsx, sheet): its columns are the cards, and what a table can show stands over it as pills. */
 .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)) { box-sizing: border-box; padding: var(--ss-20) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 /* A record of sections where each one is a card (ui/Page.tsx, parts). What the page is about in money stands above them in large figures (ui/Page.tsx, Sums). */
-.pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .bl-sheet-of, .ant-table-wrapper), .pg-cards.is-parts .pg-main > :is(.pg-section, .ant-tabs, .pg-fold), .pg-cards.is-parts .pg-side > .pg-block { box-sizing: border-box; min-width: 0; margin: 0; padding: var(--ss-16) var(--cd-pad) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .bl-sheet-of, .ant-table-wrapper), .pg-cards.is-parts .pg-main > :is(.pg-section, .ant-tabs, .pg-fold, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { box-sizing: border-box; min-width: 0; margin: 0; padding: var(--ss-16) var(--cd-pad) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 .pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums, .ant-table-wrapper) { margin-bottom: var(--ss-16); }
 .pg-cards.is-parts > .pg-section:last-child { margin-bottom: 0; }
 .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-16); }
@@ -171,7 +171,8 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards .pg-columns, .pg-cards :is(.pg-main, .pg-side) { gap: var(--ss-8); }
   .pg-cards .pg-panel, .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)), .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: auto; margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
   .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: calc(100% + var(--ss-pad) * 2); }
-  .pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .bl-sheet-of, .ant-table-wrapper), .pg-cards.is-parts .pg-main > :is(.pg-section, .ant-tabs, .pg-fold), .pg-cards.is-parts .pg-side > .pg-block { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
+  .pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .bl-sheet-of, .ant-table-wrapper), .pg-cards.is-parts .pg-main > :is(.pg-section, .ant-tabs, .pg-fold, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
+  .pg-cards.is-parts > .ant-table-wrapper, .pg-cards.is-parts .pg-main > .ant-table-wrapper { width: auto; max-width: none; }
   .pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums) { margin-bottom: var(--ss-8); } .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-8); }
   .pg-cards.is-parts { --cd-pad: var(--ss-pad); }
   .pg-cards.is-parts > .ss-view-tabs { margin-bottom: 0; } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-nav { margin-bottom: var(--ss-8); } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: var(--ss-16); }

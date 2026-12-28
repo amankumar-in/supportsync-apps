@@ -5,14 +5,17 @@ import { Stopped } from '../../platform/Stopped';
 import { Presence } from '../../platform/Presence';
 import { ArrowLeftOutlined, BellOutlined, CommentOutlined, DeleteOutlined, EditOutlined, IdcardOutlined, LockOutlined, MoreOutlined, NumberOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, SmileOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Avatar, Badge, Button, Drawer, Dropdown, Empty, Form, Grid, Input, List, Mentions, Modal, Popover, Result, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography, Upload } from 'antd';
+import { Alert, App, Badge, Button, Drawer, Dropdown, Form, Grid, Input, List, Mentions, Modal, Popover, Result, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography, Upload } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { initials, zoned } from '../../lib/format';
+import { count, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { Drop } from '../../ui/Drop';
+import { Face } from '../../ui/Face';
+import { Icon } from '../../ui/Icon';
+import { Nothing } from '../../ui/Page';
 import { Attachments } from './Bits';
 import { type Attachment, dayLabel, encodeMentions, errorText, fileSize, fullWhen, mentionParts, uploadFile } from './data';
 import { announce } from '../../lib/announce';
@@ -79,7 +82,8 @@ function Writer({ channelId, parentId, placeholder, onPosted }: { channelId: str
   return (
     // A file dragged in or a picture pasted is attached, as in any chat.
     <div className="chat-writer" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); [...e.dataTransfer.files].forEach(add); } }} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); [...e.clipboardData.files].forEach(add); } }}>
-      <Mentions value={body} onChange={setBody} autoSize={{ minRows: 1, maxRows: 8 }} placeholder={placeholder} aria-label={placeholder} options={people.map((p) => ({ value: p.name, label: p.name }))}
+      <div className="msg-box">
+      <Mentions value={body} onChange={setBody} autoSize={{ minRows: 2, maxRows: 8 }} placeholder={placeholder} aria-label={placeholder} options={people.map((p) => ({ value: p.name, label: p.name }))}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !document.querySelector('.ant-mentions-dropdown:not(.ant-mentions-dropdown-hidden)')) { e.preventDefault(); void send(); } }} />
       {(files.length > 0 || linked.length > 0) && <div className="l-flex l-wrap l-g4">
         {linked.map((r) => <Tag key={r.id} closable onClose={() => setLinked((x) => x.filter((y) => y.id !== r.id))} icon={<IdcardOutlined />}>{r.name}</Tag>)}
@@ -90,6 +94,7 @@ function Writer({ channelId, parentId, placeholder, onPosted }: { channelId: str
         {can('member.view') && <Button type="text" icon={<IdcardOutlined />} onClick={() => setLinking(true)}>Member</Button>}
         {parentId ? <span className="chat-writer-tip l-push" /> : <span className="msg-quiet chat-writer-tip l-push">Enter to send, Shift + Enter for a new line</span>}
         <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={empty}>Send</Button>
+      </div>
       </div>
       <Modal title="Link a member" open={linking} onCancel={() => setLinking(false)} footer={null} destroyOnHidden>
         <LookupInput object="member" placeholder="Search by name" onPick={(name) => { pickedName.current = name ?? ''; }} onChange={(v) => { const id = v as string | null; if (id) { setLinked((x) => (x.some((y) => y.id === id) ? x : [...x, { id, name: pickedName.current }])); setLinking(false); } }} />
@@ -121,7 +126,7 @@ function MessageRow({ m, me, records, readOnly, found, onChanged, onThread, inTh
   if (m.deleted_at) return <li ref={row} className="chat-message chat-message-deleted"><span className="msg-quiet">Message deleted</span></li>;
   return (
     <li ref={row} className={`chat-message ${found ? 'chat-message-found' : ''}`}>
-      <Avatar size={32} className="msg-avatar">{initials(name)}</Avatar>
+      <Face name={name} />
       <div className="l-grow l-min0">
         <div className="chat-message-head"><strong>{name}</strong><time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time>{m.edited_at ? <span className="msg-quiet">(edited)</span> : null}</div>
         {editing !== null
@@ -190,7 +195,7 @@ function Stream({ channel, parentId, around, me, onThread, onLatest }: { channel
   return (
     <>
       <div className="chat-scroll" ref={scroller} tabIndex={0} aria-label="Messages" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
-        {isLoading ? <Skeleton active className="msg-pad" /> : error ? <Stopped error={error} /> : messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
+        {isLoading ? <Skeleton active className="msg-pad" /> : error ? <Stopped error={error} /> : messages.length === 0 ? <Nothing title="No messages yet" sign="chat" /> : (
           <>
             {more && <div className="chat-more"><Button type="link" loading={loading} onClick={() => void loadEarlier()}>Show earlier messages</Button></div>}
             <ol className="chat-list" aria-live="polite" aria-relevant="additions">{days.map((g) => <li key={g.day}><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div><ol className="chat-list">{g.items.map((m) => <MessageRow key={m.id} m={m} me={me} records={records} readOnly={readOnly} found={m.id === around} onChanged={() => { setEarlier(null); void refetch(); }} onThread={onThread} inThread={Boolean(parentId)} />)}</ol></li>)}</ol>
@@ -262,18 +267,19 @@ function StaffChat() {
   const colleagues = meta.people.filter((p) => !p.outside_auditor).map((p) => p.id).filter((id) => id !== me);
 
   const row = (c: Channel) => (
-    <li key={c.id}><button type="button" className={`msg-view ${c.id === openId ? 'msg-view-active' : ''} ${c.unread && !c.muted ? 'chat-unread' : ''}`} onClick={() => open(c.id)} aria-current={c.id === openId ? 'page' : undefined}>
-      <span className="chat-channel-name">{c.kind === 'dm' ? <Badge dot={Boolean(other(c) && present.has(other(c)!))} color="var(--ant-color-success)"><Avatar size={18} className="msg-avatar">{initials(titleOf(c))}</Avatar></Badge> : c.is_private ? <LockOutlined /> : <NumberOutlined />} {titleOf(c)}{!c.joined ? <span className="msg-quiet"> (not joined)</span> : null}</span>
-      {c.mentions > 0 ? <Badge count={c.mentions} size="small" /> : c.unread > 0 && !c.muted ? <Badge count={c.unread} size="small" color="var(--ant-color-text-quaternary)" /> : null}
+    <li key={c.id} className={`msg-row chat-row ${c.id === openId ? 'msg-row-active' : ''} ${c.unread && !c.muted ? 'msg-row-unread' : ''}`}><button type="button" className="msg-row-button" onClick={() => open(c.id)} aria-current={c.id === openId ? 'page' : undefined}>
+      <span className="msg-row-face">{c.kind === 'dm' ? <Badge dot={Boolean(other(c) && present.has(other(c)!))} offset={[-4, 28]} color="var(--ant-color-success)"><Face name={titleOf(c)} /></Badge> : <span className="chat-sign">{c.is_private ? <Icon name="lock" /> : <NumberOutlined />}</span>}</span>
+      <span className="msg-row-top"><span className="msg-row-who">{titleOf(c)}</span>{c.mentions > 0 ? <Badge count={c.mentions} /> : c.unread > 0 && !c.muted ? <Badge count={c.unread} color="var(--ss-coral)" /> : null}</span>
+      <span className="msg-row-first l-cut">{!c.joined ? 'Not joined' : c.topic || (c.kind === 'dm' ? (other(c) && present.has(other(c)!) ? 'Active now' : 'Direct message') : count(c.members.length, 'person', 'people'))}</span>
     </button></li>
   );
   const sidebar = (
-    <nav className="msg-views chat-sidebar" aria-label="Channels and direct messages">
-      <Button icon={<SearchOutlined />} block onClick={() => { setTerm(''); setDialog('search'); }}>Search chat</Button>
-      <div className="chat-side-head"><Typography.Text type="secondary" className="msg-views-label">Channels</Typography.Text><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setDialog('channel'); }} aria-label="New channel" /></div>
-      <ul className="l-list l-grid l-g2">{all.filter((c) => c.kind === 'channel').map(row)}</ul>
-      <div className="chat-side-head"><Typography.Text type="secondary" className="msg-views-label">Direct messages</Typography.Text><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { setDmUsers([]); setDialog('dm'); }} aria-label="New direct message" /></div>
-      <ul className="l-list l-grid l-g2">{all.filter((c) => c.kind === 'dm').map(row)}</ul>
+    <nav className="chat-sidebar" aria-label="Channels and direct messages">
+      <Button icon={<SearchOutlined />} className="chat-search" onClick={() => { setTerm(''); setDialog('search'); }}>Search chat</Button>
+      <div className="chat-side-head"><h2>Channels</h2><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setDialog('channel'); }} aria-label="New channel" /></div>
+      <ul className="l-list">{all.filter((c) => c.kind === 'channel').map(row)}</ul>
+      <div className="chat-side-head"><h2>Direct messages</h2><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { setDmUsers([]); setDialog('dm'); }} aria-label="New direct message" /></div>
+      <ul className="l-list">{all.filter((c) => c.kind === 'dm').map(row)}</ul>
       {all.filter((c) => c.kind === 'dm').length === 0 && <Typography.Text type="secondary" className="chat-side-empty">No direct messages</Typography.Text>}
       {old.length > 0 && <Button type="link" className="chat-side-empty" onClick={() => setDialog('archived')}>Archived channels ({old.length})</Button>}
     </nav>
@@ -304,7 +310,8 @@ function StaffChat() {
         <section className="chat-main" aria-label={titleOf(current)}>
           <header className="chat-head">
             {phone && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => open(null)} aria-label="Back to channels" />}
-            <div className="l-grid l-grow l-min0"><Typography.Title level={5} className="msg-conv-subject">{current.kind === 'dm' ? titleOf(current) : `#${current.name}`}</Typography.Title>{other(current) ? <Typography.Text type="secondary">{present.has(other(current)!) ? 'Active now' : 'Not active'}</Typography.Text> : null}{current.topic ? <Typography.Text type="secondary" ellipsis>{current.topic}</Typography.Text> : null}</div>
+            {current.kind === 'dm' ? <Face name={titleOf(current)} /> : <span className="chat-sign">{current.is_private ? <Icon name="lock" /> : <NumberOutlined />}</span>}
+            <div className="l-grid l-grow l-min0"><Typography.Title level={5} className="chat-title">{current.kind === 'dm' ? titleOf(current) : current.name}</Typography.Title>{other(current) ? <Typography.Text type="secondary">{present.has(other(current)!) ? 'Active now' : 'Not active'}</Typography.Text> : null}{current.topic ? <Typography.Text type="secondary" ellipsis>{current.topic}</Typography.Text> : null}</div>
             <Space size={4}>
               <Tooltip title="People"><Button icon={<TeamOutlined />} onClick={() => { setAddUser(undefined); setDialog('members'); }} aria-label={`People, ${current.members.length}`}>{current.members.length}</Button></Tooltip>
               {current.joined && !current.archived_at && <Tooltip title={current.muted ? 'Notifications off' : 'Notifications on'}><Button icon={<BellOutlined />} type={current.muted ? 'dashed' : 'default'} onClick={() => void patchChannel({ muted: !current.muted }, current.muted ? 'Notifications on' : 'Muted. You still hear when someone mentions you.')} aria-label={current.muted ? 'Turn notifications on' : 'Turn notifications off'} /></Tooltip>}
@@ -313,7 +320,7 @@ function StaffChat() {
           </header>
           {current.joined ? <Stream key={`${current.id}:${around ?? ''}`} channel={current} around={around} me={me} onThread={setThread} onLatest={() => open(current.id)} /> : <Result title={`Not joined #${current.name}`} extra={<Button type="primary" onClick={() => void patchChannel({ join: true }, 'Joined')}>Join channel</Button>} />}
         </section>
-      ) : !phone && <section className="chat-main msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversation selected" /></section>}
+      ) : !phone && <section className="chat-main msg-conversation-empty"><Nothing title="No conversation selected" sign="chat">Choose a channel or a person.</Nothing></section>}
 
       <Drawer title="Thread" open={Boolean(thread)} onClose={() => setThread(null)} size="default" destroyOnHidden className="chat-thread-drawer">
         {thread && current && <div className="chat-thread"><Stream channel={current} parentId={thread.id} me={me} /></div>}
@@ -348,7 +355,7 @@ function StaffChat() {
       </Modal>
       <Modal title="People" open={dialog === 'members'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
         <List size="small" dataSource={current?.members ?? []} renderItem={(u) => (
-          <List.Item actions={current?.kind === 'channel' && u !== me && keeper && !isGeneral(current) && !current.archived_at ? [<Button key="x" size="small" type="link" danger onClick={() => void patchChannel({ removeMembers: [u] }, 'Removed')}>Remove</Button>] : u !== me ? [<Button key="m" size="small" type="link" onClick={() => void startDm([u])}>Message</Button>] : undefined}><Space><Presence userId={u}><Avatar size="small" className="msg-avatar">{initials(personName(u))}</Avatar></Presence>{personName(u)}{u === me ? <span className="msg-quiet">(you)</span> : present.has(u) ? <span className="msg-quiet">active now</span> : null}</Space></List.Item>
+          <List.Item actions={current?.kind === 'channel' && u !== me && keeper && !isGeneral(current) && !current.archived_at ? [<Button key="x" size="small" type="link" danger onClick={() => void patchChannel({ removeMembers: [u] }, 'Removed')}>Remove</Button>] : u !== me ? [<Button key="m" size="small" type="link" onClick={() => void startDm([u])}>Message</Button>] : undefined}><Space><Presence userId={u}><Face name={personName(u)} size="small" /></Presence>{personName(u)}{u === me ? <span className="msg-quiet">(you)</span> : present.has(u) ? <span className="msg-quiet">active now</span> : null}</Space></List.Item>
         )} />
         {current?.kind === 'channel' && current.joined && !current.archived_at && !isGeneral(current) && <Space.Compact className="ss-full ss-gap-top"><UserInput only={colleagues.filter((id) => !current.members.includes(id))} value={addUser} onChange={(v) => setAddUser(v as string | undefined)} /><Button type="primary" disabled={!addUser} onClick={() => void patchChannel({ addMembers: [addUser] }, 'Added').then(() => setAddUser(undefined))}>Add person</Button></Space.Compact>}
       </Modal>
