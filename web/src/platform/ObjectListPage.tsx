@@ -452,6 +452,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
         content={(
           <div className="fl-panel">
             {look && <LookPicks plain={!wide} picks={match === 'and' ? picks : []} filters={filters} onChange={put} first={listSwitchFor(object)} last={!wide && layoutPick ? layoutPick : undefined} />}
+            {!look && inName && layoutPick && <div className="fl-picks"><div><span>Layout</span>{layoutPick}</div></div>}
             <FilterBuilder inPanel lines={inName} start={!look} object={object} filters={others} match={match} within={within} onChange={(f, m, w) => { setFilters([...filters.filter((x) => !others.includes(x)), ...f]); setMatch(m); setWithin(w); setPage(1); }} />
             {look && wide && <Button type="text" className="fl-columns" icon={<Icon name="columns" />} onClick={() => { setFilterOpen(false); setPickingColumns(true); }}>Columns</Button>}
           </div>
@@ -473,7 +474,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       <span className="ls-sort-slot" />
 </>}
       <span className="ss-toolbar-spacer" />
-      {layoutPick}
+      {!inName && layoutPick}
       {columnsDrop}
       {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
       {(embedded || !inBar) && more}

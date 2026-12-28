@@ -80,7 +80,7 @@
   .lk-stage { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; white-space: nowrap; }
   .lk-step { min-height: 20px; line-height: 20px; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* When and what are one text of two lines at most. */
-  .lk-card .lk-step > .ls-next { display: block; line-height: 20px; }
+  .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-step > .ls-next { display: block; line-height: 20px; }
   .lk-card .lk-step > .ls-next > :is(span, small) { display: inline; white-space: normal; overflow: visible; font-weight: 400; }
   .lk-card .lk-step > .ls-next > small { margin-inline-end: 6px; font-size: inherit; font-weight: 600; }
   .lk-line { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
@@ -108,7 +108,7 @@
 /* Groups, to-dos, duplicates and authorizations: chips over one card, which begins with its search. */
 .ml-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .ml-tools > .cd-chips { flex: 1 1 100%; }
-@media (max-width: 600px) { .ml-people .lk-words > b { overflow-wrap: anywhere; } .lk-card .dt-empty { padding-inline: 0; }
+@media (max-width: 600px) { .ml-people .lk-words > b { overflow-wrap: anywhere; } .lk-card .dt-empty { padding: 0; }
   /* The second line of a person's row stands under the name, not under the face; the face stands beside both. */
   .lk-card .ml-people.ss-short tbody > tr > td[data-place='first'] .lk-who { min-height: 0; }
   .lk-card .ml-people.ss-short tbody > tr > td[data-place='first'] .ss-face { margin-block: 0 -20px; }

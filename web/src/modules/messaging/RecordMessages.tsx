@@ -60,7 +60,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
     end: shortWhen(t.last_message_at ?? t.created_at), actions: <MoreActions label={`More for ${t.subject}`} items={[{ key: 'o', label: 'Open', onClick: () => put('conversation', t.id) }, { key: 'i', label: 'Open in the Inbox', onClick: () => void navigate(`/inbox?c=${t.id}`) }]} />,
   });
   const more = member && can('conversation.create') ? [{ key: 'd', label: 'Talk about it with the team', onClick: () => setDiscussing(true) }, ...(can('disclosure.create') ? [{ key: 's', label: 'Send a secure summary to somebody outside', onClick: () => setSumming(true) }] : [])] : [];
-  const tools = <>{mayWrite && <Button type="primary" icon={<Icon name="chat" />} onClick={write}>Write a message</Button>}{more.length > 0 && <MoreActions items={more} />}</>;
+  const tools = <>{mayWrite && <Button type="primary" icon={<Icon name="plus" />} onClick={write}>Write a message</Button>}{more.length > 0 && <MoreActions items={more} />}</>;
   const l = log.data; const seldom: Array<{ part: Part; n: number; icon: IconName; note: string }> = l ? [
     { part: 'stopped', n: l.blocked.length, icon: 'failed', note: 'What was not sent, and the reason' }, ...(member ? [{ part: 'other' as const, n: l.other.length, icon: 'bell' as const, note: 'Reminders and other messages of the system' }, { part: 'calls' as const, n: l.calls.length, icon: 'phone' as const, note: 'In and out' }] : []), { part: 'consent', n: l.consent.length, icon: 'hand', note: 'When the person said stop, and when they came back' },
   ] : [];

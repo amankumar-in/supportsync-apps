@@ -115,7 +115,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
           { key: 'report', label: <Link to={`/o/member/${memberId}/notes-report`}>Notes report</Link> }, ...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setOpen('print') }] : []),
           ...(can('notes.psychotherapy') ? [{ key: 'psychotherapy', label: <Link to="/notes?tab=psychotherapy">Psychotherapy notes</Link> }] : []),
         ]} />
-        {writes && <Link to={start}><Button type="primary">Write note</Button></Link>}
+        {writes && <Link to={start}><Button type="primary" icon={<Icon name="plus" />}>Write note</Button></Link>}
       </PlaceActions>
       <ListCase memberId={memberId} />
       {top.length > 0 && <Panel title="Waiting for you"><Rows label="Waiting for you" items={top.map((n, i) => ({ ...row(n), next: i === 0, past: false, title: n.status === 'draft' ? `${n.returned_at ? 'Change' : 'Finish'} your note of ${formatDate(n.service_date)}` : `Co-sign ${n._labels?.author_id ? `${n._labels.author_id}’s` : 'the'} note of ${formatDate(n.service_date)}`, note: <span className="mpn-lines"><span className="mpn-words">{(n.returned_at && n.return_comment) || firstWords(n) || 'Nothing is written yet'}</span><span>{label('note_type', n.type)}</span></span> }))} /></Panel>}

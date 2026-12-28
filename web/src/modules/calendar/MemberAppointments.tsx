@@ -81,7 +81,7 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
       end: open ? <Status tone="warn">Nobody said how it went</Status> : e.status === 'completed' ? (e.note_id ? 'Has a note' : <Status tone="warn">No note</Status>) : state(e), actions: <Acts get={get} event={e} label={kind(e)} after={open} /> };
   };
   const planned = next && (day(next) === today || GOING.includes(next.status)); const step = planned ? get(next).primary : null; const wantsDay = requests.length + waits.length + recalls.length;
-  const button = mayBook && <Button type={step ? 'default' : 'primary'} icon={<Icon name="calendar" />} onClick={() => book()}>Book visit</Button>;
+  const button = mayBook && <Button type={step ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => book()}>Book visit</Button>;
   let body: ReactNode;
   if (q.isPending) body = <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   else if (q.error) body = <Panel><Nothing title="The visits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel>;

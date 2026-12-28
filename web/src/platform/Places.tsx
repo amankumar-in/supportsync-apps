@@ -57,6 +57,9 @@ function List({ places, at, states, href, onGo, name }: { places: Place[]; at: P
 export function Places({ object, record, places, shut, tab, sub, side, name }: { object: string; record: RecordRow; places: Place[]; /** The place that was asked for and that this person's role does not open. */ shut?: RecordGroup; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
   const useStates = placeStatesOf(object); const states: PlaceStates = useStates(record); const phone = ['phone', 'upright'].includes(useSize());
   const { pathname, key } = useLocation(); const [params] = useSearchParams(); const how = useNavigationType(); const [open, setOpen] = useState(false); const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // On a phone buttons that a sign says (a plus, a phone, dots) stand in the line of the place; one that needs its words has a line of its own.
+  const [signs, setSigns] = useState(false);
+  useLayoutEffect(() => { if (!slot) return undefined; const see = () => setSigns([...slot.querySelectorAll('.ant-btn')].every((b) => b.matches('.ant-btn-icon-only') || b.querySelector("[data-icon='plus'], [data-icon='phone']"))); see(); const watch = new MutationObserver(see); watch.observe(slot, { childList: true, subtree: true }); return () => watch.disconnect(); }, [slot]);
   const { place, alone, at } = placeAsked(places, tab, sub); const first = place === places[0] && !shut; const href = (p: Place, part?: string) => placeHref(pathname, params, p, p === places[0], part);
   const current = shut ? null : place;
   // Going from place to place: the new one begins at its top and a screen reader hears its name. Coming back leaves the page where it was.
@@ -95,7 +98,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
           <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
             <h2 ref={title} tabIndex={-1}>{alone && !shut ? alone.label : seen.label}</h2>
             {!alone && !first && !shut && <PlaceHelp object={object} place={place.key} />}
-            <div ref={setSlot} className="plc-do" />
+            <div ref={setSlot} className={signs ? 'plc-do is-signs' : 'plc-do'} />
           </header>
           {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
           {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
