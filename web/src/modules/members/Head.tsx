@@ -102,8 +102,10 @@ function About({ member }: { member: RecordRow }) {
   return (
     <div className="mh" role="group" aria-label="Member summary">
       <KeptMember member={member} />
+      {/* On a phone the state stands here, so that it shares a line with the mark of danger when the name leaves it no room. */}
+      {phone && <span className="mh-state"><Standing member={member} /></span>}
       <p className="mh-id">
-        {member.date_of_birth ? <span>{age !== null ? <>{phone && age >= 6 ? age : ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}</span> : <span>No date of birth</span>}
+        {member.date_of_birth ? <span>{age !== null ? <>{phone && age >= 6 ? age : ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}{onOverview && <PlaceHelp object="member" place="overview" />}</span> : <span>No date of birth{onOverview && <PlaceHelp object="member" place="overview" />}</span>}
         {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
         {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
         {primary && <span className="mh-dx">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
@@ -114,7 +116,6 @@ function About({ member }: { member: RecordRow }) {
         {Boolean(member.preferred_contact || member.best_time) && <span>Best reached {[member.preferred_contact ? `by ${label('contact_method', member.preferred_contact)?.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
         {allergies && allergies.list.length === 0 && <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
         {Boolean(member.date_of_birth) && age !== null && <span className="mh-born-apart">Born {formatDate(member.date_of_birth)}</span>}
-        {onOverview && <PlaceHelp object="member" place="overview" />}
       </p>
       {harm.length > 0 && (
         <Popover trigger="click" placement="bottomLeft" content={
@@ -234,6 +235,7 @@ function Standing({ member }: { member: RecordRow }) {
   const since = member.status === 'inactive' && member.inactive_on ? ` since ${formatDate(member.inactive_on)}` : '';
   return <Status tone={member.status === 'active' ? 'good' : 'none'}>{option('member_status', member.status)?.label ?? String(member.status)}{since}{why ? `: ${why}` : ''}</Status>;
 }
+const HeadStanding = ({ member }: { member: RecordRow }) => (useSize() === 'phone' ? null : <Standing member={member} />);
 const Photo = ({ member }: { member: RecordRow }) => <MemberPhoto member={member} canEdit={useMeta().can('member.edit')} />;
 
 /** The name as it is said: given name first. Lists keep the family name first, because that is how they are sorted. */
@@ -241,5 +243,5 @@ const said = (member: RecordRow) => [member.preferred_name || member.first_name,
 export const memberHead = (member: RecordRow): RecordHead => ({
   story: 'timeline',
   title: said(member),
-  shown: ['number', 'phone', 'care_manager_id', 'spoken_language', 'written_language', 'interpreter_needed', 'preferred_contact', 'best_time', 'sex_at_birth', 'pronouns', 'safety_flags', 'primary_payer', 'programs', 'case_stages', 'contact_overdue_days'], photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
+  shown: ['number', 'phone', 'care_manager_id', 'spoken_language', 'written_language', 'interpreter_needed', 'preferred_contact', 'best_time', 'sex_at_birth', 'pronouns', 'safety_flags', 'primary_payer', 'programs', 'case_stages', 'contact_overdue_days'], photo: <Photo member={member} />, status: <HeadStanding member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
 });

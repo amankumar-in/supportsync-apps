@@ -34,10 +34,10 @@ function CrisisActions({ crisis, onChanged, inTask }: { crisis: OpenCrisis; onCh
   return (
     <Space wrap size={8}>
       {/* First the call. It also tells the others who is on it; after that, writing down what was done is the next step. */}
-      {!mine && phone && <Button size="small" href={`tel:${crisis.call}`} type={crisis.on_it ? 'default' : 'primary'} icon={<Icon name="phone" />} onClick={() => { if (can('task.edit')) void take(); }}>Call<span className="cr-num"> {phone}</span></Button>}
+      {!mine && phone && <Button size="small" href={`tel:${crisis.call}`} type={crisis.on_it ? 'default' : 'primary'} icon={<Icon name="phone" />} onClick={() => { if (can('task.edit')) void take(); }}><span>Call<span className="cr-num"> {phone}</span></span></Button>}
       {!mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button size="small" type={phone ? 'default' : 'primary'} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>}
       {ends && crisis.on_it && can('task.complete') && <Button size="small" type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
-      {mine && phone && <Button size="small" href={`tel:${crisis.call}`} icon={<Icon name="phone" />}>Call<span className="cr-num"> {phone}</span></Button>}
+      {mine && phone && <Button size="small" href={`tel:${crisis.call}`} icon={<Icon name="phone" />}><span>Call<span className="cr-num"> {phone}</span></span></Button>}
       {ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: [...REASONS, 'Other reason'].map((label) => ({ key: label, label })), onClick: ({ key }) => setOther(key === 'Other reason' ? '' : key) }}><Button size="small" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
       {!inTask && <Link to={on ? taskHere(on, task) : task}>Open task</Link>}
       <Modal open={other !== null} title="False alarm" okText="Close mark" okButtonProps={{ disabled: !other?.trim() }} confirmLoading={busy === 'wrong'} onOk={() => wrong(other!.trim())} onCancel={() => setOther(null)} width={480}>

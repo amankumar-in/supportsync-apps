@@ -61,7 +61,8 @@
 }
 @media (max-width: 600px) {
   /* The head begins at the bar and runs from edge to edge. Under it every part does the same on one white, with a hairline between: no strips of ground, no boxes. */
-  .fr-body > .ss-content:has(.rc-placed) { background: var(--ss-surface); }
+  .fr-body > .ss-content:has(.rc-placed, .rc-coming) { background: var(--ss-surface); }
+  .rc-coming.pg-cards .pg-panel { border-radius: 0; background: none; box-shadow: none; }
   .rc-placed > .pg-head { position: relative; gap: var(--ss-8); margin: calc(var(--ss-pad-top) * -1) calc(var(--ss-pad) * -1) 0; padding: var(--ss-8) var(--ss-pad) var(--ss-12); border-radius: 0; }
   .rc-placed > .rc-notices { gap: 0; margin: 0; }
   .rc-placed > .rc-notices > .pg-notice { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
@@ -76,7 +77,8 @@
   .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-space { column-gap: var(--ss-12) !important; row-gap: 0 !important; }
   :root:root .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-btn.ant-btn-default { padding-inline: 0; }
   .rc-placed .pg-notice.is-line { padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); }
-  .rc-placed .pg-notice.is-line li { min-height: var(--ss-touch); }
+  .rc-placed .pg-notice.is-line li { min-height: var(--ss-touch); gap: var(--ss-8); }
+  :root:root .rc-placed .pg-notice.is-line .pg-notice-do .ant-btn.ant-btn-default { padding-inline: var(--ss-4); }
   .rc-placed .pg-notice.is-line li > div:first-of-type > span { display: none; }
   .pg-notice-rest { min-height: var(--ss-touch); }
   .rc-placed .plc { gap: 0; }
@@ -100,12 +102,12 @@
   /* Three equal buttons with their words; the dots stand at the name. */
   .rc-placed > .pg-head > .pg-actions { flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .rc-placed > .pg-head > .pg-actions > .ant-btn-icon-only { position: absolute; inset: 2px var(--ss-4) auto auto; }
-  /* The dots stand at the end of the name's line and hold the star too. A long name or status takes a second line. */
-  .rc-placed > .pg-head .pg-title { padding-inline-end: var(--ss-32); }
+  /* The dots stand at the end of the name's line and hold the star too; the facts under it run on to the margin. */
+  .rc-placed > .pg-head .pg-head-words { gap: 2px var(--ss-8); padding-inline-end: var(--ss-32); }
   .rc-placed > .pg-head .pg-title > :not(h1) { display: none; }
-  .rc-placed > .pg-head .pg-title > h1 { gap: 0 var(--ss-8); }
-  .rc-placed > .pg-head .pg-status { min-width: 0; }
-  .rc-placed > .pg-head .pg-status > * { height: auto; white-space: normal; line-height: 1.4; }
+  .rc-placed > .pg-head .mh-state { order: 0; display: inline-flex; min-width: 0; }
+  .rc-placed > .pg-head .mh-state > * { height: auto; white-space: normal; line-height: 1.4; }
+  .rc-placed > .pg-head .mh-id { flex: 0 0 calc(100% + var(--ss-32) + var(--ss-16)); margin-inline-end: calc(var(--ss-32) * -1); }
   .rc-placed > .pg-head > .pg-actions :is(a, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: var(--ss-touch); height: var(--ss-touch); padding: 0 var(--ss-8); gap: var(--ss-4); }
 }
