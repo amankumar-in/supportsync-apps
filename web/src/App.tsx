@@ -217,9 +217,9 @@ export function App() {
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/sign-in/sso" element={<SignInSsoPage />} />
-            <Route path="/sign-in/confirm" element={<SignInConfirmPage />} />
+            <Route path="/sign-in/confirm" element={<><ScreenLock /><SignInConfirmPage /></>} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />
-            <Route path="/choose" element={<ChoosePage />} />
+            <Route path="/choose" element={<><ScreenLock /><ChoosePage /></>} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />

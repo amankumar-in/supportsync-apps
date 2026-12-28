@@ -92,6 +92,7 @@ His verdict: nobody in the industry writes like this. Product UI copy must read 
 - (clinical pass) Returned for changes → Returned; Sent for review → Submitted for review; Review and sign → Sign note; Approve and co-sign → Co-sign
 - (clinical pass) Area of need → Care domain; Actions (care plan) → Interventions; In the member’s own words → Member’s words; Who is responsible → Responsible party; How often → Frequency
 - (clinical pass) Referred to → Organization; Sent (date) → Date sent; Basis for sharing → Sharing basis; Given (assessment date) → Date administered; Completed forms → Form responses
+- (sign-in pass) Use face or fingerprint, and two-step where a passkey is meant → Passkey, for staff everywhere; Switch agency, SupportSync console and Member website in the account menu → one list, Go to
 - (clinical pass) Amendment buttons: Add an amendment → Amend note; Start a form → Start form; Start a new version → Create new version; Go back to this version → Restore version
 - (clinical pass) Empty states used: "No notes", "No tasks", "No care team members", "No unsigned notes" (no "yet", no advice)
 - (clinical pass) Validation: "<Field label> is required." everywhere; "Choose X" / "Enter X" / "Say what" messages removed

@@ -5,11 +5,10 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
-import { addPasskey, passkeysWork } from '../../lib/passkey';
+import { addPasskey, deviceWord, passkeysWork } from '../../lib/passkey';
 
 export interface MySignIn { password_expires_on: string | null; method: string | null; passkeys: number; app: boolean; app_allowed: boolean; device_keys: boolean }
 export const useMySignIn = () => useQuery({ queryKey: ['me', 'sign-in'], queryFn: () => api<MySignIn>('/api/me/sign-in') });
-const here = () => (/iPhone|iPad/.exec(navigator.userAgent)?.[0] ?? (/Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows' : /Mac OS/.test(navigator.userAgent) ? 'Mac' : 'Security key'));
 
 export function PasskeysCard() {
   const { message, modal } = App.useApp(); const [params] = useSearchParams(); const [adding, setAdding] = useState(false); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ name: string }>();
@@ -32,7 +31,7 @@ export function PasskeysCard() {
           <List.Item actions={[<Button key="x" size="small" danger onClick={() => remove(k)}>Remove</Button>]}><List.Item.Meta title={k.name ?? 'Passkey'} description={[k.createdAt && `Added ${formatDate(k.createdAt)}`, k.deviceType === 'singleDevice' ? 'Stays on one device' : 'Synced to your devices'].filter(Boolean).join(' · ')} /></List.Item>)} />
           : <Space orientation="vertical"><span>Sign in with your face, fingerprint or the PIN of your device.</span><Button type="primary" loading={list.isPending} onClick={() => setAdding(true)}>Add passkey</Button></Space>}
       <Modal open={adding} title="Add passkey" okText="Continue" confirmLoading={busy} onCancel={() => setAdding(false)} onOk={() => form.submit()} destroyOnHidden>
-        <Form form={form} layout="vertical" initialValues={{ name: here() }} onFinish={(v) => void add(v)}><Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={60} /></Form.Item></Form>
+        <Form form={form} layout="vertical" initialValues={{ name: deviceWord() }} onFinish={(v) => void add(v)}><Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={60} /></Form.Item></Form>
       </Modal>
     </Card>
   );
