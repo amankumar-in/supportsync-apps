@@ -36,6 +36,11 @@
   /* The head is a part like the others: it begins at the bar and runs from edge to edge. */
   .rc-placed > .pg-head { position: relative; gap: var(--ss-12); margin: calc(var(--ss-pad-top) * -1) calc(var(--ss-pad) * -1) var(--ss-8); padding: var(--ss-12) var(--ss-16); border-radius: 0; }
   .rc-placed > .rc-notices { margin-bottom: var(--ss-8); }
+  /* The facts run on as one text of two or three lines, in place of a line for each. */
+  .rc-placed > .pg-head .mh { display: flex; flex-wrap: wrap; align-items: center; gap: 0; margin-inline-start: calc(var(--ss-16) * -1); clip-path: inset(0 0 0 var(--ss-16)); }
+  .rc-placed > .pg-head .mh > .mh-id { display: contents; }
+  .rc-placed > .pg-head .mh .hp-ask.ant-btn { width: var(--ss-24); min-width: var(--ss-24); height: var(--ss-24); min-height: var(--ss-24); }
+  .rc-placed > .pg-head .mh > .mh-danger { margin: var(--ss-4) 0 0 var(--ss-16); }
   .rc-placed .mb-stack { gap: var(--ss-8); }
   .rc-placed .mb-sticky { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
   /* Three equal buttons with their words; the dots stand at the name. */

@@ -62,7 +62,8 @@
   .lk-bar > .lk-count { flex: 1; color: var(--ant-color-text-secondary); }
 
   /* A row: the face, the name with how the case stands at its right, under it when and what to do next; the call stands at the end, as high as the row. */
-  :root:root:root .lk-card .ss-short tbody > tr.ant-table-row { min-height: 64px; margin-inline: calc(var(--ss-pad) * -1); padding: 10px var(--ss-pad); border-top: 1px solid var(--ss-line); border-radius: 0; }
+  .lk-card .ss-short.ant-table-wrapper { width: calc(100% + var(--ss-pad) * 2); max-width: none; margin-inline: calc(var(--ss-pad) * -1); }
+  :root:root:root .lk-card .ss-short tbody > tr.ant-table-row { min-height: 64px; padding: 10px var(--ss-pad); border-top: 1px solid var(--ss-line); border-radius: 0; }
   :root:root:root .lk-card .ss-short tbody > tr.ant-table-row:first-child { border-top-color: transparent; }
   .lk-card .ss-short tbody > tr.ant-table-row > td { height: auto; border-top: 0 !important; }
   :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row { grid-template-columns: minmax(0, 1fr) auto !important; align-items: center; gap: 0 var(--ss-4); padding-inline-end: var(--ss-4); }
@@ -70,22 +71,23 @@
   .lk-card .ss-short.lk-list tbody > tr > td:is([data-place='right'], [data-place='under'], [data-place='more']) { display: none; }
   :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: static !important; grid-area: 1 / 2 !important; display: block; width: auto !important; margin: 0; padding: 0 !important; }
   :root:root:root .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { position: relative; padding-inline-start: 52px; }
-  .lk-who { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .lk-who { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .lk-list .lk-who > .ss-face { margin-top: 3px; }
   .lk-card .ss-short tbody > tr > td[data-place='first'] :is(.lk-who .ss-row-link, .lk-words > strong a) { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
   .lk-list .lk-words { grid-template-columns: minmax(0, 1fr) auto; gap: 1px var(--ss-8); align-items: baseline; }
   .lk-list .lk-words > :is(.lk-step, .lk-line) { grid-column: 1 / -1; min-width: 0; }
   .lk-words > small { display: none; }
   .lk-stage { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; white-space: nowrap; }
-  .lk-step { min-height: 20px; line-height: 20px; }
+  .lk-step { min-height: 20px; line-height: 20px; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* When and what are one text of two lines at most. */
-  .lk-card .lk-step > .ls-next { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 20px; }
+  .lk-card .lk-step > .ls-next { display: block; line-height: 20px; }
   .lk-card .lk-step > .ls-next > :is(span, small) { display: inline; white-space: normal; overflow: visible; font-weight: 400; }
   .lk-card .lk-step > .ls-next > small { margin-inline-end: 6px; font-size: inherit; font-weight: 600; }
   .lk-line { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
   .lk-acts > .ant-btn { width: var(--ss-touch); height: var(--ss-touch); }
   /* The dots of a row lead to what its page holds too: on a phone the row opens the page, and the call keeps the place. */
   .lk-acts:has(> :nth-child(2)) > .ant-dropdown-trigger { display: none; }
-  .lk-card .ant-pagination { margin: var(--ss-8) 0 0; }
+  .lk-card .ant-pagination { margin: var(--ss-8) 0 0; padding-inline: var(--ss-pad); }
 }
 
 /* What a row still waits for keeps its place, so nothing jumps when it comes. */

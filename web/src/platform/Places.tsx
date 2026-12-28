@@ -87,7 +87,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
   return (
     <div className="plc" ref={top}>
       {phone
-        ? <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} on /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span>{shut ? 'All places' : `${where} of ${places.length}`}<Icon name="down" size={12} /></span></button>
+        ? <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} on /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span><small>{shut ? 'All places' : `${where} of ${places.length}`}</small><Icon name="down" size={12} /></span></button>
         : <aside className="plc-side" ref={aside}>{list}</aside>}
       {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
       <Doing value={slot}>

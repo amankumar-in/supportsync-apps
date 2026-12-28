@@ -138,7 +138,8 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
      that lists and tables have every pixel but a small inset for the words. */
   .pg-cards { --cd-pad: var(--ss-16); --ss-pad: var(--ss-16); }
   .pg-cards .pg-columns, .pg-cards :is(.pg-main, .pg-side) { gap: var(--ss-8); }
-  .pg-cards :is(.pg-panel, .plc-now), .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)), .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
+  .pg-cards :is(.pg-panel, .plc-now), .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)), .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: auto; margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
+  .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: calc(100% + var(--ss-pad) * 2); }
   .pg-cards .pg-panel .pg-panel, .pg-cards.is-sheet > .pg-columns .pg-panel { margin-inline: 0; }
   .pg-cards .cd-band.is-calm { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; }
   .pg-cards .cd-finished .cd-band.is-calm { margin-inline: 0; border-radius: var(--ss-radius-card); }
@@ -170,11 +171,11 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-menu p { margin: 0; grid-column: 1 / -1; color: var(--ant-color-text-secondary); }
 @media (max-width: 900px) { .cd-menu { width: 100%; } .cd-menu li > :is(a, button) { min-height: var(--ss-48); } }
 @media (max-width: 600px) { .cd-menu-groups { grid-template-columns: minmax(0, 1fr); } }
-/* On a phone the buttons of a row go under its words, as wide as they are; only a menu of dots stays at its end. */
+/* On a phone one short button stays at the end of its row; what does not fit there goes under the words, to the same end. Only a menu of dots never moves. */
 @media (max-width: 600px) {
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; }
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex-basis: 100%; }
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 1 1 100%; flex-wrap: wrap; box-sizing: border-box; padding: 0 var(--ss-12) var(--ss-12) var(--ss-48); }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex: 1 1 232px; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
 }
 /* A head whose buttons stand in the bar is as high as its title. */

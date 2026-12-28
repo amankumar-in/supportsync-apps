@@ -18,7 +18,7 @@ confirmations, the empty page, the long page, the page that could not load. On w
 
 Never cards inside cards, a grid of cards where a table belongs, a row of number tiles over a list that shows the same counts in its tabs, or a dashboard on a record.
 
-On a phone, content sits straight on the page: no card or box around a whole screen's content. A page of cards (section 14) keeps its cards at every width, because there the card is what sets one part apart from the next.
+On a phone, content sits straight on the page: no card or box around it, and nothing gives away the width that lists and tables need. A list runs from edge to edge of the screen with a small inset for its words. Where a page has several parts (section 14), each part is as wide as the screen and a strip of ground sets it apart from the next: no margin at its sides, no round corners.
 
 ## 2. The frame
 1. The way back (`Head back`) is in the top bar and follows section 16. The title never moves.
@@ -85,6 +85,8 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
 - Always `platform/DataTable`. First column the name in bold; the row opens it. One status per row. Money and numbers to the right, with one total line.
 - **No solid button on every row.** A solid button repeated down a list points nowhere. A work queue's own button (Approve, Find a time) is a plain one.
 - Tabs split by state with the count. Filters stand in one row; more than three go behind Filter.
+- **On a phone the first row stands high**: the top bar names the view with its count and opens the others (`ListViews`, `ViewSwitch`), one line holds the search, the sort and Filter, and then come the rows. A list of people has two lines a row: the name with how it stands at the right, under it when and what to do next.
+- Filter on a phone is a sheet only as high as what it holds, one plain line for each filter with the choice at its end (`Drop`, `LookPicks`, `FilterLines`). Never a lone box on an empty screen.
 - On a phone each row is a block: name, then "Label value" pairs. `cards` names the columns that come first, `KEEP` the ones that never go away. No table scrolls sideways.
 - Empty: "No claims" and, when the person may add one, the button. No picture and **no column heads**: `DataTable` leaves them out by itself, so give it `locale.emptyText`. A list that never had a record shows no search, filters or views either;
   a filtered list without matches keeps them, with "Clear filters".
@@ -113,7 +115,7 @@ Green banners. Colored side stripes. Capitals for labels. Popups on arrival. Box
 
 ## 14. A page of cards
 The newest look, first drawn for Home, the comprehensive assessment, the care plan draft and the member website. A page that is redone takes it; an older look of a part is not carried over, it is replaced by the piece below that does the same job.
-- `Page cards`: a quiet ground, each part a white `Panel` with a short display title and at most one quiet control at its right. A card never stands in a card: inside one there are rows (`Rows`), facts, or a table.
+- `Page cards`: a quiet ground, each part a white `Panel` (on a phone as wide as the screen, section 1) with a short display title and at most one quiet control at its right. A card never stands in a card: inside one there are rows (`Rows`), facts, or a table.
 - **One coral band** (`Band`) where there is one thing to do now, with its one button. When nothing waits, or the step is somebody else's, the pale one (`calm`). Never two, and no other solid button in view beside it.
 - What comes next stands on the pale tint (`Rows` with `next`, `Path` with `now`). Color says where to look, so it stands on one row and not on all.
 - `Rows`: a sign, a face or the day (`Leaf`), the name, one line, how it stands, an arrow when it opens. `Path`: the steps of one thing in their order. `Chips`: what a list can show, with counts. `Picks`: two to four large answers. `Ring`: so many of so many.
