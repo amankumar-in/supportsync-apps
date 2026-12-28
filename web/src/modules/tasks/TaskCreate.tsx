@@ -77,7 +77,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
     modal.confirm({ title: 'Discard this task?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { form.resetFields(); onClose(); } });
   };
   return (
-    <Drawer open={open} title="New task" onClose={leave} destroyOnHidden size={640} rootClassName="ss-form-drawer"
+    <Drawer open={open} title="New task" onClose={leave} destroyOnHidden size={640} rootClassName="ss-form-drawer tk-new"
       footer={<Space className="l-end ss-full"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Add task</Button></Space>}>
       <Form form={form} layout="vertical" requiredMark={(label, { required }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label)} initialValues={{ priority: 'normal', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (

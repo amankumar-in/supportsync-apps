@@ -5,11 +5,12 @@ import { LeftOutlined, RightOutlined, UndoOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useSize } from '../../ui/size';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Avatar, Button, Empty, Select, Skeleton, Typography, Tag } from 'antd';
+import { Alert, Button, Select, Skeleton, Typography, Tag } from 'antd';
 import { useState } from 'react';
 import { findRecords } from '../../lib/lookup';
 import { api } from '../../lib/api';
-import { initials } from '../../lib/format';
+import { Clear } from './Clear';
+import { Face } from '../../ui/Face';
 import { useMeta } from '../../lib/meta';
 import { TaskSummaryButton } from './Summary';
 
@@ -38,7 +39,7 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
   const count = (n: number) => `${n} task${n === 1 ? '' : 's'}`;
   const words = (d: Day | undefined) => [d?.off ? OFF[d.off] : null, d?.tasks ? count(d.tasks) : d?.off ? null : 'No tasks', d?.minutes ? hoursWords(d.minutes) : null].filter(Boolean).join(' · ');
   const toDay = (userId: string, key: string) => (onDay ? onDay(userId, key) : onPerson(userId));
-  const who = (id: string) => <><Presence userId={id}><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar></Presence><span>{personName(id)}</span></>;
+  const who = (id: string) => <><Presence userId={id}><Face name={personName(id)} size="small" /></Presence><span>{personName(id)}</span></>;
   return (
     <div className="l-grid l-g10">
       <div className="l-mid l-flex l-wrap l-g8">
@@ -115,7 +116,7 @@ export function Deleted({ onRestore }: { onRestore: (id: string) => void }) {
   const { personName, meta } = useMeta();
   const { data, isPending } = useQuery({ queryKey: ['tasks', 'deleted'], queryFn: () => api<{ tasks: Array<{ id: string; subject: string; deleted_at: string; deleted_by: string | null }> }>('/api/tasks/deleted') });
   if (isPending) return <Skeleton active />;
-  if (!data?.tasks.length) return <Empty description="No deleted tasks" />;
+  if (!data?.tasks.length) return <Clear title="No deleted tasks" />;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: meta.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
   return (
     <div className="tk-list">

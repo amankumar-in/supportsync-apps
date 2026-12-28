@@ -2,21 +2,26 @@
 // arrange (Recently assigned, Do today, Do next week, Do later and my own), shown as a list, a board or a month calendar.
 // Dates move tasks up on their own (the server decides where each task sits); I can drag a task anywhere, or use its
 // menu to move it without dragging.
-import { agencyToday } from '../../lib/format';
-import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
+import { TaskSummaryButton } from './Summary';
+import { LeadTask, type DayCounts } from './UpNext';
+import { useSize } from '../../ui/size';
+import { agencyToday, count } from '../../lib/format';
+import { DeleteOutlined, DownOutlined, EditOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Skeleton, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Input, Modal, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listEvery } from '../../lib/records';
+import { Clear } from './Clear';
+import { Face } from '../../ui/Face';
 import { BulkBar } from './BulkBar';
 import { byOwn, groupFields, groupTasks, type Group, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
 import { MonthCalendar, Timeline } from './ScheduleViews';
 import { useTaskCovers } from './TaskCover';
-import { TaskRowView, useTaskActions } from './TaskRowView';
+import { TaskRowView, useLeading, useTaskActions } from './TaskRowView';
 import { useSaidHere } from '../../lib/said-here';
 import { compareTasks, isSafety, isToRead, type TaskRow } from './taskUtils';
 
@@ -37,7 +42,7 @@ const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, 
 };
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
-export function MyTasks({ waiting, layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide, same, onCount }: { /** The rows of approvals and fixes, placed among the sections of the list. */ waiting?: ReactNode; /** How many tasks the status, the search and the filters leave, and how many of them are `same`. */ onCount?: (kept: number, same: number) => void; /** Tasks that an approval or a billing fix about the same record stands for: counted always, left out with `hide`. */ same?: string[]; /** Leave the `same` tasks out: their other row is in the list. */ hide?: boolean; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
+export function MyTasks({ waiting, layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide, same, onCount, onStart }: { /** The queue of the day, offered on the first card of a phone. */ onStart?: () => void; /** The rows of approvals and fixes, placed among the sections of the list. */ waiting?: ReactNode; /** How many tasks the status, the search and the filters leave, and how many of them are `same`. */ onCount?: (kept: number, same: number, day: DayCounts) => void; /** Tasks that an approval or a billing fix about the same record stands for: counted always, left out with `hide`. */ same?: string[]; /** Leave the `same` tasks out: their other row is in the list. */ hide?: boolean; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
   const { meta, option, object } = useMeta();
   const { message, modal } = App.useApp();
   const actions = useTaskActions(onOpen);
@@ -103,7 +108,14 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     return Object.assign(map, { kept: passing.length, hidden: twice });
   }, [tasks.data, board.data, sort, filter, show, hide, same]);
   const loaded = Boolean(tasks.data && board.data); const { kept, hidden } = bySection;
-  useEffect(() => { if (loaded) onCount?.(kept, hidden); }, [loaded, kept, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The band over the list says the same numbers as the heads of the sections.
+  const todayKey = board.data?.sections.find((s) => s.builtin === 'today')?.id; const inSection = (id?: string) => (id ? bySection.get(id)?.length ?? 0 : 0); const urgentNow = inSection(SAFETY); const readNow = inSection(READ); const lateNow = inSection(OVERDUE); const todayNow = inSection(todayKey);
+  useEffect(() => { if (loaded) onCount?.(kept, hidden, { urgent: urgentNow, read: readNow, late: lateNow, today: todayNow }); }, [loaded, kept, hidden, urgentNow, readNow, lateNow, todayNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The first row of the list: open beside it on a computer, a card of its own over it on a phone.
+  const leading = [SAFETY, READ, OVERDUE, todayKey, ...(board.data?.sections ?? []).map((s) => s.id)].map((k) => (k ? bySection.get(k)?.[0] : undefined)).find(Boolean);
+  useLeading(loaded ? leading?.id ?? null : undefined);
+  const phone = useSize() === 'phone'; const [column, setColumn] = useState<string | null>(null);
+  const lead = phone && layout === 'list' && !group && !selecting && show === 'incomplete' ? bySection.get(OVERDUE)?.[0] ?? (inSection(SAFETY) + inSection(READ) ? undefined : bySection.get(todayKey ?? '')?.[0]) : undefined;
   useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
@@ -211,30 +223,38 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
   if (layout === 'timeline') return <Timeline tasks={[...bySection.values()].flat()} today={today} onOpen={onOpen} actions={actions} />;
 
   if (layout === 'board') {
+    // On a phone one column at a time, chosen from the row of them on top (Structured, Google Calendar's day strip).
+    const seen = ordered.find((s) => s.id === column) ?? ordered.find((s) => bySection.get(s.id)?.length) ?? ordered[0]; const short = (s: Section) => (s.builtin ? s.name.replace(/^Do (.)/, (_, c: string) => c.toUpperCase()).replace(/^Recently assigned$/, 'Recent').replace(/^Someone may be in danger$/, 'Danger').replace(/^Messages to read first$/, 'To read') : s.name);
     return (
+      <>
+        {phone && <div className="tk-days" role="group" aria-label="Section">{ordered.map((s) => <button key={s.id} type="button" className={s.id === seen?.id ? 'is-on' : undefined} aria-pressed={s.id === seen?.id} onClick={() => setColumn(s.id)}><span>{short(s)}</span><b>{bySection.get(s.id)?.length ?? 0}</b></button>)}</div>}
       <div className="tk-board tk-board-my">
-        {ordered.map((s) => {
+        {(phone && seen ? [seen] : ordered).map((s) => {
           const list = bySection.get(s.id) ?? [];
           return (
-            <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
-              <div className="tk-col-head"><Typography.Text strong>{s.name}</Typography.Text><span className="tk-col-count">{list.length}</span></div>
-              {some(s.id, list).map((t) => (
+            <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}${s.id === OVERDUE ? ' is-late' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
+              {!phone && <h2 className="tk-col-head">{s.name} <span className="tk-col-count">{list.length}</span></h2>}
+              {some(s.id, list).map((t) => {
+                const who = (t._labels as Record<string, string | null> | undefined)?.member_id ?? 'Member'; const overdue = t.due_date && t.due_date < today && t.status !== 'done';
+                return (
                 <div key={t.id} className="tk-card ss-box" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
                   {cover(t.id)}
-                  <div className="l-top l-flex l-g4 l-between"><button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
-                  <div className="tk-meta">
-                    {t.due_date && <span className={t.due_date < today && t.status !== 'done' ? 'tk-overdue' : undefined}><CalendarOutlined /> {dayjs(t.due_date).format('MMM D')}</span>}
-                    {t.member_id && <span>{(t._labels as Record<string, string | null> | undefined)?.member_id ?? 'Member'}</span>}
-                  </div>
+                  <button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span className="tk-card-more" onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span>
+                  {(t.member_id || t.due_date) && <div className="tk-meta">
+                    {t.member_id && <span className="tk-card-who"><Face name={who} size="small" /><span>{who}</span></span>}
+                    {t.due_date && <span className={overdue ? 'tk-overdue' : undefined}>{overdue ? `${count(dayjs(today).diff(dayjs(t.due_date), 'day'), 'day')} late` : dayjs(t.due_date).format('MMM D')}</span>}
+                  </div>}
                 </div>
-              ))}
+                );
+              })}
               {more(s.id, list)}
               {!fixed(s.id) && <QuickRow today={today} due={s.builtin === 'today' ? today : null} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
             </section>
           );
         })}
-        <Button className="tk-add-section-col" icon={<PlusOutlined />} onClick={addSection}>Add section</Button>
       </div>
+      <Button type="text" className="tk-add-section" icon={<PlusOutlined />} onClick={addSection}>Add section</Button>
+      </>
     );
   }
 
@@ -278,7 +298,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     return (
       <div className="tk-list tk-list-my">
         {bar}{cut}
-        {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
+        {total === 0 && !waiting && <Clear title="No tasks" />}
         {waiting}
         {grouped.map((g) => part(g, `g:${g.key}`, false))}
       </div>
@@ -286,19 +306,21 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
   }
 
   return (
+    <>{lead && <LeadTask subject={lead.subject} who={(lead._labels as Record<string, string | null> | undefined)?.member_id ?? null} late={lead.due_date && lead.due_date < today ? `${count(dayjs(today).diff(dayjs(lead.due_date), 'day'), 'day')} late` : 'Today'} more={lead.priority && lead.priority !== 'normal' ? `${label('priority', lead.priority)} priority` : null} onOpen={() => onOpen(lead.id)} onStart={onStart} />}
     <div className="tk-list tk-list-my">
       {bar}{cut}
-      {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
-      {ordered.map((s, at) => {
-        const list = bySection.get(s.id) ?? [];
+      {/* With something to approve or to fix the list is not empty: its rows lead, and nothing is said above them. */}
+      {total === 0 && show === 'incomplete' && !waiting ? <Clear title="No tasks assigned" /> : ordered.map((s, at) => {
+        const whole = bySection.get(s.id) ?? []; const list = lead ? whole.filter((t) => t.id !== lead.id) : whole;
         const closed = collapsed.includes(s.id);
+        if (s.id === OVERDUE && !list.length) return <Fragment key={s.id}>{at === firstOwn && waiting}</Fragment>;
         const due = s.builtin === 'today' ? today : null;
         return (
           <Fragment key={s.id}>{at === firstOwn && waiting}
-          <section className={`tk-group tk-section${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
+          <section className={`tk-group tk-section${dragging ? ' is-drop' : ''}${s.id === OVERDUE ? ' is-late' : s.id === SAFETY ? ' is-danger' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
             <div className="tk-section-head">
               <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => toggle(s.id)}>
-                <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className={s.id === SAFETY ? 'tk-section-name is-bad' : 'tk-section-name'}>{s.name}</span> <span className="tk-group-count">{list.length}</span>
+                <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className={s.id === SAFETY ? 'tk-section-name is-bad' : 'tk-section-name'}>{list.length < whole.length ? `${s.id === OVERDUE ? 'Also late' : `Also: ${s.name}`}` : s.name}</span> <span className="tk-group-count">{list.length}</span>
               </button>
               {!fixed(s.id) && <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>}
             </div>
@@ -319,7 +341,8 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
         );
       })}
       {firstOwn < 0 && waiting}
-      <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>
+      {(total > 0 || waiting || show !== 'incomplete') && <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>}
     </div>
+    {lead && <div className="tk-end"><TaskSummaryButton purpose="first" /></div>}</>
   );
 }

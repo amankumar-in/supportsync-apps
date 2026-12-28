@@ -122,6 +122,8 @@
   /* As many boxes side by side as fit. "fit" lets a few of them take the whole line, "fill" keeps their width. */
   --ss-cols-fit-s: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); --ss-cols-fit-m: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); --ss-cols-fit-l: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   --ss-cols-fill-s: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); --ss-cols-fill-m: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); --ss-cols-fill-l: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  /* A list of work: a sign to tick, the face, the work, how pressing, its day, the menu. Narrow leaves out how pressing. */
+  --ss-cols-work: var(--ss-control) 36px minmax(0, 1fr) 6rem 7rem 32px; --ss-cols-work-pick: var(--ss-control) var(--ss-cols-work); --ss-cols-work-narrow: var(--ss-control) 36px minmax(0, 1fr) auto 7rem 32px; --ss-cols-work-pick-narrow: var(--ss-control) var(--ss-cols-work-narrow); --ss-cols-name-do: 14rem minmax(0, 1fr) auto; --ss-cols-label-value-small: 6rem minmax(0, 1fr); --ss-cols-list-open: 400px minmax(0, 1fr); --ss-list-top: 172px; --ss-day-tile: 60px; --ss-pile: 240px;
   /* Colors that do not change with the look: shades and lights over pictures and video, paper that is printed, the hues of file kinds and signers, pens */
   --ss-shade-4: rgba(0, 0, 0, 0.04); --ss-shade-6: rgba(0, 0, 0, 0.06); --ss-shade-8: rgba(0, 0, 0, 0.08); --ss-shade-45: rgba(0, 0, 0, 0.45); --ss-shade-65: rgb(0 0 0 / 65%); --ss-shade-96: rgba(0, 0, 0, 0.96); --ss-light-16: rgba(255, 255, 255, 0.16); --ss-light-35: rgba(255, 255, 255, 0.35); --ss-light-72: rgba(255, 255, 255, 0.72); --ss-light-80: rgba(255, 255, 255, 0.8); --ss-mark-gold: rgba(250, 173, 20, 0.28); --ss-mark-green: rgba(82, 196, 26, 0.1); --ss-paper-ink: #111; --ss-paper-text: #333; --ss-paper-rule: #999; --ss-paper-edge: #bbb; --ss-paper-fill: #eef1f5; --ss-paper-line: #c9d1dc; --ss-paper-quiet: #5b6b80; --ss-paper-marked: #fff7e6; --ss-paper-off: #f5f5f5; --ss-paper-off-line: #e6e6e6; --ss-paper-off-edge: #bfbfbf; --ss-hue-gray-7: #595959; --ss-hue-gray-6: #8c8c8c; --ss-hue-red-7: #cf1322; --ss-hue-magenta-7: #c41d7f; --ss-hue-magenta-8: #9e1068; --ss-hue-magenta-6: #eb2f96; --ss-hue-purple-7: #531dab; --ss-hue-purple-8: #391085; --ss-hue-purple-6: #722ed1; --ss-hue-blue-7: #0958d9; --ss-hue-blue-8: #003eb3; --ss-hue-blue-6: #1677ff; --ss-hue-green-7: #389e0d; --ss-hue-green-8: #237804; --ss-hue-green-6: #52c41a; --ss-hue-volcano-7: #d4380d; --ss-hue-gold-7: #d48806; --ss-hue-gold-9: #613400; --ss-hue-orange-7: #d46b08; --ss-hue-orange-8: #ad4e00; --ss-hue-orange-6: #fa8c16; --ss-hue-cyan-7: #08979c; --ss-hue-cyan-8: #006d75; --ss-hue-cyan-6: #13c2c2; --ss-signature-ink: #0b1a5c; --ss-alarm-red: #b42318; --ss-pen-ink: #1f2937; --ss-pen-blue: #1d4ed8; --ss-pen-red: #b91c1c; --ss-pen-green: #15803d; --ss-pen-amber: #b45309; --ss-pen-purple: #7e22ce;
 }
@@ -1662,20 +1664,20 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
 
 /* What is in the way on Home is a card like the others (the other pages take it with their own redesign): a round sign that carries the color, what it is, one line under it, and at the right what to do. */
-.hm-page > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
-.hm-page > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), .hm-page > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
-.hm-page > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
-.hm-page > .pg-notice, .hm-page > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-.hm-page > .pg-notice li { gap: var(--ss-16); padding-block: var(--ss-12); }
-.hm-page > .pg-notice li + li { border-top: 1px solid var(--ss-line); }
-.hm-page > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); margin: 0; padding: var(--ss-8); border-radius: 50%; background: var(--ss-info-bg); }
-.hm-page > .pg-notice li.is-warn > .ss-icon { background: var(--ss-warn-bg); }
-.hm-page > .pg-notice li.is-bad > .ss-icon { background: var(--ss-bad-bg); }
-.hm-page > .pg-notice li > div:first-of-type { flex: 1 1 0; }
-.hm-page > .pg-notice b { font-size: var(--ss-text-section); }
-.hm-page > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
-@media (max-width: 1100px) { .hm-page > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } .hm-page > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } .hm-page > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
-@media (max-width: 600px) { .hm-page > .pg-notice, .hm-page > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } .hm-page > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } .hm-page > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }
+:is(.hm-page, .tk-page) > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
+:is(.hm-page, .tk-page) > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), :is(.hm-page, .tk-page) > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+:is(.hm-page, .tk-page) > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
+:is(.hm-page, .tk-page) > .pg-notice, :is(.hm-page, .tk-page) > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:is(.hm-page, .tk-page) > .pg-notice li { gap: var(--ss-16); padding-block: var(--ss-12); }
+:is(.hm-page, .tk-page) > .pg-notice li + li { border-top: 1px solid var(--ss-line); }
+:is(.hm-page, .tk-page) > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); margin: 0; padding: var(--ss-8); border-radius: 50%; background: var(--ss-info-bg); }
+:is(.hm-page, .tk-page) > .pg-notice li.is-warn > .ss-icon { background: var(--ss-warn-bg); }
+:is(.hm-page, .tk-page) > .pg-notice li.is-bad > .ss-icon { background: var(--ss-bad-bg); }
+:is(.hm-page, .tk-page) > .pg-notice li > div:first-of-type { flex: 1 1 0; }
+:is(.hm-page, .tk-page) > .pg-notice b { font-size: var(--ss-text-section); }
+:is(.hm-page, .tk-page) > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
+@media (max-width: 1100px) { :is(.hm-page, .tk-page) > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } :is(.hm-page, .tk-page) > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } :is(.hm-page, .tk-page) > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
+@media (max-width: 600px) { :is(.hm-page, .tk-page) > .pg-notice, :is(.hm-page, .tk-page) > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } :is(.hm-page, .tk-page) > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } :is(.hm-page, .tk-page) > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }
 
 /* ==== 3. The soft finish ==== */
 /* The soft finish of the shared parts (FINISH in theme.ts; follows Linear's phone and desktop apps). Every rule begins with the mark
@@ -1997,3 +1999,69 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 .l-preline { white-space: pre-line; }
 .l-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .l-press { cursor: pointer; }
+
+/* ==== 6. A list of work ====
+   The one large line over it, its days, and its panel made of cards. The rows stand in tasks.css. */
+:root .tk-up { display: flex; align-items: end; justify-content: space-between; gap: var(--ss-12) var(--ss-20); margin-block: var(--ss-16) var(--ss-20); color: var(--ss-ink); }
+:root .tk-page .tk-up .tk-up-do > .ant-btn:not(.tk-up-go), :root .tk-page .tk-up .tk-up-do > .ant-btn:not(.tk-up-go):hover { height: var(--ss-control-touch); border-color: transparent; background: none; color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); box-shadow: none; }
+:root .tk-page .tk-up .tk-up-do > .tk-up-go.ant-btn { height: var(--ss-control-touch); padding-inline: var(--ss-24); }
+:root .tk-page .tk-card { position: relative; gap: var(--ss-16); padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:root .tk-drawer .ant-drawer-body { padding: var(--ss-8) var(--ss-24) var(--ss-24); }
+:root .tk-drawer .ant-drawer-header { border-bottom: 0; }
+:root .tk-drawer .ant-drawer-footer { padding: var(--ss-12) var(--ss-16) var(--ss-16); border-top: 0; box-shadow: var(--ss-shadow-lift); }
+:root .tk-part { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); min-width: 0; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:root .tk-part .tk-detail-title.ant-input { padding: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); }
+@media (min-width: 601px) {
+  :root .tk-page .tk-due.ant-picker { padding: 0 var(--ss-4); border-radius: var(--ss-radius); }
+  :root .tk-page .tk-due.ant-picker:hover { background: var(--ss-surface-sunken); }
+}
+@media (max-width: 600px) {
+  :root .tk-page .tk-filter-button.ant-btn { position: relative; flex: none; width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-radius: 50%; background: var(--ss-surface-raised); color: var(--ss-ink); }
+  :root .tk-up { flex-wrap: wrap; margin-block: var(--ss-12) var(--ss-16); padding-inline: var(--ss-4); }
+  :root .tk-page .tk-up .tk-up-do > .ant-btn:not(.tk-up-go) { padding-inline: 0; }
+  :root .tk-page .tk-row-wait > .tk-wait-act a > .ant-btn { height: var(--ss-32); padding-inline: 0; }
+  :root .tk-drawer .ant-drawer-body { padding: var(--ss-4) var(--ss-20) var(--ss-24); }
+}
+/* The list and the open task side by side (Asana, Lightfield): two sheets of one height, each scrolling by itself. */
+:root .tk-page .tk-layout.is-beside { display: grid; grid-template-columns: var(--ss-cols-list-open); gap: var(--ss-16); align-items: stretch; height: calc(100dvh - var(--ss-list-top)); margin-top: var(--ss-16); }
+:root .tk-beside, :root .tk-pane { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:root .tk-pane { position: relative; padding: var(--ss-32); }
+:root .tk-paper .tk-part { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+:root .tk-paper .tk-part.tk-work { padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
+:root .tk-paper .tk-detail .tk-wait .ant-btn.ant-btn-default { height: var(--ss-control-touch); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-medium); box-shadow: none; }
+:root .tk-paper .tk-part.tk-work .ant-btn.ant-btn-default { height: var(--ss-control-touch); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-medium); box-shadow: none; }
+:root .tk-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(var(--ss-day-tile), 1fr); gap: var(--ss-8); margin-block: var(--ss-4) var(--ss-16); overflow-x: auto; }
+:root .tk-days > button { display: grid; justify-items: center; gap: var(--ss-2); padding: var(--ss-12) var(--ss-2); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ant-color-text-secondary); font-family: var(--ss-font); font-size: var(--ss-text-tag); white-space: nowrap; cursor: pointer; }
+:root .tk-days > button > b { font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+:root .tk-days > button.is-on, :root .tk-days > button.is-on > b { background: var(--ss-coral-fill); color: var(--ant-color-white); }
+:root .tk-causes { display: grid; gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
+:root .tk-causes > li { display: grid; grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-16); align-items: start; }
+:root .tk-causes b { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+:root .tk-causes p { margin: 0; color: var(--ss-ink); } :root .tk-causes small { display: block; margin-top: var(--ss-4); font-size: var(--ss-text-small); line-height: 1.6; color: var(--ant-color-text-secondary); }
+:root .tk-pane-do .ant-btn { height: var(--ss-control-touch); }
+:root .tk-foot { position: sticky; bottom: 0; z-index: var(--ss-layer-1); display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); padding: var(--ss-12) var(--ss-20); border-top: 1px solid var(--ss-line); background: var(--ss-surface-raised); }
+:root .tk-foot > .ant-btn.ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+:root .tk-first { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-16) var(--ss-12); align-items: start; margin-block: var(--ss-4) var(--ss-16); padding: var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); color: var(--ss-ink); }
+:root .tk-first h2 { margin: var(--ss-4) 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); text-wrap: balance; }
+:root .tk-first p { margin: 0; color: var(--ant-color-text-secondary); }
+:root .tk-first small { font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+:root .tk-first-do { grid-column: 1 / -1; }
+:root .tk-first-do > .ant-btn { height: var(--ss-touch); }
+:root .tk-first-do > .ant-btn-default { border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
+:root .tk-page .tk-first .tk-first-do > .ant-btn.ant-btn-default { border-color: transparent; background: var(--ss-surface-sunken); color: var(--ss-ink); }
+:root .tk-pane-do .ant-btn-icon-only.ant-btn { width: var(--ss-control-touch); border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
+:root .tk-paper .tk-part .ss-rich:not(:focus-within) { border-color: var(--ss-line); }
+/* Words in a task are read far more often than written: they stand as text, and the box with its signs comes when somebody writes. */
+:root .tk-detail .ss-rte { display: flex; flex-direction: column; border-color: transparent; border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
+:root .tk-detail .ss-rte:focus-within { border-color: var(--ss-coral-fill); background: var(--ss-surface-raised); box-shadow: none; }
+:root .tk-detail .ss-rte-toolbar { order: 1; border-bottom: 0; } :root .tk-detail .ss-rte:not(:focus-within) > .ss-rte-toolbar { display: none; }
+:root .tk-detail .ss-rte-body { padding: var(--ss-12) var(--ss-16); }
+:root .tk-detail .ai-write .ss-rte:not(:focus-within) { background: none; } :root .tk-detail .ai-write .ss-rte:not(:focus-within) .ss-rte-body[data-empty='false'], :root .tk-detail .ai-write .ss-rte:not(:focus-within) .ss-rte-body:not([data-empty='true']) { min-height: 0; padding: 0; }
+:root .tk-detail .ai-write .ss-rte-body { max-height: none; }
+body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-color: transparent; background: none; color: var(--ss-ink); box-shadow: none; }
+:root .tk-paper .at-note:not(:focus-within, :has(.at-files)):has(.ss-rte-body[data-empty='true']) .ss-activity-composer-foot { display: none; }
+:root .tk-paper .at-note:not(:focus-within, :has(.at-files)) .ss-rte-body[data-empty='true'] { min-height: 0; }
+:root .tk-paper .at-note { margin-bottom: 0; }
+:root .tk-drawer .ant-drawer-extra .ant-btn-icon-only.ant-btn { width: var(--ss-control-touch); height: var(--ss-control-touch); border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
+:root .tk-people.ant-dropdown-menu { max-height: 60vh; overflow-y: auto; }
+:root .tk-page:has(.tk-up-go) > .ss-list-toolbar .ant-btn-primary:not(:disabled) { border-color: transparent; background: none; color: var(--ss-ink); box-shadow: none; }
