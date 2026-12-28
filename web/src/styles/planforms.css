@@ -1,3 +1,4 @@
+.pf-saved { display: inline-flex; align-items: center; gap: var(--ss-4); }
 .pf-saved.is-failed { color: var(--ss-bad); }
 .pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-bottom: var(--ss-12); }
 .pf-scroll { position: relative; overflow: auto; background: var(--ss-surface-sunken); padding: var(--ss-12); border-radius: var(--ss-radius); }
@@ -30,27 +31,36 @@ input.pf-input { white-space: nowrap; }
 .pf-page > :is(.pg-notice, .pg-panel) { margin-bottom: var(--ss-16); } /* own: the status stands over both columns */
 /* The form is long: the next step stays beside it. */
 @media (min-width: 901px) { .pf-page .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow: auto; margin: calc(-1 * var(--ss-24)); padding: var(--ss-24); box-sizing: border-box; } } /* own: the shadows of the cards stand inside what scrolls */
-/* The same boxes as a list. */
-.pf-list { display: grid; gap: var(--ss-24); }
-.pf-list h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
-.pf-part + .pf-part { margin-top: var(--ss-16); }
-.pf-list h4 > small { display: block; font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
-.pf-list h4 { margin: 0 0 var(--ss-4); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
-.pf-row { display: grid; grid-template-columns: var(--ss-cols-two-three); gap: var(--ss-4) var(--ss-16); align-items: start; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
+/* The same boxes as a list: parts under large names, facts of the record as names and values, then the questions. */
+.pf-list { display: grid; gap: var(--ss-32); }
+.pf-part > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ss-16); }
+.pf-part h3 { margin: 0; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+.pf-part > header > span, .pf-from { margin: 0; color: var(--ant-color-text-secondary); }
+.pf-facts { margin: var(--ss-12) 0; }
+.pf-facts > div { display: grid; grid-template-columns: var(--ss-cols-two-three-sign); gap: var(--ss-4) var(--ss-16); padding: var(--ss-4) 0; }
+.pf-facts dt { color: var(--ant-color-text-secondary); }
+.pf-row > .pf-entry, .pf-facts dd { grid-column: 2 / -1; }
+.pf-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.pf-none { display: grid; gap: var(--ss-2); margin: var(--ss-12) 0; padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.pf-none b { font-weight: var(--ss-weight-strong); }
+.pf-none ul { margin: 0; padding-inline-start: var(--ss-16); }
+.pf-none > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-16); }
+:is(.pf-facts dd, .pf-left-each > span) > small { display: block; font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
+.pf-names > span + span::before { content: ', '; }
+.pf-none .why-open { height: auto; padding: 0; font-size: inherit; }
+.pf-row { display: grid; grid-template-columns: var(--ss-cols-two-three-sign); gap: var(--ss-4) var(--ss-16); align-items: start; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
 .pf-row > .ant-checkbox-wrapper { grid-column: 1 / -1; }
 .pf-row:not(.is-read) > label { padding-top: var(--ss-4); }
 .pf-row.is-read > label { color: var(--ant-color-text-secondary); }
+.pf-change { margin-block: calc(-1 * var(--ss-4)); color: var(--ant-color-text-secondary); }
 .pf-entry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); min-width: 0; }
 .pf-row:has(> .pf-entry > .ant-checkbox-wrapper) > .pf-entry { grid-column: 1 / -1; }
 .pf-entry > :is(textarea, .ant-select, .ant-input-textarea-affix-wrapper, div:not(.ant-radio-group)) { flex: 1 1 100%; min-width: 0; }
 .pf-entry > .pf-radios { flex: 1 1 100%; }
 .pf-entry > .pf-clear { padding: 0; }
-.pf-blank { margin: 0; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
-.pf-blank b { font-weight: var(--ss-weight-medium); }
-.pf-row.is-focus { background: var(--ss-warn-bg); }
+:is(.pf-row, .pf-facts > div, .pf-names > span, .pf-none li > span).is-focus { background: var(--ss-warn-bg); }
 .pf-row.is-assistant { border-inline-start: 2px dotted var(--ss-coral); padding-inline-start: var(--ss-8); }
 .pf-value { min-width: 0; white-space: pre-wrap; }
-.pf-value .why-open { height: auto; margin-inline-start: var(--ss-8); padding: 0; font-size: inherit; }
 .pf-radios .ant-radio-wrapper { align-items: flex-start; }
 .pf-radios .ant-radio { align-self: flex-start; margin-top: var(--ss-2); }
 .pf-asked { padding-top: var(--ss-4); }
@@ -79,8 +89,12 @@ input.pf-input { white-space: nowrap; }
 
 @media (max-width: 600px) {
   .pf-row { grid-template-columns: var(--ss-cols-one); }
-  .pf-row.is-read { gap: 0; }
-  .pf-row > label { grid-column: 1 / -1; }
+  .pf-row > .pf-entry { grid-column: 1 / -1; }
+  .pf-facts > div { grid-template-columns: var(--ss-cols-two); }
+  .pf-row.is-read { grid-template-columns: var(--ss-cols-text-end); gap: 0 var(--ss-12); }
+  .pf-row.is-read > :is(label, .pf-value) { grid-column: 1; }
+  .pf-row.is-read > .pf-change { grid-area: 1 / 2 / span 2; align-self: center; min-width: var(--ss-touch); min-height: var(--ss-touch); } /* own: a sign for a thumb */
+  .pf-row:not(.is-read) > label { grid-column: 1 / -1; }
   .pf-todo button { min-height: var(--ss-touch); }
   .pf-row > .ant-checkbox-wrapper { min-height: var(--ss-touch); } /* own: a line for a thumb */
   .pf-row > .ant-checkbox-wrapper { align-items: center; }
@@ -112,7 +126,7 @@ input.pf-input { white-space: nowrap; }
 .pf-left-lines > div + div { border-top: 1px solid var(--ss-line); }
 .pf-left-lines.is-two > div:nth-child(2) { border-top: 0; }
 .pf-left-lines > div > div { display: flex; gap: var(--ss-24); }
-.pf-left-closed { display: grid; gap: var(--ss-24); padding: var(--ss-16); }
+.pf-left-closed { display: grid; gap: var(--ss-24); }
 .pf-left-each { display: grid; gap: var(--ss-8); }
 .pf-left-each > span { font-weight: var(--ss-weight-medium); }
 .pf-box.is-offered { border: 1px dashed var(--ss-coral); }

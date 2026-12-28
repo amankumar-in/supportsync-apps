@@ -260,6 +260,6 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 @media (max-width: 600px) {
   /* On a phone the notice is one more strip of the page, like the parts under it. */
   .pg-cards.is-parts.is-parts > .pg-notice.pg-notice { margin: 0 calc(var(--ss-pad) * -1) var(--ss-8); padding: var(--ss-4) var(--ss-pad); border-radius: 0; box-shadow: none; }
-  .pg-cards.is-parts.is-parts > .pg-notice .pg-notice-do :is(.ant-btn, a) { padding-inline: 0; }
+  .pg-cards.is-parts.is-parts > .pg-notice .pg-notice-do :is(.ant-btn:not(.ant-btn-primary), a) { padding-inline: 0; }
   .pg-cards.is-parts.is-parts > .pg-notice :is(.pg-notice-more, .pg-notice-details) { margin-inline-start: calc(var(--ss-face) + var(--ss-12)); }
 }

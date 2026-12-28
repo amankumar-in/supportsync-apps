@@ -8,6 +8,7 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyDay, formatDate, formatDateTime } from '../../lib/format';
 import { DatePicker } from '../../platform/pickers';
 import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
 import { Nothing } from '../../ui/Page';
 import { checkAddress } from '../eligibility/shared';
 import { errorText } from '../documents/api';
@@ -62,7 +63,7 @@ export function FormPages({ v, data, error, zoom, w }: { v: PlanFormView; data: 
     }
     if (c.mode === 'entry' && w.editable) {
       const limit = v.limits[c.name]; const common = { 'data-control': c.key, 'aria-label': name, title: hint, defaultValue: c.text ?? '', className: `pf-box pf-input${on}`, onChange: (e: { target: HTMLElement & { value: string } }) => { long(e.target, limit?.maxLength); w.text(c.name, e.target.value); }, onBlur: (e: { target: { value: string } }) => { const d = c.date ? dayIn(e.target.value, c.date) : null; if (d && d.format(c.date) !== e.target.value) { e.target.value = d.format(c.date); w.text(c.name, e.target.value); } w.leave(); }, ...(c.date ? { placeholder: c.date } : {}) }; const fresh = `${c.key}-${w.version}`;
-      return <foreignObject key={`${c.key} ${c.x} ${c.y}`} {...box}>{c.options ? <select key={fresh} {...common}><option value="" />{c.options.filter(Boolean).map((o) => <option key={o}>{o}</option>)}</select> : limit?.multiline || c.h > 34 ? <textarea key={fresh} {...common} /> : <input key={fresh} type="text" autoComplete="off" {...common} />}</foreignObject>;
+      return <foreignObject key={`${c.key} ${c.x} ${c.y}`} {...box}>{c.options ? <select key={fresh} {...common}><option value="" />{c.options.filter(Boolean).map((o) => <option key={o}>{o}</option>)}</select> : c.h > 34 || (limit?.multiline && (c.h > 20 || c.text?.includes('\n'))) ? <textarea key={fresh} {...common} /> : <input key={fresh} type="text" autoComplete="off" {...common} />}</foreignObject>;
     }
     return <foreignObject key={`${c.key} ${c.x} ${c.y}`} {...box}><Tooltip title={c.mode === 'record' ? (c.text ? `From ${c.from ?? 'a record'}. Change it there.` : c.why) : undefined}><div data-control={c.key} aria-label={`${name}: ${c.text || 'blank'}`} className={`pf-box pf-locked${needed.has(c.key) ? ' is-missing' : ''}${c.h > 34 ? ' is-multi' : ''}${on}`}>{c.text}</div></Tooltip></foreignObject>;
   }), [byPage, needed, offered, v.controls, v.limits, w]);
@@ -96,33 +97,52 @@ export function BoxInput({ v, w, g, id, label }: { v: PlanFormView; w: Writing; 
                   : <Input.TextArea id={id} key={`${c.key}-${w.version}`} autoSize={{ minRows: c.h > 60 ? 3 : 1, maxRows: 10 }} maxLength={v.limits[c.name]?.maxLength} defaultValue={c.text ?? ''} onChange={(e) => w.text(c.name, e.target.value)} onBlur={w.leave} />;
 }
 
-/** The boxes page by page in the order they are printed. Tick boxes that share one answer are one question. */
+/** The answers part by part, in the order of the form. What comes from a record stands first as names and values; an answer is read as words and opens for a change; only a question without an answer shows its choices or its
+ *  box by itself, and keeps them until the page is left. Precedent: the review step of a long application (Glassdoor), with the plain facts of Vestiaire. Tick boxes that share one answer are one question. */
 export function FormList({ v, w, only, from: signed }: { v: PlanFormView; w: Writing; /** The day of the signed assessment that filled it in. */ from: string | null; /** Only what is still missing or has no answer. */ only: boolean }) {
   const pages = useMemo(() => {
     const open = new Set(v.todo.map((t) => t.control)); const seen = new Set<string>(); const out = new Map<number, ControlState[][]>();
     for (const c of inOrder(v.controls)) { const once = c.type === 'check' ? c.one ?? c.name : `${c.page} ${c.name}`; if (c.mode === 'never' || seen.has(once)) continue; seen.add(once); const group = c.type === 'check' ? v.controls.filter((x) => x.type === 'check' && (c.one ? x.one === c.one : x.name === c.name)) : [c]; if (only && !group.some((g) => open.has(g.key)) && !(group[0]!.mode === 'entry' && !group.some((g) => g.checked || g.text || v.said[g.name]))) continue; out.set(c.page, [...(out.get(c.page) ?? []), group]); } return [...out];
   }, [v.controls, v.todo, v.said, only]);
+  // Open for typing: what had no answer when the page came, and what somebody opened.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(v.controls.filter((c) => c.mode === 'entry' && !v.controls.some((x) => (c.one ? x.one === c.one : x.name === c.name) && (x.text || x.checked))).map((c) => c.key)));
   if (!pages.length) return <Nothing title={only ? 'No open questions' : 'No boxes'} />; const why = (g: ControlState[]) => g.find((c) => !c.text && !c.checked && c.why)?.why;
+  const has = (g: ControlState[]) => g.some((c) => c.text || c.checked) || Boolean(v.said[g[0]!.name]);
   /** Where a value comes from, or who entered it. Said once over a part of the form; a line that differs says its own. */
-  const origin = (g: ControlState[]) => { const c = g[0]!; const by = v.enteredBy[c.name]; const has = c.text || g.some((x) => x.checked) || v.said[c.name]; return !has ? null : c.mode === 'record' ? `From ${c.from ?? 'a record'}` : !by || (signed && by.name.startsWith('From the signed assessment')) ? null : `${by.name}, ${formatDateTime(by.at)}`; };
+  const origin = (g: ControlState[]) => { const c = g[0]!; const by = v.enteredBy[c.name]; return !has(g) ? null : c.mode === 'record' ? `From ${c.from ?? 'a record'}` : !by || (signed && by.name.startsWith('From the signed assessment')) ? null : `${by.name}, ${formatDateTime(by.at)}`; };
   const most = (under: ControlState[][]) => { const n = new Map<string, number>(); for (const g of under) { const o = origin(g); if (o) n.set(o, (n.get(o) ?? 0) + 1); } const top = [...n].sort((a, b) => b[1] - a[1])[0]; return top && top[1] > 1 ? top[0] : null; };
-  const free = (g: ControlState[]) => g[0]!.mode === 'entry' && w.editable; const named = (g: ControlState[]) => (g.length > 1 ? clean(g[0]!.asks ?? '') || 'Choose one' : clean(g[0]!.label)) || 'No label printed';
-  /** An empty line that nobody can fill in here and that has nothing to say goes into one line at the end of its part. */
-  const idle = (g: ControlState[]) => !free(g) && !g.some((c) => c.text || c.checked || c.key === w.focus) && !v.said[g[0]!.name] && !(g[0]!.mode === 'record' && (why(g) || g[0]!.fix)) && !v.suggestions.some((s) => g.some((x) => x.key === s.control));
+  const free = (g: ControlState[]) => g[0]!.mode === 'entry' && w.editable; const named = (g: ControlState[]) => (g.length > 1 ? clean(g[0]!.asks ?? '') || 'Choose one' : clean(g[0]!.label)) || 'No label printed'; const at = (g: ControlState[]) => g.some((x) => x.key === w.focus);
+  const offers = (g: ControlState[]) => v.suggestions.filter((s) => g.some((x) => x.key === s.control)); const words = (g: ControlState[]) => { const c = g[0]!; const chosen = g.find((x) => (free(g) ? w.checks[x.name] === x.on : x.checked)); return c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text ?? ''; };
+  /** What is not on record, together: one reason and one way to add it for all of them. */
+  const lacking = (under: ControlState[][]) => { const out = new Map<string, { why: string; fix: ControlState['fix']; rule: string; of: ControlState[][] }>(); for (const g of under) { const c = g[0]!; const said = why(g); const plan = said === v.identity.why; const text = !said ? 'Not recorded' : plan ? 'Waiting for the coverage check' : said.replace(/\.$/, ''); const key = text === 'Not recorded' ? text : `${text} ${c.fix?.path ?? ''}`; const was = out.get(key); if (was) { was.of.push(g); was.fix ??= plan ? undefined : c.fix; } else out.set(key, { why: text, fix: plan ? undefined : c.fix, rule: plan ? 'form.identity' : 'form.record', of: [g] }); } return [...out.values()]; };
+  const Names = ({ of }: { of: ControlState[][] }) => { const names = [...new Map(of.map((g) => [population(named(g)), g])).entries()]; const each = names.map(([n, g]) => <span key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}>{n}</span>); return names.reduce((n, [x]) => n + x.length, 0) > 120 ? <ul>{each.map((x) => <li key={x.key}>{x}</li>)}</ul> : <span className="pf-names">{each}</span>; };
   return (
     <div className="pf-list">
-      {signed && <p className="pf-left-from">Answers come from the assessment signed {formatDate(signed)} unless a line says otherwise.</p>}
-      {pages.map(([page, groups]) => <section key={page} aria-label={`Page ${page}`}><h3>Page {page}</h3>{bySection(groups).map(([section, under]) => { const from = most(under); const blank = under.filter(idle); return <div key={section} className="pf-part">{(section || from) && <h4>{section}{from && <small>{from}</small>}</h4>}{under.filter((g) => !idle(g)).map((g) => {
-        const c = g[0]!; const open = free(g); const label = named(g); const id = `box-${c.key.replace(/\W+/g, '-')}`; const chosen = g.find((x) => x.checked); const now = g.find((x) => x.on && w.checks[x.name] === x.on); const own = origin(g); const says = own && own !== from && <small className="pf-by">{own}</small>; const reason = c.mode === 'record' ? why(g) : undefined;
-        return (
-          <div key={c.key} data-control={c.key} className={`pf-row${open ? '' : ' is-read'}${w.focus && g.some((x) => x.key === w.focus) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
-            {!(open && c.type === 'check' && g.length === 1) && <label htmlFor={open ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
-            {!open ? <div className="pf-value">{(c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text) || <span className="ss-empty">Blank</span>}{reason && <small>{reason === v.identity.why ? 'Waiting for the coverage check' : reason} {c.fix && reason !== v.identity.why && <Link to={checkAddress(c.fix.path)}>{c.fix.label}</Link>} <Why rule={reason === v.identity.why ? 'form.identity' : 'form.record'} /></small>}{says}</div>
-              : <div className="pf-entry"><BoxInput v={v} w={w} g={g} id={id} label={label} />{c.type === 'check' && g.length > 1 && now && <Button className="pf-clear" type="link" size="small" aria-label={`Clear ${label}`} onClick={() => w.tick(now.name, '')}>Clear</Button>}{says}</div>}
-            {v.suggestions.filter((s) => g.some((x) => x.key === s.control)).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}
-          </div>
-        );
-      })}{blank.length > 0 && <p className="pf-blank"><b>Left empty:</b> {[...new Set(blank.map((g) => population(named(g))))].join(', ')}</p>}</div>; })}</section>)}
+      {signed && <p className="pf-left-from">Answers are from the assessment signed {formatDate(signed)}, unless another source is shown.</p>}
+      {pages.flatMap(([page, groups]) => bySection(groups).map(([section, under], i) => {
+        const from = most(under); const record = under.filter((g) => g[0]!.mode === 'record'); const facts = record.filter((g) => has(g) || offers(g).length > 0); const none = lacking(record.filter((g) => !facts.includes(g)));
+        const rest = under.filter((g) => !record.includes(g)); const idle = rest.filter((g) => !free(g) && !has(g) && !offers(g).length); const says = (g: ControlState[]) => { const own = origin(g); return own && own !== from && <small className="pf-by">{own}</small>; };
+        return <section key={`${page} ${section}`} className="pf-part" aria-label={section || `Page ${page}`}>
+          <header><h3>{section || `Page ${page}`}</h3>{section && i === 0 && <span>Page {page}</span>}</header>
+          {from && <p className="pf-from">{from}</p>}
+          {facts.length > 0 && <dl className="pf-facts">{facts.map((g) => <div key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}><dt>{named(g)}</dt><dd>{words(g)}{says(g)}{offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}</dd></div>)}</dl>}
+          {none.map((n) => <div key={n.why + (n.fix?.path ?? '')} className="pf-none">{n.of.length === 1 && n.why !== 'Not recorded' ? <><b data-control={n.of[0]![0]!.key}>{named(n.of[0]!)}</b><span>{n.why}.</span></> : <><b>{n.why}</b><Names of={n.of} /></>}{(n.fix || n.of.some(why)) && <div>{n.fix && <Link to={checkAddress(n.fix.path)}>{n.fix.label}</Link>}<Why rule={n.rule} /></div>}</div>)}
+          {rest.filter((g) => !idle.includes(g)).map((g) => {
+            const c = g[0]!; const label = named(g); const id = `box-${c.key.replace(/\W+/g, '-')}`; const box = c.type === 'check' && g.length === 1; const open = free(g) && (box || at(g) || g.some((x) => opened.has(x.key))); const now = g.find((x) => x.on && w.checks[x.name] === x.on);
+            const change = () => { setOpened(new Set([...opened, ...g.map((x) => x.key)])); window.setTimeout(() => (document.getElementById(id)?.querySelector<HTMLElement>('input:checked, button[aria-checked="true"], input, button') ?? document.getElementById(id))?.focus(), 30); };
+            return (
+              <div key={c.key} data-control={c.key} className={`pf-row${open ? '' : ' is-read'}${at(g) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
+                {!(open && box) && <label htmlFor={open ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
+                {open ? <div className="pf-entry"><BoxInput v={v} w={w} g={g} id={id} label={label} />{c.type === 'check' && g.length > 1 && now && <Button className="pf-clear" type="link" size="small" aria-label={`Clear ${label}`} onClick={() => w.tick(now.name, '')}>Clear</Button>}{says(g)}</div>
+                  : <div className="pf-value">{words(g) || <span className="ss-empty">No answer</span>}{says(g)}</div>}
+                {!open && free(g) && <Button className="pf-change" type="text" aria-label={`Change ${label}`} icon={<Icon name="edit" size={16} />} onClick={change} />}
+                {offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}
+              </div>
+            );
+          })}
+          {idle.length > 0 && <div className="pf-none"><b>{idle.every((g) => g[0]!.type === 'check' && g.length === 1) ? 'Not checked' : 'No answer'}</b><Names of={idle} /></div>}
+        </section>;
+      }))}
     </div>
   );
 }

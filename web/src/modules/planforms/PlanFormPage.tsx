@@ -76,6 +76,7 @@ export function PlanFormPage() {
   if (q.isLoading) return <Page cards><Panel><Skeleton active paragraph={{ rows: 14 }} /></Panel></Page>;
   if (!v) return <Page cards><Head title="Plan form" back={back} /><Panel><Nothing title="The form did not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel></Page>;
 
+  const seeOpen = () => { setShow('list'); setOnly(true); };
   const draft = v.status === 'draft'; const onFile = v.form.kind === 'consent';
   const set = (next: PlanFormView) => client.setQueryData(key, next); const run = async (work: () => Promise<PlanFormView>, words: string) => { setBusy(true); setProblem(null); try { set(await work()); void message.success(words); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); } };
   const open = async (next: Ask) => { if (await flush()) { setProblem(null); setAsk(next); } };
@@ -97,6 +98,9 @@ export function PlanFormPage() {
   const signedHere = v.signing?.status === 'completed' && v.signing.current && v.signing.documentId ? v.signing : null; const toReview = draft && Boolean(v.review) && !['approved', 'pending'].includes(v.review!.status ?? ''); const upload = v.form.hasSignature || v.path === 'copy'; const newer = v.versions.find((x) => x.version > v.version && x.status !== 'cancelled');
   // A hold whose cause is still there is said by its cause. Once the cause is gone, a person clears it.
   const there: Record<string, boolean> = { conflicting_facts: conflicts.length > 0, form_rule: v.rules.some((r) => r.level === 'hold'), unverified_plan: !v.identity.ok, missing_fact: Boolean(v.refusal), unknown_age: Boolean(v.refusal) };
+  // Why the next step cannot be taken yet, in the words of its button's hint.
+  const sheet = !finishing && !phone && mode !== 'list';
+  const stopped = penReason(pen.pen, meta.user.id) ?? (v.refusal || conflicts.length || v.holds.length || v.rules.some((r) => r.level === 'hold') ? 'Resolve the items above the form first' : null);
   const situations: Array<Situation | null | false | undefined | ''> = [
     draft && proposedSituation(assistant.size),
     problem && !ask && { tone: 'bad', title: problem, action: <Button size="small" onClick={() => setProblem(null)}>Dismiss</Button> },
@@ -106,8 +110,8 @@ export function PlanFormPage() {
     ...(draft ? v.rules.map((r): Situation => ({ tone: r.level === 'hold' ? 'bad' : 'warn', title: r.message, action: <Button size="small" onClick={() => goTo(v.controls.find((c) => c.name === r.box)?.key ?? r.box)}>Show</Button> })) : []),
     ...(draft ? v.holds.filter((h) => !there[h.code]).map((h): Situation => ({ tone: 'warn', title: 'On hold until someone confirms that this is resolved', why: h.reason, action: v.can.act && <Button size="small" onClick={() => void open({ hold: h.id })}>Clear hold</Button> })) : []),
     draft && v.review?.status === 'returned' && { tone: 'warn', title: `Returned${v.review.by ? ` by ${v.review.by}` : ''}`, why: v.review.comment },
-    draft && v.ready && { tone: 'info', title: 'The signed assessment can fill in this form', why: v.ready.on ? `Signed ${formatDate(v.ready.on)}. What is already on the form stays.` : 'What is already on the form stays.' },
-    v.behind?.changed && !['superseded', 'cancelled'].includes(v.status) && { tone: 'warn', title: 'The assessment changed after this form was filled in', why: draft ? 'Update the form to take over the new answers. What staff entered stays.' : 'Correct the form to take over the new answers.', action: !draft && v.can.act && <Button size="small" onClick={() => void open('correct')}>Correct form</Button> },
+    draft && v.ready && { tone: 'info', title: v.ready.on ? `Copy the answers from the assessment signed ${formatDate(v.ready.on)}` : 'Copy the answers from the signed assessment', why: 'What is already on the form stays.', action: editable && <Step busy={busy} off={stopped} onClick={() => void fill()}>Fill in form</Step> },
+    v.behind?.changed && !['superseded', 'cancelled'].includes(v.status) && { tone: 'warn', title: 'The assessment changed after this form was filled in', why: draft ? 'Update the form to get the new answers. What staff entered is kept.' : 'Correct the form to get the new answers.', action: draft ? editable && <Step busy={busy} off={stopped} onClick={() => void fill()}>Update form</Step> : v.can.act && <Button size="small" onClick={() => void open('correct')}>Correct form</Button> },
     v.newer && !v.newer.sameFile && { tone: 'warn', title: `${v.plan.name} has a newer edition${v.newer.number ? `, ${v.newer.number}` : ''}`, why: draft ? 'Answers carry over where the box is the same.' : 'Correct the form to move it, or have a supervisor send this one.', action: draft && editable && <Button size="small" loading={busy} onClick={() => void move()}>Move to new edition</Button> },
     v.status === 'sent' && v.sent?.late && { tone: 'bad', title: `The plan’s receipt was due ${formatDate(v.sent.acknowledgeBy)}` }, v.answerLate && { tone: 'bad', title: `The plan’s answer was due ${formatDate(v.answerBy)}` },
     v.status === 'rejected' && { tone: 'bad', title: `${v.plan.name} rejected this form on ${formatDate(v.answer?.on)}`, why: v.answer?.note, action: newer && <Link to={`/plan-forms/${newer.id}`}><Button size="small">Open version {newer.version}</Button></Link> },
@@ -115,13 +119,11 @@ export function PlanFormPage() {
     v.status === 'finalized' && !onFile && !v.practice && !v.route && { tone: 'warn', title: `No way of sending forms to ${v.plan.name} is approved`, action: can('payer_contract.view') && <Link to="/billing/setup/routes"><Button size="small">Open routes</Button></Link> },
   ];
 
-  // Why the next step cannot be taken yet, in the words of its button's hint.
-  const stopped = penReason(pen.pen, meta.user.id) ?? (v.refusal || conflicts.length || v.holds.length || v.rules.some((r) => r.level === 'hold') ? 'Resolve the items above the form first' : null);
   const finish = !v.can.finalize ? null : signedHere || !upload ? <Step busy={busy} off={stopped ?? (!upload && missing.length ? `Complete ${plural(missing.length, 'missing item')} first` : null)} onClick={() => void open('finalize')}>Finalize</Step>
     : v.form.hasSignature && v.esign && can('signature_request.create') ? <Step busy={busy} short="Sign" off={stopped} onClick={() => void sign()}>{v.signing ? 'Open signature request' : 'Send for signature'}</Step> : <Step busy={busy} short="Add copy" off={stopped} onClick={() => void open('finalize')}>{v.form.hasSignature ? 'Add signed copy' : 'Add completed form'}</Step>;
   const changed = Boolean(v.behind?.changed); const submit = v.review?.status === 'returned' ? 'Submit again' : 'Submit for review';
   const step: ReactNode = draft ? (v.can.review ? <Step busy={busy} onClick={() => void run(() => decideFormReview(id, 'approved'), 'Approved')}>Approve</Step> : v.review?.status === 'pending' || !v.can.edit ? null
-    : v.ready && editable ? <Step busy={busy} short="Fill in" onClick={() => void fill()}>Fill in from assessment</Step> : changed && editable ? <Step busy={busy} short="Update" onClick={() => void fill()}>Update form</Step>
+    : (v.ready || changed) && editable ? null // The notice above the form carries it.
     // While something waits on the form, the way on is to finish it; submitting it as it is stands under More actions.
       : waits > 0 ? (finishing ? null : <Step busy={busy} short="Finish" onClick={() => setShow('finish')}>{`Finish ${plural(waits, 'item')}`}</Step>)
         : toReview ? (questions > 0 && answered === 0 ? null : <Step busy={busy} off={stopped} short="Submit" onClick={() => void open('review')}>{submit}</Step>) : finish)
@@ -193,13 +195,14 @@ export function PlanFormPage() {
           <Panel className="pf-sheet">
           <div className="pf-tools">
             {(!phone || (left && (waits > 0 || kept))) && <Segmented<'finish' | 'pages' | 'list'> value={finishing || mode !== 'finish' ? mode : phone ? 'list' : 'pages'} onChange={setShow} options={[...(left && (waits > 0 || kept) ? [{ label: waits ? `To finish (${waits})` : 'To finish', value: 'finish' as const }] : []), ...(phone ? [] : [{ label: 'Pages', value: 'pages' as const }]), { label: phone ? 'All answers' : 'List', value: 'list' }]} aria-label="Show as" />}
-            {!finishing && !phone && mode !== 'list' && <Segmented className="l-push" value={zoom} onChange={(x) => setZoom(Number(x))} options={[{ label: '100%', value: 1 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" />}
+            {draft && v.can.edit && sheet && <span className={`pf-saved l-quiet${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{saved === 'saved' && <Icon name="check" size={14} />}{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
+            {sheet && <Segmented className="l-push" value={zoom} onChange={(x) => setZoom(Number(x))} options={[{ label: '100%', value: 1 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" />}
             {!finishing && (phone || mode === 'list') && draft && <Checkbox checked={only} onChange={(e) => setOnly(e.target.checked)}>Only open questions</Checkbox>}
             {toCheck.length > 0 && <Button icon={<Icon name="ai" />} onClick={nextCheck}>{focus && toCheck.includes(focus) ? `Answer ${toCheck.indexOf(focus) + 1} of ${toCheck.length}` : `Check ${plural(toCheck.length, 'AI answer')}`}</Button>}
-            {draft && v.can.edit && (!phone || saved !== 'saved') && <span className={`pf-saved l-quiet${finishing || mode === 'list' ? ' l-push' : ''}${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
+            {draft && v.can.edit && !sheet && (!phone || saved !== 'saved') && <span className={`pf-saved l-quiet l-push${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{saved === 'saved' && <Icon name="check" size={14} />}{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
           </div>
-          {left && !finishing && !waits && !changed && <All n={questions - answered} />}
-          {finishing ? <ToFinish v={v} w={w} goTo={goTo} answered={answered} questions={questions} /> : !phone && mode !== 'list' ? <FormPages v={v} data={blank.data ?? null} error={blank.error} zoom={zoom} w={w} /> : <FormList v={v} w={w} only={only && draft} from={v.behind ? v.behind.on : null} />}
+          {left && !finishing && !waits && !changed && <All n={questions - answered} see={seeOpen} />}
+          {finishing ? <ToFinish v={v} w={w} goTo={goTo} answered={answered} questions={questions} see={seeOpen} /> : sheet ? <FormPages v={v} data={blank.data ?? null} error={blank.error} zoom={zoom} w={w} /> : <FormList v={v} w={w} only={only && draft} from={v.behind ? v.behind.on : null} />}
           </Panel>
           <Panel title="About this form">
             <Fold title="Details" summary={KIND[v.form.kind]}><Facts items={[['Number', `${v.number}, version ${v.version}`], ['Type', KIND[v.form.kind] ?? v.form.kind], v.form.number && ['Edition', v.form.number], ['Language', v.memberLanguage ? `${v.form.language}. Member’s language: ${v.memberLanguage}.` : v.form.language], v.form.purpose && ['Used for', v.form.purpose], ['Map', `Version ${v.map.version}`], ['Blank', <code key="b">{v.map.hash.slice(0, 16)}</code>], v.final && ['Final copy', <code key="f">{v.final.sha256.slice(0, 16)}</code>], v.form.url && ['Source', <a key="s" href={v.form.url} target="_blank" rel="noreferrer">{new URL(v.form.url).host}</a>]]} /></Fold>
@@ -209,7 +212,7 @@ export function PlanFormPage() {
             <Fold title="History" summary={v.history[0] ? formatDate(v.history[0].at) : 'None'}><Rows label="History" items={v.history.slice(0, 40).map((h) => ({ key: String(h.id), title: h.summary ?? h.action, note: [h.user_name ?? 'System', formatDateTime(h.at), h.reason].filter(Boolean).join(' · ') }))} /></Fold>
           </Panel>
         </Columns>
-        {ask && <FormDialog v={v} ask={ask} unanswered={questions - answered} onClose={() => setAsk(null)} onDone={(next, words, to) => { const was = ask; setAsk(null); const now: Ended | null = next && (was === 'finalize' || was === 'send' || was === 'review') ? was : next && was === 'answer' && next.answer?.value === 'accepted' ? 'accepted' : null; if (now) setEnded(now); else void message.success(words); if (next) set(next); else void q.refetch(); if (to) navigate(to === 'back' ? back.to : to); }} />}
+        {ask && <FormDialog v={v} ask={ask} unanswered={questions - answered} see={() => { setAsk(null); seeOpen(); }} onClose={() => setAsk(null)} onDone={(next, words, to) => { const was = ask; setAsk(null); const now: Ended | null = next && (was === 'finalize' || was === 'send' || was === 'review') ? was : next && was === 'answer' && next.answer?.value === 'accepted' ? 'accepted' : null; if (now) setEnded(now); else void message.success(words); if (next) set(next); else void q.refetch(); if (to) navigate(to === 'back' ? back.to : to); }} />}
       </Page>
     </DocumentPage>
   );
