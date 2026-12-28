@@ -16,7 +16,7 @@ const noOwn = () => ({});
 const useNextOf = (useNext: typeof useLeadNext) => (rows: RecordRow[]) => {
   const next = useNext(useMemo(() => rows.map((r) => r.id), [rows])); const phone = useSize() === 'phone';
   // On a phone a line with only a dash in it says nothing.
-  return { next: (r: RecordRow) => { const v = next(r.id); return phone && isValidElement<{ className?: string }>(v) && v.props.className === 'ss-empty' ? null : v; } };
+  return { next: (r: RecordRow) => { const v = next(r.id, r.name ? String(r.name) : undefined); return phone && isValidElement<{ className?: string }>(v) && v.props.className === 'ss-empty' ? null : v; } };
 };
 const NEXT: ListLook['own'] = [{ key: 'next', title: 'Next activity', wide: true }];
 
@@ -38,7 +38,7 @@ registerListLook('lead', {
 });
 registerListLook('organization', {
   search: 'Organization name or phone', useViews: noViews, usePicks: noPicks, columns: columnsOf('organization'), own: [], useOwn: noOwn,
-  chips: [{ view: 'all', label: 'Current' }, { view: 'partners', label: 'Referral partners', none: 'No referral partners yet' }, { view: 'visits', label: 'Visits overdue', late: true, none: 'No visit is overdue' }],
+  chips: [{ view: 'all', label: 'Current organizations' }, { view: 'partners', label: 'Referral partners', none: 'No referral partners yet' }, { view: 'visits', label: 'Visits overdue', late: true, none: 'No visit is overdue' }],
   under: (r) => <Under line={<><Picked object="organization" field="type" value={r.type} />{contact(r) ? ` · ${contact(r)}` : ''}</>} />,
 });
 registerListLook('contact', {
@@ -48,7 +48,7 @@ registerListLook('contact', {
 });
 registerListLook('opportunity', {
   search: 'Opportunity name', useViews: noViews, usePicks: noPicks, columns: columnsOf('opportunity'), own: NEXT, useOwn: useNextOf(useDealNext),
-  chips: [{ view: 'open', label: 'Open', none: 'No open opportunities' }, { view: 'overdue', label: 'Past close date', late: true, none: 'Nothing is past its close date' }, { view: 'closing', label: 'Closing this month', none: 'Nothing closes this month' }, { view: 'all', label: 'All opportunities' }],
+  chips: [{ view: 'open', label: 'In progress', none: 'No open opportunities' }, { view: 'overdue', label: 'Past close date', late: true, none: 'Nothing is past its close date' }, { view: 'closing', label: 'Closing this month', none: 'Nothing closes this month' }, { view: 'all', label: 'All opportunities' }],
   first: () => 'open',
   under: (r, own) => <Under stands={<Picked object="opportunity" field="stage" value={r.stage} />} line={own('next')} />,
 });
