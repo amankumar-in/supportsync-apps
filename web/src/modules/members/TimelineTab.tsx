@@ -1,15 +1,20 @@
 // The member's whole story: everything that happened on the member and on every record linked to them, newest
-// first, in the agency's time zone, filterable by kind, with each entry linked to its record.
+// first, by month and day in the agency's time zone, with each entry linked to its record. Precedent, looked at on Mobbin on 2026-12-28: Zoho CRM's timeline of a contact, Monarch (rows under their day).
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Alert, Button, Empty, Grid, Input, Select, Skeleton, Tag, Timeline, Typography } from 'antd';
+import { Button, Input, Select, Skeleton } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { api } from '../../lib/api';
+import { formatDate, zoned } from '../../lib/format';
 import { listRecords } from '../../lib/records';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { recordPath } from '../../platform/FieldValue';
 import { DateInput } from '../../platform/FieldInput';
+import { Chips, Leaf, Rows, type RowItem } from '../../ui/Cards';
+import { searchBox } from '../../ui/Choose';
+import { Icon, type IconName } from '../../ui/Icon';
+import { Nothing } from '../../ui/Page';
+import '../../styles/member-papers.css';
 
 interface Entry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null; source?: string | null }
 
@@ -23,10 +28,9 @@ const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'grievance', label: 'Grievances and appeals', objects: ['grievance'] },
   { value: 'member', label: 'Member details', objects: ['member', 'member_contact'] },
 ];
-const COLOR: Record<string, string> = { referral: 'blue', eligibility_check: 'cyan', coverage: 'cyan', episode: 'purple', outreach_attempt: 'gold', calendar_event: 'geekblue', note: 'green', task: 'default', authorization: 'orange', service_line: 'volcano', claim: 'volcano', message: 'magenta' };
+const ICON: Record<string, IconName> = { referral: 'referrals', eligibility_check: 'shield', coverage: 'shield', episode: 'briefcase', outreach_attempt: 'phone', calendar_event: 'calendar', note: 'note', review_item: 'check', task: 'tasks', authorization: 'seal', service_line: 'billing', claim: 'billing', work_item: 'billing', message: 'chat', form_response: 'assessment', care_plan: 'target', transition_event: 'swap', referral_out: 'referrals', resource_share: 'referrals', diagnosis: 'heart', medication: 'pill', med_order: 'pill', allergy: 'warning', plan_form: 'file', clinical_order: 'flask', document: 'file', consent: 'signature', signature_request: 'signature', disclosure: 'send', grievance: 'flag', member: 'person', member_contact: 'group' };
 
 export function TimelineTab({ member }: { member: RecordRow }) {
-  const phone = !Grid.useBreakpoint().md;
   const { meta } = useMeta();
   const [kinds, setKinds] = useState<string[]>([]);
   const objects = kinds.flatMap((k) => FILTERS.find((f) => f.value === k)?.objects ?? []);
@@ -34,7 +38,7 @@ export function TimelineTab({ member }: { member: RecordRow }) {
   const set = (patch: typeof only) => setOnly((now) => Object.fromEntries(Object.entries({ ...now, ...patch }).filter(([, v]) => v)));
   const episodes = useQuery({ queryKey: ['member-timeline-cases', member.id], queryFn: () => listRecords('episode', { filters: [{ field: 'member_id', op: 'eq', value: member.id }], pageSize: 50 }) });
   const [names, setNames] = useState<string[]>([]);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false); const [typed, setTyped] = useState('');
   const query = useInfiniteQuery({
     queryKey: ['member-timeline', member.id, objects.join(','), only],
     initialPageParam: null as string | null,
@@ -42,48 +46,43 @@ export function TimelineTab({ member }: { member: RecordRow }) {
     getNextPageParam: (last) => (last.more ? last.entries.filter((e) => e.object !== 'message').at(-1)?.at ?? null : null),
   });
   const tz = meta.agency.timezone;
-  const day = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso));
   const time = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
   const entries = (query.data?.pages ?? []).flatMap((p) => p.entries);
   // The staff to choose from are those seen in the list; a choice stays while the list is narrowed to them.
   const seen = [...new Set([...names, ...entries.flatMap((e) => (e.userName ? [e.userName] : []))])].sort();
   if (seen.length !== names.length) setNames(seen);
-  const kindPick = <Select mode="multiple" allowClear placeholder="Everything" value={kinds} onChange={setKinds} options={FILTERS.map((f) => ({ value: f.value, label: f.label }))} className="mb-timeline-filter" aria-label="Filter" maxTagCount="responsive" />;
+  // By month, and in a month by day: the day stands once, what happened on it beside it, newest first.
+  const months: Array<{ title: string; days: Array<{ day: string; entries: Entry[] }> }> = [];
+  for (const e of entries) {
+    const at = zoned(e.at); const title = at.format('MMMM YYYY'); const on = at.format('YYYY-MM-DD'); let m = months.at(-1); if (!m || m.title !== title) { m = { title, days: [] }; months.push(m); }
+    let x = m.days.at(-1); if (!x || x.day !== on) { x = { day: on, entries: [] }; m.days.push(x); } x.entries.push(e);
+  }
+  const row = (e: Entry): RowItem => ({
+    key: e.id, icon: ICON[e.object] ?? 'file', tone: 'none', title: e.object === 'member' || e.object === 'message' ? e.recordLabel || e.objectLabel : `${e.objectLabel}${e.recordLabel && e.recordLabel !== e.objectLabel ? `: ${e.recordLabel}` : ''}`, note: [e.summary, e.reason, [e.userName, e.source && e.source !== 'Message' ? e.source : null].filter(Boolean).join(', ')].filter(Boolean).join('. ').replace(/\.\. /g, '. '),
+    end: time(e.at), to: e.object !== 'message' && e.object !== 'member' ? recordPath(e.object, e.recordId) : undefined,
+  });
+  const narrowed = Object.keys(only).length > 0 || objects.length > 0; const clear = () => { setKinds([]); setOnly({}); setTyped(''); };
+  const extra = [only.episode, only.staff, only.from, only.to].filter(Boolean).length;
   return (
-    <div className="mb-timeline">
-      <div className="mb-timeline-bar">
-        {!phone && kindPick}
-        <Input.Search allowClear placeholder="Search the timeline" aria-label="Search the timeline" onSearch={(q) => set({ q: q.trim() })} className="mb-timeline-search" />
-        <Button type="text" aria-expanded={more} onClick={() => { if (more) set({ episode: '', staff: '', from: '', to: '' }); setMore(!more); }}>{phone ? `${more ? 'Hide filters' : 'Filter'}${kinds.length ? ` (${kinds.length})` : ''}` : more ? 'Fewer filters' : 'More filters'}</Button>
-        {more && <>
-        {phone && kindPick}
-        {(episodes.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Any case" aria-label="Program and case" value={only.episode} onChange={(episode) => set({ episode })} className="mb-timeline-pick" options={episodes.data!.records.map((r) => ({ value: r.id, label: [r._labels?.program_id, String(r.number)].filter(Boolean).join(', ') }))} />}
-        <Select allowClear showSearch placeholder="Anyone" aria-label="Staff member" value={only.staff} onChange={(staff) => set({ staff })} className="mb-timeline-pick" options={seen.map((n) => ({ value: n, label: n }))} />
-        <DateInput aria-label="From" placeholder="From" className="mb-timeline-pick" allowClear value={only.from} onChange={(from) => set({ from: from ?? '' })} />
-        <DateInput aria-label="To" placeholder="To" className="mb-timeline-pick" allowClear value={only.to} onChange={(to) => set({ to: to ?? '' })} />
-        </>}
-        <Typography.Text type="secondary">Times in {new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value}</Typography.Text>
+    <div className="mpp-stack">
+      <div className="mpp-find">
+        <Input.Search allowClear placeholder="Search the timeline" aria-label="Search the timeline" value={typed} onChange={(e) => { setTyped(e.target.value); if (!e.target.value) set({ q: '' }); }} onSearch={(q) => set({ q: q.trim() })} />
+        <Button type="text" icon={<Icon name="filter" />} aria-expanded={more} onClick={() => setMore(!more)}>Filter{extra ? ` (${extra})` : ''}</Button>
       </div>
-      {query.isPending ? <Skeleton active /> : query.error ? <Alert type="error" showIcon title="Timeline could not be loaded." /> : entries.length === 0 ? <Empty description={Object.keys(only).length || objects.length ? 'No entries match' : 'No entries yet'} /> : (
-        <Timeline items={entries.map((e, i) => {
-          const d = day(e.at); const header = i === 0 || day(entries[i - 1]!.at) !== d ? d : null;
-          return {
-            key: e.id, color: COLOR[e.object] ?? 'gray',
-            content: (
-              <div className="mb-entry">
-                {header && <Typography.Text strong className="mb-day">{header}</Typography.Text>}
-                <div className="mb-entry-line">
-                  <Typography.Text type="secondary" className="mb-time">{time(e.at)}</Typography.Text>
-                  <Tag color={COLOR[e.object]}>{e.objectLabel}</Tag>
-                  {e.object !== 'message' && e.object !== 'member' ? <Link to={recordPath(e.object, e.recordId)}>{e.recordLabel || e.objectLabel}</Link> : <span>{e.recordLabel ?? ''}</span>}
-                </div>
-                <div className="mb-entry-text">{e.summary}{e.reason ? <Typography.Text type="secondary"> · {e.reason}</Typography.Text> : null}{e.userName ? <Typography.Text type="secondary"> · {e.userName}</Typography.Text> : null}{e.source && e.source !== 'Message' ? <Typography.Text type="secondary"> · {e.source}</Typography.Text> : null}</div>
-              </div>
-            ),
-          };
-        })} />
-      )}
-      {query.hasNextPage && <Button onClick={() => void query.fetchNextPage()} loading={query.isFetchingNextPage}>Show earlier</Button>}
+      <Chips label="What the timeline shows" items={[{ key: 'all', label: 'Everything', on: !kinds.length, onPick: () => setKinds([]) }, ...FILTERS.map((f) => ({ key: f.value, label: f.label, on: kinds.includes(f.value), onPick: () => setKinds((now) => (now.includes(f.value) ? now.filter((k) => k !== f.value) : [...now, f.value])) }))]} />
+      {more && <div className="mpp-filters">
+        {(episodes.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Any case" aria-label="Program and case" value={only.episode} onChange={(episode) => set({ episode })} options={episodes.data!.records.map((r) => ({ value: r.id, label: [r._labels?.program_id, String(r.number)].filter(Boolean).join(', ') }))} />}
+        <Select allowClear showSearch={searchBox(seen.length)} placeholder="Anyone" aria-label="Staff member" value={only.staff} onChange={(staff) => set({ staff })} options={seen.map((n) => ({ value: n, label: n }))} />
+        <DateInput aria-label="From" placeholder="From" allowClear value={only.from} onChange={(from) => set({ from: from ?? '' })} />
+        <DateInput aria-label="To" placeholder="To" allowClear value={only.to} onChange={(to) => set({ to: to ?? '' })} />
+      </div>}
+      {query.isPending ? <Skeleton active /> : query.error ? <Nothing title="The timeline could not be loaded." action={<Button onClick={() => void query.refetch()}>Try again</Button>} /> : entries.length === 0 ? <Nothing title={narrowed ? 'Nothing matches.' : 'Nothing happened on this record yet.'} action={narrowed ? <Button onClick={clear}>Clear filters</Button> : undefined} /> : months.map((m) => (
+        <section key={m.title} className="mpp-part">
+          <h3>{m.title}</h3>
+          <ol className="mpp-days">{m.days.map((x) => <li key={x.day}><Leaf day={x.day} past /><div><span className="ss-sr-only">{formatDate(x.day)}</span><Rows label={formatDate(x.day)} items={x.entries.map(row)} /></div></li>)}</ol>
+        </section>
+      ))}
+      <div className="mpp-foot">{query.hasNextPage && <Button onClick={() => void query.fetchNextPage()} loading={query.isFetchingNextPage}>Show earlier</Button>}{entries.length > 0 && <span className="l-quiet l-small">Times in {new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value}</span>}</div>
     </div>
   );
 }

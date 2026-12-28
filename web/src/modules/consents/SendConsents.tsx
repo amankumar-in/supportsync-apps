@@ -1,14 +1,18 @@
 // Gives consent forms to a member: which forms, who signs, in which language, and how. One packet, signed one after another.
 // Precedent: DocuSign PowerForms and Epic Welcome e-signature packets. Staff never answer for the person who signs.
 import { handOver } from '../../lib/handed';
-import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Skeleton, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, Radio, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
+import { Finished } from '../../ui/Cards';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Nothing, Notice, Status } from '../../ui/Page';
+import '../../styles/member-papers.css';
 import { act } from '../cards/data';
 import { errorText } from '../clinical/api';
 import { AB133_QUESTIONS, isAscmiType } from '../clinical/consents/data';
@@ -92,15 +96,15 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   };
   const close = () => { if (!form.isFieldsTouched()) { onClose(); return; } modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }); };
   return (
-    <Drawer open onClose={close} title="Send consents" size={640} rootClassName="ss-form-drawer"
+    <Drawer open onClose={close} title="Ask for a signature" size={640} rootClassName="ss-form-drawer"
       footer={<div className="l-flex l-g8 l-end"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={!open.length} onClick={() => form.submit()}>{delivery === 'send' ? 'Send for signature' : delivery === 'in_person' ? 'Start signing' : 'Prepare paper forms'}</Button></div>}>
-      {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" initialValues={start} onFinish={(v) => void send(v)} scrollToFirstError>
         <Form.Item name="forms" label="Consent forms" rules={[{ required: true, type: 'array', min: 1, message: 'Select at least one consent form.' }]}>
           <Checkbox.Group className="cn-forms">
             {forms.map((f) => (
               <Checkbox key={f.key} value={f.key} disabled={(Boolean(f.waiting) && !severalAtOnce(f)) || !usable(f)}>
-                <span className="cn-form-row"><strong>{f.name}</strong>{f.number && <Typography.Text type="secondary">{f.number}</Typography.Text>}{f.default_release && <Tag variant="outlined">Default release</Tag>}{f.on_file && <Tag color="green" variant="outlined">On file</Tag>}{f.waiting && <Tag color="blue" variant="outlined">Waiting for signature</Tag>}</span>
+                <span className="cn-form-row"><strong>{f.name}</strong>{f.number && <span className="l-quiet">{f.number}</span>}{f.default_release && <Status tone="none">Usual release</Status>}{f.on_file && <Status tone="good">On file</Status>}{f.waiting && <Status tone="info">Waiting for signature</Status>}</span>
                 {!usable(f) && <Typography.Text type="secondary" className="cn-sub">{f.languages.english.blanks.length
                   ? <>Missing: {f.languages.english.blanks.join(', ')}. {can('setup.customize') ? <Link to={`/admin/consent-forms/${f.key}?fill=english`}>Fill it in</Link> : 'An administrator fills this in.'}</>
                   : shortly(f)}</Typography.Text>}
@@ -109,8 +113,8 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
           </Checkbox.Group>
         </Form.Item>
         {askTreatment && (options.child_treatment.on_file
-          ? <Alert type="info" showIcon className="ss-gap-bottom" title={`This child gets substance use treatment (on record: ${options.child_treatment.on_file}).`} />
-          : <Form.Item name="child_treatment" label="Does this child get substance use treatment?" rules={[{ required: true, message: 'Answer this question.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>)}
+          ? <Notice of={[{ tone: 'info', title: `This child gets substance use treatment (on record: ${options.child_treatment.on_file}).` }]} />
+          : <Form.Item name="child_treatment" label="Does this child get substance use treatment?" rules={[{ required: true, message: 'Answer this question.' }]}><Radio.Group optionType="button" className="pg-choose" options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>)}
         <Form.Item name="signers" label="Signed by" rules={[{ required: true, type: 'array', min: 1, message: 'Signed by is required.' }]}
           normalize={(value: string[], before: string[] | undefined) => (both || value.length < 2 ? value : value.filter((k) => !before?.includes(k)).slice(-1))}
           extra={options.nobody ?? (options.safety_hold && options.member_only ? 'Safety hold: only the member may sign.' : both ? 'Both must sign. Because the child gets substance use treatment, sharing it needs permission from the child and a parent or guardian.' : options.signers.filter((s) => !s.blocked).length > 1 ? 'One person is enough.' : undefined)}>
@@ -118,15 +122,14 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
             {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked) && !childSigns(s) && !mayAlone(s)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{!s.blocked && s.basis && <Typography.Text type="secondary" className="cn-sub">{s.basis}</Typography.Text>}{mayAlone(s) ? <Typography.Text type="secondary" className="cn-sub">For the member’s own permission to share substance use information.</Typography.Text> : childSigns(s) ? <Typography.Text type="secondary" className="cn-sub">Also signs, with the parent.</Typography.Text> : s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}{s.contact_id && <> <Link to={`/o/member_contact/${s.contact_id}`}>Open their record</Link></>}</Typography.Text>}</Checkbox>)}
           </Checkbox.Group>
         </Form.Item>
-        <Form.Item name="language" label="Language" rules={[{ required: true }]}><Radio.Group options={(['english', 'spanish'] as const).map((l) => ({ value: l, label: LANGUAGE_NAME[l] }))} /></Form.Item>
-        {(options.member.other_language || options.member.interpreter_needed) && <Alert type="warning" showIcon className="ss-gap-bottom" title={options.member.other_language ? 'The member reads another language. Arrange an interpreter before the member signs.' : 'The member needs an interpreter.'} />}
+        <Form.Item name="language" label="Language" rules={[{ required: true }]}><Choose options={(['english', 'spanish'] as const).map((l) => ({ value: l, label: LANGUAGE_NAME[l] }))} /></Form.Item>
+        {(options.member.other_language || options.member.interpreter_needed) && <Notice of={[{ tone: 'warn', title: options.member.other_language ? 'The member reads another language. Arrange an interpreter before the member signs.' : 'The member needs an interpreter.' }]} />}
         {missing.length > 0 && (
-          <Alert type="warning" showIcon className="ss-gap-bottom" title={`Not available in ${LANGUAGE_NAME[language]}`}
-            description={<><ul className="cn-problems">{missing.map((f) => <li key={f.key}>{f.languages[language].problem}</li>)}</ul>{canFallBack && <Form.Item name="english_if_missing" valuePropName="checked" noStyle><Checkbox>Use English for these</Checkbox></Form.Item>}</>} />
+          <Notice of={[{ tone: 'warn', title: `Not available in ${LANGUAGE_NAME[language]}`, why: <><ul className="cn-problems">{missing.map((f) => <li key={f.key}>{f.languages[language].problem}</li>)}</ul>{canFallBack && <Form.Item name="english_if_missing" valuePropName="checked" noStyle><Checkbox>Use English for these</Checkbox></Form.Item>}</> }]} />
         )}
         {ascmi && (
           <div className="cn-block">
-            {AB133_QUESTIONS.map((q) => <Form.Item key={q.key} name={['criteria', q.key]} label={q.label} rules={[{ required: true, message: 'Answer this question.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>)}
+            {AB133_QUESTIONS.map((q) => <Form.Item key={q.key} name={['criteria', q.key]} label={q.label} rules={[{ required: true, message: 'Answer this question.' }]}><Radio.Group optionType="button" className="pg-choose" options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>)}
           </div>
         )}
         {release && (
@@ -145,9 +148,9 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
           </div>
         )}
         <Form.Item name="delivery" label="Signature method" rules={[{ required: true }]} extra={options.agreement.state === 'withdrawn' ? 'The member took back their agreement to electronic documents.' : undefined}>
-          <Radio.Group className="cn-delivery" options={[{ value: 'send', label: 'Send a private link by text or email', disabled: (options.agreement.state === 'withdrawn' && options.signers.length < 2) || (alone && Boolean(options.own_contact?.problem)) }, { value: 'in_person', label: 'In person, on this device', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'paper', label: 'On paper' }]} />
+          <Choose options={[{ value: 'send', label: 'Send a private link', note: 'By text or email. They sign on their own phone or computer.', disabled: (options.agreement.state === 'withdrawn' && options.signers.length < 2) || (alone && Boolean(options.own_contact?.problem)) }, { value: 'in_person', label: 'Sign here now', note: 'In person, on this device.', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'paper', label: 'On paper', note: 'Print it now, record the signature when it is back.' }]} />
         </Form.Item>
-        {alone && (options.own_contact?.problem || options.own_contact?.note) && <Alert type="warning" showIcon className="ss-gap-bottom" title={options.own_contact.problem ?? options.own_contact.note} />}
+        {alone && (options.own_contact?.problem || options.own_contact?.note) && <Notice of={[{ tone: 'warn', title: options.own_contact.problem ?? options.own_contact.note }]} />}
         {delivery === 'send' && <Form.Item name="message" label="Message" extra="Shown on the signing page. Do not include health information."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
       </Form>
     </Drawer>
@@ -156,17 +159,14 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
 
 function SentView({ sent, delivery, options, onClose }: { sent: SentConsents; delivery: Values['delivery']; options: ConsentOptions | undefined; onClose: () => void }) {
   const { message } = App.useApp();
-  const link = sent.link ? new URL(sent.link, window.location.origin).href : null;
+  const link = sent.link ? new URL(sent.link, window.location.origin).href : null; const one = sent.requests.length === 1; const paper = delivery === 'paper'; const out = delivery === 'send' && sent.delivered;
   return (
-    <Drawer open onClose={onClose} title={delivery === 'paper' ? 'Paper forms' : 'Consents sent'} size={640} rootClassName="ss-form-drawer" footer={<div className="l-flex l-g8 l-end"><Button type="primary" onClick={onClose}>Done</Button></div>}>
-      {delivery === 'send' && (sent.delivered ? <Alert type="success" showIcon title="Signing link sent" className="ss-gap-bottom" /> : <Alert type="warning" showIcon title={sent.refused ?? (link ? 'The message was not sent. Give the signer this link.' : 'The message was not sent.')} className="ss-gap-bottom" />)}
-      {link && !sent.delivered && <div className="cn-link l-grid l-g8 ss-gap-bottom"><code>{link}</code><div><Button icon={<CopyOutlined />} onClick={() => void navigator.clipboard.writeText(link).then(() => message.success('Link copied'))}>Copy link</Button></div></div>}
-      <ul className="clc-checklist">
-        {sent.requests.map((r) => { const waiting = options?.waiting.find((w) => w.id === r.id); return (
-          <li key={r.id} className="cn-waiting"><span><strong>{r.form}</strong><Typography.Text type="secondary" className="cn-sub">{r.number} · {LANGUAGE_NAME[r.language]}</Typography.Text></span>
-            {delivery === 'paper' && waiting && <Button icon={<PrinterOutlined />} onClick={() => void printDocument(waiting.document_id).catch((e) => message.error(errorText(e)))}>Print</Button>}</li>
-        ); })}
-      </ul>
+    <Drawer open onClose={onClose} title="Ask for a signature" size={640} rootClassName="ss-form-drawer">
+      <Finished title={paper ? (one ? 'The paper is ready to print' : 'The papers are ready to print') : out ? 'The link was sent' : 'The papers are ready to sign'} next={<Button type="primary" size="large" onClick={onClose}>Done</Button>}
+        others={sent.requests.map((r) => { const waiting = options?.waiting.find((w) => w.id === r.id); return { key: r.id, icon: 'signature' as const, title: r.form, note: `${r.number}, in ${LANGUAGE_NAME[r.language]}`, actions: paper && waiting ? <Button size="small" icon={<Icon name="print" />} onClick={() => void printDocument(waiting.document_id).catch((e) => message.error(errorText(e)))}>Print</Button> : undefined }; })}>
+        {paper ? 'When it is signed, press Record paper signature under “Asked, not back yet”.' : out ? 'It waits under “Asked, not back yet” until it is signed.' : sent.refused ?? (link ? 'The message was not sent. Give the signer this link.' : 'The message was not sent.')}
+      </Finished>
+      {link && !sent.delivered && <div className="mpp-made"><code className="ps-link">{link}</code><Button icon={<Icon name="copy" />} onClick={() => void navigator.clipboard.writeText(link).then(() => message.success('Link copied'))}>Copy link</Button></div>}
     </Drawer>
   );
 }
@@ -179,6 +179,6 @@ export function SendConsents({ memberId, preset, onClose }: { memberId: string; 
   // The form keeps the options it opened with, so a reload in the background never moves it under the reader.
   if (options.data && !start) setStart(options.data);
   if (done) return <SentView sent={done.sent} delivery={done.delivery} options={options.data} onClose={onClose} />;
-  if (!start) return <Drawer open onClose={onClose} title="Send consents" size={640} rootClassName="ss-form-drawer">{options.error ? <Alert type="error" showIcon title={errorText(options.error)} /> : <Skeleton active />}</Drawer>;
+  if (!start) return <Drawer open onClose={onClose} title="Ask for a signature" size={640} rootClassName="ss-form-drawer">{options.error ? <Nothing title={errorText(options.error)} action={<Button onClick={() => void options.refetch()}>Try again</Button>} /> : <Skeleton active />}</Drawer>;
   return <SendForm options={start} preset={preset} onClose={onClose} onSent={(sent, delivery) => { if (delivery === 'in_person' && sent.sign_path) { onClose(); handOver(sent.sign_path); } else setDone({ sent, delivery }); }} />;
 }

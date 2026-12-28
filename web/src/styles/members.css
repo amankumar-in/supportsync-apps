@@ -1,15 +1,4 @@
 /* Member record: timeline and grouped sub-tabs. Tokens only. */
-.mb-timeline { display: grid; gap: 12px; }
-.mb-timeline-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.mb-timeline-filter.ant-select { min-width: 260px; }
-.mb-timeline-bar > .mb-timeline-search, .mb-timeline-bar > .mb-timeline-pick { flex: 0 1 var(--ss-side); }
-@media (max-width: 600px) { .mb-timeline-bar > .mb-timeline-search, .mb-timeline-bar > .mb-timeline-pick, .mb-timeline-bar > .mb-timeline-filter { flex: 1 1 100%; } }
-.mb-entry { display: grid; gap: 2px; }
-.mb-day.ant-typography { display: block; margin: 4px 0 2px; }
-.mb-entry-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.mb-entry-line .ant-tag { margin: 0; }
-.mb-time.ant-typography { font-variant-numeric: tabular-nums; min-width: 64px; }
-.mb-entry-text { color: var(--ant-color-text); font-size: 13px; }
 .ss-subtabs.ant-tabs > .ant-tabs-nav { margin-bottom: 12px; }
 
 /* Case overview (CM-S06). */
@@ -35,7 +24,7 @@
 .mb-photo-big { display: block; width: 100%; border-radius: 8px; }
 .mb-stickies { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .mb-sticky { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 6px; background: var(--ant-color-warning-bg); color: var(--ant-color-text); }
-.mb-sticky > .anticon { margin-top: 4px; color: var(--ant-color-warning-text); }
+.mb-sticky > .ss-icon { flex: none; margin-top: 4px; color: var(--ant-color-warning-text); }
 .mb-sticky-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .mb-sticky-text small { display: block; color: var(--ant-color-text-secondary); font-size: 12px; }
 .mb-sticky-edit { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; white-space: pre-line; }
@@ -68,7 +57,7 @@
 .cs-link-head .ant-typography { margin: 0; }
 .cs-scroll { overflow-x: auto; }
 .mb-sticky.is-alert { background: var(--ant-color-error-bg); }
-.mb-sticky.is-alert > .anticon { color: var(--ant-color-error-text); }
+.mb-sticky.is-alert > .ss-icon { color: var(--ant-color-error-text); }
 .cs-team-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cs-people { display: grid; gap: 6px; }
 .mb-action-item { display: grid; grid-template-columns: 1.6fr 1.2fr 1.3fr auto; gap: var(--ss-8); align-items: start; }
@@ -84,14 +73,6 @@
 .pg-who .mb-card-open { padding: 0; height: auto; }
 
 /* Search in one chart, and who opened it. */
-.chs-box { max-width: var(--ss-panel-wide); margin-bottom: var(--ss-16); }
-.chs-hits { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
-.chs-hits li { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
-.chs-hits a { display: inline-flex; align-items: center; gap: var(--ss-8); font-weight: 600; }
-.chs-hits small { margin-inline-start: var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.chs-hits p { margin: var(--ss-4) 0 0; overflow-wrap: anywhere; }
-.chs-bar > * { width: calc(var(--ss-card) * 0.55); }
-@media (max-width: 600px) { .chs-bar > * { width: 100%; } }
 .cs-auth-files { display: flex; flex-direction: column; gap: var(--ant-margin-xs); max-height: 40vh; overflow: auto; }
 
 /* The Overview of a person: the next step, the facts of the day as one strip, what is coming, the team. Panels on the paper, nothing in a box of its own inside one. */
@@ -120,9 +101,6 @@
 .ov-team { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--ss-12) var(--ss-24); }
 .ov-team li { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
 .ov-seat { display: grid; place-items: center; flex: none; width: var(--ss-face); height: var(--ss-face); border: 1px dashed var(--ant-color-border); border-radius: var(--ss-radius-pill); color: var(--ant-color-text-tertiary); }
-.ov-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
-.ov-facts { margin-bottom: var(--ss-24); }
-.ov-facts > :is(.pg-stages, .pg-folds, .pg-facts) { margin: 0; }
 .ov-now dd { font-size: var(--ss-text-section); }
 .ov-team { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 600px) {

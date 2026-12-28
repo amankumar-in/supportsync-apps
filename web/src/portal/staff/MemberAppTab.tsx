@@ -2,9 +2,8 @@
 // inviting them (a link by email, or set-up together on the spot after checking who they are), what each helper may
 // see, the things the member was asked to do and what they answered, the messages between them and the team, and a
 // look at what the member sees. Taking access back is here too.
-import { CopyOutlined, EyeOutlined, MailOutlined, MoreOutlined, PaperClipOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Descriptions, Dropdown, Empty, Form, Input, Modal, Radio, Select, Skeleton, Tag, Typography, QRCode } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Radio, Select, Skeleton, Typography, QRCode } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState, useEffect } from 'react';
@@ -21,6 +20,10 @@ import { AccessChecks } from './AccessChecks';
 import { ReviewDialog, type ReviewItem } from './ReviewDialog';
 import { todoAnswer, type StaffTodo } from './todo-words';
 import { LookupInput } from '../../platform/FieldInput';
+import { Rows } from '../../ui/Cards';
+import { Icon } from '../../ui/Icon';
+import { Facts, MoreActions, Nothing, Notice, Panel, Status, type Tone } from '../../ui/Page';
+import { Part } from './Part';
 
 const CHECK_STEPS: Record<string, string> = { details: 'Contact details', coverage: 'Insurance', medicines: 'Medicines and allergies' };
 interface Overview {
@@ -50,7 +53,8 @@ const KINDS: Record<string, string> = { answer: 'Question', upload: 'Upload', co
 const ASKS: Record<string, string> = { answer: 'Question', confirm: 'What to confirm', rsvp: 'What the member is asked' };
 const ANSWERS: Record<string, Array<{ value: string; label: string }>> = { confirm: [{ value: 'correct', label: 'Correct' }, { value: 'needs_change', label: 'Needs change' }], rsvp: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'change', label: 'Requested change' }], review: [{ value: 'read', label: 'Read' }] };
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff', agency_records: 'Agency records', other: 'Other' };
-const TODO_STATUS: Record<string, { label: string; color: string }> = { open: { label: 'Pending member', color: 'gold' }, returned: { label: 'Returned', color: 'orange' }, reported: { label: 'Pending review', color: 'blue' }, verified: { label: 'Verified', color: 'green' }, done: { label: 'Done', color: 'green' }, call_requested: { label: 'Call requested', color: 'red' }, cancelled: { label: 'Canceled', color: 'default' } };
+const TODO_STATUS: Record<string, string> = { open: 'Waiting for the member', returned: 'Returned', reported: 'Waiting for review', verified: 'Verified', done: 'Done', call_requested: 'Call requested', cancelled: 'Canceled' };
+const TODO_TONE: Record<string, Tone> = { open: 'warn', returned: 'warn', reported: 'info', verified: 'good', done: 'good', call_requested: 'bad' };
 type Dialog = null | { kind: 'code'; accountId: string; name: string } | { kind: 'invite'; contactId?: string; name: string } | { kind: 'grant'; contactId: string; name: string; ceiling: string[]; grant: Overview['helpers'][number]['grant'] } | { kind: 'todo'; task?: { id: string; subject: string } } | { kind: 'answer'; todo: Overview['todos'][number] } | { kind: 'reason'; title: string; ok: string; run: (reason: string) => Promise<unknown> } | { kind: 'preview'; grantId?: string; name: string } | { kind: 'thread'; thread: string; name: string };
 
 /** Why nobody was told, one reason to a line. */
@@ -110,7 +114,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (q.error || !q.data) return <Alert type="error" showIcon title="Could not load member website" description={(q.error as Error | null)?.message} />;
+  if (q.error || !q.data) return <Panel title="Member website"><Nothing title="The member website could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Panel>;
   const d = q.data;
   const active = d.account?.status === 'active';
   const waiting = d.invites.find((i) => i.state === 'waiting' && !i.contact_id);
@@ -128,30 +132,23 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const act = (todoId: string, action: 'reopen', done: string) => void run(() => api(`/api/members/${id}/portal/todos/${todoId}/action`, { json: { action } }), done);
 
   return (
-    <div className="l-grid l-g32">
-      {d.member.safety_hold && <Alert type="error" showIcon title="Safety hold" description="Helpers have no access while the hold is on. The member can’t reset their own password." />}
-      <section className="l-grid l-g12" aria-label="Member account">
-        <header className="ps-head">
-          <Typography.Title level={5}>Member account</Typography.Title>
-          <span className="ps-actions">
-            <Button icon={<EyeOutlined />} onClick={() => open({ kind: 'preview', name: d.member.name })}>Preview member website</Button>
-            {editable && !active && <Button type="primary" icon={<UserAddOutlined />} disabled={Boolean(cannotInvite)} onClick={() => { setLink(null); open({ kind: 'invite', name: d.member.name }); }}>{waiting ? 'Resend invitation' : 'Invite to member website'}</Button>}
-            {editable && active && <Button onClick={() => { setCode(null); codeForm.resetFields(); open({ kind: 'code', accountId: d.account!.id, name: d.member.name }); }}>Give sign-in code</Button>}
-            {editable && active && <Button danger icon={<StopOutlined />} onClick={() => open({ kind: 'reason', title: `Revoke ${d.member.name}’s member website access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/revoke`, { json: { reason } }) })}>Revoke access</Button>}
-          </span>
-        </header>
-        {cannotInvite && !active && <Alert type="info" showIcon title={cannotInvite} />}
-        {d.account ? (
-          <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
-            { key: 'status', label: 'Status', children: <Tag color={active ? 'green' : 'default'} variant="filled">{active ? 'Active' : 'Closed'}</Tag> },
-            { key: 'email', label: 'Email', children: d.account.email },
-            { key: 'kind', label: 'Account type', children: d.member.account_kind === 'teen' ? 'Teen account (under 18). Parents and guardians lose access on the 18th birthday.' : 'Adult account' },
-            { key: 'set', label: 'Enrolled', children: `${formatDate(d.account.created_at)} · ${d.account.enrolled_channel === 'in_person' ? 'In person' : 'Emailed link'}${d.account.enrolled_by_name ? ` · ${d.account.enrolled_by_name}` : ''}` },
-            { key: 'seen', label: 'Last sign-in', children: d.account.last_seen_at ? formatDateTime(d.account.last_seen_at) : 'Never' },
-            { key: 'lang', label: 'Language', children: d.account.lang === 'es' ? 'Spanish' : 'English' },
-            ...(d.account.closed_at ? [{ key: 'closed', label: 'Closed', children: `${formatDate(d.account.closed_at)}${d.account.closed_reason ? ` · ${d.account.closed_reason}` : ''}` }] : []),
-          ]} />
-        ) : <Typography.Paragraph type="secondary">{waiting ? `Invitation pending · Expires ${formatDateTime(waiting.expires_at)}` : 'No member website account'}</Typography.Paragraph>}
+    <Panel className="mpp-rows" title="Member website" extra={<span className="mpp-acts">
+      {d.account ? <Status tone={active ? 'good' : 'none'}>{active ? 'Has an account' : 'Account closed'}</Status> : waiting ? <Status tone="info">Invited</Status> : <Status tone="none">No account</Status>}
+      <MoreActions label="More actions for the member website" items={[
+        { key: 'preview', label: 'See what the member sees', onClick: () => open({ kind: 'preview', name: d.member.name }) },
+        ...(editable && active ? [{ key: 'code', label: 'Give a sign-in code', onClick: () => { setCode(null); codeForm.resetFields(); open({ kind: 'code', accountId: d.account!.id, name: d.member.name }); } }, { type: 'divider' as const },
+          { key: 'revoke', label: 'Revoke access', danger: true, onClick: () => open({ kind: 'reason', title: `Revoke ${d.member.name}’s member website access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/revoke`, { json: { reason } }) }) }] : []),
+      ]} />
+    </span>}>
+      <Notice of={[d.member.safety_hold && { tone: 'bad', title: 'Safety hold', why: 'Helpers have no access while the hold is on. The member can’t reset their own password.' }]} />
+      <section className="mpp-part" aria-label="Member account">
+        {d.account && <Facts items={[
+          ['Email', d.account.email], ['Account type', d.member.account_kind === 'teen' ? 'Teen account (under 18). Parents and guardians lose access on the 18th birthday.' : 'Adult account'],
+          ['Enrolled', `${formatDate(d.account.created_at)}, ${d.account.enrolled_channel === 'in_person' ? 'in person' : 'by an emailed link'}${d.account.enrolled_by_name ? `, ${d.account.enrolled_by_name}` : ''}`],
+          ['Last sign-in', d.account.last_seen_at ? formatDateTime(d.account.last_seen_at) : 'Never'], ['Language', d.account.lang === 'es' ? 'Spanish' : 'English'],
+          d.account.closed_at ? ['Closed', `${formatDate(d.account.closed_at)}${d.account.closed_reason ? `, ${d.account.closed_reason}` : ''}`] : null,
+        ]} />}
+        {!active && <Rows items={[{ key: 'invite', icon: 'globe', tone: 'info', title: waiting ? 'Invited, not signed in yet' : 'Not on the member website yet', note: cannotInvite ?? (waiting ? `The invitation works until ${formatDateTime(waiting.expires_at)}.` : 'There the member sees visits, messages, papers to sign and to-dos.'), actions: editable && !cannotInvite && <Button size="small" onClick={() => { setLink(null); open({ kind: 'invite', name: d.member.name }); }}>{waiting ? 'Invite again' : 'Invite'}</Button> }]} />}
         {link?.sheet && (
           <Modal open title="Access sheet" onCancel={() => setLink(null)} footer={[<Button key="print" type="primary" onClick={() => window.print()}>Print</Button>]}>
             <div className="ps-sheet">
@@ -164,98 +161,78 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           </Modal>
         )}
         {link && !link.sheet && (
-          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Scan with the member’s own device' : link.emailed && link.texted ? 'Invitation emailed and texted' : link.emailed ? 'Invitation emailed' : link.texted ? 'Invitation texted' : 'Invitation link'} description={<>{link.notTexted && link.notTexted.length > 0 && <><Typography.Text type="danger">Not texted. {link.notTexted.join(' ')}</Typography.Text><br /></>}{link.kind === 'assisted' && <><QRCode value={link.url} /><TimeLeft until={link.expires} /></>}<Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
-        )}
-        {d.invites.filter((i) => !i.contact_id).length > 0 && (
-          <ul className="ps-list">{d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => (
-            <li key={i.id}><span>{i.kind === 'assisted' ? 'In person' : i.kind === 'sheet' ? 'Printed sheet' : `Email link: ${i.email ?? 'member'}`} · {formatDateTime(i.created_at)} · {i.created_by_name}</span><span className="ps-actions"><Tag color={i.state === 'waiting' ? 'gold' : i.state === 'used' ? 'green' : 'default'} variant="filled">{{ waiting: 'Pending', used: 'Used', cancelled: 'Canceled', expired: 'Expired' }[i.state]}</Tag>{editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation canceled')}>Cancel invitation</Button>}</span></li>
-          ))}</ul>
-        )}
-      </section>
-
-      <section className="l-grid l-g12" aria-label="Family and helpers">
-        <header className="ps-head"><Typography.Title level={5}>Family and helpers</Typography.Title></header>
-        {d.helpers.length === 0 ? <Typography.Paragraph type="secondary">No helpers</Typography.Paragraph> : (
-          <ul className="ps-list">{d.helpers.map((h) => (
-            <li key={h.contact.id}>
-              <span className="l-grow l-min0"><strong>{h.contact.name}</strong>{h.contact.is_guardian && <Tag variant="filled">Guardian</Tag>}{h.grant && !h.grant.approved_at && <Tag color="gold" variant="filled">Waiting for approval</Tag>}{h.grant?.expired && <Tag color="red" variant="filled">Expired</Tag>}
-                <Typography.Text type="secondary" className="ps-block">{h.grant ? `Access: ${h.grant.scopes.map((s) => SCOPES[s] ?? s).join(', ') || 'None'} · ${BASES[h.grant.basis] ?? OLD_BASES[h.grant.basis] ?? h.grant.basis}${h.grant.expires_on ? ` · ${h.grant.expired ? 'Ended' : 'Ends'} ${formatDate(h.grant.expires_on)}` : ''}${h.grant.has_account ? '' : ' · No sign-in'}` : 'No access'}</Typography.Text>
-                {h.grant && <Typography.Text type="secondary" className="ps-block">{h.grant.episodes.length ? `Episodes: ${h.grant.episodes.map((e) => d.episodes.find((x) => x.id === e)?.number ?? '').join(', ')}` : 'Episodes: all that are not sensitive'}{h.grant.checked_by_name ? ` · Proof checked by ${h.grant.checked_by_name}` : ''}{h.grant.approved_by_name ? ` · Approved by ${h.grant.approved_by_name}` : ''}</Typography.Text>}
-                {h.ceiling.length === 0 && <Typography.Text type="secondary" className="ps-block">Access can be granted after their permissions are selected on their record.</Typography.Text>}
-                {h.grant?.approved_at && !h.grant.expired && h.grant.working_scopes.length < h.grant.scopes.length && <Typography.Text type="warning" className="ps-block">Paused: {h.grant.scopes.filter((s) => !h.grant!.working_scopes.includes(s)).map((s) => SCOPES[s] ?? s).join(', ')} (safety hold, member-only consent, or authority on record)</Typography.Text>}
-              </span>
-              {editable && (
-                <span className="ps-actions">
-                  {h.grant?.can_approve && <Button data-saves size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/grants/${h.grant!.id}/approve`, { json: {} }), 'Approved')}>Approve</Button>}
-                  <Button size="small" disabled={h.ceiling.length === 0} onClick={() => open({ kind: 'grant', contactId: h.contact.id, name: h.contact.name, ceiling: h.ceiling, grant: h.grant })}>{h.grant ? 'Edit' : 'Grant access'}</Button>
-                  {h.grant && (
-                    <Dropdown trigger={['click']} menu={{ items: [
-                      { key: 'preview', label: 'Preview', icon: <EyeOutlined />, onClick: () => open({ kind: 'preview', grantId: h.grant!.id, name: h.contact.name }) },
-                      ...(h.grant.has_account ? [] : [{ key: 'invite', label: 'Invite', icon: <MailOutlined />, onClick: () => { setLink(null); open({ kind: 'invite', contactId: h.contact.id, name: h.contact.name }); inviteForm.setFieldsValue({ email: h.contact.email }); } }]),
-                      ...(h.grant.account_id ? [{ key: 'code', label: 'Give sign-in code', onClick: () => { setCode(null); codeForm.resetFields(); open({ kind: 'code', accountId: h.grant!.account_id!, name: h.contact.name }); } }] : []),
-                      { key: 'revoke', label: 'Revoke access', danger: true, onClick: () => open({ kind: 'reason', title: `Revoke ${h.contact.name}’s access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/grants/${h.grant!.id}/revoke`, { json: { reason } }) }) },
-                    ] }}><Button size="small" icon={<MoreOutlined />} aria-label={`More for ${h.contact.name}`} /></Dropdown>
-                  )}
-                </span>
-              )}
-            </li>
-          ))}</ul>
-        )}
-      </section>
-
-      {d.checkins.length > 0 && <section className="l-grid l-g12" aria-label="Check-ins before visits">
-        <Typography.Title level={5}>Check-ins before visits</Typography.Title>
-        <ul className="ps-list">{d.checkins.map((c) => <li key={`${c.visit}:${c.step}`}><span><Typography.Text strong>{CHECK_STEPS[c.step]}</Typography.Text><Typography.Text type={c.ok ? 'secondary' : 'warning'} className="ps-block">{c.ok ? 'No change' : `Changed: ${c.note}`} · {c.proxy ? `Entered by proxy: ${c.by}` : c.assisted ? `Staff-assisted: ${c.by}` : c.by} · {formatDateTime(c.at)}</Typography.Text></span></li>)}</ul>
-      </section>}
-      <section className="l-grid l-g12" aria-label="To do">
-        {d.change && (
-          <div className="ps-change" role="group" aria-label="New contact details">
-            <Typography.Text strong>New contact details from the member, not verified</Typography.Text>
-            <ul className="ps-reasons">{d.change.fields.map((f) => <li key={f.field}>{f.label}: {f.sent ?? 'Removed'} <Typography.Text type="secondary">(on file: {f.now ?? 'Not recorded'})</Typography.Text></li>)}</ul>
-            {editable && <span className="ps-actions"><Button size="small" onClick={() => void review(d.change!.id)}>Review</Button></span>}
+          <div className="mpp-made" role="status">
+            <header><b>{link.kind === 'assisted' ? 'Scan with the member’s own device' : link.emailed && link.texted ? 'Invitation emailed and texted' : link.emailed ? 'Invitation emailed' : link.texted ? 'Invitation texted' : 'Invitation link'}</b><Button type="text" icon={<Icon name="close" />} aria-label="Close" onClick={() => setLink(null)} /></header>
+            {link.notTexted && link.notTexted.length > 0 && <p className="mpp-told is-stop">Not texted. {link.notTexted.join(' ')}</p>}
+            {link.kind === 'assisted' && <><QRCode value={link.url} /><TimeLeft until={link.expires} /></>}
+            <Typography.Text code copyable className="ps-link">{link.url}</Typography.Text>
+            <p>Works once, until {formatDateTime(link.expires)}. It is not shown again.</p>
+            {link.code && <><p>They also need this code. Give it by phone or on paper, never in a text or email:</p><Typography.Title level={3} copyable>{link.code}</Typography.Title></>}
           </div>
         )}
-        <header className="ps-head"><Typography.Title level={5}>To do</Typography.Title>{editable && <Button onClick={() => open({ kind: 'todo' })}>New to-do</Button>}</header>
-        {d.todos.some((t) => t.status === 'reported') && <Typography.Paragraph type="secondary">Answers marked pending review are what the member reported. They are not verified.</Typography.Paragraph>}
-        {!d.todo_notice.sent && d.todos.some((t) => ['open', 'returned'].includes(t.status)) && <details className="ps-why"><summary>No text or email reaches this member. Why</summary><Reasons list={d.todo_notice.reasons} /></details>}
-        {d.todos.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No to-dos" /> : (
-          <ul className="ps-list">{d.todos.filter((t) => canceled || t.status !== 'cancelled').slice(0, 30).map((t) => (
-            <li key={t.id}>
-              <span className="l-grow l-min0"><strong>{t.title}</strong> <Tag color={TODO_STATUS[t.status]?.color ?? 'default'} variant="filled">{TODO_STATUS[t.status]?.label ?? t.status}</Tag>
-                <Typography.Text type="secondary" className="ps-block">{KINDS[t.kind] ?? t.kind}{t.question ? ` · ${t.question}` : ''}{t.due_on ? ` · Due ${formatDate(t.due_on)}` : ''} · {t.created_by_name} · {formatDate(t.created_at)}</Typography.Text>
-                {t.response && <Typography.Text className="ps-block ps-answer">{said(t)}: {todoAnswer(t)}{t.response.file?.document_id && <> · <Link to={`/o/document/${t.response.file.document_id}`}>Open file</Link></>}</Typography.Text>}
-                {t.notice && ['open', 'returned'].includes(t.status) && t.notice.sent !== d.todo_notice.sent && <Typography.Text type={t.notice.sent ? 'secondary' : 'warning'} className="ps-block">{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons[0] ?? ''}` : 'Not told by text or email.'}</Typography.Text>}
-                {['open', 'returned'].includes(t.status) && t.notice?.helpers?.map((h) => <Typography.Text key={h.name} type={h.sent ? 'secondary' : 'warning'} className="ps-block">{h.sent ? `${h.name} (helper) was told.` : `${h.name} (helper) was not told: ${h.reasons[0]}`}</Typography.Text>)}
-                {t.status === 'call_requested' && t.call_requested_at && <Typography.Text type="warning" className="ps-block">Asked for a call {formatDateTime(t.call_requested_at)}</Typography.Text>}
-              </span>
-              {editable && (
-                <span className="ps-actions">
-                  {t.status === 'reported' && <Button size="small" onClick={() => void review(t.id)}>Review</Button>}
-                  {['open', 'returned', 'call_requested'].includes(t.status) && <Button size="small" onClick={() => open({ kind: 'answer', todo: t })}>Complete with member</Button>}
-                  {['open', 'returned', 'call_requested'].includes(t.status) && <Dropdown trigger={['click']} menu={{ items: [
-                    ...(t.status === 'call_requested' ? [{ key: 'reopen', label: 'Reopen', onClick: () => void act(t.id, 'reopen', 'Reopened') }] : []),
-                    { key: 'cancel', label: 'Cancel to-do', danger: true, onClick: () => open({ kind: 'reason', title: 'Cancel to-do', ok: 'Cancel to-do', run: (reason) => api(`/api/members/${id}/portal/todos/${t.id}/action`, { json: { action: 'cancel', reason } }) }) },
-                  ] }}><Button size="small" icon={<MoreOutlined />} aria-label={`More for ${t.title}`} /></Dropdown>}
-                </span>
-              )}
-            </li>
-          ))}</ul>
-        )}
-        {/* Canceled ones are history: they stand aside until asked for. */}
-        {d.todos.some((t) => t.status === 'cancelled') && <Button type="link" onClick={() => setCanceled(!canceled)}>{canceled ? 'Hide canceled' : `Show canceled (${d.todos.filter((t) => t.status === 'cancelled').length})`}</Button>}
+        {d.invites.some((i) => !i.contact_id) && <Rows label="Invitations" items={d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => ({
+          key: i.id, icon: 'mail', tone: 'none', title: i.kind === 'assisted' ? 'Invited in person' : i.kind === 'sheet' ? 'Printed sheet' : `Link by email to ${i.email ?? 'the member'}`, note: `${formatDateTime(i.created_at)}, ${i.created_by_name}`,
+          end: <Status tone={i.state === 'waiting' ? 'warn' : i.state === 'used' ? 'good' : 'none'}>{{ waiting: 'Pending', used: 'Used', cancelled: 'Canceled', expired: 'Expired' }[i.state]}</Status>,
+          actions: editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation canceled')}>Cancel invitation</Button>,
+        }))} />}
       </section>
 
+      <Part title="What helpers may see">
+        {d.helpers.length === 0 ? <p className="l-quiet">Nobody is on file who helps. Add a person above, then give access here.</p> : <Rows label="Helpers" items={d.helpers.map((h) => ({
+          key: h.contact.id, face: h.contact.name, title: h.contact.name,
+          note: <>
+            <span className="mpp-line">{h.grant ? `Sees: ${h.grant.scopes.map((s) => SCOPES[s] ?? s).join(', ') || 'nothing'}. ${BASES[h.grant.basis] ?? OLD_BASES[h.grant.basis] ?? h.grant.basis}.${h.grant.expires_on ? ` ${h.grant.expired ? 'Ended' : 'Until'} ${formatDate(h.grant.expires_on)}.` : ''}${h.grant.has_account ? '' : ' No sign-in yet.'}` : 'Sees nothing yet.'}</span>
+            {h.grant && <span className="mpp-line">{h.grant.episodes.length ? `Cases: ${h.grant.episodes.map((e) => d.episodes.find((x) => x.id === e)?.number ?? '').join(', ')}` : 'Cases: all that are not sensitive'}{h.grant.checked_by_name ? `. Proof checked by ${h.grant.checked_by_name}` : ''}{h.grant.approved_by_name ? `. Approved by ${h.grant.approved_by_name}` : ''}</span>}
+            {h.ceiling.length === 0 && <span className="mpp-line">Access can be given once their permissions are chosen on their record.</span>}
+            {h.grant?.approved_at && !h.grant.expired && h.grant.working_scopes.length < h.grant.scopes.length && <span className="mpp-line mpp-warn">Paused: {h.grant.scopes.filter((s) => !h.grant!.working_scopes.includes(s)).map((s) => SCOPES[s] ?? s).join(', ')} (safety hold, member-only consent, or authority on record)</span>}
+          </>,
+          end: h.grant && !h.grant.approved_at ? <Status tone="warn">Waiting for approval</Status> : h.grant?.expired ? <Status tone="bad">Expired</Status> : h.contact.is_guardian ? <Status tone="none">Guardian</Status> : undefined,
+          actions: editable && <>
+            {h.grant?.can_approve ? <Button data-saves size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/grants/${h.grant!.id}/approve`, { json: {} }), 'Approved')}>Approve</Button> : <Button size="small" disabled={h.ceiling.length === 0} onClick={() => open({ kind: 'grant', contactId: h.contact.id, name: h.contact.name, ceiling: h.ceiling, grant: h.grant })}>{h.grant ? 'Change' : 'Give access'}</Button>}
+            {h.grant && <MoreActions label={`More for ${h.contact.name}`} items={[
+              ...(h.grant.can_approve ? [{ key: 'edit', label: 'Change access', onClick: () => open({ kind: 'grant', contactId: h.contact.id, name: h.contact.name, ceiling: h.ceiling, grant: h.grant }) }] : []),
+              { key: 'preview', label: 'See what they see', onClick: () => open({ kind: 'preview', grantId: h.grant!.id, name: h.contact.name }) },
+              ...(h.grant.has_account ? [] : [{ key: 'invite', label: 'Invite', onClick: () => { setLink(null); open({ kind: 'invite', contactId: h.contact.id, name: h.contact.name }); inviteForm.setFieldsValue({ email: h.contact.email }); } }]),
+              ...(h.grant.account_id ? [{ key: 'code', label: 'Give a sign-in code', onClick: () => { setCode(null); codeForm.resetFields(); open({ kind: 'code', accountId: h.grant!.account_id!, name: h.contact.name }); } }] : []),
+              { type: 'divider' as const }, { key: 'revoke', label: 'Revoke access', danger: true, onClick: () => open({ kind: 'reason', title: `Revoke ${h.contact.name}’s access`, ok: 'Revoke access', run: (reason) => api(`/api/members/${id}/portal/grants/${h.grant!.id}/revoke`, { json: { reason } }) }) },
+            ]} />}
+          </>,
+        }))} />}
+      </Part>
+
+      <Part title="To-dos for the member" extra={editable && <Button type="link" onClick={() => open({ kind: 'todo' })}>New to-do</Button>}>
+        {d.change && <Rows items={[{ key: 'change', icon: 'phone', tone: 'warn', next: true, title: 'New contact details from the member, not verified', note: d.change.fields.map((f) => <span key={f.field} className="mpp-line">{f.label}: {f.sent ?? 'Removed'} (on file: {f.now ?? 'not recorded'})</span>), actions: editable && <Button size="small" onClick={() => void review(d.change!.id)}>Review</Button> }]} />}
+        {!d.todo_notice.sent && d.todos.some((t) => ['open', 'returned'].includes(t.status)) && <p className="mpp-warn">No text or email reaches this member. {d.todo_notice.reasons[0]}</p>}
+        {d.todos.some((t) => t.status === 'reported') && <p className="l-quiet">Answers that wait for review are what the member said. They are not verified.</p>}
+        {d.todos.length === 0 && !d.change ? <p className="l-quiet">Nothing is asked of the member. A to-do can ask a question, a file or a confirmation.</p> : <Rows label="To-dos" items={d.todos.filter((t) => canceled || t.status !== 'cancelled').slice(0, 30).map((t) => ({
+          key: t.id, icon: t.kind === 'upload' ? 'file' : 'tasks', tone: ['verified', 'done'].includes(t.status) ? 'good' : t.status === 'cancelled' ? 'none' : 'coral', title: t.title, end: <Status tone={TODO_TONE[t.status] ?? 'none'}>{TODO_STATUS[t.status] ?? t.status}</Status>,
+          note: <>
+            <span className="mpp-line">{KINDS[t.kind] ?? t.kind}{t.question ? `: ${t.question}` : ''}{t.due_on ? `. Due ${formatDate(t.due_on)}` : ''}. {t.created_by_name}, {formatDate(t.created_at)}</span>
+            {t.response && <span className="mpp-line mpp-answer">{said(t)}: {todoAnswer(t)}{t.response.file?.document_id && <> <Link to={`/o/document/${t.response.file.document_id}`}>Open file</Link></>}</span>}
+            {t.notice && ['open', 'returned'].includes(t.status) && t.notice.sent !== d.todo_notice.sent && <span className={t.notice.sent ? 'mpp-line' : 'mpp-line mpp-warn'}>{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons[0] ?? ''}` : 'Not told by text or email.'}</span>}
+            {['open', 'returned'].includes(t.status) && t.notice?.helpers?.map((h) => <span key={h.name} className={h.sent ? 'mpp-line' : 'mpp-line mpp-warn'}>{h.sent ? `${h.name} (helper) was told.` : `${h.name} (helper) was not told: ${h.reasons[0]}`}</span>)}
+            {t.status === 'call_requested' && t.call_requested_at && <span className="mpp-line mpp-warn">Asked for a call {formatDateTime(t.call_requested_at)}</span>}
+          </>,
+          actions: editable && ['reported', 'open', 'returned', 'call_requested'].includes(t.status) && <>
+            {t.status === 'reported' ? <Button size="small" onClick={() => void review(t.id)}>Review</Button> : <Button size="small" onClick={() => open({ kind: 'answer', todo: t })}>Complete with member</Button>}
+            {t.status !== 'reported' && <MoreActions label={`More for ${t.title}`} items={[
+              ...(t.status === 'call_requested' ? [{ key: 'reopen', label: 'Reopen', onClick: () => void act(t.id, 'reopen', 'Reopened') }] : []),
+              { key: 'cancel', label: 'Cancel to-do', danger: true, onClick: () => open({ kind: 'reason', title: 'Cancel to-do', ok: 'Cancel to-do', run: (reason) => api(`/api/members/${id}/portal/todos/${t.id}/action`, { json: { action: 'cancel', reason } }) }) },
+            ]} />}
+          </>,
+        }))} />}
+        {/* Canceled ones are history: they stand aside until asked for. */}
+        {d.todos.some((t) => t.status === 'cancelled') && <Button type="link" className="mpp-all" onClick={() => setCanceled(!canceled)}>{canceled ? 'Hide canceled' : `Show canceled (${d.todos.filter((t) => t.status === 'cancelled').length})`}</Button>}
+      </Part>
+
+      {d.checkins.length > 0 && <Part title="Check-ins before visits">
+        <Rows items={d.checkins.map((c) => ({ key: `${c.visit}:${c.step}`, icon: c.ok ? 'ok' : 'edit', tone: c.ok ? 'good' : 'warn', title: CHECK_STEPS[c.step], note: `${c.proxy ? `Entered by proxy: ${c.by}` : c.assisted ? `With staff: ${c.by}` : c.by ?? ''}, ${formatDateTime(c.at)}`, end: c.ok ? 'No change' : <Status tone="warn">Changed: {c.note}</Status> }))} />
+      </Part>}
       <SharedDocuments memberId={id} canEdit={editable} />
+      {can('conversation.view') && d.reads_content && <Part title="Messages on the website" extra={<Button type="link" onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Write to {d.member.name.split(' ')[0]}</Button>}>
+        {d.threads.length === 0 ? <p className="l-quiet">No messages yet.</p> : <Rows items={d.threads.map((t) => ({ key: t.thread, face: t.name, title: <>{t.name}{t.thread !== 'member' && <span className="mpp-kin">helper</span>}</>, note: `${t.total} ${t.total === 1 ? 'message' : 'messages'}, last ${formatDateTime(t.last_at)}`, end: t.unread > 0 ? <Status tone="bad">{t.unread} unread</Status> : undefined, onClick: () => { setReply(''); open({ kind: 'thread', thread: t.thread, name: t.name }); } }))} />}
+      </Part>}
       <AccessChecks memberId={id} parts={SCOPES} />
-      {can('conversation.view') && d.reads_content && <section className="l-grid l-g12" aria-label="Messages">
-        <header className="ps-head"><Typography.Title level={5}>Messages</Typography.Title><Button onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Open messages</Button></header>
-        {d.threads.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (
-          <ul className="ps-list">{d.threads.map((t) => {
-            const name = t.name;
-            return <li key={t.thread}><span><strong>{name}</strong>{t.thread !== 'member' ? ' (helper)' : ''} · {t.total} {t.total === 1 ? 'message' : 'messages'} · Last {formatDateTime(t.last_at)}</span><span className="ps-actions">{t.unread > 0 && <Tag color="red" variant="filled">{t.unread} unread</Tag>}<Button size="small" onClick={() => { setReply(''); open({ kind: 'thread', thread: t.thread, name }); }}>Open</Button></span></li>;
-          })}</ul>
-        )}
-      </section>}
 
       <ReviewDialog item={reviewing} onClose={() => setReviewing(null)} onDone={() => void refresh()} />
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
@@ -263,7 +240,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           const result = await run(() => api<{ url: string; emailed: boolean; texted?: boolean; not_texted?: string[]; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.identity_method, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
           if (result) setLink({ sheet: (result as { sheet?: { path: string; code: string } | null }).sheet, code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, texted: (result as { texted?: boolean }).texted, notTexted: (result as { not_texted?: string[] }).not_texted, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
         })}>
-        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={inviteForm} layout="vertical" requiredMark="optional" initialValues={{ kind: 'link', email: d.member.email ?? '', send: true }}>
           <Form.Item name="kind" label="Method" required>
             <Radio.Group className="l-grid l-g8" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }, { value: 'sheet', label: 'Printed sheet, after verifying identity' }]} />
@@ -288,7 +265,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           try { setCode((await api<{ code: string }>(`/api/members/${id}/portal/recovery-code`, { json: { account_id: (dialog as { accountId: string }).accountId, identity_method: values.identity_method, no_notice: values.danger ? values.no_notice : null } })).code); }
           catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
         }).catch(() => undefined)}>
-        {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         {code ? (
           <>
             <Typography.Paragraph>Read this code to them. They type it on the new password page, after opening the link in their email. It works for one hour.</Typography.Paragraph>
@@ -312,7 +289,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           if (saved?.note) void message.info(saved.note, 8);
           if (saved?.waiting) void message.info('Another person approves it before the helper sees anything.', 8);
         })}>
-        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         {dialog?.kind === 'grant' && (
           <Form form={grantForm} layout="vertical" requiredMark="optional" initialValues={{ scopes: dialog.grant?.scopes ?? [], basis: dialog.grant?.basis ?? 'member_choice', episodes: dialog.grant?.episodes ?? [], proof: dialog.grant?.proof ?? '', expires_on: dialog.grant?.expires_on ? dayjs(dialog.grant.expires_on) : null }}>
             {/* The usual levels, as starting points: what is ticked below is what is saved (PORT-054). */}
@@ -335,11 +312,11 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <Modal open={dialog?.kind === 'todo'} title="New to-do" okText="Send" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void todoForm.validateFields().then((values: { kind: string; title: string; question?: string; detail?: string; due_on?: Dayjs | null; only_member?: boolean; template_id?: string; episode_id?: string; fact?: string }) => run(() => api(`/api/members/${id}/portal/todos`, { json: { task_id: dialog?.kind === 'todo' ? dialog.task?.id ?? null : null, kind: values.kind, title: values.title, question: values.question || null, detail: values.detail || null, due_on: values.due_on ? values.due_on.format('YYYY-MM-DD') : null, only_member: values.only_member === true, template_id: values.template_id && !values.template_id.startsWith('std:') ? values.template_id : null, episode_id: values.episode_id ?? null, fact: values.kind === 'confirm' ? values.fact ?? null : null } }), 'Sent'))}>
-        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={todoForm} layout="vertical" requiredMark="optional" initialValues={{ kind: 'answer' }}>
           {dialog?.kind === 'todo' && dialog.task && <Typography.Paragraph type="secondary">From the task: {dialog.task.subject}</Typography.Paragraph>}
           {(d.todo_templates.length > 0 || d.todo_templates_only) && <Form.Item name="template_id" label="Template" rules={d.todo_templates_only ? [{ required: true, message: 'Template is required.' }] : undefined}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select template" options={d.todo_templates.map((x) => ({ value: x.id, label: d.member.reads_spanish && !x.spanish ? `${x.name} · English only` : x.name }))} onChange={(pick?: string) => { const x = d.todo_templates.find((y) => y.id === pick); if (x) todoForm.setFieldsValue({ ...(x.due_days ? { due_on: agencyDay().add(x.due_days, 'day') } : {}), kind: x.todo_kind, title: x.title, ...(x.todo_kind && ASKS[x.todo_kind] ? { question: x.body, detail: x.detail ?? undefined } : { question: undefined, detail: x.body }) }); }} /></Form.Item>}
-          {d.member.reads_spanish && <Form.Item noStyle shouldUpdate>{() => { const v = todoForm.getFieldsValue() as { template_id?: string; kind?: string; title?: string; question?: string; detail?: string }; const x = d.todo_templates.find((y) => y.id === v.template_id); const asks = Boolean(ASKS[v.kind ?? '']); const same = x?.spanish && v.kind === x.todo_kind && v.title === x.title && (asks ? v.question === x.body && (v.detail ?? '') === (x.detail ?? '') : v.detail === x.body); return same ? null : <Alert className="l-mb12" type="warning" showIcon title="The member reads Spanish. This to-do will show in English." />; }}</Form.Item>}
+          {d.member.reads_spanish && <Form.Item noStyle shouldUpdate>{() => { const v = todoForm.getFieldsValue() as { template_id?: string; kind?: string; title?: string; question?: string; detail?: string }; const x = d.todo_templates.find((y) => y.id === v.template_id); const asks = Boolean(ASKS[v.kind ?? '']); const same = x?.spanish && v.kind === x.todo_kind && v.title === x.title && (asks ? v.question === x.body && (v.detail ?? '') === (x.detail ?? '') : v.detail === x.body); return same ? null : <Notice of={[{ tone: 'warn', title: 'The member reads Spanish. This to-do will show in English.' }]} />; }}</Form.Item>}
           <Form.Item name="kind" label="Type" required><Select disabled={d.todo_templates_only} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Form.Item name="title" label="Title" extra="Do not include a diagnosis or service name. The title can show on a lock screen." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} readOnly={d.todo_templates_only} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
@@ -375,7 +352,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <Modal open={dialog?.kind === 'answer'} title="Complete with member" okText="Save" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void answerForm.validateFields().then((values: { choice?: string; text?: string; method: string; present: string; document_id?: string }) => run(() => api(`/api/members/${id}/portal/todos/${(dialog as { todo: { id: string } }).todo.id}/answer`, { json: { choice: values.choice ?? null, text: values.text?.trim() || null, method: values.method, present: values.present.trim(), document_id: values.document_id ?? null } }), 'Saved'))}>
-        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         {dialog?.kind === 'answer' && (
           <Form form={answerForm} layout="vertical" requiredMark="optional">
             <Typography.Paragraph>{dialog.todo.question ?? dialog.todo.title}</Typography.Paragraph>
@@ -390,16 +367,16 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <Modal open={dialog?.kind === 'reason'} title={dialog?.kind === 'reason' ? dialog.title : ''} okText={dialog?.kind === 'reason' ? dialog.ok : 'OK'} okButtonProps={{ danger: true }} confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void reasonForm.validateFields().then((values: { reason: string }) => run(() => (dialog as { run: (reason: string) => Promise<unknown> }).run(values.reason.trim()), 'Done'))}>
-        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={reasonForm} layout="vertical" requiredMark="optional"><Form.Item name="reason" label="Reason" extra="Saved to the record. Members see the reason only when you return a to-do." rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>
 
       <Modal open={dialog?.kind === 'thread'} title={dialog?.kind === 'thread' ? `Messages with ${dialog.name}` : ''} footer={null} onCancel={() => setDialog(null)} destroyOnHidden width={640}>
-        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         {thread.isLoading ? <Skeleton active /> : (
           <>
             {messages.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (
-              <ol className="ps-thread">{messages.map((m) => <li key={m.id} className={m.direction === 'out' ? 'is-out' : 'is-in'}><div className="ps-bubble">{m.body}{m.files.map((f) => <div key={f.id}><a href={fileUrl(f.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> {f.name}</a></div>)}</div><Typography.Text type="secondary" className="l-tiny">{m.author_name} · {formatDateTime(m.created_at)}{m.direction === 'out' ? (m.read_at ? ` · Read ${formatDateTime(m.read_at)}` : ' · Not read') : ''}</Typography.Text></li>)}</ol>
+              <ol className="ps-thread">{messages.map((m) => <li key={m.id} className={m.direction === 'out' ? 'is-out' : 'is-in'}><div className="ps-bubble">{m.body}{m.files.map((f) => <div key={f.id}><a href={fileUrl(f.id)} target="_blank" rel="noreferrer"><Icon name="attach" /> {f.name}</a></div>)}</div><Typography.Text type="secondary" className="l-tiny">{m.author_name} · {formatDateTime(m.created_at)}{m.direction === 'out' ? (m.read_at ? ` · Read ${formatDateTime(m.read_at)}` : ' · Not read') : ''}</Typography.Text></li>)}</ol>
             )}
             {editable && can('conversation.edit') && (
               <div className="ps-reply">
@@ -412,8 +389,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       </Modal>
 
       <Modal open={dialog?.kind === 'preview'} title={dialog?.kind === 'preview' ? `Member website preview: ${dialog.name}` : ''} footer={null} onCancel={() => setDialog(null)} destroyOnHidden width={640}>
-        <Alert className="l-mb12" type="info" showIcon title="Preview only" description="Opening this preview is logged. Nothing here can be answered, sent, or signed." />
-        {preview.isLoading ? <Skeleton active /> : preview.error || !preview.data ? <Alert type="error" showIcon title={(preview.error as Error | null)?.message ?? 'Could not load preview.'} /> : (() => {
+        <p className="l-quiet">Only to look at: nothing here can be answered, sent or signed. That you opened it is logged.</p>
+        {preview.isLoading ? <Skeleton active /> : preview.error || !preview.data ? <Nothing title={(preview.error as Error | null)?.message ?? 'The preview could not be loaded.'} /> : (() => {
           const p = preview.data as { scopes: string[]; todos: Array<{ id: string; title: string }>; toSign: Array<{ id: string; title: string }>; forms: Array<{ id: string; title: string }>; nextAppointment: { start: string; kind_name: string | null } | null; unread: number; documents: { available: boolean; documents: Array<{ id: string; name: string }> }; carePlan: { shared?: boolean } | null };
           const line = (label: string, value: string) => <li key={label}><strong>{label}</strong><Typography.Text type="secondary" className="ps-block">{value}</Typography.Text></li>;
           return (
@@ -430,6 +407,6 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           );
         })()}
       </Modal>
-    </div>
+    </Panel>
   );
 }

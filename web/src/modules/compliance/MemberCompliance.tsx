@@ -1,7 +1,7 @@
 // From a member's record: start a grievance, incident report or records request filled in with the member. What was filed
 // shows only to the people who run compliance, so a complaint never changes how the member is treated.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Typography } from 'antd';
+import { App, Button } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
@@ -10,7 +10,8 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { RecordForm } from '../../platform/RecordForm';
-import { Notice } from '../../ui/Page';
+import { Notice, Panel } from '../../ui/Page';
+import '../../styles/member-papers.css';
 import { Icon } from '../../ui/Icon';
 import { PATHS } from './types';
 
@@ -25,7 +26,7 @@ export function MemberActions({ member }: { member: RecordRow }) {
 }
 export function MemberTab({ member }: { member: RecordRow }) {
   const { can } = useMeta();
-  return <>{(can('compliance.manage') || can('compliance.legal_hold')) && <HoldsOf member={member} />}{KINDS.filter(([o]) => can(`${o}.view`)).map(([object, label]) => <section key={object} className="cp-part"><Typography.Title level={5}>{label}s</Typography.Title><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></section>)}</>;
+  return <div className="mpp-cards plc-stack">{(can('compliance.manage') || can('compliance.legal_hold')) && <HoldsOf member={member} />}{KINDS.filter(([o]) => can(`${o}.view`)).map(([object, label]) => <Panel key={object} title={`${label}s`}><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></Panel>)}</div>;
 }
 /** A hold stops every deletion about the member. Only the people who place holds and run compliance are told. */
 function HoldsOf({ member }: { member: RecordRow }) {

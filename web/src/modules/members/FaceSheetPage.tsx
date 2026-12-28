@@ -7,7 +7,10 @@ import type { ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatPhone } from '../../lib/format';
+import { memberWay } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
+import { useWayBack } from '../../lib/way-back';
+import { Back } from '../../ui/Page';
 import type { RecordRow } from '../../lib/types';
 import { useChart } from '../clinical/api';
 import { LoadError, PrintPage } from '../clinical/shared';
@@ -27,7 +30,7 @@ export function FaceSheetPage() {
   const chart = useChart(id);
   const coverage = useRows('coverage', id, can('coverage.view')); const contacts = useRows('member_contact', id, can('member_contact.view')); const episodes = useRows('episode', id, can('episode.view')); const team = useRows('care_team_member', id, can('care_team_member.view'));
   const reach = useQuery({ queryKey: ['record', 'member', id, 'print-contact'], queryFn: () => act<PrintContact>('get_print_contact', { member_id: id }) });
-  useChartPrint('member', id, 'face_sheet');
+  useChartPrint('member', id, 'face_sheet'); const back = useWayBack(memberWay(String(id), member.data?._name as string | undefined));
   if (member.error) return <LoadError page error={member.error} onRetry={() => void member.refetch()} />;
   if (reach.error) return <LoadError page error={reach.error} onRetry={() => void reach.refetch()} />;
   if (!member.data || !reach.data) return <div className="ss-page" aria-busy="true" />;
@@ -42,7 +45,7 @@ export function FaceSheetPage() {
   const day = (v: unknown) => (v ? formatDate(v) : '');
   const live = (contacts.data ?? []).filter((x) => !x.revoked_on);
   return (
-    <PrintPage title="Face sheet" back={`/o/member/${m.id}`} sub={<><span>{String(m._name ?? '')}</span><span>{String(m.number)}</span></>}>
+    <><Back {...back} /><PrintPage title="Face sheet" sub={<><span>{String(m._name ?? '')}</span><span>{String(m.number)}</span></>}>
       <div className="fs-top">
         {Boolean(m.photo_id) && <MemberPhoto member={m} size={96} />}
         {facts([['Name', [m.first_name, m.middle_name, m.last_name, m.suffix].filter(Boolean).join(' ')], ['Preferred name', m.preferred_name as string], ['Date of birth', `${day(m.date_of_birth)}${c?.member.age != null ? ` (${c.member.age} years)` : ''}`], ['Sex assigned at birth', word('sex_at_birth', m.sex_at_birth)], ['Gender identity', word('gender', m.gender_identity)], ['Pronouns', word('pronouns', m.pronouns)], ['Medi-Cal ID (CIN)', m.cin as string], ['Status', word('member_status', m.status)]])}
@@ -56,6 +59,6 @@ export function FaceSheetPage() {
       {c && section('Allergies', <p>{c.allergies.list.length ? c.allergies.list.map((a) => `${allergyName(a)}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ') : c.allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</p>)}
       {c && section('Diagnoses', table(['Code', 'Diagnosis'], c.problems.active.map((d) => [String(d.code ?? ''), String(d.description ?? '')]), 'None recorded'))}
       {c && section('Medications', table(['Medication', 'Dose', 'Frequency', 'Prescriber'], c.medications.active.map((x) => [String(x.name), String(x.dose ?? ''), String(x.frequency ?? ''), String(x.prescriber ?? '')]), 'None recorded'))}
-    </PrintPage>
+    </PrintPage></>
   );
 }

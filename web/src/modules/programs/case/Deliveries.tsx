@@ -8,7 +8,7 @@ import type { RecordRow } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
-import { Nothing, Section, Status, type Tone } from '../../../ui/Page';
+import { Nothing, Panel, Status, type Tone } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { FormPanel, need, type Values } from '../FormPanel';
 import { day, type CaseProgram, type CaseWorkView } from './data';
@@ -21,7 +21,7 @@ export function Deliveries({ d }: { d: CaseWorkView }) {
   const { can, option, personName } = useMeta(); const [open, setOpen] = useState<RecordRow | 'new' | null>(null); const phone = useSize() === 'phone'; const rows = d.deliveries; if (!rows) return null;
   const amount = (r: RecordRow) => (r.quantity ? `${Number(r.quantity)} ${(option('delivery_unit', r.unit)?.label ?? '').toLowerCase()}` : ''); const add = can('service_delivery.create') && Boolean(d.episode.service_key) && !['closed'].includes(d.episode.stage) && <Button data-saves size="small" onClick={() => setOpen('new')}>Record delivery</Button>;
   return (
-    <Section title="Services delivered" count={rows.length} extra={rows.length > 0 && add}>
+    <Panel title="Services delivered" count={rows.length} extra={rows.length > 0 && add}>
       <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={rows.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} opens={{ run: setOpen }} cards={['amount', 'outcome']}
         locale={{ emptyText: <Nothing title="No deliveries" action={add}>{d.episode.service_key ? undefined : 'The case has no service yet. Choose it on the episode first.'}</Nothing> }} columns={[
           { title: 'Days', key: 'days', render: (_, r) => <b>{formatDate(day(r.delivered_on))}{day(r.delivered_to) && day(r.delivered_to) !== day(r.delivered_on) ? ` to ${formatDate(day(r.delivered_to))}` : ''}</b> },
@@ -30,7 +30,7 @@ export function Deliveries({ d }: { d: CaseWorkView }) {
           { title: 'Outcome', key: 'outcome', render: (_, r) => <><Status tone={TONE[String(r.outcome)] ?? 'none'}>{option('delivery_outcome', r.outcome)?.label ?? String(r.outcome)}</Status>{r.need_open === true && <small className="pr-sub">Need still unmet</small>}</> },
         ]} />
       {open && <DeliveryPanel row={open === 'new' ? null : open} d={d} onClose={() => setOpen(null)} />}
-    </Section>
+    </Panel>
   );
 }
 

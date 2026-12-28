@@ -27,6 +27,7 @@ import { useReasonPrompt } from './reason';
 import { ScanDialog } from './Scan';
 import { ShareDialog, type ShareTarget } from './Share';
 import { ShareMany } from './ShareMany';
+import { AddFile } from './AddFile';
 import { BoxSelect } from './BoxSelect';
 import { Thumb } from './Thumb';
 import { useUploads, type UploadTarget } from './uploads';
@@ -72,9 +73,11 @@ export interface BrowserProps {
   intro?: ReactNode;
   /** Only these categories, chosen from a record's folders. */
   categories?: string[];
+  /** The page has its own "Upload" button: the bar shows no second one, and while `open` every way to add a file stands in one window. `ask` sends for it instead. */
+  adding?: { open: boolean; onClose: () => void; ask?: () => void; about: string };
 }
 
-export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories }: BrowserProps) {
+export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories, adding }: BrowserProps) {
   const { message, modal } = App.useApp();
   const { can, option, picklist, personName } = useMeta();
   const phone = useSize() === 'phone';
@@ -325,13 +328,14 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   );
   const empty = list.error ? <Nothing title={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : <Nothing title={emptyText ?? (blind ? 'You can add files here. You can’t see what is in it.' : searching ? 'No documents found' : EMPTY[scope.view])} />;
   const total = list.data?.total ?? 0;
+  // With no template in use the entry is not there for somebody who cannot add one.
+  const mayWrite = Boolean(scope.record && can('document_template.view') && (letters.data?.length || can('document_template.create'))); const mayLink = Boolean(scope.record && canEdit);
   const newItems: MenuProps['items'] = [
     ...(!scope.record && scope.view === 'folder' && can('document_folder.create') ? [{ key: 'folder', label: 'New folder', onClick: () => setFolderEdit({ parentId: scope.folderId ?? null }) }] : []),
     ...(!scope.record ? [{ key: 'updir', label: 'Upload folder', onClick: () => folderInput.current?.click() }] : []),
     { key: 'scan', label: 'Scan with camera', onClick: () => setScanning(true) },
-    // With no template in use the entry is not there for somebody who cannot add one.
-    ...(scope.record && can('document_template.view') && (letters.data?.length || can('document_template.create')) ? [{ key: 'template', label: 'Create from template', onClick: () => setCreating(true) }] : []),
-    ...(scope.record && canEdit ? [{ key: 'attach', label: 'Link existing document', onClick: () => { setAttachId(null); setAttach(true); } }] : []),
+    ...(mayWrite ? [{ key: 'template', label: 'Create from template', onClick: () => setCreating(true) }] : []),
+    ...(mayLink ? [{ key: 'attach', label: 'Link existing document', onClick: () => { setAttachId(null); setAttach(true); } }] : []),
   ];
 
   return (
@@ -343,7 +347,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         <span className="dx-toolbar-end">
           {toolbarExtra}
           <Segmented aria-label="View" value={layout} onChange={(v) => { setLayout(v as 'list' | 'grid'); localStorage.setItem(VIEW_KEY, String(v)); }} options={[{ value: 'list', icon: <Icon name="list" />, title: 'List' }, { value: 'grid', icon: <Icon name="board" />, title: 'Grid' }]} />
-          {canUpload && (
+          {canUpload && !adding && (
             <>
               <Dropdown trigger={['click']} menu={{ items: newItems }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
               <Button type={compact ? 'default' : 'primary'} icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>
@@ -445,6 +449,12 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         onOk={() => void run(() => api(`/api/documents/${attachId}/links`, { json: { object: scope.record!.object, record_id: scope.record!.id } }), 'Linked').then((ok) => { if (ok) setAttach(false); })}>
         <LookupInput object="document" value={attachId ?? undefined} onChange={(value) => setAttachId(value ?? null)} placeholder="Search documents" />
       </Modal>
+      {adding?.open && canUpload && <AddFile about={adding.about} onFiles={(files) => { uploads.add(files, target); adding.onClose(); }} onClose={adding.onClose} others={[
+        { key: 'scan', icon: 'camera', title: 'Scan with the camera', note: 'Paper in front of you becomes a PDF.', onClick: () => { adding.onClose(); setScanning(true); } },
+        ...(adding.ask ? [{ key: 'ask', icon: 'send' as const, title: 'Ask the member to send it', note: 'On the member website, or with a link by text or email.', onClick: () => { adding.onClose(); adding.ask!(); } }] : []),
+        ...(mayWrite ? [{ key: 'template', icon: 'note' as const, title: 'Write it from a template', note: 'A letter with the member’s details filled in.', onClick: () => { adding.onClose(); setCreating(true); } }] : []),
+        ...(mayLink ? [{ key: 'attach', icon: 'link' as const, title: 'Use a file that is here already', note: 'From the agency’s Documents.', onClick: () => { adding.onClose(); setAttachId(null); setAttach(true); } }] : []),
+      ]} />}
       {misfiled.dialog}
       {reasonDialog}
     </div>

@@ -1,5 +1,3 @@
-.ps-head { padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.ps-head h5.ant-typography { margin: 0; }
 .ps-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 .ps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .ps-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
@@ -7,7 +5,6 @@
 .ps-list .ps-actions { flex: none; }
 .ss-cards .ps-block, .ant-table-cell > .ps-block { margin-top: var(--ss-4); }
 .ps-block { display: block; }
-.ps-answer { margin-top: 4px; padding: 6px 8px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
 .ps-link { word-break: break-all; }
 .ps-sheet-code { font-size: var(--ant-font-size-heading-2); font-weight: 600; letter-spacing: var(--ss-4); }
 @media print { body:has(.ps-sheet) .ant-modal-root { display: block !important; } body:has(.ps-sheet) .ant-modal-mask, body:has(.ps-sheet) .ant-modal-footer { display: none; } body:has(.ps-sheet) * { visibility: hidden; } body:has(.ps-sheet) .ant-tag { display: none; } body:has(.ps-sheet) .ps-sheet, body:has(.ps-sheet) .ps-sheet * { visibility: visible; } body:has(.ps-sheet) .ps-sheet { position: fixed; inset: 0; padding: var(--ss-32); } }
@@ -28,8 +25,6 @@
 
 /* The to-do as the member will see it, under the form that makes it. */
 .ps-seen { display: grid; gap: var(--ss-4); padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ps-reasons { margin: var(--ss-4) 0 0; padding-left: var(--ss-16); }
-.ps-change { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ps-why { margin-bottom: var(--ss-12); color: var(--ant-color-warning-text); }
 .ps-why summary { cursor: pointer; }
 .ps-review-file { display: block; max-width: 100%; margin: 0 auto var(--ss-12); }

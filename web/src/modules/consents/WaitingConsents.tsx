@@ -1,52 +1,39 @@
 // Consent forms given to a member and not signed yet, with what staff can do about each.
 import { handOver } from '../../lib/handed';
-import { MoreOutlined } from '@ant-design/icons';
-import { App, Button, Card, Dropdown, Tag, Typography } from 'antd';
+import { App, Button } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { errorText } from '../clinical/api';
 import { printDocument } from '../documents/api';
-import { useConsentOptions, type WaitingConsent } from './data';
+import { Rows } from '../../ui/Cards';
+import { MoreActions, Status } from '../../ui/Page';
+import type { WaitingConsent } from './data';
 import { PaperSignature } from './PaperSignature';
 
-export function WaitingConsents({ memberId }: { memberId: string }) {
-  const { can } = useMeta();
-  const { message } = App.useApp();
-  const options = useConsentOptions(memberId);
-  const [paper, setPaper] = useState<WaitingConsent | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const list = options.data?.waiting ?? [];
-  if (!list.length && !paper) return null;
+/** Rows for a card: each waits for one signature, with the step that gets it. */
+export function WaitingRows({ waiting }: { waiting: WaitingConsent[] }) {
+  const { can } = useMeta(); const { message } = App.useApp(); const [paper, setPaper] = useState<WaitingConsent | null>(null); const [busy, setBusy] = useState<string | null>(null);
   const manage = can('signature_request.edit') || can('signature_request.create');
   const run = async (key: string, task: () => Promise<unknown>, ok?: string) => { setBusy(key); try { await task(); if (ok) void message.success(ok); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
+  const here = (w: WaitingConsent) => run(w.id, async () => { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); });
   return (
-    <Card className="cl-card cl-card-flush cl-no-print" title="Waiting for signature">
-      <ul className="clc-checklist">
-        {list.map((w) => (
-          <li key={w.id} className="cn-waiting">
-            <span>
-              <Link to={`/documents/signing/${w.id}`}><strong>{w.title}</strong></Link> {w.wants_paper && <Tag color="orange" variant="outlined">Paper requested</Tag>}{w.staff_explain_needed && <Tag color="orange" variant="outlined">Needs staff explanation</Tag>}
-              <Typography.Text type="secondary" className="cn-sub">{w.number} · {w.signer_name}{w.sent_at ? ` · Sent ${formatDate(w.sent_at)}` : ''}</Typography.Text>
-            </span>
-            {manage && (
-              <span className="l-flex l-g8">
-                {w.wants_paper ? <Button data-saves size="small" onClick={() => setPaper(w)}>Record paper signature</Button>
-                  : <Button data-saves size="small" loading={busy === w.id} onClick={() => void run(w.id, async () => { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); })}>Sign in person</Button>}
-                <Dropdown trigger={['click']} menu={{ items: [
-                  w.wants_paper ? { key: 'screen', label: 'Sign in person', onClick: () => void run(w.id, async () => { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); }) } : { key: 'paper', label: 'Record paper signature', onClick: () => setPaper(w) },
-                  ...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => void run(w.id, () => printDocument(w.document_id)) }] : []),
-                  ...(w.wants_paper ? [] : [{ key: 'remind', label: 'Send reminder', onClick: () => void run(w.id, () => api(`/api/esign/requests/${w.id}/remind`, { json: {} }), 'Reminder sent') }]),
-                ] }}><Button size="small" icon={<MoreOutlined />} aria-label={`More actions for ${w.title}`} /></Dropdown>
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
+    <>
+      {waiting.length > 0 && <Rows label="Waiting for a signature" items={waiting.map((w) => ({
+        key: w.id, icon: 'signature', tone: 'info', title: w.title, note: `${w.signer_name}${w.sent_at ? `, sent ${formatDate(w.sent_at)}` : ''}. ${w.number}`, to: `/documents/signing/${w.id}`,
+        end: w.wants_paper ? <Status tone="warn">Wants to sign on paper</Status> : w.staff_explain_needed ? <Status tone="warn">Wants it explained</Status> : <Status tone="info">Waiting for signature</Status>,
+        actions: manage && <>
+          {w.wants_paper ? <Button data-saves size="small" onClick={() => setPaper(w)}>Record paper signature</Button> : <Button data-saves size="small" loading={busy === w.id} onClick={() => void here(w)}>Sign here now</Button>}
+          <MoreActions label={`More actions for ${w.title}`} items={[
+            ...(w.wants_paper ? [] : [{ key: 'remind', label: 'Send reminder', onClick: () => void run(w.id, () => api(`/api/esign/requests/${w.id}/remind`, { json: {} }), 'Reminder sent') }]),
+            w.wants_paper ? { key: 'screen', label: 'Sign here now', onClick: () => void here(w) } : { key: 'paper', label: 'Record paper signature', onClick: () => setPaper(w) },
+            ...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => void run(w.id, () => printDocument(w.document_id)) }] : []),
+          ]} />
+        </>,
+      }))} />}
       {paper && <PaperSignature requestId={paper.id} signerId={paper.signer_id} onClose={() => setPaper(null)} />}
-    </Card>
+    </>
   );
 }

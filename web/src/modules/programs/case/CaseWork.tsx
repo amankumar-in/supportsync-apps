@@ -4,8 +4,10 @@ import { Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
+import { memberAddress } from '../../../lib/member-places';
 import { useMeta } from '../../../lib/meta';
-import { Facts, Fold, Folds, MoreActions, Nothing, Section, Status } from '../../../ui/Page';
+import { Rows } from '../../../ui/Cards';
+import { Facts, Fold, Folds, MoreActions, Nothing, Panel, Status } from '../../../ui/Page';
 import { GuideFold, hasGuide } from '../../planforms/ServiceGuide';
 import { Amendments } from './Amendments';
 import { Custody, StayPanel } from './Custody';
@@ -30,27 +32,27 @@ export function CaseWork({ episodeId }: { episodeId: string }) {
     ...(can('custody_stay.create') && live && !inside ? [{ key: 'custody', label: 'Record custody', onClick: () => setAsk('custody') }] : []),
   ];
   return (
-    <div className="pr-case">
+    <div className="plc-stack">
       {p && (
-        <Section title={p.service ? `${p.name}: ${p.service.label}` : p.name} extra={items.length > 0 && <MoreActions label="Program actions" items={items} />}>
+        <Panel title={p.service ? `${p.name}: ${p.service.label}` : p.name} extra={items.length > 0 && <MoreActions label="Program actions" items={items} />}>
+          {p.transfer?.status === 'requested' && <Rows items={[{ key: 'transfer', icon: 'swap', tone: 'info', next: true, title: `Transfer to ${p.transfer.to} waits for the plan’s answer`, note: p.transfer.note ?? `${personName(p.transfer.owner_user_id)} is responsible until the plan answers.${p.transfer.requested_on ? ` Asked ${formatDate(p.transfer.requested_on)}.` : ''}`, actions: edit && <Button data-saves size="small" onClick={() => setAsk('answer')}>Record the answer</Button> }]} />}
           <Facts items={[
             p.service && !p.contract.ok && p.contract.why && ['Contract', <><Status tone="warn">Not on file</Status><small className="pr-sub">{sentence(p.contract.why)}</small></>],
             p.cell && p.cell.level === null && ['Plan setup', <>{`Sending to ${p.cell.plan} is not set up for this program.`}<small className="pr-sub">{can('setup.agency') ? <Link to="/readiness">Request setup</Link> : 'An administrator requests it under Admin, Health plans and go-live.'}</small></>],
             p.contacts && ['Contacts by month', <>{p.contacts.months.map((m) => `${m.n} in ${month(m.month)}`).join(', ')}<small className="pr-sub">{p.contacts.low ? `Fewer than ${p.contacts.least} a month on average` : `Agency reminder: ${p.contacts.least} a month`}</small></>],
             p.outreach && d.episode.stage === 'outreach' && ['Required outreach', <>{`${p.outreach.made.n} of ${p.outreach.attempts} attempts${p.outreach.in_person ? `, ${p.outreach.made.in_person} of ${p.outreach.in_person} in person` : ''}${p.outreach.methods ? `, ${p.outreach.made.methods} of ${p.outreach.methods} contact methods` : ''}`}<small className="pr-sub">{p.outreach.confirmed ? p.outreach.source : 'Not confirmed by the plan'}</small></>],
-            p.transfer && ['Transfer', <><Status tone="info">{option('transfer_status', p.transfer.status)?.label}</Status> {p.transfer.to}{p.transfer.requested_on && `, asked ${formatDate(p.transfer.requested_on)}`}<small className="pr-sub">{p.transfer.note ?? `${personName(p.transfer.owner_user_id)} is responsible until the plan answers.`}</small></>],
+            p.transfer && p.transfer.status !== 'requested' && ['Transfer', <><Status tone="info">{option('transfer_status', p.transfer.status)?.label}</Status> {p.transfer.to}{p.transfer.requested_on && `, asked ${formatDate(p.transfer.requested_on)}`}<small className="pr-sub">{p.transfer.note ?? `${personName(p.transfer.owner_user_id)} is responsible until the plan answers.`}</small></>],
             !p.transfer && last && ['Last transfer', <>{option('transfer_status', last.status)?.label}{Boolean(last.decided_on) && `, ${formatDate(String(last.decided_on).slice(0, 10))}`}<small className="pr-sub">{last.status === 'restored' ? String(last.rejection_reason ?? '') : last.to_episode_id ? <Link to={`/o/episode/${String(last.to_episode_id)}`}>{last._labels?.to_episode_id ?? 'New case'}</Link> : ''}</small></>],
           ]} />
-          {p.transfer?.status === 'requested' && edit && <p className="pr-lead"><Button data-saves size="small" onClick={() => setAsk('answer')}>Record the plan’s answer</Button></p>}
           {(sources.length > 0 || p.papers.length > 0 || p.housing.length > 0 || hasGuide(p.guide)) && (
             <Folds>
-              {p.papers.length > 0 && <Fold title="Papers" summary={missing.length ? missing.map((x) => `${x.label} ${PAPER[x.state]?.toLowerCase() ?? ''}`.trim()).join(', ') : 'All on file'}><ul className="pr-past l-list">{p.papers.map((x) => <li key={x.id}><b>{x.label}</b><span>{x.state === 'present' ? 'On file' : <Status tone={x.state === 'expired' ? 'bad' : 'warn'}>{PAPER[x.state] ?? x.state}</Status>}</span></li>)}</ul><Link to={`/o/member/${d.episode.member_id}?tab=documents`}>Member’s documents</Link></Fold>}
+              {p.papers.length > 0 && <Fold title="Papers" summary={missing.length ? missing.map((x) => `${x.label} ${PAPER[x.state]?.toLowerCase() ?? ''}`.trim()).join(', ') : 'All on file'}><ul className="pr-past l-list">{p.papers.map((x) => <li key={x.id}><b>{x.label}</b><span>{x.state === 'present' ? 'On file' : <Status tone={x.state === 'expired' ? 'bad' : 'warn'}>{PAPER[x.state] ?? x.state}</Status>}</span></li>)}</ul><Link to={memberAddress(d.episode.member_id, 'documents')}>Member’s documents</Link></Fold>}
               <GuideFold guide={p.guide} />
               {sources.length > 0 && <Fold title="Due date rules" summary={sources.map(([k]) => DATES[k] ?? 'Date').join(', ')}><Facts items={sources.map(([k, s]) => [DATES[k] ?? 'Date', s.text])} /></Fold>}
               {p.housing.length > 0 && <Fold title="Housing services used" summary={p.housing.map((u) => u.label).join(', ')}><HousingUse rows={p.housing} /></Fold>}
             </Folds>
           )}
-        </Section>
+        </Panel>
       )}
       <Custody d={d} />
       <Deliveries d={d} />

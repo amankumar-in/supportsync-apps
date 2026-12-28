@@ -1,12 +1,17 @@
 // The member's notes as a report (MEMB-031): narrowed by date of service, author and note type, then printed or exported.
 // Precedent: the chart's "print notes" in Epic: one document, oldest first, with each note's words.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Form } from 'antd';
+import { Button, Form } from 'antd';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { memberWay } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
+import { useWayBack } from '../../lib/way-back';
+import { Icon } from '../../ui/Icon';
+import { Back, Notice, Page, Panel } from '../../ui/Page';
+import '../../styles/member-papers.css';
 import { listRecords } from '../../lib/records';
 import type { Filter, RecordRow } from '../../lib/types';
 import { count } from '../eligibility/shared';
@@ -36,7 +41,7 @@ export function NotesReportPage() {
   ];
   const member = useQuery({ queryKey: ['record', 'member', id, 'print'], queryFn: () => api<RecordRow>(`/api/o/member/${id}`) });
   const notes = useQuery({ queryKey: ['notes-report', id, filters], queryFn: () => listRecords('note', { filters, sort: [{ field: 'service_date', dir: 'asc' }], pageSize: LIMIT }), placeholderData: (before) => before });
-  useChartPrint('member', id, 'notes');
+  useChartPrint('member', id, 'notes'); const back = useWayBack(memberWay(id, member.data?._name as string | undefined, 'notes'));
   if (notes.error || member.error) return <LoadError page error={notes.error ?? member.error} onRetry={() => void notes.refetch()} />;
   if (!notes.data || !member.data) return <div className="ss-page" aria-busy="true" />;
   const rows = notes.data.records;
@@ -49,17 +54,17 @@ export function NotesReportPage() {
   };
   return (
     <>
-      <div className="ss-page cl-no-print ap-choose">
-        <Form layout="inline">
+      <Back {...back} />
+      <Page cards className="cl-no-print ap-choose"><Panel title="Which notes go on the paper" extra={<Button icon={<Icon name="download" />} onClick={save} disabled={!rows.length}>Export CSV</Button>}>
+        <Form layout="vertical" className="mpp-paper">
           <Form.Item label="From"><DateInput value={from ?? undefined} onChange={(v) => setFrom((v as string | null) ?? null)} /></Form.Item>
           <Form.Item label="To"><DateInput value={to ?? undefined} onChange={(v) => setTo((v as string | null) ?? null)} /></Form.Item>
           <Form.Item label="Note type"><PickFilter list="note_type" placeholder="All types" value={type} onChange={setType} /></Form.Item>
           <Form.Item label="Author"><PersonFilter placeholder="Anyone" value={author} onChange={setAuthor} /></Form.Item>
-          <Button onClick={save} disabled={!rows.length}>Export CSV</Button>
         </Form>
-        {notes.data.total > LIMIT && <Alert type="warning" showIcon title={`Only the first ${LIMIT} of ${notes.data.total} notes are shown. Narrow the date range.`} />}
-      </div>
-      <PrintPage title="Notes report" back={`/o/member/${id}?group=care&tab=chart-notes`} sub={<><span>{String(member.data._name ?? '')}</span><span>{String(member.data.number ?? '')}</span><span>{count(rows.length, 'note')}</span></>}>
+        <Notice of={[notes.data.total > LIMIT && { tone: 'warn', title: `Only the first ${LIMIT} of ${notes.data.total} notes are shown. Narrow the date range.` }]} />
+      </Panel></Page>
+      <PrintPage title="Notes report" sub={<><span>{String(member.data._name ?? '')}</span><span>{String(member.data.number ?? '')}</span><span>{count(rows.length, 'note')}</span></>}>
         {rows.length ? rows.map((n) => (
           <section key={n.id} className="ap-note">
             <h2>{[formatDate(n.service_date as string), label('note_type', n.type), String(n.number)].join(' · ')}</h2>

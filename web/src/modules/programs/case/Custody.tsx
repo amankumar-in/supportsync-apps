@@ -8,7 +8,7 @@ import { useSaveRecord } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
-import { MoreActions, Facts, Section, Status } from '../../../ui/Page';
+import { MoreActions, Facts, Panel, Status } from '../../../ui/Page';
 import { Ask } from '../Ask';
 import { FormPanel, need, type Values } from '../FormPanel';
 import { day, type CaseWorkView, type Facility } from './data';
@@ -72,7 +72,7 @@ export function Custody({ d }: { d: CaseWorkView }) {
   const { can, option, personName } = useMeta(); const [open, setOpen] = useState<null | 'edit' | 'release'>(null); const stays = d.stays ?? []; const s = stays.find((x) => x.status === 'in_custody') ?? stays[0]; if (!s) return null;
   const inside = s.status === 'in_custody'; const facility = d.facilities.find((f) => f.id === s.facility_id); const edit = can('custody_stay.edit'); const known = (v: unknown) => KNOWN.find((k) => k.value === v)?.label ?? 'Not known';
   return (
-    <div id="custody" className="cs-anchor"><Section title="Custody and release" extra={edit && <span className="pr-row">{inside && <Button data-saves size="small" onClick={() => setOpen('release')}>Record release</Button>}<MoreActions label="Custody actions" items={[{ key: 'edit', label: 'Edit custody stay', onClick: () => setOpen('edit') }]} /></span>}>
+    <div id="custody" className="cs-anchor"><Panel title="Custody and release" extra={edit && <span className="pr-row">{inside && <Button data-saves size="small" onClick={() => setOpen('release')}>Record release</Button>}<MoreActions label="Custody actions" items={[{ key: 'edit', label: 'Edit custody stay', onClick: () => setOpen('edit') }]} /></span>}>
       <Facts items={[
         ['Status', <Status key="s" tone={inside ? 'warn' : 'none'}>{option('custody_status', s.status)?.label ?? String(s.status)}</Status>],
         ['Facility', <>{String(s.facility_name ?? '')}<small className="pr-sub">{option('custody_facility_type', s.facility_type)?.label}</small></>],
@@ -86,6 +86,6 @@ export function Custody({ d }: { d: CaseWorkView }) {
       {stays.length > 1 && <ul className="pr-past l-list" aria-label="Earlier stays">{stays.filter((x) => x.id !== s.id).map((x) => <li key={x.id}><b>{String(x.facility_name ?? '')}</b><span>{[x.booked_on && formatDate(day(x.booked_on)), x.released_on && `released ${formatDate(day(x.released_on))}`].filter(Boolean).join(', ')}</span></li>)}</ul>}
       {open === 'edit' && <StayPanel stay={s} d={d} onClose={() => setOpen(null)} />}
       {open === 'release' && <ReleaseDialog stay={s} today={d.today} onClose={() => setOpen(null)} />}
-    </Section></div>
+    </Panel></div>
   );
 }

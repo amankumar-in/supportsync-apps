@@ -6,9 +6,12 @@ import { Link, Navigate, useParams } from 'react-router';
 import type { ReactNode } from 'react';
 import { act } from '../lib/act';
 import { formatDateTime } from '../lib/format';
+import { belongsTo } from '../lib/belongs';
 import { useMeta } from '../lib/meta';
+import { useWayBack } from '../lib/way-back';
 import type { RecordRow } from '../lib/types';
-import { Columns, Facts, Head, Notice, Page, Section, Side, Status } from '../ui/Page';
+import { Rows } from '../ui/Cards';
+import { Columns, Facts, Head, Nothing, Notice, Page, Panel, Status } from '../ui/Page';
 import { ERROR_TYPES } from './EnteredInError';
 import { FieldValue, recordPath } from './FieldValue';
 import { isFilled, sectionsOf } from './RecordDetails';
@@ -21,6 +24,7 @@ const pathOf = (object: string, id: string) => `/entered-in-error/${object}/${id
 
 export function EnteredInErrorPage() {
   const { object = '', id = '' } = useParams(); const { object: defOf, can } = useMeta(); const def = defOf(object); const q = useShown(object, id, ERROR_TYPES.includes(object));
+  const back = useWayBack(belongsTo(q.data?.record, can, object) ?? { to: recordPath(object, '').replace(/\/$/, ''), label: def?.plural ?? 'Records' });
   if (!def || !ERROR_TYPES.includes(object)) return <Stopped kind="missing" />;
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (q.error) return <Stopped error={q.error} title={`${def.label} not found`} onRetry={() => void q.refetch()} />;
@@ -29,12 +33,12 @@ export function EnteredInErrorPage() {
   // Its status and stage no longer say anything true: “Active” beside “Entered in error” would mislead.
   const sections = sectionsOf(def, record, can).map((s) => ({ ...s, fields: s.fields.filter((f) => isFilled(record, f) && !f.key.startsWith('error_') && f.key !== def.stageField && f.key !== 'status' && f.ref !== 'document' && f.ref !== 'signature_request') })).filter((s) => s.fields.length);
   return (
-    <Page>
-      <Head title={String(record._name ?? def.label)} tab={`${def.label} entered in error`} status={<Status tone="bad">Entered in error</Status>} back={{ to: member ? `/o/member/${member}` : recordPath(object, '').replace(/\/$/, ''), label: member ? 'Member' : def.plural }}
+    <Page cards>
+      <Head title={String(record._name ?? def.label)} tab={`${def.label} entered in error`} status={<Status tone="bad">Entered in error</Status>} back={back}
         about={<span className="pg-who">{about && (member ? <Link to={`/o/member/${member}`}>{about}</Link> : <span>{about}</span>)}<span>{[def.label, record.number].filter(Boolean).join(' ')}</span></span>} />
       <Notice of={[{ tone: 'warn', title: `Marked by ${String(record.error_by_name ?? '')} on ${formatDateTime(String(record.error_at))}`, why: String(record.error_reason ?? '') }]} />
-      <Columns side={<Side title="Papers">{papers.length ? <Facts items={papers.map((p) => [KIND[p.kind ?? ''] ?? 'File', <Link key={p.id} to={recordPath('document', p.id)}>{p.name}</Link>])} /> : 'No papers'}</Side>}>
-        {sections.map((s) => <Section key={s.key} title={s.label}><Facts items={s.fields.map((f) => [f.label, <FieldValue key={f.key} field={f} record={record} />])} /></Section>)}
+      <Columns side={<Panel title="Papers">{papers.length ? <Rows items={papers.map((p) => ({ key: p.id, icon: 'file', tone: 'none', title: p.name, note: KIND[p.kind ?? ''] ?? 'File', to: recordPath('document', p.id) }))} /> : <Nothing title="It has no papers." />}</Panel>}>
+        {sections.map((s) => <Panel key={s.key} title={s.label}><Facts items={s.fields.map((f) => [f.label, <FieldValue key={f.key} field={f} record={record} />])} /></Panel>)}
       </Columns>
     </Page>
   );

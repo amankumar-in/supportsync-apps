@@ -9,7 +9,7 @@ import type { RecordRow } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput, FieldInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
-import { Nothing, Section, Status, type Tone } from '../../../ui/Page';
+import { Nothing, Panel, Status, type Tone } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { FormPanel, need, type Values } from '../FormPanel';
 import { day, type CaseWorkView } from './data';
@@ -21,7 +21,7 @@ export function Remediation({ d }: { d: CaseWorkView }) {
   const { can, option } = useMeta(); const [open, setOpen] = useState<RecordRow | 'new' | null>(null); const phone = useSize() === 'phone'; const rows = d.remediation; if (!rows) return null;
   const add = can('remediation_item.create') && d.episode.stage !== 'closed' && <Button size="small" onClick={() => setOpen('new')}>Add item</Button>; const total = rows.filter((r) => r.status !== 'cancelled').reduce((n, r) => n + Number(r.cost ?? 0), 0);
   return (
-    <Section title="Remediation items" count={rows.length} extra={rows.length > 0 && add}>
+    <Panel title="Remediation items" count={rows.length} extra={rows.length > 0 && add}>
       <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={{ run: setOpen }} cards={['cost', 'status']} locale={{ emptyText: <Nothing title="No remediation items" action={add} /> }} columns={[
         { title: 'Item', key: 'item', render: (_, r) => <><b>{String(r.item)}</b>{Boolean(r.approval_reference) && <small className="pr-sub">{String(r.approval_reference)}</small>}</> },
         ...(phone ? [] : [{ title: 'Approved dates', key: 'dates', render: (_: unknown, r: RecordRow) => (r.approved_from ? `${formatDate(day(r.approved_from))} to ${formatDate(day(r.approved_to))}` : <span className="l-quiet">Not approved yet</span>) }]),
@@ -31,7 +31,7 @@ export function Remediation({ d }: { d: CaseWorkView }) {
       ]} />
       {rows.length > 1 && <p className="pr-total">Total {formatMoney(total)}</p>}
       {open && <ItemPanel row={open === 'new' ? null : open} d={d} onClose={() => setOpen(null)} />}
-    </Section>
+    </Panel>
   );
 }
 

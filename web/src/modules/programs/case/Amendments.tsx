@@ -5,7 +5,8 @@ import { Link } from 'react-router';
 import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { LookupInput } from '../../../platform/FieldInput';
-import { Section } from '../../../ui/Page';
+import { Rows } from '../../../ui/Cards';
+import { Nothing, Panel } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { Ask } from '../Ask';
 import { need } from '../FormPanel';
@@ -14,8 +15,8 @@ import type { Amendment } from './data';
 export function Amendments({ episodeId, memberId, rows }: { episodeId: string; memberId: string; rows: Amendment[] }) {
   const { can } = useMeta(); const [open, setOpen] = useState(false);
   return (
-    <Section title="Amendments" count={rows.length} extra={can('episode.edit') && <Button size="small" onClick={() => setOpen(true)}>Add amendment</Button>}>
-      {rows.length === 0 ? <p className="l-quiet">No amendments</p> : <ul className="pr-past l-list">{rows.map((a) => <li key={a.id}><b>{a.text}</b><span>{formatDateTime(a.at)}</span><small>{[a.reason, a.by].join(', ')}{a.document_id && <>, <Link to={`/documents?doc=${a.document_id}`}>{a.document ?? 'Document'}</Link></>}</small></li>)}</ul>}
+    <Panel title="Amendments" count={rows.length} extra={can('episode.edit') && <Button type="link" onClick={() => setOpen(true)}>Add amendment</Button>}>
+      {rows.length === 0 ? <Nothing title="Nothing was added after the case was closed." /> : <Rows items={rows.map((a) => ({ key: a.id, day: a.at.slice(0, 10), past: true, title: a.text, note: `${a.reason}. ${a.by}, ${formatDateTime(a.at)}`, actions: a.document_id ? <Link to={`/documents?doc=${a.document_id}`}>{a.document ?? 'Document'}</Link> : undefined }))} />}
       {open && (
         <Ask wide title="Add amendment" ok="Add amendment" done="Amendment added" onClose={() => setOpen(false)} run={(v) => act('amend_closed_episode', { episode_id: episodeId, text: v.text, reason: v.reason, document_id: v.document_id ?? null })}>
           <p className="pr-lead">The closed case itself does not change and is not reopened.</p>
@@ -24,6 +25,6 @@ export function Amendments({ episodeId, memberId, rows }: { episodeId: string; m
           <Form.Item name="document_id" label="Late document"><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: memberId }]} /></Form.Item>
         </Ask>
       )}
-    </Section>
+    </Panel>
   );
 }

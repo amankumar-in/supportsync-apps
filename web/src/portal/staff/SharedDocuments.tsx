@@ -1,10 +1,12 @@
 // What the member sees in Documents on the member website, chosen here by staff.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Modal, Select, Tag, Typography } from 'antd';
+import { App, Button, Modal, Select, Typography } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
+import { Rows } from '../../ui/Cards';
+import { Status } from '../../ui/Page';
+import { Part } from './Part';
 
 interface Doc { id: string; name: string; created_at: string; sensitive: boolean; shared_at: string | null; viewed_at: string | null; shared_by_name: string | null }
 
@@ -25,21 +27,16 @@ export function SharedDocuments({ memberId, canEdit }: { memberId: string; canEd
   };
   const stop = async (d: Doc) => { try { await api(`/api/members/${memberId}/portal/documents/${d.id}`, { method: 'DELETE' }); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   return (
-    <section className="l-grid l-g12" aria-label="Shared documents">
-      <header className="ps-head"><Typography.Title level={5}>Shared documents</Typography.Title>{canEdit && <Button onClick={() => setAdding(true)}>Share a document</Button>}</header>
-      {shared.length === 0 ? <Typography.Paragraph type="secondary">No shared documents</Typography.Paragraph> : (
-        <ul className="ps-list">{shared.map((d) => (
-          <li key={d.id}>
-            <span><Link to={`/o/document/${d.id}`}><strong>{d.name}</strong></Link> · {d.shared_by_name} · {formatDate(d.shared_at)}{d.sensitive && <Tag>Member only</Tag>}</span>
-            <span className="ps-actions">{d.viewed_at ? <Tag color="green" variant="filled">Opened</Tag> : <Tag variant="filled">Not opened</Tag>}{canEdit && <Button size="small" onClick={() => void stop(d)}>Stop sharing</Button>}</span>
-          </li>
-        ))}</ul>
-      )}
+    <Part title="Papers the member can read" extra={canEdit && <Button type="link" onClick={() => setAdding(true)}>Share a document</Button>}>
+      {shared.length === 0 ? <p className="l-quiet">No document is shared with the member yet.</p> : <Rows items={shared.map((d) => ({
+        key: d.id, icon: 'file', tone: 'none', title: d.name, note: `Shared ${formatDate(d.shared_at)} by ${d.shared_by_name ?? 'SupportSync'}${d.sensitive ? '. Only the member sees it, not helpers' : ''}`, to: `/o/document/${d.id}`, end: d.viewed_at ? <Status tone="good">Opened</Status> : 'Not opened',
+        actions: canEdit && <Button size="small" onClick={() => void stop(d)}>Stop sharing</Button>,
+      }))} />}
       <Modal open={adding} title="Share a document" okText="Share" okButtonProps={{ disabled: !pick, loading: busy }} onOk={() => void share()} onCancel={() => { setAdding(false); setPick(undefined); }}>
         <label className="ps-block" htmlFor="ps-share">Document from this member’s record</label>
         <Select id="ps-share" className="ss-full" showSearch optionFilterProp="label" value={pick} onChange={setPick} options={all.filter((d) => !d.shared_at).map((d) => ({ value: d.id, label: `${d.name} · ${formatDateTime(d.created_at)}` }))} notFoundContent="No documents on this record" />
         <Typography.Paragraph type="secondary">The member can open and download it. They are told a new document is there, not what it is.</Typography.Paragraph>
       </Modal>
-    </section>
+    </Part>
   );
 }
