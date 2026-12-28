@@ -219,7 +219,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
             <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
               <div className="tk-col-head"><Typography.Text strong>{s.name}</Typography.Text><span className="tk-col-count">{list.length}</span></div>
               {some(s.id, list).map((t) => (
-                <div key={t.id} className="tk-card" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
+                <div key={t.id} className="tk-card ss-box" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
                   {cover(t.id)}
                   <div className="l-top l-flex l-g4 l-between"><button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
                   <div className="tk-meta">

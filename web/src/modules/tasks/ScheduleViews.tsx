@@ -50,7 +50,7 @@ function Piece({ t, day, today, label, onOpen }: { t: TaskRow; day: string; toda
 
 function Undated({ tasks, onOpen }: { tasks: TaskRow[]; onOpen: (id: string) => void }) {
   return (
-    <aside className="tk-cal-tray" aria-label="No due date">
+    <aside className="tk-cal-tray ss-box" aria-label="No due date">
       <Typography.Text strong>No due date <span className="tk-group-count">{tasks.length}</span></Typography.Text>
       {tasks.slice(0, 40).map((t) => <button key={t.id} type="button" draggable onDragStart={startDrag(t, 'move', '')} className="tk-cal-item l-rel" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>)}
     </aside>
@@ -82,7 +82,7 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
     <div className="l-grid l-g10">
       <Move unit="month" title={month.format('MMMM YYYY')} back={() => setMonth(month.subtract(1, 'month'))} forward={() => setMonth(month.add(1, 'month'))} reset={() => setMonth(dayjs(today).startOf('month'))} />
       <div className="tk-cal-wrap">
-        <div className="tk-cal-grid" role="group" aria-label={month.format('MMMM YYYY')}>
+        <div className="tk-cal-grid ss-box" role="group" aria-label={month.format('MMMM YYYY')}>
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow">{d}</div>)}
           {days.map((d) => {
             const key = iso(d); const list = on(tasks, key);
@@ -124,7 +124,7 @@ export function Timeline({ tasks, today, onOpen, actions }: Props) {
     <div className="l-grid l-g10">
       <Move unit="week" title={`${days[0]!.format('MMM D')} to ${days[DAYS - 1]!.format('MMM D, YYYY')}`} back={() => setStart(start.subtract(1, 'week'))} forward={() => setStart(start.add(1, 'week'))} reset={() => setStart(from())} />
       <div className="tk-cal-wrap is-wide">
-        <div className="tk-tl" role="group" aria-label="Timeline">
+        <div className="tk-tl ss-box" role="group" aria-label="Timeline">
           <div className="tk-tl-row is-head">
             <div className="tk-tl-name">Task</div>
             {days.map((d) => <div key={iso(d)} className={cell(d)} title={d.format('dddd, MMMM D')}>{(d.day() === 1 || d.date() === 1) && <small>{d.format('MMM')}</small>}<span>{d.date()}</span></div>)}

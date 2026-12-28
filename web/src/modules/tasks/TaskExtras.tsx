@@ -49,7 +49,7 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
         <Typography.Text type="secondary">Full day: {data.capacity} tasks without an estimate, or their estimated hours</Typography.Text>
       </div>
       {phone ? (
-        <div className="tk-wl-grid">
+        <div className="tk-wl-grid ss-box">
           {rows.map((r) => {
             const today = r.days[data.today];
             const inView = days.reduce((n, d) => n + (r.days[d.format('YYYY-MM-DD')]?.tasks ?? 0), 0);
@@ -79,7 +79,7 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
           })}
         </div>
       ) : (
-        <div className="tk-wl-grid" role="group" aria-label="Workload by person and day">
+        <div className="tk-wl-grid ss-box" role="group" aria-label="Workload by person and day">
           <div className="tk-wl-row tk-wl-header">
             <span>Person</span><span>Overdue</span>
             {days.map((d) => <span key={d.toString()} className={d.format('YYYY-MM-DD') === data.today ? 'is-today' : undefined}>{d.format('ddd D')}</span>)}
