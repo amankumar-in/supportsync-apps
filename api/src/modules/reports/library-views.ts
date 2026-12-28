@@ -51,6 +51,9 @@ export const NAMED_WIDER = new Set(FAMILIES.filter((f) => f.name).map((f) => f.o
 // booked_hours: Booked and available time has the hours week by week and counts repeating appointments date by date, which a report over records cannot.
 export const RETIRED = ['task_activity_counts', 'blood_pressure', 'booked_hours'];
 
+/** A retired report that is still on file where somebody uses it, and counts wrongly: its files and messages say so and lead to what counts right. */
+export const MISCOUNTS: Record<string, { words: string; to: string }> = { booked_hours: { words: 'Repeating and all-day appointments are not counted correctly in this report. Use Booked and available time.', to: '/reports/booked-time' } };
+
 /** Quarterly and annual were the same pack for another period. */
 export const JOINED_PACKS: Array<{ key: string; into: string; period: string }> = [{ key: 'pack_quarterly', into: 'pack_monthly', period: 'last_quarter' }, { key: 'pack_annual', into: 'pack_monthly', period: 'last_year' }];
 

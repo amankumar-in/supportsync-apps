@@ -8,6 +8,8 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { CONTENT_TYPES, describeFilters, PHI_NOTE, encodeText, pagesOf, toCsv, toPdf, toXlsx, type Contents, type Encoding, type ExportFormat, type ExportMeta } from './export.js';
+import { publicBaseUrl } from '../scheduling/access.js';
+import { MISCOUNTS } from './library-views.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { countsAsShipped } from './library.js';
 import { assertTotals, forLeadership, namesMembers, opensNone, seesAll, totalsCtx, totalsProblem, type Audience } from './audience.js';
@@ -121,6 +123,7 @@ async function chosenWords(ctx: Ctx, asked: DashboardFilters | null | undefined,
   say('Site', asked.site?.length ? (await query<{ name: string }>(`select name from o_site where agency_id = $1 and id = any($2::uuid[]) order by name`, [ctx.agency.id, asked.site])).map((r) => r.name) : []);
   return out;
 }
+const miscounted = (key: string | null): string[] => { const m = MISCOUNTS[key ?? '']; return m ? [`${m.words} ${publicBaseUrl()}${m.to}`] : []; };
 async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, asked: DashboardFilters | null = null, extraNotes: string[] = [], who?: string): Promise<ExportMeta> {
   const filters: string[] = []; let phi = false;
   if (def && def.object !== 'pack') {
@@ -163,8 +166,10 @@ export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFo
   const settings = await getSettings(ctx.agency.id); const name = fullName(report); const dashboard = options.dashboard ?? report.preset;
   const result = await runSaved(ctx, report, { dashboard, extraFilters: options.extraFilters, search: options.search, seconds: options.seconds, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
-  const meta = await metaFor(ctx, name, report.description, report.definition, result, periodText(ctx, dashboard?.date, settings.fiscalStart), dashboard, options.search ? [`Only records with “${options.search}”.`] : []);
-  const buffer = await build(format, result, report.definition, meta, options);
+  const meta = await metaFor(ctx, name, report.description, report.definition, result, periodText(ctx, dashboard?.date, settings.fiscalStart), dashboard, [...miscounted(report.library_key), ...(options.search ? [`Only records with “${options.search}”.`] : [])]);
+  const made = await build(format, result, report.definition, meta, options);
+  // A CSV has no place for notes, so the warning is its last line.
+  const buffer = format === 'csv' && miscounted(report.library_key).length ? Buffer.concat([made, encodeText(`\r\n"${miscounted(report.library_key)[0]}"\r\n`, options.encoding === 'utf-16' ? 'utf-8' : options.encoding ?? 'utf-8')]) : made;
   const rowCount = result.details?.total ?? result.rows.length;
   await audit({
     agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: options.print ? 'print' : 'export', rows: rowCount, object: 'report', recordId: report.id, recordLabel: name,

@@ -3,7 +3,7 @@
 import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -142,7 +142,7 @@ function ReportPage({ id }: { id: string }) {
         {isPack ? <PackActions report={report} period={period ?? definition.period ?? 'last_month'} onPeriod={setPeriod} />
           : outside && mayExport && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>}
       </>} />
-      <Notice of={[
+      <Notice of={[report.library_key === 'booked_hours' && { tone: 'warn', title: 'Repeating and all-day appointments are not counted correctly here', action: <Link to="/reports/booked-time">Booked and available time</Link> },
         report.archived_at && { tone: 'info', title: 'Archived', why: 'It’s hidden from lists and its schedules are paused.', action: report.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> },
         outside && { tone: 'info', title: 'Preview for readers outside the agency', why: 'Only an approved copy leaves the agency.' },
         report.totalsOnly && { tone: 'info', title: 'Totals of the whole agency', why: 'Your role can’t open the records behind them.' },

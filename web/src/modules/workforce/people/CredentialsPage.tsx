@@ -2,7 +2,7 @@
 // check with its expiration and verification state, a worklist of what needs action, exclusion checks against the
 // federal and state lists, and each provider's enrollment with each payer.
 import { PartsFrame } from '../../../platform/PartsFrame';
-import { App, Button, Form, Input, Modal, Select, Skeleton, Tabs, Typography, Upload } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Skeleton, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -45,7 +45,7 @@ interface Waiting { user_id: string | null; person: string | null; payer_id: str
 const fail = (message: { error: (text: string) => unknown }, e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Something went wrong.');
 
 export function CredentialsPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const { can } = useMeta();
   // The guided lookups and the checks with saved proof stand in the place of the two lists before them, once the agency has them.
   const guided = can('release.hiring_checks'); const asked = params.get('tab') ?? 'credentials'; const tab = asked === 'lookups' ? 'credentials' : asked;

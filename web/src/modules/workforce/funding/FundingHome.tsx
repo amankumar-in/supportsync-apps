@@ -26,7 +26,7 @@ export function pace(g: Pick<OverviewGrant, 'award_amount' | 'actual' | 'percent
 const IN: Record<string, string[]> = { active: ['active', 'closing'], draft: ['draft'], ended: ['closed', 'declined', 'withdrawn'] };
 
 export function FundingHome() {
-  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const allowed = can('grant.view'); const flagsToo = can('funding_flag.view'); const query = useFunding<Overview>(['overview'], '/overview', allowed);
+  const { can } = useMeta(); const navigate = useNavigate(); const [params] = useSearchParams(); const allowed = can('grant.view'); const flagsToo = can('funding_flag.view'); const query = useFunding<Overview>(['overview'], '/overview', allowed);
   const [q, setQ] = useState(''); const [funder, setFunder] = useState<string | undefined>(); const [adding, setAdding] = useState(false); const asked = params.get('tab') ?? 'active'; const tab = flagsToo && (asked === 'flags' || !allowed) ? 'flags' : asked === 'due' || IN[asked] ? asked : 'active';
   if (!allowed && !flagsToo) return <Page><NoAccess what="see grants" /></Page>;
   const data = query.data; const flags = data ? data.totals.review_flags + data.totals.watch_flags : 0; const add = data?.can.create && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>; const n = (k: string) => (data?.grants ?? []).filter((g) => IN[k]!.includes(g.status)).length;

@@ -3,11 +3,11 @@
 // and the completions waiting for someone to verify the proof.
 import { PartsFrame } from '../../../platform/PartsFrame';
 import { SyncOutlined } from '@ant-design/icons';
-import { Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Space, Tabs, Tooltip, Typography, Upload } from 'antd';
+import { Button, Card, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Space, Tooltip, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -40,7 +40,7 @@ const GROUPS: Array<[string, string]> = [['blocking', 'Needed before a case is a
 const REQUIREMENT_FIELDS: Array<[string, string]> = [['source_type', 'Source type'], ['source_title', 'Source title'], ['source_section', 'Source section'], ['source_url', 'Source reference'], ['source_checked_on', 'Source check date'], ['source_checked_by', 'Source checked by']];
 
 export function TrainingPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const { can, meta } = useMeta();
   const refresh = useWorkforceRefresh();
   const matrix = useWorkforce<Matrix>('training/matrix');
@@ -58,6 +58,9 @@ export function TrainingPage() {
     ...(can('training_completion.view') && (manage || waiting > 0) ? [{ key: 'verify', label: 'To verify', children: <VerifyTab rows={pending.data?.records ?? []} manage={manage} /> }] : []),
   ];
   const shown = items.find((i) => i.key === tab) ?? items[0]!;
+  // Another view shows what is on file now, not what was loaded when the page opened.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { refresh(); }, [shown.key]);
   return (
     <PartsFrame title="Training" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} count={{ verify: waiting }}>
       {shown.children}
