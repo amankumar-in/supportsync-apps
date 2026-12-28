@@ -72,13 +72,13 @@ export function ReminderRun({ date }: { date: string }) {
   const phone = usePhone();
   const columns = [
     { title: 'Time', key: 'time', width: 95, render: (_: unknown, l: Line) => clock(minuteOf(l.start_at, tz), format) },
-    { title: 'Member', key: 'member', width: 160, render: (_: unknown, l: Line) => <><Link to={`/o/member/${l.member_id}`}>{l.member_name ?? 'Member'}</Link>{phone && l.text && <div className="cal-run-text l-quiet l-small">{l.text}</div>}</> },
-    { title: 'Appointment', key: 'type', width: 160, render: (_: unknown, l: Line) => <span className="calf-time">{l.appointment_type && <span>{l.appointment_type}</span>}<span className="l-quiet l-tiny">{l.staff_name}</span></span> },
+    { title: 'Member', key: 'member', width: 160, render: (_: unknown, l: Line) => <><Link to={`/o/member/${l.member_id}`}>{l.member_name ?? 'Member'}</Link>{phone && (l.state === 'already_reminded' || l.text) && <div className="cal-run-text l-quiet l-small">{l.state === 'already_reminded' ? 'Already reminded' : l.text}</div>}</> },
+    { title: lines.some((l) => l.appointment_type) ? 'Appointment' : 'With', key: 'type', width: 160, render: (_: unknown, l: Line) => <span className="calf-time">{l.appointment_type && <span>{l.appointment_type}</span>}<span className={l.appointment_type ? 'l-quiet l-tiny' : undefined}>{l.staff_name}</span></span> },
     { title: 'Status', key: 'status', width: 115, render: (_: unknown, l: Line) => <StatusTag status={l.status} own={l.agency_status} /> },
     { title: 'Send to', key: 'to', width: 165, render: (_: unknown, l: Line) => (l.state === 'ready'
       ? <span className="calf-time"><span>{channelName(l.channel)} · {l.to}</span>{l.send_after && <span className="l-quiet l-tiny">Sends after quiet hours, {clock(minuteOf(l.send_after, tz), format)}</span>}</span>
       : l.state === 'already_reminded' ? <Typography.Text type="secondary">Already reminded</Typography.Text> : <Typography.Text type="secondary">{notSentText(l.state, l.why)}</Typography.Text>) },
-    ...(phone ? [] : [{ title: 'Message', key: 'text', width: 320, render: (_: unknown, l: Line) => (l.text ? <div className="cal-run-text">{l.text}</div> : null) }]),
+    ...(phone ? [] : [{ title: 'Message', key: 'text', width: 420, render: (_: unknown, l: Line) => (l.text ? <div className="cal-run-text">{l.text}</div> : null) }]),
     ...(lines.some((l) => l.last_reminded_at) ? [{ title: 'Last reminder', key: 'last', width: 140, render: (_: unknown, l: Line) => (l.last_reminded_at ? <span className="calf-time"><span>{shortDate(dayOf(l.last_reminded_at, tz))}, {clock(minuteOf(l.last_reminded_at, tz), format)}</span><span className="l-quiet l-tiny">{[channelName(l.last_channel), l.delivery ? DELIVERY[l.delivery] ?? l.delivery : null].filter(Boolean).join(' · ')}</span></span> : null) }] : []),
     ...(lines.some((l) => l.answer) ? [{ title: 'Answer', key: 'answer', width: 110, render: (_: unknown, l: Line) => (l.answer ? <Tag color={ANSWER[l.answer]![1]}>{ANSWER[l.answer]![0]}</Tag> : null) }] : []),
   ];
@@ -102,7 +102,7 @@ export function ReminderRun({ date }: { date: string }) {
       {list.error ? <Alert type="error" showIcon title="Could not load reminders" description={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Retry</Button>} /> : list.isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : !lines.length ? <Empty description={`No appointments on ${longDate(date)}`} /> : (
         <>
           <Typography.Paragraph type="secondary">{[`${lines.length} ${lines.length === 1 ? 'appointment' : 'appointments'}`, `${ready.length} to remind`, answered('confirmed') && `${answered('confirmed')} confirmed`, answered('waiting') && `${answered('waiting')} not answered`, answered('cancelled') + answered('cannot_come') && `${answered('cancelled') + answered('cannot_come')} can’t come`].filter(Boolean).join(' · ')}</Typography.Paragraph>
-          <DataTable<Line> rowKey="instance_id" size="middle" dataSource={lines} columns={columns} pagination={lines.length > 100 ? { pageSize: 100, showSizeChanger: false } : false} opens={{ run: (l) => void open(l) }} scroll={{ x: 1090 }}
+          <DataTable<Line> className="cal-run-table" rowKey="instance_id" size="middle" dataSource={lines} columns={columns} pagination={lines.length > 100 ? { pageSize: 100, showSizeChanger: false } : false} opens={{ run: (l) => void open(l) }} scroll={{ x: 1090 }}
             rowSelection={{ selectedRowKeys: picked, onChange: (keys) => setChosen(keys as string[]), getCheckboxProps: (l) => ({ disabled: l.state !== 'ready' && l.state !== 'staff_assisted' }) }} />
         </>
       )}

@@ -6,6 +6,7 @@ import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { useMeta } from '../../lib/meta';
+import { FilterFold } from '../../platform/Views';
 import { act } from '../cards/data';
 import { isLocked, useCalActions } from './actions';
 import { errorText, useCalContext } from './api';
@@ -26,6 +27,7 @@ export function SearchFilterBar({ value, onChange, children }: { children?: Reac
   return (
     <div className="cal-search-filters" role="group" aria-label="Search filters">
       {children}
+      <FilterFold active={[value.appointment_type_id, value.statuses?.length, value.calendar_ids?.length, value.program_id, value.from || value.to, value.upcoming_only].filter(Boolean).length}>
       <Select allowClear placeholder="Type" aria-label="Type" className="cal-search-filter" showSearch={{ optionFilterProp: 'label' }} value={value.appointment_type_id} onChange={(v) => set({ appointment_type_id: v })} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />
       <Select mode="multiple" maxTagCount="responsive" allowClear placeholder="Status" aria-label="Status" className="cal-search-filter" value={value.statuses ?? []} onChange={(v) => set({ statuses: v })} options={(picklist('appointment_status')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
       <Select mode="multiple" maxTagCount="responsive" allowClear placeholder="Calendar" aria-label="Calendar" className="cal-search-filter" showSearch={{ optionFilterProp: 'label' }} value={value.calendar_ids ?? []} onChange={(v) => set({ calendar_ids: v })} options={(boot?.calendars ?? []).map((c) => ({ value: c.id, label: c.name }))} />
@@ -33,6 +35,7 @@ export function SearchFilterBar({ value, onChange, children }: { children?: Reac
       <DatePicker.RangePicker allowEmpty={[true, true]} format="M/D/YYYY" className="cal-search-dates" aria-label="Dates" value={[value.from ? dayjs(value.from) : null, value.to ? dayjs(value.to) : null]} onChange={(d) => set({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
       <Checkbox checked={value.upcoming_only ?? false} onChange={(e) => set({ upcoming_only: e.target.checked || undefined })}>Upcoming only</Checkbox>
       {hasFilters(value) && <Button type="link" size="small" onClick={() => onChange({})}>Clear filters</Button>}
+      </FilterFold>
     </div>
   );
 }

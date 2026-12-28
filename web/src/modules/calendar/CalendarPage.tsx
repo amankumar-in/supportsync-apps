@@ -246,7 +246,7 @@ function Calendar() {
     const startMin = d === today ? Math.min(nowMin, 23 * 60) : 9 * 60;
     const start = instantAt(d, startMin, tz).toISOString();
     const end = instantAt(d, startMin + defaultLength, tz).toISOString();
-    if (kind === 'appointment_full') { host.newEntry({ kind: 'appointment', start_at: start, end_at: end, staff_id: boot!.me.id }); return; }
+    if (kind === 'appointment_full') { host.newEntry({ kind: 'appointment', start_at: start, end_at: end, staff_id: boot!.me.id, _auto: true } as never); return; }
     setQuick({ draft: { start_at: start, end_at: end, all_day: kind === 'out_of_office', start_date: d, end_date: d, staff_id: boot!.me.id, kind }, anchor: null });
   }, [date, today, tz, defaultLength, host, boot]);
   const createDay = useCallback((day: string) => {
@@ -550,7 +550,7 @@ function Calendar() {
         {!phone && !side && searchOpen && (
           <Input.Search autoFocus allowClear className="cal-search" placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }} />
         )}
-        {searchOpen && !side && <Button onClick={closeSearch}>Close search</Button>}
+        {!phone && searchOpen && !side && <Button onClick={closeSearch}>Close search</Button>}
         {!phone && !side && !searchOpen && (mode === 'staff' || mode === 'rooms') && <SetSwitcher date={date} staff={mode === 'staff' ? staffColumns : []} rooms={mode === 'rooms' ? roomColumns : []} />}
         {!side && (mode === 'staff' || mode === 'rooms') && <Button type="text" icon={<Icon name="group" />} onClick={() => setColumnsOpen(true)}>{mode === 'staff' ? 'Staff' : 'Rooms'}</Button>}
         {!phone && !side && !searchOpen && <Button type="text" icon={<Icon name="calendar" />} aria-expanded={railOpen || railDrawer} onClick={toggleRail}>Calendars</Button>}
@@ -563,7 +563,12 @@ function Calendar() {
       {events.isError && <Alert type="error" showIcon className="cal-banner-alert" title="Could not update the calendar" description={errorText(events.error)} action={<Button size="small" onClick={() => void events.refetch()}>Retry</Button>} />}
       {searchOpen && (
         <SearchFilterBar value={searchFilters} onChange={setSearchFilters}>
-          {phone && <Input.Search autoFocus allowClear className="cal-search-phone" placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} />}
+          {phone && (
+            <div className="cal-search-top l-flex l-mid l-g8">
+              <Input.Search autoFocus allowClear className="cal-search-phone" placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} />
+              <Button type="text" icon={<Icon name="close" />} aria-label="Close search" onClick={closeSearch} />
+            </div>
+          )}
         </SearchFilterBar>
       )}
       <SignInBanner />

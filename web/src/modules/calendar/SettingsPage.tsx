@@ -393,18 +393,20 @@ function AgencyRules() {
         </Row>
         <Row label="No-show fee" help="Never charged to a Medi-Cal member. Staff charge it from the appointment." htmlFor="ag-nsfee"><SaveOnBlurNumber id="ag-nsfee" allowEmpty value={d.no_show_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ no_show_fee: v })} /></Row>
         <Row label="Late cancellation fee" htmlFor="ag-lcfee"><SaveOnBlurNumber id="ag-lcfee" allowEmpty value={d.late_cancel_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ late_cancel_fee: v })} /></Row>
+        <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
+        <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
+      </Section>
+      <Section title="Check-in and booking">
         <SwitchRow label="Confirm contact details and coverage at check-in" checked={d.check_in_details !== false} onChange={(on) => void save({ check_in_details: on })} />
         <SwitchRow label="Require a signature or identity check for group sessions" help="A participant’s charge is held until one is recorded." checked={d.participation_evidence_required === true} onChange={(on) => void save({ participation_evidence_required: on })} />
-        <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
-        <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
         <Row label="Locked statuses" help="Appointments in these statuses can’t be moved or deleted." htmlFor="ag-lock" shown={(d.locked_statuses ?? []).map((s) => ({ confirmed: 'Confirmed', checked_in: 'Checked in', in_session: 'In session', completed: 'Completed', no_show: 'No-show' } as Record<string, string>)[s] ?? s).join(', ') || 'None'}>
           <Select id="ag-lock" mode="multiple" className="ss-full" value={d.locked_statuses ?? []} onChange={(v) => void save({ locked_statuses: v })} options={[{ value: 'confirmed', label: 'Confirmed' }, { value: 'checked_in', label: 'Checked in' }, { value: 'in_session', label: 'In session' }, { value: 'completed', label: 'Completed' }, { value: 'no_show', label: 'No-show' }]} />
         </Row>
         <Row label="Room double booking" help="Shareable rooms are never checked." htmlFor="ag-room">
-          <Select id="ag-room" className="ss-full" value={d.room_double_booking ?? 'block'} onChange={(v) => void save({ room_double_booking: v })} options={[{ value: 'block', label: 'Refuse' }, { value: 'warn', label: 'Require reason' }]} />
+          <Select id="ag-room" className="ss-full" value={d.room_double_booking ?? 'block'} onChange={(v) => void save({ room_double_booking: v })} options={[{ value: 'block', label: 'Not allowed' }, { value: 'warn', label: 'Require reason' }]} />
         </Row>
         <Row label="Missing credentials" help="Checked on the appointment date. Billing checks credentials separately." htmlFor="ag-cred">
-          <Select id="ag-cred" className="ss-full" value={d.credential_rule ?? 'warn'} onChange={(v) => void save({ credential_rule: v })} options={[{ value: 'warn', label: 'Require reason' }, { value: 'block', label: 'Refuse booking' }, { value: 'off', label: 'Don’t check' }]} />
+          <Select id="ag-cred" className="ss-full" value={d.credential_rule ?? 'warn'} onChange={(v) => void save({ credential_rule: v })} options={[{ value: 'warn', label: 'Require reason' }, { value: 'block', label: 'Don’t allow booking' }, { value: 'off', label: 'Don’t check' }]} />
         </Row>
       </Section>
       <Section title="Outside calendars, published links and invitations" description="Anything that leaves SupportSync shows only “Appointment” or “Busy” and the time, unless you allow more below.">

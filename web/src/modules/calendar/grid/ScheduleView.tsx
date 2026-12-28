@@ -97,7 +97,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
               </button>
               <div className="cal-sv-rows">
                 {holidays.map((h) => (
-                  <div key={h.id} className="cal-sv-row cal-sv-holiday"><span className="cal-sv-time">All day</span><span className="cal-sv-title">{h.title}{h.closed ? ' (closed)' : ''}</span></div>
+                  <div key={h.id} className="cal-sv-row cal-sv-holiday"><span aria-hidden /><span className="cal-sv-time">All day</span><span className="cal-sv-title">{h.title}{h.closed ? ' (closed)' : ''}</span></div>
                 ))}
                 {/* A day's tasks are one line, as in the week: they are worked in Tasks. */}
                 {events.filter((e) => e.kind === 'task').length > 1 && (

@@ -74,7 +74,8 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 
 @media (max-width: 900px) {
   /* The list above already names the part that is open. */
-  .cals-content > section:first-of-type > header { justify-content: flex-end; }
+  .cals-content > section:first-of-type { display: flex; flex-direction: column; }
+  .cals-content > section:first-of-type > header { order: 1; justify-content: flex-start; }
   .cals-content > section:first-of-type > header > h2 { display: none; }
   .cals-content > section:first-of-type > header:not(:has(button)) { display: none; }
   .cals-layout { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
@@ -114,6 +115,11 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 /* While a group is read, the value stands beside its name, as in a list of facts. */
 .pg-group.is-read .cals-row:not(.cals-row-stack) { grid-template-columns: var(--ss-cols-two-three); }
 .pg-group.is-read .cals-row-control { justify-content: flex-start; }
+.pg-group.is-read .cals-row { align-items: start; }
 @media (max-width: 600px) {
   .pg-group.is-read .cals-row:not(.cals-row-stack) { grid-template-columns: var(--ss-cols-one); gap: var(--ss-4); }
 }
+
+/* The two groups of the settings menu read as headings, and a calendar's "Open" stands by its name. */
+.cals-nav .ant-menu-item-group-title { font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+.cals-content .cals-item { max-width: var(--ss-w-640); }

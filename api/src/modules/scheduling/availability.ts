@@ -195,6 +195,8 @@ export function findTimes(input: FindTimeInput): SuggestedTime[] {
   }
   const out: SuggestedTime[] = [];
   const perDay = new Map<string, number>();
+  /** When the times of one day are spread, each starts after the one before has ended: three real choices. */
+  const taken = new Map<string, number>();
   for (const window of open) {
     for (let start = Math.ceil(window.start / step) * step; start + duration <= window.end; start += step) {
       const slot = { start, end: start + duration };
@@ -208,7 +210,9 @@ export function findTimes(input: FindTimeInput): SuggestedTime[] {
         const day = localDate(start, input.spreadTz);
         const count = perDay.get(day) ?? 0;
         if (count >= 3) break;
+        if (start < (taken.get(day) ?? 0)) continue;
         perDay.set(day, count + 1);
+        taken.set(day, start + duration);
       }
       const optional = input.optional ?? [];
       const free = optional.filter((p) => !hits(slot, p.busy) && (!p.working || covered(slot, p.working)));

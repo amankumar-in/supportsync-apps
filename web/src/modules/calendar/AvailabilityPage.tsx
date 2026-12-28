@@ -97,7 +97,7 @@ function ScheduleCard({ schedule, format, weekStart, onSave, onDelete }: { sched
       title={<Input variant="borderless" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={80} aria-label="Schedule name" className="cals-schedule-name" />}
       extra={<Space>
         <Typography.Text type="secondary" className="cals-hours-summary">{hoursSummary(schedule.hours, format)}</Typography.Text>
-        <Popconfirm title="Remove this schedule?" okText="Remove" okButtonProps={{ danger: true }} onConfirm={onDelete}><Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove schedule" /></Popconfirm>
+        <Popconfirm title="Remove this schedule?" okText="Remove" okButtonProps={{ danger: true }} onConfirm={onDelete}><Button type="text" icon={<DeleteOutlined />} aria-label="Remove schedule" /></Popconfirm>
       </Space>}
     >
       <HoursEditor value={draft.hours} onChange={(hours) => setDraft({ ...draft, hours })} format={format} weekStart={weekStart} extra={(block, change) => <BlockLimits block={block} onChange={change} />} />

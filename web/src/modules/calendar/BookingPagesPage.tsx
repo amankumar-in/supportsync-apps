@@ -130,15 +130,14 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: false, access: 'public', cancel_cutoff_hours: 24, offer_text_consent: true, follow_up_hours: 2, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
-      extra={id ? <Button type="text" icon={<DeleteOutlined />} aria-label="Delete booking page" onClick={remove} /> : null}
-      footer={<Flex justify="flex-end" gap={8}><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>{id ? 'Save' : 'Create booking page'}</Button></Flex>}>
+      footer={<Flex justify="flex-end" gap={8}>{id && <Button type="text" icon={<DeleteOutlined />} aria-label="Delete booking page" onClick={remove} />}<span className="ss-toolbar-spacer" /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>{id ? 'Save' : 'Create booking page'}</Button></Flex>}>
       <Form form={form} layout="vertical" initialValues={initial}>
         <Row gutter={16}>
           <Col xs={24} md={14}><Form.Item name="name" label="Page title" rules={[{ required: true, message: 'Page title is required.' }]}><Input maxLength={120} placeholder="ECM intake visit" /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="slug" label="URL ending" rules={[{ required: true, message: 'URL ending is required.' }, { pattern: /^[a-z0-9-]{3,60}$/, message: 'Enter lowercase letters, numbers, and dashes.' }]}><Input maxLength={60} placeholder="ecm-intake" /></Form.Item></Col>
         </Row>
         <Form.Item name="description" label="Introduction"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
-        <Typography.Title level={5}>Staff and types</Typography.Title>
+        <Typography.Title level={4}>Staff and types</Typography.Title>
         <Form.Item name="staff_ids" label="Staff" rules={[{ required: true, message: 'Staff is required.' }]}><StaffSelect multiple placeholder="Select staff" /></Form.Item>
         <Form.Item name="appointment_type_ids" label="Appointment types" rules={[{ required: true, message: 'Appointment types is required.' }]}>
           <Select mode="multiple" options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, disabled: !t.online_bookable && !((loaded?.appointment_type_ids as string[] | undefined) ?? []).includes(t.id), label: `${t.name} · ${t.default_duration} min${t.online_bookable ? '' : ' (Online booking is off)'}` }))} placeholder="Select types" />
@@ -159,7 +158,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
             <Col xs={24} md={12}><Form.Item label="Staff"><Select mode="multiple" allowClear placeholder="All on this page" value={memberNow.staff_ids ?? []} onChange={(v) => setMemberRules({ ...memberNow, staff_ids: v })} options={(boot?.staff ?? []).filter((x) => staffIds?.includes(x.id)).map((x) => ({ value: x.id, label: x.name }))} /></Form.Item></Col>
             <Col xs={24} md={12}><Form.Item label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" placeholder="Same as others" value={memberNow.min_notice_minutes ?? null} onChange={(n) => setMemberRules({ ...memberNow, min_notice_minutes: n })} /></Form.Item></Col>
           </Row>) }]} />
-        <Typography.Title level={5}>Availability</Typography.Title>
+        <Typography.Title level={4}>Availability</Typography.Title>
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="window_days" label="Booking window (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="min_notice_minutes" label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" /></Form.Item></Col>
@@ -171,12 +170,12 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         </Row>
         <Checkbox checked={Boolean(customHours)} onChange={(e) => setHours(e.target.checked ? (boot?.staff.length ? Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, [{ start: '09:00', end: '17:00' }]])) : {}) : null)}>Use custom hours (otherwise each person’s working hours)</Checkbox>
         {customHours && <div className="ss-gap-top"><HoursEditor value={customHours} onChange={setHours} format={format} /></div>}
-        <Typography.Title level={5} className="ss-gap-top">Location</Typography.Title>
+        <Typography.Title level={4} className="ss-gap-top">Location</Typography.Title>
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="location_type" label="Location type"><Select allowClear options={opts('event_location_type')} placeholder="Appointment type default" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="site_id" label="Site"><Select allowClear options={(boot?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} placeholder="Any site" /></Form.Item></Col>
         </Row>
-        <Typography.Title level={5}>Questions</Typography.Title>
+        <Typography.Title level={4}>Questions</Typography.Title>
         <Typography.Paragraph type="secondary">Name, email, and phone are always asked. Don’t ask for diagnoses or other health details.</Typography.Paragraph>
         <Space wrap className="ss-gap-bottom">
           <Form.Item name="ask_date_of_birth" valuePropName="checked" noStyle><Checkbox>Ask for date of birth</Checkbox></Form.Item>
@@ -191,7 +190,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         <QuestionsEditor value={qs} onChange={setQuestions} />
         <RoutingEditor value={rules} onChange={setRouting} questions={qs} types={(boot?.appointment_types ?? []).filter((t) => typeIds?.includes(t.id)).map((t) => ({ value: t.id, label: t.name }))} />
         <Form.Item name="privacy_note" label="Privacy notice" className="ss-gap-top"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Do not include health details here. Your contact details are used only for this appointment." /></Form.Item>
-        <Typography.Title level={5} className="ss-gap-top">After booking</Typography.Title>
+        <Typography.Title level={4} className="ss-gap-top">After booking</Typography.Title>
         <Form.Item name="confirmation_message" label="Confirmation message"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thanks! We will see you then. Call us if anything changes." /></Form.Item>
         {qs.some((q) => q.before) && <Form.Item name="contact_message" label="Message after a contact request"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thank you for contacting us. We will be in touch." /></Form.Item>}
         <Form.Item name="calendar_title" label="Title in the visitor’s calendar"><Input maxLength={80} placeholder="Appointment" /></Form.Item>
