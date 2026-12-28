@@ -117,7 +117,7 @@ defineAction({
 
 // ---------- The member's side ----------
 
-interface Row { id: string; type: string | null; service_date: string; episode_id: string | null; program_id: string | null; sensitive: boolean | null; restriction: string | null; signed_at: Date | null; author: string | null; reason: Reason | null; document_id: string | null; sha256: string | null }
+interface Row { id: string; type: string | null; service_date: string; start_time: string | null; episode_id: string | null; program_id: string | null; sensitive: boolean | null; restriction: string | null; signed_at: Date | null; author: string | null; reason: Reason | null; document_id: string | null; sha256: string | null }
 
 /** Whether the agency's waiting time after signing has passed for this kind of note. */
 /** The kind of note sets the wait; a program may ask for a longer one, never a shorter one. */
@@ -129,7 +129,7 @@ async function notesFor(view: View): Promise<{ shown: Row[]; held: Row[]; labels
   const none = { shown: [], held: [], labels: new Map<string, string>() };
   if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope: 'health' }).allow || view.settings.show_notes === false) return none;
   const found = await query<Row>(
-    `select n.id, n.type, n.service_date::date::text as service_date, n.episode_id, e.program_id::text as program_id, n.sensitive, n.restriction_reason as restriction, n.signed_at, u.name as author, h.reason, d.id as document_id, d.sha256
+    `select n.id, n.type, n.service_date::date::text as service_date, to_char(n.start_time, 'HH24:MI') as start_time, n.episode_id, e.program_id::text as program_id, n.sensitive, n.restriction_reason as restriction, n.signed_at, u.name as author, h.reason, d.id as document_id, d.sha256
        from o_note n
        left join o_episode e on e.id = n.episode_id
        left join "user" u on u.id = n.author_id
@@ -153,7 +153,7 @@ export async function memberNotes(view: View) {
   await assertAllowed(view, { scope: 'health' }, 'health');
   const { shown, held, labels } = await notesFor(view);
   return {
-    notes: shown.map((n) => ({ id: n.id, date: n.service_date, kind: labels.get(n.type ?? '') ?? null, by: n.author?.split(' ')[0] ?? null, ready: Boolean(n.sha256) })),
+    notes: shown.map((n) => ({ id: n.id, date: n.service_date, at: n.start_time, kind: labels.get(n.type ?? '') ?? null, by: n.author?.split(' ')[0] ?? null, ready: Boolean(n.sha256) })),
     held: held.map((n) => ({ id: n.id, date: n.service_date })),
   };
 }
