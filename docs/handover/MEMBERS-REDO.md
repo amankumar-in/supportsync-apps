@@ -5,9 +5,9 @@ Started from main `82e67a494`. Pull request 20 (the assessment by JahshuaSamuel)
 Other open branches, `claude/member-messages` (Home and member Messages) above all, have to join main before they go on.
 
 ## What changed for people
-- A member's page has eighteen places in a list at the left, each with a word that says how it stands, in place of tabs in tabs. On a phone the list opens from one line. A person in danger is a white card under the head with two buttons and the rest behind `…`; other notices are a row under the next step (`members/MemberNotice.tsx`). The app's own menu folds to its icons beside it.
-- The Overview says the one thing to do now, the way through the program, what is coming and the last contacts.
-- Add, Log a call and Message are on every place. Everything that can be added is in Add, with a search.
+- A member's page has eighteen places in a list at the left, each with a word that says how it stands, in place of tabs in tabs. On a phone the list opens from one line. The first line is the same on all of them (`members/Top.tsx`): name, age and date of birth, a phone that calls, a bubble that writes, and Add; everything else about the person opens on the name. A person in danger is one block with why, since when, whether somebody is on it and one red Call, and on every place but the first one line (`MemberCrisis` in `crisis/CrisisMark.tsx`; the reason comes with the access of whoever looks). The app's own menu folds to its icons beside it.
+- The Overview says the one thing to do now, the steps left (all of them one press away), what else waits, what is coming, and what to know. The care plan of a draft is the list of what is left of it.
+- Everything that can be added, a call to log too, is in Add, with a search.
 - After signing, finishing or sending, a page says what comes next and leads there.
 - The back arrow goes one level up and never in a circle. Every old address leads to its new place.
 - A place that a role may not open says so, with the way on.
@@ -30,6 +30,7 @@ Frame, top bar, side menu, phone bar and Ask, `Page`, `Head`, `Panel`, `Notice`,
 | `Chips` | `ui/Cards.tsx` | Home `.hm-chips a` |
 | `Picks` | `ui/Cards.tsx` | assessment `.iv-uses` |
 | `Finished` | `ui/Cards.tsx` | member website `.pt-sent` |
+| `Quiet`, the quiet `Band` | `ui/Cards.tsx` | Attio and Shopify on a phone, Jobber and HubSpot on a computer |
 | `Ring`, `Nones` | `ui/Cards.tsx` | new: so many of so many; parts with nothing on file |
 | `Places`, `PlaceActions` | `platform/Places.tsx` | assessment `.iv-topics`, `.iv-top` |
 | `ActionMenu` | `ui/ActionMenu.tsx` | new: one Add with a search |

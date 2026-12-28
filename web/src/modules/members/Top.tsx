@@ -28,7 +28,7 @@ import { PlaceHelp } from '../help/PlaceHelp';
 import type { RecordTop } from '../registry';
 import { AddMenu } from './AddMenu';
 import { useCase } from './case';
-import { MemberPhoto, StickyDialog } from './ChartNotes';
+import { MemberPhoto, StickyDialog, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
 import { ageWords, formatClockTime, harms, holdWays, KeptMember, reachRules, recorded, saidName, TALK, yearsOld } from './Head';
 import { useMoneyFacts } from './money-facts';
@@ -47,11 +47,11 @@ export const medicineLine = (chart: ReturnType<typeof useMemberChart>): string |
 
 /** What must not be missed, the heaviest first. While the red block of a person in danger stands, it says these itself. "Not asked yet" is work and no warning. */
 function useWarnings(member: RecordRow): string[] {
-  const { option } = useMeta(); const chart = useMemberChart(member); const danger = Boolean(useOpenCrisis(String(member.id)).data?.crisis); if (danger) return [];
+  const { option } = useMeta(); const chart = useMemberChart(member); const alerts = useAlerts(String(member.id)); const danger = Boolean(useOpenCrisis(String(member.id)).data?.crisis); if (danger) return [];
   const label = (f: string) => option('safety_flag', f)?.label ?? flagWords(f); const safety = (member.safety_flags as string[] | null | undefined) ?? [];
   return [
     member.safety_hold ? `Safety hold: ${holdWays(member)}` : null, ...safety.filter((f) => !TALK.includes(f)).map(label), ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
-    chart?.allergies.list.length ? `Allergies: ${allergyWords(chart.allergies.list, 2)}` : null, member.confidential_address === true ? 'Confidential address' : null,
+    chart?.allergies.list.length ? `Allergies: ${allergyWords(chart.allergies.list, 2)}` : null, ...alerts.map((n) => n.text), member.confidential_address === true ? 'Confidential address' : null,
   ].filter((x): x is string => Boolean(x)).filter((x, i, all) => all.indexOf(x) === i);
 }
 
