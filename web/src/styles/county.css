@@ -9,7 +9,7 @@
 .cy-file > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cy-drop p { margin: 0; }
 .cy-other { padding-left: 0; }
-.cy-verify { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: var(--ss-32); align-items: start; }
+.cy-verify { display: grid; grid-template-columns: var(--ss-cols-two-one); gap: var(--ss-32); align-items: start; }
 .cy-doc-pages { max-height: 74vh; overflow: auto; border: 1px solid var(--ss-line); border-radius: var(--ss-radius-tight); }
 .cy-doc-pages img { display: block; width: 100%; }
 .cy-doc-pages pre { margin: 0; padding: var(--ss-16); white-space: pre-wrap; }
@@ -17,7 +17,7 @@
 .cy-part .ant-form-item { margin-bottom: var(--ss-8); }
 .cy-lead { margin: 0 0 var(--ss-16); }
 .cy-safe { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
-.cy-safe > li { display: flex; align-items: center; gap: var(--ss-12); padding: 10px 0; border-bottom: 1px solid var(--ss-line); }
+.cy-safe > li { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
 .cy-safe > li > span:first-of-type { flex: 1; min-width: 0; }
 .cy-safe b, .cy-safe small { display: block; overflow-wrap: anywhere; }
 .cy-safe small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
@@ -25,11 +25,11 @@
 .cy-by { margin: var(--ss-8) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cy-total b { color: var(--ant-color-text); }
 .cy-units { width: 72px; }
-.cy-versions > li { padding: 6px 0; }
-@media (max-width: 960px) { .cy-verify { grid-template-columns: var(--ss-cols-one); } .cy-doc-pages { max-height: 50vh; } }
+.cy-versions > li { padding: var(--ss-8) 0; }
+@media (max-width: 900px) { .cy-verify { grid-template-columns: var(--ss-cols-one); } .cy-doc-pages { max-height: 50vh; } }
 @media (max-width: 600px) {
   .cy-pair { grid-template-columns: var(--ss-cols-one); }
   .cy-filters > .ant-input-affix-wrapper, .cy-filters > .ant-select { flex: 1 1 100%; }
   .cy-safe > li { flex-wrap: wrap; }
-  .cy-safe:not(.is-read) .pg-choose { flex: 1 1 100%; padding-left: 28px; }
+  .cy-safe:not(.is-read) .pg-choose { flex: 1 1 100%; padding-left: var(--ss-32); }
 }

@@ -8,7 +8,7 @@
 .rd-chips { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-12); }
 .rd-filters { width: min(22rem, 80vw); }
 .rd-ticks { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-12); }
-.rd-find { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 26rem); gap: var(--ss-24); align-items: start; margin-top: var(--ss-16); }
+.rd-find { display: grid; grid-template-columns: var(--ss-cols-main-side); gap: var(--ss-24); align-items: start; margin-top: var(--ss-16); }
 .rd-list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
 .rd-picked { position: sticky; top: 0; z-index: var(--ss-layer-2); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); background: var(--ss-none-bg); border-radius: var(--ss-radius); }
 .rd-rows { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
@@ -41,28 +41,32 @@
 .rd-week b { flex: 0 0 2.25rem; font-weight: var(--ss-weight-strong); }
 .rd-hours { display: grid; gap: var(--ss-4); }
 .rd-always { display: flex; align-items: center; gap: var(--ss-8); padding-bottom: var(--ss-8); }
-.rd-day { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: var(--ss-8); align-items: center; min-height: 2.25rem; }
-.rd-day b { font-weight: var(--ss-weight-medium); }
+.rd-day { display: flex; gap: var(--ss-8); align-items: center; min-height: 2.25rem; }
+.rd-day b { flex: 0 0 var(--ss-w-110); font-weight: var(--ss-weight-medium); }
+.rd-day > div { flex: 1; min-width: 0; }
 .rd-span { display: flex; align-items: center; gap: var(--ss-8); margin: var(--ss-2) 0; }
 .rd-span i { font-style: normal; color: var(--ant-color-text-secondary); }
 .rd-shut { color: var(--ant-color-text-secondary); }
 .rd-add-language { min-width: 12rem; margin-top: var(--ss-12); }
 .rd-compare { display: grid; margin: var(--ss-16) 0; border-top: 1px solid var(--ss-line); }
-.rd-compare > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); overflow-wrap: anywhere; }
+.rd-compare > div { display: flex; gap: var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); overflow-wrap: anywhere; }
+.rd-compare > div > * { flex: 1 1 0; min-width: 0; }
+.rd-compare > div > :first-child { flex: 0 0 var(--ss-w-140); }
 .rd-compare > div:first-child { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .rd-compare b { font-weight: var(--ss-weight-strong); }
 .rd-words { max-height: 16rem; overflow: auto; padding: var(--ss-12); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ss-none-bg); border-radius: var(--ss-radius); }
-.rd-answer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 0 var(--ss-12); align-items: center; border-bottom: 1px solid var(--ss-line); margin-bottom: var(--ss-12); }
+.rd-answer { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); align-items: center; border-bottom: 1px solid var(--ss-line); margin-bottom: var(--ss-12); }
+.rd-answer > * { flex: 1 1 0; min-width: 0; }
+.rd-answer > :last-child { flex: none; }
 .rd-settings { max-width: 40rem; }
-@media (max-width: 1100px) { .rd-find { grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); } }
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .rd-find { grid-template-columns: var(--ss-cols-one); } .rd-map-side { position: static; }
-  .rd-answer { grid-template-columns: var(--ss-cols-one); }
+  .rd-answer > * { flex-basis: 100%; }
 }
 @media (max-width: 600px) {
   .rd-search, .rd-needs { flex: 1 1 100%; max-width: none; } .rd-member { flex: 1 1 0; max-width: none; } .rd-filters { width: auto; } .rd-zip, .rd-miles { flex: 1 1 40%; }
   .rd-find.is-list .rd-map-side, .rd-find.is-map .rd-rows, .rd-find.is-map .ant-pagination { display: none; }
-  .rd-day { grid-template-columns: var(--ss-cols-text-end); } .rd-day > div { grid-column: 1 / -1; grid-row: 2; }
-  .rd-compare > div { grid-template-columns: var(--ss-cols-one); gap: var(--ss-2); } .rd-compare > div:first-child { display: none; }
+  .rd-day { flex-wrap: wrap; justify-content: space-between; } .rd-day > div { flex-basis: 100%; order: 1; }
+  .rd-compare > div { flex-direction: column; gap: var(--ss-2); } .rd-compare > div > :first-child { flex: none; } .rd-compare > div:first-child { display: none; }
   .rd-compare [data-label]::before { content: attr(data-label); display: block; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 }

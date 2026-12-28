@@ -88,11 +88,6 @@
   "columns": 2,
   "screen": 1
  },
- "src/styles/county.css": {
-  "space": 3,
-  "columns": 1,
-  "screen": 1
- },
  "src/styles/day.css": {
   "columns": 2
  },
@@ -114,10 +109,6 @@
  "src/styles/developer.css": {
   "screen": 2,
   "part": 2
- },
- "src/styles/directory.css": {
-  "columns": 5,
-  "screen": 2
  },
  "src/styles/documents-files.css": {
   "size": 4,
