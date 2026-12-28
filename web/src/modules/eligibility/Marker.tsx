@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
 import { formatDate } from '../../lib/format';
+import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { Status } from '../../ui/Page';
 
@@ -21,6 +22,6 @@ export function EligibilityMarker({ memberId, bannerSays }: { memberId: string; 
   return <>{[lead, ...others].filter((m) => !(bannerSays && covered && m.state === 'unverified')).map((m) => {
     const [tone, word] = WORDS[m.state]; const text = m.payer ? `${m.payer}: ${word.charAt(0).toLowerCase()}${word.slice(1)}` : word;
     // Only the payer of the member's care is a warning in red; another payer's answer is a fact to know.
-    return <Fragment key={m === lead ? 'lead' : `${m.payer}${m.check_id}`}><Link to={m.check_id ? `/o/eligibility_check/${m.check_id}` : `/eligibility?member=${memberId}`}><Status tone={m === lead ? tone : 'warn'}>{m.on ? `${text} (checked ${formatDate(m.on)})` : text}</Status></Link>{' '}</Fragment>;
+    return <Fragment key={m === lead ? 'lead' : `${m.payer}${m.check_id}`}><Link to={m.check_id ? `/o/eligibility_check/${m.check_id}` : memberAddress(memberId, 'coverage')}><Status tone={m === lead ? tone : 'warn'}>{m.on ? `${text} (checked ${formatDate(m.on)})` : text}</Status></Link>{' '}</Fragment>;
   })}</>;
 }

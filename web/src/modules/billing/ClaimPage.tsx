@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSeen } from '../../lib/recent';
 import { belongsTo } from '../../lib/belongs';
+import { useWayBack } from '../../lib/way-back';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
@@ -59,7 +60,7 @@ type Ask = 'approve' | 'submission' | 'answer' | 'way' | 'edit' | 'status' | 'ne
 
 function ClaimView({ detail }: { detail: ClaimDetail }) {
   const { claim, lines, facility, submissions, workItems, remittanceLines, related, difference, way, findings, sources, attachments, route_missing, plan_payment } = detail;
-  const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams();
+  const { can, meta } = useMeta(); const back = useWayBack(belongsTo(claim, can, 'claim') ?? { to: paths.claims, label: 'Claims' }); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams();
   const asked = params.get('tab') ?? 'claim'; const tab: Tab = OLD[asked] ?? (TABS.includes(asked as Tab) ? (asked as Tab) : 'claim');
   const go = (next: string) => setParams((p) => { const n = new URLSearchParams(p); if (next === 'claim') n.delete('tab'); else n.set('tab', next); return n; }, { replace: true });
   const [ask, setAsk] = useState<Ask>(null); const [reason, setReason] = useState<ReasonRequest | null>(null); const [correcting, setCorrecting] = useState<{ charge: Charge; field: string | null } | null>(null); const [writeOff, setWriteOff] = useState<WriteOffTarget | null>(null); const [busy, setBusy] = useState<string | null>(null); const [sending, setSending] = useState<string | null>(null);
@@ -150,7 +151,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const attach = attachments.find((a) => a.id === sending);
   return (
     <Page>
-      <Head tab="Claim" back={belongsTo(claim, can) ?? { to: paths.claims, label: 'Claims' }} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
+      <Head tab="Claim" back={back} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
         about={<span><b className="bl-head-sum"><Money value={claim.total_charge} /></b> <Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={[...situations, twice]} />

@@ -10,8 +10,9 @@ import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, DateSince } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, Fold, Nothing, Section, Side, Status, type Tone } from '../../ui/Page';
+import { Facts, Fold, Nothing, Panel, Section, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
+import { Term } from '../help/PlaceHelp';
 import { listFees, listScales, type Band, type Scale, type SlidingFee } from './memberData';
 import { useDone } from './memberShared';
 import { errorText, FormDialog, FormError, LoadError, money, placeError, ReasonField, required } from './shared';
@@ -22,15 +23,15 @@ export const useFees = (memberId: string, on = true) => useQuery({ queryKey: ['b
 const useScales = (on = true) => useQuery({ queryKey: ['billing', 'sliding-scales'], queryFn: listScales, enabled: on });
 
 /** The block on a member's account: what they pay now, until when and why, with the earlier ones folded. Not shown where the agency has no sliding fee. */
-export function SlidingFeeBlock({ memberId, onSet, onEnd }: { memberId: string; onSet: () => void; onEnd: (fee: SlidingFee) => void }) {
+export function SlidingFeeBlock({ memberId, name, onSet, onEnd }: { memberId: string; name: string; onSet: () => void; onEnd: (fee: SlidingFee) => void }) {
   const q = useFees(memberId); const d = q.data; if (!d || (!d.fees.length && !(d.allowed && d.scales))) return null; const now = d.fees.find((f) => f.state !== 'ended'); const rest = d.fees.filter((f) => f !== now);
   const facts = (f: SlidingFee): Array<[string, ReactNode] | false> => [['Member pays', <b key="p">{f.pays}</b>], ['Dates', `${formatDate(f.starts_on)} to ${formatDate(f.expires_on)}`], ['Household', `${f.household_size}${f.annual_income === null ? '' : `, ${money(f.annual_income)} a year`}`], ['Poverty guideline', `${f.percent}%`], ['Proof', f.proof_id ? <Link key="d" to={`/o/document/${f.proof_id}`}>Document</Link> : f.no_proof_reason ?? 'None'], f.state === 'ended' && Boolean(f.end_reason) && ['Ended', f.end_reason]];
   return (
-    <Side title="Sliding fee" extra={now ? <Status tone={STATE[now.state].tone}>{STATE[now.state].text}</Status> : undefined}>
-      {now ? <Facts items={facts(now)} /> : <p>None set.</p>}
-      {d.can_edit && d.allowed && <div className="bl-row"><Button size="small" onClick={onSet}>{now ? 'Recalculate' : 'Set sliding fee'}</Button>{now && <Button size="small" type="text" onClick={() => onEnd(now)}>End</Button>}</div>}
+    <Panel title={<Term of="sliding" />} extra={now ? <Status tone={STATE[now.state].tone}>{STATE[now.state].text}</Status> : undefined}>
+      {now ? <Facts items={facts(now)} /> : <p className="mm-line">None. {name} pays the full charge.</p>}
+      {d.can_edit && d.allowed && <div className="mm-row mm-after"><Button onClick={onSet}>{now ? 'Work it out again' : 'Set sliding fee'}</Button>{now && <Button type="text" danger onClick={() => onEnd(now)}>End it</Button>}</div>}
       {rest.length > 0 && <Fold title="Earlier" summary={`${rest.length}`}>{rest.map((f) => <Facts key={f.id} items={facts(f)} />)}</Fold>}
-    </Side>
+    </Panel>
   );
 }
 export function EndSlidingFee({ memberId, fee, onClose }: { memberId: string; fee: SlidingFee; onClose: () => void }) {

@@ -9,7 +9,8 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Facts, Fold, MoreActions, Nothing, Notice, Section, Side } from '../../ui/Page';
+import { Rows } from '../../ui/Cards';
+import { Facts, Fold, MoreActions, Nothing, Notice, Panel, Section } from '../../ui/Page';
 import { billingPost, useAlone, useBilling } from './data';
 import { FREQUENCY, type Card, type PayLog, type PayRow, type PaySetup, type Plan } from './memberData';
 import { Amount, DateRange, PickFilter, SearchBox, Toolbar, useDone, type Filters } from './memberShared';
@@ -71,16 +72,15 @@ export function CardsBlock({ setup: s, onAdd, onPlan, canPlan }: { setup: PaySet
   const facts = (p: Plan): Array<[string, ReactNode] | false> => [['Payment', `${money(p.installment)} ${FREQUENCY[p.frequency] ?? ''}`], ['Paid', `${money(p.paid)} of ${money(p.total)}`], p.status === 'active' && (p.retry_on ? ['Retried', formatDate(p.retry_on)] : ['Next payment', p.next_due ? formatDate(p.next_due) : 'None']), Boolean(p.consent_how) && ['Consent', p.consent_how], Boolean(p.end_reason) && ['Ended', p.end_reason]];
   return (
     <>
-      <Side title="Cards on file">
-        {cards.length ? cards.map((m) => <div key={m.id} className="bl-card-line"><span><b>{m.label}</b><span className="bl-under">Since {formatDate(m.consent_at)}{m.consent_how ? `, ${m.consent_how}` : ''}</span></span>{s.can_take && <Button size="small" type="text" onClick={() => remove(m)}>Remove</Button>}</div>) : <p>None.</p>}
-        {s.can_take && <Button size="small" onClick={onAdd}>Add card</Button>}
+      <Panel title="Cards on file" count={cards.length || undefined} extra={s.can_take && <Button size="small" onClick={onAdd}>Add card</Button>}>
+        {cards.length ? <Rows label="Cards on file" items={cards.map((m) => ({ key: m.id, icon: 'billing', title: m.label, note: `Since ${formatDate(m.consent_at)}${m.consent_how ? `, ${m.consent_how}` : ''}`, actions: s.can_take && <Button size="small" type="text" danger onClick={() => remove(m)}>Remove</Button> }))} /> : <p className="mm-line">None. With a card on file a payment takes one press, and a payment plan can be set up.</p>}
         {oldCards.length > 0 && <Fold title="Removed" summary={`${oldCards.length}`}><Facts items={oldCards.map((m) => [m.label, [m.removed_at && formatDate(m.removed_at), m.removed_reason].filter(Boolean).join(', ')])} /></Fold>}
-      </Side>
-      {(plan || oldPlans.length > 0 || canPlan) && <Side title="Payment plan" extra={plan ? <PickTag list="plan_status" value={plan.status} /> : undefined}>
-        {plan ? <Facts items={facts(plan)} /> : <p>None.</p>}
-        {s.can_take && (plan ? <div className="bl-row">{plan.status === 'paused' && <Button size="small" loading={busy} onClick={() => void resume(plan)}>Resume</Button>}<Button size="small" type="text" onClick={() => stop(plan)}>Stop plan</Button></div> : canPlan ? <Button size="small" onClick={onPlan}>Set up plan</Button> : null)}
-        {oldPlans.length > 0 && <Fold title="Earlier" summary={`${oldPlans.length}`}>{oldPlans.map((p) => <Facts key={p.id} items={[['Plan', p.number], ...facts(p)]} />)}</Fold>}
-      </Side>}
+      </Panel>
+      {(plan || oldPlans.length > 0 || canPlan) && <Panel title="Payment plan" extra={plan ? <PickTag list="plan_status" value={plan.status} /> : undefined}>
+        {plan ? <Facts items={facts(plan)} /> : <p className="mm-line">None. A plan takes the same amount from the card on set days.</p>}
+        {s.can_take && (plan ? <div className="mm-row mm-after">{plan.status === 'paused' && <Button loading={busy} onClick={() => void resume(plan)}>Resume the plan</Button>}<Button type="text" danger onClick={() => stop(plan)}>Stop the plan</Button></div> : canPlan ? <div className="mm-row mm-after"><Button onClick={onPlan}>Set up plan</Button></div> : null)}
+        {oldPlans.length > 0 && <Fold title="Earlier plans" summary={`${oldPlans.length}`}>{oldPlans.map((p) => <Facts key={p.id} items={[['Plan', p.number], ...facts(p)]} />)}</Fold>}
+      </Panel>}
       <ReasonModal request={reason} onClose={() => setReason(null)} />
     </>
   );

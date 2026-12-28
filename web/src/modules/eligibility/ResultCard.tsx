@@ -1,4 +1,5 @@
-// The answer to one eligibility check: one sentence, what to do about it, then the coverage. Who asked, trace numbers and the raw messages are folded.
+// The answer to one eligibility check: one sentence with the one thing to do about it, what changed, then the coverage. All that the payer said about each service, who asked, trace numbers and
+// the raw messages are folded.
 // Precedent: Availity's eligibility result (status first, then plan, then benefits by service type).
 import { App, Button } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -8,8 +9,11 @@ import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatMoney, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
-import type { IconName } from '../../ui/Icon';
-import { Facts, Fold, Folds, Lead, MoreActions, Notice, Section, Status } from '../../ui/Page';
+import { memberAddress } from '../../lib/member-places';
+import { Band, Rows } from '../../ui/Cards';
+import { Icon, type IconName } from '../../ui/Icon';
+import { Facts, Fold, MoreActions, Notice, Panel, Status } from '../../ui/Page';
+import { Term } from '../help/PlaceHelp';
 import { saveBytes } from '../documents/api';
 import { ProofLink } from '../planforms/ProofFields';
 import { copyText, isManual, methodLabel, prettyX12, reasonLabel, statusMeta } from './shared';
@@ -18,7 +22,7 @@ import { DataTable } from '../../platform/DataTable';
 
 export interface ResultData { check: Check | null; summary: Summary | null; changes?: Change[] | null; taskId?: string | null; previous?: Check | null }
 
-interface Fact { key: string; label: string; value: ReactNode; wide?: boolean }
+interface Fact { key: string; label: ReactNode; value: ReactNode }
 interface BenefitRow { key: string; service: string; status: string; copay: string[]; coinsurance: string[]; deductible: string[]; deductibleLeft: string[]; outOfPocket: string[]; outOfPocketLeft: string[]; other: string[]; authorization: boolean }
 
 const has = (value: unknown) => value !== null && value !== undefined && value !== '';
@@ -28,7 +32,7 @@ const dateRange = (from: string | null | undefined, to: string | null | undefine
 /** Every detail the payer gave, as label and value. Empty ones are left out. */
 function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
   const facts: Fact[] = [];
-  const add = (key: string, label: string, value: string | null | undefined, wide?: boolean) => { if (has(value)) facts.push({ key, label, value: String(value), wide }); };
+  const add = (key: string, label: ReactNode, value: string | null | undefined) => { if (has(value)) facts.push({ key, label, value: String(value) }); };
   add('plan', 'Plan', summary?.planName || check?.plan_name);
   add('insuranceType', 'Plan type', summary?.insuranceType);
   add('dates', 'Coverage dates', dateRange(summary?.coverageStart ?? check?.coverage_start, summary?.coverageEnd ?? check?.coverage_end));
@@ -39,7 +43,7 @@ function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
   const soc = summary ? summary.shareOfCost : check?.share_of_cost === null || check?.share_of_cost === undefined ? null : Number(check.share_of_cost);
   if (soc !== null && soc !== undefined) {
     const left = summary?.shareOfCostRemaining;
-    add('soc', 'Share of cost', soc === 0 ? 'None' : `${formatMoney(soc)} per month${has(left) ? ` · ${formatMoney(left)} remaining` : ''}`);
+    add('soc', <Term of="share" />, soc === 0 ? 'None' : `${formatMoney(soc)} per month${has(left) ? ` · ${formatMoney(left)} remaining` : ''}`);
   }
   const named = (role: string, name: string | null | undefined) => { const c = summary?.contacts?.find((x) => x.name === name) ?? summary?.contacts?.find((x) => x.role === role); return [name, c?.id && `ID ${c.id}`, c?.phone && formatPhone(c.phone)].filter(Boolean).join(', '); };
   const mcp = summary?.managedCarePlan || check?.managed_care_plan; const pcp = summary?.primaryCareProvider || check?.pcp; if (mcp) add('mcp', 'Managed care plan', named('Managed care organization', mcp)); if (pcp) add('pcp', 'Primary care provider', named('Primary care provider', pcp));
@@ -191,6 +195,8 @@ interface Props {
   named?: boolean;
   /** The same question was asked a moment ago: this is that answer, and the payer was not asked twice. */
   justAsked?: boolean;
+  /** A link of the answer leads to the page behind this panel. */
+  onLeave?: () => void;
 }
 
 /** The answer in one sentence, what to do about it, and which button does it. A payer that could not find the member said nothing about coverage. */
@@ -205,63 +211,58 @@ function verdict(check: Check | null, summary: Summary | null, from: string | nu
   return { title: check?.headline || summary?.headline || 'The check did not finish', why: 'Coverage is not known yet.', tone: 'warn', icon: 'warning', next: 'again' };
 }
 
-export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect, named, justAsked }: Props) {
+export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect, named, justAsked, onLeave }: Props) {
   const { can, personName } = useMeta(); const [printing, setPrinting] = useState(false); const { check } = data; const given = data.summary; const summary = given && Array.isArray(given.serviceTypes) ? given : null; const status = check?.status ?? summary?.status ?? 'unknown';
   const from = summary?.coverageStart ?? check?.coverage_start ?? null; const to = summary?.coverageEnd ?? check?.coverage_end ?? null; const v = verdict(check, summary, from?.slice(0, 10) ?? null, to?.slice(0, 10) ?? null);
   // A fact stands once: what the answer says in words is not listed again under it.
   const facts = buildFacts(check, summary).filter((f) => !(f.key === 'dates' && v.why.includes(String(f.value))) && !(f.key === 'memberId' && !named)); const allBenefits = buildBenefits(summary).filter((b) => !(status === 'inactive' && b.status === 'Not active' && !hasDetail({ ...b, status: 'Covered' }))); const benefits = allBenefits.filter(hasDetail); const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service); const showNotes = benefits.some((b) => b.other.length || b.authorization); const periods = summary?.periods ?? [];
   const changes = (data.changes ?? check?.changes ?? []).filter((c) => !['not_active', 'not_found'].includes(c.type) && !(c.type === 'coverage_end_date' && status === 'inactive')); const taskId = data.taskId ?? check?.task_id ?? null; const again = onRecheck && can('eligibility.run') && !isManual(check?.method) && status !== 'pending'; const simulated = check?.method === 'simulator';
   const memberName = check?._labels?.member_id ?? summary?.memberName ?? ''; const payerName = check?._labels?.payer_id ?? check?.payer_name ?? summary?.payerName ?? ''; const who = check ? ranBy(check, personName).replace(/^s/, 'S') : '';
-  const recheckButton = (solid: boolean) => <Button type={solid ? 'primary' : 'default'} loading={rechecking} onClick={onRecheck}>Check again</Button>;
-  const main = v.next === 'correct' && check?.member_id && can('coverage.edit') ? <>{again && recheckButton(false)}<Link to={`/o/member/${check.member_id}?tab=eligibility`}><Button type="primary">Correct coverage</Button></Link></> : v.next === 'task' && taskId && can('task.view') ? <Link to={recordPath('task', taskId)}><Button type="primary">Open follow-up task</Button></Link> : (v.next && again) ? recheckButton(true) : !named && again ? recheckButton(false) : null;
-  const more = [...(taskId && v.next !== 'task' && can('task.view') ? [{ key: 'task', label: <Link to={recordPath('task', taskId)}>Open follow-up task</Link> }] : []), ...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => setPrinting(true) }] : []), ...(again && !main ? [{ key: 'again', label: 'Check again', onClick: () => onRecheck!() }] : []), ...(onCorrect && isManual(check?.method) && !check?.replaced_by_id && can('eligibility.run') ? [{ key: 'fix', label: 'Correct this check', onClick: onCorrect }] : []), ...(check?.previous_check_id && onOpenCheck ? [{ key: 'prev', label: 'Open the check before this one', onClick: () => onOpenCheck(check.previous_check_id!) }] : [])];
+  const recheckButton = (solid: boolean) => <Button type={solid ? 'primary' : 'default'} loading={rechecking} onClick={onRecheck}>Check again</Button>; const place = check?.member_id ? memberAddress(check.member_id, 'coverage') : null;
+  const next = v.next === 'correct' && place && can('coverage.edit') ? <>{again && recheckButton(false)}<Link to={check!.coverage_id ? `${place}&edit=${check!.coverage_id}` : place} onClick={onLeave}><Button type="primary">Correct coverage</Button></Link></> : v.next === 'task' && taskId && can('task.view') ? <Link to={recordPath('task', taskId)}><Button type="primary">Open follow-up task</Button></Link> : v.next === 'task' && place && can('coverage.create') ? <Link to={`${place}&add=coverage`} onClick={onLeave}><Button type="primary">Add new coverage</Button></Link> : v.next && again ? recheckButton(true) : null;
+  const more = [...(again && !(v.next && again && next) ? [{ key: 'again', label: 'Check again', onClick: () => onRecheck!() }] : []), ...(taskId && v.next !== 'task' && can('task.view') ? [{ key: 'task', label: <Link to={recordPath('task', taskId)}>Open follow-up task</Link> }] : []), ...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => setPrinting(true) }] : []), ...(onCorrect && isManual(check?.method) && !check?.replaced_by_id && can('eligibility.run') ? [{ key: 'fix', label: 'Correct this check', onClick: onCorrect }] : []), ...(check?.previous_check_id && onOpenCheck ? [{ key: 'prev', label: 'Open the check before this one', onClick: () => onOpenCheck(check.previous_check_id!) }] : [])];
+  const about = [named && (place && can('member.view') ? <Link key="m" to={place}>{memberName}</Link> : memberName), named && payerName, justAsked && 'Recent result shown. The payer wasn’t contacted again.', simulated && 'Simulated, nothing was sent to the payer'].filter(Boolean); const others = summary?.otherPayers ?? []; const unanswered = summary?.unanswered ?? []; const messages = summary?.messages ?? [];
   return (
-    <section aria-label="Eligibility answer">
-      <Lead icon={v.icon} tone={v.tone} title={v.title} actions={<><MoreActions items={more} />{main}</>}>
-        {v.why && <div>{v.why}</div>}
-        {(named || simulated || justAsked) && <div className="elig-of">{[named && (check?.member_id && can('member.view') ? <Link key="m" to={recordPath('member', check.member_id)}>{memberName}</Link> : memberName), named && payerName, justAsked && 'Recent result shown. The payer wasn’t contacted again.', simulated && 'Simulated, nothing was sent to the payer'].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</div>}
-      </Lead>
+    <section aria-label="Eligibility answer" className="mm-stack mm-answer">
+      <div className="mm-verdict">
+        <Band calm={!next} mark={<Icon name={v.icon} size={24} />} title={v.title} actions={next}>{v.why}{about.length > 0 && <span className="mm-about">{about.map((x, i) => <span key={i}>{x}</span>)}</span>}</Band>
+        <MoreActions label="More about this answer" items={more} />
+      </div>
       <Notice of={[check?.replaced_by_id && { tone: 'warn', title: 'This check was corrected', why: 'It no longer counts as evidence of coverage.', action: onOpenCheck ? <Button size="small" onClick={() => onOpenCheck(check.replaced_by_id!)}>Open the correction</Button> : undefined }]} />
       {changes.length > 0 && (
-        <Section title={check?.previous_check_id ? 'Changed since the last check' : 'To review'} >
-          <ul className="elig-list">{changes.map((c, i) => <li key={i}>{c.importance === 'important' && <Status tone="bad">Important</Status>} {c.message}{has(c.from) && has(c.to) && <span className="elig-was"> Before: {c.from}. Now: {c.to}.</span>}</li>)}</ul>
-        </Section>
+        <Panel title={check?.previous_check_id ? 'Changed since the last check' : 'To review'}>
+          <Rows items={changes.map((c, i) => ({ key: String(i), icon: 'swap', tone: c.importance === 'important' ? 'warn' : 'none', title: c.message, note: has(c.from) && has(c.to) ? `Before: ${c.from}. Now: ${c.to}.` : undefined, end: c.importance === 'important' ? <Status tone="bad">Important</Status> : undefined }))} />
+        </Panel>
       )}
-      {facts.length > 0 && <Section title="Coverage"><Facts items={facts.map((f) => [f.label, f.value])} /></Section>}
-      {periods.length > 1 && (
-        <Section title="Plans and periods">
-          <DataTable opens={null} cards={['Dates', 'Status']} size="middle" pagination={false} rowKey="key" dataSource={periods.map((x, i) => ({ ...x, key: String(i) }))} columns={[
-            { title: 'Plan', render: (_, x) => <strong>{x.plan || x.insuranceType || 'Not named'}</strong> }, { title: 'Type', render: (_, x) => (x.plan ? x.insuranceType : '') }, { title: 'Dates', render: (_, x) => dateRange(x.from, x.to) || 'No dates' }, { title: 'Status', render: (_, x) => <Status tone={x.status === 'active' ? 'good' : 'bad'}>{x.status === 'active' ? 'Active' : 'Not active'}</Status> },
-          ]} />
-        </Section>
+      {facts.length > 0 && <Panel title="Coverage"><Facts items={facts.map((f) => [f.label, f.value])} /></Panel>}
+      {others.length > 0 && (
+        <Panel title="Other health coverage">
+          <Rows items={others.map((p, i) => ({ key: String(i), icon: 'shield', tone: 'none', title: p.name || p.insuranceType || 'Not named', note: [p.name && p.insuranceType, p.policyNumber && `Policy ${p.policyNumber}`, p.groupNumber && `Group ${p.groupNumber}`, dateRange(p.from, p.to), p.notes.join(' ')].filter(Boolean).join(' · '), end: p.rank ? `${p.rank[0]!.toUpperCase()}${p.rank.slice(1)}` : 'Order not stated' }))} />
+        </Panel>
       )}
-      {(summary?.otherPayers.length ?? 0) > 0 && (
-        <Section title="Other health coverage">
-          <DataTable opens={null} cards={['Order', 'Coverage dates']} size="middle" pagination={false} rowKey="key" dataSource={summary!.otherPayers.map((p, i) => ({ ...p, key: String(i) }))} columns={[
-            { title: 'Payer', render: (_, p) => <strong>{p.name || p.insuranceType || 'Not named'}</strong> }, { title: 'Order', render: (_, p) => (p.rank ? `${p.rank[0]!.toUpperCase()}${p.rank.slice(1)}` : 'Not stated') }, { title: 'Type', dataIndex: 'insuranceType' }, { title: 'Policy number', dataIndex: 'policyNumber' }, { title: 'Coverage dates', render: (_, p) => dateRange(p.from, p.to) }, { title: 'Notes', render: (_, p) => p.notes.join(' ') },
-          ]} />
-        </Section>
-      )}
-      {allBenefits.length > 0 && (
-        <Section title="Benefits">
+      {check?.evidence_note && <Panel title="Evidence"><p className="ss-longtext">{check.evidence_note}</p>{check.evidence_reference && (/^https?:\/\//.test(check.evidence_reference) ? <a href={check.evidence_reference} target="_blank" rel="noreferrer noopener">{check.evidence_reference}</a> : check.evidence_reference)}{Boolean(check.evidence_document_id) && <ProofLink id={String(check.evidence_document_id)} label="Screenshot or file" />}</Panel>}
+      {(allBenefits.length > 0 || periods.length > 1 || unanswered.length > 0 || messages.length > 0 || check) && <Panel title="The full answer">
+        {allBenefits.length > 0 && <Fold title="Benefits" summary={benefits.length ? `${benefits.length} with amounts or limits${alsoCovered.length ? `, ${alsoCovered.length} more covered` : ''}` : `Covered: ${alsoCovered.join(', ')}`}>
           {benefits.length > 0 && <DataTable<BenefitRow> opens={null} cards={['Covered', 'Copay']} size="middle" pagination={false} rowKey="key" dataSource={benefits} columns={[
             { title: 'Service', dataIndex: 'service', render: (x: string, b) => <><strong>{x}</strong>{b.authorization && <div><Status tone="warn">Authorization required</Status></div>}</> },
             { title: 'Covered', dataIndex: 'status', render: (x: string) => (x ? <Status tone={x === 'Covered' ? 'good' : x === 'Not stated' ? 'none' : 'bad'}>{x}</Status> : null) },
             ...([['Copay', 'copay'], ['Coinsurance', 'coinsurance'], ['Deductible', 'deductible'], ['Deductible remaining', 'deductibleLeft'], ['Out-of-pocket maximum', 'outOfPocket'], ['Out-of-pocket remaining', 'outOfPocketLeft']] as const).filter(([, key]) => benefits.some((b) => b[key].length)).map(([title, key]) => ({ title, render: (_: unknown, b: BenefitRow) => lines(b[key]) })),
             ...(showNotes ? [{ title: 'Limits and notes', render: (_: unknown, b: BenefitRow) => lines(b.other) }] : []),
           ]} />}
-          {alsoCovered.length > 0 && <p className="elig-also">{benefits.length ? 'Other covered services' : 'Covered'}, no amounts given: {alsoCovered.join(', ')}</p>}
-        </Section>
-      )}
-      {(summary?.unanswered?.length ?? 0) > 0 && <Section title="No answer for these services"><Facts items={summary!.unanswered!.map((u): [string, string] => [u.label || u.code, u.why])} /></Section>}
-      {(summary?.messages.length ?? 0) > 0 && <Section title="Messages from the payer"><ul className="elig-list">{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></Section>}
-      {check?.evidence_note && <Section title="Evidence"><p className="ss-longtext">{check.evidence_note}</p>{check.evidence_reference && (/^https?:\/\//.test(check.evidence_reference) ? <a href={check.evidence_reference} target="_blank" rel="noreferrer noopener">{check.evidence_reference}</a> : check.evidence_reference)}{Boolean(check.evidence_document_id) && <ProofLink id={String(check.evidence_document_id)} label="Screenshot or file" />}</Section>}
-      {check && (
-        <Folds><Fold title="Check details" summary={[formatDateTime(check.run_at), who, methodLabel(check.method)].filter(Boolean).join(' · ')}>
+          {alsoCovered.length > 0 && <p className="mm-line">{benefits.length ? 'Other covered services' : 'Covered'}, no amounts given: {alsoCovered.join(', ')}</p>}
+        </Fold>}
+        {periods.length > 1 && <Fold title="Plans and periods" summary={`${periods.length} periods`}>
+          <DataTable opens={null} cards={['Dates', 'Status']} size="middle" pagination={false} rowKey="key" dataSource={periods.map((x, i) => ({ ...x, key: String(i) }))} columns={[
+            { title: 'Plan', render: (_, x) => <strong>{x.plan || x.insuranceType || 'Not named'}</strong> }, { title: 'Type', render: (_, x) => (x.plan ? x.insuranceType : '') }, { title: 'Dates', render: (_, x) => dateRange(x.from, x.to) || 'No dates' }, { title: 'Status', render: (_, x) => <Status tone={x.status === 'active' ? 'good' : 'bad'}>{x.status === 'active' ? 'Active' : 'Not active'}</Status> },
+          ]} />
+        </Fold>}
+        {unanswered.length > 0 && <Fold title="Not answered" summary={unanswered.map((u) => u.label || u.code).join(', ')}><Facts items={unanswered.map((u): [string, string] => [u.label || u.code, u.why])} /></Fold>}
+        {messages.length > 0 && <Fold title="Messages" summary={messages[0]}><ul className="elig-list">{messages.map((m, i) => <li key={i}>{m}</li>)}</ul></Fold>}
+        {check && <Fold title="About this check" summary={[formatDateTime(check.run_at), who, methodLabel(check.method)].filter(Boolean).join(' · ')}>
           <Facts items={[['Number', check.number], ['Checked by', who], !!check.correction_reason && ['Corrects an earlier check', check.correction_reason], !!check.run_reason && ['Reason', reasonLabel(check.run_reason)], !!check.reject_code && ['Payer’s code', check.reject_code], ...(summary?.rejections.slice(1).map((r): [string, string] => ['Additional', `${r.meaning} ${r.fix}`]) ?? []), !!check.trace_number && ['Trace number', check.trace_number], !!summary?.payerTraceNumber && ['Payer confirmation number', summary.payerTraceNumber], (check.attempts ?? 0) > 1 && ['Attempts', String(check.attempts)], !!check.duration_ms && ['Time taken', `${(check.duration_ms! / 1000).toFixed(1)} seconds`]]} />
           {check.request_x12 && <RawMessage title="Request (270)" text={check.request_x12} name={`${check.number}-270.txt`} />}{check.response_x12 && <RawMessage title="Answer (271)" text={check.response_x12} name={`${check.number}-271.txt`} />}
-        </Fold></Folds>
-      )}
+        </Fold>}
+      </Panel>}
       {printing && <PrintSheet data={{ ...data, summary, changes }} facts={facts} benefits={benefits} alsoCovered={alsoCovered} onDone={() => setPrinting(false)} />}
     </section>
   );

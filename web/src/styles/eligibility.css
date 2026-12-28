@@ -18,10 +18,9 @@
 .elig-two > .is-wide { grid-column: 1 / -1; }
 .elig-show { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-bottom: var(--ss-16); }
 .elig-show > a { margin-inline-start: auto; }
-.elig-source button, .elig-plain { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.elig-source button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .elig-source button { text-decoration: underline; }
-.elig-of { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); }
-.elig-was, .elig-also, .elig-none { color: var(--ant-color-text-secondary); }
+.elig-none { color: var(--ant-color-text-secondary); }
 .elig-checks li + li { border-top: 1px solid var(--ss-line); }
 .elig-checks li > * { display: grid; gap: 2px; width: 100%; padding: var(--ss-12) 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; }
 .elig-checks button { cursor: pointer; }
