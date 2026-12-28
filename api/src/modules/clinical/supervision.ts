@@ -22,7 +22,7 @@ import { assertChecked, settingsOf, closeReview, createTask, notify, quietCase, 
 import { consentUpkeep } from './consents.js';
 import { reviewResponse } from './forms.js';
 import { cosignNote, returnNote } from './notes.js';
-import { remindPlanReviews } from './plan-work.js';
+import { remindPlanReviews, remindPlanUpdates } from './plan-work.js';
 import { referralUpkeep } from './referrals.js';
 import { addDays } from './rules.js';
 import { assertCountable, assertSupervises, countSession } from '../workforce/supervision.js';
@@ -208,7 +208,7 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   if (!force && !claimed.length) return { ran: false, today };
   try {
     const consents = await consentUpkeep(ctx); const referrals = await referralUpkeep(ctx); await (await import('../intake/loop.js')).loopUpkeep(ctx); await (await import('../resources/directory.js')).verifyUpkeep(ctx); await (await import('../partners/agreements.js')).agreementUpkeep(ctx);
-    const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); const noteRules = await import('./note-rules.js'); await noteRules.remindUnsigned(ctx); await noteRules.freezeOverdue(ctx); await (await import('../eligibility/coverage-ending.js')).tellEndingCoverage(ctx); const planReviews = await remindPlanReviews(ctx);
+    const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); const noteRules = await import('./note-rules.js'); await noteRules.remindUnsigned(ctx); await noteRules.freezeOverdue(ctx); await (await import('../eligibility/coverage-ending.js')).tellEndingCoverage(ctx); const planReviews = await remindPlanReviews(ctx) + await remindPlanUpdates(ctx);
     return { ran: true, today, consents, referrals, cosigns, planReviews };
   } catch (error) {
     // Not done: the next look, an hour later, tries again. What was already asked for is not asked twice.
