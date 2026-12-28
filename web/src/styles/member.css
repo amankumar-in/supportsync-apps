@@ -55,12 +55,17 @@
 /* A button in words under a text begins where the text does. */
 :root:root:root .rc-placed .pg-nothing :is(.ant-btn-default, .ant-btn-link):not(.ant-btn-icon-only) { padding-inline: 0; border-inline-width: 0; }
 
+/* On the overview the next step stands among the cards: one size down from the band that leads a page of its own. */
+.mb-stack .cd-band.is-calm { padding: var(--ss-20) var(--ss-24); }
+.mb-stack .cd-band.is-calm h2 { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+.mb-stack .cd-band.is-calm .cd-band-words > div { font-size: var(--ss-text-body); }
 @media (max-width: 900px) {
   .rc-placed .mb-stack { gap: var(--ss-16); }
 }
 @media (max-width: 600px) {
   /* The head begins at the bar and runs from edge to edge. Under it every part does the same on one white, with a hairline between: no strips of ground, no boxes. */
   .fr-body > .ss-content:has(.rc-placed, .rc-coming) { background: var(--ss-surface); }
+  .rc-coming > .pg-head { display: none; }
   .rc-coming.pg-cards .pg-panel { border-radius: 0; background: none; box-shadow: none; }
   /* The head on a phone (after a record of Attio and a customer of Revolut Business, looked at on Mobbin): on the white of the page, the name and two lines of facts beside the face, and what a
      person comes for as small pills. One line runs down the page: every sign stands in a column as wide as the face, and every word begins after it (--rc-words). */
@@ -88,11 +93,14 @@
   .rc-placed.pg-cards .pg-panel { padding: var(--ss-20) var(--ss-pad); border-bottom: 1px solid var(--ss-line); border-radius: 0; background: none; box-shadow: none; }
   .rc-placed.pg-cards .pg-panel .pg-panel { padding: 0; border: 0; }
   .rc-placed.pg-cards .pg-side .pg-panel:last-child { border-bottom: 0; }
-  .rc-placed .mb-stack .cd-band.is-calm { padding: var(--ss-16) var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
+  .rc-placed .cd-band, .rc-placed .mb-stack .cd-band.is-calm { padding: var(--ss-16) var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
   .rc-placed :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { padding: var(--ss-20) var(--ss-pad); border-radius: 0; background: none; box-shadow: none; }
-  .rc-placed :is(.cd-band:not(.is-calm), .cd-chips, .mpn-tools) { margin-block: var(--ss-12); }
+  .rc-placed :is(.cd-chips, .mpn-tools) { margin-block: var(--ss-12); }
   .rc-placed .mpn-standing { margin-block: 0 var(--ss-4); }
   /* Buttons under the words of a row begin where the words do and end at the margin. */
+  .rc-placed .mb-notices .cd-rows > li.has-acts:has(.ant-btn) { flex-wrap: wrap; }
+  .rc-placed .mb-notices .cd-rows > li.has-acts:has(.ant-btn) > .cd-row { flex: 1 1 100%; }
+  .rc-placed .mb-notices .cd-rows > li.has-acts:has(.ant-btn) > .cd-row-acts,
   .rc-placed .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn:not(.ant-btn-icon-only)):not(:has(> .cd-row-acts > :only-child)) > .cd-row-acts { flex: 1 1 100%; box-sizing: border-box; justify-content: flex-start; margin: 0; gap: var(--ss-8); padding: 0 var(--ss-12) var(--ss-12) calc(var(--ss-face) + var(--ss-24)); }
   .rc-placed > .pg-head > .pg-head-main { align-items: flex-start; }
   .rc-placed > .pg-head > .pg-head-main > :first-child:not(.pg-head-words) { align-self: flex-start; margin-top: var(--ss-4); }
@@ -129,20 +137,8 @@
   .rc-placed > .rc-notices > .pg-notice:not(.is-line) li > div:first-of-type { flex: 1 1 100%; font-size: var(--ss-text-small); }
   .rc-placed > .rc-notices > .pg-notice:not(.is-line) li > div:first-of-type > b { padding-inline-start: var(--ss-24); font-size: var(--ss-text-body); }
   .rc-placed .plc-now > .ss-icon { width: var(--ss-face); }
-  /* The next step: its button is as wide as its word and stands under the words. */
-  .rc-placed .cd-band-do { width: auto; }
-  .rc-placed .cd-band-do > * { flex: none; }
-  .rc-placed .mb-stack .cd-band.is-calm { gap: var(--ss-12); align-items: flex-start; }
-  .rc-placed .mb-stack .cd-band.is-calm .cd-band-mark > .ss-icon { padding: var(--ss-control-step); }
-  .rc-placed .mb-stack .cd-band.is-calm .cd-band-words { flex: 1 1 60%; }
-  .rc-placed .mb-stack .cd-band.is-calm .cd-band-words > div { margin-top: var(--ss-2); font-size: var(--ss-text-small); }
-  .rc-placed .mb-stack .cd-band.is-calm .cd-band-do { flex: 1 1 100%; box-sizing: border-box; padding-inline-start: var(--rc-words); }
 }
 
-/* On the overview the next step stands among the cards: one size down from the band that leads a page of its own. */
-.mb-stack .cd-band.is-calm { padding: var(--ss-20) var(--ss-24); }
-.mb-stack .cd-band.is-calm h2 { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
-.mb-stack .cd-band.is-calm .cd-band-words > div { font-size: var(--ss-text-body); }
 /* A fact and its value stand close together. */
 .rc-placed .pg-side .pg-facts > div { grid-template-columns: var(--ss-cols-label-value); }
 .rc-placed.pg-cards .pg-side .pg-facts dd { text-align: start; }

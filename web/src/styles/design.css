@@ -1960,10 +1960,13 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
   /* Small pills on the quiet ground; a finger has more room than the eye sees. */
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn { position: relative; width: auto; min-width: var(--ss-32); height: var(--ss-32); min-height: var(--ss-32); padding: 0 var(--ss-12); gap: var(--ss-control-step); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); box-shadow: none; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn-icon-only { width: var(--ss-32); padding: 0; }
-  /* The same small pill under the words of a row. */
-  :root:root:root:root:root .rc-placed .cd-row-acts .ant-btn:not(.ant-btn-primary, .ant-btn-icon-only, .ant-btn-dangerous) { height: var(--ss-32); min-height: var(--ss-32); padding: 0 var(--ss-12); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-selected); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
+  /* The same small pill under the words of a row, and where nothing is on file yet. */
+  :root:root:root:root:root .rc-placed :is(.cd-row-acts, .pg-nothing) .ant-btn:not(.ant-btn-primary, .ant-btn-icon-only, .ant-btn-dangerous) { height: var(--ss-32); min-height: var(--ss-32); padding: 0 var(--ss-12); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-selected); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn::after { content: ''; position: absolute; inset: -6px 0; }
-  :root:root:root .rc-placed .mb-stack .cd-band.is-calm .cd-band-do .ant-btn, :root:root:root .rc-placed .cd-row-acts .ant-btn-primary { width: auto; min-height: var(--ss-face); height: var(--ss-face); padding-inline: var(--ss-20); }
+  :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-do .ant-btn.ant-btn, :root:root:root .rc-placed .cd-row-acts .ant-btn-primary { width: auto; min-height: var(--ss-face); height: var(--ss-face); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); font-size: var(--ss-text-body); font-weight: var(--ss-weight-medium); text-decoration: none; }
+  :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-do .ant-btn.ant-btn-primary { background: var(--ss-ink); color: var(--ss-surface); }
+  :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-do .ant-btn:not(.ant-btn-primary) { background: var(--ss-selected); color: var(--ss-ink); }
+  :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-words .why-open.ant-btn { color: var(--ss-ink); }
   .pg-cards.lk .pg-panel.lk-card, .pg-cards.lk .pg-panel.lk-card.is-rows { padding: 0 var(--ss-pad) var(--ss-8); background: none; }
   :root:root .lk-bar :is(.ant-btn-icon-only, .ant-btn:has(> .ls-word)) { flex: none; width: var(--ss-touch); min-width: 0; padding: 0; }
   :root:root:root .lk-card .ss-short tbody > tr.ant-table-row { min-height: var(--ss-row-two); padding: var(--ss-12) var(--ss-pad); border-top: 1px solid var(--ss-line); border-radius: 0; }
