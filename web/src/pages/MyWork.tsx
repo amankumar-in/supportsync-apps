@@ -17,7 +17,7 @@ import { Count, Panel } from '../ui/Page';
 import { Face } from '../ui/Face';
 import { act as ask } from '../modules/cards/data';
 import { count } from '../modules/eligibility/shared';
-import { TaskWait } from '../modules/tasks/TaskWait';
+import { WaitButtons } from '../modules/tasks/TaskWait';
 import { QUEUE_LINKS } from '../modules/billing/queue-links';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
@@ -271,7 +271,7 @@ export function MyWork({ room = 5 }: { /** How many lines Home names: more of th
         {memberOf(i) && <Button icon={<Icon name="phone" />} onClick={() => navigate(`/o/member/${memberOf(i)}?contact=1`)}>Log contact</Button>}
         {memberOf(i) && <Button icon={<Icon name="note" />} onClick={() => navigate(noteFor(i))}>Write note</Button>}
         {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>{i.section === 'acknowledge' ? 'Open referral' : `Open ${i.who && !privacy ? i.who : 'member'}`}</Button>}
-        {i.section === 'tasks' && <TaskWait taskId={String(i.row.id)} overdue={String(i.row.due_date ?? '') < today} onDone={() => { setOpenKey(null); refresh(); }} />}
+        {i.section === 'tasks' && <WaitButtons taskId={String(i.row.id)} overdue={String(i.row.due_date ?? '') < today} onDone={() => { setOpenKey(null); refresh(); }} />}
       </div>
     </div>
   );

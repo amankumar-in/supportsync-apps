@@ -3,13 +3,14 @@
 import { Presence } from '../../platform/Presence';
 import { LeftOutlined, RightOutlined, UndoOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useSize } from '../../ui/size';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Avatar, Button, Empty, Select, Skeleton, Typography, Tag } from 'antd';
+import { Alert, Button, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { findRecords } from '../../lib/lookup';
 import { api } from '../../lib/api';
-import { initials } from '../../lib/format';
+import { count } from '../../lib/format';
+import { Clear } from './Clear';
+import { Face } from '../../ui/Face';
 import { useMeta } from '../../lib/meta';
 import { TaskSummaryButton } from './Summary';
 
@@ -19,12 +20,11 @@ type Load = { user_id: string; days: Record<string, Day>; overdue: number; undat
 const OFF = { day: 'Off', part: 'Partial day off', holiday: 'Holiday' } as const;
 const hoursWords = (minutes: number) => `${Math.round((minutes / 60) * 10) / 10} h`;
 
-/** Each person's week, after Asana Workload: a grid on a wide screen; on a phone a list of people, one opened at a time for the days. */
+/** Each person's week as tiles that fill with the work of the day: the darker, the fuller (after Asana Workload and ClickUp's capacity tiles).
+ *  A closed day is said once, over its column; who has nothing stands in one line under the sheet. */
 export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; onDay?: (id: string, day: string) => void }) {
-  const { personName } = useMeta();
-  const phone = useSize() === 'phone';
+  const { personName, meta } = useMeta();
   const [from, setFrom] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ['tasks', 'workload', from],
     queryFn: () => api<{ today: string; from: string; to: string; capacity: number; byDay: Load[] }>(`/api/tasks/workload?days=7${from ? `&from=${from}` : ''}`),
@@ -32,80 +32,54 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
   if (isPending) return <Skeleton active />;
   if (error || !data) return <Alert type="error" showIcon title="Workload could not be loaded." action={<Button size="small" onClick={() => void refetch()}>Retry</Button>} />;
   const start = dayjs(data.from);
-  const days = Array.from({ length: 7 }, (_, i) => start.add(i, 'day'));
-  const rows = [...data.byDay].sort((a, b) => b.overdue - a.overdue || personName(a.user_id).localeCompare(personName(b.user_id)));
-  const level = (d: Day | undefined) => (!d?.tasks ? '' : d.off === 'day' || d.off === 'holiday' || d.load > 1 ? 'is-over' : d.load >= 0.8 ? 'is-near' : 'is-ok');
-  const count = (n: number) => `${n} task${n === 1 ? '' : 's'}`;
-  const words = (d: Day | undefined) => [d?.off ? OFF[d.off] : null, d?.tasks ? count(d.tasks) : d?.off ? null : 'No tasks', d?.minutes ? hoursWords(d.minutes) : null].filter(Boolean).join(' · ');
-  const toDay = (userId: string, key: string) => (onDay ? onDay(userId, key) : onPerson(userId));
-  const who = (id: string) => <><Presence userId={id}><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar></Presence><span>{personName(id)}</span></>;
+  const days = Array.from({ length: 7 }, (_, i) => start.add(i, 'day')).map((d) => ({ d, key: d.format('YYYY-MM-DD') }));
+  const inWeek = (r: Load) => days.reduce((n, { key }) => n + (r.days[key]?.tasks ?? 0), 0);
+  const any = (r: Load) => r.overdue + r.undated + inWeek(r) > 0;
+  const all = [...data.byDay].sort((a, b) => b.overdue - a.overdue || inWeek(b) - inWeek(a) || personName(a.user_id).localeCompare(personName(b.user_id)));
+  const rows = all.filter(any); const free = all.filter((r) => !any(r)); const most = Math.max(1, ...rows.map((r) => r.overdue)); const undated = rows.some((r) => r.undated);
+  const closed = (key: string) => all.length > 0 && all.every((r) => r.days[key]?.off === 'holiday');
+  const level = (d: Day | undefined) => (!d?.tasks ? '' : d.off === 'day' || d.off === 'holiday' || d.load > 1 ? ' is-over' : d.load > 0.65 ? ' is-full' : d.load > 0.3 ? ' is-half' : ' is-light');
+  const words = (d: Day | undefined) => [d?.off ? OFF[d.off] : null, d?.tasks ? count(d.tasks, 'task') : d?.off ? null : 'No tasks', d?.minutes ? hoursWords(d.minutes) : null].filter(Boolean).join(' · ');
+  const role = (id: string) => meta.people.find((p) => p.id === id)?.role;
+  const away = (r: Load) => days.some(({ key }) => r.days[key]?.off === 'day');
   return (
     <div className="l-grid l-g10">
-      <div className="l-mid l-flex l-wrap l-g8">
+      <div className="l-mid l-flex l-g8">
         <Button icon={<LeftOutlined />} aria-label="Previous week" onClick={() => setFrom(start.subtract(7, 'day').format('YYYY-MM-DD'))} />
         <Button onClick={() => setFrom(null)}>This week</Button>
         <Button icon={<RightOutlined />} aria-label="Next week" onClick={() => setFrom(start.add(7, 'day').format('YYYY-MM-DD'))} />
-        <Typography.Text strong>{start.format('MMM D')} – {start.add(6, 'day').format('MMM D, YYYY')}</Typography.Text>
-        <Typography.Text type="secondary">Full day: {data.capacity} tasks without an estimate, or their estimated hours</Typography.Text>
+        <Typography.Text strong className="tk-wl-when">{start.format('MMM D')} – {start.add(6, 'day').format('MMM D, YYYY')}</Typography.Text>
       </div>
-      {phone ? (
-        <div className="tk-wl-grid">
-          {rows.map((r) => {
-            const today = r.days[data.today];
-            const inView = days.reduce((n, d) => n + (r.days[d.format('YYYY-MM-DD')]?.tasks ?? 0), 0);
-            const thisWeek = data.from === data.today;
-            return (
-              <div key={r.user_id} className="tk-wl-block">
-                <button type="button" className="tk-wl-line" aria-expanded={open === r.user_id} onClick={() => setOpen(open === r.user_id ? null : r.user_id)}>
-                  <span className="tk-wl-name">{who(r.user_id)}{today?.off ? <Tag>{OFF[today.off]}</Tag> : null}</span>
-                  <span className="tk-wl-sums">
-                    {r.overdue ? <span className="tk-wl-overdue">{r.overdue} overdue</span> : null}
-                    {thisWeek ? <span>{today?.tasks ?? 0} today</span> : null}
-                    <span>{inView} {thisWeek ? 'this week' : 'that week'}</span>
-                  </span>
+      <div className={`tk-wl ss-box${undated ? ' has-undated' : ''}`} role="group" aria-label="Workload by person and day">
+        <div className="tk-wl-row is-head" aria-hidden>
+          <span className="tk-wl-who">Person</span><span className="tk-wl-late">Late</span>
+          <span className="tk-wl-week">{days.map(({ d, key }) => <span key={key} className={key === data.today ? 'is-today' : undefined}>{d.format('ddd')}<b>{d.format('D')}</b>{closed(key) && <small>Holiday</small>}</span>)}</span>
+          {undated && <span className="tk-wl-none">No date</span>}
+        </div>
+        {rows.map((r) => (
+          <div key={r.user_id} className="tk-wl-row">
+            <span className="tk-wl-who">
+              <button type="button" className="tk-wl-person" onClick={() => onPerson(r.user_id)}><Presence userId={r.user_id}><Face name={personName(r.user_id)} /></Presence><span><strong>{personName(r.user_id)}</strong>{role(r.user_id) && <small>{role(r.user_id)}</small>}</span></button>
+              {away(r) && <TaskSummaryButton purpose="handover" userId={r.user_id} name={personName(r.user_id)} size="small" />}
+            </span>
+            <span className="tk-wl-late">{r.overdue > 0 && <><b>{r.overdue}</b><span className="ss-sr-only"> late</span><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden><rect width="100" height="8" /><rect width={(r.overdue / most) * 100} height="8" /></svg></>}</span>
+            <span className="tk-wl-week">{days.map(({ d, key }) => {
+              const day = r.days[key]; const off = day?.off && day.off !== 'part';
+              return (
+                <button key={key} type="button" className={`tk-wl-cell${level(day)}${off ? ' is-off' : ''}`} disabled={!day?.tasks} onClick={() => (onDay ? onDay(r.user_id, key) : onPerson(r.user_id))} title={day ? words(day) : undefined}>
+                  <span className="ss-sr-only">{`${personName(r.user_id)}, ${d.format('dddd MMM D')}: ${words(day)}`}</span><span aria-hidden="true">{day?.tasks || (day?.off === 'day' ? 'Off' : '')}</span>
                 </button>
-                {open === r.user_id && (
-                  <div className="tk-wl-days">
-                    {days.map((d) => {
-                      const key = d.format('YYYY-MM-DD'); const day = r.days[key];
-                      return <button key={key} type="button" className={`tk-wl-day ${level(day)}`} disabled={!day?.tasks} onClick={() => toDay(r.user_id, key)}><span>{d.format('ddd, MMM D')}</span><span>{words(day)}</span></button>;
-                    })}
-                    <TaskSummaryButton purpose="handover" userId={r.user_id} name={personName(r.user_id)} size="small" />
-                    <Button type="link" onClick={() => onPerson(r.user_id)}>All tasks{r.undated ? ` (${r.undated} with no due date)` : ''}</Button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="tk-wl-grid" role="group" aria-label="Workload by person and day">
-          <div className="tk-wl-row tk-wl-header">
-            <span>Person</span><span>Overdue</span>
-            {days.map((d) => <span key={d.toString()} className={d.format('YYYY-MM-DD') === data.today ? 'is-today' : undefined}>{d.format('ddd D')}</span>)}
-            <span>No due date</span>
+              );
+            })}</span>
+            {undated && <span className="tk-wl-none">{r.undated || ''}</span>}
           </div>
-          {rows.map((r) => (
-            <div key={r.user_id} className="tk-wl-row">
-              <span className="tk-wl-who"><button type="button" className="tk-wl-person" onClick={() => onPerson(r.user_id)} title={`All tasks for ${personName(r.user_id)}`}>{who(r.user_id)}</button>
-                {days.some((d) => { const off = r.days[d.format('YYYY-MM-DD')]?.off; return off && off !== 'holiday' && off !== 'part'; }) && <TaskSummaryButton purpose="handover" userId={r.user_id} name={personName(r.user_id)} size="small" />}</span>
-              <span className={r.overdue ? 'tk-wl-overdue' : 'tk-wl-zero'}>{r.overdue || ''}</span>
-              {days.map((d) => {
-                const key = d.format('YYYY-MM-DD'); const day = r.days[key];
-                return (
-                  <button key={key} type="button" className={`tk-wl-cell ${level(day)}${day?.off && day.off !== 'part' ? ' is-off' : ''}`} disabled={!day?.tasks} onClick={() => toDay(r.user_id, key)}
-                    title={day ? words(day) : undefined}>
-                    <span className="ss-sr-only">{`${personName(r.user_id)}, ${d.format('dddd MMM D')}: ${words(day)}`}</span>
-                    <span aria-hidden="true" className="tk-wl-shown">{day?.tasks ? <span className={`tk-wl-bar w-${Math.min(4, Math.max(1, Math.ceil(day.load * 4)))}`} /> : null}
-                    <span className="tk-wl-n">{day?.off ? <span className="tk-wl-offword">{day.off === 'holiday' ? 'Holiday' : 'Off'}</span> : null}{day?.tasks || ''}</span></span>
-                  </button>
-                );
-              })}
-              <span className={r.undated ? undefined : 'tk-wl-zero'}>{r.undated || ''}</span>
-            </div>
-          ))}
-        </div>
-      )}
+        ))}
+        <footer className="tk-wl-foot">
+          <span className="tk-wl-key" aria-hidden><i className="is-light" /><i className="is-half" /><i className="is-full" /><i className="is-over" /></span>
+          <span>Full day: {data.capacity} tasks, or their estimated hours</span>
+        </footer>
+      </div>
+      {free.length > 0 && <div className="tk-wl-free ss-box"><strong>Nothing due</strong>{free.map((r) => <button key={r.user_id} type="button" onClick={() => onPerson(r.user_id)}><Face name={personName(r.user_id)} size="small" />{personName(r.user_id)}</button>)}</div>}
     </div>
   );
 }
@@ -115,7 +89,7 @@ export function Deleted({ onRestore }: { onRestore: (id: string) => void }) {
   const { personName, meta } = useMeta();
   const { data, isPending } = useQuery({ queryKey: ['tasks', 'deleted'], queryFn: () => api<{ tasks: Array<{ id: string; subject: string; deleted_at: string; deleted_by: string | null }> }>('/api/tasks/deleted') });
   if (isPending) return <Skeleton active />;
-  if (!data?.tasks.length) return <Empty description="No deleted tasks" />;
+  if (!data?.tasks.length) return <Clear title="No deleted tasks" />;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: meta.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
   return (
     <div className="tk-list">

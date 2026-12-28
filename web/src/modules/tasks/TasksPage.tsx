@@ -4,23 +4,27 @@
 // sits apart at the bottom (TASK-023). Completing a workflow task moves its workflow on.
 import { UserAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Dropdown } from 'antd';
+import { App, Button, Checkbox, Input, Modal, Popover, Select, Skeleton, Space, Tag, Dropdown } from 'antd';
 import dayjs from 'dayjs';
 import { Fragment, Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { TaskSummaryButton } from './Summary';
+import { Bundled } from './Bundled';
+import { Clear } from './Clear';
+import { Fixes } from './Fixes';
+import { groupTasks } from './grouping';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { agencyToday, formatNumber } from '../../lib/format';
+import { agencyToday, count } from '../../lib/format';
 import { listEvery, useRecord } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Notice, Page } from '../../ui/Page';
 import { ListHead, ListSearch, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { MyTasks, type MyFilter, type MyLayout, type MyShow, type MySort } from './MyTasks';
 import { Deleted, Workload } from './TaskExtras';
+import { Face } from '../../ui/Face';
+import { TaskSummaryButton, useTaskSummary } from './Summary';
 import { TaskCreate } from './TaskCreate';
 import { TaskDrawer } from './TaskDrawer';
-import { searchBox } from '../../ui/Choose';
 import { useSize } from '../../ui/size';
 import { useRun } from './run';
 import { States } from '../../platform/Views';
@@ -31,7 +35,8 @@ import { matching, useWaitingRows, WaitingRows, type Kind } from './Waiting';
 import { usePrintTasks } from './print';
 import { groupFields, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
-import { TaskRowView, useTaskActions } from './TaskRowView';
+import { BesideTask, TaskRowView, useLeading, useTaskActions } from './TaskRowView';
+import { useTyped } from '../../ui/antd';
 import { compareTasks, type TaskRow, useOff } from './taskUtils';
 import '../../styles/tasks.css';
 
@@ -71,6 +76,12 @@ export function TasksPage() {
   // The address as it stands at this moment: a step that comes late (the search) must not put back what changed meanwhile.
   const set = (patch: Record<string, string | null>) => { const n = new URLSearchParams(window.location.search); for (const [k, v] of Object.entries(patch)) { if (v === null) n.delete(k); else n.set(k, v); } setParams(n, { replace: true }); };
   const open = (id: string | null) => set({ task: id });
+  // On a computer the list and the open task stand side by side (Asana's list with its task, Lightfield): the first one is open until another is chosen. A narrower page and the other layouts open a panel.
+  const [first, setFirst] = useState<string | null | undefined>(undefined);
+  const tasksHere = view === 'my' ? layout === 'list' && mayTasks && (askedKind !== 'approve' && askedKind !== 'fix') : ['queue', 'unassigned', 'person', 'member'].includes(view);
+  const shown = openId ?? (tasksHere ? first : null); const beside = useSize() === 'web' && (view !== 'my' || (layout === 'list' && askedKind !== 'fix')) && shown !== null;
+  const pane = useMemo(() => ({ on: beside, first: setFirst }), [beside]); const { note: typing, ask } = useTyped(beside);
+  const choose = (id: string | null) => (beside && id !== shown ? ask(() => open(id)) : open(id));
   const [creating, setCreating] = useState(false);
   const [createDue, setCreateDue] = useState<string | null>(null);
   const actions = useTaskActions((id) => open(id));
@@ -80,7 +91,7 @@ export function TasksPage() {
   usePrintTasks(openId);
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<Queues>('/api/tasks/queues'), refetchInterval: 60_000, enabled: mayTasks });
   // What is due today or late, in the order a person would take it.
-  const { run, start } = useRun(); const dueNow = can('task.edit') ? queues.data?.mine.now ?? [] : [];
+  const summary = useTaskSummary('first'); const { run, start } = useRun(); const dueNow = can('task.edit') ? queues.data?.mine.now ?? [] : [];
   const supervisor = Boolean(queues.data?.canRoute);
   const queue = queues.data?.queues.find((q) => q.id === queueId);
 
@@ -92,20 +103,20 @@ export function TasksPage() {
   const found = useMemo(() => matching({ approvals: allApprovals, fixes: allFixes }, q), [allApprovals, allFixes, q]);
   // A task leaves the list only for a row that is really shown: when the search finds the task and not its approval or fix, the task stays.
   const same = useMemo(() => [...new Set([...found.approvals, ...found.fixes].map((r) => r.task_id).filter((id): id is string => Boolean(id)))], [found]);
-  const beside = show !== 'completed' && !narrowed; const together = kind === 'all' && beside;
+  const withOthers = show !== 'completed' && !narrowed; const together = kind === 'all' && withOthers;
   const everything = (queues.data?.mine.open ?? 0) + waitingRows.approvals.length + waitingRows.fixes.length - (mayTasks ? waitingRows.same.length : 0);
   // The buttons count what the list shows: the tasks as the status, the search and the filters leave them, said by the list itself.
   const [tally, setTally] = useState<{ kept: number; hidden: number } | null>(null); const usual = !narrowed && show === 'incomplete' && !params.get('q');
-  const tasksNow = tally?.kept ?? (usual ? queues.data?.mine.open : undefined); const sameNow = beside ? tally?.hidden ?? (usual && mayTasks ? same.length : 0) : 0;
+  const tasksNow = tally?.kept ?? (usual ? queues.data?.mine.open : undefined); const sameNow = withOthers ? tally?.hidden ?? (usual && mayTasks ? same.length : 0) : 0;
   // The parts add up to All: a task that an approval or a fix stands for is counted there, not under Tasks.
   const others = tasksNow === undefined ? undefined : tasksNow - sameNow;
-  const counts = { task: others, approve: found.approvals.length, fix: found.fixes.length, all: others === undefined ? undefined : others + (beside ? found.approvals.length + found.fixes.length : 0) };
+  const counts = { task: others, approve: found.approvals.length, fix: found.fixes.length, all: others === undefined ? undefined : others + (withOthers ? found.approvals.length + found.fixes.length : 0) };
   const releases = useQuery({ queryKey: ['reports', 'releases'], queryFn: () => api<{ releases: Array<{ status: string; requested_by: string; names_members: boolean }>; canApprove: boolean; canApproveNames: boolean; me: string }>('/api/reports/releases'), enabled: can('reports.view'), staleTime: 60_000 });
   const toRelease = (releases.data?.releases ?? []).filter((r) => r.status === 'requested' && r.requested_by !== releases.data!.me && (r.names_members ? releases.data!.canApproveNames : releases.data!.canApprove)).length;
   // A phone keeps the search box and one Filter button; a wider screen keeps status and sort in the row too.
   const size = useSize(); const phone = size === 'phone';
-  // The buttons beside the dots stand in the row only where it has the room; the ways to show the list go into the dots on a narrow screen.
-  const roomy = size === 'web'; const small = phone || size === 'upright';
+  // The ways to show the list go into the dots on a narrow screen.
+  const small = phone || size === 'upright';
   const filtered = ['type', 'priority', 'due', 'show', 'sort', 'group'].filter((k) => params.get(k)).length;
   // What is typed is looked for a moment after the last key.
   const [typed, setTyped] = useState(params.get('q') ?? '');
@@ -136,10 +147,12 @@ export function TasksPage() {
       {filtered > 0 && <Button type="link" onClick={() => set({ type: null, priority: null, due: null, show: null, sort: null, group: null, then: null })}>Clear filters</Button>}
     </div>
   );
+  // The kinds are named only when there is something of them; with tasks alone the title says it all.
+  const several = view === 'my' && (kind !== 'all' || waitingRows.approvals.length + waitingRows.fixes.length > 0);
   // The lists of tasks are the views of this one page (Attio: "My tasks" with its arrow): mine, the team's queues, and what I asked for or approve.
   const waitingOn = (key: string) => (key === 'scheduling' ? waiting('booking', 'time_off') : key === 'releases' ? toRelease : 0);
   const lists = [
-    { key: 'my', name: 'My tasks', count: queues.data || !mayTasks ? everything : undefined },
+    { key: 'my', name: 'My tasks', count: !several && (queues.data || !mayTasks) ? everything : undefined },
     ...(queues.data?.queues ?? []).map((q) => ({ key: `queue:${q.id}`, name: q.name, count: q.open || undefined })),
     supervisor && { key: 'unassigned', name: 'Unassigned', count: queues.data?.unassigned || undefined },
     supervisor && { key: 'workload', name: 'Workload' },
@@ -151,62 +164,68 @@ export function TasksPage() {
   const apart = layout !== 'list';
   // On a phone the signs that move a task or a section stand on the rows only while the person arranges.
   const [arranging, setArranging] = useState(false);
-  const sideButtons = view === 'my' && dueNow.length > 0 ? <>
-            <TaskSummaryButton purpose="first" />
-            {!run && <Button onClick={() => start(dueNow)}>Start queue ({formatNumber(dueNow.length)})</Button>}
-          </> : null;
   const tasksShown = view === 'my' && mayTasks && (kind === 'all' || kind === 'task');
   const layouts = [['list', 'List'], ['board', 'Board'], ['calendar', 'Calendar'], ['timeline', 'Timeline']] as const;
+  // Beside the title on a computer, over the list on a phone: one row, never two rows of pills.
+  const reviews = waiting('reviews');
+  const kinds = several && <States value={kind} go={(v) => set({ kind: v === 'all' ? null : v, ...(v === 'approve' || v === 'fix' ? { type: null, priority: null, due: null, show: null } : {}) })} options={[mayTasks && { value: 'all', label: 'All', count: counts.all }, kind === 'task' && { value: 'task', label: 'Tasks', count: counts.task }, (found.approvals.length > 0 || kind === 'approve') && { value: 'approve', label: 'To approve', count: counts.approve }, (waitingRows.fixes.length > 0 || kind === 'fix') && { value: 'fix', label: 'On hold', count: counts.fix }]} />;
+  const find = view === 'my' && <ListSearch what="tasks" value={typed} onChange={setTyped} open={phone} />;
+  // A phone looks for a word in the same panel as the filters: the top bar has the one search sign.
+  const set_ = filtered + (phone && typed.trim() ? 1 : 0);
+  const filterButton = (tasksShown || (phone && view === 'my')) && <Popover trigger="click" placement={phone ? 'bottomRight' : 'bottomLeft'} content={phone ? <div className="tk-filter-pop">{find}{tasksShown && filterBox}</div> : filterBox}><Button type="text" icon={<Icon name="filter" />} className={set_ ? 'tk-filter-button ls-on' : 'tk-filter-button'} aria-label={phone ? 'Search and filter' : undefined}>{!phone && 'Filter'}{set_ > 0 && <b>{set_}</b>}</Button></Popover>;
   return (
-    <Page className={phone ? `tk-page ss-list ls-led tk-phone${arranging ? ' is-arranging' : ''}` : 'tk-page ss-list ls-led'}>
-      <ListHead title={title} about={view === 'member' && member ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
+    <Page className={phone ? `tk-page ss-list ls-led tk-phone${arranging ? ' is-arranging' : ''}` : `tk-page ss-list ls-led${openId ? ' is-picked' : ''}`}>
+      <ListHead title={title} about={view === 'member' && member && !phone ? <Link to={`/o/member/${member.id}`}>{String(member._name)}</Link> : undefined}
         view={<ViewSwitch label="List" views={lists} value={view === 'queue' ? `queue:${queueId}` : view} onChange={(key) => go(key === 'my' ? {} : key.startsWith('queue:') ? { view: 'queue', queue: key.slice(6) } : key === 'person' || key === 'member' ? { view: key, person: personId || null, member: params.get('member') } : { view: key })} />}
         actions={<>
           <MoreActions items={[
+            ...(tasksShown && dueNow.length > 0 && !run ? [{ key: 'queue', label: 'Go through due tasks one by one', onClick: () => start(dueNow) }] : []),
+            ...(tasksShown && dueNow.length > 0 && summary.item ? [summary.item] : []),
             ...(tasksShown && small ? layouts.filter(([l]) => l !== layout).map(([l, name]) => ({ key: `layout-${l}`, label: `Show as ${name.toLowerCase()}`, onClick: () => set({ layout: l === 'list' ? null : l }) })) : []),
             ...(tasksShown && layout === 'list' ? [{ key: 'select', label: selecting ? 'Stop selecting' : 'Select tasks', onClick: () => setSelecting(!selecting) }] : []),
             ...(tasksShown && phone && layout === 'list' ? [{ key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange sections and tasks', onClick: () => setArranging(!arranging) }] : []),
             ...(mayTasks ? [{ key: 'all', label: <Link to="/o/task">Search all tasks</Link> }] : []),
             ...(supervisor && can('setup.customize') ? [{ key: 'queues', label: <Link to="/o/task_queue">Team queues</Link> }] : []),
             ...(can('feature.print') && !['workload', 'deleted', ...Object.keys(OWN)].includes(view) ? [{ key: 'print', label: 'Print', onClick: () => window.print() }] : []),
-          ]} folded={roomy ? undefined : sideButtons}>
-            {roomy && sideButtons}
-          </MoreActions>
-          {can('task.create') && <NewButton words="New task" onClick={() => setCreating(true)} />}
+          ]} />
+          {/* A phone's bar has room for the whole name of the list where nothing new is written in it. */}
+          {can('task.create') && !(phone && (view === 'deleted' || view in OWN)) && <NewButton words="New task" onClick={() => setCreating(true)} />}
         </>}>
-        {view === 'my' && <ListSearch what="tasks" value={typed} onChange={setTyped} />}
-        {tasksShown && <Popover trigger="click" placement="bottomLeft" content={filterBox}><Button type="text" icon={<Icon name="filter" />} className={filtered ? 'ls-on' : undefined} aria-label={phone ? 'Filter' : undefined}>{!phone && 'Filter'}{filtered > 0 && <b>{filtered}</b>}</Button></Popover>}
-        {tasksShown && !small && <Segmented className="tk-layouts" value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="Show as" options={layouts.map(([value, label]) => ({ value, label }))} />}
+        {!phone && <>{kinds}<span className="tk-tools">{find}{filterButton}
+          {tasksShown && !small && <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [layout], items: layouts.map(([key, label]) => ({ key, label })), onClick: ({ key }) => set({ layout: key === 'list' ? null : key }) }}><Button type="text" icon={<Icon name="down" size={12} />} iconPlacement="end" aria-label={`Show as: ${layouts.find(([l]) => l === layout)![1]}`}>{layouts.find(([l]) => l === layout)![1]}</Button></Dropdown>}
+        </span></>}
       </ListHead>
       <h2 className="tk-print-title">{title}</h2>
-      {view === 'my' && (kind === 'approve' || kind === 'all') && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
-      {view === 'my' && (
-        <div className="tk-kinds">
-          <States value={kind} go={(v) => set({ kind: v === 'all' ? null : v, ...(v === 'approve' || v === 'fix' ? { type: null, priority: null, due: null, show: null } : {}) })} options={[mayTasks && { value: 'all', label: 'All', count: counts.all }, mayTasks && { value: 'task', label: 'Tasks', count: counts.task }, { value: 'approve', label: 'To approve', count: counts.approve }, (waitingRows.fixes.length > 0 || kind === 'fix') && { value: 'fix', label: 'To fix', count: counts.fix }]} />
-        </div>
-      )}
-      <div className="tk-layout">
-        <section className="l-grid l-g10 l-one l-min0">
+      {phone && view === 'member' && member && <Link to={`/o/member/${member.id}`} className="tk-about"><Face name={String(member._name)} size="head" /><strong>{String(member._name)}</strong><Icon name="right" size={20} /></Link>}
+      {phone && view === 'my' && <div className="tk-kinds">{kinds || (reviews > 0 ? <Link to="/supervision" className="tk-review"><b>{reviews}</b>For your review<Icon name="right" size={12} /></Link> : <span className="l-quiet">{counts.all === undefined ? '' : count(counts.all, 'task')}</span>)}{filterButton}</div>}
+      {view === 'my' && (!phone || kinds) && (kind === 'all' || (kind === 'approve' && counts.approve > 0)) && reviews > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${reviews}`, action: <Link to="/supervision">Open supervision</Link> }]} />}
+      <BesideTask value={pane}>
+      <div className={beside ? 'tk-layout is-beside' : 'tk-layout'}>
+        <section className={beside ? 'tk-beside' : 'l-grid l-g10 l-one l-min0'}>
           {view === 'my' ? <>
-            {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : (kind === 'approve' || kind === 'fix' || (together && apart)) && <WaitingRows rows={found} kind={kind} openId={openId} onTask={(id) => open(id)} onRequest={(id) => set({ request: id })} actions={approving} />}
-            {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && <Nothing title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />}
-            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks waiting={together && !apart && !waitingRows.failed ? <WaitingRows rows={found} kind={kind} openId={openId} onTask={(id) => open(id)} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden) => setTally((now) => (now?.kept === kept && now.hidden === hidden ? now : { kept, hidden }))} same={same} hide={beside} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={openId} onOpen={(id) => open(id)} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
+            {waitingRows.failed ? <Nothing title="Approvals and charges on hold could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : kind === 'fix' && size === 'web' && found.fixes.length > 0 ? <Fixes fixes={found.fixes} onTask={choose} /> : (kind === 'approve' || kind === 'fix') && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
+            {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && (kind === 'approve' && reviews > 0 ? <Clear title={`${reviews} for your review`} action={<Link to="/supervision"><Button type="primary">Open supervision</Button></Link>} /> : <Clear title={kind === 'approve' ? 'No requests for you' : 'Nothing on hold'} />)}
+            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks waiting={together && !apart && !waitingRows.failed && found.approvals.length + found.fixes.length > 0 ? <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden) => setTally({ kept, hidden })} same={same} hide={withOthers} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={shown ?? null} onOpen={choose} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
+            {/* Beside a board, a calendar or a timeline the approvals and fixes stand under it. */}
+            {together && apart && !waitingRows.failed && <WaitingRows rows={found} kind={kind} openId={shown ?? null} onTask={choose} onRequest={(id) => set({ request: id })} actions={approving} />}
           </>
-            : view === 'queue' && queueId ? <QueueList filter={{ field: 'queue_id', op: 'eq', value: queueId }} label={queue?.name ?? 'queue'} canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />
-              : view === 'unassigned' ? <QueueList filter={{ field: 'queue_id', op: 'is_empty' }} label="Unassigned" canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />
+            : view === 'queue' && queueId ? <QueueList filter={{ field: 'queue_id', op: 'eq', value: queueId }} label={queue?.name ?? 'queue'} canRoute={supervisor} queues={queues.data?.queues ?? []} openId={shown ?? null} onOpen={choose} />
+              : view === 'unassigned' ? <QueueList filter={{ field: 'queue_id', op: 'is_empty' }} label="Unassigned" canRoute={supervisor} queues={queues.data?.queues ?? []} openId={shown ?? null} onOpen={choose} />
                 : view === 'workload' ? <Workload onPerson={(id) => set({ view: 'person', person: id, day: null })} onDay={(id, day) => set({ view: 'person', person: id, day })} />
-                  : view === 'person' && personId ? <PersonList personId={personId} day={params.get('day')} openId={openId} onOpen={(id) => open(id)} />
+                  : view === 'person' && personId ? <PersonList personId={personId} day={params.get('day')} openId={shown ?? null} onOpen={choose} />
                     : view === 'deleted' ? <Deleted onRestore={(id) => void actions.restore([id])} />
                     : view === 'asked' || view === 'finished' ? <RequestList which={view === 'asked' ? 'mine' : 'history'} onOpen={(id) => set({ request: id })} actions={approving} />
                     : view === 'scheduling' || view === 'releases' || view === 'services' ? <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>{view === 'scheduling' ? <SchedulingRequests /> : view === 'releases' ? <ReportReleases /> : <MyServices />}</Suspense>
-                    : view === 'member' && memberId ? <MemberList memberId={memberId} openId={openId} onOpen={(id) => open(id)} />
+                    : view === 'member' && memberId ? <MemberList memberId={memberId} openId={shown ?? null} onOpen={choose} />
                       : null}
         </section>
+        {beside && <div className="ss-contents" onInputCapture={typing}>{shown ? <TaskDrawer pane key={shown} taskId={shown} onClose={() => open(null)} onComplete={(t) => { void actions.complete(t).then(() => open(null)); }} onChanged={actions.refresh} onOpenTask={choose} onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} /> : <section className="tk-pane"><Skeleton active /></section>}</div>}
       </div>
-      <TaskDrawer taskId={openId} onClose={() => open(null)} onChanged={actions.refresh} onOpenTask={(id) => open(id)}
+      </BesideTask>
+      <TaskDrawer taskId={beside ? null : openId} onClose={() => open(null)} onChanged={actions.refresh} onOpenTask={(id) => open(id)}
         onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} />
       {requestId && <RequestPanel id={requestId} onClose={() => set({ request: null })} actions={approving} />}
-      {approving.element}
+      {approving.element}{summary.element}
       <TaskCreate open={creating} due={createDue} onClose={() => { setCreating(false); setCreateDue(null); }} onCreated={(id) => { actions.refresh(); open(id); }} queueId={view === 'queue' ? queueId : null} memberId={view === 'member' ? memberId : null} />
     </Page>
   );
@@ -256,13 +275,14 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
     if (kind === 'u') void route(ids, { assignee_id: id }, `Assigned to ${people.find((p) => p.id === id)?.name ?? 'user'}`);
     else void route(ids, { queue_id: id }, `Moved to ${queues.find((q) => q.id === id)?.name ?? 'queue'}`);
   };
+  useLeading(list.isPending ? undefined : [...((list.data?.records ?? []) as unknown as TaskRow[])].sort((a, b) => (sortBy === 'age' ? String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) : compareTasks(a, b)))[0]?.id ?? null);
   if (list.error) return <Failed what="The queue could not be loaded" retry={() => void list.refetch()} />;
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   const PRIORITY: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
   const all = (list.data?.records ?? []) as unknown as TaskRow[];
   // Oldest first by default, as a queue is worked (Salesforce queue list views sort by age).
   const rows = [...all].sort(sortBy === 'due' ? compareTasks : sortBy === 'priority' ? (a, b) => (PRIORITY[a.priority ?? 'normal'] ?? 2) - (PRIORITY[b.priority ?? 'normal'] ?? 2) || compareTasks(a, b) : (a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')));
-  if (!rows.length) return <Nothing title={`No tasks in ${label}`} />;
+  if (!rows.length) return <Clear title={`No tasks in ${label}`} />;
   const age = (iso: unknown) => { const d = dayjs(today).diff(dayjs(String(iso ?? today)).format('YYYY-MM-DD'), 'day'); return d <= 0 ? 'today' : d === 1 ? '1 day' : `${d} days`; };
   return (
     <div className="tk-list">
@@ -301,20 +321,29 @@ function PersonList({ personId, day, openId, onOpen }: { personId: string; day: 
   const off = useOff();
   const people = meta.people.filter((p) => p.status === 'active');
   const list = useQuery({ queryKey: ['records', 'task', 'person', personId, day], queryFn: () => listEvery('task', { filters: [{ field: 'assignee_id', op: 'eq', value: personId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }, ...(day ? [{ field: 'due_date', op: 'eq' as const, value: day }] : [])], sort: [{ field: 'due_date', dir: 'asc' }] }) });
+  useLeading(list.isPending ? undefined : ((list.data?.records ?? []) as unknown as TaskRow[]).slice().sort(compareTasks)[0]?.id ?? null);
   if (list.error) return <Failed what="Tasks could not be loaded" retry={() => void list.refetch()} />;
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
-  if (!rows.length) return <Nothing title="No open tasks" />;
-  return (
-    <div className="tk-list">
-      {rows.map((t) => (
+  if (!rows.length) return <Clear title="No open tasks" />;
+  const row = (t: TaskRow) => (
         <Fragment key={t.id}>
         <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} onAddBelow={() => setBelow(t.id)}
-          trailing={<Select size="small" className="tk-assignee" value={t.assignee_id} showSearch={searchBox(people.length)} options={people.map((p) => ({ value: p.id, label: off(p.id, p.name) }))}
-            onChange={(v) => { const before = t.assignee_id; void actions.patch(t, { assignee_id: v }).then(() => actions.undoable(`Assigned to ${personName(v)}`, () => void actions.patch(t, { assignee_id: before }, 'Assignment restored'))); }} aria-label={`Assigned to: ${t.subject}`} popupMatchSelectWidth={220} />} />
+          trailing={<Dropdown trigger={['click']} menu={{ className: 'tk-people', selectedKeys: t.assignee_id ? [t.assignee_id] : [], items: [{ type: 'group', label: 'Assign to', children: people.map((p) => ({ key: p.id, label: off(p.id, p.name) })) }],
+            onClick: ({ key: v }) => { const before = t.assignee_id; void actions.patch(t, { assignee_id: v }).then(() => actions.undoable(`Assigned to ${personName(v)}`, () => void actions.patch(t, { assignee_id: before }, 'Assignment restored'))); } }}>
+            <Button size="small" type="text" icon={<Icon name="more" />} aria-label={`Assign ${t.subject}`} />
+          </Dropdown>} />
         {below === t.id && <QuickRow today={today} label={`Add task below ${t.subject}`} values={{ assignee_id: personId, due_date: day }} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(id); actions.refresh(); }} />}
         </Fragment>
-      ))}
+  );
+  // By when, as everywhere: what is late stands first, under its own name.
+  return (
+    <div className="tk-list tk-list-my">
+      {groupTasks(rows, 'due', null, today, (_, v) => v).map((g) => <section key={g.key} className={`tk-group tk-section${g.key === 'd0' ? ' is-late' : ''}`} aria-label={g.key === 'd0' ? 'Late' : g.name}>
+        <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{g.key === 'd0' ? 'Late' : g.name}</span> <span className="tk-group-count">{g.rows.length}</span></span></div>
+        <Bundled rows={g.rows} row={row} />
+      </section>)}
+      <div className="tk-after"><TaskSummaryButton purpose="handover" userId={personId} name={personName(personId)} /></div>
     </div>
   );
 }
@@ -327,18 +356,20 @@ function MemberList({ memberId, openId, onOpen }: { memberId: string; openId: st
   const [below, setBelow] = useState<string | null>(null);
   const today = agencyToday();
   const list = useQuery({ queryKey: ['records', 'task', 'member', memberId], queryFn: () => listEvery('task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }] }) });
+  useLeading(list.isPending ? undefined : ((list.data?.records ?? []) as unknown as TaskRow[]).slice().sort(compareTasks)[0]?.id ?? null);
   if (list.error) return <Failed what="Tasks could not be loaded" retry={() => void list.refetch()} />;
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
-  if (!rows.length) return <Nothing title="No open tasks" />;
+  if (!rows.length) return <Clear title="No open tasks" />;
   return (
-    <div className="tk-list">
-      {rows.map((t) => (
+    <div className="tk-list tk-list-my">{groupTasks(rows, 'due', null, today, (_, v) => v).map((g) => <section key={g.key} className={`tk-group tk-section${g.key === 'd0' ? ' is-late' : ''}`} aria-label={g.key === 'd0' ? 'Late' : g.name}>
+      <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{g.key === 'd0' ? 'Late' : g.name}</span> <span className="tk-group-count">{g.rows.length}</span></span></div>
+      {g.rows.map((t) => (
         <Fragment key={t.id}>
           <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} showAssignee onAddBelow={() => setBelow(t.id)} />
           {below === t.id && <QuickRow today={today} label={`Add task below ${t.subject}`} values={{ member_id: memberId }} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(id); actions.refresh(); }} />}
         </Fragment>
       ))}
-    </div>
+    </section>)}</div>
   );
 }

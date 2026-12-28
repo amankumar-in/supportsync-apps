@@ -22,3 +22,6 @@ export function dialOf(record: Record<string, unknown> | null | undefined): { di
 export const safeNotes = (record: Record<string, unknown>): string[] => (record.ok_voicemail === false ? ['No voicemail'] : []);
 /** What is said of the other number, beside it. */
 export const otherNotes = (record: Record<string, unknown>): string[] => phoneNotes(record, 'phone').filter((n) => n !== 'No voicemail');
+
+/** What stops a call is an alarm; how a text or voicemail is taken is only said. */
+export const noteLook = (notes: string[]): string => (notes.every((n) => n === 'No texts' || n === 'No voicemail') ? 'ss-phone-note is-mild' : 'ss-phone-note');

@@ -180,7 +180,8 @@ let letGo = false;
 const TYPED = "form :is(input:not([type='search'], [role='combobox'], [readonly]), textarea, [contenteditable='true']), textarea, [contenteditable='true']";
 /** A panel that holds something a field cannot show as typed (a chosen file, rows that were added) marks it with `data-unsaved`. */
 const HELD = ':is(.ant-drawer-open, .ant-modal-wrap) [data-unsaved]';
-function useTyped(open: boolean | undefined) {
+/** Also for a part of a page that is changed for another one, as the open task beside its list. */
+export function useTyped(open: boolean | undefined) {
   const typed = useRef(false); const { modal } = Whole.useApp();
   useEffect(() => { typed.current = false; if (!open) return undefined; const saved = () => { typed.current = false; }; window.addEventListener(SAVED, saved); return () => window.removeEventListener(SAVED, saved); }, [open]);
   const note = (e: { target: EventTarget; nativeEvent: Event }) => { const at = e.target as HTMLElement; if (e.nativeEvent.isTrusted && at.matches?.(TYPED) && !/^search/i.test(at.getAttribute('placeholder') ?? '')) typed.current = true; };

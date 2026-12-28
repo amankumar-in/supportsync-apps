@@ -1,22 +1,26 @@
 // My tasks, after Asana's My Tasks (docs/requirements/tasks-rebuild-precedents.md): only my tasks, in sections I can
-// arrange (Recently assigned, Do today, Do next week, Do later and my own), shown as a list, a board or a month calendar.
+// arrange (Recently assigned, Do today, Next 7 days, Do later and my own), shown as a list, a board or a month calendar.
 // Dates move tasks up on their own (the server decides where each task sits); I can drag a task anywhere, or use its
 // menu to move it without dragging.
-import { agencyToday } from '../../lib/format';
-import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
+import { useSize } from '../../ui/size';
+import { agencyToday, count } from '../../lib/format';
+import { DeleteOutlined, DownOutlined, EditOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Skeleton, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Input, Modal, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listEvery } from '../../lib/records';
+import { Clear } from './Clear';
+import { Face } from '../../ui/Face';
 import { BulkBar } from './BulkBar';
+import { Bundled } from './Bundled';
 import { byOwn, groupFields, groupTasks, type Group, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
 import { MonthCalendar, Timeline } from './ScheduleViews';
 import { useTaskCovers } from './TaskCover';
-import { TaskRowView, useTaskActions } from './TaskRowView';
+import { TaskRowView, useLeading, useNarrow, useTaskActions } from './TaskRowView';
 import { useSaidHere } from '../../lib/said-here';
 import { compareTasks, isSafety, isToRead, type TaskRow } from './taskUtils';
 
@@ -24,7 +28,7 @@ export type MyLayout = 'list' | 'board' | 'calendar' | 'timeline';
 export type MyShow = 'incomplete' | 'completed' | 'all';
 export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'updated' | `own:${string}`;
 interface Section { id: string; name: string; builtin: string | null; position: number }
-interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
+interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number; /** Given to this person in the last days, by somebody else or by a rule. */ isNew?: boolean }>; today: string }
 
 const SAFETY = 'safety'; const READ = 'read'; const OVERDUE = 'overdue'; const fixed = (id: string) => id === OVERDUE || id === SAFETY || id === READ; const STEP = 100;
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -81,7 +85,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     const map = new Map<string, Array<TaskRow & { _pos: number }>>();
     for (const p of board.data?.placements ?? []) {
       const t = rows.get(p.taskId);
-      if (t) map.set(p.sectionId, [...(map.get(p.sectionId) ?? []), { ...t, _pos: p.position }]);
+      if (t) map.set(p.sectionId, [...(map.get(p.sectionId) ?? []), { ...t, _pos: p.position, _new: p.isNew }]);
     }
     // What is late or due today is seen first, whatever section it sits in: late in its own group on top, today's under Today.
     if (show !== 'completed') {
@@ -103,7 +107,12 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     return Object.assign(map, { kept: passing.length, hidden: twice });
   }, [tasks.data, board.data, sort, filter, show, hide, same]);
   const loaded = Boolean(tasks.data && board.data); const { kept, hidden } = bySection;
+  const todayKey = board.data?.sections.find((s) => s.builtin === 'today')?.id;
   useEffect(() => { if (loaded) onCount?.(kept, hidden); }, [loaded, kept, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The first row of the list: open beside it on a computer, a card of its own over it on a phone.
+  const leading = [SAFETY, READ, OVERDUE, todayKey, ...(board.data?.sections ?? []).map((s) => s.id)].map((k) => (k ? bySection.get(k)?.[0] : undefined)).find(Boolean);
+  useLeading(loaded ? leading?.id ?? null : undefined);
+  const phone = useSize() === 'phone'; const beside = useNarrow() && !phone; const [empties, setEmpties] = useState(false); const [column, setColumn] = useState<string | null>(null);
   useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
@@ -114,8 +123,8 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
   const read = bySection.get(READ)?.length ? [{ id: READ, name: 'Messages to read first', builtin: READ, position: 0 }] : [];
   const late = bySection.get(OVERDUE)?.length ? [{ id: OVERDUE, name: 'Late', builtin: OVERDUE, position: 0 }] : [];
   const ordered: Section[] = [...urgent, ...read, ...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
-  // What waits for an approval or a fix stands under danger and what is late, above the person's own sections.
-  const firstOwn = ordered.findIndex((s) => !fixed(s.id));
+  // What waits for an approval or a fix stands under what is late and what is due today.
+  const firstOwn = ordered.findIndex((s, i) => !fixed(s.id) && s.builtin !== 'today' && i > 0);
   const movable = sections.filter((s) => s.builtin !== 'today');
 
   const place = async (taskId: string, sectionId: string, beforeId?: string) => {
@@ -165,7 +174,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     actions.refresh();
   };
   const deleteSection = (s: Section) => modal.confirm({
-    title: `Delete “${s.name}”?`, content: 'Its tasks move to Do today, Do next week or Do later by due date.', okText: 'Delete section', okButtonProps: { danger: true },
+    title: `Delete “${s.name}”?`, content: 'Its tasks move to Do today, Next 7 days or Do later by due date.', okText: 'Delete section', okButtonProps: { danger: true },
     onOk: async () => { await api(`/api/tasks/my/sections/${s.id}`, { method: 'DELETE' }); actions.refresh(); },
   });
   const addSection = () => {
@@ -211,30 +220,38 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
   if (layout === 'timeline') return <Timeline tasks={[...bySection.values()].flat()} today={today} onOpen={onOpen} actions={actions} />;
 
   if (layout === 'board') {
+    // On a phone one column at a time, chosen from the row of them on top (Structured, Google Calendar's day strip).
+    const seen = ordered.find((s) => s.id === column) ?? ordered.find((s) => bySection.get(s.id)?.length) ?? ordered[0]; const short = (s: Section) => (s.builtin ? s.name.replace(/^Do (.)/, (_, c: string) => c.toUpperCase()).replace(/^Recently assigned$/, 'Recent').replace(/^Next 7 days$/, '7 days').replace(/^Someone may be in danger$/, 'Danger').replace(/^Messages to read first$/, 'To read') : s.name);
     return (
+      <>
+        {phone && <div className="tk-days" role="group" aria-label="Section">{ordered.map((s) => <button key={s.id} type="button" className={s.id === seen?.id ? 'is-on' : undefined} aria-pressed={s.id === seen?.id} onClick={() => setColumn(s.id)}><span>{short(s)}</span><b>{bySection.get(s.id)?.length ?? 0}</b></button>)}</div>}
       <div className="tk-board tk-board-my">
-        {ordered.map((s) => {
+        {(phone && seen ? [seen] : ordered).map((s) => {
           const list = bySection.get(s.id) ?? [];
           return (
-            <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
-              <div className="tk-col-head"><Typography.Text strong>{s.name}</Typography.Text><span className="tk-col-count">{list.length}</span></div>
-              {some(s.id, list).map((t) => (
-                <div key={t.id} className="tk-card" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
+            <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}${s.id === OVERDUE ? ' is-late' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
+              {!phone && <h2 className="tk-col-head">{s.name} <span className="tk-col-count">{list.length}</span></h2>}
+              {some(s.id, list).map((t) => {
+                const who = (t._labels as Record<string, string | null> | undefined)?.member_id ?? 'Member'; const overdue = t.due_date && t.due_date < today && t.status !== 'done';
+                return (
+                <div key={t.id} className="tk-card ss-box" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
                   {cover(t.id)}
-                  <div className="l-top l-flex l-g4 l-between"><button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
-                  <div className="tk-meta">
-                    {t.due_date && <span className={t.due_date < today && t.status !== 'done' ? 'tk-overdue' : undefined}><CalendarOutlined /> {dayjs(t.due_date).format('MMM D')}</span>}
-                    {t.member_id && <span>{(t._labels as Record<string, string | null> | undefined)?.member_id ?? 'Member'}</span>}
-                  </div>
+                  <button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011')}</button><span className="tk-card-more" onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span>
+                  {(t.member_id || t.due_date) && <div className="tk-meta">
+                    {t.member_id && <span className="tk-card-who"><Face name={who} size="small" /><span>{who}</span></span>}
+                    {t.due_date && <span className={overdue ? 'tk-overdue' : undefined}>{overdue ? `${count(dayjs(today).diff(dayjs(t.due_date), 'day'), 'day')} late` : dayjs(t.due_date).format('MMM D')}</span>}
+                  </div>}
                 </div>
-              ))}
+                );
+              })}
               {more(s.id, list)}
               {!fixed(s.id) && <QuickRow today={today} due={s.builtin === 'today' ? today : null} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
             </section>
           );
         })}
-        <Button className="tk-add-section-col" icon={<PlusOutlined />} onClick={addSection}>Add section</Button>
       </div>
+      <Button type="text" className="tk-add-section" icon={<PlusOutlined />} onClick={addSection}>Add section</Button>
+      </>
     );
   }
 
@@ -278,27 +295,61 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     return (
       <div className="tk-list tk-list-my">
         {bar}{cut}
-        {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
+        {total === 0 && !waiting && <Clear title="No tasks" />}
         {waiting}
         {grouped.map((g) => part(g, `g:${g.key}`, false))}
       </div>
     );
   }
 
+  // What is finished is read back by its day: the days are the sections, and the same work for many people is one line.
+  if (show === 'completed') {
+    const days = new Map<string, TaskRow[]>(); for (const t of [...all].sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')))) { const day = t.completed_at ? dayjs(String(t.completed_at)).format('YYYY-MM-DD') : ''; days.set(day, [...(days.get(day) ?? []), t]); }
+    const named = (day: string) => (!day ? 'Earlier' : day === today ? 'Today' : day === dayjs(today).subtract(1, 'day').format('YYYY-MM-DD') ? 'Yesterday' : dayjs(day).format('ddd, MMM D'));
+    // A phone shows one day at a time, chosen from the tiles over it, as its board does with the columns: one short list and not a log.
+    if (phone && days.size > 0) {
+      const day = column !== null && days.has(column) ? column : [...days.keys()][0]!; const list = days.get(day)!;
+      return (
+        <div className="tk-done-days">
+          {bar}{cut}
+          <div className="tk-days" role="group" aria-label="Day">{[...days].map(([d, l]) => <button key={d} type="button" className={d === day ? 'is-on' : undefined} aria-pressed={d === day} onClick={() => setColumn(d)}><b>{l.length}</b>{d ? dayjs(d).format('ddd D') : 'Earlier'}</button>)}</div>
+          <div className="tk-list tk-list-my"><section className="tk-group tk-section" aria-label={named(day)}>
+            <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{named(day)}</span></span></div>
+            {selecting ? some(day, list).map((t) => <Fragment key={t.id}>{row(t, day)}</Fragment>) : <Bundled rows={some(day, list)} row={(t) => row(t, day)} />}{more(day, list)}
+          </section></div>
+        </div>
+      );
+    }
+    return (
+      <div className="tk-list tk-list-my tk-done-days">
+        {bar}{cut}
+        {total === 0 ? <Clear title="No completed tasks" /> : [...days].map(([day, list]) => <section key={day} className="tk-group tk-section" aria-label={named(day)}>
+          <div className="tk-section-head"><span className="tk-section-toggle"><span className="tk-section-name">{named(day)}</span> <span className="tk-group-count">{list.length}</span></span></div>
+          {selecting ? some(day, list).map((t) => <Fragment key={t.id}>{row(t, day)}</Fragment>) : <Bundled rows={some(day, list)} row={(t) => row(t, day)} />}{more(day, list)}
+        </section>)}
+      </div>
+    );
+  }
+
+  const without = ordered.filter((s) => !fixed(s.id) && !bySection.get(s.id)?.length).length;
   return (
+    <>
     <div className="tk-list tk-list-my">
       {bar}{cut}
-      {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
-      {ordered.map((s, at) => {
-        const list = bySection.get(s.id) ?? [];
+      {/* With something to approve or to fix the list is not empty: its rows lead, and nothing is said above them. */}
+      {total === 0 && show === 'incomplete' && !waiting ? <Clear title="No tasks assigned" /> : ordered.map((s, at) => {
+        const whole = bySection.get(s.id) ?? []; const list = whole;
         const closed = collapsed.includes(s.id);
+        if (s.id === OVERDUE && !list.length) return <Fragment key={s.id}>{at === firstOwn && waiting}</Fragment>;
         const due = s.builtin === 'today' ? today : null;
+        // Beside the open task a section without tasks waits under one word, and comes when something is dragged.
+        if (beside && !whole.length && !empties && !dragging) return <Fragment key={s.id}>{at === firstOwn && waiting}</Fragment>;
         return (
           <Fragment key={s.id}>{at === firstOwn && waiting}
-          <section className={`tk-group tk-section${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
+          <section className={`tk-group tk-section${dragging ? ' is-drop' : ''}${s.id === OVERDUE ? ' is-late' : s.id === SAFETY ? ' is-danger' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
             <div className="tk-section-head">
               <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => toggle(s.id)}>
-                <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className={s.id === SAFETY ? 'tk-section-name is-bad' : 'tk-section-name'}>{s.name}</span> <span className="tk-group-count">{list.length}</span>
+                <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className={s.id === SAFETY ? 'tk-section-name is-bad' : 'tk-section-name'}>{list.length < whole.length ? `${s.id === OVERDUE ? 'Also late' : `Also: ${s.name}`}` : s.name}</span> <span className="tk-group-count">{list.length}</span>
               </button>
               {!fixed(s.id) && <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>}
             </div>
@@ -311,7 +362,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
                   </div>
                 ))}
                 {more(s.id, list)}
-                {show !== 'completed' && !fixed(s.id) && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
+                {!fixed(s.id) && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
               </>
             )}
           </section>
@@ -319,7 +370,11 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
         );
       })}
       {firstOwn < 0 && waiting}
-      <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>
+      <div className="tk-list-end">
+      {(total > 0 || waiting || show !== 'incomplete') && <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>}
+      {beside && without > 0 && <Button type="text" onClick={() => setEmpties(!empties)} className="tk-add-section">{empties ? 'Hide empty sections' : `Show ${count(without, 'empty section')}`}</Button>}
+      </div>
     </div>
+    </>
   );
 }

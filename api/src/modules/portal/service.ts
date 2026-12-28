@@ -481,6 +481,8 @@ export async function askTermsCall(view: View) {
 /** The staff work a to-do can ask for: check what was sent, call the member, act on a change they reported, reach them
  *  because it is overdue. Each has one open task, and it closes when the to-do moves past it. */
 type TodoWork = 'check' | 'call' | 'change' | 'overdue' | 'ask';
+/** A step from the care plan is named by what it says; the member stands beside the task. */
+export const askSubject = (question: string): string => `Ask about “${clip(question, 160).replace(/\.$/, '')}”`;
 const todoKey = (id: string, work: TodoWork) => (work === 'overdue' ? `todo_overdue:${id}` : `todo:${id}:${work}`);
 async function closeTodoWork(ctx: Ctx, todoId: string, work: readonly TodoWork[]): Promise<void> {
   for (const one of work) await closeTask(ctx, todoKey(todoId, one));
@@ -1401,7 +1403,7 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { /** The st
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
-    subject: `Ask the member: “${input.source_key && question ? clip(question, 160) : title}”`, // What the member does under their care plan has the day the plan gives it, or none: it is not work of today, and does not stand ahead of the plan's own steps.
+    subject: input.source_key && question ? askSubject(question) : `Ask the member: “${title}”`, // What the member does under their care plan has the day the plan gives it, or none: it is not work of today, and does not stand ahead of the plan's own steps.
     assignee_id: member.care_manager_id ?? ctx.user.id, due_date: dateOrNull(input.due_on) ?? (input.source_key?.startsWith('care_plan_action:') ? null : todayIn(ctx.agency.timezone)), member_id: memberId, episode_id: input.episode_id ?? null, source: 'Member website', source_key: todoKey(row!.id, 'ask'),
     description: 'The member does not use the member website. Ask by phone or in person, then record the answer on the to-do.',
   });

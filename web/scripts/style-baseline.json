@@ -520,14 +520,11 @@
   "part": 1
  },
  "src/styles/tasks.css": {
-  "size": 4,
-  "corner": 2,
-  "space": 29,
   "width": 2,
-  "columns": 25,
+  "columns": 18,
   "screen": 10,
   "part": 13,
-  "card": 2,
+  "card": 1,
   "capitals": 1
  },
  "src/styles/time.css": {

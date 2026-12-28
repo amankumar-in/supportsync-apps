@@ -1,9 +1,9 @@
 // My tasks, team queues and Task settings (docs/requirements/tasks-rebuild-precedents.md).
 //
 // My tasks follows Asana's My Tasks: only the signed-in person's tasks, in four built-in sections (Recently
-// assigned, Do today, Do next week, Do later) plus sections the person adds. A new assignment lands in Recently assigned.
-// Tasks move up by date: to Upcoming 7 days before the due (or start) date and to Today 1 day before; a task with
-// no date stays where it was put. Custom sections are the person's own and are never rearranged by date.
+// assigned, Do today, Next 7 days, Do later) plus sections the person adds. A new assignment lands in Recently assigned.
+// Tasks move up by date: to Next 7 days 7 days before the due (or start) date and to Do today on the day itself; a task with
+// no date stays where it was put. A new assignment due within those 7 days goes there at once, so that the name holds. Custom sections are the person's own and are never rearranged by date.
 //
 // Team queues follow Salesforce queues: the queue holds a task until a member takes it. Task settings follows the
 // benchmark EHR's To Do Configuration (statuses mapped to fixed categories, colored categories, templates, subjects).
@@ -32,11 +32,13 @@ registerDdl(
 );
 
 export const BUILTIN = [
-  { key: 'recent', name: 'Recently assigned' }, { key: 'today', name: 'Do today' }, { key: 'upcoming', name: 'Do next week' }, { key: 'later', name: 'Do later' },
+  { key: 'today', name: 'Do today', at: 2000 }, { key: 'upcoming', name: 'Next 7 days', at: 3000 }, { key: 'recent', name: 'Recently assigned', at: 3500 }, { key: 'later', name: 'Do later', at: 4000 },
 ] as const;
-/** The names these sections had first. "Today" read as the due date, and a task due tomorrow can stand there: a section says when the person means to do it. */
-const EARLIER: Record<string, string> = { today: 'Today', upcoming: 'Upcoming', later: 'Later' };
+/** The names these sections had before, so that whoever never renamed one gets today's name. */
+const EARLIER: Record<string, string[]> = { today: ['Today'], upcoming: ['Upcoming', 'Do next week'], later: ['Later'] };
 type Builtin = typeof BUILTIN[number]['key'];
+/** Where Recently assigned stood when it led the list. Whoever never moved it gets today's order: late, today, the next 7 days, then the rest. */
+const LED = 1000; const NEW_DAYS = 2;
 export interface Section { id: string; name: string; builtin: Builtin | null; position: number }
 
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -44,30 +46,31 @@ const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`)
 /** The person's sections, creating the four built-in ones the first time. */
 export async function sectionsOf(ctx: Ctx): Promise<Section[]> {
   const existing = await query<Section>(`select id, name, builtin, position from task_section where agency_id = $1 and user_id = $2 order by position, created_at`, [ctx.agency.id, ctx.user.id]);
-  for (const s of existing) { const b = BUILTIN.find((x) => x.key === s.builtin); if (b && s.name === EARLIER[b.key]) { await query(`update task_section set name = $2 where id = $1 and agency_id = $3`, [s.id, b.name, ctx.agency.id]); s.name = b.name; } }
+  for (const s of existing) { const b = BUILTIN.find((x) => x.key === s.builtin); if (b && EARLIER[b.key]?.includes(s.name)) { await query(`update task_section set name = $2 where id = $1 and agency_id = $3`, [s.id, b.name, ctx.agency.id]); s.name = b.name; } }
+  const led = existing.find((s) => s.builtin === 'recent' && Number(s.position) === LED);
+  if (led) { await query(`update task_section set position = $2 where id = $1 and agency_id = $3`, [led.id, 3500, ctx.agency.id]); return sectionsOf(ctx); }
   const missing = BUILTIN.filter((b) => !existing.some((s) => s.builtin === b.key));
   if (!missing.length) return existing;
-  for (const [i, b] of BUILTIN.entries()) {
+  for (const b of BUILTIN) {
     if (!missing.some((m) => m.key === b.key)) continue;
-    await query(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,$3,$4,$5) on conflict do nothing`, [ctx.agency.id, ctx.user.id, b.name, b.key, (i + 1) * 1000]);
+    await query(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,$3,$4,$5) on conflict do nothing`, [ctx.agency.id, ctx.user.id, b.name, b.key, b.at]);
   }
   return sectionsOf(ctx);
 }
 
-/** Which section the date puts a task in (Asana's one-week and one-day moves), or null when it has no date. */
+/** Which section the date puts a task in (Asana's moves by date, but Do today holds only what is due by today: the count on Home says the same), or null when it has no date. */
 function byDate(due: string | null, start: string | null, today: string): Builtin | null {
   const d = [due, start].filter(Boolean).sort()[0] ?? null;
   if (!d) return null;
-  if (d <= addDays(today, 1)) return 'today';
+  if (d <= today) return 'today';
   if (d <= addDays(today, 7)) return 'upcoming';
   return 'later';
 }
-const RANK: Record<Builtin, number> = { recent: 0, today: 1, upcoming: 2, later: 3 };
 
 /**
  * Where each of my tasks sits. A placement a person made is kept, except that the date moves a task up out of
  * Recently assigned, Upcoming or Later (never down, and never out of a custom section). Tasks never placed go by date,
- * and undated ones to Later.
+ * and undated ones to Later. A new assignment with a date stands with its date at once and is marked as new; without one it waits in Recently assigned.
  */
 export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed' | 'all' }) {
   const sections = await sectionsOf(ctx);
@@ -75,29 +78,30 @@ export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed
   const today = dayIn(now(), ctx.agency.timezone);
   const statusSql = input.show === 'incomplete' ? `and t.status in ('open','in_progress','waiting')` : input.show === 'completed' ? `and t.status = 'done' and t.completed_at >= now() - interval '30 days'` : `and (t.status in ('open','in_progress','waiting') or (t.status = 'done' and t.completed_at >= now() - interval '30 days'))`;
   const boardParams: unknown[] = [ctx.agency.id, ctx.user.id, ctx.agency.timezone, today]; const boardParam = (value: unknown) => `$${boardParams.push(value)}`;
-  const rows = await query<{ id: string; due: string | null; start: string | null; snoozed: boolean; section_id: string | null; position: number | null; placed_on: string | null }>(
-    `select t.id, to_char(t.due_date, 'YYYY-MM-DD') as due, to_char(t.start_date, 'YYYY-MM-DD') as start, coalesce(t.snoozed_until > $4::date, false) as snoozed, p.section_id, p.position, to_char(p.placed_at at time zone $3, 'YYYY-MM-DD') as placed_on
+  const rows = await query<{ id: string; due: string | null; start: string | null; snoozed: boolean; section_id: string | null; position: number | null; by_person: boolean | null; placed_on: string | null }>(
+    `select t.id, to_char(t.due_date, 'YYYY-MM-DD') as due, to_char(t.start_date, 'YYYY-MM-DD') as start, coalesce(t.snoozed_until > $4::date, false) as snoozed, p.section_id, p.position, p.by_person, to_char(p.placed_at at time zone $3, 'YYYY-MM-DD') as placed_on
        from o_task t left join task_placement p on p.agency_id = t.agency_id and p.user_id = $2 and p.task_id = t.id
       where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 ${statusSql} and ${taskSeenSql(ctx, 't', boardParam)}`, boardParams);
   const placements = rows.map((r) => {
     const placed = sections.find((s) => s.id === r.section_id) ?? null;
     let section = placed ?? byKey.get(byDate(r.due, r.start, today) ?? 'later')!;
-    // Like Asana, a task moves up when its day comes: to Upcoming once it is 7 days out, to Today once it is 1 day out.
+    // Like Asana, a task moves up when its day comes: to Next 7 days once it is 7 days out, to Do today on its day.
     // Only a threshold reached after the task was put where it is moves it, so a task someone just placed stays put.
     // Overdue work is always in Today unless the person filed it in a section of their own.
     const first = [r.due, r.start].filter(Boolean).sort()[0] ?? null;
     // A snoozed task is not of today until its day comes, as on Home.
     if (r.snoozed) { if (!placed || placed.builtin === 'today') section = byKey.get('upcoming')!; }
     else if ((!placed || placed.builtin) && first && first < today) section = byKey.get('today')!;
+    else if (placed?.builtin === 'recent' && !r.by_person && first) section = byKey.get(byDate(r.due, r.start, today) ?? 'later')!;
     else if (placed?.builtin && placed.builtin !== 'today' && r.placed_on) {
       const d = [r.due, r.start].filter(Boolean).sort()[0] ?? null;
       if (d) {
-        const todayFrom = addDays(d, -1); const upcomingFrom = addDays(d, -7);
-        if (today >= todayFrom && r.placed_on < todayFrom) section = byKey.get('today')!;
-        else if (placed.builtin !== 'upcoming' && today >= upcomingFrom && r.placed_on < upcomingFrom && RANK.upcoming < RANK[placed.builtin]) section = byKey.get('upcoming')!;
+        const todayFrom = d; const upcomingFrom = addDays(d, -7);
+        if (today >= todayFrom && (r.placed_on < todayFrom || !r.by_person)) section = byKey.get('today')!;
+        else if (today >= upcomingFrom && placed.builtin === 'later' && r.placed_on < upcomingFrom) section = byKey.get('upcoming')!;
       }
     }
-    return { taskId: r.id, sectionId: section.id, position: placed && section.id === placed.id ? Number(r.position ?? 0) : 0 };
+    return { taskId: r.id, sectionId: section.id, position: placed && section.id === placed.id ? Number(r.position ?? 0) : 0, isNew: r.by_person === false && r.placed_on !== null && r.placed_on > addDays(today, -NEW_DAYS) };
   });
   return { sections, placements, today };
 }
@@ -123,7 +127,7 @@ export async function changeSection(ctx: Ctx, id: string, input: { name?: string
 export async function deleteSection(ctx: Ctx, id: string): Promise<void> {
   const [row] = await query<Section>(`select id, builtin from task_section where id = $1 and agency_id = $2 and user_id = $3`, [id, ctx.agency.id, ctx.user.id]);
   if (!row) throw notFound('Section');
-  if (row.builtin) throw badRequest('Recently assigned, Do today, Do next week and Do later are always there. You can rename them.');
+  if (row.builtin) throw badRequest('Recently assigned, Do today, Next 7 days and Do later are always there. You can rename them.');
   await query(`delete from task_placement where agency_id = $1 and user_id = $2 and section_id = $3`, [ctx.agency.id, ctx.user.id, id]);
   await query(`delete from task_section where id = $1`, [id]);
 }
@@ -152,7 +156,7 @@ export function installMyTasks(): void {
     let sectionId = section?.id;
     if (!sectionId) {
       // Their sections are made the first time they open My tasks; make Recently assigned now so the task lands there.
-      const [made] = await query<{ id: string }>(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,'Recently assigned','recent',1000) on conflict (agency_id, user_id, builtin) do update set name = task_section.name returning id`, [event.ctx.agency.id, assignee]);
+      const [made] = await query<{ id: string }>(`insert into task_section (agency_id, user_id, name, builtin, position) values ($1,$2,'Recently assigned','recent',3500) on conflict (agency_id, user_id, builtin) do update set name = task_section.name returning id`, [event.ctx.agency.id, assignee]);
       sectionId = made!.id;
     }
     await query(`insert into task_placement (agency_id, user_id, task_id, section_id, position, placed_at, by_person) values ($1,$2,$3,$4,$5,$6, false)

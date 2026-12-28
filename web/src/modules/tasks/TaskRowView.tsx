@@ -8,13 +8,21 @@ import { App, Button, Tag, Tooltip, Dropdown, Input } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
-import { useCallback, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { act } from '../documents/api';
 import { useMeta } from '../../lib/meta';
-import { dueWords } from '../../lib/format';
+import { count, dueWords } from '../../lib/format';
+import { Face } from '../../ui/Face';
 import { useSize } from '../../ui/size';
 import { describeRepeat, sourceLabel, type TaskRow } from './taskUtils';
+
+/** The list stands beside the open task: its rows are as narrow as on a phone. */
+export const BesideTask = createContext<{ on: boolean; first: (id: string | null) => void }>({ on: false, first: () => undefined });
+/** Rows as narrow as a phone's: on a phone, and beside the open task. */
+export const useNarrow = () => { const { on } = useContext(BesideTask); return useSize() === 'phone' || on; };
+/** Says which task leads the list, so that it stands open beside it before anybody chose one. */
+export function useLeading(id: string | null | undefined) { const { first } = useContext(BesideTask); useEffect(() => { if (id !== undefined) first(id); }, [id, first]); }
 
 export function useTaskActions(onOpen: (id: string) => void) {
   const { message } = App.useApp();
@@ -75,14 +83,18 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const rename = () => { const next = naming?.trim(); setNaming(null); if (!next || next === task.subject) return; const before = task.subject; void actions.patch(task, { subject: next }).then(() => actions.undoable('Renamed', () => void actions.patch(task, { subject: before }, 'Name restored'))); };
   const done = task.status === 'done';
   const waiting = useWaiting().has(task.id);
-  const subs = useSubtasks()[task.id];
+  const subs = useSubtasks()[task.id]; const isNew = !done && (task as { _new?: boolean })._new === true;
   const overdue = !done && task.due_date && task.due_date < today;
   // On a phone (after Attio's tasks) the date and the member stand right under the title; the date is changed in the task's panel.
-  const phone = useSize() === 'phone';
+  const small = useSize() === 'phone'; const phone = useNarrow(); const beside = phone && !small;
   const due = dueWords(task.due_date, today, true);
+  // How late says more than the day alone: it differs from row to row.
+  const lateBy = overdue ? `${count(dayjs(today).diff(dayjs(task.due_date), 'day'), 'day')} late` : null;
   const labels = (task._labels ?? {}) as Record<string, string | null>;
   const from = sourceLabel(task.source);
   const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
+  // Whose it is stands with the work: the face before it and the name under it, so that a list is read by its people.
+  const who = showAssignee ? (task.assignee_id ? personName(task.assignee_id) : 'Unassigned') : task.member_id ? labels.member_id ?? 'Member' : null;
   const priority = task.priority && task.priority !== 'normal' ? option('priority', task.priority) : null;
   return (
     <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}${selected ? ' is-selected' : ''}`} {...draggableProps}>
@@ -92,24 +104,27 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
       ) : <span className="tk-check-gap" aria-hidden />}
+      {!small && <span className="tk-face" aria-hidden>{who && who !== 'Unassigned' ? <Face name={who} /> : <span className="tk-mark"><Icon name={(category?.icon as IconName | undefined) ?? (from ? 'automation' : 'person')} size={16} /></span>}</span>}
       <span className="tk-name l-mid l-flex l-g4 l-min0">
       {naming !== null ? <Input size="small" className="tk-main" autoFocus value={naming} maxLength={300} onChange={(e) => setNaming(e.target.value)} onPressEnter={rename} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setNaming(null); } }} aria-label={`Name of ${task.subject}`} /> : <button type="button" className="tk-main" aria-pressed={selected}
         onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
         onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
-        <span className="tk-subject l-cut" title={task.subject}>{task.subject}</span>
+        <span className="tk-subject l-cut" title={task.subject}>{task.subject.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011')}</span>
         <span className="tk-meta">
-          {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}{task.due_time ? `, ${dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}` : ''}</span>}
+          {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{done && task.completed_at ? `Completed ${dayjs(String(task.completed_at)).format('MMM D')}` : lateBy ?? due.words}{task.due_time && !done ? `, ${dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}` : ''}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}
+          {phone && isNew && <span className="tk-new">New</span>}
           {phone && waiting && <span className="tk-waiting">Waiting</span>}
-          {phone && priority && <span className="tk-priority-inline">{priority.label} priority</span>}
+          {phone && priority && <span className="tk-priority-inline">{priority.label}<span className="ss-sr-only"> priority</span></span>}
           {!phone && <>
+          {who && <span className="tk-who">{who}</span>}
+          {isNew && <span className="tk-new">New</span>}
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
-          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
+          {category && (category.color && category.color !== 'default' ? <Tag color={category.color} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag> : <span>{category.label}</span>)}
           {from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
           {priority && <span className="tk-priority-inline">{priority.label} priority</span>}
-          {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
           {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
@@ -117,7 +132,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           </>}
         </span>
       </button>}
-      {naming === null && <Button size="small" type="text" className="tk-row-edit" icon={<EditOutlined />} aria-label={`Rename ${task.subject}`} onClick={() => setNaming(task.subject)} />}
+      {naming === null && !beside && <Button size="small" type="text" className="tk-row-edit" icon={<EditOutlined />} aria-label={`Rename ${task.subject}`} onClick={() => setNaming(task.subject)} />}
       </span>
       <span className="tk-priority-cell">
         <Dropdown trigger={['click']} menu={{ selectedKeys: [task.priority ?? 'normal'], items: (picklist('priority')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label })), onClick: ({ key }) => { const before = task.priority; void actions.patch(task, { priority: key }).then(() => actions.undoable('Priority changed', () => void actions.patch(task, { priority: before }, 'Priority restored'))); } }}>
@@ -125,12 +140,13 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         </Dropdown>
       </span>
       {/* No clear button on the row: one stray click must not wipe a deadline. A date is removed in the task's panel. */}
-      {!phone && <DatePicker
+      {!phone && <span className="tk-day"><DatePicker
         size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false} suffix={null}
         value={task.due_date ? dayjs(task.due_date) : null}
         onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}
-      />}
+      />{lateBy && <small>{lateBy}</small>}</span>}
+      {small && who && who !== 'Unassigned' && <span className="tk-face" aria-hidden><Face name={who} /></span>}
       {trailing}
     </div>
   );

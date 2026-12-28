@@ -100,7 +100,12 @@
 /* Shared steps: a page uses these names and types no number of its own. */
 :root {
   --ss-2: 2px;
-  --ss-weight-plain: 400; --ss-weight-medium: 500; --ss-weight-title: 650; --ss-weight-bold: 700;
+  /* Rooms outside the steps of 4: a hairline that keeps two lines apart (1), and the wider ones that put words clear of a sign, a face or a button that lies over them (40 to 64; 44 is a finger). */
+  --ss-1: 1px; --ss-40: 40px; --ss-44: 44px; --ss-56: 56px; --ss-64: 64px;
+  /* Sizes on paper and on the picture of a page that is filled in or signed: they are measured on the sheet, not on the screen, so the eight sizes do not hold there. */
+  --ss-print-5-5pt: 5.5pt; --ss-print-8pt: 8pt; --ss-print-9pt: 9pt; --ss-print-10pt: 10pt; --ss-print-11pt: 11pt; --ss-print-12pt: 12pt; --ss-print-22pt: 22pt; --ss-print-30pt: 30pt; --ss-print-7px: 7px; --ss-print-8-5px: 8.5px; --ss-print-9px: 9px; --ss-print-15px: 15px; --ss-print-17px: 17px; --ss-print-20px: 20px; --ss-print-32px: 32px;
+  --ss-weight-plain: 400; --ss-weight-medium: 500; --ss-weight-bold: 700;
+  --ss-weight-title: 650;
   --ss-radius-tight: 6px; --ss-radius-box: 8px; --ss-radius-panel: 12px;
   --ss-motion-quick: 0.12s;
   /* Layers, from just above its neighbour (1) to above everything (5000). Ant Design's own dialogs and menus stand between 1000 and 1100. */
@@ -108,8 +113,19 @@
   /* Widths that several screens share */
   --ss-w-110: 110px; --ss-w-120: 120px; --ss-w-130: 130px; --ss-w-140: 140px; --ss-w-150: 150px; --ss-w-160: 160px; --ss-w-170: 170px; --ss-w-180: 180px; --ss-w-190: 190px; --ss-w-200: 200px; --ss-w-220: 220px; --ss-w-240: 240px; --ss-w-260: 260px; --ss-w-280: 280px; --ss-w-300: 300px; --ss-w-320: 320px; --ss-w-340: 340px; --ss-w-360: 360px; --ss-w-420: 420px; --ss-w-460: 460px; --ss-w-520: 520px; --ss-w-560: 560px; --ss-w-640: 640px; --ss-w-760: 760px; --ss-w-860: 860px; --ss-w-960: 960px;
   /* Columns that several screens share */
-  --ss-cols-one: minmax(0, 1fr); --ss-cols-two: repeat(2, minmax(0, 1fr)); --ss-cols-know: minmax(0, 1fr) var(--ss-menu-card); --ss-cols-three: repeat(3, minmax(0, 1fr)); --ss-cols-four: repeat(4, minmax(0, 1fr)); --ss-cols-week: repeat(7, minmax(0, 1fr)); --ss-cols-text-end: minmax(0, 1fr) auto; --ss-cols-sign-text: auto minmax(0, 1fr); --ss-cols-sign-text-end: auto minmax(0, 1fr) auto; --ss-cols-text-ends: minmax(0, 1fr) auto auto; --ss-cols-halves: minmax(0, 1fr) minmax(0, 1fr); --ss-cols-halves-end: minmax(0, 1fr) minmax(0, 1fr) auto; --ss-cols-two-three: minmax(0, 2fr) minmax(0, 3fr); --ss-cols-whole: 1fr; --ss-cols-pair: 1fr 1fr; --ss-cols-fill-end: 1fr auto; --ss-cols-list-detail: 280px minmax(0, 1fr); --ss-cols-label-value: 120px minmax(0, 1fr); --ss-cols-two-one: minmax(0, 2fr) minmax(0, 1fr); --ss-cols-label-pick: minmax(0, 1fr) 176px; --ss-cols-two-three-sign: minmax(0, 2fr) minmax(0, 3fr) var(--ss-touch); --ss-cols-places: var(--ss-places) minmax(0, 1fr); --ss-cols-beside: minmax(0, 1fr) minmax(0, var(--ss-beside));
-  --ss-cols-fill: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); --ss-cols-fit: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); --ss-cols-fill-wide: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); --ss-cols-fit-side: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); --ss-cols-fit-panel: repeat(auto-fit, minmax(min(100%, var(--ss-panel)), 1fr));
+  --ss-cols-one: minmax(0, 1fr); --ss-cols-two: repeat(2, minmax(0, 1fr)); --ss-cols-three: repeat(3, minmax(0, 1fr)); --ss-cols-four: repeat(4, minmax(0, 1fr)); --ss-cols-week: repeat(7, minmax(0, 1fr)); --ss-cols-text-end: minmax(0, 1fr) auto; --ss-cols-sign-text: auto minmax(0, 1fr); --ss-cols-sign-text-end: auto minmax(0, 1fr) auto; --ss-cols-text-ends: minmax(0, 1fr) auto auto; --ss-cols-halves: minmax(0, 1fr) minmax(0, 1fr); --ss-cols-halves-end: minmax(0, 1fr) minmax(0, 1fr) auto; --ss-cols-two-three: minmax(0, 2fr) minmax(0, 3fr); --ss-cols-whole: 1fr; --ss-cols-pair: 1fr 1fr; --ss-cols-fill-end: 1fr auto; --ss-cols-list-detail: 280px minmax(0, 1fr); --ss-cols-label-value: 120px minmax(0, 1fr);
+  /* Layouts that pages share. A name says what stands in the columns, not where it is used. */
+  --ss-cols-menu-detail: 220px minmax(0, 1fr); --ss-cols-list-wide: minmax(280px, 340px) minmax(0, 1fr);
+  --ss-cols-label-short: 96px minmax(0, 1fr); --ss-cols-label-wide: 160px minmax(0, 1fr);
+  --ss-cols-mark-text: var(--ss-16) minmax(0, 1fr); --ss-cols-icon-text: var(--ss-20) minmax(0, 1fr); --ss-cols-wide-icon-text: 28px minmax(0, 1fr);
+  --ss-cols-main-side: minmax(0, 1fr) var(--ss-side); --ss-cols-main-aside: minmax(0, 1fr) 220px;
+  --ss-cols-row-action: minmax(0, 1fr) var(--ss-32); --ss-cols-row-touch: minmax(0, 1fr) 44px;
+  /* As many boxes side by side as fit. "fit" lets a few of them take the whole line, "fill" keeps their width. */
+  --ss-cols-fit-s: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); --ss-cols-fit-m: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); --ss-cols-fit-l: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  --ss-cols-fill-s: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); --ss-cols-fill-m: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); --ss-cols-fill-l: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  /* A list of work: a sign to tick, the face, the work, how pressing, its day, the menu. Narrow leaves out how pressing. */
+  --ss-cols-work: var(--ss-control) 36px minmax(0, 1fr) 6rem 7rem 32px; --ss-cols-work-pick: var(--ss-control) var(--ss-cols-work); --ss-cols-work-narrow: var(--ss-control) 36px minmax(0, 1fr) auto 7rem 32px; --ss-cols-work-pick-narrow: var(--ss-control) var(--ss-cols-work-narrow); --ss-cols-name-do: 14rem minmax(0, 1fr) auto; --ss-cols-label-value-small: 6rem minmax(0, 1fr); --ss-cols-list-open: 400px minmax(0, 1fr); --ss-cols-month: repeat(21, minmax(var(--ss-24), 1fr)); --ss-cols-list-days: minmax(300px, 26rem) minmax(0, 1fr); --ss-cols-load: minmax(200px, 1.2fr) minmax(90px, 0.8fr) minmax(0, 3fr); --ss-list-top: 172px; --ss-day-tile: 60px; --ss-pile: 240px;
+  --ss-cols-know: minmax(0, 1fr) var(--ss-menu-card); --ss-cols-two-one: minmax(0, 2fr) minmax(0, 1fr); --ss-cols-label-pick: minmax(0, 1fr) 176px; --ss-cols-two-three-sign: minmax(0, 2fr) minmax(0, 3fr) var(--ss-touch); --ss-cols-places: var(--ss-places) minmax(0, 1fr); --ss-cols-beside: minmax(0, 1fr) minmax(0, var(--ss-beside)); --ss-cols-fill: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); --ss-cols-fit: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); --ss-cols-fill-wide: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); --ss-cols-fit-side: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); --ss-cols-fit-panel: repeat(auto-fit, minmax(min(100%, var(--ss-panel)), 1fr));
   /* Colors that do not change with the look: shades and lights over pictures and video, paper that is printed, the hues of file kinds and signers, pens */
   --ss-shade-4: rgba(0, 0, 0, 0.04); --ss-shade-6: rgba(0, 0, 0, 0.06); --ss-shade-8: rgba(0, 0, 0, 0.08); --ss-shade-45: rgba(0, 0, 0, 0.45); --ss-shade-65: rgb(0 0 0 / 65%); --ss-shade-96: rgba(0, 0, 0, 0.96); --ss-light-16: rgba(255, 255, 255, 0.16); --ss-light-35: rgba(255, 255, 255, 0.35); --ss-light-72: rgba(255, 255, 255, 0.72); --ss-light-80: rgba(255, 255, 255, 0.8); --ss-mark-gold: rgba(250, 173, 20, 0.28); --ss-mark-green: rgba(82, 196, 26, 0.1); --ss-paper-ink: #111; --ss-paper-text: #333; --ss-paper-rule: #999; --ss-paper-edge: #bbb; --ss-paper-fill: #eef1f5; --ss-paper-line: #c9d1dc; --ss-paper-quiet: #5b6b80; --ss-paper-marked: #fff7e6; --ss-paper-off: #f5f5f5; --ss-paper-off-line: #e6e6e6; --ss-paper-off-edge: #bfbfbf; --ss-hue-gray-7: #595959; --ss-hue-gray-6: #8c8c8c; --ss-hue-red-7: #cf1322; --ss-hue-magenta-7: #c41d7f; --ss-hue-magenta-8: #9e1068; --ss-hue-magenta-6: #eb2f96; --ss-hue-purple-7: #531dab; --ss-hue-purple-8: #391085; --ss-hue-purple-6: #722ed1; --ss-hue-blue-7: #0958d9; --ss-hue-blue-8: #003eb3; --ss-hue-blue-6: #1677ff; --ss-hue-green-7: #389e0d; --ss-hue-green-8: #237804; --ss-hue-green-6: #52c41a; --ss-hue-volcano-7: #d4380d; --ss-hue-gold-7: #d48806; --ss-hue-gold-9: #613400; --ss-hue-orange-7: #d46b08; --ss-hue-orange-8: #ad4e00; --ss-hue-orange-6: #fa8c16; --ss-hue-cyan-7: #08979c; --ss-hue-cyan-8: #006d75; --ss-hue-cyan-6: #13c2c2; --ss-signature-ink: #0b1a5c; --ss-alarm-red: #b42318; --ss-pen-ink: #1f2937; --ss-pen-blue: #1d4ed8; --ss-pen-red: #b91c1c; --ss-pen-green: #15803d; --ss-pen-amber: #b45309; --ss-pen-purple: #7e22ce;
 }
@@ -462,6 +478,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-picker .ant-picker-suffix { color: var(--ant-color-text-tertiary); }
 
 .ss-contents { display: contents; }
+/* A box: a card, a panel or a sheet that stands on the page. Every screen gives it this one class; what is its own (room, size, state) stays with the screen. */
+.ss-box { border: 1px solid var(--ss-line); border-radius: var(--ss-radius-large); background: var(--ss-surface); }
 .ss-card-title { display: none; }
 .ss-stack .ss-card-title { display: block; margin-bottom: var(--ss-2); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); color: var(--ant-color-text); }
 /* The card already carries the member's name as its title. */
@@ -1627,20 +1645,20 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
 
 /* What is in the way on Home is a card like the others (the other pages take it with their own redesign): a round sign that carries the color, what it is, one line under it, and at the right what to do. */
-.hm-page > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
-.hm-page > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), .hm-page > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
-.hm-page > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
-.hm-page > .pg-notice, .hm-page > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-.hm-page > .pg-notice li { gap: var(--ss-16); padding-block: var(--ss-12); }
-.hm-page > .pg-notice li + li { border-top: 1px solid var(--ss-line); }
-.hm-page > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); margin: 0; padding: var(--ss-8); border-radius: 50%; background: var(--ss-info-bg); }
-.hm-page > .pg-notice li.is-warn > .ss-icon { background: var(--ss-warn-bg); }
-.hm-page > .pg-notice li.is-bad > .ss-icon { background: var(--ss-bad-bg); }
-.hm-page > .pg-notice li > div:first-of-type { flex: 1 1 0; }
-.hm-page > .pg-notice b { font-size: var(--ss-text-section); }
-.hm-page > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
-@media (max-width: 1100px) { .hm-page > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } .hm-page > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } .hm-page > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
-@media (max-width: 600px) { .hm-page > .pg-notice, .hm-page > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } .hm-page > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } .hm-page > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }
+:is(.hm-page, .tk-page) > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
+:is(.hm-page, .tk-page) > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), :is(.hm-page, .tk-page) > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+:is(.hm-page, .tk-page) > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
+:is(.hm-page, .tk-page) > .pg-notice, :is(.hm-page, .tk-page) > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:is(.hm-page, .tk-page) > .pg-notice li { gap: var(--ss-16); padding-block: var(--ss-12); }
+:is(.hm-page, .tk-page) > .pg-notice li + li { border-top: 1px solid var(--ss-line); }
+:is(.hm-page, .tk-page) > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); margin: 0; padding: var(--ss-8); border-radius: 50%; background: var(--ss-info-bg); }
+:is(.hm-page, .tk-page) > .pg-notice li.is-warn > .ss-icon { background: var(--ss-warn-bg); }
+:is(.hm-page, .tk-page) > .pg-notice li.is-bad > .ss-icon { background: var(--ss-bad-bg); }
+:is(.hm-page, .tk-page) > .pg-notice li > div:first-of-type { flex: 1 1 0; }
+:is(.hm-page, .tk-page) > .pg-notice b { font-size: var(--ss-text-section); }
+:is(.hm-page, .tk-page) > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
+@media (max-width: 1100px) { :is(.hm-page, .tk-page) > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } :is(.hm-page, .tk-page) > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } :is(.hm-page, .tk-page) > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
+@media (max-width: 600px) { :is(.hm-page, .tk-page) > .pg-notice, :is(.hm-page, .tk-page) > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } :is(.hm-page, .tk-page) > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } :is(.hm-page, .tk-page) > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }
 
 /* ==== 3. The soft finish ==== */
 /* The soft finish of the shared parts (FINISH in theme.ts; follows Linear's phone and desktop apps). Every rule begins with the mark
@@ -2020,6 +2038,8 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 .l-left { justify-items: start; }
 .l-one { grid-template-columns: var(--ss-cols-one); }
 .l-two { grid-template-columns: var(--ss-cols-two); }
+/* as many equal columns as --n says (days of a week, people of a calendar) */
+.l-n { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
 .l-span { grid-column: 1 / -1; }
 .l-grow { flex: 1; }
 .l-fixed { flex: none; }
@@ -2061,3 +2081,103 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 .l-preline { white-space: pre-line; }
 .l-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .l-press { cursor: pointer; }
+
+/* ==== 6. A list of work ====
+   The one large line over it, its days, and its panel made of cards. The rows stand in tasks.css. */
+:root .tk-page .tk-card { position: relative; gap: var(--ss-16); padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:root .tk-drawer .ant-drawer-body { padding: var(--ss-8) var(--ss-24) var(--ss-24); }
+:root .tk-drawer .ant-drawer-header { border-bottom: 0; }
+:root .tk-drawer .ant-drawer-footer { position: relative; z-index: var(--ss-layer-2); padding: var(--ss-12) var(--ss-16) var(--ss-16); border-top: 0; box-shadow: var(--ss-shadow-lift); }
+:root .tk-part { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); min-width: 0; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:root .tk-part .tk-detail-title.ant-input { padding: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); }
+@media (min-width: 601px) {
+  :root .tk-page .tk-due.ant-picker { padding: 0 var(--ss-4); border-radius: var(--ss-radius); }
+  :root .tk-page .tk-due.ant-picker:hover { background: var(--ss-surface-sunken); }
+}
+@media (max-width: 600px) {
+  :root .tk-page .tk-filter-button.ant-btn { position: relative; flex: none; width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-radius: 50%; background: var(--ss-surface-raised); color: var(--ss-ink); }
+  :root .tk-page .tk-row-wait > .tk-wait-act a > .ant-btn { height: var(--ss-32); padding-inline: 0; }
+  :root .tk-drawer .ant-drawer-body { padding: var(--ss-4) var(--ss-20) var(--ss-24); }
+}
+/* The list and the open task side by side (Asana, Lightfield): two sheets of one height, each scrolling by itself. */
+:root .tk-page .tk-layout.is-beside { display: grid; grid-template-columns: var(--ss-cols-list-open); gap: var(--ss-16); align-items: stretch; height: calc(100dvh - var(--ss-list-top)); margin-top: var(--ss-16); }
+:root .tk-beside, :root .tk-pane { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+:root .tk-pane { position: relative; padding: var(--ss-32); }
+:root .tk-paper .tk-part { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+:root .tk-paper .tk-part.tk-work { padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
+:root .tk-paper .tk-part.tk-work .ant-btn.ant-btn-default, :root .tk-paper .tk-part.tk-work .ant-btn.ant-btn-default:hover { height: var(--ss-control-touch); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-medium); box-shadow: none; }
+:root .tk-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(var(--ss-day-tile), 1fr); gap: var(--ss-8); margin-block: var(--ss-4) var(--ss-16); overflow-x: auto; }
+:root .tk-days > button { display: grid; justify-items: center; gap: var(--ss-2); padding: var(--ss-12) var(--ss-2); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ant-color-text-secondary); font-family: var(--ss-font); font-size: var(--ss-text-tag); white-space: nowrap; cursor: pointer; }
+:root .tk-days > button > b { font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+:root .tk-days > button.is-on, :root .tk-days > button.is-on > b { background: var(--ss-coral-fill); color: var(--ant-color-white); }
+:root .tk-causes { display: grid; gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
+:root .tk-causes > li { display: grid; grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-16); align-items: start; }
+:root .tk-causes b { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+:root .tk-causes p { margin: 0; color: var(--ss-ink); } :root .tk-causes small { display: block; margin-top: var(--ss-4); font-size: var(--ss-text-small); line-height: 1.6; color: var(--ant-color-text-secondary); }
+:root .tk-pane-do .ant-btn { height: var(--ss-control-touch); }
+:root .ss-page .tk-pane .tk-pane-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(.ant-btn-primary):not(.ant-btn-link) { border-color: transparent; background: var(--ss-surface-sunken); color: var(--ss-ink); box-shadow: none; }
+:root .tk-pane-do .ant-btn-icon-only.ant-btn { width: var(--ss-control-touch); border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
+:root .tk-paper .tk-part .ss-rich:not(:focus-within) { border-color: var(--ss-line); }
+/* A place to type is white with a line around it; gray is a card that holds something. Words in a task are read far more often than written: they stand as text, and the box with its signs comes when somebody writes. */
+:root .tk-detail .ss-rte { display: flex; flex-direction: column; border-color: var(--ant-color-border); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
+:root .tk-detail .ss-rte:focus-within { border-color: var(--ss-coral-fill); background: var(--ss-surface-raised); box-shadow: none; }
+:root .tk-detail .ss-rte-toolbar { order: 1; border-bottom: 0; } :root .tk-detail .ss-rte:not(:focus-within) > .ss-rte-toolbar { display: none; }
+:root .tk-detail .ss-rte-body { padding: var(--ss-12) var(--ss-16); }
+:root .tk-detail .ai-write .ss-rte:not(:focus-within) { background: none; } :root .tk-detail .ai-write .ss-rte:not(:focus-within) .ss-rte-body[data-empty='false'], :root .tk-detail .ai-write .ss-rte:not(:focus-within) .ss-rte-body:not([data-empty='true']) { min-height: 0; padding: 0; }
+:root .tk-detail .ai-write .ss-rte-body { max-height: none; }
+body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-color: transparent; background: none; color: var(--ss-ink); box-shadow: none; }
+:root .tk-paper .at-note:not(:focus-within, :has(.at-files)):has(.ss-rte-body[data-empty='true']) .ss-activity-composer-foot { display: none; }
+:root .tk-paper .at-note:not(:focus-within, :has(.at-files)) .ss-rte-body[data-empty='true'] { min-height: 0; }
+:root .tk-paper .at-note { margin-bottom: 0; }
+:root .tk-drawer .ant-drawer-extra .ant-btn-icon-only.ant-btn { width: var(--ss-control-touch); height: var(--ss-control-touch); border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
+:root .tk-people.ant-dropdown-menu { max-height: 60vh; overflow-y: auto; }
+:root .tk-cause-name { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); color: var(--ss-ink); }
+:root .tk-charges { margin: 0; padding: 0; list-style: none; }
+:root .tk-charges > li > * { display: grid; grid-template-columns: var(--ss-face) minmax(0, 1fr) auto auto; align-items: center; gap: var(--ss-12); width: 100%; padding: var(--ss-12) 0; border: 0; border-top: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; text-align: start; }
+:root .tk-charges > li > :is(a, button):hover b { color: var(--ss-coral-text); } :root .tk-charges b { display: block; font-weight: var(--ss-weight-medium); }
+:root .tk-charges small, :root .tk-charge-to { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+:root .tk-told .ss-richtext > p > a:only-child { display: inline-flex; align-items: center; height: var(--ss-control-touch); margin-top: var(--ss-4); padding-inline: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-medium); text-decoration: none; }
+
+/* A short form (`ss-lines` on the form's panel): what it is about in large words without a box (`ss-ask`), then its facts as lines of one soft card (`ss-facts`), name left and value right. */
+:root .ss-form-drawer.ss-lines .ss-ask { margin-bottom: var(--ss-24); } :root .ss-lines .ss-ask .ant-form-item-label { padding-bottom: 0; }
+:root .ss-lines .ss-ask :is(.ant-select, .ant-select-selector) { padding: 0; border-color: transparent; background: none; box-shadow: none; outline: 0; height: auto; }
+:root .ss-form-drawer.ss-lines .ss-ask :is(.ant-select, .ant-select-selector):is(:focus-within, .ant-select-focused) { border-color: transparent; box-shadow: none; outline: 0; }
+:root .ss-lines .ss-ask :is(input, .ant-select-placeholder) { padding: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-strong); }
+:root .ss-facts { margin-bottom: var(--ss-16); padding: var(--ss-4) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
+:root .ss-form-drawer.ss-lines .ss-facts > .ant-form-item { margin: 0; padding-block: var(--ss-4); } :root .ss-lines .ss-facts .ant-picker { width: 100%; } :root .ss-facts > .ant-form-item + .ant-form-item { border-top: 1px solid var(--ss-line); }
+:root .ss-lines .ss-facts .ant-form-item-row { display: grid; grid-template-columns: var(--ss-cols-label-value); align-items: center; }
+:root .ss-lines .ss-facts .ant-form-item-label { padding: 0; }
+:root .ss-lines .ss-facts :is(.ant-select, .ant-select-selector, .ant-picker, .ant-input, .ant-input-affix-wrapper) { border-color: transparent; background: none; box-shadow: none; }
+:root .ss-lines .ss-facts :is(.ant-select, .ant-picker):is(:focus-within, .ant-select-focused, .ant-picker-focused) { background: var(--ss-surface-raised); border-color: var(--ss-coral-fill); }
+@media (min-width: 601px) { :root .ss-lines .ss-facts .ant-form-item-row { grid-template-columns: var(--ss-cols-label-wide); } }
+/* A place to type is white with a line around it and says what goes in it; gray is a card that holds rows. What it is about and its description share one box (`ss-ask-box`; Todoist). */
+:root .ss-lines .ss-ask-box { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-20); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); } :root .ss-lines .ss-ask-box:focus-within { border-color: var(--ss-coral-fill); }
+:root .ss-form-drawer.ss-lines .ss-ask-box > .ant-form-item { margin: 0; } :root .ss-lines .ss-ask-box textarea.ant-input { padding: 0; border-color: transparent; border-radius: 0; background: none; box-shadow: none; }
+:root .ss-fact-name { display: inline-flex; align-items: center; gap: var(--ss-12); white-space: nowrap; } :root .ss-fact-name > .ss-icon { color: var(--ss-coral-text); }
+
+/* A short panel on a phone (`useShortPanel`): it comes from below, as high as what is in it, and the page stays visible behind it. */
+:root .ss-from-below .ant-drawer-content-wrapper { height: auto !important; max-height: 88dvh; box-shadow: none; } :root .ss-from-below .ant-drawer-section { max-height: 88dvh; border-start-start-radius: var(--ss-radius-tray); border-start-end-radius: var(--ss-radius-tray); }
+:root .ss-from-below .ant-drawer-body { padding-bottom: var(--ss-8); } :root .ss-from-below .ant-drawer-header { padding-block: var(--ss-20) var(--ss-12); } :root .ss-from-below .ant-drawer-footer { padding-bottom: calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); }
+
+/* The facts of an open task: one to a line. On a computer what it is stands right beside its name, a person with their face (Asana); the box shows itself when somebody points at it. On a phone the two stand at the card's edges with a line between the facts. */
+:root .tk-paper .tk-fields { grid-template-columns: var(--ss-cols-one); gap: 0; } :root .tk-paper .tk-fields > div { display: grid; grid-template-columns: var(--ss-cols-label-value); gap: var(--ss-16); align-items: center; min-height: var(--ss-control-touch); box-sizing: border-box; }
+:root .tk-paper .tk-fields dt { font-size: inherit; } :root .tk-paper .tk-fields dd { min-width: 0; color: var(--ss-ink); font-weight: var(--ss-weight-medium); text-wrap: pretty; overflow-wrap: anywhere; } :root .tk-paper .tk-fields dd a { color: var(--ss-ink); text-decoration: underline; text-underline-offset: 3px; }
+:root .tk-paper .tk-fields dd :is(.ant-select, .ant-picker, .ant-input-number) { width: 100%; max-width: 20rem; font-size: inherit; font-weight: inherit; } :root .tk-paper .tk-fields dd :is(.ant-select, .ant-picker):not(:hover, :focus-within, .ant-select-open) { padding-inline: 0; } :root .tk-paper .tk-fields dd :is(.ant-picker-suffix, .ant-select-suffix) { display: none; } :root .tk-paper .tk-fields dd :is(.ant-select-content, .ant-picker-input > input) { font-size: inherit; font-weight: inherit; }
+:root .tk-paper .tk-fields dd .tk-lookup { justify-content: flex-start; } :root .tk-paper .tk-fields dd .tk-lookup > :first-child { flex: 0 1 auto; } :root .tk-paper .tk-fields dd .tk-lookup .tk-field.ant-select { width: auto; } .tk-person { display: inline-flex; align-items: center; gap: var(--ss-8); }
+@media (max-width: 600px) {
+  :root .tk-paper .tk-fields > div { grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-24); min-height: var(--ss-48); padding-block: var(--ss-4); } :root .tk-paper .tk-fields > div + div { border-top: 1px solid var(--ss-line); }
+  :root .tk-paper .tk-fields dd { display: grid; justify-items: end; font-weight: var(--ss-weight-plain); text-align: end; text-wrap: balance; } :root .tk-paper .tk-fields dd :is(.ant-select, .ant-picker, .ant-input-number) { padding-inline-end: 0; }
+  :root .tk-paper .tk-fields dd :is(.ant-select-content, .ant-select-content-value, .ant-select-placeholder, .ant-picker-input > input) { justify-content: flex-end; text-align: end; } :root .tk-paper .tk-fields dd :is(.ant-select-content, .ant-select-content-value) { margin-inline-end: 0; padding-inline-end: 0; } :root .tk-paper .tk-fields dd .tk-lookup { justify-content: flex-end; } .tk-person > .ss-face, .tk-person > .ant-avatar { display: none; }
+}
+:root .tk-paper .pg-fold > button > b > .ss-icon { display: none; }
+
+/* An open task on a phone: gray ground, and on it a card with what to do, one with the person, one with the facts, one with what was said (Todoist). */
+@media (max-width: 600px) {
+  :root .tk-drawer.tk-paper :is(.ant-drawer-header, .ant-drawer-body) { background: var(--ss-surface-sunken); } :root .tk-drawer .ant-drawer-footer { background: var(--ss-surface-raised); } :root .tk-drawer.tk-paper .tk-detail { gap: var(--ss-12); } :root .tk-drawer .ant-drawer-body { padding-inline: var(--ss-16); }
+  :root .tk-drawer.tk-paper .tk-detail > :is(.tk-part, .tk-part.tk-work, .pg-folds) { padding: var(--ss-20); border: 0; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+  :root .tk-drawer.tk-paper .tk-part.tk-work > .tk-needs { flex: 1 1 100%; padding-top: var(--ss-4); border-top: 1px solid var(--ss-line); } :root .tk-page > .pg-notice.pg-notice li { display: flex; flex-wrap: nowrap; align-items: center; } :root .tk-page > .pg-notice.pg-notice li > div:first-of-type { flex: 1 1 0; } :root .tk-page > .pg-notice.pg-notice li > .pg-notice-do { margin: 0; }
+  body:has(.tk-phone) .fr-top:not(.is-looking)::before { content: ''; position: absolute; inset: 100% 0 auto; height: var(--ss-20); background: linear-gradient(var(--ss-surface-sunken) 45%, transparent); pointer-events: none; z-index: var(--ss-layer-under-1); }
+  :root .tk-drawer .tk-told .ss-richtext { line-height: 1.45; } :root .tk-drawer.tk-paper .tk-detail > .pg-folds.pg-folds { padding-block: var(--ss-4); } :root .tk-drawer .pg-folds > .pg-fold:last-child { border-bottom: 0; } :root .tk-drawer .pg-fold > button { min-height: 3.5rem; } :root .tk-drawer .pg-fold .tk-part { padding: 0; }
+  :root .tk-paper .pg-fold > button > b > .ss-icon { display: inline-block; margin-inline-end: var(--ss-12); color: var(--ss-coral-text); vertical-align: middle; }
+  :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default, :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default:hover { border-color: var(--ss-edge); background: var(--ss-surface-raised); color: var(--ss-ink); }
+}
