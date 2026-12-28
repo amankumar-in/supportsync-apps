@@ -1,10 +1,10 @@
 /* The care plan as a document (modules/clinical/careplan). The editor's own page is in document.css. */
 .pl { --pl-who: 132px; --pl-by: 112px; --pl-status: 116px; --pl-more: 28px; }
-.pl-embedded { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-bottom: var(--ss-16); }
-.pl-embedded h2 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; }
 .pl-lock { display: flex; align-items: center; gap: var(--ss-8); min-height: 44px; margin: 0 0 var(--ss-16); border-block: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
 .pl-lock > .ant-btn { margin-inline-start: auto; color: var(--ss-ink); font-weight: 500; }
 .pl-lock > .ss-icon { flex: none; }
+/* A second line of a short text. */
+.pl-line { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .pl-mode { flex: none; margin-inline-start: var(--ss-8); }
 .pl-unsaved { display: inline-flex; align-items: center; gap: var(--ss-4); color: var(--ss-warn); font-weight: 600; }
 
@@ -168,22 +168,22 @@
 @media print { .pl-lock, .pl-more, .pl-add, .pl-do { display: none; } }
 
 /* Starting a plan, and the templates */
-.pl-form { max-width: 60rem; }
-.pl-form .ant-form-item:last-child { margin-bottom: 0; }
-.pl-choose .ai-changes > li:first-child { border-top: 1px solid var(--ss-line); }
 .pl-about { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--ss-16) var(--ss-32); margin: 0 0 var(--ss-24); }
 .pl-about dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .pl-about dd { margin: 0; color: var(--ss-ink); }
 
 /* The goals that the assessment suggests (GoalChoices): the goal at the left, its first tasks at the right; under each other on a phone. */
-.gc-when { margin: var(--ss-24) 0 0; color: var(--ant-color-text-secondary); }
-.gc h2 { display: flex; align-items: center; gap: var(--ss-12); margin: var(--ss-32) 0 var(--ss-12); font-size: var(--ss-text-lead); font-weight: 600; color: var(--ss-ink); }
-.gc section:first-child h2 { margin-top: var(--ss-16); }
+.gc-when { margin: 0; padding-inline: var(--ss-4); color: var(--ant-color-text-secondary); }
+.gc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
+.gc .pg-panel > header h2 { display: flex; align-items: center; gap: var(--ss-12); }
+.gc .pg-panel > .pg-panel-body > ul > li:first-child { border-top: 0; }
+/* A goal with nothing at its side takes the whole width. */
+.gc .pg-panel-body > ul > .is-whole { grid-template-columns: 24px minmax(0, 1fr) 32px; }
 .gc-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--ss-coral-soft); color: var(--ss-coral-text); }
 .gc ul { list-style: none; margin: 0; padding: 0; }
-.gc section > ul > li { display: grid; grid-template-columns: 24px minmax(0, 5fr) 32px minmax(0, 6fr); gap: 0 var(--ss-12); padding: var(--ss-20) 0; border-top: 1px solid var(--ss-line); }
-.gc section > ul > li > .ant-checkbox-wrapper { align-self: start; margin-top: 2px; }
-.gc h3 { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; color: var(--ss-ink); }
+.gc .pg-panel-body > ul > li { display: grid; grid-template-columns: 24px minmax(0, 5fr) 32px minmax(0, 6fr); gap: 0 var(--ss-12); padding: var(--ss-20) 0; border-top: 1px solid var(--ss-line); }
+.gc .pg-panel-body > ul > li > .ant-checkbox-wrapper { align-self: start; margin-top: 2px; }
+.gc h3 { margin: 0; font-size: var(--ss-text-section); font-weight: 600; line-height: 1.4; color: var(--ss-ink); }
 .gc-goal > p { margin: var(--ss-4) 0 0; }
 .gc-from { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .gc .pl-tasks { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: start; gap: var(--ss-4); }
@@ -198,7 +198,7 @@
 .pl-task time { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }
 @media (hover: hover) { .pl-task:hover > span { text-decoration: underline; } }
 @media (max-width: 767px) {
-  .gc section > ul > li { grid-template-columns: 24px minmax(0, 1fr) 32px; }
+  .gc .pg-panel-body > ul > li { grid-template-columns: 24px minmax(0, 1fr) 32px; }
   .gc .pl-tasks { grid-column: 2 / -1; margin-top: var(--ss-12); }
   /* A task is removed in its own window here: fewer signs on a small screen. */
   .gc .pl-tasks .pl-x { display: none; }
@@ -227,15 +227,13 @@
 .pl-set { margin: var(--ss-16) 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
 .pl-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-24); }
 .pl-levels > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-12); }
-.pl-reviewers { display: grid; justify-items: start; gap: var(--ss-8); }
-.pl-reviewers > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: var(--ss-12); width: 100%; }
-.pl-reviewers .ant-form-item { margin-bottom: var(--ss-8); }
 .pl-thread.pl-thread { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .pl-threads td { vertical-align: top; }
 .pl-thread b { font-weight: 600; }
 .pl-thread span:not(.pl-open) { color: var(--ant-color-text-secondary); }
 @media (max-width: 600px) {
   .pl-funds li, .pl-levels { grid-template-columns: minmax(0, 1fr); }
-  .pl-reviewers > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
 }
 .pl-slide .ant-slider { margin-inline: var(--ss-12); }
+.pl-set-form { max-width: var(--ss-page-read); margin-bottom: var(--ss-16); }
+.pl-set-form .ant-form-item:last-child { margin-bottom: 0; }

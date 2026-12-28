@@ -23,7 +23,7 @@ export function RateModal({ goal, index, run, onClose }: { goal: GoalRow; index:
     <Modal open onCancel={onClose} title="Rate objective" okText="Save rating" confirmLoading={busy} onOk={() => void save()}>
       <p className="pl-about-it"><b>{o?.text}</b>{(o?.baseline || o?.target) && <span>{[o.baseline && `Baseline ${o.baseline}`, o.target && `Target ${o.target}`, o.measure && `Measured by ${o.measure}`].filter(Boolean).join('. ')}</span>}</p>
       <Form form={form} layout="vertical" initialValues={{ status: o?.status ?? 'not_started' }}>
-        <Form.Item name="status" label="Progress (%)" rules={[{ required: true, message: 'Progress is required.' }]}><Choose options={OBJECTIVE_STATUS} /></Form.Item>
+        <Form.Item name="status" label="Progress" rules={[{ required: true, message: 'Progress is required.' }]}><Choose options={OBJECTIVE_STATUS} /></Form.Item>
         <Form.Item name="value" label="Measured today"><Input maxLength={200} placeholder={o?.target ? `Target: ${o.target}` : undefined} /></Form.Item>
         <Form.Item name="note" label="Note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
       </Form>
@@ -84,27 +84,38 @@ function Paid({ fund, memberId, run, onClose }: { fund: FundRow; memberId: strin
       <p className="pl-about-it"><b>{formatMoney(fund.amount)} to {fund.vendor}</b></p>
       <Form form={form} layout="vertical" initialValues={{ paid_on: agencyToday() }}>
         <Form.Item name="paid_on" label="Date paid" rules={[{ required: true, message: 'Date paid is required.' }]}><DateInput /></Form.Item>
-        <Form.Item name="receipt_id" label="Receipt" extra={<Link to={`/o/member/${memberId}?tab=documents`}>Upload the receipt to the member’s documents</Link>}><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: memberId }]} /></Form.Item>
+        <Form.Item name="receipt_id" label="Receipt" extra={<Link to={`/o/member/${memberId}?tab=documents&add=file`}>Upload the receipt to the member’s documents</Link>}><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: memberId }]} /></Form.Item>
       </Form>
     </Modal>
   );
 }
+/** Each request for flexible funds in words, what this person may do about it, and the windows for that. The paper and the member's Care plan place show the same. */
+export function useFunds({ view, run }: { view: PlanView; run: Run }) {
+  const { can, meta, personName } = useMeta(); const label = usePickLabel(); const [open, setOpen] = useState<{ fund: FundRow; what: 'approved' | 'declined' | 'paid' } | null>(null);
+  const lines = view.funds.map((f) => {
+    const decide = f.status === 'requested' && can('notes.approve_funds') && f.requested_by !== meta.user.id; const pay = f.status === 'approved' && can('flex_fund.edit');
+    return {
+      id: f.id, title: `${formatMoney(f.amount)} to ${f.vendor}`, about: [label('flex_fund_category', f.category), f.purpose].filter(Boolean).join('. '), status: <Status tone={TONE[f.status] ?? 'none'}>{label('flex_fund_status', f.status)}</Status>, note: f.decision_note, receipt: f.receipt_id,
+      who: f.status === 'requested' ? `Requested by ${personName(f.requested_by)} on ${formatDate(f.requested_on)}` : f.status === 'paid' ? `Approved by ${f.approver_name}, paid ${formatDate(f.paid_on)}` : `${f.status === 'approved' ? 'Approved' : 'Declined'} by ${f.approver_name} on ${formatDateTime(f.approved_at)}`,
+      acts: decide ? <><Button data-saves size="small" onClick={() => setOpen({ fund: f, what: 'approved' })}>Approve</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'd', label: 'Decline', danger: true, onClick: () => setOpen({ fund: f, what: 'declined' }) }] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More actions for ${f.number}`} /></Dropdown></> : pay ? <Button size="small" onClick={() => setOpen({ fund: f, what: 'paid' })}>Mark paid</Button> : null,
+    };
+  });
+  const dialog = open && (open.what === 'paid' ? <Paid fund={open.fund} memberId={view.plan.member_id} run={run} onClose={() => setOpen(null)} /> : <Decide fund={open.fund} how={open.what} run={run} onClose={() => setOpen(null)} />);
+  return { lines, dialog };
+}
 /** On the paper only when there is an entry: most plans have none. A new one starts from the page's More menu. */
 export function Funds({ view, run }: { view: PlanView; run: Run }) {
-  const { can, meta, personName } = useMeta(); const label = usePickLabel(); const [open, setOpen] = useState<{ fund: FundRow; what: 'approved' | 'declined' | 'paid' } | null>(null); if (!view.funds.length) return null;
+  const { lines, dialog } = useFunds({ view, run }); if (!lines.length) return null;
   return (
     <section>
       <h2>Flexible funds</h2>
-      <ul className="pl-funds">{view.funds.map((f) => {
-        const decide = f.status === 'requested' && can('notes.approve_funds') && f.requested_by !== meta.user.id; const pay = f.status === 'approved' && can('flex_fund.edit');
-        return (
-          <li key={f.id}>
-            <div><b>{formatMoney(f.amount)} to {f.vendor}</b><span>{[label('flex_fund_category', f.category), f.purpose].filter(Boolean).join('. ')}</span></div>
-            <div><Status tone={TONE[f.status] ?? 'none'}>{label('flex_fund_status', f.status)}</Status><span>{f.status === 'requested' ? `Requested by ${personName(f.requested_by)} on ${formatDate(f.requested_on)}` : f.status === 'paid' ? `Approved by ${f.approver_name}, paid ${formatDate(f.paid_on)}` : `${f.status === 'approved' ? 'Approved' : 'Declined'} by ${f.approver_name} on ${formatDateTime(f.approved_at)}`}</span>{f.decision_note && <span>{f.decision_note}</span>}{f.receipt_id && <Link to={`/o/document/${f.receipt_id}`}>Receipt</Link>}</div>
-            <div className="pl-do">{decide && <><Button data-saves size="small" onClick={() => setOpen({ fund: f, what: 'approved' })}>Approve</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'd', label: 'Decline', danger: true, onClick: () => setOpen({ fund: f, what: 'declined' }) }] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More actions for ${f.number}`} /></Dropdown></>}{pay && <Button size="small" onClick={() => setOpen({ fund: f, what: 'paid' })}>Mark paid</Button>}</div>
-          </li>);
-      })}</ul>
-      {open && (open.what === 'paid' ? <Paid fund={open.fund} memberId={view.plan.member_id} run={run} onClose={() => setOpen(null)} /> : <Decide fund={open.fund} how={open.what} run={run} onClose={() => setOpen(null)} />)}
+      <ul className="pl-funds">{lines.map((f) => (
+        <li key={f.id}>
+          <div><b>{f.title}</b><span>{f.about}</span></div>
+          <div>{f.status}<span>{f.who}</span>{f.note && <span>{f.note}</span>}{f.receipt && <Link to={`/o/document/${f.receipt}`}>Receipt</Link>}</div>
+          <div className="pl-do">{f.acts}</div>
+        </li>))}</ul>
+      {dialog}
     </section>
   );
 }

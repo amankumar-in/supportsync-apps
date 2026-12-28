@@ -1,9 +1,9 @@
 // Correct a signed note, or take one out of the chart that should not be there. Precedent: Epic's note revision and "entered in error".
-import { Alert, App, Button, Form, Input, Modal, type MenuProps } from 'antd';
+import { App, Button, Form, Input, Modal, type MenuProps } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDateTime } from '../../../lib/format';
-import type { Situation } from '../../../ui/Page';
+import { Notice, type Situation } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import type { NoteRow, NoteView } from './data';
 
@@ -31,7 +31,7 @@ export function useCorrections(note: NoteRow, onDone: () => void, may?: NoteView
   const situation: Situation | null = note.status === 'entered_in_error' ? { tone: 'bad', title: 'Entered in error', why } : note.status === 'closed_unsigned' ? { tone: 'warn', title: 'Closed, never signed', why } : note.status === 'superseded' && note.superseded_by_id ? { tone: 'warn', title: 'Replaced by a corrected note', action: go(note.superseded_by_id, 'Open corrected note') } : note.corrects_id ? { tone: 'info', title: `Corrects note ${note._labels?.corrects_id ?? ''}`, why: note.correction_reason, action: go(note.corrects_id, 'Open signed note') } : null;
   const dialog = (
     <Modal open={Boolean(open)} title={open && `${TEXT[open].title}: ${note.number}`} okText={open && TEXT[open].ok} okButtonProps={{ danger: open !== 'correct' }} confirmLoading={busy} onCancel={() => setOpen(null)} onOk={() => form.submit()} destroyOnHidden>
-      {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}<p>{open && TEXT[open].says}</p>
+      <Notice of={[problem && { tone: 'bad', title: problem }]} /><p>{open && TEXT[open].says}</p>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v as { reason: string })}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item></Form>
     </Modal>
   );

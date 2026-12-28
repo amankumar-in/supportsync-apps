@@ -1,7 +1,7 @@
 // Drawers and dialogs that add or change parts of a care plan: goals, actions, care team members, progress and the member's signature.
-import { DeleteOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Slider, Switch, Typography, Upload } from 'antd';
+import { App, Button, Checkbox, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Slider, Switch, Upload } from 'antd';
+import { Icon } from '../../../ui/Icon';
 import { useEffect, useState, type ReactNode } from 'react';
 import dayjs from 'dayjs';
 import { formatDate } from '../../../lib/format';
@@ -11,6 +11,7 @@ import { DateInput, ListWords, LookupInput, PicklistInput, UserInput } from '../
 import { cPost, errorText } from '../api';
 import { uploadFile } from '../../documents/api';
 import { Choose, searchBox } from '../../../ui/Choose';
+import { Notice } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { OBJECTIVE_STATUS, queryRows, saveRow, type ActionRow, type Finding, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
 
@@ -82,13 +83,13 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
           <Select allowClear loading={diagnoses.isLoading} placeholder="Select diagnosis" showSearch={{ optionFilterProp: 'label' }} options={(diagnoses.data ?? []).map((d) => ({ value: d.id, label: String(d._name ?? d.description ?? '') }))} />
         </Form.Item>
 
-        <Typography.Title level={5} className="clp-form-title">Objectives</Typography.Title>
+        <h3 className="pl-set">Objectives</h3>
         <Form.List name="objectives">
           {(fields, { add, remove }) => (
             <div className="clp-list-edit">
               {fields.map((field, index) => (
                 <div key={field.key} className="clp-list-card">
-                  <div className="clp-list-card-head"><Typography.Text strong>Objective {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove</Button></div>
+                  <div className="clp-list-card-head"><b>Objective {index + 1}</b><Button type="text" danger size="small" icon={<Icon name="trash" />} onClick={() => remove(field.name)}>Remove</Button></div>
                   <Form.Item name={[field.name, 'text']} label="Objective" rules={[{ required: true, whitespace: true, message: 'Objective is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 5 }} /></Form.Item>
                   <div className="clp-form-grid">
                     <Form.Item name={[field.name, 'baseline']} label="Baseline"><Input /></Form.Item>
@@ -99,7 +100,7 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
                   </div>
                 </div>
               ))}
-              <Button icon={<PlusOutlined />} onClick={() => add({ status: 'not_started' })}>Add objective</Button>
+              <Button icon={<Icon name="plus" />} onClick={() => add({ status: 'not_started' })}>Add objective</Button>
             </div>
           )}
         </Form.List>
@@ -126,9 +127,9 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
                   <Form.Item name="strengths" label="Strengths"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
                   <Form.Item name="barriers" label="Barriers"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
                   <Form.List name="barrier_plans">{(rows, { add, remove }) => <div className="clp-list-edit">{rows.map((r) => (
-                    <div key={r.key} className="clp-list-card"><div className="clp-list-card-head"><Typography.Text strong>Barrier {r.name + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(r.name)}>Remove</Button></div>
+                    <div key={r.key} className="clp-list-card"><div className="clp-list-card-head"><b>Barrier {r.name + 1}</b><Button type="text" danger size="small" icon={<Icon name="trash" />} onClick={() => remove(r.name)}>Remove</Button></div>
                       <Form.Item name={[r.name, 'barrier']} label="Barrier" rules={[{ required: true, whitespace: true, message: 'Barrier is required.' }]}><Input maxLength={300} /></Form.Item><Form.Item name={[r.name, 'plan']} label="Plan to address it"><Input.TextArea maxLength={1000} autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item></div>))}
-                    <Button icon={<PlusOutlined />} onClick={() => add({})}>Add barrier with a plan</Button></div>}</Form.List>
+                    <Button icon={<Icon name="plus" />} onClick={() => add({})}>Add barrier with a plan</Button></div>}</Form.List>
                 </>
               ),
             },
@@ -236,9 +237,9 @@ export function TeamDrawer({ open, onClose, onSaved, plan, person }: DrawerProps
           <Form.Item name="fax" label="Fax"><Input inputMode="tel" autoComplete="off" /></Form.Item>
           <Form.Item name="email" label="Email" rules={[{ type: 'email', message: 'Enter a valid email address.' }]}><Input type="email" autoComplete="off" /></Form.Item>
         </div>
-        <Typography.Title level={5} className="clp-form-title">Information sharing</Typography.Title>
+        <h3 className="pl-set">Information sharing</h3>
         <Form.Item name="sharing_basis" label="Sharing basis" rules={[{ required: true }]}><PicklistInput picklist="sharing_basis" /></Form.Item>
-        {basis === 'none' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Sharing basis is required before any information is shared." />}
+        {basis === 'none' && <Notice of={[{ tone: 'warn', title: 'Sharing basis is required before any information is shared.' }]} />}
         {(basis === 'ascmi' || basis === 'release') && (
           <Form.Item name="consent_id" label="Consent">
             <Select allowClear loading={consents.isLoading} options={(consents.data ?? []).map((c) => ({ value: c.id, label: `${String(c._name ?? '')} (${String(c.status ?? '').replace(/_/g, ' ')})` }))} />
@@ -268,7 +269,7 @@ export function ProgressModal({ goal, onClose, onSaved }: { goal: GoalRow | null
   }, 'Progress recorded');
   return (
     <Modal open={Boolean(goal)} onCancel={onClose} title="Record progress" okText="Record progress" confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
-      <Typography.Paragraph strong>{goal?.goal}</Typography.Paragraph>
+      <p className="pl-about-it"><b>{goal?.goal}</b></p>
       <Form form={form} layout="vertical" requiredMark="optional">
         <Form.Item name="progress_pct" label="Progress (%)" className="pl-slide"><Slider min={0} max={100} step={5} marks={{ 0: '0', 25: '25', 50: '50', 75: '75', 100: '100' }} /></Form.Item>
         <Form.Item name="status" label="Status"><PicklistInput picklist="goal_status" /></Form.Item>
@@ -304,7 +305,7 @@ export function SignatureModal({ open, onClose, onSaved, planId, member, memberI
             <Form.Item name="relationship" label="Relationship to member"><PicklistInput picklist="relationship" /></Form.Item>
             <Form.Item name="method" label="Signature method" rules={[{ required: true, message: 'Signature method is required.' }]}><Choose options={[{ value: 'written', label: 'On paper' }, { value: 'verbal', label: 'Spoken' }]} /></Form.Item>
             <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Date signed is required.' }]}><DateInput what="Date signed" max="today" /></Form.Item>
-            {method === 'written' && can('document.create') && <Form.Item label="Scan of the signed paper"><Upload accept=".pdf,.jpg,.jpeg,.png" maxCount={1} showUploadList={false} beforeUpload={(f) => { void upload(f as File); return false; }}><Button icon={<UploadOutlined />} loading={uploading}>{scan ? `Uploaded: ${scan.name}` : 'Upload scan'}</Button></Upload></Form.Item>}
+            {method === 'written' && can('document.create') && <Form.Item label="Scan of the signed paper"><Upload accept=".pdf,.jpg,.jpeg,.png" maxCount={1} showUploadList={false} beforeUpload={(f) => { void upload(f as File); return false; }}><Button icon={<Icon name="upload" />} loading={uploading}>{scan ? `Uploaded: ${scan.name}` : 'Upload scan'}</Button></Upload></Form.Item>}
           </>
         )}
         <Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>

@@ -3,6 +3,7 @@ import type { JSONContent } from '@tiptap/core';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import type { RecordRow } from '../../../lib/types';
+import type { Tone } from '../../../ui/Page';
 import { useClinical } from '../api';
 
 export interface Rating { at: string; by_name?: string | null; status: string; value?: string | null; note?: string | null }
@@ -65,6 +66,16 @@ export const removeRow = (object: string, id: string) => api<void>(`/api/o/${obj
 export const queryRows = <T extends RecordRow>(object: string, body: Record<string, unknown>) => api<{ records: T[]; total: number }>(`/api/o/${object}/query`, { json: body }).then((r) => r.records);
 
 export const OBJECTIVE_STATUS = [{ value: 'not_started', label: 'Not started' }, { value: 'in_progress', label: 'In progress' }, { value: 'met', label: 'Met' }, { value: 'not_met', label: 'Not met' }];
+export const PLAN_TONE: Record<string, Tone> = { active: 'good', in_review: 'info', returned: 'warn', draft: 'none', superseded: 'none', closed: 'none' };
+/** The same thing missing on several goals is one line, and it leads to the first of them. */
+export const gathered = (list: string[]): Array<{ words: string; first: string }> => {
+  const by = new Map<string, string[]>(); for (const b of list) { const tail = /^“.*”: (.+)$/s.exec(b)?.[1] ?? b; by.set(tail, [...(by.get(tail) ?? []), b]); }
+  return [...by].map(([tail, all]) => ({ first: all[0]!, words: all.length > 1 ? `${all.length} goals: ${tail}` : all[0]! }));
+};
+/** The lines a person sees for what is missing: one for each kind of thing, and one for the assessment, whatever it still needs. */
+export const missingLines = (list: string[]): number => { const own = list.filter((w) => !/assessment/i.test(w)); return gathered(own).length + (own.length < list.length ? 1 : 0); };
+/** How a plan can be given to the member without the website. */
+export const SHARED_WAYS = ['Reviewed in person', 'Reviewed by phone', 'Reviewed by video', 'Printed copy given', 'Printed copy mailed'];
 /** The place after all others. Older rows have no number and stand in the order they were made, after the numbered ones: a new one then has none either. */
 export const lastPlace = (rows: Array<{ position: number | null }>): number | null => (rows.some((r) => r.position === null || r.position === undefined) ? null : Math.max(-1, ...rows.map((r) => Number(r.position))) + 1);
 export const isOpenGoal = (goal: { status: string }) => !['met', 'discontinued'].includes(goal.status);

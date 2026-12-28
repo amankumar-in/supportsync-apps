@@ -1,15 +1,17 @@
 // Side-by-side comparison of two versions of a care plan, and the picker for goal and action templates.
-import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Drawer, Empty, Input, Segmented, Select, Skeleton, Typography } from 'antd';
+import { App, Button, Drawer, Select, Skeleton } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cPost, errorText, useClinical } from '../api';
 import '../../../styles/document.css';
-import { Status } from '../../../ui/Page';
-import { LoadError, PickTag, usePickLabel } from '../shared';
+import { Rows } from '../../../ui/Cards';
+import { Choose, searchBox } from '../../../ui/Choose';
+import { ListSearch } from '../../../ui/ListBar';
+import { Nothing, Status } from '../../../ui/Page';
+import { LoadError, usePickLabel } from '../shared';
 import { queryRows, type DiffChange, type DiffGroup, type DiffItem, type GoalRow, type PlanCompare, type PlanVersion, type TemplateRow } from './data';
 
 const PLAN_LABELS: Record<string, string> = { strengths: 'Strengths', barriers: 'Barriers', member_words: 'Member’s words', summary: 'Summary', domains: 'Domains with no need identified', review_cycle_months: 'Review cycle (months)', start_date: 'Plan start', participation_method: 'Participation method', participants: 'Others present', goal_lineage_id: 'Goal' };
@@ -62,12 +64,12 @@ function Group({ title, object, titleField, group }: { title: string; object: st
   const item = (row: DiffItem) => String(row[titleField] ?? 'Untitled');
   return (
     <section className="clp-diff-group">
-      <Typography.Title level={5}>{title} <Typography.Text type="secondary" className="clp-diff-count">{total ? `${total} ${total === 1 ? 'change' : 'changes'}` : 'no changes'}</Typography.Text></Typography.Title>
+      <h3 className="pl-set">{title} <span className="clp-diff-count l-quiet">{total ? `${total} ${total === 1 ? 'change' : 'changes'}` : 'no changes'}</span></h3>
       {group.added.map((row) => <div key={`a-${row.lineage_id}`} className="clp-diff-item clp-diff-added"><Status tone="good">Added</Status><span className="cl-pre l-any l-pre">{item(row)}</span></div>)}
       {group.removed.map((row) => <div key={`r-${row.lineage_id}`} className="clp-diff-item clp-diff-removed"><Status tone="none">Removed</Status><span className="cl-pre l-any l-pre">{item(row)}</span></div>)}
       {group.changed.map((row) => (
         <div key={`c-${row.lineage_id}`} className="clp-diff-item clp-diff-changed">
-          <div><Status tone="info">Changed</Status> <Typography.Text strong>{row.title || 'Untitled'}</Typography.Text></div>
+          <div><Status tone="info">Changed</Status> <b>{row.title || 'Untitled'}</b></div>
           <Changes object={object} changes={row.changes} />
         </div>
       ))}
@@ -84,17 +86,17 @@ export function CompareDrawer({ open, onClose, planId, versions }: { open: boole
   const compare = useClinical<PlanCompare>(['care-plan-compare', planId, withId], open && withId ? `/care-plans/${planId}/compare?with=${withId}` : null);
   return (
     <Drawer open={open} onClose={onClose} title="Compare versions" size={820} destroyOnHidden>
-      {!others.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No other versions" /> : (
+      {!others.length ? <Nothing title="No other versions" /> : (
         <div className="cl-stack">
           <div className="l-mid l-flex l-wrap l-g8">
             <span>Version {current?.version} compared with</span>
             <Select aria-label="Compare with version" className="clp-compare-select" value={withId} onChange={setChosen} options={others.map((v) => ({ value: v.id, label: `Version ${v.version}, ${label('care_plan_status', v.status).toLowerCase()}` }))} />
           </div>
-          {compare.isLoading ? <Skeleton active /> : compare.error ? <LoadError error={compare.error} onRetry={() => void compare.refetch()} /> : !compare.data?.diff ? <Alert type="info" showIcon title={compare.data?.message ?? 'Nothing to compare.'} /> : (
+          {compare.isLoading ? <Skeleton active /> : compare.error ? <LoadError error={compare.error} onRetry={() => void compare.refetch()} /> : !compare.data?.diff ? <Nothing title={compare.data?.message ?? 'Nothing to compare'} /> : (
             <>
-              <Typography.Text type="secondary">What changed from version {compare.data.from?.version} to version {compare.data.to.version}</Typography.Text>
-              {compare.data.diff.unchanged && <Alert type="success" showIcon title="No differences between versions." />}
-              {compare.data.diff.plan.length > 0 && <section className="clp-diff-group"><Typography.Title level={5}>Plan summary</Typography.Title><Changes object="care_plan" changes={compare.data.diff.plan} /></section>}
+              <span className="l-quiet">What changed from version {compare.data.from?.version} to version {compare.data.to.version}</span>
+              {compare.data.diff.unchanged && <Nothing title="No differences between the versions" />}
+              {compare.data.diff.plan.length > 0 && <section className="clp-diff-group"><h3 className="pl-set">Plan summary</h3><Changes object="care_plan" changes={compare.data.diff.plan} /></section>}
               <Group title="Goals" object="care_plan_goal" titleField="goal" group={compare.data.diff.goals} />
               <Group title="Actions" object="care_plan_intervention" titleField="description" group={compare.data.diff.interventions} />
             </>
@@ -106,7 +108,7 @@ export function CompareDrawer({ open, onClose, planId, versions }: { open: boole
 }
 
 export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { open: boolean; onClose: () => void; onApplied: () => void; planId: string; goals: GoalRow[] }) {
-  const { can, picklist } = useMeta();
+  const { can, picklist } = useMeta(); const label = usePickLabel();
   const { message } = App.useApp();
   const [kind, setKind] = useState<'goal' | 'intervention'>('goal');
   const [q, setQ] = useState('');
@@ -132,33 +134,18 @@ export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { op
   return (
     <Drawer open={open} onClose={onClose} title="Goal and action library" size={640} destroyOnHidden extra={<Link to="/care-plans/library">Manage library</Link>}>
       <div className="cl-stack">
-        <Segmented block value={kind} onChange={(v) => setKind(v as 'goal' | 'intervention')} options={[{ value: 'goal', label: 'Goals' }, { value: 'intervention', label: 'Actions' }]} />
+        <Choose<'goal' | 'intervention'> view label="Show" value={kind} onChange={setKind} options={[{ value: 'goal', label: 'Goals' }, { value: 'intervention', label: 'Actions' }]} />
         <div className="l-mid l-flex l-wrap l-g8">
-          <Input className="l-grow l-min0" allowClear prefix={<SearchOutlined />} placeholder="Search library" aria-label="Search library" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Select className="clp-compare-select" allowClear placeholder="Care domain" aria-label="Care domain" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+          <ListSearch what="library" value={q} onChange={setQ} open />
+          <Select className="clp-compare-select" allowClear placeholder="Care domain" aria-label="Care domain" value={domain} onChange={setDomain} showSearch={searchBox(99)} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         </div>
         {kind === 'intervention' && (goals.length
           ? <div className="l-mid l-flex l-wrap l-g8"><span>Goal</span><Select className="l-grow l-min0" aria-label="Goal" value={targetGoal} onChange={setGoalId} options={goals.map((g) => ({ value: g.id, label: g.goal }))} /></div>
-          : <Alert type="info" showIcon title="Add a goal first." />)}
+          : <Nothing title="Add a goal first">An action belongs to a goal.</Nothing>)}
         {templates.isLoading ? <Skeleton active /> : templates.error ? <LoadError error={templates.error} onRetry={() => void templates.refetch()} /> : !(templates.data ?? []).length ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates">
-            {can('setup.customize') ? <Button type="primary" loading={busy === 'seed'} onClick={() => void seed()}>Add starter library</Button> : <Typography.Text type="secondary">Contact an administrator to add templates.</Typography.Text>}
-          </Empty>
-        ) : !shown.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates" /> : (
-          <ul className="clp-template-list">
-            {shown.map((t) => (
-              <li key={t.id} className="clp-template">
-                <div className="l-grow l-min0">
-                  <div className="l-mid l-flex l-wrap l-g8"><Typography.Text strong>{t.title}</Typography.Text><PickTag list="care_domain" value={t.domain} /></div>
-                  <div className="cl-pre l-any l-pre">{t.text}</div>
-                  {t.measurable && <div className="l-faint l-tiny">Measure: {t.measurable}</div>}
-                  {(t.interventions ?? []).length > 0 && <div className="l-faint l-tiny">{(t.interventions ?? []).length} {(t.interventions ?? []).length === 1 ? 'action' : 'actions'}: {(t.interventions ?? []).map((a) => a.description).join(', ')}</div>}
-                  {t.frequency && <div className="l-faint l-tiny">Frequency: {t.frequency}</div>}
-                </div>
-                <Button loading={busy === t.id} disabled={t.kind === 'intervention' && !targetGoal} onClick={() => void apply(t)}>Add</Button>
-              </li>
-            ))}
-          </ul>
+          <Nothing title="The library is empty" action={can('setup.customize') ? <Button type="primary" loading={busy === 'seed'} onClick={() => void seed()}>Add starter library</Button> : undefined}>{can('setup.customize') ? undefined : 'Contact an administrator to add templates.'}</Nothing>
+        ) : !shown.length ? <Nothing title="Nothing fits" action={<Button onClick={() => { setQ(''); setDomain(undefined); }}>Clear filters</Button>} /> : (
+          <Rows label="Library" items={shown.map((t) => { const actions = t.interventions ?? []; return { key: t.id, title: t.title, note: <span className="mpn-lines">{[t.text !== t.title && t.text, label('care_domain', t.domain), t.measurable && `Measure: ${t.measurable}`, t.frequency && `Frequency: ${t.frequency}`, actions.length > 0 && `${actions.length === 1 ? '1 action' : `${actions.length} actions`}: ${actions.map((a) => a.description).join(', ')}`].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</span>, actions: <Button size="small" loading={busy === t.id} disabled={t.kind === 'intervention' && !targetGoal} onClick={() => void apply(t)}>Add</Button> }; })} />
         )}
       </div>
     </Drawer>

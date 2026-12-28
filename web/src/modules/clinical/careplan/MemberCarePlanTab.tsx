@@ -1,57 +1,46 @@
-// The care plan tab of the member chart: choose the episode, start a plan, and work on it in place.
-import { useListCase } from '../../members/ListCase';
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Select, Skeleton, Typography } from 'antd';
+// The Care plan place of a member: the plan of the open case to read at once with its one next step (PlanPlace.tsx), or the ways to begin one (NoPlan.tsx).
+import { Button, Skeleton } from 'antd';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
+import { AskAdmin } from '../../../platform/denied';
+import { Choose } from '../../../ui/Choose';
+import { Nothing, Panel } from '../../../ui/Page';
+import { useListCase } from '../../members/ListCase';
 import { useMemberEpisodes } from '../api';
-import { Blank, LoadError, usePickLabel } from '../shared';
-import { CarePlanView } from './PlanView';
-import { useEpisodePlans } from './data';
+import { usePickLabel } from '../shared';
+import { useAssessmentState } from './assessment-state';
+import { useEpisodePlans, usePlan } from './data';
+import { NoPlan } from './NoPlan';
+import { PlanPlace } from './PlanPlace';
+
+const Wait = () => <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
+const Failed = ({ what, again }: { what: string; again: () => void }) => <Panel><Nothing title={`${what} could not be loaded`} action={<Button onClick={again}>Try again</Button>} /></Panel>;
 
 export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
-  const memberId = member?.id;
-  const { can } = useMeta(); const go = useNavigate();
-  const label = usePickLabel();
-  const episodes = useMemberEpisodes(memberId);
-  const [episodeChoice, setEpisodeChoice] = useState<string | undefined>(); const chosen = useListCase(memberId || undefined);
-  const [planChoice, setPlanChoice] = useState<string | undefined>();
-  const list = episodes.data ?? [];
-  const asked = episodeChoice ?? chosen ?? undefined;
-  const episodeId = asked && list.some((e) => e.id === asked) ? asked : (list.find((e) => e.stage !== 'closed') ?? list[0])?.id;
-  const plans = useEpisodePlans(episodeId);
-  const all = plans.data?.plans ?? [];
-  const planId = planChoice && all.some((p) => p.id === planChoice) ? planChoice : plans.data?.draft?.id ?? plans.data?.current?.id ?? all[0]?.id;
-  const canStart = can('care_plan.create') && plans.data && !plans.data.draft && !plans.data.current;
+  const memberId = member?.id; const name = String(member?.preferred_name || member?.first_name || 'The member'); const { can } = useMeta(); const label = usePickLabel(); const [, setParams] = useSearchParams();
+  const episodes = useMemberEpisodes(can('care_plan.view') ? memberId : undefined); const list = episodes.data ?? []; const chosen = useListCase(memberId || undefined);
+  const episode = list.find((e) => e.id === chosen) ?? list.find((e) => e.stage !== 'closed') ?? list[0]; const plans = useEpisodePlans(episode?.id); const assessment = useAssessmentState(episode, name);
+  // A new version is written while the approved one stays in effect: the one that is worked on stands first, and one press shows the other.
+  const { draft, current } = plans.data ?? { draft: null, current: null }; const all = plans.data?.plans ?? []; const [picked, setPicked] = useState<string | null>(null); const both = draft && current; const planId = both && picked && [draft.id, current.id].includes(picked) ? picked : (draft ?? current)?.id; const plan = usePlan(planId);
 
   if (!memberId) return null;
-  if (!can('care_plan.view')) return <Alert type="info" showIcon title="You don’t have access to care plans." />;
-  if (episodes.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
-  if (episodes.error) return <LoadError error={episodes.error} onRetry={() => void episodes.refetch()} />;
-  if (!list.length) return <Blank>No episodes</Blank>;
+  if (!can('care_plan.view')) return <Panel><Nothing title="Your role does not open care plans"><AskAdmin /></Nothing></Panel>;
+  if (episodes.isLoading) return <Wait />;
+  if (episodes.error) return <Failed what="The cases" again={() => void episodes.refetch()} />;
+  if (!episode) return <Panel><Nothing title="No case yet" action={can('referral.view') ? <Link to="/referrals"><Button>Referral inbox</Button></Link> : undefined}>A care plan belongs to a case. A case opens when a referral for {name} is accepted.</Nothing></Panel>;
+  const version = (id: string) => all.find((p) => p.id === id);
   return (
-    <div className="cl-stack">
-      <div className="cl-row-between">
-        <div className="l-mid l-flex l-wrap l-g8">
-          <label htmlFor="clp-episode">Episode</label>
-          <Select id="clp-episode" className="clp-episode-select" value={episodeId} onChange={(v) => { setEpisodeChoice(v); setPlanChoice(undefined); }} options={list.map((e) => ({ value: e.id, label: `${String(e._name ?? e.number ?? 'Episode')} · ${e._labels?.program_id ?? 'Program'} · ${label('episode_stage', e.stage)}` }))} />
-          {all.length > 1 && <Select aria-label="Version" className="clp-version-select" value={planId} onChange={setPlanChoice} options={all.map((p) => ({ value: p.id, label: `v${p.version} (${label('care_plan_status', p.status)})` }))} />}
-        </div>
-        {canStart && planId && <Button type="primary" icon={<PlusOutlined />} onClick={() => void go(`/care-plans/start?episode=${episodeId}`)}>Create care plan</Button>}
-      </div>
-      {plans.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : plans.error ? <LoadError error={plans.error} onRetry={() => void plans.refetch()} /> : !planId ? (
-        <Blank action={canStart ? <Button type="primary" icon={<PlusOutlined />} onClick={() => void go(`/care-plans/start?episode=${episodeId}`)}>Create care plan</Button> : undefined}>
-          <Typography.Text>No care plan</Typography.Text>
-        </Blank>
-      ) : (
-        <>
-          {plans.data?.draft && plans.data.current && planId === plans.data.current.id && <Alert type="info" showIcon title="Newer draft version exists" action={<Button size="small" onClick={() => setPlanChoice(plans.data!.draft!.id)}>Open draft</Button>} />}
-          {all.find((p) => p.id === planId)?.status === 'superseded' && plans.data?.current && <Alert type="warning" showIcon title="Earlier version" action={<Button size="small" onClick={() => setPlanChoice(plans.data!.current!.id)}>Open current version</Button>} />}
-          <CarePlanView key={planId} planId={planId} embedded onOpenPlan={(id) => { setPlanChoice(id || undefined); void plans.refetch(); }} />
-        </>
-      )}
+    <div className="plc-stack">
+      {(list.length > 1 || both) && <div className="mpn-choices">
+        {list.length > 1 && <Choose view label="Case" value={episode.id} onChange={(id) => { setPicked(null); setParams((p) => { const n = new URLSearchParams(p); n.set('case', id); return n; }, { replace: true }); }} options={list.map((e) => ({ value: e.id, label: `${e._labels?.program_id ?? 'Program'}, ${label('episode_stage', e.stage)}` }))} />}
+        {both && <Choose view label="Version" value={planId} onChange={(id) => setPicked(id)} options={[draft, current].map((p) => ({ value: p.id, label: `Version ${version(p.id)?.version ?? ''}, ${p.id === current.id ? 'in effect' : label('care_plan_status', version(p.id)?.status).toLowerCase()}` }))} />}
+      </div>}
+      {plans.isLoading || !assessment.ready ? <Wait /> : plans.error ? <Failed what="The care plans" again={() => void plans.refetch()} /> : assessment.failed ? <Failed what="The assessment behind the plan" again={assessment.retry} />
+        : !planId ? <NoPlan key={episode.id} episode={episode} name={name} assessment={assessment} last={all[0]} />
+          : plan.isLoading ? <Wait /> : plan.error || !plan.data ? <Failed what="The care plan" again={() => void plan.refetch()} />
+            : <PlanPlace key={planId} view={plan.data} name={name} assessment={assessment} current={current?.id ?? null} reload={() => { void plan.refetch(); void plans.refetch(); }} />}
     </div>
   );
 }

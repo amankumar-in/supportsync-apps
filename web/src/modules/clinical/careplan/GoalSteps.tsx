@@ -1,10 +1,11 @@
 // After a goal is reworded: its objectives and interventions are offered again, from the goal library or written by AI for the new wording. The person ticks what
 // stays and what is added. Precedent: the care plan templates of Salesforce Health Cloud, where problems, goals and tasks are picked one by one.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Drawer, Radio, Skeleton, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Radio, Skeleton } from 'antd';
 import { useState } from 'react';
 import { AiButton } from '../../ai/AiButton';
 import { useAiButtons } from '../../ai/WriteWithAi';
+import { Notice } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
 import { usePickLabel } from '../shared';
@@ -32,21 +33,21 @@ export function GoalSteps({ episodeId, goal, objectives, interventions, madeFor,
   };
   const lines = (f: { objectives: StepObjective[]; interventions: StepAction[] }, ticked: string[], set: (v: string[]) => void) => (
     <>
-      {f.objectives.length > 0 && <><Typography.Text type="secondary">Objectives</Typography.Text><ul className="ai-changes">{f.objectives.map((o, i) => <li key={`o${i}`}><Checkbox checked={ticked.includes(`o${i}`)} onChange={(e) => set(flip(ticked, `o${i}`, e.target.checked))}>{o.text}</Checkbox></li>)}</ul></>}
-      {f.interventions.length > 0 && <><Typography.Paragraph type="secondary" className="ss-gap-top">Actions</Typography.Paragraph><ul className="ai-changes">{f.interventions.map((a, i) => <li key={`i${i}`}><Checkbox checked={ticked.includes(`i${i}`)} onChange={(e) => set(flip(ticked, `i${i}`, e.target.checked))}>{a.description} <Typography.Text type="secondary">{[label('responsible_type', a.responsible_type ?? 'staff'), a.frequency].filter(Boolean).join(', ')}</Typography.Text></Checkbox></li>)}</ul></>}
+      {f.objectives.length > 0 && <><span className="l-quiet">Objectives</span><ul className="ai-changes">{f.objectives.map((o, i) => <li key={`o${i}`}><Checkbox checked={ticked.includes(`o${i}`)} onChange={(e) => set(flip(ticked, `o${i}`, e.target.checked))}>{o.text}</Checkbox></li>)}</ul></>}
+      {f.interventions.length > 0 && <><p className="l-quiet ss-gap-top">Actions</p><ul className="ai-changes">{f.interventions.map((a, i) => <li key={`i${i}`}><Checkbox checked={ticked.includes(`i${i}`)} onChange={(e) => set(flip(ticked, `i${i}`, e.target.checked))}>{a.description} <span className="l-quiet">{[label('responsible_type', a.responsible_type ?? 'staff'), a.frequency].filter(Boolean).join(', ')}</span></Checkbox></li>)}</ul></>}
     </>
   );
   const total = keep.length + (shown ? add.length : 0);
   return (
     <Drawer open onClose={onClose} size={640} title="Objectives and actions" footer={<div className="clp-drawer-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy === 'save'} disabled={total === 0} onClick={() => void save()}>Save {total} {total === 1 ? 'step' : 'steps'}</Button></div>}>
-      <Typography.Paragraph strong>{goal.text}</Typography.Paragraph>
+      <p className="pl-about-it"><b>{goal.text}</b></p>
       {keep.length + objectives.length + interventions.length > 0 && <>
-        <div className="l-mid l-flex l-wrap l-g8"><Typography.Title level={5} className="clp-form-title">Current</Typography.Title>{keep.length > 0 && <Button type="link" size="small" onClick={() => setKeep([])}>Clear all</Button>}</div>
-        {madeFor && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Made for “${madeFor}”`} />}{lines({ objectives, interventions }, keep, setKeep)}
+        <div className="l-mid l-flex l-wrap l-g8"><h3 className="pl-set">Current</h3>{keep.length > 0 && <Button type="link" size="small" onClick={() => setKeep([])}>Clear all</Button>}</div>
+        {madeFor && <Notice of={[{ tone: 'warn', title: `Made for “${madeFor}”` }]} />}{lines({ objectives, interventions }, keep, setKeep)}
       </>}
-      <Typography.Title level={5} className="clp-form-title">Add from</Typography.Title>
+      <h3 className="pl-set">Add from</h3>
       {library.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : <div className="ss-gap-bottom">
-        {library.error && <Alert className="ss-gap-bottom" type="error" showIcon title={errorText(library.error)} action={<Button size="small" onClick={() => void library.refetch()}>Retry</Button>} />}
+        {library.error && <Notice of={[{ tone: 'bad', title: errorText(library.error), action: <Button size="small" onClick={() => void library.refetch()}>Try again</Button> }]} />}
         <Radio.Group className="cl-stack-radio" value={pick} onChange={(e) => { const v = e.target.value as number | 'ai'; const f = v === 'ai' ? written : library.data?.[v]; if (f) choose(v, f); }} options={[...(library.data ?? []).map((f, i) => ({ value: i, label: `Goal library: ${f.title}` })), ...(written ? [{ value: 'ai' as const, label: 'AI, based on this goal' }] : [])]} />
         {ai && !written && <AiButton className="ss-gap-top" loading={busy === 'ai'} onClick={() => void write()}>Suggest with AI</AiButton>}
       </div>}

@@ -3,6 +3,7 @@ import { Button } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
+import { memberAddress } from '../../../lib/member-places';
 import { useMeta } from '../../../lib/meta';
 import { useRecords } from '../../../lib/records';
 import { Icon } from '../../../ui/Icon';
@@ -30,7 +31,7 @@ export function NoteNext({ view, note, problems, cosigner, warnings, asked, bill
       {next && <div className="pl-next" tabIndex={-1}><Side title="Next step">{next}
         {draft && warnings.map((w) => <div key={w.noteId}>{step(w.with === 'same_staff' ? 'The time overlaps another note of yours' : 'The time overlaps another note for this member', <Link to={`/notes/${w.noteId}`} target="_blank">{w.number}</Link>, 'warn')}</div>)}
         {draft && billing?.missing && HELD[billing.missing] && step(HELD[billing.missing]![0], billing.missing === 'No procedure code' && onBilling ? <button type="button" className="pl-fix" onClick={onBilling}>Choose a code</button> : HELD[billing.missing]![1], 'warn')}
-        {draft && view.noPlan && step('No active care plan', <Link to={`/o/member/${note.member_id}?tab=chart-care-plan`} target="_blank">Open care plans</Link>, 'warn')}
+        {draft && view.noPlan && step('No active care plan', <Link to={memberAddress(String(note.member_id), 'care-plan')} target="_blank">Open care plans</Link>, 'warn')}
         {draft && note.billable && note.author_id === meta.user.id && !['clinical', 'non_clinical'].includes(String(meta.membership.preferences?.staff_classification ?? note.author_classification ?? '')) && step('Your staff classification is not set', 'The charge is on hold until an administrator sets it on your staff profile.', 'warn')}
       </Side></div>}
     </>
@@ -80,7 +81,7 @@ export function NoteHelp({ note, goals, goalsFailed, onGoalsAgain, onReference }
   if (!note.member_id) return null;
   return (
     <>
-      <Side title="Care plan goals" extra={<Link to={`/o/member/${note.member_id}?tab=chart-care-plan`} target="_blank">Open</Link>}>
+      <Side title="Care plan goals" extra={<Link to={memberAddress(String(note.member_id), 'care-plan')} target="_blank">Open</Link>}>
         {goalsFailed ? <p className="nt-none">The goals could not be loaded. <Button type="link" size="small" onClick={onGoalsAgain}>Try again</Button></p> : goals === undefined ? null : inForce.length ? <ul className="nt-goals">{inForce.map((g) => <li key={g.id}><span>{g.goal}</span><small>{[g.domain && label('care_domain', g.domain), label('goal_status', g.status)].filter(Boolean).join(', ')}</small></li>)}</ul> : <p className="nt-none">No open goals</p>}
       </Side>
       <Side title="Last note" extra={last ? <Button type="link" size="small" onClick={onReference}>Earlier notes</Button> : undefined}>

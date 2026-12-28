@@ -1,92 +1,135 @@
-// The Notes tab of the member chart: every note for the member, newest first, and for an ECM case which of the seven core
-// services it shows (CLIN-025). Precedent: the chart notes list of behavioral health records.
-import { caseWithin, ListCase, useListCase } from '../../members/ListCase';
+// The Notes place of a member: "Write a note" always at hand, what waits for this person on top, for an ECM case which of the seven core services were given this month, and then every
+// note by month with its first words, who wrote it and how it stands. Looked at on Mobbin on 2026-12-28: Zoho CRM's contact timeline (by day, one line each), Attio's notes of a person.
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Button, Input, Popover, Select } from 'antd';
+import dayjs from 'dayjs';
+import { App, Button, Modal, Skeleton } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { formatDate } from '../../../lib/format';
+import { agencyToday, formatDate } from '../../../lib/format';
+import { memberAddress } from '../../../lib/member-places';
 import { useMeta } from '../../../lib/meta';
 import { useRecords } from '../../../lib/records';
 import type { Filter, RecordRow } from '../../../lib/types';
-import { DataTable } from '../../../platform/DataTable';
+import { AskAdmin } from '../../../platform/denied';
+import { PlaceActions } from '../../../platform/Places';
+import { Chips, Rows, type RowItem } from '../../../ui/Cards';
+import { FilterChips } from '../../../ui/FilterChips';
 import { Icon } from '../../../ui/Icon';
-import { Fold, MoreActions, Nothing } from '../../../ui/Page';
+import { ListSearch } from '../../../ui/ListBar';
+import { MoreActions, Nothing, Panel, Status, type Tone } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { act } from '../../cards/data';
-import { useMemberEpisodes } from '../api';
+import { Term } from '../../help/PlaceHelp';
+import { caseWithin, ListCase, useListCase } from '../../members/ListCase';
+import { cPost, errorText, useMemberEpisodes, type FormRow } from '../api';
 import { ChartPaper } from '../ChartPaper';
-import { NOT_IN_CHART, type NoteRow } from './data';
-import { NoteList, PersonFilter, PickFilter, rowFromNote } from './NoteList';
-import { AskAdmin } from '../../../platform/denied';
+import { usePickLabel } from '../shared';
+import { NOT_IN_CHART, useNoteTemplates, type NoteRow } from './data';
+import { PersonFilter, PickFilter, rowFromNote, standing } from './NoteList';
 import '../../../styles/clinical.css';
 import '../../../styles/notes.css';
+import '../../../styles/member-plan-notes.css';
 
 interface Service { value: string; label: string; note_on: string | null; note_id: string | null; goals: number; goal_on: string | null }
+type View = 'all' | 'to-sign' | 'mine' | 'to-cosign';
+const PAGE = 25;
 
+/** Which of the seven services of ECM a signed note of this month shows, and which are still missing. */
 function CoreServices({ episodeId }: { episodeId: string }) {
-  const q = useQuery({ queryKey: ['core-services', episodeId], queryFn: () => act<{ services: Service[] }>('get_core_services', { episode_id: episodeId }) });
-  const rows = q.data?.services ?? []; if (!q.data) return null;
-  const done = rows.filter((s) => s.note_on || s.goals).length;
+  const phone = useSize() === 'phone'; const [open, setOpen] = useState<boolean | null>(null); const q = useQuery({ queryKey: ['core-services', episodeId], queryFn: () => act<{ services: Service[] }>('get_core_services', { episode_id: episodeId }) });
+  const rows = q.data?.services ?? []; if (!rows.length) return null; const today = agencyToday(); const given = (s: Service) => Boolean(s.note_on && s.note_on.slice(0, 7) === today.slice(0, 7)); const n = rows.filter(given).length; const shown = open ?? !phone;
   return (
-    <div className="ss-gap-bottom">
-      <Fold title="ECM core services" summary={`${done} of ${rows.length} on a note or goal`}>
-        <DataTable<Service> opens={{ to: (s) => (s.note_id ? `/notes/${s.note_id}` : null) }} rowKey="value" size="small" pagination={false} dataSource={rows}
-          columns={[
-            { title: 'Core service', key: 'name', render: (_, s) => <strong>{s.label}</strong> },
-            { title: 'Latest note', key: 'note', render: (_, s) => (s.note_on ? formatDate(s.note_on) : 'None') },
-            { title: 'Goals', key: 'goals', align: 'right', render: (_, s) => s.goals },
-          ]} />
-      </Fold>
-    </div>
+    <Panel title={<><Term of="core">Core services</Term> in {dayjs(today).format('MMMM')}</>} extra={<button type="button" className="mpn-fold" aria-expanded={shown} onClick={() => setOpen(!shown)}>{n} of {rows.length}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}>
+      {shown ? <ul className="mpn-core">{[...rows].sort((a, b) => Number(given(b)) - Number(given(a))).map((s) => {
+        const is = given(s); const when = is ? formatDate(s.note_on) : s.note_on ? `Last on ${formatDate(s.note_on)}` : s.goals ? `On ${s.goals === 1 ? '1 goal' : `${s.goals} goals`}, no note yet` : 'Not yet'; const words = <><Icon name={is ? 'ok' : 'todo'} size={20} on={is} label={is ? 'Given' : 'Missing'} /><span><b>{s.label}</b><small>{when}</small></span></>;
+        return <li key={s.value} className={is ? 'is-given' : undefined}>{s.note_id ? <Link to={`/notes/${s.note_id}`}>{words}</Link> : <span>{words}</span>}</li>;
+      })}</ul> : <p className="mb-none">{n === rows.length ? 'Every service was given this month.' : `Missing this month: ${rows.filter((s) => !given(s)).map((s) => s.label).join('; ')}`}</p>}
+    </Panel>
   );
 }
 
-export function MemberNotesTab({ member }: { member?: RecordRow }) {
-  const { can } = useMeta(); const navigate = useNavigate(); const phone = useSize() === 'phone';
-  const memberId = member?.id ?? '';
-  const [q, setQ] = useState(''); const [type, setType] = useState<string | null>(null); const [authorId, setAuthorId] = useState<string | null>(null);
-  const [printing, setPrinting] = useState(false); const [status, setStatus] = useState<string | null>(null); const [page, setPage] = useState(1);
-  const chosen = useListCase(memberId || undefined);
-  const filters = useMemo<Filter[]>(() => [
-    { field: 'member_id', op: 'eq', value: memberId },
-    ...(type ? [{ field: 'type', op: 'eq' as const, value: type }] : []),
-    ...(authorId ? [{ field: 'author_id', op: 'eq' as const, value: authorId }] : []),
-    status ? { field: 'status', op: 'eq' as const, value: status } : { field: 'status', op: 'not_in' as const, value: NOT_IN_CHART },
-  ], [memberId, type, authorId, status]);
-  const notes = useRecords('note', { q: q.trim() || undefined, filters, within: caseWithin(chosen), sort: [{ field: 'service_date', dir: 'desc' }], page, pageSize: 20 }, Boolean(memberId) && can('note.view'));
-  const episodes = useMemberEpisodes(can('note.view') ? memberId || undefined : undefined);
-  const programs = useRecords('program', { filters: [{ field: 'type', op: 'in', value: ['ecm', 'reentry'] }], pageSize: 50 }, Boolean(memberId) && can('note.view'));
-  if (!member) return null;
-  if (!can('note.view')) return <Nothing title="Access denied">Your role does not open notes. <AskAdmin /></Nothing>;
-  const active = Boolean(q.trim() || type || authorId || status);
-  const total = notes.data?.total ?? 0;
-  // The open case in an ECM program: its core services stand above the list.
-  const ecm = (episodes.data ?? []).find((e) => !e.closed_on && (programs.data?.records ?? []).some((p) => p.id === e.program_id));
-  const start = `/notes/new?member=${memberId}${chosen ? `&episode=${chosen}` : ''}`;
-  const outreach = `/o/member/${memberId}?group=case&contact=1`;
+/** A template to start from: one press opens the new note with it chosen. */
+function TemplatePick({ start, onClose }: { start: string; onClose: () => void }) {
+  const forms = useNoteTemplates(); const label = usePickLabel(); const navigate = useNavigate(); const [q, setQ] = useState(''); const all = (forms.data?.forms ?? []) as FormRow[]; const shown = all.filter((f) => f.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
-    <div className="cln-member-tab">
+    <Modal open title="From a template" footer={null} width={640} onCancel={onClose}>
+      {forms.isLoading ? <Skeleton active /> : forms.error ? <Nothing title="The templates could not be loaded" action={<Button onClick={() => void forms.refetch()}>Try again</Button>} /> : !all.length ? <Nothing title="No approved template">Notes can still be written without one.</Nothing> : <>
+        {all.length > 7 && <ListSearch what="templates" value={q} onChange={setQ} open />}
+        <div className="mpn-scroll">{shown.length ? <Rows label="Templates" items={shown.map((f) => { const type = f.note_types?.[0]; return { key: f.id, title: f.name, note: type ? label('note_type', type) : f.description ?? undefined, onClick: () => void navigate(`${start}&template=${f.id}${type ? `&type=${encodeURIComponent(type)}` : ''}`) }; })} /> : <p className="mb-none">No template by that name.</p>}</div>
+      </>}
+    </Modal>
+  );
+}
+
+const plain = (v: unknown): string => (typeof v === 'string' ? v : '');
+/** The first words of a note, whichever part holds them. */
+const firstWords = (n: NoteRow) => [plain(n.narrative), plain(n.shared_section), ...Object.values(n.content ?? {}).map(plain).filter((v) => v.includes(' ')), plain(n.member_response), plain(n.plan)].find((v) => v.trim())?.trim().replace(/\s+/g, ' ').slice(0, 260) ?? null;
+
+export function MemberNotesTab({ member }: { member?: RecordRow }) {
+  const { can, meta } = useMeta(); const navigate = useNavigate(); const { message } = App.useApp(); const label = usePickLabel(); const me = meta.user.id; const memberId = member?.id ?? ''; const name = String(member?.preferred_name || member?.first_name || 'the member'); const sees = Boolean(memberId) && can('note.view'); const writes = can('note.create');
+  const [view, setView] = useState<View>('all'); const [q, setQ] = useState(''); const [type, setType] = useState<string | null>(null); const [authorId, setAuthorId] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null); const [size, setSize] = useState(PAGE); const [open, setOpen] = useState<'print' | 'template' | null>(null); const [copying, setCopying] = useState(false);
+  const chosen = useListCase(memberId || undefined); const within = caseWithin(chosen); const pick = <T,>(set: (v: T) => void) => (v: T) => { set(v); setSize(PAGE); };
+  const VIEWS = useMemo<Record<View, Filter[]>>(() => { const about: Filter = { field: 'member_id', op: 'eq', value: memberId }; const stands: Filter = { field: 'status', op: 'not_in', value: NOT_IN_CHART }; return { all: [about, stands], 'to-sign': [about, { field: 'status', op: 'eq', value: 'draft' }], mine: [about, stands, { field: 'author_id', op: 'eq', value: me }], 'to-cosign': [about, { field: 'status', op: 'eq', value: 'pending_cosign' }] }; }, [memberId, me]);
+  const filters = [...VIEWS[view].filter((f) => !(status && f.field === 'status')), ...(status ? [{ field: 'status', op: 'eq' as const, value: status }] : []), ...(type ? [{ field: 'type', op: 'eq' as const, value: type }] : []), ...(authorId ? [{ field: 'author_id', op: 'eq' as const, value: authorId }] : [])];
+  const notes = useRecords('note', { q: q.trim() || undefined, filters, within, sort: [{ field: 'service_date', dir: 'desc' }, { field: 'created_at', dir: 'desc' }], pageSize: size }, sees);
+  const every = useRecords('note', { filters: VIEWS.all, within, pageSize: 1 }, sees).data?.total; const mine = useRecords('note', { filters: VIEWS.mine, within, pageSize: 1 }, sees).data?.total;
+  const drafts = useRecords('note', { filters: VIEWS['to-sign'], within, sort: [{ field: 'service_date', dir: 'asc' }], pageSize: 50 }, sees); const waits = useRecords('note', { filters: VIEWS['to-cosign'], within, sort: [{ field: 'service_date', dir: 'asc' }], pageSize: 50 }, sees);
+  const episodes = useMemberEpisodes(sees ? memberId : undefined); const programs = useRecords('program', { filters: [{ field: 'type', op: 'in', value: ['ecm', 'reentry'] }], pageSize: 50 }, sees);
+  if (!member) return null;
+  if (!can('note.view')) return <Panel><Nothing title="Your role does not open notes"><AskAdmin /></Nothing></Panel>;
+
+  const narrowed = Boolean(q.trim() || type || authorId || status); const total = notes.data?.total ?? 0; const list = (notes.data?.records ?? []) as NoteRow[];
+  const current = (episodes.data ?? []).find((e) => (chosen ? e.id === chosen : !e.closed_on)); const ecm = current && !current.closed_on && (programs.data?.records ?? []).some((p) => p.id === current.program_id) ? current : null;
+  const start = `/notes/new?member=${memberId}${current ? `&episode=${current.id}` : ''}`;
+  const copyLast = async () => { setCopying(true); try { const r = await cPost<{ note: NoteRow; from: { number: string } }>('/notes/copy-forward', { memberId, serviceDate: agencyToday() }); void message.info(`Copied from note ${r.from.number}`); void navigate(`/notes/${r.note.id}`); } catch (e) { void message.error(errorText(e)); } finally { setCopying(false); } };
+
+  // What waits for this person: their own drafts, and the notes they are to co-sign.
+  const own = ((drafts.data?.records ?? []) as NoteRow[]).filter((n) => n.author_id === me); const toCosign = can('notes.cosign') ? ((waits.data?.records ?? []) as NoteRow[]).filter((n) => n.cosigner_id === me || (!n.cosigner_id && n.author_id !== me)) : []; const top = [...own, ...toCosign];
+  const state = (n: NoteRow): [Tone, string] => { const [tone, words] = standing(rowFromNote(n)); return n.status === 'draft' && words === 'Draft' ? [tone, 'Not signed'] : n.status === 'draft' && words.startsWith('Overdue') ? [tone, words === 'Overdue' ? 'Not signed, late' : `Not signed, ${words.slice(8)} late`] : n.status === 'pending_cosign' ? [tone, n.cosigner_id === me ? 'To co-sign' : 'Waiting for co-signature'] : [tone, words]; };
+  const badge = (n: NoteRow) => { const [tone, words] = state(n); return <Status tone={tone}>{words}</Status>; };
+  const row = (n: NoteRow): RowItem => {
+    const marks = [n._labels?.author_id, n.group_session_id && 'Group session', n.late_entry && 'Late entry', n.sensitive && 'Restricted', n.encounter_status && n.encounter_status !== 'completed' && label('encounter_status', n.encounter_status), ...(n.core_services ?? []).map((s) => label('ecm_core_service', s))].filter(Boolean).join(' · ');
+    const words = firstWords(n); return { key: n.id, day: String(n.service_date).slice(0, 10), past: true, title: label('note_type', n.type) || 'Note', to: `/notes/${n.id}`, end: badge(n), note: <span className="mpn-lines">{words && <span className="mpn-words">{words}</span>}<span>{marks}</span></span> };
+  };
+  const months = (narrowed || view !== 'all' ? list : list.filter((n) => !top.some((t) => t.id === n.id))).reduce<Array<{ month: string; notes: NoteRow[] }>>((all, n) => { const month = String(n.service_date).slice(0, 7); const last = all.at(-1); if (last?.month === month) last.notes.push(n); else all.push({ month, notes: [n] }); return all; }, []);
+  const chip = (key: View, words: string, count: number | undefined, late?: boolean) => ({ key, label: words, count, late, on: view === key, onPick: () => { setView(key); setStatus(null); setSize(PAGE); } });
+  const STATUSES = ['draft', 'pending_cosign', 'signed', 'amended', 'superseded', 'entered_in_error', 'closed_unsigned'];
+  return (
+    <div className="plc-stack">
+      <PlaceActions>
+        <MoreActions items={[
+          ...(writes ? [
+            { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }, ...(can('calendar_event.view') ? [{ key: 'record', label: 'Record a session', onClick: () => void navigate(`${start}&session=1`) }] : []),
+            { key: 'template', label: 'From a template', onClick: () => setOpen('template') }, { key: 'copy', label: 'Copy last note', disabled: copying || mine === 0, onClick: () => void copyLast() }, { type: 'divider' as const },
+          ] : []),
+          ...(can('outreach_attempt.create') ? [{ key: 'outreach', label: 'Log a call or contact', onClick: () => void navigate(`${memberAddress(memberId, 'notes')}&contact=1`, { replace: true }) }] : []),
+          { key: 'report', label: <Link to={`/o/member/${memberId}/notes-report`}>Notes report</Link> }, ...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setOpen('print') }] : []),
+          ...(can('notes.psychotherapy') ? [{ key: 'psychotherapy', label: <Link to="/notes?tab=psychotherapy">Psychotherapy notes</Link> }] : []),
+        ]} />
+        {writes && <Link to={start}><Button type="primary">Write a note</Button></Link>}
+      </PlaceActions>
       <ListCase memberId={memberId} />
-      <div className="nt-bar">
-        <Input className="nt-search" prefix={<Icon name="search" />} allowClear placeholder="Search notes" aria-label="Search notes" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-        <PickFilter list="note_type" placeholder="Note type" value={type} onChange={(v) => { setType(v); setPage(1); }} />
-        {!phone && <Select className="cln-filter-small" allowClear placeholder="Status" aria-label="Status" value={status ?? undefined} onChange={(v) => { setStatus(v ?? null); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }, { value: 'superseded', label: 'Superseded' }, { value: 'entered_in_error', label: 'Entered in error' }]} />}
-        <Popover trigger="click" placement="bottomLeft" content={<div className="nt-more-filters"><PersonFilter placeholder="Author" value={authorId} onChange={(v) => { setAuthorId(v); setPage(1); }} /></div>}>
-          <Badge count={authorId ? 1 : 0}><Button type="text" icon={<Icon name="filter" />}>Filter</Button></Badge>
-        </Popover>
-        <span className="l-grow l-min0" />
-        <MoreActions items={[...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setPrinting(true) }] : []), ...(can('note.create') ? [{ key: 'outreach', label: 'Log outreach attempt', onClick: () => void navigate(outreach) }, { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }] : [])]}>
-          <Link to={`/o/member/${memberId}/notes-report`}><Button>Notes report</Button></Link>
-        </MoreActions>
-      </div>
-      {printing && <ChartPaper memberId={memberId} parts={['notes']} onClose={() => setPrinting(false)} />}
+      {top.length > 0 && <Panel title="Waiting for you"><Rows label="Waiting for you" items={top.map((n, i) => ({ ...row(n), next: i === 0, past: false, title: n.status === 'draft' ? `${n.returned_at ? 'Change' : 'Finish'} your note of ${formatDate(n.service_date)}` : `Co-sign ${n._labels?.author_id ? `${n._labels.author_id}’s` : 'the'} note of ${formatDate(n.service_date)}`, note: <span className="mpn-lines"><span className="mpn-words">{(n.returned_at && n.return_comment) || firstWords(n) || 'Nothing is written yet'}</span><span>{label('note_type', n.type)}</span></span> }))} /></Panel>}
       {ecm && <CoreServices episodeId={ecm.id} />}
-      {notes.error
-        ? <Nothing title="Could not load notes" action={<Button onClick={() => void notes.refetch()}>Try again</Button>} />
-        : <NoteList rows={(notes.data?.records as NoteRow[] | undefined ?? []).map(rowFromNote)} loading={notes.isLoading || notes.isFetching} showMember={false}
-            empty={<Nothing title="No notes" action={!active && can('note.create') ? <Link to={start}><Button>New note</Button></Link> : undefined} />}
-            pagination={total > 20 ? { current: page, pageSize: 20, total, showSizeChanger: false } : false} onChange={(p) => setPage(p.current ?? 1)} />}
+      {every !== 0 && <div className="mpn-tools">
+        <Chips label="Which notes" items={[chip('all', 'All', every), chip('to-sign', 'To sign', drafts.data?.total), chip('mine', 'Mine', mine), chip('to-cosign', 'To co-sign', waits.data?.total)]} />
+        <div className="mpn-filters">
+          <ListSearch what="notes" value={q} onChange={pick(setQ)} open />
+          <FilterChips chips={[
+            { key: 'type', name: 'Note type', said: type && label('note_type', type), clear: () => pick(setType)(null), control: <PickFilter list="note_type" placeholder="Note type" value={type} onChange={pick(setType)} /> },
+            { key: 'author', name: 'Author', said: authorId && (meta.people.find((p) => p.id === authorId)?.name ?? 'Chosen'), clear: () => pick(setAuthorId)(null), control: <PersonFilter placeholder="Author" value={authorId} onChange={pick(setAuthorId)} /> },
+            { key: 'status', name: 'Status', said: status && label('note_status', status), clear: () => pick(setStatus)(null), control: <PickFilter list="note_status" only={STATUSES} placeholder="Status" value={status} onChange={pick(setStatus)} /> },
+          ]} />
+        </div>
+      </div>}
+      {notes.isLoading ? <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>
+        : notes.error ? <Panel><Nothing title="The notes could not be loaded" action={<Button onClick={() => void notes.refetch()}>Try again</Button>} /></Panel>
+          : every === 0 && !narrowed ? <Panel><Nothing title="No notes yet" action={writes ? <Link to={start}><Button>Write the first note</Button></Link> : undefined}>A note says what happened at a visit or a call with {name}.</Nothing></Panel>
+            : !list.length ? <Panel><Nothing title={narrowed ? 'No note fits' : view === 'to-sign' ? 'Every note is signed' : view === 'to-cosign' ? 'Nothing waits for a co-signature' : 'You have not written a note here yet'} action={narrowed ? <Button onClick={() => { setQ(''); setType(null); setAuthorId(null); setStatus(null); }}>Clear filters</Button> : undefined} /></Panel>
+              : !months.length ? <Panel><p className="mb-none">Every note waits for you above.</p></Panel> : months.map((m) => <Panel key={m.month} title={dayjs(`${m.month}-15`).format('MMMM YYYY')}><Rows label={`Notes of ${dayjs(`${m.month}-15`).format('MMMM YYYY')}`} items={m.notes.map(row)} /></Panel>)}
+      {total > list.length && list.length > 0 && <Button className="mpn-earlier" loading={notes.isFetching} onClick={() => setSize(size + PAGE)}>Show earlier notes ({total - list.length} more)</Button>}
+      {open === 'print' && <ChartPaper memberId={memberId} parts={['notes']} onClose={() => setOpen(null)} />}
+      {open === 'template' && <TemplatePick start={start} onClose={() => setOpen(null)} />}
     </div>
   );
 }
