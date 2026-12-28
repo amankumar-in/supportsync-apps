@@ -1,10 +1,10 @@
 /* Red lines under unknown words (lib/spelling/marks.ts), the menu's anchor, and the microphone at a text field. */
-.wr-copy { position: absolute; left: 0; top: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; z-index: 1; }
+.wr-copy { position: absolute; left: 0; top: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; z-index: var(--ss-layer-1); }
 .wr-copy[hidden] { display: none; }
 .wr-bad { text-decoration: underline wavy var(--ant-color-error); text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
 ::highlight(wr-bad) { text-decoration: underline wavy var(--ant-color-error); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .wr-anchor { position: fixed; width: 1px; height: 1px; }
-.wr-mic { position: fixed; z-index: 1060; transform: translate(-100%, -50%); display: flex; align-items: center; }
+.wr-mic { position: fixed; z-index: var(--ss-layer-1060); transform: translate(-100%, -50%); display: flex; align-items: center; }
 .wr-mic.is-away { visibility: hidden; }
 .wr-mic .ant-btn { background-color: var(--ant-color-bg-elevated); }
 .wr-mic .ant-btn-primary { background-color: var(--ant-color-error); }

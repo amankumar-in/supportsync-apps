@@ -1,10 +1,10 @@
 /* Foster care: matching, requirements, statements. */
-.fc-tags { display: flex; flex-wrap: wrap; gap: 4px; max-width: 320px; }
+.fc-tags { display: flex; flex-wrap: wrap; gap: var(--ss-4); max-width: var(--ss-w-320); }
 .fc-tags .ant-tag, .fc-wrap.ant-tag { margin: 0; white-space: normal; }
-.fc-wrap.ant-tag { max-width: 300px; }
-.fc-name { min-width: 180px; max-width: 320px; white-space: normal; }
-.fc-note { max-width: 280px; white-space: normal; overflow-wrap: anywhere; }
-.fc-total { display: flex; justify-content: flex-end; gap: 24px; }
-.fc-tools .cp-filter { max-width: 280px; }
+.fc-wrap.ant-tag { max-width: var(--ss-w-300); }
+.fc-name { min-width: var(--ss-w-180); max-width: var(--ss-w-320); white-space: normal; }
+.fc-note { max-width: var(--ss-w-280); white-space: normal; overflow-wrap: anywhere; }
+.fc-total { display: flex; justify-content: flex-end; gap: var(--ss-24); }
+.fc-tools .cp-filter { max-width: var(--ss-w-280); }
 .fc-problems { margin: 0; padding-inline-start: 18px; }
-.fc-none { display: grid; gap: 4px; justify-items: center; padding: 12px 0; }
+.fc-none { display: grid; gap: var(--ss-4); justify-items: center; padding: var(--ss-12) 0; }

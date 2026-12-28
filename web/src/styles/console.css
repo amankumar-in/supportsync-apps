@@ -1,22 +1,22 @@
 /* SupportSync console */
 .pc-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); column-gap: var(--ss-16); }
-.pc-filter { min-width: 180px; }
+.pc-filter { min-width: var(--ss-w-180); }
 .pc-form { max-width: 980px; }
-.pc-short { max-width: 240px; }
-.pc-link { display: grid; gap: 4px; max-width: 760px; margin: 0 auto 12px; text-align: start; }
-.ant-card .pc-link { margin-inline: 0; margin-bottom: 4px; }
-.pc-modules.ant-checkbox-group { display: grid; gap: 8px; }
-.pc-wrap { max-width: 640px; white-space: normal; }
+.pc-short { max-width: var(--ss-w-240); }
+.pc-link { display: grid; gap: var(--ss-4); max-width: var(--ss-w-760); margin: 0 auto var(--ss-12); text-align: start; }
+.ant-card .pc-link { margin-inline: 0; margin-bottom: var(--ss-4); }
+.pc-modules.ant-checkbox-group { display: grid; gap: var(--ss-8); }
+.pc-wrap { max-width: var(--ss-w-640); white-space: normal; }
 .pc-json { margin: 0; max-height: 260px; overflow: auto; font-size: var(--ss-text-tag); white-space: pre-wrap; }
-.pc-stage-name { max-width: 360px; font-weight: 600; padding-inline: 0; }
-.pc-task-row { display: grid; grid-template-columns: minmax(220px, 1fr) 140px 150px 190px 64px; gap: 8px; align-items: center; margin-bottom: 8px; }
-.pc-unsaved { margin-inline-start: 12px; }
+.pc-stage-name { max-width: var(--ss-w-360); font-weight: var(--ss-weight-strong); padding-inline: 0; }
+.pc-task-row { display: grid; grid-template-columns: minmax(220px, 1fr) 140px 150px 190px 64px; gap: var(--ss-8); align-items: center; margin-bottom: var(--ss-8); }
+.pc-unsaved { margin-inline-start: var(--ss-12); }
 @media (max-width: 860px) {
-  .pc-task-row { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+  .pc-task-row { grid-template-columns: var(--ss-cols-pair); padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ant-color-border-secondary); }
   .pc-task-row > :first-child { grid-column: 1 / -1; }
   .pc-task-head { display: none; }
 }
 /* The words of a certificate, read before they are signed. */
-.pc-certificate { max-height: 40vh; margin-bottom: 16px; padding: 16px; overflow-y: auto; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); }
-.pc-certificate h4 { margin: 12px 0 4px; }
-.pc-certificate p { margin: 0 0 4px; }
+.pc-certificate { max-height: 40vh; margin-bottom: var(--ss-16); padding: var(--ss-16); overflow-y: auto; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); }
+.pc-certificate h4 { margin: var(--ss-12) 0 var(--ss-4); }
+.pc-certificate p { margin: 0 0 var(--ss-4); }

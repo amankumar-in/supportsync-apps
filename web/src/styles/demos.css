@@ -5,4 +5,4 @@
 .demo-day { display: grid; grid-template-columns: 9rem 1fr; gap: var(--ss-12); align-items: start; padding-block: var(--ss-8); border-bottom: 1px solid var(--ant-color-border-secondary); }
 .demo-block .ant-select { width: 8rem; }
 .demo-said.ant-typography { margin: 0; max-width: 28rem; }
-@media (max-width: 480px) { .demo-day { grid-template-columns: 1fr; gap: var(--ss-4); } }
+@media (max-width: 480px) { .demo-day { grid-template-columns: var(--ss-cols-whole); gap: var(--ss-4); } }

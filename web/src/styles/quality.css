@@ -1,17 +1,17 @@
-.qm-wide { width: 220px; }
-.qm-rate { font-weight: 600; font-variant-numeric: tabular-nums; }
+.qm-wide { width: var(--ss-w-220); }
+.qm-rate { font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
 .qm-low { color: var(--ant-color-error-text); }
-.qm-settings { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px 16px; align-items: center; }
-.qm-facts { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0 0 8px; }
+.qm-settings { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px var(--ss-16); align-items: center; }
+.qm-facts { display: flex; flex-wrap: wrap; gap: var(--ss-8) 40px; margin: 0 0 var(--ss-8); }
 .qm-facts dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.qm-facts dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.qm-how { margin: 0 0 8px -12px; }
-.qm-def { display: grid; grid-template-columns: 140px minmax(0, 72ch); gap: 8px 16px; margin: 0; }
+.qm-facts dd { margin: 0; font-size: 20px; font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
+.qm-how { margin: 0 0 var(--ss-8) calc(var(--ss-12) * -1); }
+.qm-def { display: grid; grid-template-columns: 140px minmax(0, 72ch); gap: var(--ss-8) var(--ss-16); margin: 0; }
 .qm-def dt { color: var(--ant-color-text-secondary); }
 .qm-def dd { margin: 0; }
-.qm-gaps h4 { margin: 0 0 8px; }
-.qm-gaps ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.qm-gaps li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.qm-gaps h4 { margin: 0 0 var(--ss-8); }
+.qm-gaps ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-8); }
+.qm-gaps li { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-8); }
 .qm-gaps small { display: block; color: var(--ant-color-text-secondary); }
-@media (max-width: 767px) { .qm-wide { width: 100%; } .qm-def { grid-template-columns: 1fr; gap: 2px; } .qm-def dd { margin-bottom: 8px; } }
+@media (max-width: 767px) { .qm-wide { width: 100%; } .qm-def { grid-template-columns: var(--ss-cols-whole); gap: var(--ss-2); } .qm-def dd { margin-bottom: var(--ss-8); } }
 .qm-formats small { display: block; color: var(--ant-color-text-secondary); }

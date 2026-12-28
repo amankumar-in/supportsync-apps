@@ -1,6 +1,6 @@
 /* SupportSync locked for staff (shell/ScreenLock.tsx): the page stays where it was, blurred until no word can be read. */
 .ss-is-locked body > *:not(.ss-lock) { filter: blur(var(--ss-24)) saturate(0.7); pointer-events: none; user-select: none; }
-.ss-lock { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: var(--ss-24); overflow: auto; background: color-mix(in srgb, var(--ss-surface-sunken) 55%, transparent); }
+.ss-lock { position: fixed; inset: 0; z-index: var(--ss-layer-5000); display: grid; place-items: center; padding: var(--ss-24); overflow: auto; background: color-mix(in srgb, var(--ss-surface-sunken) 55%, transparent); }
 .ss-lock-box { width: 100%; max-width: 24rem; box-sizing: border-box; padding: var(--ss-32); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); text-align: center; }
 .ss-lock-box form { text-align: start; }
 /* Both classes: the logo's own rule (app.css) would otherwise hold it at the left. */
@@ -13,7 +13,7 @@
 /* Nothing of a locked page goes on paper. */
 @media print { .ss-is-locked body > *:not(.ss-lock) { display: none !important; } }
 /* A new version starts: one quiet line at the bottom, above everything that stands there. */
-.ss-updating { position: fixed; inset: auto 0 calc(var(--ss-bottom) + var(--ss-16)); z-index: 4000; display: flex; justify-content: center; pointer-events: none; }
+.ss-updating { position: fixed; inset: auto 0 calc(var(--ss-bottom) + var(--ss-16)); z-index: var(--ss-layer-4000); display: flex; justify-content: center; pointer-events: none; }
 .ss-updating > span { display: inline-flex; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-24); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); color: var(--ant-color-text-secondary); }
 .ss-updating.is-line { position: static; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ss-updating.is-line > span { background: none; box-shadow: none; }

@@ -5,17 +5,17 @@
 .sv-split { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: var(--ss-32); align-items: start; }
 .sv-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ant-color-split); }
 .sv-split .sv-list { position: sticky; top: 72px; max-height: calc(100vh - 96px); overflow-y: auto; }
-.sv-list button { display: grid; gap: 2px; width: 100%; padding: 10px 12px; text-align: start; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--ant-color-split); cursor: pointer; }
+.sv-list button { display: grid; gap: var(--ss-2); width: 100%; padding: 10px var(--ss-12); text-align: start; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--ant-color-split); cursor: pointer; }
 .sv-list button:hover { background: var(--ant-color-fill-quaternary); }
 .sv-list button[aria-selected='true'] { background: var(--ant-color-fill-tertiary); }
 .sv-list button:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 .sv-list b { overflow-wrap: anywhere; }
 .sv-list small { color: var(--ant-color-text-secondary); font-size: var(--ant-font-size-sm); overflow-wrap: anywhere; }
-.sv-list span { display: flex; flex-wrap: wrap; gap: 4px var(--ss-8); align-items: center; justify-content: space-between; }
+.sv-list span { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-8); align-items: center; justify-content: space-between; }
 .sv-head { display: flex; flex-wrap: wrap; gap: var(--ss-12) var(--ss-16); align-items: flex-start; justify-content: space-between; }
 .sv-head h2 { margin: 0; font-size: var(--ant-font-size-xl); overflow-wrap: anywhere; }
-.sv-head p { margin: 2px 0 0; color: var(--ant-color-text-secondary); }
-.sv-item h3 { margin: 0 0 4px; font-size: var(--ant-font-size); }
+.sv-head p { margin: var(--ss-2) 0 0; color: var(--ant-color-text-secondary); }
+.sv-item h3 { margin: 0 0 var(--ss-4); font-size: var(--ant-font-size); }
 .sv-do { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ss-8); }
 /* Approve is the step; Return opens its question and is a word beside it; the dots close the row. */
 :root .sv-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
@@ -26,15 +26,15 @@
 .sv-changes dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .sv-changes del { color: var(--ant-color-text-secondary); }
 .sv-changes ins { text-decoration: none; background: var(--ant-color-success-bg); }
-.sv-checks small { display: block; margin-inline-start: 24px; color: var(--ant-color-text-secondary); }
-.sv-goals { margin: 0; padding-inline-start: 20px; display: grid; gap: var(--ss-12); }
-.sv-goals ul { margin: 4px 0 0; padding-inline-start: 18px; color: var(--ant-color-text-secondary); }
+.sv-checks small { display: block; margin-inline-start: var(--ss-24); color: var(--ant-color-text-secondary); }
+.sv-goals { margin: 0; padding-inline-start: var(--ss-20); display: grid; gap: var(--ss-12); }
+.sv-goals ul { margin: var(--ss-4) 0 0; padding-inline-start: 18px; color: var(--ant-color-text-secondary); }
 .sv-past span { display: block; color: var(--ant-color-text-secondary); }
 .sv-rows > div { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: 0 var(--ss-12); align-items: end; }
-.sv-rows > div > .ant-btn { margin-bottom: 24px; }
+.sv-rows > div > .ant-btn { margin-bottom: var(--ss-24); }
 .sv-narrow { max-width: var(--ss-panel-wide); }
-@media (max-width: 991px) { .sv-split { grid-template-columns: minmax(0, 1fr); } .sv-do { width: 100%; } .sv-do .ant-btn-primary { flex: 1 1 auto; } }
-@media (max-width: 600px) { .sv-rows > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .sv-rows > div > .ant-btn { margin-bottom: var(--ss-8); justify-self: start; } .sv-bar > * { flex: 1 1 100%; } .sv-bar > .ant-select { flex: 1 1 0; min-width: 0; } }
+@media (max-width: 991px) { .sv-split { grid-template-columns: var(--ss-cols-one); } .sv-do { width: 100%; } .sv-do .ant-btn-primary { flex: 1 1 auto; } }
+@media (max-width: 600px) { .sv-rows > div { grid-template-columns: var(--ss-cols-one); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .sv-rows > div > .ant-btn { margin-bottom: var(--ss-8); justify-self: start; } .sv-bar > * { flex: 1 1 100%; } .sv-bar > .ant-select { flex: 1 1 0; min-width: 0; } }
 /* A trainee's screen prints nothing, whichever way printing is asked for. */
 @media print { .no-paper body > * { display: none !important; } .no-paper body::before { content: 'Trainees can’t print. Ask your supervisor.'; } }
 .sv-bar.is-away { display: none; }

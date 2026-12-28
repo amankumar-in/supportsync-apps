@@ -6,11 +6,11 @@
 .pn-gate .pn-form { margin-top: var(--ss-24); }
 .pn-referral, .pn-home { max-width: 52rem; margin: 0 auto; }
 .pn-referral > header, .pn-home > header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-16); margin-bottom: var(--ss-16); }
-.pn-referral > header h1, .pn-home > header h1 { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-32); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.pn-referral > header h1, .pn-home > header h1 { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-32); font-weight: var(--ss-weight-bold); line-height: 1.2; overflow-wrap: anywhere; }
 .pn-referral > header p, .pn-home > header p { margin: var(--ss-4) 0 0; color: var(--ant-color-text-secondary); }
 .pn-back.ant-btn { margin: 0 0 var(--ss-8) calc(var(--ss-12) * -1); }
 .pn-answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); margin-bottom: var(--ss-16); padding: var(--ss-12) 0; border-block: 1px solid var(--ss-line); }
 .pn-lines > li { display: flex; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .pn-lines p { margin: 0; }
 .pn-lines small { display: block; color: var(--ant-color-text-secondary); }
-@media (max-width: 600px) { .pn-send { display: grid; grid-template-columns: 1fr 2fr; } .pn-answers { position: sticky; bottom: 0; z-index: 2; display: grid; justify-content: stretch; margin-bottom: 0; background: var(--ss-surface); order: 9; } .pn-answers .ant-btn-primary { order: -1; } .pn-referral { display: flex; flex-direction: column; } .pn-back.ant-btn { align-self: flex-start; } }
+@media (max-width: 600px) { .pn-send { display: grid; grid-template-columns: 1fr 2fr; } .pn-answers { position: sticky; bottom: 0; z-index: var(--ss-layer-2); display: grid; justify-content: stretch; margin-bottom: 0; background: var(--ss-surface); order: 9; } .pn-answers .ant-btn-primary { order: -1; } .pn-referral { display: flex; flex-direction: column; } .pn-back.ant-btn { align-self: flex-start; } }

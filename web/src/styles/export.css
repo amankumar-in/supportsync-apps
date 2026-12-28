@@ -1,6 +1,6 @@
-.de-facts { margin: 0 0 16px; }
+.de-facts { margin: 0 0 var(--ss-16); }
 .de-list { margin: 0; padding-left: 18px; }
-.de-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
-.de-format { max-width: 60rem; margin: 0 auto; padding: 24px 16px 48px; }
+.de-dates { display: grid; grid-template-columns: var(--ss-cols-pair); gap: 0 var(--ss-12); }
+.de-format { max-width: 60rem; margin: 0 auto; padding: var(--ss-24) var(--ss-16) var(--ss-48); }
 .de-format-bar > :first-child { flex: 1 1 260px; max-width: var(--ss-panel); }
-@media (max-width: 767px) { .de-dates { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .de-dates { grid-template-columns: var(--ss-cols-whole); } }

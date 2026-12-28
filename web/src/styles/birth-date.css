@@ -1,6 +1,6 @@
 /* Month, day and year side by side. */
-.bd { display: flex; gap: 8px; }
-.bd label { display: grid; gap: 4px; font-size: var(--ss-text-body); min-width: 0; }
+.bd { display: flex; gap: var(--ss-8); }
+.bd label { display: grid; gap: var(--ss-4); font-size: var(--ss-text-body); min-width: 0; }
 .bd-month { flex: 2 1 0; }
 .bd-day { flex: 1 1 0; }
 .bd-year { flex: 1.3 1 0; }
