@@ -6,6 +6,8 @@ import { htmlWords } from '../../lib/safe-html.js';
 import { memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { formatWhen } from '../scheduling/message-language.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, listRecords, objectFor, resolveObject, type ResolvedObject } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
@@ -150,6 +152,31 @@ async function withholdProgram(ctx: Ctx, data: Record<string, unknown>, object: 
 /** An address on one line, without the commas of the parts that are missing. */
 const oneLine = (a: Record<string, unknown>): string => { const t = (k: string) => String(a[k] ?? '').trim(); return [[t('street'), t('unit')].filter(Boolean).join(' '), t('city'), [t('state'), t('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', '); };
 
+/** Who looks after the member: of this case, else of their open one, else as written on the member. Empty when nobody does. */
+async function careManagerFor(ctx: Ctx, memberId: string | null, episodeId: string | null): Promise<Record<string, string>> {
+  if (!memberId && !episodeId) return {};
+  const [who] = await query<{ name: string; phone: string | null }>(
+    `select u.name, s.phone from (select coalesce(
+        (select care_manager_id from o_episode where agency_id = $1 and id = $3::uuid),
+        (select care_manager_id from o_episode where agency_id = $1 and member_id = $2::uuid and deleted_at is null and closed_on is null and care_manager_id is not null order by created_at desc limit 1),
+        (select care_manager_id from o_member where agency_id = $1 and id = $2::uuid)) as id) c
+     join "user" u on u.id = c.id left join membership m on m.user_id = c.id and m.agency_id = $1 left join staff_account s on s.id = m.id`, [ctx.agency.id, memberId, episodeId]);
+  return who ? { name: who.name, phone: who.phone ?? '' } : {};
+}
+
+/** When the member is next seen, and when the appointment a letter is about is, each as it is said in the letter's language. */
+async function appointmentsFor(ctx: Ctx, subject: MergeSubject, memberId: string | null): Promise<Record<string, string>> {
+  const lang = /^(es|spanish)/i.test(subject.language ?? '') ? 'es' as const : 'en' as const;
+  const find = async (where: string, params: unknown[]) => {
+    const [e] = await query<{ start_at: Date; time_zone: string | null; all_day: boolean | null }>(`select start_at, time_zone, all_day from o_calendar_event where agency_id = $1 and deleted_at is null and ${where} order by start_at limit 1`, [ctx.agency.id, ...params]);
+    return e ? formatWhen(new Date(e.start_at), e.time_zone || ctx.agency.timezone, Boolean(e.all_day), lang).text : '';
+  };
+  return {
+    next: memberId ? await find(`member_id = $2 and kind = 'appointment' and start_at > $3 and coalesce(status, 'scheduled') in ('scheduled', 'confirmed')`, [memberId, now()]) : '',
+    this: subject.object === 'calendar_event' && subject.recordId ? await find('id = $2::uuid', [subject.recordId]) : '',
+  };
+}
+
 export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<Record<string, unknown>> {
   const lists = await picklistLabels(ctx, subject.language);
   const today = subject.date ?? todayIn(ctx.agency.timezone);
@@ -199,6 +226,8 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
     // After what may not be printed is taken out, so the whole address never says more than its parts.
     if (member) { member.address = oneLine(member); const held = data._held as Record<string, string> | undefined; if (held?.['member.street']) held['member.address'] = held['member.street']; }
   }
+  data.care_manager = await careManagerFor(ctx, memberId, episodeId);
+  data.appointment = await appointmentsFor(ctx, subject, memberId);
   return data;
 }
 
@@ -218,6 +247,8 @@ export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<Me
   const groups: MergeGroup[] = [
     { key: 'general', label: 'General', fields: [{ path: 'today | longdate', label: 'Today’s date (January 5, 2027)', type: 'date' }, { path: 'today | date', label: 'Today’s date (01/05/2027)', type: 'date' }] },
     { key: 'agency', label: 'Your agency', fields: [['name', 'Name'], ['legal_name', 'Legal name'], ['phone | phone', 'Phone'], ['address', 'Full address'], ['street', 'Street'], ['unit', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['mailing_address', 'Mailing address'], ['fax | phone', 'Fax'], ['website', 'Website'], ['npi', 'NPI']].map(([p, label]) => ({ path: `agency.${p}`, label: label!, type: 'text' })) },
+    { key: 'care_manager', label: 'Care manager', fields: [{ path: 'care_manager.name', label: 'Name', type: 'text' }, { path: 'care_manager.phone | phone', label: 'Phone', type: 'text' }] },
+    { key: 'appointment', label: 'Appointment', fields: [{ path: 'appointment.next', label: 'The next one', type: 'text' }, { path: 'appointment.this', label: 'The one the letter is about', type: 'text' }] },
     { key: 'staff', label: 'The person making the document', fields: [['name', 'Name'], ['title', 'Job title'], ['credentials', 'Credentials'], ['email', 'Email'], ['phone | phone', 'Phone']].map(([p, label]) => ({ path: `staff.${p}`, label: label!, type: 'text' })) },
   ];
   const add = async (key: string, objectKey: string, label: string, prefix: string, list = false, extra: MergeField[] = []) => {

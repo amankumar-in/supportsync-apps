@@ -34,9 +34,26 @@ const CHART = `{{#if member.problems}}## Active problems
 {{table member.allergies: allergen = "Allergen"; reaction = "Reaction"; severity = "Severity"}}{{/if}}
 `;
 
-export interface LetterStarter { key: string; label: string; name: string; category: string; body: string; /** A letter to the member that every agency begins with (`ensureStarterLetters` in templates.ts). */ first?: boolean }
+export interface LetterStarter { key: string; label: string; name: string; category: string; body: string; /** The wording it had before: an agency's copy that nobody changed or approved takes the new one. */ was?: string; /** A letter to the member that every agency begins with (`ensureStarterLetters` in templates.ts). */ first?: boolean }
 export const LETTER_STARTERS: LetterStarter[] = [
   { key: 'visit_summary', first: true, label: 'Visit summary for the member', name: 'Visit summary', category: 'correspondence', body: `# Summary of your visit
+
+${TO_MEMBER}
+Thank you for meeting with me. This is what we talked about and what happens next.
+{{#if appointment.next}}
+Your next appointment is on {{appointment.next}}.
+{{/if}}
+{{#if member.goals}}## Your goals
+{{table member.goals: goal = "Goal"; target_date | date = "By"; status = "Status"}}{{/if}}
+
+{{#if member.medications}}## Your medicines
+{{table member.medications: name = "Medicine"; dose = "Dose"; frequency = "How often"}}{{/if}}
+
+## Next steps
+- 
+
+{{#if agency.phone}}If you have a question, call us at {{agency.phone | phone}}.{{/if}}
+${SIGNED}`, was: `# Summary of your visit
 
 ${TO_MEMBER}
 Thank you for meeting with me. This is what we talked about and what happens next.
@@ -97,6 +114,20 @@ Thank you for talking with us. I am {{staff.name}}, and I will be working with y
 {{#if episode.program}}You are enrolled in {{episode.program}}.{{/if}}
 
 ## What happens next
+{{#if care_manager.name}}{{#if appointment.next}}Your first appointment with us is on {{appointment.next}}. Your care manager is {{care_manager.name}}.{{else}}Your care manager is {{care_manager.name}}. {{care_manager.name}} will call you to arrange your first visit.{{/if}}{{#if care_manager.phone}} You can reach {{care_manager.name}} at {{care_manager.phone | phone}}.{{/if}}{{/if}}
+
+## How to reach us
+{{#if agency.phone}}- Phone: {{agency.phone | phone}}{{/if}}
+{{#if staff.phone}}- My number: {{staff.phone | phone}}{{/if}}
+{{#if agency.address}}- Address: {{agency.address}}{{/if}}
+${SIGNED}`, was: `# Welcome to {{agency.name}}
+
+${TO_MEMBER}
+Thank you for talking with us. I am {{staff.name}}, and I will be working with you.
+
+{{#if episode.program}}You are enrolled in {{episode.program}}.{{/if}}
+
+## What happens next
 - 
 
 ## How to reach us
@@ -140,6 +171,10 @@ I am writing at the request of {{member.full_name}}.
 {{#if agency.phone}}If you have a question about this letter, please call us at {{agency.phone | phone}}.{{/if}}
 ${SIGNED}` },
   { key: 'missed', first: true, label: 'Missed appointment letter', name: 'Missed appointment', category: 'correspondence', body: `${TO_MEMBER}
+We missed you at your appointment{{#if appointment.this}} on {{appointment.this}}{{/if}}. We would like to find another time that works for you.
+
+{{#if agency.phone}}Please call us at {{agency.phone | phone}}.{{/if}}
+${SIGNED}`, was: `${TO_MEMBER}
 We missed you at your appointment. We would like to find another time that works for you.
 
 {{#if agency.phone}}Please call us at {{agency.phone | phone}}.{{/if}}
@@ -160,5 +195,5 @@ ${SIGNED}` },
 defineAction({
   name: 'list_letter_starters', title: 'Wording to start a template with', effect: 'read', permission: ['document_template.create'], input: z.object({}),
   description: 'Lists the ready-made letters a new document template can begin with, such as a referral letter, a consultation letter and a results letter, with their text.',
-  run: async () => ({ starters: LETTER_STARTERS }),
+  run: async () => ({ starters: LETTER_STARTERS.map(({ was: _was, ...starter }) => starter) }),
 });

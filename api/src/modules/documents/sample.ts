@@ -34,5 +34,5 @@ export async function sampleMergeData(ctx: Ctx): Promise<Record<string, unknown>
   const member = { ...(await row('member')), full_name: KNOWN.full_name, address: KNOWN.address, contacts: await rows('member_contact'), coverages: await rows('coverage'), coverage: await row('coverage'), problems: diagnosis, medications: medication, allergies: allergy, goals: goal, results: result,
     problem_list: 'Sample condition (Z00.00)', medication_list: 'Sample medication, 10 mg, by mouth, once a day', allergy_list: 'Penicillin: Rash', goal_list: 'Find a primary care provider', result_list: 'Sample test: 5.4' };
   const episode = { ...(await row('episode')), authorizations: await rows('authorization') };
-  return { ...data, member, episode, record: member };
+  return { ...data, member, episode, record: member, care_manager: { name: 'Sample Care Manager', phone: '8055550100' }, appointment: { next: 'Monday, January 4, 2027 at 10:00 AM', this: 'Monday, January 4, 2027 at 10:00 AM' } };
 }

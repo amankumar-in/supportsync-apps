@@ -380,6 +380,11 @@ export async function ensureStarterLetters(agencyId?: string): Promise<number> {
   const names = LETTER_STARTERS.filter((l) => l.first).map((l) => l.name);
   const agencies = await query<{ id: string }>(`select a.id from agency a where ($1::uuid is null or a.id = $1) and (select count(distinct t.name) from o_document_template t where t.agency_id = a.id and t.name = any($2::text[])) < $3`, [agencyId ?? null, names, names.length]);
   const { systemCtx } = await import('../workflow/store.js'); for (const a of agencies) await addStarterLetters(await systemCtx(a.id));
+  // Better wording reaches a copy that is still word for word as it came. One that an agency changed or approved stays as it is.
+  for (const l of LETTER_STARTERS.filter((x) => x.was)) {
+    const untouched = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_document_template where ($1::uuid is null or agency_id = $1) and name = $2 and btrim(body, E' \n') = btrim($3, E' \n') and deleted_at is null and approved_at is null and coalesce(lawyer_approval, '') = ''`, [agencyId ?? null, l.name, l.was]);
+    for (const t of untouched) await updateRecord(await systemCtx(t.agency_id), 'document_template', t.id, { body: l.body }, { system: true });
+  }
   return agencies.length;
 }
 
