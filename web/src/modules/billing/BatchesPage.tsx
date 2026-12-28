@@ -82,9 +82,8 @@ export function BatchList() {
   };
   const importItem = { key: 'import', label: 'Import acknowledgment', onClick: () => setImporting(true) };
   return (
-    <ClaimsFrame actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>}>
-      <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
-        unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: <Button size="small" onClick={() => setListing(true)}>Review dates</Button> }]} />
+    <ClaimsFrame notice={<Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
+        unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: <Button size="small" onClick={() => setListing(true)}>Review dates</Button> }]} />} actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>}>
       <Modal open={listing} width={720} title="Dates of service without an eligibility check" onCancel={() => setListing(false)} okText="Check eligibility" confirmLoading={checking} onOk={() => void checkAll()} footer={can('eligibility.run') ? undefined : null}>
         <DataTable<Uncovered> rowKey="id" size="middle" dataSource={waits.data?.dates ?? []} opens={{ to: (r) => `/billing/charges?charge=${r.id}` }} cards={['Date of service', 'Payer']} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
           columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
@@ -102,7 +101,7 @@ export function BatchList() {
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : (
         <DataTable<Batch> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}
           cards={tab === 'ready' ? ['Payer', 'Problem', 'Submission method', 'Claims', 'Charged'] : tab === 'waiting' ? ['Payer', 'Waiting', 'Payer’s answer', 'Claims', 'Charged'] : ['Payer', 'Status', 'Payer’s answer', 'Sent', 'Charged']}
-          locale={{ emptyText: <Nothing title={filtered ? 'No batches found' : EMPTY[tab]} /> }}
+          locale={{ emptyText: <Nothing sign={filtered ? 'search' : 'check'} title={filtered ? 'No batches found' : EMPTY[tab]} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'batch', 'batches') }} />
       )}
       <AckImportDrawer open={importing} onClose={() => setImporting(false)} />

@@ -1,7 +1,7 @@
 // Words, tags and small building blocks shared by every billing screen.
 import { chargesView, claimsView, homeView, payments } from './PaymentsFrame';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Skeleton, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -29,6 +29,9 @@ export const shortHash = (hash: string | null | undefined) => (hash ? `${hash.sl
 export function Money({ value, strong, muted }: { value: unknown; strong?: boolean; muted?: boolean }) {
   return <span className={`ss-num l-nowrap${strong ? ' l-strong' : ''}${muted ? ' l-faint' : ''}`}>{money(value)}</span>;
 }
+
+/** The first column of a list of claims, charges and denials: whose it is, and under it the number that people read to a payer. */
+export const Who = ({ name, under }: { name: ReactNode; under?: ReactNode }) => <span className="bl-who"><b>{name}</b>{under && <small>{under}</small>}</span>;
 
 /** Code and modifiers of a charge the way billers write them: "G9012 U2 GQ". */
 export interface Coded { service_code?: unknown; revenue_code?: unknown; modifier_1?: unknown; modifier_2?: unknown; modifier_3?: unknown; modifier_4?: unknown; modifiers?: unknown }
@@ -80,12 +83,9 @@ export function deadlineInfo(date: string | null | undefined, warnDays = 30): { 
 export function DeadlineTag({ date, warnDays, showDate = true }: { date: string | null | undefined; warnDays?: number; showDate?: boolean }) {
   const info = deadlineInfo(date, warnDays);
   if (info.tone === 'none') return <span className="ss-quiet">{info.text}</span>;
-  return (
-    <span className="l-mid l-iflex l-wrap l-g6">
-      {showDate && <span className="ss-keep">{formatDate(date)}</span>}
-      {info.tone === 'ok' ? (!showDate && <span className="ss-quiet">{info.text}</span>) : <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status>}
-    </span>
-  );
+  const words = <span className={info.tone === 'late' ? 'bl-tone is-bad' : info.tone === 'warn' ? 'bl-tone is-warn' : 'ss-quiet'}>{info.text}</span>;
+  // The day, and under it how long that is once it comes near: one look down the column finds what is urgent.
+  return showDate ? <span className="bl-day"><span className="ss-keep">{formatDate(date)}</span>{info.tone !== 'ok' && words}</span> : words;
 }
 /** Beside the title: only when the day is near or past. The day itself stands among the facts. */
 export function DueSoon({ date }: { date: string | null | undefined }) { const info = deadlineInfo(date, 14); return info.tone === 'late' || info.tone === 'warn' ? <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status> : null; }
@@ -94,7 +94,7 @@ export function AgeTag({ since }: { since: string | null | undefined }) {
   if (!since) return null;
   const days = Math.max(0, agencyDay().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));
   const words = days === 0 ? 'Today' : count(days, 'day');
-  return days > 30 ? <Status tone={days > 60 ? 'bad' : 'warn'}>{words}</Status> : <span className="ss-keep">{words}</span>;
+  return days > 30 ? <span className={`ss-keep bl-tone ${days > 60 ? 'is-bad' : 'is-warn'}`}>{words}</span> : <span className="ss-keep">{words}</span>;
 }
 
 // ----- Payer reason codes in plain words -----
@@ -109,12 +109,13 @@ export const groupWords = (group: string | null | undefined, reason?: string | n
   return GROUPS[group] ?? group;
 };
 /** "Written down under the contract: $20.00 (CO-45)"; "Not paid by the payer: $75.00 (CO-197)". The official wording is given as a tooltip. */
-export function AdjustmentLine({ adjustment }: { adjustment: Adjustment }) {
+/** `short`: the page already says in words what the code means. */
+export function AdjustmentLine({ adjustment, short }: { adjustment: Adjustment; short?: boolean }) {
   return (
     <div className="bl-adjustment">
       <span>{groupWords(adjustment.group, adjustment.reason)}: <Money value={adjustment.amount} strong /></span>
-      <Tooltip title={adjustment.groupMeaning ?? undefined}><Tag className="bl-code">{adjustment.group}-{adjustment.reason}</Tag></Tooltip>
-      {adjustment.meaning && <span className="bl-adjustment-meaning">{adjustment.meaning}</span>}
+      <Tooltip title={adjustment.groupMeaning ?? undefined}><span className="bl-code ss-quiet">{adjustment.group}-{adjustment.reason}</span></Tooltip>
+      {!short && adjustment.meaning && <span className="bl-adjustment-meaning">{adjustment.meaning}</span>}
     </div>
   );
 }

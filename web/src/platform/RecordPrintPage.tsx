@@ -6,6 +6,7 @@ import { useParams } from 'react-router';
 import { act } from '../lib/act';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
+import { useOnMember } from '../lib/on-member';
 import type { RecordRow } from '../lib/types';
 import { LoadError, PrintPage } from '../modules/clinical/shared';
 import { Facts } from '../ui/Page';
@@ -15,6 +16,7 @@ import { isFilled, sectionsOf } from './RecordDetails';
 export function RecordPrintPage() {
   const { object = '', id = '' } = useParams(); const { object: defOf, can } = useMeta(); const def = defOf(object); const may = can(`${object}.print`);
   const { data, error, refetch } = useQuery({ queryKey: ['record', object, id, 'print'], enabled: may, queryFn: () => api<RecordRow>(`/api/o/${object}/${id}`) });
+  useOnMember(object, data);
   useEffect(() => {
     if (!may) return undefined;
     const record = () => void act('record_print', { object, id }).catch(() => undefined);

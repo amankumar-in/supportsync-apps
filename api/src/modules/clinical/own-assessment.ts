@@ -72,7 +72,7 @@ const parent = (label: string, help?: string): Extra => ({ wordings: [{ when: YO
 const yn = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'single_choice', options: [...YN, ...unsure(key), ...declines(key)], ...x });
 const one = (key: string, label: string, options: FormOption[] | Array<string | [string, string]>, x: Extra = {}): FormField => ({ key, label, type: 'single_choice', options: [...(typeof options[0] === 'object' && !Array.isArray(options[0]) ? options : opts(options as string[])) as FormOption[], ...unsure(key), ...declines(key)], ...x });
 const many = (key: string, label: string, options: FormOption[] | Array<string | [string, string]>, x: Extra = {}): FormField => { const f = one(key, label, options, x); return { ...f, type: 'multi_choice', options: f.options!.map((o) => (o.value === 'declined' ? { ...o, exclusive: true } : o)) }; };
-const each = (key: string, label: string, rows: Array<string | { key?: string; label: string; showIf?: Condition }>, x: Extra = {}): FormField => ({ key, label, type: 'matrix', options: EACH, rows: rows.map((r) => (typeof r === 'string' ? { key: id(r), label: r } : { key: id(r.label), ...r })), ...x });
+const each = (key: string, label: string, rows: Array<string | { key?: string; label: string; group?: string; showIf?: Condition }>, x: Extra = {}): FormField => ({ key, label, type: 'matrix', options: EACH, rows: rows.map((r) => (typeof r === 'string' ? { key: id(r), label: r } : { key: id(r.label), ...r })), ...x });
 const words = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'long_text', ...x });
 const text = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'short_text', ...x });
 const when = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'date', about: true, validation: { notFuture: true }, ...x });
@@ -85,7 +85,18 @@ const named = (list: string, start: string, who: Array<[value: string, label: st
 const orUnknown = (fields: FormField[]): FormField[] => fields.map((f) => ({ ...f, contact: { ...f.contact!, unknown: true } }));
 const tool = (key: string, label: string, tools: string[], x: Extra = {}): FormField => ({ key, label, type: 'tool', tools, exact: true, ...x });
 const detail = (key: string, label: string, of: string, x: Extra = {}): FormField => text(key, label, { showIf: yes(of), ...x });
-const section = (key: string, title: string, fields: FormField[], showIf?: Condition): FormSection => ({ key, title, fields, ...(showIf ? { showIf } : {}) });
+/** The pages of the health plan's forms with the same questions, by part: Form C for adults and Form H under 21. A part that is on neither has our own questions. The state's own come from its guide. */
+const ON_FORM: Record<string, { C?: number[]; H?: number[] }> = {
+  visit: { C: [1], H: [1] }, member: { C: [1], H: [1] }, services: { C: [2, 16], H: [2, 14] }, agency: { C: [1], H: [1] }, housing: { C: [1, 14], H: [1, 10, 11] }, strengths: { C: [2, 3], H: [2] }, culture: { C: [3], H: [3] }, money: { C: [14], H: [11] }, food: { C: [14], H: [11] }, connection: { C: [15], H: [12] },
+  your_health: { H: [4] }, hospital: { C: [4], H: [3] }, conditions: { C: [6, 7], H: [4] }, medicines: { C: [8], H: [5] }, understanding: { C: [4], H: [3] }, daily: { C: [11], H: [8] }, home_safety: { C: [12], H: [9] }, senses: { C: [5] }, checkups: { C: [5], H: [4] }, equipment: { C: [6, 7, 13], H: [10] }, serious: { C: [8, 16], H: [5, 13] },
+  mental_health: { C: [9], H: [6] }, memory: { C: [10], H: [6] }, substance_use: { C: [9], H: [6] }, safety: { C: [10], H: [7] }, legal: { C: [15], H: [13] }, goals: { C: [17], H: [15, 16] }, finish: { C: [18], H: [17] },
+};
+export const STATE_SOURCE = 'DHCS PHM Policy Guide, Appendix 3 (July 2026)';
+const sourcesOf = (key: string, fields: FormField[]): NonNullable<FormSection['sources']> => {
+  const pages = (n: number[]) => (n.length === 1 ? `page ${n[0]}` : `pages ${n.slice(0, -1).join(', ')} and ${n.at(-1)}`); const on = ON_FORM[key]; const state = fields.filter((f) => /^State question/.test(String(f.note ?? ''))).length;
+  return [...(['C', 'H'] as const).map((form) => ({ when: form === 'C' ? ADULT : YOUNG, name: on?.[form] ? `CenCal Form ${form}, ${pages(on[form])}` : state ? '' : 'Our own questions' })).filter((s) => s.name), ...(state ? [{ name: STATE_SOURCE }] : [])];
+};
+const section = (key: string, title: string, fields: FormField[], showIf?: Condition): FormSection => ({ key, title, fields, ...(showIf ? { showIf } : {}), ...(key.startsWith('help_') ? {} : { sources: sourcesOf(key, fields) }) });
 const quiet = (fields: FormField[]): FormField[] => fields.map((f) => ({ ...f, sensitive: true, private: true }));
 const STATE = (n: string): Extra => ({ exact: true, note: `State question ${n}` });
 
@@ -98,6 +109,15 @@ const STANDS_FOR: Record<string, string> = {
   'D-SNP': 'Dual Eligible Special Needs Plan', 'FIDE-SNP': 'Fully Integrated Dual Eligible Special Needs Plan', PACE: 'Program of All-Inclusive Care for the Elderly', MSSP: 'Multipurpose Senior Services Program', 'HCBA Waiver': 'Home and Community-Based Alternatives',
   IHSS: 'In-Home Supportive Services', VA: 'Veterans Affairs', CCS: 'California Children’s Services', CBAS: 'Community-Based Adult Services', WIC: 'Women, Infants, and Children',
 };
+/** Long lists stand under headings, so that a person finds their line without reading all of them. The headings are only drawn: the words of the choices stay as they are. */
+const SERVICE_GROUPS: Array<[group: string, services: string[]]> = [
+  ['Health plans', ['D-SNP', 'FIDE-SNP', 'PACE']],
+  ['Care at home and waivers', ['Hospice', 'Palliative care', 'MSSP', 'Self-Determination Program', 'Assisted Living Waiver', 'California Community Transitions', 'HCBA Waiver', 'Medi-Cal Waiver Program', 'Respite', 'IHSS', 'CBAS']],
+  ['Health and therapy', ['VA', 'CCS', 'County specialty mental health', 'Treatment or counseling', 'Regional Center', 'School district special education']],
+  ['Food', ['Meals on Wheels', 'CalFresh', 'WIC', 'Food bank']],
+  ['Home, rides and bills', ['CalAIM Community Supports', 'Non-medical rides', 'Subsidized housing', 'Independent Living Resource Center', 'Energy help', 'Free government phone']],
+];
+const grouped = (options: FormOption[], groups: Array<[group: string, labels: string[]]>): FormOption[] => options.map((o) => { const group = groups.find(([, labels]) => labels.includes(String(o.label)))?.[0]; return group ? { ...o, group } : o; });
 const spelledOut = (options: FormOption[]): FormOption[] => options.map((o) => { const hint = typeof o.label === 'string' ? STANDS_FOR[o.label] : undefined; return hint ? { ...o, hint } : o; });
 const known: FormPage = {
   key: 'known', title: 'Check their details', picture: 'known',
@@ -105,7 +125,7 @@ const known: FormPage = {
   sections: [
     section('visit', 'This visit', [
       one('visit_version', 'Questions for', [['adult', 'Adult'], ['under_21', 'Child or youth under 21']], { required: true, staffOnly: true }),
-      { key: 'visit_date', label: 'Assessment date', type: 'date', required: true, staffOnly: true, validation: { notFuture: true } },
+      { key: 'visit_date', label: 'Assessment date', type: 'date', required: true, staffOnly: true, validation: { notFuture: true } }, text('lcm_name', 'Lead Care Manager name', { readOnly: true, staffOnly: true }),
       one('visit_method', 'How the assessment was done', ['In person', 'Phone', 'Both', 'Video'], { required: true, staffOnly: true }),
       one('visit_location', 'Where did you meet?', ['Home', 'Shelter or street', 'School', 'Clinic', 'Hospital or nursing facility', 'Our office', ['other', 'Other (say where)']], { staffOnly: true, showIf: oneOf('visit_method', 'in_person', 'both') }),
       one('visit_not_in_person', 'Why not in person?', [['choice', 'Member’s choice'], ['barrier', 'Something got in the way']], { staffOnly: true, showIf: oneOf('visit_method', 'phone', 'video') }), text('visit_barrier', 'What got in the way?', { staffOnly: true, showIf: all(oneOf('visit_method', 'phone', 'video'), eq('visit_not_in_person', 'barrier')) }),
@@ -138,7 +158,7 @@ const known: FormPage = {
       yn('family_sharing_limits', 'Are there court orders or safety reasons not to share information with someone?'), detail('family_sharing_limits_who', 'With whom, and why?', 'family_sharing_limits'),
     ], YOUNG),
     section('services', 'Services they have now', [
-      many('services_connected', 'Which programs or services do you have now?', spelledOut(split([...SERVICES, 'Other'], [...SERVICES, 'WIC', 'Food bank', 'Treatment or counseling', 'School district special education', 'Palliative care', 'Other'])), parent('Which programs or services does your child or family have now?')),
+      many('services_connected', 'Which programs or services do you have now?', grouped(spelledOut(split([...SERVICES, 'Other'], [...SERVICES, 'WIC', 'Food bank', 'Treatment or counseling', 'School district special education', 'Palliative care', 'Other'])), SERVICE_GROUPS), parent('Which programs or services does your child or family have now?')),
       ...named('services_connected', 'services_who', [['regional_center', 'Who is your Regional Center coordinator?', 'Social worker', 'Who is your child’s Regional Center coordinator?'], ['cbas', 'Which adult day program do you go to?', 'Other'], ['respite', 'Who gives your caregiver a break?', 'Other', 'Who gives you a break?']]),
       many('eligibility_populations', 'Which ECM populations of focus fit this member?', split(
         [['homeless_adult', 'Adults and families experiencing homelessness'], ['avoidable_utilization', 'At risk for avoidable hospital or ED use'], ['smi_sud_adult', 'Adults with serious mental health or substance use needs'], ['justice_adult', 'Adults transitioning from incarceration'], ['ltc_risk', 'Adults at risk of long-term care institutionalization'], ['nf_transition', 'Nursing facility residents transitioning to the community'], ['birth_equity', 'Birth equity: pregnant and postpartum people']],
@@ -148,7 +168,7 @@ const known: FormPage = {
       when('services_center_plan', 'About when was your last Regional Center plan?', { optional: true, showIf: IN_CENTER, help: 'Staff may know it as the IPP, or the IFSP for a child under 3.', ...parent('About when was your child’s last Regional Center plan?', 'Staff may know it as the IPP, or the IFSP for a child under 3.') }),
     ]),
     section('agency', 'Agency details', [
-      text('org_name', 'ECM agency name', { readOnly: true }), { key: 'org_phone', label: 'ECM agency phone', type: 'phone', readOnly: true }, text('lcm_name', 'Lead Care Manager name', { readOnly: true }), { key: 'lcm_phone', label: 'Lead Care Manager phone', type: 'phone', readOnly: true }, { key: 'lcm_email', label: 'Lead Care Manager email', type: 'email', readOnly: true },
+      text('org_name', 'ECM agency name', { readOnly: true }), { key: 'org_phone', label: 'ECM agency phone', type: 'phone', readOnly: true }, { key: 'lcm_phone', label: 'Lead Care Manager phone', type: 'phone', readOnly: true }, { key: 'lcm_email', label: 'Lead Care Manager email', type: 'email', readOnly: true },
     ]),
   ],
 };
@@ -331,6 +351,9 @@ const money: FormPage = {
 // ---------- 5. Physical health and daily living ----------
 const BOTH_AGES = new Set(['Getting Dressed', 'Taking a Bath or Shower', 'Using a Toilet', 'Brushing Teeth, Brushing Hair, Shaving', 'Eating', 'Walking', 'Going Up Stairs', 'Getting out of Bed or a Chair']);
 const ACTIVITIES = ['Taking a Bath or Shower', 'Using a Toilet', 'Getting Dressed', 'Brushing Teeth, Brushing Hair, Shaving', 'Walking', 'Getting out of Bed or a Chair', 'Going Up Stairs', 'Eating', 'Making Meals or Cooking', 'Shopping and Getting Food', 'Writing Checks or Keeping Track of Money', 'Keeping Track of Appointments', 'Using the Phone', 'Doing Housework or Yard Work', 'Washing Dishes or Laundry', 'Going out to Visit Family or Friends', 'Getting a Ride to the Doctor or to See your Friends'];
+const ACTIVITY_GROUPS: Array<[group: string, last: string]> = [['Taking care of yourself', 'Brushing Teeth, Brushing Hair, Shaving'], ['Getting around', 'Going Up Stairs'], ['Food', 'Shopping and Getting Food'], ['Money, appointments and phone', 'Using the Phone'], ['Home', 'Washing Dishes or Laundry'], ['Going out', 'Getting a Ride to the Doctor or to See your Friends']];
+/** The heading an activity stands under: the first group that ends with it or later. */
+const activityGroup = (label: string): string => ACTIVITY_GROUPS.find(([, last]) => ACTIVITIES.indexOf(label) <= ACTIVITIES.indexOf(last))![0];
 const anyActivity = any(...ACTIVITIES.map((a) => yes(`daily_activities.${id(a)}`)));
 const ever = (kind: string) => `Has a doctor ever told you that you have any of these? (${kind})`;
 const CONDITIONS: Array<[key: string, kind: string, list: string[]]> = [
@@ -407,7 +430,7 @@ const health: FormPage = {
       one('understand_reading', 'How often is it hard to understand what your doctor’s office gives you in writing?', ['Always', 'Often', 'Sometimes', 'Occasionally', 'Never']),
     ]),
     section('daily', 'Daily living', [
-      each('daily_activities', 'Do you need help with any of these actions?', ACTIVITIES.map((label) => (BOTH_AGES.has(label) ? label : { label, showIf: ADULT })), { ...STATE('1'), ...parent('Walk me through a normal day. Does your child need help with any of these because of a health condition, not because of their age?') }),
+      each('daily_activities', 'Do you need help with any of these actions?', ACTIVITIES.map((label) => ({ label, group: activityGroup(label), ...(BOTH_AGES.has(label) ? {} : { showIf: ADULT }) })), { ...STATE('1'), ...parent('Walk me through a normal day. Does your child need help with any of these because of a health condition, not because of their age?') }),
       text('daily_other', 'Anything else you need help with?'),
       yn('daily_enough_help', 'If yes, are you getting all the help you need with these actions?', { ...STATE('1'), showIf: anyActivity, ...parent('Is your child getting all the help they need?') }),
       yn('daily_family_can_help', 'Do you have family members or others willing and able to help you when you need it?', { ...STATE('4'), ...parent('Is there family, or someone else, who can help your child when needed?') }),

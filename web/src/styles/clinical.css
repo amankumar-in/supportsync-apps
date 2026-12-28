@@ -74,15 +74,12 @@
 .cl-choices-row .cl-choice { min-width: 96px; }
 .cl-choice-hint { display: block; margin-top: var(--ss-2); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); line-height: 1.35; }
 .cl-ideas { display: grid; justify-items: start; gap: var(--ss-8); margin-top: var(--ss-4); }
-.cl-ideas > .cl-choices { width: 100%; }
+.cl-ideas > :is(.cl-choices, .cl-checks) { width: 100%; }
 .cl-ideas > p { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.cl-ideas-open { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: 44px; padding: var(--ss-4) var(--ss-16); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-coral-soft); color: var(--ss-coral-text); font: inherit; font-weight: var(--ss-weight-strong); cursor: pointer; transition: transform var(--ss-motion); }
-.cl-ideas-open:hover { transform: translateY(-1px); }
-.cl-ideas-open:hover > .ss-icon:first-child { transform: rotate(-12deg) scale(1.12); }
-.cl-ideas-open > .ss-icon:first-child { transition: transform var(--ss-motion); }
+.cl-ideas-open { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-40); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-weight: var(--ss-weight-strong); cursor: pointer; }
+.cl-ideas-open:hover { color: var(--ss-ink); text-decoration: underline; }
 .cl-ideas-open:focus-visible { outline: 2px solid var(--ss-coral-fill); outline-offset: 2px; }
 .cl-ideas-open > b { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 var(--ss-4); border-radius: var(--ss-radius-pill); background: var(--ss-coral-fill); color: var(--ss-hero-ink); font-size: var(--ss-text-tag); }
-@media (prefers-reduced-motion: reduce) { .cl-ideas-open, .cl-ideas-open > .ss-icon { transition: none; transform: none !important; } }
 .cl-choice.ant-radio-wrapper:hover, .cl-choice.ant-checkbox-wrapper:hover { border-color: var(--ant-color-primary-border-hover); }
 .cl-choice.ant-radio-wrapper-checked, .cl-choice.ant-checkbox-wrapper-checked { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
 .cl-choice:focus-within { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }

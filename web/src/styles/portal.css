@@ -612,7 +612,7 @@ a.pt-tile.is-write { grid-template-columns: auto minmax(0, 1fr) auto; align-item
 /* Health and Care plan: what a person reads at the left, the short lists and who to call beside it. Rows share one shape: words, then one thing at the end. */
 .pt-main:has(> .pt-page > .pt-split) { max-width: 72rem; }
 .pt-split { display: grid; gap: var(--ss-24); align-items: start; }
-@media (min-width: 901px) { .pt-split { grid-template-columns: var(--ss-cols-main-side); } }
+@media (min-width: 901px) { .pt-split { grid-template-columns: var(--ss-cols-main-side); } .pt-split > aside { position: sticky; top: var(--ss-24); } }
 @media (max-width: 900px) { .pt-split { gap: var(--ss-16); } }
 .pt-facts, .pt-reach, .pt-steps-list { list-style: none; margin: 0; padding: 0; justify-self: stretch; display: grid; }
 :is(.pt-facts, .pt-reach, .pt-steps-list) > li { padding-block: var(--ss-16); border-top: 1px solid var(--ss-line); }

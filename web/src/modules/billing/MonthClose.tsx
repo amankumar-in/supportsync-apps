@@ -11,6 +11,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
+import { useSize } from '../../ui/size';
 import { MoreActions, Notice, Nothing, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
@@ -59,7 +60,7 @@ export function MonthClosePage() {
     ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }, { key: 'year', label: 'Fiscal year', onClick: () => setAsking({ kind: 'year' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else reopens it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
   ];
   return (
-    <HomeFrame status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of fiscal year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
+    <HomeFrame bare={!c || tab !== 'unbilled'} status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of fiscal year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
         {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
         {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>}>
       {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
@@ -94,9 +95,9 @@ export function MonthClosePage() {
 }
 
 function Items({ items, closed, period, may, onAccept, onBack }: { items: Item[]; closed: boolean; period: string; may: boolean; onAccept: (i: Item) => void; onBack: (i: Item) => void }) {
-  const state = (i: Item) => (i.state === 'clear' ? <Status tone="good">Done</Status> : i.state === 'accepted' ? <Status tone="none">Accepted</Status> : i.state === 'carried' ? <Status tone="none">Previously accepted</Status> : <Status tone="warn">Open</Status>);
-  return <DataTable<Item> rowKey="key" pagination={false} dataSource={items} opens={{ to: (i) => (i.count && !closed ? WHERE[i.key] ?? null : null) }} scroll={{ x: 'max-content' }} cards={['Status', 'Open', 'From earlier months', 'Note', '']} columns={[
-    { title: 'Item', key: 'l', width: 420, render: (_, i) => <div className="bl-month-item"><b>{i.label}</b>{i.parts && i.parts.length > 0 && <span className="ss-quiet">{i.parts.map((p) => `${p.label} ${p.count}`).join(', ')}</span>}</div> },
+  const phone = useSize() === 'phone'; const state = (i: Item) => (i.state === 'clear' ? <Status tone="good">Done</Status> : i.state === 'accepted' ? <Status tone="none">Accepted</Status> : i.state === 'carried' ? <Status tone="none">Previously accepted</Status> : <Status tone="warn">{phone && i.count ? `${i.count} open` : 'Open'}</Status>);
+  return <DataTable<Item> rowKey="key" pagination={false} dataSource={items} opens={{ to: (i) => (i.count && !closed ? WHERE[i.key] ?? null : null) }} scroll={{ x: 'max-content' }} cards={['Status', ...(phone ? [] : ['Open']), 'From earlier months', 'Note', '']} columns={[
+    { title: 'Item', key: 'l', width: 420, render: (_, i) => <div className="bl-month-item"><b>{i.label}</b>{i.parts && i.parts.length > 0 && (phone ? <span className="bl-parts">{i.parts.map((p) => <span key={p.label}>{p.label}<b>{p.count}</b></span>)}</span> : <span className="ss-quiet">{i.parts.map((p) => `${p.label} ${p.count}`).join(', ')}</span>)}</div> },
     { title: 'Status', key: 's', width: 150, render: (_, i) => (closed && i.state === 'open' ? null : state(i)) }, { title: 'Open', key: 'n', align: 'right', width: 80, render: (_, i) => i.count || '' }, { title: 'From earlier months', key: 'e', align: 'right', width: 160, render: (_, i) => i.earlier || '' },
     { title: 'Note', key: 'w', width: 320, render: (_, i) => i.note && i.state !== 'clear' && <div className="bl-month-item"><span>{i.note.note}</span><span className="ss-quiet">{i.note.by}, {formatDate(i.note.at)}{i.note.period === period ? '' : `, for ${monthName(i.note.period)}`}</span></div> },
     ...(may ? [{ title: '', key: 'a', width: 110, align: 'right' as const, render: (_: unknown, i: Item) => (i.state === 'open' ? <Button size="small" onClick={() => onAccept(i)}>Accept</Button> : i.state === 'accepted' ? <Button size="small" type="text" onClick={() => onBack(i)}>Take back</Button> : null) }] : []),
@@ -131,7 +132,7 @@ function Totals({ f, by: asked, onBy }: { f: Figures; by: string | null; onBy: (
 function UnbilledList({ f, loading }: { f: Figures; loading: boolean }) {
   const total = f.unbilled; if (f.lists_hidden) return <Notice of={[{ tone: 'info', title: `${count(total.count, 'service')} not billed`, why: 'The list is for people who can open every member. An admin can change your role.' }]} />;
   return <>
-    <DataTable<Unbilled> rowKey={(r) => r.id ?? `${r.date}|${r.payer}|${r.amount}|${r.why}`} loading={loading} opens={{ to: (r) => (r.id ? `/billing/charges?tab=all&charge=${r.id}` : null) }} dataSource={total.rows} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'service') }} scroll={{ x: 'max-content' }} cards={['Date of service', 'Reason', 'Payer', 'Amount']} locale={{ emptyText: <Nothing title="Every service was billed" /> }} columns={[
+    <DataTable<Unbilled> rowKey={(r) => r.id ?? `${r.date}|${r.payer}|${r.amount}|${r.why}`} loading={loading} opens={{ to: (r) => (r.id ? `/billing/charges?tab=all&charge=${r.id}` : null) }} dataSource={total.rows} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'service') }} scroll={{ x: 'max-content' }} cards={['Date of service', 'Reason', 'Payer', 'Amount']} locale={{ emptyText: <Nothing sign="check" title="Every service was billed" /> }} columns={[
       { title: 'Charge', key: 'n', render: (_, r) => <b>{r.number ?? 'Restricted'}</b> }, { title: 'Date of service', key: 'd', render: (_, r) => formatDate(r.date) }, { title: 'Service', key: 'c', render: (_, r) => r.code ?? '' }, { title: 'Reason', key: 'w', dataIndex: 'why' }, { title: 'Payer', key: 'p', dataIndex: 'payer' }, { title: 'Program', key: 'g', dataIndex: 'program' }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }]} />
     {total.count > total.rows.length && <p className="ss-quiet">The first {total.rows.length} of {count(total.count, 'service')} are listed.</p>}
   </>;

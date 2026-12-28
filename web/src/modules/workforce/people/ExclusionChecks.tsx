@@ -138,8 +138,9 @@ function PersonDrawer({ userId, start, onClose }: { userId: string; start: Sourc
           const c = p.checks.find((x) => x.id === l.screening_id); const shown = failed(l) ? STATE.could_not_check : STATE[l.state]; const open = !passes(l) || l.due;
           return (
             <li key={l.list}>
-              <div className="l-grow"><b>{NAME[l.list]}</b> <Status tone={passes(l) && l.due ? 'warn' : shown.tone}>{passes(l) && l.due && !failed(l) ? 'Due' : shown.label}</Status>
+              <div className="l-grow"><b>{NAME[l.list]}</b>
                 <span className="l-block l-quiet l-small">{failed(l) ? reason(l) : l.state === 'possible_match' ? `Someone with a similar name is on this list. HR decides if it’s ${first}.` : l.checked_on ? `Checked ${formatDate(l.checked_on)}${l.list_date ? `, list from ${l.list_date}` : ''}` : null}</span></div>
+              <Status tone={passes(l) && l.due ? 'warn' : shown.tone}>{passes(l) && l.due && !failed(l) ? 'Due' : shown.label}</Status>
               {c && l.state !== 'possible_match' && l.state !== 'missing_proof' && <Button type="link" size="small" onClick={() => go({ at: 'proof', id: c.id })}>View proof</Button>}
               {p.mayManage && !p.self && l.state === 'possible_match' && next?.list !== l.list && <Button size="small" onClick={() => go({ at: 'review', id: l.screening_id! })}>Review</Button>}
               {p.mayManage && !p.self && open && (l.list !== 'medical' || Boolean(p.trouble.medical)) && l.state !== 'possible_match' && l.state !== 'confirmed_match' && (failed(l) || p.trouble[l.list]) && <Button size="small" onClick={() => go({ at: 'hand', list: l.list })}>Finish this step</Button>}

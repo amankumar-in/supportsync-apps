@@ -18,6 +18,7 @@ import { useSize } from '../ui/size';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { usePreference } from '../lib/preference';
 import { belongsTo } from '../lib/belongs';
+import { useOnMember } from '../lib/on-member';
 import { sortOf } from '../lib/trail';
 import { useSeen } from '../lib/recent';
 import { useDeleteRecord, useRecord, useRecords } from '../lib/records';
@@ -146,7 +147,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const navigate = useNavigate();
   const { message, modal } = App.useApp(); const undo = useUndo();
   const def = getObject(object);
-  const { data: record, isLoading, error, refetch } = useRecord(object, id); useSeen(object, record?.id);
+  const { data: record, isLoading, error, refetch } = useRecord(object, id); useSeen(object, record?.id); useOnMember(object, record);
   const sendFor = useSendForReview(object, record?.id); const sensitive = useSensitiveTags(object, record ? { id, memberId: record.member_id, tags: record.sensitive_tags } : null, !def?.addOnly);
   const remove = useDeleteRecord(object);
   const goBack = useNavigate(); const inError = useMarkInError(object, id, () => goBack(def ? listPath(def) : '/'));

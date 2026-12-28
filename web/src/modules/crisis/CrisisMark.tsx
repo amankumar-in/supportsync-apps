@@ -1,11 +1,11 @@
 // The mark of a possible crisis: above a conversation and on a member it says who was told and whether somebody is on it. It stands until a person writes down what was done or calls it a false alarm.
 // Precedent: the incident bar of PagerDuty (acknowledge, then resolve with a note) and the best practice alert of Epic, which closes with an action or a reason.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Dropdown, Input, Modal, Space } from 'antd';
+import { App, Button, Dropdown, Input, Modal } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { api } from '../../lib/api';
-import { agencyToday, dayIn, formatClock, formatDateTime, formatPhone, fromNow } from '../../lib/format';
+import { agencyToday, dayIn, formatClock, formatDateTime, formatPhone, fromNow, zoned } from '../../lib/format';
 import { hideName, usePrivacy } from '../../lib/privacy';
 import { useMeta } from '../../lib/meta';
 import { taskHere } from '../../lib/member-places';
@@ -46,17 +46,17 @@ function CrisisActions({ crisis, onChanged, inTask, record, name, slim }: { cris
     const all = [on_it, done, call].filter(Boolean); return <>{slim && small ? all.slice(-1) : all}</>;
   }
   const size = inTask ? 'middle' : 'small';
+  const wrongly = ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: alarm, onClick: ({ key }) => falsely(key) }}><Button size={size} type="text" className="cr-wrong" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>;
   return (
-    <Space wrap size={8} className={inTask ? 'tk-danger-do' : undefined}>
-      {/* First the call. It also tells the others who is on it; after that, writing down what was done is the next step. */}
-      {!mine && phone && <Button size={size} href={`tel:${crisis.call}`} type={crisis.on_it ? 'default' : 'primary'} icon={<Icon name="phone" />} onClick={() => { if (can('task.edit')) void take(); }}><span>Call<span className="cr-num"> {phone}</span></span></Button>}
+    <div className={inTask ? 'cr-do is-task' : 'cr-do'}>
+      {/* The call leads, also once somebody is on it. It tells the others who that is. Closing the mark as a false alarm stands apart from the ways to help. */}
+      {phone && <Button size={size} href={`tel:${crisis.call}`} type="primary" className="cr-call" icon={<Icon name="phone" />} onClick={() => { if (!mine && can('task.edit')) void take(); }}><span>Call<span className="cr-num"> {phone}</span></span></Button>}
       {!mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button size={size} type={phone ? 'default' : 'primary'} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>}
-      {ends && crisis.on_it && can('task.complete') && <Button size={size} type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
-      {mine && phone && <Button size={size} href={`tel:${crisis.call}`} icon={<Icon name="phone" />}><span>Call<span className="cr-num"> {phone}</span></span></Button>}
-      {ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: alarm, onClick: ({ key }) => falsely(key) }}><Button size={size} loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
+      {ends && crisis.on_it && can('task.complete') && <Button size={size} type={phone || !mine ? 'default' : 'primary'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
       {!inTask && <Link to={on ? taskHere(on, task) : task}>Open task</Link>}
+      {wrongly}
       {closing}
-    </Space>
+    </div>
   );
 }
 
@@ -82,12 +82,33 @@ export function MemberCrisis({ memberId, name, slim, hold }: { memberId: string;
 
 /** The mark of one task. The drawer asks it too: while the mark stands, closing the task is written down in the notice and not ticked off. */
 export const useTaskCrisis = (taskId: string | null, on: boolean) => useQuery({ queryKey: ['crisis', 'task', taskId], queryFn: () => act<{ crisis: OpenCrisis | null }>('get_crisis_of_task', { task_id: taskId! }), refetchInterval: 60_000, enabled: Boolean(taskId) && on });
-/** In the task itself, above why it was made. `speaks`: the member's language, which has to be known before the call starts. */
-export function TaskCrisis({ taskId, speaks, hold, onChanged }: { taskId: string; speaks?: string; /** Why there is no number to press. */ hold?: boolean; onChanged: () => void }) {
-  const q = useTaskCrisis(taskId, true); const c = q.data?.crisis; const line = crisisLine(c, () => { void q.refetch(); onChanged(); }, true);
-  // Whoever is on it stands in the title and is not named again.
-  const told = c ? c.people.filter((name) => name !== c.on_it) : [];
-  return <Notice of={[c && line && { ...line, why: <><span>Raised {fromNow(c.since)}, {formatDateTime(c.since)}.{told.length ? ` ${list(told)} ${told.length === 1 ? 'has' : 'have'} an urgent task.` : ''}</span>{hold && <strong className="tk-danger-speaks"><Icon name="shield" />Safety hold</strong>}{speaks && <strong className="tk-danger-speaks"><Icon name="translate" />{speaks}</strong>}</> }]} />;
+/** The words themselves stand above this line, so how they were found is said only when it was another way. */
+const FOUND = 'Found by the words they used.';
+/** What the app wrote into the task when the mark was raised (`crisis.ts` on the server): what the notice says itself, and what is left for the lines under it. */
+export function dangerSaid(html: string, mark: string | undefined, says: { call: boolean; speaks: boolean }) {
+  const page = new DOMParser().parseFromString(html, 'text/html'); const quotes: string[] = []; let why = ''; let where = ''; let voicemail = '';
+  for (const line of [...page.body.querySelectorAll('p')]) {
+    const name = line.querySelector('strong:first-child')?.textContent ?? ''; const label = name.replace(/:\s*$/, ''); const value = (line.textContent ?? '').slice(name.length).trim();
+    const take = label === 'They wrote' ? (quotes.push(value), true) : label === 'Why' && !why ? ((why = mark ? value.replace(`${mark}.`, '').trim() : value), true) : label === 'How it came' && !where ? ((where = value), true)
+      : label === 'Voicemail' ? ((voicemail = value === 'Allowed' ? 'Voicemail allowed' : 'No voicemail'), true) : label === 'Phone' ? says.call && !value.includes('(do not call)') : label === 'Language' && says.speaks;
+    if (take) line.remove();
+  }
+  return { quotes, why, where, voicemail, rest: page.body.innerHTML.trim() };
+}
+/** In the task itself: what the person wrote, how it came, what to know before the call, who is asked to act, and the call. After the incident page of Better Stack, where the cause stands in its own words right under the headline and the head says who took it.
+ *  `speaks`: the member's language. `said`: the lines of the task, of which the notice takes its own. */
+export function TaskCrisis({ taskId, speaks, hold, said, onChanged }: { taskId: string; speaks?: string; /** Why there is no number to press. */ hold?: boolean; said?: ReturnType<typeof dangerSaid>; onChanged: () => void }) {
+  const { meta } = useMeta(); const q = useTaskCrisis(taskId, true); const c = q.data?.crisis; const line = crisisLine(c, () => { void q.refetch(); onChanged(); }, true);
+  if (!c || !line) return null;
+  const asked = c.people.includes(meta.user.name); const others = c.people.filter((name) => name !== c.on_it && name !== meta.user.name); const too = others.length ? `${list(others)} ${others.length === 1 ? 'was' : 'were'} asked${asked || c.on_it ? ' too' : ''}.` : '';
+  const stands = c.on_me ? 'You are on it.' : c.on_it ? `${c.on_it} is on it.` : asked ? `Nobody has started yet. You are asked to ${c.call ? 'call' : 'act'} now.` : 'Nobody has started yet.';
+  return <Notice of={[{ ...line, title: c.mark, why: <>
+    {said?.quotes.map((words, i) => <q key={i} className="cr-quote">{words.replace(/^“|”$/g, '')}</q>)}
+    {said && !said.quotes.length && said.why && <span className="cr-quote">{said.why}</span>}
+    <span>{[said?.where, `${fromNow(c.since)}, ${zoned(c.since).isSame(zoned(), 'day') ? formatClock(c.since) : formatDateTime(c.since)}`, said?.quotes.length && speaks ? 'not translated' : ''].filter(Boolean).join(' · ')}{said?.quotes.length && said.why && said.why !== FOUND ? `. ${said.why}` : ''}</span>
+    {(hold || speaks || said?.voicemail) && <span className="cr-know">{hold && <strong><Icon name="shield" />Safety hold</strong>}{speaks && <strong><Icon name="translate" />{speaks}</strong>}{said?.voicemail && <strong><Icon name="speaker" />{said.voicemail}</strong>}</span>}
+    <span className="cr-who"><b>{stands}</b> {too}</span>
+  </> }]} />;
 }
 
 /** The people this person has an urgent task for. */

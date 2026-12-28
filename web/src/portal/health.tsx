@@ -14,7 +14,7 @@ import { Chart } from '../ui/Chart';
 import { Icon, type IconName } from '../ui/Icon';
 import { SharingCards } from './sharing';
 
-type NoteList = { notes: Array<{ id: string; date: string; kind: string | null; by: string | null }>; held: Array<{ id: string; date: string }> };
+type NoteList = { notes: Array<{ id: string; date: string; /** When it began, as written on the note. */ at?: string | null; kind: string | null; by: string | null }>; held: Array<{ id: string; date: string }> };
 const useNotes = () => useQuery({ queryKey: ['portal-notes'], queryFn: () => papi<NoteList>('/api/portal/notes') });
 const FIRST_NOTES = 3;
 
@@ -26,12 +26,14 @@ function Notes() {
   if (!q.data || (!q.data.notes.length && !q.data.held.length)) return null;
   const fail = (e: unknown) => void message.error(say(e, t));
   const notes = all ? q.data.notes : q.data.notes.slice(0, FIRST_NOTES);
+  // Two notes of one day are told apart by the hour.
+  const day = (n: NoteList['notes'][number]) => { const hour = n.at && q.data.notes.filter((x) => x.date === n.date).length > 1 ? new Date(`2000-01-01T${n.at}:00`).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }) : null; return [longDate(n.date, lang), hour].filter(Boolean).join(', '); };
   return (
     <Card title={t.notes} mark="note">
       <ul className="pt-facts">
         {notes.map((n) => <li key={n.id}>
-          <button type="button" className="pt-fact-open" aria-label={`${t.noteRead}: ${[n.kind, longDate(n.date, lang)].filter(Boolean).join(', ')}`} onClick={() => void navigate(`/my/file/note/${n.id}`, { state: { title: [n.kind, longDate(n.date, lang)].filter(Boolean).join(', ') } })}>
-            <span className="pt-fact-words"><strong>{n.kind ?? longDate(n.date, lang)}</strong><span>{[n.kind ? longDate(n.date, lang) : null, n.by ? t.with(n.by) : null].filter(Boolean).join(' · ')}</span></span><Icon name="right" size={20} />
+          <button type="button" className="pt-fact-open" aria-label={`${t.noteRead}: ${[n.kind, day(n)].filter(Boolean).join(', ')}`} onClick={() => void navigate(`/my/file/note/${n.id}`, { state: { title: [n.kind, day(n)].filter(Boolean).join(', ') } })}>
+            <span className="pt-fact-words"><strong>{n.kind ?? day(n)}</strong><span>{[n.kind ? day(n) : null, n.by ? t.with(n.by) : null].filter(Boolean).join(' · ')}</span></span><Icon name="right" size={20} />
           </button>
         </li>)}
         {/* What is held back is never behind "Show all". */}

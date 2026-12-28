@@ -21,12 +21,13 @@ import { splitNext, type FiredFinding, type PlanNotes } from './forms-eval.js';
 import { countedAnswers, readsAnswers } from './forms.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { stepsMadeFor } from './goal-steps.js';
-import { FIRST, FIRST_DAYS, FIRST_GOALS, FIRST_TASKS, HEALTH_GOALS, MORE, OWN_GOALS, URGENT_DAYS, stepsOf } from './own-goals.js';
+import { FIRST, FIRST_DAYS, FIRST_GOALS, FIRST_TASKS, HEALTH_GOALS, MORE, OWN_GOALS, URGENT_DAYS, aboutGoals, isStep, lifeArea, stepsOf } from './own-goals.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
 import { addDays, carePlanDomains, NOT_NOW, planArea, saysNoNeed, toDay } from './rules.js';
 import { assistantScope } from '../assistant/scope.js';
 
 type Row = Record<string, any>;
+const OWN_GOAL = 'The member’s own goal';
 const areaName = new Map<string, string>(carePlanDomains.map(([k, l]) => [k, l])); const WHO = ['member', 'staff', 'family', 'outside_provider'] as const;
 const words = (n: number) => z.string().trim().min(1).max(n);
 const Action = z.object({ description: words(600).describe('The action.'), responsible_type: z.enum(WHO).default('staff').describe('Who does it.'), frequency: z.string().trim().max(120).nullish().describe('How often.'), days: z.number().int().min(0).max(3650).nullish().describe('Days until it is due. An action of staff with a date becomes a task when the plan is approved.') });
@@ -39,7 +40,7 @@ const Goal = z.object({
 });
 export type PlanGoal = z.infer<typeof Goal>;
 interface Source { kind: 'assessment' | 'screening' | 'template' | 'note' | 'transcript'; label: string; quote?: string | null; path?: string | null }
-export interface Proposed extends PlanGoal { key: string; sources: Source[]; /** Library goals that also fit this need. */ others?: Array<{ id: string; title: string }>; /** What the member said to help with it, in our own assessment. Only “now” is chosen from the start; the others stay on offer. */ wants?: 'now' | 'later' | 'no' | null; /** The member named it as the thing to do first. */ mine?: boolean; next?: string | null; /** Told in private by somebody under 18: a goal on the plan can be read by a parent, so a person decides whether it stands there. */ private?: boolean; /** More that staff can do for it, not chosen from the start. */ ideas?: string[]; /** One of the few that a plan from our own assessment starts with. */ first?: boolean }
+export interface Proposed extends PlanGoal { key: string; sources: Source[]; /** Library goals that also fit this need. */ others?: Array<{ id: string; title: string }>; /** What the member said to help with it, in our own assessment. Only “now” is chosen from the start; the others stay on offer. */ wants?: 'now' | 'later' | 'no' | null; /** The member named it as the thing to do first. */ mine?: boolean; /** The library goals that a goal in the member’s own words is about. */ about?: string[]; next?: string | null; /** Told in private by somebody under 18: a goal on the plan can be read by a parent, so a person decides whether it stands there. */ private?: boolean; /** More that staff can do for it, not chosen from the start. */ ideas?: string[]; /** One of the few that a plan from our own assessment starts with. */ first?: boolean }
 export interface Proposal { from: 'assessment' | 'template' | 'ai'; made_from: string; goals: Proposed[]; no_need: Array<{ domain: string; label: string; source: string }>; ask: Array<{ domain: string; label: string }> }
 
 const fromLibrary = (g: LibraryGoal | Row): PlanGoal => ({ title: g.title, text: String(g.text), domain: String(g.domain ?? 'other'), problem: g.problem ?? null, measurable: g.measurable ?? null, target_days: g.target_days ?? null, objectives: ((g.objectives ?? []) as Row[]).filter((o) => o?.text).map((o) => ({ text: String(o.text), days: o.days ?? null })), interventions: ((g.interventions ?? []) as Row[]).filter((a) => a?.description).map((a) => ({ description: String(a.description), responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), core_services: g.core_services ?? [] });
@@ -98,7 +99,7 @@ export function goalsFromFindings(answers: Row, about: Assessed, screened: Findi
   // An idea that the member picked is handled further down, with its step. What the member named as a goal in their own words comes first.
   const GOALS = ['goals_one_thing', 'goals_top']; const picks = about.mayRead ? (about.found!.notes?.step ?? []).filter((n) => GOALS.some((k) => n.field.startsWith(k)) && !n.own) : [];
   const named = [String(answers.goals_one_thing ?? '').trim(), ...((Array.isArray(answers.goals_top) ? answers.goals_top : []) as Row[]).map((g) => String(g.goal ?? '').trim())].filter((t, i, a) => t && !picks.some((n) => n.said === t) && a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
-  named.forEach((text, i) => goals.push({ title: 'The member’s own goal', text: text.slice(0, 600), domain: 'other', problem: null, measurable: null, target_days: 90, objectives: [], interventions: [], core_services: [], key: `m_${i + 1}`, wants: 'now', sources: [{ kind: 'assessment', label: `${about.label}: Goals`, quote: about.mayRead ? text : null, path: about.path }] }));
+  named.forEach((text, i) => goals.push({ title: OWN_GOAL, text: text.slice(0, 600), about: aboutGoals(text), domain: aboutGoals(text).map((k) => lib(k).domain)[0] ?? 'other', problem: null, measurable: null, target_days: 90, objectives: [], interventions: [], core_services: [], key: `m_${i + 1}`, wants: 'now', sources: [{ kind: 'assessment', label: `${about.label}: Goals`, quote: about.mayRead ? text : null, path: about.path }] }));
   for (const f of list) { const key = f.crisis ? 'safety_plan' : FIRST[f.key]?.goal ?? f.goal ?? AREAS[f.area]?.goal(answers) ?? 'one_team'; by.set(key, [...(by.get(key) ?? []), f]); }
   for (const f of others) { const key = f.crisis ? 'safety_plan' : AREAS[f.area]!.goal(answers); if (!by.has(key)) by.set(key, []); }
   for (const [key, found] of by) {
@@ -116,31 +117,48 @@ export function goalsFromFindings(answers: Row, about: Assessed, screened: Findi
   picks.forEach((n, i) => { const source: Source = { kind: 'assessment', label: `${about.label}: Goals`, quote: n.said ?? n.text, path: about.path }; const wish = `Would like to: ${n.said}.`; const staffDo = n.staff ? [{ description: n.staff, responsible_type: 'staff' as const, frequency: null, days: FIRST_DAYS }] : []; const step = { text: n.text, days: 30 };
     const at = goals.findIndex((g) => !g.private && n.goal?.some((k) => g.key === `f_${k}`)); const g = goals[at];
     if (g) goals[at] = { ...g, wants: 'now', mine: true, problem: [g.problem, wish].filter(Boolean).join(' ').replace(/([^.])( Would like to: )/, '$1.$2'), objectives: [step, ...g.objectives], interventions: [...staffDo, ...g.interventions.filter((x) => x.description !== n.staff)], sources: [...g.sources, source] };
-    else goals.push({ title: 'The member’s own goal', text: n.field === 'goals_top' ? n.said! : n.text, domain: 'physical_developmental', problem: wish, measurable: null, target_days: 90, objectives: n.field === 'goals_top' ? [step] : [], interventions: staffDo, core_services: ['health_promotion'], key: `m_i${i + 1}`, wants: 'now', sources: [source] }); });
+    else goals.push({ title: OWN_GOAL, text: n.field === 'goals_top' ? n.said! : n.text, domain: 'physical_developmental', problem: wish, measurable: null, target_days: 90, objectives: n.field === 'goals_top' ? [step] : [], interventions: staffDo, core_services: ['health_promotion'], key: `m_i${i + 1}`, wants: 'now', sources: [source] }); });
+  const all = joinOwn(goals); goals.length = 0; goals.push(...all);
   const rank = (g: Proposed) => (g.key.startsWith('m_') || g.mine ? -1 : g.wants === 'now' ? 0 : g.wants === null ? 1 : g.wants === 'later' ? 2 : 3); goals.sort((x, y) => rank(x) - rank(y)); const have = new Set(goals.map((g) => planArea(g.domain))); const inDomain = new Map<string, string[]>();
   for (const [area, m] of Object.entries(AREAS)) { const d = planArea(m.domain); inDomain.set(d, [...(inDomain.get(d) ?? []), area]); }
   // Small steps the member chose about their health and what does them good, last and on offer. They are no need, so they leave "no need" as it is.
   if (about.found!.notes) goals.push(...stepGoals({ ...about.found!.notes, step: about.found!.notes.step.filter((n) => !GOALS.some((k) => n.field.startsWith(k))) }, about).filter((g) => !picks.some((n) => n.text === g.text)));
   return { goals, no_need: carePlanDomains.filter(([d]) => !have.has(d) && inDomain.get(d)?.every((a) => clear.has(a))).map(([domain, label]) => ({ domain, label, source: `${about.label}: no need` })) };
 }
+/** Pure: the same thing stands once. What the member named and a need that was found are one goal, in the member’s words and with the first tasks of the need; what is a step toward another goal is offered as its first task, for the member to do.
+ *  A need that is restricted or was told in private stays by itself: joined, it would say more than either does alone. */
+function joinOwn(goals: Proposed[]): Proposed[] {
+  let all = [...goals]; const drop = (g: Proposed) => { all = all.filter((x) => x !== g); }; const swap = (was: Proposed, now: Proposed) => { all = all.map((x) => (x === was ? now : x)); }; const open = (g: Proposed) => !g.private && g.sources.every((s) => s.kind === 'assessment') && g.problem !== 'An answer in the assessment shows this need.';
+  const said = goals.filter((g) => g.key.startsWith('m_') && g.about?.length); const reach = said.filter((g) => !isStep(g.text)); const steps = said.filter((g) => isStep(g.text));
+  for (const g of reach) { const need = g.about!.map((k) => all.find((x) => x.key === `f_${k}` && !x.mine && open(x))).find(Boolean); if (!need) continue; swap(need, { ...need, title: OWN_GOAL, text: g.text, wants: 'now', mine: true, about: g.about, sources: [...need.sources, ...g.sources] }); drop(g); }
+  for (const g of steps) {
+    // Seeing the doctor is a step toward what the member wants for their health, before it is one toward checkups.
+    const same = (x: Proposed) => x !== g && !steps.includes(x) && (x.about ?? [x.key.slice(2)]).some((k) => g.about!.includes(k) || (g.about!.includes('primary_care') && Boolean(x.about) && ['chronic_condition', 'own_pain'].includes(k))); const to = all.find((x) => x.title === OWN_GOAL && x.mine && open(x) && same(x)) ?? all.find((x) => reach.includes(x) && same(x)) ?? all.find((x) => x.key.startsWith('f_') && open(x) && same(x)); if (!to) continue;
+    const step = { description: g.text, responsible_type: 'member' as const, frequency: null, days: FIRST_DAYS }; swap(to, { ...to, wants: 'now', mine: true, interventions: [...to.interventions.filter((a) => a.responsible_type === 'member' && a.days !== null && a.days !== undefined), step, ...to.interventions.filter((a) => a.responsible_type !== 'member' || a.days === null || a.days === undefined)], sources: [...to.sources, ...g.sources.filter((s) => !to.sources.some((o) => o.quote === s.quote && o.label === s.label))] }); drop(g);
+  }
+  // In the order in which the member named them.
+  const place = (g: Proposed) => { const i = reach.findIndex((x) => x.text === g.text && g.title === OWN_GOAL); return i < 0 ? reach.length : i; }; return all.sort((a, b) => place(a) - place(b));
+}
 /** Pure: each change the member would like for their health becomes a goal with its small step; what helps on a hard day and what is fun become one goal with a step for each. */
 export function stepGoals(notes: PlanNotes, about: Pick<Assessed, 'label' | 'path' | 'mayRead'>): Proposed[] {
   if (!about.mayRead) return []; const why = notes.why.map((n) => n.text).join(' '); const staffDo = (d: string[]) => [...new Set(d)].map((description) => ({ description, responsible_type: 'staff' as const, frequency: null, days: FIRST_DAYS }));
-  const goal = (key: string, g: Pick<PlanGoal, 'text' | 'domain'> & Partial<PlanGoal>, quote: string): Proposed => ({ title: 'The member’s own goal', problem: null, measurable: null, target_days: 90, objectives: [], interventions: [], core_services: ['health_promotion'], ...g, text: g.text.slice(0, 600), key: `s_${key}`, wants: null, sources: [{ kind: 'assessment', label: `${about.label}: Strengths`, quote, path: about.path }] });
+  const goal = (key: string, g: Pick<PlanGoal, 'text' | 'domain'> & Partial<PlanGoal>, quote: string): Proposed => ({ title: OWN_GOAL, problem: null, measurable: null, target_days: 90, objectives: [], interventions: [], core_services: ['health_promotion'], ...g, text: g.text.slice(0, 600), key: `s_${key}`, wants: null, sources: [{ kind: 'assessment', label: `${about.label}: Strengths`, quote, path: about.path }] });
   const health = notes.step.filter((n) => n.field.startsWith('strengths_improve')).map((n, i) => goal(`health_${i + 1}`, { text: n.text, domain: 'physical_developmental', problem: [n.said ? `Would like to change: ${n.said}.` : '', why ? `Why it matters: ${why}` : ''].filter(Boolean).join(' ').slice(0, 2000) || null, interventions: staffDo(n.staff ? [n.staff] : []) }, n.said ?? n.text));
   const good = notes.step.filter((n) => !n.field.startsWith('strengths_improve')); const help = notes.staff.filter((n) => n.field.startsWith('strengths_fun_help')).map((n) => n.text.slice(0, 600));
   return [...health, ...(good.length ? [goal('joy', { text: 'Make time for what helps and what brings joy', domain: 'community_social', objectives: good.slice(0, 12).map((n) => ({ text: n.text, days: 90 })), interventions: staffDo(help).slice(0, 12) }, [...new Set(good.map((n) => n.said ?? n.text))].join(', '))] : [])];
 }
-/** The few goals to start with (own-goals.ts, FIRST_GOALS): everything about safety, one about health, and then the member's own and what they want help with now. The others follow by time, on offer. */
+/** The few goals to start with (own-goals.ts, FIRST_GOALS): everything about safety, one about health, and then the member's own and what they want help with now, each from another area of life as long as there is one. The others follow by time, on offer. */
 export function firstGoals(all: Proposed[]): Proposed[] {
-  const waits = (g: Proposed) => g.wants === 'later' || g.wants === 'no'; const open = all.filter((g) => !waits(g) && !g.private); const health = (g: Proposed) => HEALTH_GOALS.indexOf(g.key.slice(2)); const own = (g: Proposed) => g.key.startsWith('m_') || g.mine === true;
+  const waits = (g: Proposed) => g.wants === 'later' || g.wants === 'no'; const open = all.filter((g) => !waits(g) && !g.private); const health = (g: Proposed) => HEALTH_GOALS.indexOf(HEALTH_GOALS.find((k) => (g.about ?? [g.key.slice(2)]).includes(k)) ?? ''); const own = (g: Proposed) => g.key.startsWith('m_') || g.mine === true;
   const picked = new Set(open.filter((g) => g.key === 'f_safety_plan' || g.domain === 'safety')); let goals = all;
-  let one = open.filter((g) => health(g) >= 0).sort((a, b) => health(a) - health(b))[0];
+  let one = open.filter((g) => health(g) >= 0).sort((a, b) => Number(b.title === OWN_GOAL) - Number(a.title === OWN_GOAL) || Number(own(b)) - Number(own(a)) || health(a) - health(b))[0];
   // Nothing found asks for one: the usual checkups are offered, unless the member said that they can wait.
   if (!one && !all.some((g) => g.key === 'f_primary_care')) { const usual = fromLibrary(LIBRARY_GOALS.find((g) => g.key === 'primary_care')!); const staffDo = usual.interventions.filter((x) => x.responsible_type === 'staff').map((x) => x.description);
     one = { ...usual, interventions: [{ description: FIRST.checkup!.do, responsible_type: 'staff', frequency: null, days: FIRST.checkup!.days }, ...usual.interventions.filter((x) => x.responsible_type !== 'staff')], key: 'f_primary_care', wants: null, ideas: staffDo, sources: [] }; goals = [...all, one]; }
   if (one) picked.add(one);
-  for (const g of [...open.filter(own), ...open.filter((x) => !own(x) && x.wants === 'now'), ...open]) if (picked.size < FIRST_GOALS) picked.add(g);
+  const mine = open.filter(own); const now = open.filter((x) => !own(x) && x.wants === 'now'); const areas = new Set([...picked].map(lifeArea));
+  for (const g of [...mine, ...now]) if (picked.size < FIRST_GOALS && !areas.has(lifeArea(g))) { picked.add(g); areas.add(lifeArea(g)); }
+  for (const g of [...mine, ...now, ...open]) if (picked.size < FIRST_GOALS) picked.add(g);
   const place = (g: Proposed) => (own(g) ? 0 : g.wants === 'now' ? 1 : !g.wants ? 2 : g.wants === 'later' ? 3 : 4);
   return [...goals].sort((a, b) => Number(picked.has(b)) - Number(picked.has(a)) || place(a) - place(b) || (own(a) ? 0 : (a.target_days ?? 999) - (b.target_days ?? 999))).map((g) => ({ ...g, first: picked.has(g) }));
 }
@@ -263,7 +281,7 @@ async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanG
   const [{ start }] = (await query<{ start: string | null }>(`select start_date::text as start from o_care_plan where id = $1`, [planId])) as [{ start: string | null }]; const today = start ?? todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
   for (const [i, g] of goals.entries()) {
     const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, found_in: g.found_in?.length ? g.found_in : null, position: n + i + 1 });
-    const madeFor = g.steps_for ?? (await stepsMadeFor(ctx, g)); if (madeFor) await sysUpdate(ctx, 'care_plan_goal', goal.id, { steps_for: madeFor });
+    /* A need in the member’s own words was seen beside its steps when it was kept. */ const madeFor = g.steps_for ?? (g.title === OWN_GOAL ? null : await stepsMadeFor(ctx, g)); if (madeFor) await sysUpdate(ctx, 'care_plan_goal', goal.id, { steps_for: madeFor });
     for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, ...(a.days !== null && a.days !== undefined ? { due_date: addDays(today, a.days) } : {}), position: k + 1 });
   }
 }

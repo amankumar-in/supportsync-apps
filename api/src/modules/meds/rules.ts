@@ -103,12 +103,18 @@ export const clock = (t: string) => { const [h, m] = t.split(':').map(Number); r
 const joined = (parts: string[]) => (parts.length < 3 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 export const amountText = (amount: number, unit: string) => `${Number(amount)} ${unit}${Number(amount) > 1 && /^(tablet|capsule|unit|puff|drop|application|packet|suppository|spray)$/.test(unit) ? (unit === 'suppository' ? '' : 's') : ''}${Number(amount) > 1 && unit === 'patch' ? 'es' : ''}`.replace(/suppository$/, Number(amount) > 1 ? 'suppositories' : 'suppository');
 
+/** How often, as a member reads it, in both languages. */
+const OFTEN = {
+  once: { en: 'one time', es: 'una vez' }, daily: { en: 'every day', es: 'todos los días' },
+  prn: { en: (what: string, hours: string, doses: string) => `as needed for ${what}. At least ${hours} hours between doses, no more than ${doses} in 24 hours`, es: (what: string, hours: string, doses: string) => `según sea necesario para ${what}. Al menos ${hours} horas entre dosis, no más de ${doses} en 24 horas` },
+  days: { en: (n: string) => `every ${n} days`, es: (n: string) => `cada ${n} días` }, monthly: { en: (day: string) => `on day ${day} of each month`, es: (day: string) => `el día ${day} de cada mes` },
+};
 /** How often, in words. */
 export function frequency(o: Plan & { prn_symptoms?: string | null; prn_min_hours?: number | null; prn_max_doses?: number | null }): string {
-  if (o.schedule === 'once') return 'one time';
-  if (o.schedule === 'prn') return `as needed for ${o.prn_symptoms}. At least ${o.prn_min_hours} hours between doses, no more than ${o.prn_max_doses} in 24 hours`;
+  if (o.schedule === 'once') return OFTEN.once.en;
+  if (o.schedule === 'prn') return OFTEN.prn.en(`${o.prn_symptoms}`, `${o.prn_min_hours}`, `${o.prn_max_doses}`);
   const times = joined([...(o.times ?? [])].sort().map(clock));
-  const days = o.repeat === 'weekdays' ? `every ${joined([...(o.weekdays ?? [])].sort().map((d) => WEEKDAYS[d]!))}` : o.repeat === 'interval' ? (o.every_days === 1 ? 'every day' : `every ${o.every_days} days`) : o.repeat === 'monthly' ? `on day ${o.month_day} of each month` : 'every day';
+  const days = o.repeat === 'weekdays' ? `every ${joined([...(o.weekdays ?? [])].sort().map((d) => WEEKDAYS[d]!))}` : o.repeat === 'interval' ? (o.every_days === 1 ? OFTEN.daily.en : OFTEN.days.en(`${o.every_days}`)) : o.repeat === 'monthly' ? OFTEN.monthly.en(`${o.month_day}`) : OFTEN.daily.en;
   return `${days} at ${times}`;
 }
 const DIAS: Record<string, string> = { Sunday: 'domingo', Monday: 'lunes', Tuesday: 'martes', Wednesday: 'miércoles', Thursday: 'jueves', Friday: 'viernes', Saturday: 'sábado' };
@@ -116,10 +122,10 @@ const DIAS: Record<string, string> = { Sunday: 'domingo', Monday: 'lunes', Tuesd
 export function frequencyInSpanish(text: string): string {
   const y = (list: string) => list.replace(/ and /g, ' y ');
   const at = (times: string) => `${/^1:/.test(times) && !/ and |,/.test(times) ? 'a la' : 'a las'} ${y(times)}`;
-  if (text === 'one time') return 'una vez';
-  const prn = /^as needed for (.*)\. At least (\S+) hours between doses, no more than (\S+) in 24 hours$/.exec(text); if (prn) return `según sea necesario para ${prn[1]}. Al menos ${prn[2]} horas entre dosis, no más de ${prn[3]} en 24 horas`;
+  if (text === OFTEN.once.en) return OFTEN.once.es;
+  const prn = /^as needed for (.*)\. At least (\S+) hours between doses, no more than (\S+) in 24 hours$/.exec(text); if (prn) return OFTEN.prn.es(prn[1]!, prn[2]!, prn[3]!);
   const m = /^(every day|every (\d+) days|every ((?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)(?:(?:, | and )(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday))*)|on day (\d+) of each month) at ((?:\d{1,2}:\d{2} [AP]M)(?:(?:, | and )\d{1,2}:\d{2} [AP]M)*)$/.exec(text); if (!m) return text;
-  const days = m[2] ? `cada ${m[2]} días` : m[3] ? `cada ${y(m[3].replace(/[A-Z][a-z]+day/g, (d) => DIAS[d] ?? d))}` : m[4] ? `el día ${m[4]} de cada mes` : 'todos los días';
+  const days = m[2] ? OFTEN.days.es(m[2]) : m[3] ? `cada ${y(m[3].replace(/[A-Z][a-z]+day/g, (d) => DIAS[d] ?? d))}` : m[4] ? OFTEN.monthly.es(m[4]) : OFTEN.daily.es;
   return `${days} ${at(m[5]!)}`;
 }
 /** The sentence of directions, built from the parts of the order. */

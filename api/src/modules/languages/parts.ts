@@ -27,7 +27,7 @@ const HOMES: Array<[RegExp, Part]> = [
   [/documents\/public\/|accessibility|platform-console\/barriers|modules\/resources\/|shell\/Service/, 'public'],
   [/modules\/messaging\/|modules\/crisis\/|SupportNow|documents\/ask-member|scheduling\/(notify|member-words|message-language|classes)|setup\/brand/, 'messages'],
   [/calendar\/public|modules\/scheduling\/|platform\/(SlotPicker|slot-words)|calendar\/time/, 'booking'],
-  [/portal|lib\/spanish|platform\/|ui\/(antd|number|text)|clinical\/(plan-work|health-record)/, 'site'],
+  [/portal|lib\/spanish|platform\/|ui\/(antd|number|text)|clinical\/(plan-work|health-record)|meds\/rules/, 'site'],
 ];
 /** Texts of the member website that belong to another part than their page. */
 const SITE_KEYS: Array<[RegExp, Part]> = [
@@ -44,6 +44,7 @@ export const CRITICAL_KEYS = /\.(terms\w*|agree\w*|stop\w*|closeAccount\w*|leave
 
 /** Files with Spanish that no member reads as the product's own words, each with the reason. */
 const LEFT_OUT: Record<string, string> = {
+  'api/src/modules/clinical/own-assessment.ts': 'Questions that staff ask, in English only: a pair there is a question and its key',
   'web/src/modules/clinical/forms-eval.ts': 'The same file as in the server',
   'api/src/modules/consents/standard.ts': 'Starter wording of consents: each agency approves its own (modules/consents)',
   'api/src/modules/consents/forms.ts': 'Wording of consents: each agency approves its own',
