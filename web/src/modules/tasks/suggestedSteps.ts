@@ -11,11 +11,15 @@ const BY_ANSWER: Record<string, string[]> = {
   icf_home: ['Call the health plan and ask whether ECM is possible', 'Write a note with the answer'],
   ltss: ['Tell the member why this assessment helps', 'Call the health plan to ask for the assessment', 'Write down the date of the assessment', 'Check back after the assessment'],
 };
+/** A task that a care plan step made, by the words of the step (own-goals.ts). */
+const BY_STEP: Record<string, string[]> = {
+  'Do a longer alcohol or drug screen': ['Choose the screen: NM-ASSIST, DAST-20 or AUDIT', 'Do it with the member', 'Write a note with the screen used and the result', 'Share the result with the clinical supervisor'],
+};
 const ALSO_SAFETY = new Set(['hurt', 'money_taken', 'pressured', 'place_unsafe', 'uninvited']);
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The lines to offer, without those that are on the checklist already. */
-export function suggestedSteps(task: Pick<TaskRow, 'source' | 'source_key'>, have: Array<{ text: string }>): string[] {
-  const answer = /^form_response:[0-9a-f-]{36}:([a-z_]+)/.exec(task.source_key ?? '')?.[1] ?? ''; const lines = task.source === 'Safety check' || ALSO_SAFETY.has(answer) ? SAFETY : BY_ANSWER[answer] ?? [];
+export function suggestedSteps(task: Pick<TaskRow, 'source' | 'source_key'> & { subject?: string }, have: Array<{ text: string }>): string[] {
+  const answer = /^form_response:[0-9a-f-]{36}:([a-z_]+)/.exec(task.source_key ?? '')?.[1] ?? ''; const lines = task.source === 'Safety check' || ALSO_SAFETY.has(answer) ? SAFETY : BY_ANSWER[answer] ?? (task.source === 'Care plan' ? BY_STEP[task.subject ?? ''] : undefined) ?? [];
   return lines.filter((line) => !have.some((c) => same(c.text, line)));
 }
