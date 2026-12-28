@@ -2,7 +2,7 @@ import { recordPath } from './FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { numberProblem } from '../ui/number';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Radio, Row, Space, Typography } from 'antd';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { sectionActionFor } from '../modules/registry';
@@ -162,6 +162,8 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     return () => { clearTimeout(say); clearTimeout(go); };
   }, [marked, form]);
   const creating = !record;
+  // Added from the page of a member it is for that member: the page says who, so the form does not ask again. The field stays in the form, for the lists that go by it.
+  const { pathname } = useLocation(); const settled = creating && typeof defaults?.member_id === 'string' && pathname === `/o/member/${defaults.member_id}` ? 'member_id' : null;
   // What the form was opened with, and after somebody else's change what stands there now.
   const [refused, setRefused] = useState<string | null>(null); const refusedRef = useRef<HTMLDivElement>(null);
   // A refusal stands in the form, where the person is looking, until the next try. A passing message above the page is easily missed.
@@ -360,7 +362,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
       {section.fields.filter((f) => visible(f) && !waits(f)).map((field) => (
         // eslint-disable-next-line react-hooks/refs -- `left` runs when the field is left, never while the form is drawn
-        <Col key={field.key} data-field={field.key} onBlur={(e) => left(field, e)} {...span(few || field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
+        <Col key={field.key} data-field={field.key} className={field.key === settled ? 'rf-settled' : undefined} onBlur={(e) => left(field, e)} {...span(few || field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
           <Form.Item
             name={field.key}
             label={field.label}

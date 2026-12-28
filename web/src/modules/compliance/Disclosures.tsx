@@ -1,5 +1,6 @@
 // The agency's disclosure log and the tries the sharing check stopped, and what the page of one entry adds.
 // Precedent: Epic Release of Information (disclosure tracking) and MRO: one log, corrections as new entries.
+import '../../styles/member-list.css';
 import { States, ViewTabs } from '../../platform/Views';
 import { COMPLIANCE_VIEWS } from './views';
 import { App, Button } from 'antd';
@@ -13,7 +14,7 @@ import { listRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { Icon } from '../../ui/Icon';
-import { Head, Notice, Page, Status } from '../../ui/Page';
+import { Head, Notice, Page, Status, Panel } from '../../ui/Page';
 import { NewDisclosureDrawer } from '../clinical/consents/DisclosureLog';
 import { TestData } from './CaseFacts';
 import { useReload } from './ProgramActions';
@@ -24,11 +25,11 @@ export function DisclosuresPage() {
   const { can } = useMeta(); const navigate = useNavigate(); const [params] = useSearchParams(); const [adding, setAdding] = useState(false);
   const refused = can('compliance.manage') && can('disclosure_refusal.view'); const tab = refused && params.get('tab') === 'refused' ? 'refused' : 'log';
   return (
-    <Page>
+    <Page cards>
       <Head title="Compliance" tab="Disclosure log" status={<TestData />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/tasks?view=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
       <ViewTabs views={COMPLIANCE_VIEWS} />
       {refused && <States value={tab} options={[{ value: 'log', label: 'Disclosures' }, { value: 'refused', label: 'Refused' }]} />}
-      {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}
+      <Panel className="lk-card">{tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}</Panel>
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
     </Page>
   );

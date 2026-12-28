@@ -103,7 +103,7 @@ export function NewMember({ open, onClose }: { open: boolean; onClose: () => voi
             <h3 id="mn-next">What comes next?</h3>
             <Form.Item name="_next" noStyle><NextPicks /></Form.Item>
             {next === 'case' && <div className="mn-two">
-              <Form.Item name="_program" label="Program" rules={[{ required: true, message: isRequired('Program') }]}>{program}</Form.Item>
+              <Form.Item name="_program" label="Program" className="mn-whole" rules={[{ required: true, message: isRequired('Program') }]}>{program}</Form.Item>
               <Form.Item name="_manager" label="Care manager"><UserInput members /></Form.Item>
             </div>}
           </section>}

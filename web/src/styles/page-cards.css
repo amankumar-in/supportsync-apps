@@ -29,6 +29,18 @@
 .pg-cards .pg-facts > div { padding-block: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .pg-cards .pg-facts > div:first-child { border-top: 0; }
 .pg-cards .pg-side .pg-facts dd { font-weight: 600; text-align: end; }
+/* A page of one table or one record on the same ground (ui/Page.tsx, sheet): its columns are the cards, and what a table can show stands over it as pills. */
+.pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)) { box-sizing: border-box; padding: var(--ss-20) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.pg-cards .ss-states { gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.pg-cards .ss-list-toolbar > .ss-states { margin-bottom: var(--ss-8); }
+:root:root .pg-cards .ss-states > .ant-radio-button-wrapper { height: 36px; padding-inline: var(--ss-16); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 500; line-height: 36px; box-shadow: var(--ss-shadow-lift); }
+:root:root .pg-cards .ss-states > .ant-radio-button-wrapper:hover { color: var(--ss-coral-text); }
+:root:root .pg-cards .ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: 600; box-shadow: none; }
+:root:root .pg-cards .ss-states > .ant-radio-button-wrapper::before { content: none; }
+.pg-cards .ss-view-tabs { margin-bottom: var(--ss-8); }
+/* A name is ink in every list of people; the row says that it opens. */
+.pg-cards .lk-words > strong a:not(:hover) { color: var(--ss-ink); }
+
 /* One amber or red card for what is in the way, as wide as the page's cards (after Home's own line about clearance). */
 .pg-cards .pg-notice { margin: 0; padding: var(--ss-12) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-warn-bg); }
 .pg-cards .pg-notice.is-bad { background: var(--ss-bad-bg); }

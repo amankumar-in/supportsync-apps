@@ -191,7 +191,7 @@ export function CasePage() {
   ];
   const kind = object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label; const title = object === 'retention_rule' ? String(r.record_kind) : object === 'legal_hold' ? String(r.matter) : object === 'corrective_plan' || object === 'chart_audit' ? String(r.name) : `${kind} ${number}`;
   return (
-    <Page>
+    <Page cards sheet>
       <Head title={title} back={belongsTo(r, can) ?? { to: listOf(slug), label: def.plural }}
         status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>} <AfterOutage object={object} record={r} /> <TestData /></>}
         about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : ['legal_hold', 'corrective_plan'].includes(object) ? <span>{number}</span> : object === 'chart_audit' ? <span>{[number, `${r.reviewed ?? 0} of ${r.charts ?? 0} charts reviewed`, r.score !== null && r.score !== undefined && `${r.score}% met`].filter(Boolean).join(', ')}</span> : object === 'retention_rule' ? <span>{String(r.includes ?? '')}</span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}

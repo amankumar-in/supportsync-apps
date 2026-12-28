@@ -60,10 +60,16 @@
   .lk-acts > .ant-btn { width: var(--ss-touch); height: var(--ss-touch); }
 }
 
+/* What a row still waits for keeps its place, so nothing jumps when it comes. */
+.lk-wait { display: block; width: 60%; max-width: 14rem; height: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+
 /* New member */
 .mn .pg-notice { margin-bottom: var(--ss-16); }
 .mn-twins { display: grid; gap: var(--ss-4); }
 .mn-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
+/* The names of programs are long: they stand in a row of their own and break onto the next one whole. */
+.mn-whole { grid-column: 1 / -1; }
+.mn-whole .pg-choose { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .mn-scan { margin-bottom: var(--ss-16); }
 .mn-more.ant-btn { padding-inline: 0; }
 .mn-next { display: grid; gap: var(--ss-12); margin-top: var(--ss-16); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }

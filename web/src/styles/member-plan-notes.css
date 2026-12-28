@@ -59,5 +59,8 @@
 .mpn-core small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 /* A new note: a few cards, as wide as a form is read. */
-.mpn-new > :is(.pg-head, form) { max-width: var(--ss-panel-wide); }
+/* Two cards beside each other where the window has room, one under the other where it has not. */
+.mpn-new > .pg-head { margin-bottom: var(--ss-16); }
+.mpn-new > form.plc-stack { grid-template-columns: repeat(auto-fit, minmax(min(var(--ss-panel), 100%), 1fr)); align-items: start; }
+.mpn-new > form.plc-stack > :not(.pg-panel) { grid-column: 1 / -1; }
 .mpn-new .nt-pair { padding-top: var(--ss-8); }

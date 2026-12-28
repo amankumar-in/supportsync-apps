@@ -112,7 +112,7 @@ function About({ member }: { member: RecordRow }) {
         {onOverview && <PlaceHelp object="member" place="overview" />}
       </p>
       <p className="mh-id">
-        <Dial of={member} id={String(member.id)} />
+        {!member.phone && !member.safe_phone && !member._masked?.includes('phone') && can('member.edit') ? <span><Link to={`/o/member/${String(member.id)}?edit=1&field=phone`}>Add a phone number</Link></span> : <Dial of={member} id={String(member.id)} />}
         {speaks && <span>{speaks}</span>}
         {talk.filter((t) => !(member.interpreter_needed && t.startsWith('interpreter'))).map((t) => <span key={t}>{t}</span>)}
         {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span className="mh-more">Reads {label('language', member.written_language)}</span>}

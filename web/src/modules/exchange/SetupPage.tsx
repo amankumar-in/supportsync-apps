@@ -11,7 +11,7 @@ import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Fold, Folds, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
+import { Fold, Folds, Notice, Nothing, Page, Section, Status, Panel } from '../../ui/Page';
 import { States, useUnsavedView } from '../../platform/Views';
 import { ExchangeFrame } from './Frame';
 import '../../styles/exchange.css';
@@ -29,7 +29,7 @@ export function FileSetup() {
   return (
     <ExchangeFrame actions={tab === 'plans' && o?.can.createSetup ? <Button type="primary" onClick={() => setAdding('setup')}>Add plan setup</Button> : tab === 'connections' && can('exchange_connection.create') ? <Button type="primary" onClick={() => setAdding('connection')}>Add connection</Button> : undefined}>
       <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'plans', label: 'Plans' }, { value: 'rules', label: 'Rules' }, Boolean(o?.can.seeConnections) && { value: 'connections', label: 'Connections' }, { value: 'layout', label: 'State layout' }]} /></div>
-      <Loaded query={options} rows={6} title="Could not load the setup">{(d) => <>{tab === 'plans' && <Plans options={d} />}{tab === 'rules' && <Rules options={d} />}{tab === 'connections' && d.can.seeConnections && <Connections options={d} />}{tab === 'layout' && <StateLayout />}</>}</Loaded>
+      <Panel className="lk-card"><Loaded query={options} rows={6} title="Could not load the setup">{(d) => <>{tab === 'plans' && <Plans options={d} />}{tab === 'rules' && <Rules options={d} />}{tab === 'connections' && d.can.seeConnections && <Connections options={d} />}{tab === 'layout' && <StateLayout />}</>}</Loaded></Panel>
       {o && adding === 'setup' && <AddSetup options={o} payer={newFor} onClose={close} />}
       {adding === 'connection' && <RecordForm object="exchange_connection" open defaults={{ route: 'sftp', usage: 'T' }} title="Add connection" onClose={close} onSaved={(r: { id: string }) => { refresh(); void navigate(paths.connection(r.id)); }} />}
     </ExchangeFrame>

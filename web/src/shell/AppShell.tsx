@@ -129,7 +129,10 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const askAdmin = useAskAdmin(); const turnedOff = useTurnedOff(permissionOfPage(location.pathname));
   useSnippets(can('note.view') || can('conversation.view'));
   const marked = useMarked();
-  const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
+  // A form, a plan or a note that is opened from a member belongs to Members from the first moment: the menu does not turn to Clinical and back while the page loads.
+  const [held, setHeld] = useState<string | null>(null); const at = marked ?? (location.pathname.startsWith('/o/member') ? '/o/member' : /^\/(forms\/responses|care-plans|notes|plan-forms|referrals-out)\/./.test(location.pathname) ? held : null);
+  if (at !== held) setHeld(at);
+  const where = locate(at ?? location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
   const [, kindKey, kindId] = /^\/o\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? []; const kind = kindKey ? meta.objects.find((o) => o.key === kindKey) : undefined;
   const place = nameOf(location.pathname) ?? (kind ? (kindId ? kind.label : kind.plural) : where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? null);

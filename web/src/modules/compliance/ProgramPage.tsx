@@ -1,5 +1,6 @@
 // The compliance program: what is due and when, policies, corrective action plans, chart audits, access reviews, legal holds and the retention
 // schedule, each a list of its own. Precedent: Compliancy Group's program pages, and Box Governance for holds and the retention schedule.
+import '../../styles/member-list.css';
 import { Narrow, States, ViewTabs } from '../../platform/Views';
 import { COMPLIANCE_VIEWS } from './views';
 import { App, Button } from 'antd';
@@ -9,7 +10,7 @@ import { api, ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
 import { ObjectListPage } from '../../platform/ObjectListPage';
-import { Head, Nothing, Page } from '../../ui/Page';
+import { Head, Nothing, Page, Panel } from '../../ui/Page';
 import { Agreements } from './Agreements';
 import { Auditors } from './Auditors';
 import { AuditResults, StartAudit } from './ChartAudits';
@@ -40,10 +41,10 @@ export function ProgramPage() {
         </>;
   const action = tab === 'access' ? <Button type="primary" loading={busy} onClick={start}>Start access review</Button> : tab === 'audits' && manages && part(AUDITS) === 'audits' ? <Button type="primary" onClick={() => setStarting(true)}>Start chart audit</Button> : tab === 'auditors' ? <Button type="primary" onClick={() => setAdding(true)}>Approve an auditor</Button> : tab === 'calendar' ? <Button onClick={() => setAdding(true)}>Add standard duties</Button> : undefined;
   return (
-    <Page>
+    <Page cards>
       <Head title="Compliance" tab="Compliance program" status={<TestData />} actions={action} />
       <ViewTabs views={COMPLIANCE_VIEWS} />
-      {!tab ? <Nothing title="Your role can’t open anything on this page" /> : <><States value={tab} onChange={() => setAdding(false)} options={lists.map((l) => ({ value: l.key, label: l.label }))} />{body(tab, lists.find((l) => l.key === tab)!.object)}</>}
+      {!tab ? <Nothing title="Your role can’t open anything on this page" /> : <><States value={tab} onChange={() => setAdding(false)} options={lists.map((l) => ({ value: l.key, label: l.label }))} /><Panel className="lk-card">{body(tab, lists.find((l) => l.key === tab)!.object)}</Panel></>}
       {starting && <StartAudit onClose={() => setStarting(false)} />}
     </Page>
   );

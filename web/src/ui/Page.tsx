@@ -18,9 +18,10 @@ export { Back };
 
 /** The page itself: one white sheet. `fill` is the canvas layout: it runs to the edge of the window. `open` is a page made of panels (Home, a person, a visit):
  *  the panels are the sheets and stand on the paper, so each kind of thing has its own ground (Shopify: content in cards, nothing but the title on the background). */
+/** `sheet`, with `cards`: a page whose content is one table or one record of sections stands on the same ground as the pages of cards: its columns are the cards. */
 /** `cards`: its parts stand as white cards on a quiet ground (ui/Cards.tsx), the newest look, which every page gets when it is redone. */
-export function Page({ children, className, fill, open, cards }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean; cards?: boolean }) {
-  return <div className={[fill ? 'pg-fill' : open || cards ? 'ss-page pg-open' : 'ss-page', cards && 'pg-cards', className].filter(Boolean).join(' ')}>{children}</div>;
+export function Page({ children, className, fill, open, cards, sheet }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean; cards?: boolean; sheet?: boolean }) {
+  return <div className={[fill ? 'pg-fill' : open || cards ? 'ss-page pg-open' : 'ss-page', cards && 'pg-cards', sheet && 'is-sheet', className].filter(Boolean).join(' ')}>{children}</div>;
 }
 
 /** One panel of an open page: a title, perhaps one quiet control at its right, and its content. `flush`: rows run from edge to edge. On a phone a panel runs from edge to edge of the screen. */

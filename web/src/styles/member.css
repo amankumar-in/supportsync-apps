@@ -18,8 +18,6 @@
 .mb-links { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); font-weight: 500; }
 .mb-none { margin: 0; padding: var(--ss-8) 0; color: var(--ant-color-text-secondary); }
 .mb-all { display: inline-block; padding-top: var(--ss-12); font-weight: 500; }
-.mb-mark { margin: calc(var(--ss-12) * -1) 0 0; padding-inline: var(--ss-4); }
-.mb-mark:empty { display: none; }
 .rc-placed .pg-facts dd a { color: var(--ss-ink); }
 .rc-placed .pg-facts dd a:hover { color: var(--ss-coral-text); }
 .rc-placed .pg-facts dd .is-late { color: var(--ss-bad); }
