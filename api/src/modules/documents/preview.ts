@@ -13,7 +13,7 @@ import { readBlob } from './storage.js';
 const WIDTH = 400;
 
 /** The largest picture on a PDF page: a scanned page is one. Text PDFs have none. */
-async function pageImages(data: Buffer, pages: number): Promise<Buffer[]> {
+export async function pageImages(data: Buffer, pages: number): Promise<Buffer[]> {
   const { extractImages, getDocumentProxy } = await import('unpdf');
   const pdf = await getDocumentProxy(new Uint8Array(data));
   const out: Buffer[] = [];

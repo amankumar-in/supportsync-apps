@@ -1,6 +1,7 @@
 // Workforce work that touches the database: keeping one staff profile per person, the directory and
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
+import { hiringChecksOn } from './exclusions/flag.js';
 import { hold } from '../../lib/job-notices.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -176,10 +177,14 @@ export async function screeningOverview(ctx: Ctx) {
   return { lists: settings.screeningLists, everyDays: settings.screeningEveryDays, everyDaysConfirmed: Boolean(settings.confirmations.screeningEveryDays), today, people, dueCount: people.filter((p) => p.due).length, openMatches: open.map((o) => ({ ...o, checked_on: dayOf(o.checked_on) })) };
 }
 
+/** With the hiring checks, a result needs its proof: nobody passes by a word for the whole team. */
+async function refuseWithout(ctx: Ctx): Promise<void> { if (await hiringChecksOn(ctx.agency.id)) throw badRequest('Your agency saves proof with each exclusion check. Use Check everyone instead.'); }
+
 /** Records, for each chosen person, that a named staff member checked a list by hand and found no match. */
 export async function recordScreeningRound(ctx: Ctx, input: { userIds: string[]; list: string; checkedOn?: string; evidence: string; listDate?: string | null }) {
   if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to record exclusion checks.');
   if (!input.evidence.trim()) throw badRequest('Evidence is required.');
+  await refuseWithout(ctx);
   const staff = new Set((await loadStaff(ctx.agency.id)).map((s) => s.user_id));
   let created = 0;
   for (const userId of [...new Set(input.userIds)]) {
@@ -197,6 +202,7 @@ export async function recordScreeningRound(ctx: Ctx, input: { userIds: string[];
  */
 export async function importLeie(ctx: Ctx, input: { csv: string; fileName?: string | null; listDate?: string | null; record: boolean }) {
   if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to import the exclusion list.');
+  if (input.record) await refuseWithout(ctx);
   let rows;
   try { rows = parseLeie(input.csv); } catch (error) { throw badRequest(error instanceof Error ? error.message : 'This file could not be read.'); }
   if (!rows.length) throw badRequest('The file has no rows.');
@@ -225,6 +231,7 @@ export async function reviewScreening(ctx: Ctx, id: string, input: { result: 'no
   const [row] = await query<{ user_id: string; result: string }>(`select user_id, result from o_exclusion_screening where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Screening entry');
   if (row.user_id === ctx.user.id) throw badRequest('You can’t review a possible match on your own name. Another staff member must review it.');
+  if ((await hiringChecksOn(ctx.agency.id)) || (await query(`select 1 from exclusion_check where agency_id = $1 and screening_id = $2`, [ctx.agency.id, id])).length) throw badRequest('Open the person under Exclusion checks. This decision needs the names that were compared and its proof.');
   return updateRecord(ctx, 'exclusion_screening', id, own({ result: input.result, review_note: input.note.trim(), reviewed_by: ctx.user.id, reviewed_at: now().toISOString() }), SYS);
 }
 
@@ -1084,11 +1091,11 @@ export async function runWorkforceReminders(): Promise<number> {
           [agency.id, l.to, `Reassign or reschedule the appointments of ${l.person}: a credential has expired`, today, `not_cleared:${userId}:visits`, `Open the calendar of ${l.person}. Appointments are booked from today on, and a required credential is expired.`, now()]);
       }
     }
-    // Exclusion checks: one task with the whole list for the people who do them, 7 days before the first one is due and again on the day. Nobody loses access over it.
+    // Exclusion checks: one task with the whole list for the people who do them, 7 days before the first one is due and again on the day. Nobody loses access over it. With the hiring checks they repeat by themselves, so the task comes only when that did not happen for three days.
     if (getObject('task')) {
       const due = await query<{ name: string; due: string }>(`select u.name, (min(x.last) + $2::int)::text as due from membership m join "user" u on u.id = m.user_id
         join lateral (select l.list, (select max(e.checked_on) from o_exclusion_screening e where e.agency_id = m.agency_id and e.user_id = m.user_id and e.list = l.list and e.deleted_at is null) as last from unnest($3::text[]) l(list)) x on x.last is not null
-        where m.agency_id = $1 and m.status = 'active' group by u.name, m.user_id having (min(x.last) + $2::int) <= $4::date order by 2, 1`, [agency.id, settings.screeningEveryDays, settings.screeningLists, addDays(today, 7)]);
+        where m.agency_id = $1 and m.status = 'active' group by u.name, m.user_id having (min(x.last) + $2::int) <= $4::date order by 2, 1`, [agency.id, settings.screeningEveryDays, settings.screeningLists, addDays(today, (await hiringChecksOn(agency.id)) ? -3 : 7)]);
       const { systemCtx } = await import('../workflow/store.js'); const { closeTask } = await import('../clinical/common.js'); const { ableTo } = await import('../../platform/by-role.js'); const sys = await systemCtx(agency.id);
       const first = due[0]?.due ?? null; const key = first ? `exclusion_checks:${first}` : null;
       const old = await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and starts_with(source_key, 'exclusion_checks:') and status not in ('done', 'cancelled') and deleted_at is null`, [agency.id]);

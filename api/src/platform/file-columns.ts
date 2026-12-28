@@ -15,6 +15,7 @@ export const FILE_TABLES: Record<string, FileColumns> = {
   sig_field: { bytes: ['image'] }, sig_signer: { bytes: ['signature_image'] }, sig_staff_signature: { bytes: ['image'] },
   visit_recording: { bytes: ['bytes'], was: 'recording' }, visit_media: { bytes: ['bytes'] }, visit_file: { bytes: ['sealed'], was: 'visit' }, visit_dictation: { bytes: ['sealed'], was: 'visit' }, offline_item: { bytes: ['payload'], was: 'visit' },
   portal_upload_part: { bytes: ['bytes'] }, plan_form_blank: { bytes: ['bytes'] }, pf_template: { bytes: ['bytes'] }, api_job: { bytes: ['body'], was: 'api job' }, pc_deletion: { bytes: ['certificate'] }, pc_operator_paper: { bytes: ['bytes'] },
+  exclusion_version: { bytes: ['bytes'] }, exclusion_file: { bytes: ['bytes'] },
   eligibility_message: { text: ['content'] }, intake_message: { bytes: ['raw'], was: 'base64' }, time_export: { text: ['csv'] }, immunization_message: { text: ['body', 'answer'] },
   // The answer to a change that may be sent twice, when it is a file or holds one (request-keys.ts).
   request_key: { some: ['answer'] },

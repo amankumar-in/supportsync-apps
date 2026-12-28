@@ -20,3 +20,13 @@
 .pc-certificate { max-height: 40vh; margin-bottom: 16px; padding: 16px; overflow-y: auto; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); }
 .pc-certificate h4 { margin: 12px 0 4px; }
 .pc-certificate p { margin: 0 0 4px; }
+/* Upkeep: the numbered steps of a job, and the official links. */
+.pc-quiet { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: normal; }
+.pc-steps { display: grid; gap: var(--ss-16); margin: 0 0 var(--ss-16); padding-inline-start: var(--ss-24); }
+.pc-steps .ant-upload-wrapper { display: block; margin-top: var(--ss-8); }
+.pc-steps .ant-upload-drag p { margin: 0; }
+.pc-links { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
+.pc-links > li { padding-block: var(--ss-12); border-top: 1px solid var(--ant-color-border-secondary); }
+.pc-link-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); }
+.pc-link-row > div { min-width: 0; }
+.pc-link-do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); margin-top: var(--ss-8); }

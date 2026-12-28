@@ -79,3 +79,42 @@
 
 /* The choosing fields of the directory, held behind one button on a phone. */
 .wf-filters-held { flex-direction: column; align-items: stretch; width: 260px; }
+
+/* Hiring checks: bringing back the page of an official site, and the proof that is kept. */
+.wf-steps { display: grid; gap: var(--ss-24); }
+.wf-steps > li > h3 { display: flex; align-items: center; gap: var(--ss-8); margin: 0 0 var(--ss-8); font-size: var(--ss-text-section); font-weight: 600; }
+.wf-steps > li > h3 > span { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-small); }
+.wf-steps > li > div { display: grid; gap: var(--ss-12); justify-items: start; padding-inline-start: var(--ss-32); }
+.wf-steps > li > div > * { max-width: 100%; margin: 0; }
+.wf-steps .wf-drop, .wf-steps .wf-howto, .wf-steps .wf-full { width: 100%; }
+.wf-howto { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-12); }
+.wf-howto > div { padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); }
+.wf-howto dl { display: grid; gap: var(--ss-8); margin: var(--ss-8) 0 0; }
+.wf-howto dl > div { display: grid; gap: var(--ss-4); }
+.wf-howto dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.wf-howto dd { margin: 0; }
+.wf-howto p { margin: var(--ss-8) 0 0; }
+.wf-keys { display: inline-flex; flex-wrap: wrap; gap: var(--ss-4); }
+.wf-drop { display: grid; gap: var(--ss-8); }
+.wf-drop p { margin: 0; }
+.wf-drop.is-missing .ant-upload-drag { border-color: var(--ss-bad); }
+.wf-pages { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
+.wf-pages li { display: flex; align-items: center; gap: var(--ss-8); max-width: 100%; padding: var(--ss-4) var(--ss-8); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); }
+.wf-pages img { width: var(--ss-48); height: var(--ss-48); object-fit: cover; border-radius: var(--ss-radius); }
+@media (max-width: 640px) { .wf-howto { grid-template-columns: minmax(0, 1fr); } .wf-steps > li > div { padding-inline-start: 0; } }
+.wf-link { padding: 0; border: 0; background: none; font: inherit; color: var(--ant-color-link); text-align: start; cursor: pointer; }
+.wf-lists { margin: var(--ss-16) 0; }
+.wf-lists li, .wf-round li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.wf-optional { display: grid; justify-items: start; gap: var(--ss-4); margin-bottom: var(--ss-16); }
+.wf-optional .ant-btn { padding-inline: 0; height: auto; white-space: normal; text-align: start; }
+.wf-optional p { margin: 0; }
+.wf-next { padding: var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.wf-next ol { margin: var(--ss-4) 0 0; padding-inline-start: var(--ss-20); }
+.pg-section .wf-next { margin-bottom: var(--ss-16); }
+.wf-compare { margin: var(--ss-16) 0; }
+.wf-compare table { width: 100%; border-collapse: collapse; }
+.wf-compare th, .wf-compare td { padding: var(--ss-8); border-bottom: 1px solid var(--ss-line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.wf-compare tbody th { padding-inline-start: 0; color: var(--ant-color-text-secondary); font-weight: 400; }
+.wf-saved { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.wf-saved-pages { margin-top: var(--ss-8); }
+.wf-saved-pages img { display: block; max-width: 100%; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); }
