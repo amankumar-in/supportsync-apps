@@ -328,7 +328,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     } else {
       const data = await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null });
       const merged = renderTemplate(template.body!, data, String(data.today));
-      const empty = emptyParts(merged.text); if (empty.length) throw badRequest(`${emptySentence(template.name, empty)} Write it on the template, or make the letter first, write it there and send that file for signature.`);
+      const empty = emptyParts(merged.text); if (empty.length) throw Object.assign(badRequest(`${emptySentence(template.name, empty)} Write it on the template, or make the letter first, write it there and send that file for signature.`), { details: { gaps: empty } });
       const body = dropEmptyOptional(merged.text);
       const relation = await relationWords(ctx.agency.id);
       const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);

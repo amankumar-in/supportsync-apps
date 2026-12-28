@@ -14,6 +14,7 @@ import { formSets } from '../planforms/maps.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
+import { formatWhen } from '../scheduling/message-language.js';
 import { dropEmptyOptional, emptyParts, emptySentence, evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
 import { assertOffered } from '../setup/offered.js';
@@ -78,7 +79,7 @@ export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' 
   const held = heldFields(template.body, data);
   // The words as the person finished them on screen, where they did.
   // A part that may be empty stays on screen, to be written in, and is not in the filed letter.
-  const final = filed ? dropEmptyOptional(words ?? merged.text) : words ?? merged.text;
+  const final = filed ? dropEmptyOptional(words ?? await fillKnown(ctx, merged.text, subject)) : words ?? merged.text;
   // The server compares, whatever the screen allowed: a changed document to sign is refused, a changed letter is filed as the writer's own words and names no approved version.
   const ownWords = words !== undefined && !fillsOnlyGaps(renderTemplate(template.body, { ...data, _mark_gaps: true }, String(data.today)).text, words, binds(template as Record<string, unknown>));
   if (ownWords && binds(template as Record<string, unknown>)) throw badRequest('This is a document to sign. Fill in its gaps only; the approved words stay as they are.');
@@ -103,6 +104,20 @@ export async function assertWordingApproved(ctx: Ctx, template: { id: string; na
   const can = ctx.can('setup.customize'); throw Object.assign(new HttpError(409, 'template_not_approved', `“${template.name}” is not approved for real members yet.${can ? '' : ' An administrator approves it.'}`), { details: { template_id: template.id, name: template.name, language: template.language ?? 'English', can_approve: can } });
 }
 
+/** A refusal for want of words. It names them, so that a step that works by itself can ask somebody for them. */
+export const gaps = (message: string, parts: string[]) => Object.assign(badRequest(message), { details: { gaps: parts } });
+
+/** A letter about an appointment says when and where from the appointment itself, where the template left those lines open. */
+async function fillKnown(ctx: Ctx, text: string, subject: MergeSubject): Promise<string> {
+  if (subject.object !== 'calendar_event' || !subject.recordId) return text;
+  const [event] = await query<{ start_at: Date; time_zone: string | null; all_day: boolean | null; address: string | null; site: string | null; street: string | null; city: string | null }>(
+    `select e.start_at, e.time_zone, e.all_day, e.address, s.name as site, s.street, s.city from o_calendar_event e left join o_site s on s.id = e.site_id and s.agency_id = e.agency_id where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, subject.recordId]);
+  if (!event) return text;
+  const when = formatWhen(new Date(event.start_at), event.time_zone || ctx.agency.timezone, Boolean(event.all_day)).text;
+  const where = event.address?.trim() || [event.site, event.street, event.city].filter(Boolean).join(', ');
+  return text.replace(/^(\*\*Date and time:\*\*)[ \t]*$/m, (_, label: string) => `${label} ${when}`).replace(/^(\*\*Where:\*\*)[ \t]*$/m, (line, label: string) => (where ? `${label} ${where}` : line));
+}
+
 export async function generateLetter(ctx: Ctx, templateId: string, input: GenerateInput): Promise<{ document: DocumentRow; missing: string[]; own_words: boolean }> {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
   const template = await getTemplate(ctx, templateId);
@@ -112,7 +127,8 @@ export async function generateLetter(ctx: Ctx, templateId: string, input: Genera
   const { pdf, text, missing, ownWords } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text, true);
   // A finished PDF cannot be corrected, so a gap never goes into one.
   if (input.text !== undefined && /\[[^\]\n]+\]/.test(input.text)) throw badRequest('Fill in or remove what stands in square brackets.');
-  const empty = emptyParts(text); if (empty.length) throw badRequest(`${emptySentence(template.name, empty)} Write it in the text, or remove the heading.`);
+  if (input.text === undefined && /\[[^\]\n]+\]/.test(text)) throw gaps(`“${template.name}” still has words to fill in, in square brackets.`, [...new Set(text.match(/\[[^\]\n]+\]/g))]);
+  const empty = emptyParts(text); if (empty.length) throw gaps(`${emptySentence(template.name, empty)} Write it in the text, or remove the heading.`, empty);
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {
     name: `${input.name?.trim() || (ownWords ? 'Letter' : template.name)} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
