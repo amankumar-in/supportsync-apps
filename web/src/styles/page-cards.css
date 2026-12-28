@@ -46,6 +46,28 @@
 .pg-cards .pg-notice.is-bad { background: var(--ss-bad-bg); }
 .pg-cards .pg-notice.is-info { background: var(--ss-info-bg); }
 
+/* What to do now on a quiet page (a member, a record that draws its own first line): a gray block on a computer and a white card on a phone, a small line, the title, one gray line, one button. */
+.cd-now { display: flex; align-items: center; gap: var(--ss-16) var(--ss-24); min-width: 0; padding: var(--ss-16) var(--ss-20) var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); color: var(--ss-ink); }
+.cd-now-words { flex: 1; display: grid; gap: var(--ss-4); min-width: 0; }
+.cd-now h2 { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title, -0.01em); overflow-wrap: anywhere; }
+.cd-now h2 > a { color: inherit; }
+.cd-now h2 .ss-icon { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); vertical-align: -2px; }
+.cd-now-words > :is(small, p) { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; }
+.cd-now-words > div { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); line-height: 1.45; overflow-wrap: anywhere; }
+.cd-now-words > div { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.cd-now :is(span, b).is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.cd-now-do { flex: none; display: flex; align-items: center; gap: var(--ss-8); }
+.cd-now-do:empty { display: none; }
+.cd-now.is-slim { padding-block: var(--ss-8); padding-inline: var(--ss-20) var(--ss-12); }
+.cd-now.is-slim > .cd-now-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-2) var(--ss-16); }
+.cd-now.is-slim h2 { flex: none; font-size: var(--ss-text-section); line-height: var(--ss-line-lead); }
+.cd-now.is-slim > .cd-now-words > div { display: flex; flex: 1 1 0; gap: var(--ss-2) var(--ss-16); min-width: 0; }
+.cd-now.is-slim .cd-now-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-now.is-slim .is-late { flex: none; }
+/* The sign of a row on such a page is a sign and no more. */
+.cd-sign { flex: none; display: grid; place-items: center; width: 20px; color: var(--ant-color-text-secondary); }
+.cd-sign.is-bad { color: var(--ss-bad); }
+
 /* The sign before a row, in the middle of its round ground. */
 .cd-mark { flex: none; display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: var(--ss-radius-pill); background: var(--ss-coral-tint); color: var(--ss-coral-text); }
 .cd-mark.is-good { background: var(--ss-good-bg); color: var(--ss-good); }
@@ -157,6 +179,21 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-chips::-webkit-scrollbar { display: none; }
   .cd-chips ul { flex: none; flex-wrap: nowrap; }
   .cd-chip { min-height: var(--ss-touch); }
+}
+@media (max-width: 600px) {
+  .cd-now { flex-wrap: wrap; padding: var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+  .cd-now h2 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
+  .cd-now-words { flex: 1 1 100%; }
+  .cd-now-words > div { font-size: var(--ss-text-section); }
+  .cd-now-where { display: block; }
+  .cd-now-do { flex: 1 1 100%; }
+  .cd-now-do > :not(.ant-btn-icon-only) { flex: 1 1 0; }
+  .cd-now-do > .ant-btn-dangerous.ant-btn-primary { flex-grow: 1.35; }
+  .cd-now-do > a > .ant-btn { width: 100%; }
+  .cd-now.is-slim { flex-wrap: nowrap; padding: var(--ss-12) var(--ss-12) var(--ss-12) var(--ss-20); }
+  .cd-now.is-slim > .cd-now-words { flex: 1; display: grid; gap: 0; }
+  .cd-now.is-slim > .cd-now-words > div { display: grid; font-size: var(--ss-text-small); }
+  .cd-now.is-slim .cd-now-do { flex: none; }
 }
 @media print { .cd-band { background: none; color: var(--ss-ink); } .pg-cards .pg-panel { box-shadow: none; } }
 

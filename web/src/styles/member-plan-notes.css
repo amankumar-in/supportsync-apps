@@ -4,8 +4,22 @@
 .mpn-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-12); padding-block: var(--ss-4); }
 .mpn-line > .ant-select { flex: 1 1 16rem; min-width: 0; }
 
-/* How the plan stands, in one quiet line under the band. */
-.mpn-standing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-16); margin: calc(var(--ss-12) * -1) 0 calc(var(--ss-12) * -1); padding-inline: var(--ss-4); color: var(--ant-color-text-secondary); }
+/* A draft: how it stands in a small line, how much is left, and each thing as a row. */
+.mpn-left > header { display: flex; align-items: flex-start; gap: var(--ss-8); margin-bottom: var(--ss-8); }
+.mpn-left > header > div { flex: 1; min-width: 0; }
+.mpn-left > header small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: var(--ss-20); }
+.mpn-left > header h2 { margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title, -0.01em); }
+.mpn-left .is-late { color: var(--ss-bad); }
+@media (max-width: 600px) {
+  .mpn-left { padding: var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+  .mpn-left > header h2 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
+}
+/* What is asked for seldom, behind one line. */
+.mpn-aside { display: flex; align-items: center; gap: var(--ss-4) var(--ss-16); width: 100%; min-height: var(--ss-48); padding: var(--ss-12) 0 0; border: 0; border-top: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.mpn-aside > b { flex: none; font-weight: var(--ss-weight-strong); }
+.mpn-aside > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mpn-aside > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
+@media (max-width: 600px) { .mpn-aside { padding: var(--ss-12) var(--ss-20); border: 0; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); } }
 
 /* A goal: its words, how it stands, how far it is, and under it who does what. */
 .mpn-goals { list-style: none; margin: 0; padding: 0; counter-reset: goal; }

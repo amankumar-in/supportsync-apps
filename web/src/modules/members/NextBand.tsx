@@ -25,7 +25,7 @@ const ICON: Record<string, IconName> = { closing: 'flag', enroll: 'ok', care_man
 const partOf = (id: string, link: string) => (link === '#plan-forms' ? memberAddress(id, 'authorization', 'case-forms') : link === '#authorization' ? memberAddress(id, 'authorization') : memberAddress(id, 'story', 'case-details'));
 
 /** How far a started comprehensive assessment is: topics answered of topics asked. */
-function useTopics(link: string | null | undefined): { done: number; total: number; next: string | null } | null {
+export function useTopics(link: string | null | undefined): { done: number; total: number; next: string | null } | null {
   const id = /^\/forms\/responses\/([0-9a-f-]{36})/.exec(link ?? '')?.[1];
   const v = useQuery({ queryKey: ['clinical', 'response', id, 'topics'], queryFn: () => cGet<ResponseView>(`/responses/${id}`), enabled: Boolean(id) }).data;
   if (!v?.evaluation || !v.definition || v.response.form_key !== 'ecm_comprehensive_assessment') return null;

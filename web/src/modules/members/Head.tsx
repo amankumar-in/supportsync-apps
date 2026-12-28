@@ -1,9 +1,9 @@
 // Who a member is and what must not be missed about them, in the words that every screen about a member shares. The first line of the member's own page is Top.tsx.
-import { Button, Tooltip } from 'antd';
-import { Link } from 'react-router';
+import { Tooltip } from 'antd';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { count } from '../eligibility/shared';
 import { flagWords } from '../clinical/shared';
+import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -81,10 +81,10 @@ export function useLookAt(member: RecordRow): Situation[] {
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view'); const chart = useChart(allowed ? String(member.id) : undefined).data;
   const stay = chart?.transitions.find((t) => !t.follow_up_done_on && t.discharge_date);
   return [
-    ...(current?.alerts ?? []).map((a) => ({ tone: 'warn' as const, title: `${a.text}${a.on ? ` ${formatDate(a.on)}` : ''}`, action: <Link to={a.path}><Button size="small">Open</Button></Link> })),
-    ...(Number(member.contact_overdue_days) > 0 ? [{ tone: 'warn' as const, title: `Contact ${count(Number(member.contact_overdue_days), 'day')} late` }] : []),
-    ...(stay ? [{ tone: 'warn' as const, title: `Hospital follow-up due${stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}` }] : []),
-    ...(chart?.flags ?? []).filter((f) => !harms(f)).map((f) => ({ tone: 'warn' as const, title: f.label ?? flagWords(f.flag ?? f.key ?? ''), why: f.message ?? f.form_name })),
+    ...(current?.alerts ?? []).map((a) => ({ tone: 'warn' as const, title: `${a.text}${a.on ? ` ${formatDate(a.on)}` : ''}`, to: a.path })),
+    ...(Number(member.contact_overdue_days) > 0 ? [{ tone: 'warn' as const, title: `Contact ${count(Number(member.contact_overdue_days), 'day')} late`, to: memberAddress(String(member.id), 'calls') }] : []),
+    ...(stay ? [{ tone: 'warn' as const, title: `Hospital follow-up due${stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}`, to: memberAddress(String(member.id), 'health') }] : []),
+    ...(chart?.flags ?? []).filter((f) => !harms(f)).map((f) => ({ tone: 'warn' as const, title: f.label ?? flagWords(f.flag ?? f.key ?? ''), why: f.message ?? f.form_name, to: f.response_id && can('form_response.view') ? `/forms/responses/${f.response_id}` : undefined })),
   ];
 }
 

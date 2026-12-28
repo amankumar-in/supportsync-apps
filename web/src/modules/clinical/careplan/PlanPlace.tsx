@@ -7,7 +7,6 @@ import { dueWords, formatDate, formatDateTime, formatPhone } from '../../../lib/
 import { useMeta } from '../../../lib/meta';
 import { quoted } from '../../../lib/quote';
 import { filesItem, historyItem } from '../../../platform/FieldValue';
-import { PlaceActions } from '../../../platform/Places';
 import { Why } from '../../../platform/Why';
 import { Band, Rows, type RowItem } from '../../../ui/Cards';
 import { Icon, type IconName } from '../../../ui/Icon';
@@ -16,9 +15,10 @@ import { cPost, useToday } from '../api';
 import { CallCareTeam } from '../CareTeamContact';
 import { SignatureLines } from '../MemberSignature';
 import { usePickLabel } from '../shared';
+import { useTopics } from '../../members/NextBand';
 import type { AssessmentState } from './assessment-state';
 import { ActionDrawer } from './Editors';
-import { gathered, isOpenGoal, missingLines, overdue, PLAN_TONE, responsibleText, SHARED_WAYS, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
+import { gathered, isOpenGoal, overdue, responsibleText, SHARED_WAYS, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
 import { usePlanActs, usePlanRun, type PlanActs, type Run } from './PlanActs';
 import { useParticipation } from './PlanFoot';
 import { useFunds } from './PlanWork';
@@ -26,46 +26,62 @@ import '../../../styles/careplan.css';
 import '../../../styles/member-plan-notes.css';
 
 const GOAL_TONE: Record<string, Tone> = { met: 'good', in_progress: 'info', partly_met: 'info', on_hold: 'warn', not_met: 'warn' };
-const things = (n: number) => (n === 1 ? '1 thing is' : `${n} things are`);
 
 /** How the plan stands and the one thing to do now: coral when this person can do it, pale when somebody else has it or nothing waits. */
-function Standing({ view, name, acts, page, today }: { view: PlanView; name: string; acts: PlanActs; page: string; today: string }) {
-  const { plan } = view; const { personName, meta, can } = useMeta(); const n = view.goals.length; const goals = n === 1 ? '1 goal' : `${n} goals`; const { may, missing, soon, signature } = acts;
+function Standing({ view, name, acts, page, today, over, dots }: { view: PlanView; name: string; acts: PlanActs; page: string; today: string; /** What this is and how it stands, over the title. */ over: ReactNode; /** What else can be done with the plan. */ dots: ReactNode }) {
+  const { plan } = view; const { personName, meta } = useMeta(); const n = view.goals.length; const goals = n === 1 ? '1 goal' : `${n} goals`; const { may, soon, signature } = acts;
   const go = (words: string, to = page) => <Link to={to}><Button type="primary">{words}</Button></Link>; const sign = <Button type="primary" onClick={acts.sign}>{signature.mayAsk ? 'Ask for signature' : 'Record signature'}</Button>;
-  const mark = (icon: IconName) => <Icon name={icon} size={24} />; const due = view.head.due && plan.status !== 'active' ? dueWords(view.head.due, today) : null; const dueLine = due && (due.look === 'is-late' ? <> <span className="is-late">{due.words}.</span></> : ` Due ${due.words === 'Today' ? 'today' : due.words}.`);
+  const mark = (icon: IconName) => <Icon name={icon} size={24} />;
   const author = plan.submitted_by ?? plan.author_id;
   if (plan.status === 'returned') {
-    const mine = meta.user.id === author; const said = <>{plan.return_comment ? quoted(plan.return_comment) : null}{dueLine}</>;
-    return mine && view.can.edit ? <Band mark={mark('undo')} title={`${plan.returned_by ? personName(plan.returned_by) : 'The reviewer'} asks for changes`} actions={go('Change the plan')}>{said}</Band> : <Band calm mark={mark('undo')} title={`Returned to ${personName(author)} for changes`} actions={<Link to={page}><Button>Open the plan</Button></Link>}>{said}</Band>;
+    const mine = meta.user.id === author; const said = <>{plan.return_comment ? quoted(plan.return_comment) : null}</>;
+    return mine && view.can.edit ? <Band over={over} mark={mark('undo')} title={`${plan.returned_by ? personName(plan.returned_by) : 'The reviewer'} asks for changes`} actions={<>{dots}{go('Change the plan')}</>}>{said}</Band> : <Band over={over} calm mark={mark('undo')} title={`Returned to ${personName(author)} for changes`} actions={<>{dots}<Link to={page}><Button>Open the plan</Button></Link></>}>{said}</Band>;
   }
   if (plan.status === 'draft') {
-    if (!view.can.edit) return <Band calm mark={mark('edit')} title="The plan is still a draft" actions={<Link to={page}><Button>Read the draft</Button></Link>}>{personName(plan.author_id)} is writing it. {goals} so far.{dueLine}</Band>;
-    if (missing.length) return <Band mark={mark('target')} title={n ? `Finish ${name}’s care plan` : `Add ${name}’s first goal`} actions={go('Continue the draft')}>{n ? `${goals} so far. ` : ''}{things(missingLines(missing))} missing before it can go for approval.{dueLine}</Band>;
-    return <Band mark={mark('send')} title="The plan is ready for approval" actions={<><Link to={page}><Button>Read it once more</Button></Link><Button type="primary" onClick={() => acts.open('submit')}>Submit for approval</Button></>}>{goals}, nothing missing. {view.head.reviewer ? `${view.head.reviewer} approves it.` : 'A supervisor approves it.'}{dueLine}</Band>;
+    if (!view.can.edit) return <Band over={over} calm mark={mark('edit')} title="The plan is still a draft" actions={<>{dots}<Link to={page}><Button>Read the draft</Button></Link></>}>{personName(plan.author_id)} is writing it. {goals} so far.</Band>;
+    return <Band over={over} mark={mark('send')} title="The plan is ready for approval" actions={<>{dots}<Link to={page}><Button>Read it once more</Button></Link><Button type="primary" onClick={() => acts.open('submit')}>Submit for approval</Button></>}>{goals}, nothing missing. {view.head.reviewer ? `${view.head.reviewer} approves it.` : 'A supervisor approves it.'}</Band>;
   }
   if (plan.status === 'in_review') {
     const since = plan.submitted_at ? `${personName(plan.submitted_by)} sent it on ${formatDateTime(plan.submitted_at)}.` : null;
-    if (view.can.approve) return <Band mark={mark('seal')} title={`${name}’s care plan waits for approval`} actions={go('Read and approve')}>{since}{dueLine}</Band>;
-    return <Band calm mark={mark('clock')} title={plan.reviewer_id ? `Waiting for ${personName(plan.reviewer_id)} to approve` : 'Waiting for a supervisor to approve'} actions={may.sign ? <Button onClick={acts.sign}>{signature.mayAsk ? 'Ask for signature' : 'Record signature'}</Button> : undefined}>{since}{may.sign ? ` Meanwhile ${name} can sign it.` : ''}{dueLine}</Band>;
+    if (view.can.approve) return <Band over={over} mark={mark('seal')} title={`${name}’s care plan waits for approval`} actions={<>{dots}{go('Read and approve')}</>}>{since}</Band>;
+    return <Band over={over} calm mark={mark('clock')} title={plan.reviewer_id ? `Waiting for ${personName(plan.reviewer_id)} to approve` : 'Waiting for a supervisor to approve'} actions={<>{dots}{may.sign && <Button onClick={acts.sign}>{signature.mayAsk ? 'Ask for signature' : 'Record signature'}</Button>}</>}>{since}{may.sign ? ` Meanwhile ${name} can sign it.` : ''}</Band>;
   }
   if (plan.status === 'active') {
     const until = view.review.due ? `Review it by ${formatDate(view.review.due)}.` : 'It has no review date yet.'; const later = plan.start_date && String(plan.start_date).slice(0, 10) > today ? `It starts on ${formatDate(plan.start_date)}. ` : '';
-    if (may.review && (view.review.overdue || soon)) return <Band mark={mark(view.review.overdue ? 'late' : 'clock')} title={`Go over the plan with ${name}`} actions={<Button type="primary" onClick={() => void acts.recordReview()}>Record review</Button>}>{view.review.overdue ? <span className="is-late">The review was due {formatDate(view.review.due)}.</span> : `The review is due ${formatDate(view.review.due)}.`} Record it, or start a new version when something changed.</Band>;
-    if (may.sign) return <Band mark={mark('signature')} title={`Get ${name}’s signature`} actions={sign}>{later}The plan is approved. {name} has not signed it yet.</Band>;
-    if (may.summary && !plan.summary_shared_at) return <Band mark={mark('send')} title={`Give ${name} the plan`} actions={<Button type="primary" onClick={() => acts.open('summary')}>Send summary</Button>}>{later}A short summary goes to the member website. {until}</Band>;
-    return <Band calm mark={mark('ok')} title="The plan is in effect" actions={can('note.create') ? <Link to={`/notes/new?member=${plan.member_id}&episode=${plan.episode_id}`}><Button>Write note</Button></Link> : undefined}>{later}{until}{signature.waiting ? ` Waiting for ${signature.waiting.name} to sign.` : ''}{acts.next ? <> <Link to={`/care-plans/${acts.next.id}`}>Version {acts.next.version}</Link> is being written.</> : null}</Band>;
+    if (may.review && (view.review.overdue || soon)) return <Band over={over} mark={mark(view.review.overdue ? 'late' : 'clock')} title={`Go over the plan with ${name}`} actions={<>{dots}<Button type="primary" onClick={() => void acts.recordReview()}>Record review</Button></>}>{view.review.overdue ? <span className="is-late">The review was due {formatDate(view.review.due)}.</span> : `The review is due ${formatDate(view.review.due)}.`} Record it, or start a new version when something changed.</Band>;
+    if (may.sign) return <Band over={over} mark={mark('signature')} title={`Get ${name}’s signature`} actions={<>{dots}{sign}</>}>{later}The plan is approved. {name} has not signed it yet.</Band>;
+    if (may.summary && !plan.summary_shared_at) return <Band over={over} mark={mark('send')} title={`Give ${name} the plan`} actions={<>{dots}<Button type="primary" onClick={() => acts.open('summary')}>Send summary</Button></>}>{later}A short summary goes to the member website. {until}</Band>;
+    return <Band over={over} calm mark={mark('ok')} title="The plan is in effect" actions={<>{dots}<Link to={page}><Button>Open the plan</Button></Link></>}>{later}{until}{signature.waiting ? ` Waiting for ${signature.waiting.name} to sign.` : ''}{acts.next ? <> <Link to={`/care-plans/${acts.next.id}`}>Version {acts.next.version}</Link> is being written.</> : null}</Band>;
   }
   return null;
 }
 
-/** What is missing, each thing as the way to where it is put right. The assessment says exactly what it waits for (assessment-state.ts). */
-function Missing({ list, assessment, page }: { list: string[]; assessment: AssessmentState; page: string }) {
-  const mine = list.filter((w) => !/assessment/i.test(w)); const waits = mine.length < list.length; const own = gathered(mine).map((g) => g.words); const [all, setAll] = useState(false); const m = assessment.missing;
+/** What one line of the server asks for, as the act a person does: "Choose a core service", for the goal it belongs to. */
+const ACT: Array<[RegExp, string]> = [[/at least one ECM core service/i, 'Choose a core service'], [/add at least one action/i, 'Add a first action'], [/choose the area of need/i, 'Choose the area of need'], [/target date is before/i, 'Set a target date after the start'], [/^Add at least one goal/i, 'Add the first goal'], [/^Member participation/i, 'Say whether the member took part']];
+const actOf = (words: string) => ACT.find(([is]) => is.test(words))?.[1] ?? `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, '')}`;
+/** A draft is what is left of it: each thing is a row that opens where it is done, and only what somebody has to do elsewhere first has a button (the assessment, assessment-state.ts). */
+function Left({ list, assessment, page, over, dots }: { list: string[]; assessment: AssessmentState; page: string; over: ReactNode; dots: ReactNode }) {
+  const mine = list.filter((w) => !/assessment/i.test(w)); const waits = mine.length < list.length; const [all, setAll] = useState(false); const m = assessment.missing; const topics = useTopics(m?.to);
   const rows: RowItem[] = [
-    ...(waits && m ? [{ key: 'assessment', icon: 'assessment' as const, tone: 'warn' as const, title: m.title, note: m.why, actions: m.to ? <Link to={m.to}><Button size="small">{m.action}</Button></Link> : undefined }] : waits ? [{ key: 'assessment', icon: 'assessment' as const, tone: 'warn' as const, title: list.find((w) => /assessment/i.test(w))! }] : []),
-    ...own.map((w, i): RowItem => { const areas = /^For each area,.*?: (.+?)\.?$/s.exec(w); if (areas) { const n = areas[1]!.split(', ').length; return { key: `${i}`, icon: 'todo', tone: 'none', title: `Go through ${n === 1 ? 'the care domain' : `the ${n} care domains`} without a goal`, note: areas[1], to: page }; } const named = /^(?:“(.*)”|(\d+ goals)): (.+)$/s.exec(w); const what = named?.[3]; return { key: `${i}`, icon: 'todo', tone: 'none', title: what ? `${what.charAt(0).toUpperCase()}${what.slice(1).replace(/\.$/, '')}` : w.replace(/\.$/, ''), note: named?.[1] ?? named?.[2], to: page }; }),
+    ...(waits && m ? [{ key: 'assessment', title: 'Assessment', note: topics?.done ? `${topics.done} of ${topics.total} parts done` : m.short ?? m.title, actions: m.to ? <Link to={m.to}><Button type="primary">{m.act ?? m.action}</Button></Link> : undefined }] : waits ? [{ key: 'assessment', title: list.find((w) => /assessment/i.test(w))! }] : []),
+    ...gathered(mine).map(({ words: w }, i): RowItem => {
+      const areas = /^For each area,.*?: (.+?)\.?$/s.exec(w)?.[1]?.split(', ');
+      if (areas) return { key: `${i}`, title: areas.length === 1 ? 'Go through the last area of need' : `Go through ${areas.length} more areas of need`, note: areas.length > 3 ? `${areas.slice(0, 3).join(', ')} and others` : areas.join(', '), to: page };
+      const named = /^(?:“(.*)”|(\d+ goals)): (.+)$/s.exec(w); return { key: `${i}`, title: actOf(named?.[3] ?? w), note: named?.[1] ? `For the goal “${named[1]}”` : named?.[2] ? `For ${named[2]}` : undefined, to: page };
+    }),
   ];
-  return <Panel title="Still missing" count={rows.length} extra={<Why rule="care_plan.complete" />}><Rows label="Still missing" items={all ? rows : rows.slice(0, 4)} />{rows.length > 4 && <Button type="link" className="mpn-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}</Panel>;
+  const few = 6; const shown = all ? rows : rows.slice(0, few);
+  return (
+    <section className="mpn-left" aria-label="What is left to do on the care plan">
+      <header><div><small>{over}</small><h2>{rows.length === 1 ? '1 thing left to do' : `${rows.length} things left to do`}</h2></div><Why rule="care_plan.complete" />{dots}</header>
+      <Rows label="Left to do" items={shown} />{rows.length > few && <Button type="link" className="mpn-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
+    </section>
+  );
+}
+/** The goals of a draft in short: what each wants and how it stands. The words are written on the plan's own page. */
+function ShortGoals({ view, page }: { view: PlanView; page: string }) {
+  const label = usePickLabel(); const add = view.can.edit && <Link to={page}>Add goal</Link>;
+  return <Panel title="Goals" count={view.goals.length || undefined} extra={view.goals.length > 0 && add}>{view.goals.length ? <Rows label="Goals" items={view.goals.map((g) => ({ key: g.id, title: g.goal, note: [label('care_domain', g.domain), label('goal_status', g.status).toLowerCase()].filter(Boolean).join(', '), to: page }))} /> : <p className="mb-none">A goal says what {view.head.member ?? 'the member'} wants to change. {add}</p>}</Panel>;
 }
 
 function Goals({ view, acts, reload, today, page }: { view: PlanView; acts: PlanActs; reload: () => void; today: string; page: string }) {
@@ -147,27 +163,27 @@ export function PlanPlace({ view, name, assessment, reload, current }: { view: P
     ...view.versions.filter((v) => v.id !== plan.id).map((v): RowItem => ({ key: v.id, icon: 'history', tone: 'none', title: `Version ${v.version}`, note: [v.approved_at ? `Approved ${formatDate(v.approved_at)}${v.superseded_on ? `, replaced ${formatDate(v.superseded_on)}` : ''}` : label('care_plan_status', v.status), v.change_reason].filter(Boolean).join('. '), to: `/care-plans/${v.id}` })),
     view.versions.length > 1 && { key: 'compare', icon: 'swap', tone: 'none', title: 'Compare versions', onClick: () => acts.open('compare') },
   ];
-  const standing = plan.status === 'active' && plan.start_date && String(plan.start_date).slice(0, 10) > today ? `Approved, starts ${formatDate(plan.start_date)}` : label('care_plan_status', plan.status);
-  const band: ReactNode = old ? <Band calm mark={<Icon name="history" size={24} />} title={plan.status === 'closed' ? 'This plan is closed' : 'A newer version is in effect'} actions={current && current !== plan.id ? <Link to={`/care-plans/${current}`}><Button>Open the current version</Button></Link> : undefined}>{plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}.` : 'It stays here to read.'}</Band> : <Standing view={view} name={name} acts={acts} page={page} today={today} />;
+  const [aside, setAside] = useState(false); const standing = plan.status === 'active' && plan.start_date && String(plan.start_date).slice(0, 10) > today ? `Approved, starts ${formatDate(plan.start_date)}` : label('care_plan_status', plan.status);
+  const due = view.head.due && plan.status !== 'active' ? dueWords(view.head.due, today) : null; const over = <>Care plan, {standing.charAt(0).toLowerCase()}{standing.slice(1)}{plan.version > 1 ? `, version ${plan.version}` : ''}{due && !old && (due.look === 'is-late' ? <span className="is-late">, {due.words.toLowerCase()}</span> : `, due ${due.words === 'Today' ? 'today' : due.words}`)}</>;
+  const dots = <MoreActions items={[
+    ...(view.can.edit || view.can.approve ? [{ key: 'open', label: <Link to={page}>Open the plan</Link> }] : []), ...(may.version ? [{ key: 'version', label: 'Create new version', onClick: () => void acts.newVersion() }] : []), ...(may.review ? [{ key: 'review', label: 'Record review', onClick: () => void acts.recordReview() }] : []),
+    ...(can('feature.print') ? [{ key: 'print', label: <Link to={`${page}/print`}>Print member copy</Link> }] : []), filesItem('care_plan', plan.id), historyItem('care_plan', plan.id),
+  ]} />;
+  const writing = !old && ['draft', 'returned'].includes(plan.status) && view.can.edit; const left = writing && acts.missing.length > 0;
   return (
-    <div className="plc-stack">
-      <PlaceActions>
-        <MoreActions items={[
-          ...(may.version ? [{ key: 'version', label: 'Create new version', onClick: () => void acts.newVersion() }] : []), ...(may.review ? [{ key: 'review', label: 'Record review', onClick: () => void acts.recordReview() }] : []),
-          ...(can('feature.print') ? [{ key: 'print', label: <Link to={`${page}/print`}>Print member copy</Link> }] : []), filesItem('care_plan', plan.id), historyItem('care_plan', plan.id),
-        ]} />
-        {/* While it is written or read for approval the band leads there. */}
-        {!view.can.edit && !view.can.approve && <Link to={page}><Button>Open the plan</Button></Link>}
-      </PlaceActions>
-      {band}
-      <p className="mpn-standing"><Status tone={PLAN_TONE[plan.status] ?? 'none'}>{standing}</Status><span>{plan.number}, version {plan.version}</span>{plan.start_date && plan.status !== 'active' && <span>Starts {formatDate(plan.start_date)}</span>}{plan.status === 'active' && view.review.due && <span>Review due {formatDate(view.review.due)}</span>}</p>
-      {view.can.edit && acts.missing.length > 0 && <Missing list={acts.missing} assessment={assessment} page={page} />}
-      <Goals view={view} acts={acts} reload={reload} today={today} page={page} />
-      <Agreed view={view} acts={acts} run={run} />
-      {(plan.approved_at || plan.summary_shared_at) && <Given view={view} acts={acts} run={run} />}
-      <Team view={view} />
-      <Money view={view} run={run} acts={acts} />
-      <Panel title="More about this plan"><Rows label="More about this plan" items={more.filter((x): x is RowItem => Boolean(x))} /></Panel>
+    <div className="plc-stack plc-says">
+      {(!left || plan.status === 'returned') && (old ? <Band over={over} calm mark={<Icon name="history" size={24} />} title={plan.status === 'closed' ? 'This plan is closed' : 'A newer version is in effect'} actions={<>{dots}{current && current !== plan.id && <Link to={`/care-plans/${current}`}><Button>Open the current version</Button></Link>}</>}>{plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}.` : 'It stays here to read.'}</Band> : <Standing view={view} name={name} acts={acts} page={page} today={today} over={over} dots={dots} />)}
+      {writing ? <div className="mo-two"><div className="mo-work">{left && <Left list={acts.missing} assessment={assessment} page={page} over={over} dots={plan.status === 'returned' ? null : dots} />}{!left && <Goals view={view} acts={acts} reload={reload} today={today} page={page} />}</div>{left && <aside aria-label="Goals"><ShortGoals view={view} page={page} /></aside>}</div>
+        : <Goals view={view} acts={acts} reload={reload} today={today} page={page} />}
+      {/* Who agreed, where it was given, who works on it, what it paid and its earlier versions: for the day somebody asks. */}
+      <button type="button" className="mpn-aside" aria-expanded={aside} onClick={() => setAside(!aside)}><b>More about this plan</b><span>Who agreed, copies given, the care team{view.versions.length > 1 ? ', versions' : ''}</span><Icon name={aside ? 'up' : 'down'} size={16} /></button>
+      {aside && <>
+        <Agreed view={view} acts={acts} run={run} />
+        {(plan.approved_at || plan.summary_shared_at) && <Given view={view} acts={acts} run={run} />}
+        <Team view={view} />
+        <Money view={view} run={run} acts={acts} />
+        <Panel title="Notes, money and versions"><Rows label="Notes, money and versions" items={more.filter((x): x is RowItem => Boolean(x))} /></Panel>
+      </>}
       {acts.windows}
       {!can('care_plan.edit') && <p className="mb-none">Care managers and supervisors change the plan.</p>}
     </div>

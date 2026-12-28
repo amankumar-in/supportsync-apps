@@ -8,7 +8,7 @@ import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { getAssessmentSource } from '../../planforms/api';
 
-export interface MissingAssessment { /** Nothing was asked yet. */ none?: boolean; title: string; /** Who has it, or what comes next. */ why: string; /** The way to go on; none where this role does not open assessments. */ action?: string; to?: string }
+export interface MissingAssessment { /** How it stands in a few words, beside the word Assessment, and the act on a button there. */ short?: string; act?: string; /** Nothing was asked yet. */ none?: boolean; title: string; /** Who has it, or what comes next. */ why: string; /** The way to go on; none where this role does not open assessments. */ action?: string; to?: string }
 export interface AssessmentState {
   ready: boolean; failed: boolean; retry: () => void; signed: boolean; /** The health plan's own form is the assessment of this case. */ planName: string | null; planForm: { id: string; number: string } | null;
   /** The agency's assessments that a plan may start from, the newest first. */ usable: RecordRow[]; missing: MissingAssessment | null;
@@ -38,12 +38,12 @@ export function useAssessmentState(episode: { id: string; member_id?: unknown } 
       return { title: `${what} is started and not finished`, why: 'Finish it, have it reviewed, and make it final.', action: 'Continue the form', to };
     }
     if (!can('form_response.view')) return { title: 'There is no signed assessment that you can open', why: 'Your role does not open assessments. The care manager of the case can say how it stands.' };
-    if (!now) return { none: true, title: `${name}’s assessment is not started`, why: 'Its answers show the needs, and the needs become goals.', action: 'Start the assessment', to: memberAddress(memberId, 'assessments') };
+    if (!now) return { short: 'Not started yet', act: 'Start', none: true, title: `${name}’s assessment is not started`, why: 'Its answers show the needs, and the needs become goals.', action: 'Start the assessment', to: memberAddress(memberId, 'assessments') };
     const to = `/forms/responses/${now.id}`; const called = String(now.form_name ?? 'The assessment');
-    if (isSigned(now) && now.review_status === 'returned') return { title: 'The clinician sent the assessment back', why: String(now.review_comment ?? '') || 'Open it to see what has to change.', action: 'Open the assessment', to };
-    if (isSigned(now)) { const mine = review?.reviewer_id === meta.user.id; return { title: mine ? 'The assessment waits for your signature' : 'The assessment waits for a clinician’s signature', why: `${now.signer_name ? `${String(now.signer_name)} signed it on ${formatDate(now.signed_at)}. ` : ''}${mine ? 'You sign last.' : review?.reviewer_id ? `${personName(review.reviewer_id)} has it now.` : 'A licensed clinician signs last.'}`, action: mine ? 'Read and sign' : 'Open the assessment', to }; }
-    if (now.status === 'completed') return { title: `${called} is filled in and not signed`, why: `${now.completed_by ? `${personName(now.completed_by)} filled it in. ` : ''}It counts once it is signed.`, action: 'Open and sign', to };
-    return { title: `${name}’s assessment is started and not finished`, why: 'Its answers are kept. Finish and sign it, and its needs become goals.', action: 'Continue the assessment', to };
+    if (isSigned(now) && now.review_status === 'returned') return { short: 'The clinician sent it back', act: 'Open', title: 'The clinician sent the assessment back', why: String(now.review_comment ?? '') || 'Open it to see what has to change.', action: 'Open the assessment', to };
+    if (isSigned(now)) { const mine = review?.reviewer_id === meta.user.id; return { short: mine ? 'Needs your signature' : review?.reviewer_id ? `${personName(review.reviewer_id)} signs it last` : 'Needs a clinician’s signature', act: mine ? 'Read and sign' : 'Open', title: mine ? 'The assessment waits for your signature' : 'The assessment waits for a clinician’s signature', why: `${now.signer_name ? `${String(now.signer_name)} signed it on ${formatDate(now.signed_at)}. ` : ''}${mine ? 'You sign last.' : review?.reviewer_id ? `${personName(review.reviewer_id)} has it now.` : 'A licensed clinician signs last.'}`, action: mine ? 'Read and sign' : 'Open the assessment', to }; }
+    if (now.status === 'completed') return { short: 'Filled in, needs your signature', act: 'Read and sign', title: `${called} is filled in and not signed`, why: `${now.completed_by ? `${personName(now.completed_by)} filled it in. ` : ''}It counts once it is signed.`, action: 'Open and sign', to };
+    return { short: 'Started, not finished', act: 'Continue', title: `${name}’s assessment is started and not finished`, why: 'Its answers are kept. Finish and sign it, and its needs become goals.', action: 'Continue the assessment', to };
   })();
   return { ready, failed: Boolean(source.error || own.error || forms.error), retry: () => { void source.refetch(); void own.refetch(); if (byPlan) void forms.refetch(); }, signed, planName: byPlan ? source.data?.planName ?? 'Health plan' : null, planForm: source.data?.done ?? null, usable, missing };
 }

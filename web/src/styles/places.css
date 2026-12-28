@@ -81,3 +81,27 @@
   .plc-do.is-signs :is([data-icon='plus'], [data-icon='phone']) { width: 20px; height: 20px; }
 }
 @media print { .plc-side, .plc-line, .plc-do { display: none; } .plc { display: block; } }
+
+/* A record with a first line of its own (a person): its places are one white panel, the person with the place that is open the other, and both end at the same height. */
+.plc.is-one { align-items: stretch; gap: var(--ss-16); }
+.plc-panel, .plc-page { min-width: 0; box-sizing: border-box; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.plc-panel { padding: var(--ss-12); }
+.plc-page { display: grid; grid-template-columns: var(--ss-cols-one); align-content: start; gap: var(--ss-24); padding: var(--ss-24) var(--ss-32) var(--ss-32); }
+.plc-warn { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); }
+.plc-warn:empty, .plc-warn > :empty { display: none; }
+/* A place that says itself what it is keeps its name for a screen reader. */
+.plc-main:has(.plc-says) > .plc-head { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+.plc.is-one .plc-head h2 { font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); }
+.plc-who { position: relative; display: grid; width: 100%; padding: var(--ss-8) var(--ss-32) var(--ss-16) var(--ss-12); margin-bottom: var(--ss-12); border: 0; border-bottom: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.plc-who > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.plc-who > .ss-icon { position: absolute; inset: calc(50% - var(--ss-16)) var(--ss-12) auto auto; color: var(--ant-color-text-quaternary); }
+.plc-sheet .mt-act { width: 100%; margin-top: var(--ss-12); padding-inline: var(--ss-12); }
+@media (max-width: 900px) { .plc.is-one .plc-now { justify-self: start; } }
+@media (max-width: 600px) {
+  .plc.is-one, .plc-page, .plc.is-one :is(.plc-main, .plc-parts, .plc-stack, .plc-two, .pg-columns, .pg-main, .pg-side) { gap: var(--ss-12); }
+  .plc.is-one > .plc-page { display: block; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  .plc-page > .plc-warn { margin-bottom: var(--ss-12); }
+  .plc-page > .plc-warn:not(:has(> *)) { margin: 0; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) { min-height: 0; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:not(:empty) { width: auto; margin: 0; padding: 0; background: none; flex-wrap: wrap; }
+}

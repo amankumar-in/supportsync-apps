@@ -6,12 +6,11 @@ import { Rows, type RowItem } from '../../ui/Cards';
 import { useDuplicateSituation } from '../crm/Duplicates';
 import { useCoverageSituations } from '../eligibility/MemberCoverage';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { Button } from 'antd';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useCase, useHolds } from './case';
 import { useLookAt } from './Head';
-import { useOnOverview } from './places';
+import { useOnOverview, usePath } from './places';
 import { taskHere } from '../../lib/member-places';
 
 /** A row of a card under the next step: the step comes first, so that nothing stands between the person and what to do. A person in danger is above everything (modules/crisis/CrisisMark.tsx). */
@@ -25,10 +24,12 @@ export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRo
   const holds = useHolds(member).filter((h) => h.kind !== 'Care team' && !(h.task_id && lead === `/tasks?task=${h.task_id}`))
     // A hold whose task is late says so where it stands and comes before the others: the task button counts it as late, and the page must show which one it is.
     .map((h) => ({ ...h, late: Boolean(h.due && h.due < today) })).sort((a, b) => Number(b.late) - Number(a.late))
-    .map((h) => ({ tone: h.late ? 'bad' as const : 'warn' as const, title: h.late ? `${h.reason.replace(/\.$/, '')}. Late, due ${formatDate(h.due)}` : h.reason.replace(/\.$/, ''), why: h.owner ?? undefined, action: h.link ? <Link to={taskHere(member.id, h.link)}><Button size="small">Open</Button></Link> : undefined }));
-  const look = useLookAt(member);
+    .map((h) => ({ tone: h.late ? 'bad' as const : 'warn' as const, title: h.late ? `${h.reason.replace(/\.$/, '')}. Late, due ${formatDate(h.due)}` : h.reason.replace(/\.$/, ''), why: h.owner ?? undefined, to: h.link ? taskHere(member.id, h.link) : undefined }));
+  const look = useLookAt(member); const steps = usePath(member.id);
   if (!here) return <>{coverage.window}{duplicates.window}</>;
-  return <><InRows of={[...coverage.of, ...holds, ...look, duplicates.situation]} />{coverage.window}{duplicates.window}</>;
+  // That coverage was never checked is one of the steps of the way, which stand over this.
+  const asked = steps.some((s) => s.key === 'covered' && s.state !== 'done');
+  return <><InRows of={[...coverage.of.filter((x) => !(asked && x && /^Eligibility check due/.test(String(x.title)))), ...holds, ...look, duplicates.situation]} />{coverage.window}{duplicates.window}</>;
 }
 const FEW = 3;
 /** What else waits, in rows: the late ones first, three in view and the others one press away. */
@@ -37,7 +38,7 @@ function InRows({ of }: { of: Array<Situation | null | false | undefined | ''> }
   const late = all.filter((x) => x.tone === 'bad').length; const shown = open ? all : all.slice(0, Math.max(FEW, late));
   return (
     <Panel title="Also to do" className="mb-notices" extra={all.length > Math.max(FEW, late) && <Button type="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : `See all ${all.length}`}</Button>}>
-      <Rows label="Also to do" items={shown.map((x, i): RowItem => ({ key: `${x.tone}-${i}`, icon: x.tone === 'bad' ? 'late' : 'todo', title: x.title, note: x.why, late: x.tone === 'bad', actions: x.action }))} />
+      <Rows label="Also to do" items={shown.map((x, i): RowItem => ({ key: `${x.tone}-${i}`, icon: x.tone === 'bad' ? 'late' : 'todo', title: x.title, note: x.why, late: x.tone === 'bad', to: x.to, actions: x.to ? undefined : x.action }))} />
     </Panel>
   );
 }

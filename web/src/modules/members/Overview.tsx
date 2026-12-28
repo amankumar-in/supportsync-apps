@@ -38,7 +38,7 @@ function Steps({ id, path, lead }: { id: string; path: PathStep[]; lead: Overvie
   const [all, setAll] = useState(false); const places = useMemberPlaces(id).data?.places; const at = lead ? stepOf(lead) : undefined; const left = path.filter((p) => p.state !== 'done'); const rest = left.filter((p) => p.key !== at); if (!path.length) return null;
   // What stands beside the place in the list says how far the step is ("Draft"), and the step says until when.
   const how = (p: PathStep) => { const word = p.key === 'assessed' ? places?.assessments?.words : p.key === 'planned' ? places?.['care-plan']?.words : null; const said = typeof p.note === 'string' ? p.note : null; return word && said && !said.includes(word) && !/^(Signed|Approved)/.test(said) ? `${word}, ${said.charAt(0).toLowerCase()}${said.slice(1)}` : said ?? word ?? undefined; };
-  const title = all ? 'The way through the program' : !left.length ? 'All steps are done' : rest.length < left.length ? (rest.length ? 'After that' : 'This is the last step') : count(left.length, 'step left', 'steps left');
+  const title = all ? 'The way through the program' : !left.length ? 'All steps are done' : rest.length < left.length ? (!rest.length ? 'This is the last step' : left[0]!.key === at ? 'After that' : 'Other steps') : count(left.length, 'step left', 'steps left');
   return (
     <Panel title={title} extra={<Button type="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `See all ${path.length} steps`}</Button>}>
       {all ? <Path label="Steps of the program" items={path} /> : rest.length > 0 && <Rows label={title} items={rest.map((p) => ({ key: p.key, icon: SIGN[p.key], title: p.title, note: how(p), to: p.to }))} />}
@@ -93,7 +93,7 @@ function Coming({ member, d, today, led }: { member: RecordRow; d?: Overview; to
   ].sort((x, y) => x.on.localeCompare(y.on) || x.first - y.first); const shown = items.slice(0, 4);
   if (!items.length && open.isLoading) return null;
   return (
-    <Panel title="Coming up" extra={total > shown.length && <Link to={memberAddress(id, 'tasks')}>All {total} tasks</Link>}>
+    <Panel title="Coming up" extra={total > shown.length + (d?.lead || led ? 1 : 0) && <Link to={memberAddress(id, 'tasks')}>All {total} tasks</Link>}>
       {shown.length ? <Rows label="Coming up" items={shown} /> : <p className="mb-none">Nothing is planned. {can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>Book a visit</Link>}{can('task.create') && <> or <Link to="?add=task">add a task</Link></>}.</p>}
     </Panel>
   );
