@@ -1,6 +1,6 @@
 // Denials and follow-up: what payers turned back, denied, underpaid or did not answer, split by kind. Follows the denial worklists of the leading
 // claim products: rejections stand grouped by reason, so that claims with the same fault are put right together.
-import { withQuery } from '../../platform/Views';
+import { withQuery, type ViewDef } from '../../platform/Views';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, type MenuProps, type TableProps } from 'antd';
 import { useEffect, useState } from 'react';
@@ -36,13 +36,16 @@ export function FollowUpPage() {
   const { can } = useMeta(); const [params] = useSearchParams(); const item = params.get('item'); const moved = MOVED[params.get('view') ?? ''];
   if (item) return <Navigate replace to={paths.followUpItem(item)} />;
   if (moved) return <Navigate replace to={moved} />;
+  if (params.get('tab') === 'playbook') return <Navigate replace to="/billing/follow-up?view=playbook" />;
   // Who may read the playbook and not the worklist sees the playbook alone, as on its old page.
-  return can('work_item.view') ? <Worklist /> : can('denial_playbook.view') ? <BillFrame title="Denials and follow-up" about="Playbook"><Playbook /></BillFrame> : <Page><NoAccess what="see denials and follow-up" /></Page>;
+  return can('work_item.view') ? <Worklist /> : can('denial_playbook.view') ? <BillFrame title="Playbook"><Playbook /></BillFrame> : <Page><NoAccess what="see denials and follow-up" /></Page>;
 }
 
+/** The work, and what the agency does about each reason. */
+const FOLLOW_VIEWS: Array<ViewDef<'worklist' | 'playbook'>> = [{ key: 'worklist', label: 'Denials and follow-up', may: 'work_item.view' }, { key: 'playbook', label: 'Playbook', may: 'denial_playbook.view' }];
 function Worklist() {
   const { can, meta, picklist } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const refresh = useBillingRefresh(); const phone = usePhone(); const pick = usePickLabel(); const [params, setParams] = useSearchParams();
-  const asked = params.get('tab') ?? params.get('type') ?? ''; const book = asked === 'playbook' && can('denial_playbook.view'); const tab: FollowUpTab = asked === 'resolved' ? 'closed' : TABS.includes(asked as FollowUpTab) ? (asked as FollowUpTab) : 'open'; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as FollowUpFilters;
+  const asked = params.get('tab') ?? params.get('type') ?? ''; const book = params.get('view') === 'playbook' && can('denial_playbook.view'); const tab: FollowUpTab = asked === 'resolved' ? 'closed' : TABS.includes(asked as FollowUpTab) ? (asked as FollowUpTab) : 'open'; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as FollowUpFilters;
   const [text, setText] = useState(params.get('q') ?? ''); const [q, setQ] = useState(text); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [chosen, setChosen] = useState<WorkItem[]>([]); const [ask, setAsk] = useState<'assign' | 'note' | 'write-off' | 'save' | null>(null); const [rebilling, setRebilling] = useState<Claim[] | null>(null); const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const update = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('type'); for (const [k, v] of Object.entries({ tab, ...changes })) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); setChosen([]); };
@@ -89,8 +92,8 @@ function Worklist() {
   ].filter((x, i, all) => !('type' in x) || i < all.length - 1) as NonNullable<MenuProps['items']>;
   const sum = chosen.reduce((s, r) => s + Number(r.amount ?? 0), 0);
   return (
-    <BillFrame title="Denials and follow-up" about={book ? undefined : viewing?.name} actions={!book && <MoreActions items={menu} />}>
-      <States<FollowUpTab | 'playbook'> value={book ? 'playbook' : tab} go={(t) => update({ tab: t, sort: null, view_id: null })} options={[stateOf('open', 'All open'), stateOf('rejection', 'Rejections', true), stateOf('denial', 'Denials', true), stateOf('underpayment', 'Underpayments'), stateOf('no_response', 'No answer'), stateOf('appealed', 'Appealed'), { value: 'closed', label: 'Closed' }, can('denial_playbook.view') && { value: 'playbook' as const, label: 'Playbook' }]} />
+    <BillFrame title="Denials and follow-up" views={FOLLOW_VIEWS} about={book ? undefined : viewing?.name} actions={!book && <MoreActions items={menu} />}>
+      {book ? null : <States<FollowUpTab> value={tab} go={(t) => update({ tab: t, sort: null, view_id: null })} options={[stateOf('open', 'All open'), stateOf('rejection', 'Rejections', true), stateOf('denial', 'Denials', true), stateOf('underpayment', 'Underpayments'), stateOf('no_response', 'No answer'), stateOf('appealed', 'Appealed'), { value: 'closed', label: 'Closed' }]} />}
       {book ? <Playbook /> : <>
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={grouped ? 'Search claims' : 'Search follow-up'} aria-label={grouped ? 'Search claims' : 'Search follow-up'} value={text} onChange={(e) => setText(e.target.value)} />

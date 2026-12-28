@@ -132,6 +132,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const small = 'ant-btn ant-btn-default ant-btn-sm'; const again = waiting && open.length === 1 && open[0]!.type === 'rejection' ? open[0]! : null; const newer = related.find((r) => ['replacement', 'new_claim'].includes(r.relation) && r.status !== 'voided');
   const errors = draft ? claimFindings(findings?.errors ?? [], 'bad', goes) : []; const fix = blocked && isValidElement<{ size?: string; type?: string; onClick?: unknown }>(errors[0]?.action) && errors[0].action.props.onClick ? errors[0].action : null; const work = !step && !fix && open.length > 0 && !rejected && !again;
   const main = fix ? cloneElement(fix, { size: undefined, type: 'primary' }) : step ?? (work && <Button type="primary" onClick={() => navigate(open.length === 1 ? paths.followUpItem(open[0]!.id) : `${paths.followUp}?claim=${claim.id}`)}>Go to follow-up</Button>);
+  const said = new Set(open.map((o) => o.payer_reason_text ?? '')).size;
   const situations: Array<Situation | false | null | undefined | ""> = [
     ...(rejected ? rejections(turnedBack, goes) : []),
     rejected && { next: turnedBack.length > 0, tone: turnedBack.length ? 'info' : 'bad', title: turnedBack.length ? 'Return the claim to draft, correct it and send it again' : returned?.errors ?? 'The payer rejected this claim', why: open[0] || turnedBack.length ? undefined : 'Return it to draft, correct it and send it again.', action: open[0] && <Link className={small} to={paths.followUpItem(open[0].id)}>Follow-up {open[0].number}</Link>, details: [returned?.ack_999_result && `999: ${returned.ack_999_result}`, returned?.ack_277_result && `277CA: ${returned.ack_277_result}`].filter(Boolean).join('. ') || undefined },
@@ -146,12 +147,12 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     approved && way.because && { tone: 'info', title: `This claim is sent ${way.way === 'edi_837p' ? 'in an electronic file' : way.way === 'paper' ? 'on paper' : 'through the payer’s website'}`, why: way.because },
     ...(draft ? claimFindings(findings?.warnings ?? [], 'warn', goes) : []),
     again && { tone: 'info', title: 'Sent again after a rejection', why: `The payer said: ${again.payer_reason_text ?? 'no reason given'}. The follow-up closes when the payer accepts the claim.`, action: <Link className={small} to={paths.followUpItem(again.id)}>Follow-up {again.number}</Link> },
-    open.length > 0 && !rejected && !again && { tone: 'warn', title: open.length === 1 ? `${pick('work_item_type', open[0]!.type)}${open[0]!.payer_reason_text ? `: ${open[0]!.payer_reason_text}` : ''}` : `${count(open.length, 'follow-up item')} open`, why: open.length === 1 ? (open[0]!.deadline ? `Due ${formatDate(open[0]!.deadline)}` : undefined) : [...new Set(open.map((o) => o.payer_reason_text).filter(Boolean))].slice(0, 2).join(' ') || undefined, action: !work && <Link className={small} to={open.length === 1 ? paths.followUpItem(open[0]!.id) : `${paths.followUp}?claim=${claim.id}`}>Follow-up</Link> },
+    open.length > 0 && !rejected && !again && { tone: 'warn', title: open.length === 1 ? `${pick('work_item_type', open[0]!.type)}${open[0]!.payer_reason_text ? `: ${open[0]!.payer_reason_text}` : ''}` : `${count(open.length, 'follow-up item')} open`, why: open.length === 1 ? (open[0]!.deadline ? `Due ${formatDate(open[0]!.deadline)}` : undefined) : [...new Set(open.map((o) => o.payer_reason_text).filter(Boolean))].slice(0, 2).join(' ').replace(/^(?=.)/, said === 1 ? `${open.length === 2 ? 'Both' : 'All'}: ` : '') || undefined, action: !work && <Link className={small} to={open.length === 1 ? paths.followUpItem(open[0]!.id) : `${paths.followUp}?claim=${claim.id}`}>Follow-up</Link> },
   ];
 
   const dates = `${formatDate(claim.service_from)}${claim.service_to && claim.service_to !== claim.service_from ? ` to ${formatDate(claim.service_to)}` : ''}`;
   const others = related.filter((r) => r.id !== claim.id); const paidEarlier = claim.original_claim_id && isFix ? Math.round((lines.reduce((s, l) => s + Number(l.paid ?? 0), 0) - Number(claim.total_paid ?? 0)) * 100) / 100 : 0;
-  const tabLabel = (words: string, n?: number) => <>{words}{n ? <Count n={n} /> : null}</>;
+  const tabLabel = (words: string, n?: number) => <>{words}{n && !phone ? <Count n={n} /> : null}</>;
   const attach = attachments.find((a) => a.id === sending);
   return (
     <Page cards parts>

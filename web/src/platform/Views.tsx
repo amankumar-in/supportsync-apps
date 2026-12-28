@@ -1,7 +1,7 @@
 // One page for one kind of work. What were pages of their own until 2026-12-26 (Claims, Batches, Payer files; the six lists of Payments) are views of one page:
 // one head, the views as tabs under it (`?view=`), and the states of a view (Drafts, Rejected, To post) as a choice in the line above its list (`?tab=`).
 import { App, Button, Popover, Radio, Select, Tabs } from 'antd';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useMeta } from '../lib/meta';
 import { Count, Head, Page } from '../ui/Page';
@@ -52,7 +52,10 @@ export function Narrow<V extends string>({ label, value, onChange, options }: { 
 
 export function States<V extends string>({ options, value, onChange, go, keeps }: { options: Array<{ value: V; label: string; count?: number; late?: boolean } | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void; /** What was typed stays when the state changes, so nothing is asked. */ keeps?: boolean }) {
   const [, setParams] = useSearchParams(); const ask = useLeave(); const leave = keeps ? (run: () => void) => run() : ask; const shown = options.filter((o): o is Exclude<typeof o, false> => Boolean(o));
-  return <Radio.Group className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
+  // A row that is wider than the phone opens with the chosen one in sight.
+  const row = useRef<HTMLDivElement>(null); const sizes = shown.map((o) => o.count).join();
+  useEffect(() => { const box = row.current; const on = box?.querySelector<HTMLElement>('.ant-radio-button-wrapper-checked'); if (box && on && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes]);
+  return <Radio.Group ref={row} className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
     onChange={(e) => leave(() => { const v = e.target.value as V; if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); })} />;
 }
 

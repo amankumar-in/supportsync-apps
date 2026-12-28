@@ -16,6 +16,7 @@ import { useSize } from '../../ui/size';
 import { Band } from '../../ui/Cards';
 import { Notice, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
+import '../../styles/tasks.css';
 
 export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; care_on_it: boolean; may_close: boolean; on_me: boolean; people: string[]; /** The reason in the person's own words, where whoever asks may read them. */ why?: string | null; /** How it came: "Text", "Answer on a form". */ from?: string | null; /** The reason stands in a restricted answer; `read_at` where this person may read it. */ closed_reason?: boolean; read_at?: string | null; call: string | null }
 export interface MyCrisis extends OpenCrisis { subject: string; who: string | null; person?: string; first_name: string | null; last_name: string | null }
@@ -120,7 +121,7 @@ export function MyDanger() {
   const named = (c: { subject: string; who: string | null }) => (c.who && !c.subject.includes(c.who) ? `${c.who}: ${c.subject}` : c.subject);
   return <Notice of={(q.data?.crises ?? []).map((c) => ({
     ...crisisLine(c, () => void q.refetch())!, title: privacy ? hideName(named(c), c.first_name, c.last_name) : named(c),
-    why: `${c.on_it ? `${c.on_it} is on it` : 'Nobody has started yet'}. Raised ${formatDateTime(c.since)}.${c.people.length > 1 ? ` ${list(c.people)} have an urgent task.` : ''}`,
+    why: `${c.on_it ? `${c.on_it} is on it` : 'Nobody has started yet'}. Raised ${dayIn(c.since) === agencyToday() ? `today, ${formatClock(c.since)}` : formatDateTime(c.since)}.${c.people.length > 1 ? ` ${list(c.people)} have an urgent task.` : ''}`,
   }))} />;
 }
 

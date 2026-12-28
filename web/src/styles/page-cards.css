@@ -51,7 +51,7 @@
 :root:root .pg-cards .ss-list-toolbar > .ss-states { margin-bottom: var(--ss-8); }
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper::before { content: none; }
 /* A choice of two or three about the whole list is one control: a track with the chosen word on it, never a second row of pills. */
-:root:root :is(.pg-cards, .ss-drop) .pg-choose.ss-states { display: inline-flex; gap: var(--ss-2); margin: 0; padding: var(--ss-2); border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
+:root:root :is(.pg-cards, .ss-drop, .ss-form-drawer) .pg-choose.ss-states { display: inline-flex; gap: var(--ss-2); margin: 0; padding: var(--ss-2); border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
 .pg-cards .ss-view-tabs { margin-bottom: var(--ss-8); }
 /* A name is ink in every list of people; the row says that it opens. */
 .pg-cards .lk-words > strong a:not(:hover) { color: var(--ss-ink); }
@@ -176,8 +176,11 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums) { margin-bottom: var(--ss-8); } .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-8); }
   .pg-cards.is-parts { --cd-pad: var(--ss-pad); }
   .pg-cards.is-parts > .ss-view-tabs { margin-bottom: 0; } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-nav { margin-bottom: var(--ss-8); } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: var(--ss-16); }
+  /* The dots of a page stand on the line of its title, not of the button beside it. */
+  .pg-cards.is-parts > .pg-head > .pg-actions:not(:has(> .ant-btn:not([aria-label='More actions']))) { margin-block-start: calc(-1 * var(--ss-8)); }
   /* The name of the stage stands under its own part of the bar. */
   .pg-sums .pg-stages li.is-here { position: relative; } .pg-sums .pg-stages li.is-here > div > span { inset: auto auto calc(var(--ss-24) * -1) 0; overflow: visible; max-width: none; white-space: nowrap; } .pg-sums .pg-stages li.is-here:last-child > div > span { inset-inline: auto 0; }
+  .pg-sums .pg-stages li.is-here:last-child > div:has(> small) { position: absolute; inset: auto 0 calc(var(--ss-24) * -1) auto; display: flex; gap: var(--ss-8); align-items: baseline; width: auto; padding: 0; white-space: nowrap; } .pg-sums .pg-stages li.is-here:last-child > div > small, .pg-sums .pg-stages li.is-here:last-child > div:has(> small) > span { position: static; width: auto; height: auto; clip-path: none; font-size: var(--ss-text-small); }
   .pg-cards.is-parts .ss-short tbody > tr > td:is([data-place='first'], [data-place='right']) { align-self: start; }
   /* A figure with lines of its own under it stands beside the whole row and pushes nothing apart; the dots stand on its first line. */
   .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='right'] { grid-row: 1 / 3; } .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='under'] { grid-column: 1 / 2; }

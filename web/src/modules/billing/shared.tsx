@@ -112,10 +112,10 @@ export const groupWords = (group: string | null | undefined, reason?: string | n
 /** `short`: the page already says in words what the code means. */
 export function AdjustmentLine({ adjustment, short }: { adjustment: Adjustment; short?: boolean }) {
   return (
-    <div className="bl-adjustment">
+    short ? <span className="bl-under">{groupWords(adjustment.group, adjustment.reason)}: <Money value={adjustment.amount} />, {adjustment.group}-{adjustment.reason}</span> : <div className="bl-adjustment">
       <span>{groupWords(adjustment.group, adjustment.reason)}: <Money value={adjustment.amount} strong /></span>
       <Tooltip title={adjustment.groupMeaning ?? undefined}><span className="bl-code ss-quiet">{adjustment.group}-{adjustment.reason}</span></Tooltip>
-      {!short && adjustment.meaning && <span className="bl-adjustment-meaning">{adjustment.meaning}</span>}
+      {adjustment.meaning && <span className="bl-adjustment-meaning">{adjustment.meaning}</span>}
     </div>
   );
 }

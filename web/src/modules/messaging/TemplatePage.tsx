@@ -1,12 +1,13 @@
 // One message template: its words in each language, what waits for approval, and every wording it has had. Precedent: a template's page in a business texting console, with the approval beside the words.
 import { historyItem } from '../../platform/FieldValue';
-import { App, Button, Checkbox, Form, Input, Modal, Segmented, Skeleton } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useDeleteRecord, useSaveRecord } from '../../lib/records';
+import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { act } from '../cards/data';
@@ -52,7 +53,7 @@ function Preview({ id, channel, draft, stamp, mayTest, onlySample }: { id: strin
   const { message } = App.useApp(); const [who, setWho] = useState<'sample' | 'person'>('sample'); const sample = useSample(id, draft, stamp); const [busy, setBusy] = useState(false); const s = sample.data;
   const test = async () => { setBusy(true); try { const { sent_to } = await act<{ sent_to: string }>('send_template_test', { template_id: id, draft }); void message.success(`Test sent to ${sent_to}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
-    <Side title="Preview" extra={!onlySample && <Segmented size="small" value={who} onChange={(v) => setWho(v as 'sample' | 'person')} options={[{ value: 'sample', label: 'Sample' }, { value: 'person', label: 'A person' }]} />}>
+    <Side title="Preview" extra={!onlySample && <Choose view label="Whose details" value={who} onChange={setWho} options={[{ value: 'sample', label: 'Sample' }, { value: 'person', label: 'A person' }]} />}>
       {who === 'person' && !onlySample ? <ForPerson id={id} channel={channel} /> : sample.error ? <p className="msg-late" role="alert">{errorText(sample.error)}</p> : !s ? <Skeleton active /> : <>
         {s.shown.html ? <><p className="msg-quiet">{s.shown.subject}</p><EmailSheet html={s.shown.html} /></> : <Letter channel={channel === 'any' ? 'sms' : channel} subject={s.shown.subject}>{s.shown.body}</Letter>}
         {s.shown.characters !== null && <p className="msg-quiet">{s.shown.characters} characters, {s.shown.segments === 1 ? '1 text' : `${s.shown.segments} texts`}</p>}

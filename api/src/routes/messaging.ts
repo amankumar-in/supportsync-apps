@@ -10,6 +10,7 @@ import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js'
 import '../modules/messaging/notice-actions.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
+import { OPEN_TASK } from '../modules/tasks/standing.js';
 import { quietHours } from '../modules/messaging/rules.js';
 import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
@@ -594,9 +595,11 @@ export async function messagingRoutes(app: FastifyInstance) {
     const taskOf = (link: string | null) => /^\/tasks\?task=([0-9a-f-]{36})$/.exec(link ?? '')?.[1] ?? null;
     const ids = [...new Set(shownItems.map((i) => taskOf(i.link)).filter((id): id is string => Boolean(id)))];
     const open = ids.length && ctx.can('task.view') ? await visibleIds(ctx, 'task', ids) : new Set<string>();
-    const tasks = open.size ? await query<{ id: string; watcher_ids: string[] | null }>(`select id, watcher_ids from o_task where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...open]]) : [];
+    const tasks = open.size ? await query<{ id: string; status: string; watcher_ids: string[] | null }>(`select id, status, watcher_ids from o_task where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...open]]) : [];
     const following = new Map(tasks.map((t) => [t.id, (t.watcher_ids ?? []).includes(ctx.user.id)]));
-    return { items: shownItems.map((i) => { const task = taskOf(i.link); return { ...i, rule: ruleOf(i.event), task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: q.filter === 'priority' ? shownItems.length : total, unread };
+    // An alarm that the care team closed no longer asks anybody to act. One whose task this person can't see counts as open.
+    const done = new Set(tasks.filter((t) => !(OPEN_TASK as readonly string[]).includes(t.status)).map((t) => t.id));
+    return { items: shownItems.map((i) => { const task = taskOf(i.link); return { ...(i.kind === 'crisis' ? { over: Boolean(task && done.has(task)) } : {}), ...i, rule: ruleOf(i.event), task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: q.filter === 'priority' ? shownItems.length : total, unread };
   });
   // Who is out of office or not to be disturbed right now, for the mark on their picture. Never why.
   app.get('/api/messaging/presence', async (request) => {

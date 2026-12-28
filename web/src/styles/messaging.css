@@ -318,6 +318,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .msg-words { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .msg-letter { width: fit-content; max-width: min(100%, 34rem); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-panel); border-start-start-radius: var(--ss-radius-mark); background: var(--ant-color-fill-tertiary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-letter.is-page { width: auto; max-width: none; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
+.msg-letter .dm-chip { background: var(--ss-surface-raised); }
 .msg-letter > b { display: block; margin-bottom: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .msg-history { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-24); }
 .msg-history > li { display: grid; gap: var(--ss-8); }
@@ -359,7 +360,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .msg-lines dt > span { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-plain); }
 .msg-lines dd { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
 .msg-lines dd.is-none { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); font-weight: var(--ss-weight-plain); }
-.msg-languages { margin-bottom: var(--ss-16); } .msg-languages > .ss-states.ss-states { margin: 0; }
+.msg-languages { margin-bottom: var(--ss-16); } :root:root .msg-ground .msg-languages > .ss-states.ss-states { margin: 0; }
 @media (max-width: 900px) { .msg-figures { grid-template-columns: var(--ss-cols-one); } }
 
 /* The choices of the email editor, drawn in received and sent mail. The same words as the server keeps (rich-text.ts). */
@@ -396,7 +397,18 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .msg-picture img { display: block; max-width: min(20em, 100%); max-height: 15em; border-radius: var(--ant-border-radius); border: 1px solid var(--ant-color-border-secondary); margin-top: var(--ant-margin-xxs); }
 .notice-reply > .ant-input { flex: 1 1 220px; }
 .notice-bar.is-picked { flex-wrap: wrap; }
-.notice-bar > .ss-states { flex: 0 1 auto; min-width: 0; }
+.notice-page > .notice-bar { margin-bottom: var(--ss-16); }
+:root:root .notice-bar > .ss-states.ss-states { flex: 0 1 auto; min-width: 0; margin: 0; }
+/* Somebody may be in danger: the only red on this page, with room of its own before the days begin. */
+.notice-page > .pg-notice.is-bad { margin-bottom: var(--ss-16); padding: var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-tray); box-shadow: var(--ss-shadow-lift); }
+.notice-page > .pg-notice li { gap: var(--ss-16); }
+.notice-page > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); padding: var(--ss-8); border-radius: 50%; background: var(--ss-bad-fill); color: var(--ss-hero-ink); }
+.notice-page > .pg-notice b { display: block; color: var(--ss-bad); font-family: var(--ss-font-display); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+.notice-page > .pg-notice .pg-notice-do { margin-inline-start: auto; } .notice-page > .pg-notice .cr-do { gap: var(--ss-16); }
+@media (max-width: 600px) {
+  .notice-page > .pg-head { flex-wrap: nowrap; }
+  .notice-page > .pg-notice.is-bad { padding: var(--ss-16); } .notice-page > .pg-notice li { gap: var(--ss-12); } .notice-page > .pg-notice .pg-notice-do { grid-column: 1 / -1; width: 100%; margin: 0; } .notice-page > .pg-notice .cr-do { width: 100%; gap: var(--ss-4) var(--ss-16); } .notice-page > .pg-notice .cr-do > .cr-call { flex: 1 0 100%; } .notice-page > .pg-notice .cr-do > .cr-wrong { margin-inline-start: auto; }
+}
 
 .notice-day + .notice-day { margin-top: var(--ss-16); }
 .notice-list { margin: 0; padding: 0; list-style: none; }
@@ -404,8 +416,6 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .notice-row { position: relative; display: grid; grid-template-columns: var(--ss-cols-sign-text-ends); gap: 0 var(--ss-12); align-items: start; padding: var(--ss-12) 0; }
 .notice-row + .notice-row { border-top: 1px solid var(--ss-line); }
 .notice-sign { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
-.is-new .notice-sign { background: var(--ss-coral-soft); color: var(--ss-coral-text); }
-.is-urgent .notice-sign { background: var(--ant-color-error-bg); color: var(--ant-color-error-text); }
 .notice-pick { position: absolute; inset-inline-start: 0; inset-block-start: var(--ss-12); display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-surface-raised); opacity: 0; }
 .notice-row:is(:hover, .is-picked) > .notice-pick, .notice-pick:focus-within { opacity: 1; }
 .notice-words p { margin: 0; color: var(--ant-color-text-secondary); }

@@ -1,6 +1,7 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
+import { count } from '../../lib/words.js';
 import { lateTaskSql } from './standing.js';
 import { taskSeenSql } from './sensitive.js';
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
@@ -191,7 +192,7 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
       const fresh = await query(`insert into task_digest_sent (agency_id, user_id, day) values ($1, $2, $3) on conflict do nothing returning user_id`, [agency.id, row.user_id, today]);
       if (!fresh.length) continue;
       digests += 1;
-      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: [row.due_today ? `${row.due_today} due today` : null, row.overdue ? `${row.overdue} overdue` : null].filter(Boolean).join(', '), body: 'Your tasks for today', link: '/tasks' });
+      await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: row.due_today ? `${count(row.due_today, 'task')} due today${row.overdue ? `, ${row.overdue} overdue` : ''}` : count(row.overdue, 'overdue task'), body: 'Your morning summary', link: '/tasks' });
     }
   });
   return { reminders: due.length, digests };

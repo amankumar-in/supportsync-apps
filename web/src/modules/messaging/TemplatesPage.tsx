@@ -35,6 +35,7 @@ export function TemplatesPage() {
   const automatic: Automatic[] = (picklist('template_use')?.options ?? []).flatMap((o) => (o.value === 'text_warning' ? ['sms' as const] : o.value.startsWith('push_') ? ['push' as const] : ['sms' as const, 'email' as const]).map((channel) => ({
     key: `${o.value}:${channel}`, used_for: o.value, label: o.label, channel, own: roots.find((t) => t.used_for === o.value && t.active !== false && (t.channel === channel || (o.value === 'text_warning'))) ?? null, words: overview.data.standard.find((s) => s.used_for === o.value) ?? null,
   })));
+  const messages = [...new Set(automatic.map((a) => a.used_for))].map((use) => automatic.filter((a) => a.used_for === use)); const channelOf = (a: Automatic) => (a.used_for === 'text_warning' ? 'Read to the member' : CHANNEL_NAME[a.channel]!);
   const language = (v: string | null) => option('language', v ?? 'english')?.label ?? 'English';
   const openAutomatic = (a: Automatic) => { if (a.own) navigate(`/messages/templates/${a.own.id}`); else if (a.words) setStandard(a); else if (can('message_template.create')) setForm({ values: { name: a.label, channel: a.channel, purpose: 'operational', used_for: a.used_for } }); };
   const setActive = async (t: TemplateRow, active: boolean) => { try { await save.mutateAsync({ id: t.id, values: { active } }); message.success(active ? 'Template in use' : 'Template retired'); await list.refetch(); void refresh(); } catch (e) { message.error(errorText(e)); } };
@@ -46,13 +47,13 @@ export function TemplatesPage() {
   return (
     <Page cards parts className="msg-ground">
       <Head title="Message templates" tab="Message templates" actions={can('message_template.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({ values: { channel: tab === 'todo' ? 'todo' : tab === 'email' ? 'email' : tab === 'secure' ? 'secure' : 'sms', purpose: 'operational' } })}>New template</Button>} />
-      <States value={tab} go={(key) => setParams(key === 'all' ? {} : { tab: key }, { replace: true })} options={([['all', 'All', own.length], ['waiting', 'Waiting for approval', inTab.waiting.length], ['sms', 'Texts', inTab.sms.length], ['email', 'Email', inTab.email.length], ['secure', 'Secure messages', inTab.secure.length], ['appointments', 'Automatic messages', null], ['todo', 'Member to-dos', inTab.todo.length]] as Array<[Tab, string, number | null]>).map(([value, label, n]) => ({ value, label, count: n ?? undefined }))} />
+      <States value={tab} go={(key) => setParams(key === 'all' ? {} : { tab: key }, { replace: true })} options={([['all', 'All', own.length], ['waiting', 'Waiting for approval', inTab.waiting.length], ['sms', 'Texts', inTab.sms.length], ['email', 'Email', inTab.email.length], ['secure', 'Secure messages', inTab.secure.length], ['appointments', 'Automatic messages', messages.length], ['todo', 'Member to-dos', inTab.todo.length]] as Array<[Tab, string, number | null]>).map(([value, label, n]) => ({ value, label, count: n ?? undefined }))} />
       {tab === 'appointments' ? (
-        <DataTable<Automatic> opens={{ run: openAutomatic }} rowKey="key" dataSource={automatic} pagination={false} scroll={{ x: 'max-content' }} cards={['Channel', 'Wording', 'Status']} columns={[
-          { title: 'Message', dataIndex: 'label', render: (v: string) => <strong>{v}</strong> },
-          { title: 'Channel', dataIndex: 'channel', render: (v: string, a) => (a.used_for === 'text_warning' ? 'Read to the member' : CHANNEL_NAME[v]) },
-          { title: 'Wording', render: (_, a) => (a.own ? 'Your own' : a.words ? 'Standard' : 'None') },
-          { title: 'Status', render: (_, a) => (a.own ? status(worst(a.own)) : a.words ? <Status tone="good">In use</Status> : <Status tone="warn">Not written</Status>) },
+        <DataTable<Automatic[]> opens={{ run: (m) => openAutomatic(m.find((a) => !a.own) ?? m[0]!) }} rowKey={(m) => m[0]!.used_for} dataSource={messages} pagination={false} scroll={{ x: 'max-content' }} cards={['Goes by', 'Wording']} columns={[
+          { title: 'Message', render: (_, m) => <strong>{m[0]!.label}</strong> },
+          { title: 'Goes by', render: (_, m) => <span className={phone ? undefined : 'l-flex l-g12'}>{phone ? m.map(channelOf).join(', ').replace(', E', ' and e') : m.map((a) => (m.length === 1 ? <span key={a.key}>{channelOf(a)}</span> : <button key={a.key} type="button" className="msg-link-button" aria-label={`${a.label}, ${channelOf(a).toLowerCase()}`} onClick={() => openAutomatic(a)}>{channelOf(a)}</button>))}</span> },
+          // Only what differs from the wording that comes with SupportSync is said.
+          { title: 'Wording', render: (_, m) => { const told = m.filter((a) => a.own || !a.words); return told.length ? told.map((a) => <div key={a.key}>{m.length > 1 && `${channelOf(a)}: `}{a.own ? <>your own wording {standing(worst(a.own), overview.data).label !== 'In use' && status(worst(a.own))}</> : <Status tone="warn">Not written</Status>}</div>) : phone ? null : <span className="l-quiet">Standard</span>; } },
         ]} />
       ) : (
         <section className="bl-sheet-of">
@@ -69,7 +70,7 @@ export function TemplatesPage() {
           ]} />
         </section>
       )}
-      {standard && <StandardWords of={standard} fields={fields} onClose={() => setStandard(null)} onOwn={can('message_template.create') ? (start) => { setStandard(null); setForm(start); } : undefined} />}
+      {standard && <StandardWords of={standard} all={automatic.filter((a) => a.used_for === standard.used_for)} onChannel={(a) => { if (a.own) setStandard(null); openAutomatic(a); }} fields={fields} onClose={() => setStandard(null)} onOwn={can('message_template.create') ? (start) => { setStandard(null); setForm(start); } : undefined} />}
       {form && <TemplateForm start={form} fields={fields} onClose={() => setForm(null)} onSaved={async (id) => { await list.refetch(); void refresh(); navigate(`/messages/templates/${id}`); }} />}
     </Page>
   );

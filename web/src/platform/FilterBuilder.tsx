@@ -111,7 +111,7 @@ export function FilterBuilder({ lines, inPanel, mustFill, object, only, filters,
       )}
       {!filters.length && !sets.length && !lines && (start
         ? <Select className="ss-filter-field" autoFocus defaultOpen showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a field" aria-label="Field" options={choices(fields.filter((f) => !f.offFilters))} onChange={(key: string) => onChange([{ field: key, op: OPS[opKind(byKey.get(key)!)]![0]!.value }], match, sets)} />
-        : !inPanel && <Typography.Text type="secondary">No filters</Typography.Text>)}
+        : null)}
       {lines && start && !filters.length && !sets.length && <ul className="fl-lines">{oftenOf(open).map((f) => <li key={f.key}><button type="button" onClick={() => add(f.key)}>{f.label}<Icon name="right" size={16} /></button></li>)}</ul>}
       {filters.map((filter, index) => {
         const field = byKey.get(filter.field) ?? fields[0]!;
