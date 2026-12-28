@@ -7,7 +7,7 @@ import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { ListViews, NewButton } from '../../ui/ListBar';
-import { Facts, Page, Section } from '../../ui/Page';
+import { Facts, Nothing, Page, Section } from '../../ui/Page';
 import { useConsole, type ConsoleOption } from '../api';
 import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
@@ -85,7 +85,7 @@ function RoleDrawer({ value, keys, onClose }: { value: Role | null; keys: Record
 
 function Risks({ t }: { t: Team }) {
   const [risk, setRisk] = useState<Risk | null>(null); const { save, busy, problem, clear } = useSave(); const [form] = Form.useForm();
-  return <><DataTable<Risk> rowKey="key" pagination={false} opens={null} dataSource={t.risks} cards={['State']} locale={{ emptyText: 'No risks' }} columns={[
+  return <><DataTable<Risk> rowKey="key" pagination={false} opens={null} dataSource={t.risks} cards={['State']} locale={{ emptyText: <Nothing sign="check" title="No risks" /> }} columns={[
     { title: 'Risk', render: (_, r) => <><strong>{r.title}</strong><div className="pc-quiet">{r.why}</div></> }, { title: 'State', width: '26%', render: (_, r) => (r.accepted ? <>Accepted until {formatDate(r.accepted.until)}<div className="pc-quiet">{r.accepted.by}: {r.accepted.reason}</div></> : <Status tone={r.tone}>Open</Status>) },
     { title: '', key: 'do', align: 'right', width: '14%', render: (_, r) => !r.accepted && r.tone !== 'bad' && r.user_id !== t.me && <Button size="small" aria-label={`Accept: ${r.title}`} onClick={() => { clear(); form.resetFields(); setRisk(r); }}>Accept</Button> },
   ]} />
