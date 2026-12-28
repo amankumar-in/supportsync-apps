@@ -425,7 +425,11 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const mayKeep = mayChange && !saved?.config.locked; const canKeep = urlState && viewId !== 'viewed' && viewId !== 'linked' && activeView.always === undefined;
   // Without the row of views, a phone keeps the list as it stands from the dots.
   const keeps = inName && look && canKeep ? [...(dirty && mayKeep ? [{ key: 'save', icon: <Icon name="save" />, label: 'Save view', onClick: () => void saveView() }] : []), { key: 'keep', icon: <Icon name="save" />, label: 'Save this list as a view', onClick: () => setViewDialog('new') }, { type: 'divider' as const }] : [];
-  const more = <MoreActions items={[...keeps, ...items]} folded={<>{!noCreate && !def.kept && !(embedded && fixedFilters) ? listActionFor(object) : null}{!embedded && star ? <div className="ls-star">{star(title ?? def.plural)}<span>Favorite</span></div> : null}</>} />;
+  const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen);
+  // A list inside a page has one short row on a phone: its search, Filter, the dots and the plus. Sorting and the way to the whole list stand under the dots; a sorting that was chosen shows its sign beside the search.
+  const small = phone && embedded; const listTo = embedded && !def.route ? `/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}` : null; const bar = useRef<HTMLDivElement>(null);
+  const tucked = small && !(plain && total <= pageSize) ? [{ key: 'sort', icon: <Icon name="sort" />, label: 'Sort', onClick: () => bar.current?.querySelector<HTMLElement>('.ls-sort-slot button')?.click() }, ...(listTo ? [{ key: 'all', icon: <Icon name="list" />, label: 'View all', onClick: () => navigate(listTo) }] : []), { type: 'divider' as const }] : [];
+  const more = <MoreActions items={[...tucked, ...keeps, ...items]} folded={<>{!noCreate && !def.kept && !(embedded && fixedFilters) ? listActionFor(object) : null}{!embedded && star ? <div className="ls-star">{star(title ?? def.plural)}<span>Favorite</span></div> : null}</>} />;
   const big = wide || Boolean(look && !inName);
   // Inside a record the solid button belongs to the record.
   // A type that only its own steps make (kept) offers the step that makes one, where the module registered it, in place of the form.
@@ -433,7 +437,6 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
-  const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); 
   // A list that never had a record: no view holds one, and nothing is searched or filtered. Then there is nothing to search, sort or switch between.
   const never = urlState && Boolean(data) && !error && total === 0 && !q && !searchText && !filterCount && !filterOpen && viewId === firstView && allViews.every((v, i) => countOf(v, i) === 0);
   // A person who sees only their own, or their team's, is told so: an empty list is not an empty agency (R-274).
@@ -479,17 +482,17 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
         {look && layout === 'table' ? <span className="lk-here" aria-hidden /> : <Button type="text" icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />}
       </Drop>;
   const toolbar = none ? null : (
-    <div className="ss-list-toolbar">
+    <div ref={bar} className="ss-list-toolbar">
       {!inName && view}
       {/* A handful of rows needs no search. */}
-      {!few && <>{!finding && !searchText && !embedded && !inName ? <Button type="text" className="ls-find" icon={<Icon name="search" />} aria-label={`Search ${def.plural}`} title={`Search ${itemsOf(def)}`} onClick={() => setFinding(true)} /> : <Input variant={inName ? 'borderless' : undefined} className={inName ? 'ss-list-search ls-quiet' : 'ss-list-search'} onFocus={() => { if (inName) setFinding(true); }} autoFocus={finding && !inName} onBlur={() => { if (!searchText) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={`Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />}
+      {!few && <>{!finding && !searchText && !embedded && !inName ? <Button type="text" className="ls-find" icon={<Icon name="search" />} aria-label={`Search ${def.plural}`} title={`Search ${itemsOf(def)}`} onClick={() => setFinding(true)} /> : <Input variant={inName ? 'borderless' : undefined} className={inName ? 'ss-list-search ls-quiet' : 'ss-list-search'} onFocus={() => { if (inName) setFinding(true); }} autoFocus={finding && !inName} onBlur={() => { if (!searchText) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={small && itemsOf(def).length > 18 ? 'Search' : `Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />}
       {filterDrop}
       <span className="ls-sort-slot" />
 </>}
       <span className="ss-toolbar-spacer" />
       {layoutPick}
       {columnsDrop}
-      {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
+      {listTo && !few && !small && <Link to={listTo}><Button type="link">View all</Button></Link>}
       {(embedded || !inBar) && more}
       {(embedded || !inBar) && !inName && create}
     </div>
