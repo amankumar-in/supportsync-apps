@@ -4,7 +4,7 @@ import { Notice } from '../../ui/Page';
 import { DrugName } from '../../platform/DrugName';
 import { AllergyLine } from '../meds/AllergyLine';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Skeleton, Space, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Skeleton, Space } from 'antd';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { count, formatDate, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -77,12 +77,12 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
       footer={<div className="rxd-foot l-flex l-wrap l-g8 l-between">{(!record || record.status === 'draft') && <Button data-saves loading={busy === 'draft'} disabled={!d} onClick={() => void save(false)}>Save draft</Button>}<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={!d} onClick={() => void save(true)}>{record && record.status !== 'draft' ? 'Save prescription' : self ? 'Save for signature' : 'Submit for approval'}</Button></Space></div>}>
       {!d ? <Skeleton active /> : (
         <Form form={form} layout="vertical" requiredMark="optional" initialValues={initial} onValuesChange={() => setDirty(true)} scrollToFirstError>
-          {failed && <Alert type="error" showIcon title={failed} className="ss-gap-bottom" />}
+          <Notice of={[failed && { tone: 'bad', title: failed }]} />
           {!member && !record && <Form.Item name="member_id" label="Member" rules={need('Member')}><LookupInput object="member" /></Form.Item>}
           <Form.Item name="prescriber_id" label="Prescriber" rules={need('Prescriber')}><Select options={d.prescribers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
           {!record && (d.favorites.length > 0 || d.medications.length > 0) && <Form.Item label="Start from"><Select allowClear aria-label="Start from" showSearch={searchBox(d.favorites.length + d.medications.length)} onChange={(k: string | undefined) => k && start(k)} placeholder="Current medication or favorite" options={[{ label: 'Current medications', options: d.medications.map((m) => ({ value: `list:${m.id}`, label: [m.name, m.dose].filter(Boolean).join(', ') })) }, { label: 'Favorites and order sets', options: d.favorites.map((f) => ({ value: `favorite:${f.id}`, label: [f.name, f.drug, f.strength].filter(Boolean).join(', ') })) }]} /></Form.Item>}
           {memberId && d.allergies && <div className="md-line"><AllergyLine a={d.allergies} memberId={memberId} away /></div>}
-          <Typography.Title level={5}>Medication</Typography.Title>
+          <h3 className="md-part">Medication</h3>
           <Form.Item name="kind" label="Type"><Choose options={[{ value: 'medication', label: 'Medication' }, { value: 'supply', label: 'Supply' }, { value: 'compound', label: 'Compound' }]} /></Form.Item>
           <div className="rxd-two">
             <Form.Item name="name" label="Medication" rules={need('Medication')}><DrugName kind="drug" /></Form.Item><Form.Item name="strength" label="Strength"><Input maxLength={80} placeholder="10 mg" /></Form.Item>
@@ -93,7 +93,7 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
             <Form.Item name="controlled_schedule" label="Controlled substance"><PicklistInput picklist="med_schedule_class" /></Form.Item><Form.Item name="indication" label="Reason for the medication"><Input maxLength={300} /></Form.Item>
           </div>
           {v.kind === 'compound' && <Form.Item name="ingredients" label="Ingredients" rules={need('Ingredients')}><Input.TextArea maxLength={2000} autoSize={{ minRows: 2 }} /></Form.Item>}
-          <Typography.Title level={5}>Directions</Typography.Title>
+          <h3 className="md-part">Directions</h3>
           <Form.Item><Choose label="How to write the directions" value={mode} onChange={(m) => { setMode(m); setDirty(true); }} options={[{ value: 'parts', label: 'Build' }, { value: 'typed', label: 'Type' }, { value: 'taper', label: 'Taper or titration' }]} /></Form.Item>
           {mode === 'typed' ? <Form.Item name="sig_text" label="Directions" rules={need('Directions')}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item> : <>
             <div className="rxd-two">
@@ -113,13 +113,13 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
             <Form.Item name="as_needed" valuePropName="checked"><Checkbox>As needed</Checkbox></Form.Item>
             {Boolean(v.as_needed) && <Form.Item name="prn_reason" label="As needed for" rules={need('As needed for')}><Input maxLength={200} /></Form.Item>}
           </>}
-          <Typography.Title level={5}>Quantity</Typography.Title>
+          <h3 className="md-part">Quantity</h3>
           <div className="rxd-two">
             {number('quantity', 'Quantity')}<Form.Item name="quantity_unit" label="Quantity unit" rules={need('Quantity unit')}><PicklistInput picklist="med_unit" /></Form.Item>
             {number('days_supply', 'Days’ supply', 1, 365)}{!scheduleTwo && number('refills', 'Refills', 0, 12)}
             <Form.Item name="earliest_fill_on" label="Earliest fill date"><DateInput /></Form.Item>
           </div>
-          {lasts !== null && Number(v.days_supply) > 0 && lasts !== Number(v.days_supply) && <Alert type="warning" showIcon className="ss-gap-bottom" title={`At this dose the quantity lasts ${count(lasts, 'day')}, not ${Number(v.days_supply)}.`} />}
+          {lasts !== null && Number(v.days_supply) > 0 && lasts !== Number(v.days_supply) && <Notice of={[{ tone: 'warn', title: `At this dose the quantity lasts ${count(lasts, 'day')}, not ${Number(v.days_supply)}.` }]} />}
           <Form.Item name="daw" valuePropName="checked"><Checkbox>Dispense as written</Checkbox></Form.Item>
           {scheduleTwo && !record && <Form.List name="more">{(fields, { add, remove }) => <>
             {fields.map((f, i) => <div key={f.key} className="rxd-step">
@@ -130,7 +130,7 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
             </div>)}
             {fields.length < 5 && <Button onClick={() => add({})}>Add a prescription for later</Button>}
           </>}</Form.List>}
-          <Typography.Title level={5}>Pharmacy</Typography.Title>
+          <h3 className="md-part">Pharmacy</h3>
           <Checkbox.Group aria-label="Show pharmacies that are" value={only} onChange={(x) => setOnly(x as string[])} options={[{ value: 'open_24_hours', label: 'Open 24 hours' }, { value: 'mail_order', label: 'Mail order' }, { value: 'specialty', label: 'Specialty' }]} />
           <Form.Item name="pharmacy_id" label="Pharmacy"><Select allowClear showSearch={searchBox(shown.length)} placeholder={shown.length > 7 ? 'Name, ZIP code, or phone' : 'Select'} notFoundContent="No pharmacies" options={[...(preferredIds.length ? [{ label: 'Preferred', options: shown.filter((p) => preferredIds.includes(p.id)).map((p) => ({ value: p.id, label: words(p) })) }] : []), { label: 'All pharmacies', options: shown.filter((p) => !preferredIds.includes(p.id)).map((p) => ({ value: p.id, label: words(p) })) }]} /></Form.Item>
           <Form.Item name="pharmacy_note" label="Note to the pharmacist"><Input.TextArea maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>

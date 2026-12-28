@@ -1,42 +1,15 @@
-// Surgical, family and social history on a member's chart. Precedent: the Epic History activity.
+// One entry of the surgical, family or social history, to add or to correct. Precedent: the Epic History activity.
 import { useOpened } from '../../../lib/opened';
 import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
-import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
-import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
-import { Icon } from '../../../ui/Icon';
-import { Section, Status } from '../../../ui/Page';
-import { errorText, type ChartView } from '../api';
-import { EmptyPart } from './HealthEntry';
+import { errorText } from '../api';
+import { HISTORY, type HistoryKind } from './HealthCards';
 
-type Kind = 'procedure' | 'family' | 'social';
-const TITLE: Record<Kind, string> = { procedure: 'Surgeries and procedures', family: 'Family history', social: 'Social history' };
-const ADD: Record<Kind, string> = { procedure: 'Add procedure', family: 'Add family history', social: 'Add social history' };
-
-export function HistoryTab({ kind, none, rows, memberId, onChanged }: { kind: Kind; none: ChartView['none']; rows: RecordRow[]; memberId: string; onChanged: () => void }) {
-  const { can, option } = useMeta();
-  const [editing, setEditing] = useState<{ kind: Kind; record?: RecordRow } | null>(null);
-  const word = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : '');
-  const when = (r: RecordRow) => (r.happened_on ? formatDate(r.happened_on) : String(r.happened_text ?? ''));
-  const name = (r: RecordRow) => <><b>{String(r.name)}</b>{Boolean(r.sensitive) && <Status tone="none">Restricted</Status>}</>;
-  const columns: Record<Kind, Array<{ title: string; key: string; render: (_: unknown, r: RecordRow) => React.ReactNode }>> = {
-    procedure: [{ title: 'Procedure', key: 'n', render: (_, r) => name(r) }, { title: 'Date', key: 'd', render: (_, r) => when(r) }, { title: 'Done by', key: 'p', render: (_, r) => [r.provider, r.facility].filter(Boolean).join(', ') }, { title: 'Comments', key: 'c', render: (_, r) => String(r.detail ?? '') }],
-    family: [{ title: 'Condition', key: 'n', render: (_, r) => name(r) }, { title: 'Relative', key: 'r', render: (_, r) => word('family_relationship', r.relationship) }, { title: 'Age at onset', key: 'a', render: (_, r) => (r.age_at_onset == null ? '' : String(r.age_at_onset)) }, { title: 'Relative status', key: 's', render: (_, r) => (r.deceased === true ? 'Deceased' : r.deceased === false ? 'Living' : '') }, { title: 'Comments', key: 'c', render: (_, r) => String(r.detail ?? '') }],
-    social: [{ title: 'Topic', key: 'n', render: (_, r) => name(r) }, { title: 'Status', key: 's', render: (_, r) => word('social_history_status', r.status) }, { title: 'Details', key: 'c', render: (_, r) => String(r.detail ?? '') }, { title: 'As of', key: 'd', render: (_, r) => formatDate(r.happened_on ?? r.updated_at) }],
-  };
-  return (
-    <Section title={TITLE[kind]} extra={can('health_history.create') && <Button icon={<Icon name="plus" />} onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}>
-      {!rows.length ? <EmptyPart part={kind} none={none} memberId={memberId} may={can('health_history.create')} onChanged={onChanged} /> : <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} columns={columns[kind]} />}
-      {editing && <HistoryDialog {...editing} memberId={memberId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />}
-    </Section>
-  );
-}
-
-function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kind; record?: RecordRow; memberId: string; onClose: () => void; onSaved: () => void }) {
+export function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: HistoryKind; record?: RecordRow; memberId: string; onClose: () => void; onSaved: () => void }) {
   const { picklist, can } = useMeta(); const { message, modal } = App.useApp();
   const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const asOpened = useOpened(record);
   const opts = (k: string) => (picklist(k)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
@@ -51,7 +24,7 @@ function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kin
   const remove = () => modal.confirm({ title: `Delete ${String(record?._name || 'this entry')}?`, content: 'It leaves the health history. An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/health_history/${record!.id}`, { method: 'DELETE' }); onSaved(); } });
   const required = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
-    <Modal open title={record ? TITLE[kind] : ADD[kind]} okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={560} destroyOnHidden
+    <Modal open title={record ? HISTORY[kind].title : HISTORY[kind].add} okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={560} destroyOnHidden
       footer={(_, { OkBtn, CancelBtn }) => <div className="cl-dialog-foot">{record && can('health_history.delete') ? <Button danger type="text" onClick={remove}>Delete</Button> : <span />}<span><CancelBtn /> <OkBtn /></span></div>}>
       <Form form={form} layout="vertical" initialValues={initial}>
         {kind === 'procedure' && <>

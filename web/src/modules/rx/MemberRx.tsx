@@ -1,21 +1,26 @@
-// On the member's Medications tab: their prescriptions, renewing several at once, an agency order set, a pharmacy's request,
+// In the place Medicines of a member: their prescriptions with how each stands, renewing several at once, an agency order set, a pharmacy's request,
 // the preferred pharmacies, and medication history from pharmacies.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Modal, Select, Space, Typography } from 'antd';
+import { App, Button, Form, Modal, Select } from 'antd';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import { formatPhone } from '../../lib/format';
+import { Link, useNavigate } from 'react-router';
+import { count, formatPhone } from '../../lib/format';
+import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { Rows, type RowItem } from '../../ui/Cards';
 import { searchBox } from '../../ui/Choose';
-import { MoreActions, Section } from '../../ui/Page';
-import { RequestDialog, RxTable } from './parts';
+import { MoreActions, Nothing, Panel } from '../../ui/Page';
+import { line, Newest, Past, Quiet } from '../clinical/chart/kit';
+import { RequestDialog, RxStatus } from './parts';
 import { RxDrawer } from './RxDrawer';
-import { act, problem, type MemberData } from './types';
+import { act, problem, type MemberData, type RxRow } from './types';
 import '../../styles/rx.css';
 
+/** Those that wait for somebody here, and those that are not over. */
+const WAITS = ['draft', 'pending', 'signed', 'error']; const LIVE = [...WAITS, 'sent', 'verified', 'printed', 'faxed', 'on_chart'];
 interface Line { name: string; dose: string | null; frequency: string | null; prescriber: string | null; pharmacy: string | null; filled_on: string | null }
 type Open = 'new' | 'renew' | 'set' | 'request' | 'pharmacy' | null;
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
@@ -24,31 +29,27 @@ export function MemberRx({ member, medications }: { member: RecordRow; medicatio
   const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const [open, setOpen] = useState<Open>(null); const [lines, setLines] = useState<Line[] | null>(null);
   const memberId = String(member.id); const name = String(member._name ?? '');
   const q = useQuery({ queryKey: ['rx', 'member', memberId], queryFn: () => act<MemberData>('get_member_prescribing', { member_id: memberId }), enabled: can('prescription.view') });
-  const d = q.data; if (!d) return null;
-  // With prescribing off and nothing on file there is nothing to show here.
-  if (!d.on && !d.rows.length && !d.pharmacies.length) return null;
+  const d = q.data;
+  if (!d) return q.error ? <Panel title="Prescriptions and pharmacy"><Nothing title="The prescriptions could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></Panel> : null;
+  // With prescribing off, no pharmacy to choose from and nothing on file there is nothing to show here.
+  if (!d.on && !d.rows.length && !d.pharmacies.length && !d.all_pharmacies.length) return null;
   const pharmacy = async (input: Record<string, unknown>) => { try { await act('save_member_pharmacy', { member_id: memberId, ...input }); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const history = async () => { try { setLines((await act<{ lines: Line[] }>('request_medication_history', { member_id: memberId })).lines); } catch (e) { void message.error(problem(e)); } };
-  const starts = d.on && d.can_prepare;
-  const items = [
-    ...(starts ? [{ key: 'renew', label: 'Renew medications', onClick: () => setOpen('renew') }, { key: 'set', label: 'Add order set', onClick: () => setOpen('set') }, { key: 'request', label: 'Record pharmacy request', onClick: () => setOpen('request') }] : []),
-    ...(d.all_pharmacies.length ? [{ key: 'pharmacy', label: 'Add preferred pharmacy', onClick: () => setOpen('pharmacy') }] : []),
-    ...(starts && d.network_connected && d.history_consent ? [{ key: 'history', label: 'Get medication history', onClick: () => void history() }] : []),
-  ];
+  const starts = d.on && d.can_prepare; const live = d.rows.filter((r) => LIVE.includes(String(r.status))); const past = d.rows.filter((r) => !live.includes(r)); const adds = d.all_pharmacies.length > 0;
+  const items = starts ? [{ key: 'renew', label: 'Renew medications', onClick: () => setOpen('renew') }, { key: 'set', label: 'Add order set', onClick: () => setOpen('set') }, { key: 'request', label: 'Record pharmacy request', onClick: () => setOpen('request') }] : [];
+  const row = (r: RxRow, next?: boolean): RowItem => ({ key: r.id, icon: 'file', tone: next ? 'coral' : 'none', next, to: `/prescriptions/${r.id}`, title: [r.name, r.strength].filter(Boolean).join(' '), note: line(r.directions, r.prescriber, r.refills != null && Number(r.refills) > 0 && count(Number(r.refills), 'refill')), end: <RxStatus value={r.status} /> });
   return (
     <>
-      <Section title="Prescriptions" extra={<Space><MoreActions items={items} />{starts && <Button onClick={() => setOpen('new')}>New prescription</Button>}</Space>}>
-        {d.rows.length ? <RxTable rows={d.rows} member /> : <p className="hr-none">No prescriptions</p>}
-      </Section>
-      <Section title="Preferred pharmacies">
-        {!d.pharmacies.length ? <p className="hr-none">No preferred pharmacies</p> : <DataTable rowKey="pharmacy_id" dataSource={d.pharmacies} opens={null} pagination={false} columns={[
-          { title: 'Pharmacy', render: (_, p) => <strong>{p.name}</strong> }, { title: 'City', dataIndex: 'city' }, { title: 'Phone', render: (_, p) => formatPhone(p.phone) }, { title: 'First choice', render: (_, p) => (p.is_primary ? 'Yes' : '') },
-          { title: 'Actions', align: 'right' as const, render: (_, p) => <MoreActions items={[...(p.is_primary ? [] : [{ key: 'first', label: 'Make first choice', onClick: () => void pharmacy({ pharmacy_id: p.pharmacy_id, first: true }) }]), { key: 'remove', label: 'Remove pharmacy', danger: true, onClick: () => void pharmacy({ pharmacy_id: p.pharmacy_id, remove: true }) }]} /> },
-        ]} />}
-        <Typography.Text type="secondary">{d.network_connected ? (d.history_consent ? 'Medication history from pharmacies: consent on file' : 'Medication history from pharmacies: record the member’s consent first') : 'Medication history from pharmacies: Not connected'}</Typography.Text>
-      </Section>
+      {(d.on || d.rows.length > 0) && <Panel title="Prescriptions" count={live.length || undefined} extra={starts && <span className="mhl-buttons"><Quiet onClick={() => setOpen('new')}>New prescription</Quiet><MoreActions label="More for prescriptions" items={items} /></span>}>
+        {live.length > 0 ? <Newest label="Prescriptions" first={6} items={live.map((r) => row(r, WAITS.includes(String(r.status))))} /> : <p className="mhl-none">{past.length ? 'No prescription is open' : 'No prescriptions yet'}</p>}
+        <Past label="Earlier prescriptions" words={`${past.length} canceled`} items={past.map((r) => row(r))} />
+      </Panel>}
+      <Panel title="Pharmacy" extra={adds && <Quiet onClick={() => setOpen('pharmacy')}>Add preferred pharmacy</Quiet>}>
+        {!d.pharmacies.length ? <p className="mhl-none">No preferred pharmacy yet</p> : <Rows label="Preferred pharmacies" items={d.pharmacies.map((p) => ({ key: p.pharmacy_id, icon: 'shop', tone: p.is_primary ? 'coral' : 'none', title: p.name, note: line(p.is_primary && d.pharmacies.length > 1 && 'First choice', p.city, p.phone && <a key="t" href={`tel:${p.phone}`}>{formatPhone(p.phone)}</a>), actions: <MoreActions label={`Actions for ${p.name}`} items={[...(p.is_primary ? [] : [{ key: 'first', label: 'Make first choice', onClick: () => void pharmacy({ pharmacy_id: p.pharmacy_id, first: true }) }]), { key: 'remove', label: 'Remove pharmacy', danger: true, onClick: () => void pharmacy({ pharmacy_id: p.pharmacy_id, remove: true }) }]} /> }))} />}
+        {d.on && <div className="mhl-said"><p><b>What pharmacies have given out</b><small>{!d.network_connected ? 'Not connected' : d.history_consent ? 'Consent on file' : 'Record the member’s consent first'}</small></p>{starts && d.network_connected && (d.history_consent ? <Button onClick={() => void history()}>Get medication history</Button> : can('consent.create') && <Link to={`${memberAddress(memberId, 'documents')}&add=consent`}><Button>Ask for consent</Button></Link>)}</div>}
+      </Panel>
       {open === 'new' && <RxDrawer member={{ id: memberId, name }} onClose={() => setOpen(null)} onSaved={(id) => navigate(`/prescriptions/${id}`)} />}
-      {open === 'request' && <RequestDialog member={memberId} prescribers={d.prescribers} onClose={() => setOpen(null)} />}
+      {open === 'request' && <RequestDialog member={memberId} prescribers={d.prescribers} onClose={() => { setOpen(null); void q.refetch(); }} />}
       {(open === 'renew' || open === 'set' || open === 'pharmacy') && <Ask kind={open} d={d} memberId={memberId} medications={medications} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void q.refetch(); }} />}
       {lines && <History memberId={memberId} lines={lines} onClose={() => setLines(null)} />}
     </>

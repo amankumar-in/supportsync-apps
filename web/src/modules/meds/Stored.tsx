@@ -14,7 +14,8 @@ import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { Ask } from '../compliance/types';
-import { useWayBack } from '../../lib/way-back';
+import { belongsTo } from '../../lib/belongs';
+import { useWayBack, type WayBack } from '../../lib/way-back';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
@@ -69,13 +70,13 @@ interface Entry { id: string; type: string; quantity: string; balance: string; a
 const MOVES: Array<{ type: string; label: string; manage?: boolean; danger?: boolean }> = [{ type: 'wasted', label: 'Record waste' }, { type: 'returned', label: 'Return to pharmacy' }, { type: 'released', label: 'Send with the member' }, { type: 'brought_back', label: 'Record returned medication' }, { type: 'count', label: 'Correct the balance', manage: true }, { type: 'destroyed', label: 'Destroy', manage: true, danger: true }];
 interface Stored { record: RecordRow; entries: Entry[]; staff: Person[]; can: { give: boolean; manage: boolean } }
 export function StoredPage() {
-  const { id = '' } = useParams(); const q = useQuery({ queryKey: ['meds', 'stored', id], queryFn: () => api<Stored>(`/api/meds/stored/${id}`) }); const back = useWayBack({ to: '/medications?tab=stored', label: 'Medications' });
+  const { id = '' } = useParams(); const q = useQuery({ queryKey: ['meds', 'stored', id], queryFn: () => api<Stored>(`/api/meds/stored/${id}`) }); const { can } = useMeta(); const back = useWayBack(belongsTo(q.data?.record, can, 'med_supply') ?? { to: '/medications?tab=stored', label: 'Medications' });
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (!q.data) return <Unread what="Stored medication" back={back} error={q.error} retry={() => void q.refetch()} />;
   return <StoredDocument d={q.data} back={back} />;
 }
 
-function StoredDocument({ d, back }: { d: Stored; back: { to: string; label: string } }) {
+function StoredDocument({ d, back }: { d: Stored; back: WayBack }) {
   const { meta, option } = useMeta(); const { message } = App.useApp(); const [dialog, setDialog] = useState<Dialog | null>(null);
   const r = d.record; const unit = option('med_unit', r.unit)?.label ?? ''; const controlled = Boolean(r.controlled_schedule); const labels = (r._labels ?? {}) as Record<string, string>; const name = [r.name, r.strength].filter(Boolean).join(' ');
   const start = (m: (typeof MOVES)[number]) => { const second = m.type === 'destroyed' || (controlled && m.type !== 'count'); const asks: Ask[] = [{ key: 'quantity', label: m.type === 'count' ? 'Counted' : 'Quantity', type: 'number', required: true, initial: ['destroyed', 'returned'].includes(m.type) ? Number(r.on_hand) : undefined }, ...(m.type === 'released' ? [{ key: 'given_to', label: 'Given to', type: 'text' as const, required: true }] : []), ...(['wasted', 'destroyed', 'returned', 'count'].includes(m.type) ? [{ key: 'reason', label: 'Reason', type: 'text' as const, required: true }] : []), ...(second ? [{ key: 'second_id', label: 'Second person', type: 'picklist' as const, options: others(d.staff, meta.user.id), required: true, help: 'They confirm it from their own sign-in.' }] : [])];
@@ -85,7 +86,7 @@ function StoredDocument({ d, back }: { d: Stored; back: { to: string; label: str
   return (
     <Page>
       <Head title={name} tab={`Stored medication ${String(r.number)}`} status={<MedStatus list="med_supply_status" value={r.status} />} back={back}
-        about={r.member_id ? <About id={String(r.member_id)} name={labels.member_id ?? 'Member'} tab="med-record"><span>Stored medication {String(r.number)}</span></About> : <span className="pg-who"><span>Agency stock</span><span>Stored medication {String(r.number)}</span></span>}
+        about={r.member_id ? <About id={String(r.member_id)} name={labels.member_id ?? 'Member'} tab="medicines"><span>Stored medication {String(r.number)}</span></About> : <span className="pg-who"><span>Agency stock</span><span>Stored medication {String(r.number)}</span></span>}
         actions={moves.length > 0 ? <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: moves.flatMap((m) => [...(m.danger ? [{ type: 'divider' as const }] : []), { key: m.type, label: m.label, danger: m.danger, onClick: () => start(m) }]) }}><Button type="primary">Record entry <Icon name="down" size={12} /></Button></Dropdown> : undefined} />
       <Notice of={[expired && { tone: 'bad', title: `This medication expired ${formatDate(r.expires_on)}.` }]} />
       <Columns side={<>

@@ -9,15 +9,20 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useWayBack } from '../../lib/way-back';
+import { belongsTo } from '../../lib/belongs';
+import { memberAddress } from '../../lib/member-places';
+import { useWayBack, type WayBack } from '../../lib/way-back';
 import { DataTable } from '../../platform/DataTable';
-import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
+import { Band, Path, Rows, type RowItem } from '../../ui/Cards';
+import { Icon } from '../../ui/Icon';
+import { Columns, Facts, Head, MoreActions, Notice, Page, Panel, Status } from '../../ui/Page';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { OpenStep } from '../compliance/types';
 import { AllergyLine } from './AllergyLine';
 import { DoseDetail } from './DoseDetail';
 import { MedOrderDrawer } from './MedOrderDrawer';
-import { About, MedStatus, stepsOf, Trail, Unread, useFile, useNext } from './parts';
+import { line } from '../clinical/chart/kit';
+import { About, MedStatus, stepsOf, Trail, Unread, useFile } from './parts';
 import { amountOf, labelOf, nameOf, type Dose, type MedOrderDetail } from './types';
 import { OrRestricted } from '../../modules/security/RestrictedRecords';
 
@@ -25,13 +30,13 @@ const BACK = { to: '/medications?tab=orders', label: 'Medications' };
 
 export function MedOrderPage() {
   const { id = '' } = useParams(); const q = useQuery({ queryKey: ['meds', 'order', id], queryFn: () => api<MedOrderDetail>(`/api/meds/orders/${id}`) });
-  const back = useWayBack(BACK);
-  if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  const { can } = useMeta(); const back = useWayBack(belongsTo(q.data?.record, can, 'med_order') ?? BACK);
+  if (q.isLoading) return <Page cards><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!q.data) return <OrRestricted object="med_order" id={id} status={q.error}><Unread what="Medication order" back={back} error={q.error} retry={() => void q.refetch()} /></OrRestricted>;
   return <OrderDocument key={q.data.record.id} d={q.data} back={back} />;
 }
 
-function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; label: string } }) {
+function OrderDocument({ d, back }: { d: MedOrderDetail; back: WayBack }) {
   const r = d.record; const { personName, option } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const file = useFile();
   const [changing, setChanging] = useState(false); const [seen, setSeen] = useState<Dose | null>(null); const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = String(r.status); const prn = r.schedule === 'prn';
@@ -56,36 +61,35 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
     { key: 'end', label: status === 'stopped' ? 'Stopped' : status === 'replaced' ? 'Replaced' : 'Completed', done: ended, note: r.stopped_at ? formatDate(r.stopped_at) : status === 'completed' ? formatDate(r.end_at) : undefined },
   ].filter((x) => x !== null);
   const at = path.findIndex((s) => !s.done);
-  const next: ReactNode = main ? (main.key === 'sign' ? 'Read the order and sign it.' : main.key === 'check' ? 'A second person compares the order with its source.' : 'No doses are due while the order is on hold.') : status === 'unsigned' ? `Waiting for ${String(r.prescriber_name ?? 'the prescriber')} to sign.` : status === 'unchecked' ? 'Waiting for a second person to check the order.' : status === 'active' ? 'Doses are recorded on the medication pass.' : null;
-  const todo = useNext(next);
+  const next: ReactNode = main ? (main.key === 'sign' ? 'Read the order and sign it.' : main.key === 'check' ? 'A second person compares the order with its source.' : `${hold?.until ? `Until ${formatDateTime(hold.until)}` : 'Until someone resumes it'}. ${hold?.reason ? `${hold.reason.replace(/\.$/, '')}. ` : ''}No doses are due meanwhile.`) : status === 'unsigned' ? `Waiting for ${String(r.prescriber_name ?? 'the prescriber')} to sign.` : status === 'unchecked' ? 'Waiting for a second person to check the order.' : status === 'active' ? 'Staff record each dose on the medication pass.' : null;
+  const place = memberAddress(String(r.member_id), 'medicines'); const pass = `/medications?member=${String(r.member_id)}`;
+  const title = main ? { sign: 'This order needs your signature', check: 'This order needs a second check', resume: 'The order is on hold' }[main.key] ?? main.label : status === 'unsigned' ? 'Waiting for the signature' : status === 'unchecked' ? 'Waiting for the second check' : 'The order is active';
   const words = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
   const unit = words('med_unit', r.dose_unit) ?? '';
   return (
-    <Page>
+    <Page cards>
       <Head title={nameOf(r)} tab={`Medication order ${String(r.number)}`} status={<MedStatus list="med_order_status" value={r.status} />} back={back}
-        about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="med-record"><span>Medication order {String(r.number)}</span></About>}
-        actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}</>} />
+        about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="medicines"><span>Medication order {String(r.number)}</span></About>}
+        actions={<MoreActions items={menu} />} />
       <Notice of={[
         ...d.allergy_warnings.map((text) => ({ tone: 'warn' as const, title: text })),
-        status === 'held' && { tone: 'warn', title: hold?.until ? `On hold until ${formatDateTime(hold.until)}` : 'On hold until someone resumes it', why: hold?.reason },
         paperLate && { tone: 'bad', title: `The signed copy of this order was due ${formatDate(r.signed_copy_due)}.` },
         open && !authorized && { tone: 'bad', title: `The authorization for this medication ended ${formatDate(r.authorization_expires)}.` },
         (status === 'stopped' || status === 'cancelled') && Boolean(r.stop_reason) && { tone: 'info', title: status === 'stopped' ? 'Stopped' : 'Canceled', why: String(r.stop_reason) },
       ]} />
+      {(main || next) && <Band calm={!main} mark={<Icon name={main ? (main.key === 'sign' ? 'signature' : main.key === 'check' ? 'group' : 'clock') : status === 'active' ? 'ok' : 'clock'} size={24} />} title={title} actions={main ? <Button type="primary" onClick={() => start(main)}>{main.label}</Button> : status === 'active' && d.gives ? <Link to={pass}><Button>Open the medication pass</Button></Link> : undefined}>{next}</Band>}
       {(!d.allergies.asked || d.allergies.by_hand) && <div className="md-line"><AllergyLine a={d.allergies} memberId={String(r.member_id)} /></div>}
-      {todo.above}{sensitive.dialog}
+      {sensitive.dialog}
       <Columns side={<>
-        {todo.beside}
-        <Side title="Linked records"><ul className="md-links l-list l-grid l-g8">
-          <li><Link to={`/o/member/${String(r.member_id)}?tab=med-record`}>Medication record</Link></li>
-          {d.replaces && <li><Link to={`/medications/orders/${d.replaces.id}`}>Replaces {d.replaces.number}</Link></li>}
-          {d.replaced_by && <li><Link to={`/medications/orders/${d.replaced_by.id}`}>Replaced by {d.replaced_by.number}</Link></li>}
-          {d.supplies.map((x) => <li key={x.id}><Link to={`/medications/stored/${x.id}`}>Stored medication {x.number}</Link><span>{amountOf(x.on_hand, words('med_unit', x.unit) ?? x.unit)} on hand{x.expires_on ? ` · expires ${formatDate(x.expires_on)}` : ''}</span></li>)}
-        </ul></Side>
+        {status !== 'cancelled' && <Panel title="Where it stands"><Path label="Steps of the order" items={path.map((s, i) => ({ key: s.key, title: s.label, note: s.note, state: s.done ? 'done' : i === at ? 'now' : 'todo' }))} /></Panel>}
+        <Panel title="Linked records"><Rows label="Linked records" items={[
+          { key: 'list', icon: 'pill', tone: 'none', title: 'All medicines of the member', to: place },
+          ...(d.replaces ? [{ key: 'old', icon: 'history' as const, tone: 'none' as const, title: `Replaces ${d.replaces.number}`, to: `/medications/orders/${d.replaces.id}` }] : []), ...(d.replaced_by ? [{ key: 'new', icon: 'next' as const, tone: 'none' as const, title: `Replaced by ${d.replaced_by.number}`, to: `/medications/orders/${d.replaced_by.id}` }] : []),
+          ...d.supplies.map((x): RowItem => ({ key: x.id, icon: 'data', tone: 'none', title: `Stored medication ${x.number}`, note: line(`${amountOf(x.on_hand, words('med_unit', x.unit) ?? x.unit)} on hand`, x.expires_on && `expires ${formatDate(x.expires_on)}`), to: `/medications/stored/${x.id}` })),
+        ]} /></Panel>
       </>}>
-        {status !== 'cancelled' && <Stages label="Order status" at={at < 0 ? path.length : at} items={path.map((s) => ({ key: s.key, label: s.label, note: s.note }))} />}
-        <Section title="Directions">
-          <p className="md-directions">{String(r.directions ?? '')}</p>
+        <Panel title="Directions">
+          <p className="mhl-lead">{String(r.directions ?? '')}</p>
           {Boolean(r.instructions) && <p>{String(r.instructions)}</p>}
           <Facts items={[
             ['Reason for the medication', String(r.indication ?? '')], ['Dose', `${amountOf(r.dose_amount, unit)}`], ['Route', words('med_route', r.route)], Boolean(r.strength) && ['Strength', String(r.strength)],
@@ -95,10 +99,10 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
             ['Program', labelOf(r, 'program_id')], Boolean(labelOf(r, 'episode_id')) && ['Episode', labelOf(r, 'episode_id')], ['Start', formatDateTime(r.start_at)], Boolean(r.end_at) && ['End', formatDateTime(r.end_at)],
             Boolean(labelOf(r, 'medication_id')) && ['Medication on the list', labelOf(r, 'medication_id')], Boolean(r.sensitive) && ['Restricted', 'Yes'], Boolean(r.notes) && ['Notes', String(r.notes)],
           ]} />
-        </Section>
+        </Panel>
         {d.continued.length > 0 && <Notice of={d.continued.map((m) => ({ tone: 'info' as const, title: m.text, why: `Reason for continuing: ${m.reason}` }))} />}
-        {d.reasons.length > 0 && <Section title="Warnings continued past"><Reasons of={d.reasons} /></Section>}
-        <Section title="Order and signature">
+        {d.reasons.length > 0 && <Panel title="Warnings continued past"><Reasons of={d.reasons} /></Panel>}
+        <Panel title="Order and signature">
           <Facts items={[
             ['Prescriber', String(r.prescriber_name ?? '')], Boolean(r.prescriber_phone) && ['Prescriber phone', String(r.prescriber_phone)], ['Order received', words('med_origin', r.origin)], ['Order date', formatDate(r.ordered_on)],
             r.origin === 'phone' && ['Read back to the prescriber', r.read_back ? 'Yes' : 'No'], Boolean(r.signed_copy_due) && ['Signed order due', formatDate(r.signed_copy_due)], Boolean(r.signed_copy_on) && ['Signed order received', formatDate(r.signed_copy_on)],
@@ -108,9 +112,9 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
             Boolean(r.entered_by) && ['Entered by', personName(r.entered_by)], Boolean(r.signed_at) && ['Signed', `${personName(r.signed_by)} · ${formatDateTime(r.signed_at)}`], Boolean(r.checked_at) && ['Checked', `${personName(r.checked_by)} · ${formatDateTime(r.checked_at)}`],
             Boolean(r.stopped_at) && ['Stopped', formatDateTime(r.stopped_at)], Boolean(r.stop_reason) && ['Stop reason', String(r.stop_reason)],
           ]} />
-        </Section>
-        <Section title="Doses" count={d.doses.length || undefined}>
-          {d.doses.length === 0 ? <p className="md-quiet">No doses recorded</p> : <DataTable<Dose> rowKey="id" dataSource={d.doses} opens={{ run: setSeen }} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Dose', 'Given by']} columns={[
+        </Panel>
+        <Panel title="Doses" count={d.doses.length || undefined}>
+          {d.doses.length === 0 ? <p className="mhl-none">No doses recorded yet</p> : <DataTable<Dose> rowKey="id" dataSource={d.doses} opens={{ run: setSeen }} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Dose', 'Given by']} columns={[
             { title: 'Time', render: (_, x) => <b>{formatDateTime(x.at)}</b> },
             { title: 'Dose', render: (_, x) => (x.corrected ? <Status tone="bad">Entered in error</Status> : <MedStatus list="dose_outcome" value={x.outcome} />) },
             { title: 'Amount', render: (_, x) => (x.amount == null ? null : <span className={Number(x.amount) !== Number(r.dose_amount) ? 'md-bad' : undefined}>{x.dose}{Number(x.amount) !== Number(r.dose_amount) && `, ordered ${amountOf(r.dose_amount, unit)}`}</span>) },
@@ -118,7 +122,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
             ...(prn ? [{ title: 'Symptoms', dataIndex: 'symptoms' }, { title: 'Effect', render: (_: unknown, x: Dose) => <MedStatus list="dose_effect" value={x.effect} /> }] : [{ title: 'Due', render: (_: unknown, x: Dose) => formatDateTime(x.due_at) }]),
             { title: 'Reason', dataIndex: 'reason' },
           ]} />}
-        </Section>
+        </Panel>
         <Trail object="med_order" id={r.id} label={String(r.number)} steps={stepsOf(r.steps)} />
       </Columns>
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
