@@ -6,9 +6,9 @@ import { awayItem, useAiAway } from '../ai/AiButton';
 import { useAiButtons, WriteWithAi } from '../ai/WriteWithAi';
 import { ReadText } from './ReadText';
 import { RecordBack } from '../../platform/RecordBack';
-import { Columns, Fold, Head, MoreActions, Notice, Page } from '../../ui/Page';
+import { Columns, Fold, Head, MoreActions, Notice, Page, Panel } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
-import { FileTextOutlined, HistoryOutlined, LinkOutlined, UserAddOutlined } from '@ant-design/icons';
+import { LinkOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, InputNumber, Modal, Segmented, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -133,6 +133,15 @@ export function ReferralPage() {
   const canAccept = editable && d.missing.length === 0 && Boolean(d.member);
   const acceptBlocked = !d.member ? 'Link a member first.' : d.missing.length ? `Missing: ${d.missing.map((m) => m.label).join(', ')}.` : '';
 
+  // What stands between this referral and its acceptance is the one thing to press; Accept takes its place once nothing does.
+  const who = Boolean(r.person_first_name && r.person_last_name && r.person_dob);
+  const link = () => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); };
+  const before = !editable || d.member ? null
+    : d.matches.length ? { why: d.matches.length === 1 ? 'Someone on file may be this person' : `${d.matches.length} people on file may be this person`, then: 'Compare before you accept.', label: 'Compare', run: link }
+      : who ? { why: 'Nobody on file matches this person', then: 'Create the member before you accept.', label: 'Create member', run: () => void act('Member created', () => api(`/api/intake/referrals/${id}/member`, { json: { create: true } })) }
+        : { why: 'No member is linked yet', then: 'Record the first name, last name and date of birth. The member is created from them.', label: 'Link member', run: link };
+  // The plan's answer comes first once the referral is decided; while it is being worked, what was referred comes first.
+  const told = r.direction !== 'out' && step === null && <Panel><StatusHistory referralId={id} memberId={d.member?.id ?? null} /></Panel>;
   const facts = [`${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
     `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'no one'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'no one'}`,
     r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
@@ -153,7 +162,7 @@ export function ReferralPage() {
   ].filter(Boolean) as NonNullable<MenuProps['items']> : sensitive.items;
 
   return (
-    <Page className="ri-detail">
+    <Page cards className="ri-detail">
       <RecordBack object="referral" record={r} to="/referrals" label="Referral inbox" />
       <Head title={(() => { const who = [r.person_first_name, r.person_last_name].filter(Boolean).join(' '); return who ? `Referral for ${who}` : 'Referral, name not provided'; })()} tab="Referral"
         status={<><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}</>}
@@ -161,7 +170,8 @@ export function ReferralPage() {
         actions={<>
           {!editable && items.length > 0 && <MoreActions items={items} />}
           {editable && <MoreActions items={items}><Button onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button></MoreActions>}
-          {editable && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
+          {editable && before && <Button type={dirty ? 'default' : 'primary'} disabled={dirty} loading={busy} onClick={before.run}>{before.label}</Button>}
+          {editable && !before && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
           <SendReferrerStatus referralId={id} updated={r.updated_at} />
           {['declined', 'waitlisted', 'accepted'].includes(String(r.status)) && d.member && can('document.create') && <Button onClick={() => setLetter(true)}>Notice letter</Button>}
           {r.status === 'declined' && d.member && can('referral_out.create') && <Button type="primary" onClick={() => setOnward(true)}>Refer elsewhere</Button>}
@@ -173,19 +183,13 @@ export function ReferralPage() {
       {onward && d.member && <NewReferralDrawer open member={d.member} from={{ referralId: id, reason: r.reason ? String(r.reason) : null }} onClose={() => setOnward(false)} />}
       <Notice of={[
         editable && d.missing.length > 0 && { tone: 'warn', title: `${d.missing.length} required ${d.missing.length === 1 ? 'item is' : 'items are'} missing`, why: 'Each one is marked on its field.' },
-        // The person was named when the referral was entered: with nobody alike on file one press makes the member, and only a possible match is compared.
-        editable && !d.member && d.matches.length === 0 && Boolean(r.person_first_name && r.person_last_name && r.person_dob) && { tone: 'info', title: 'Nobody on file matches this person', why: 'Create the member before you accept.', action: <Button size="small" disabled={dirty} onClick={() => void act('Member created', () => api(`/api/intake/referrals/${id}/member`, { json: { create: true } }))}>Create member</Button> },
-        editable && !d.member && d.matches.length === 0 && !(r.person_first_name && r.person_last_name && r.person_dob) && { tone: 'info', title: 'No member is linked yet', why: 'Record the first name, last name and date of birth. The member is created from them.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Link member</Button> },
-        editable && !d.member && d.matches.length > 0 && { tone: 'info', title: d.matches.length === 1 ? 'Someone on file may be this person' : `${d.matches.length} people on file may be this person`, why: 'Compare before you accept.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Compare</Button> },
+        before && { tone: 'info', title: before.why, why: before.then },
       ]} />
 
-      <Columns side={<div className="ri-side l-grid l-g12 l-one l-min0">
-          <Original referralId={id} />
-          <section className="ri-card" aria-label="Member">
-            <Typography.Title level={5}>Member</Typography.Title>
-            {d.member
-              ? <Space orientation="vertical" size={4}><Link to={`/o/member/${d.member.id}`}><LinkOutlined /> {d.member.name}</Link><Typography.Text type="secondary">{d.member.number} · {option('member_status', d.member.status)?.label ?? d.member.status}</Typography.Text></Space>
-              : <Typography.Text type="secondary">No member linked</Typography.Text>}
+      <Columns side={<div className="ri-side">
+          <Panel><Original referralId={id} /></Panel>
+          {(d.member || d.conflicts.length > 0) && <Panel title="Member">
+            {d.member && <Space orientation="vertical" size={4}><Link to={`/o/member/${d.member.id}`}><LinkOutlined /> {d.member.name}</Link><Typography.Text type="secondary">{d.member.number} · {option('member_status', d.member.status)?.label ?? d.member.status}</Typography.Text></Space>}
             {d.conflicts.length > 0 && (
               <div className="ri-conflicts">
                 <Typography.Text strong>Conflicting values</Typography.Text>
@@ -200,35 +204,31 @@ export function ReferralPage() {
                 ))}
               </div>
             )}
-          </section>
-          {can('plan_form.view') && Boolean(r.payer_id) && <PlanFormsCard subject={{ referralId: id }} kinds={['referral', 'screening']} aside />}
-          {Boolean(r.payer_id && r.service_key) && <ServiceGuide referralId={id} />}
+          </Panel>}
+          {Boolean(r.payer_id && r.service_key) && <Panel><ServiceGuide referralId={id} /></Panel>}
           {d.duplicates.length > 0 && (
-            <section className="ri-card ri-card-warn" aria-label="Possible duplicates">
-              <Typography.Title level={5}>Possible duplicates</Typography.Title>
+            <Panel title="Possible duplicates" className="ri-warn">
               <ul className="ri-list">{d.duplicates.map((x) => <li key={x.id}><Link to={x.object === 'referral' ? `/referrals/${x.id}` : `/o/member/${x.id}`}>{x.number} {x.name}</Link> <Typography.Text type="secondary">· {x.why}</Typography.Text></li>)}</ul>
-            </section>
+            </Panel>
           )}
-          <section className="ri-card" aria-label="As received">
-            <Typography.Title level={5}><FileTextOutlined /> As received</Typography.Title>
+          <Panel title="Deadlines">
+            <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <><FieldValue field={field('referral', k)!} record={r} />{k === 'acknowledge_by' && d.ackSource && <Typography.Text type="secondary" className="ri-small"> {d.ackSource}</Typography.Text>}</> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text> }))} />
+            {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
+          </Panel>
+          <Panel title="As received">
             {d.source ? (
               <>
                 <Typography.Paragraph type="secondary">Row {d.source.row} · <Link to={`/exchange/files/${d.source.fileId}`}>{d.source.fileNumber}</Link> · Received {formatDateTime(d.source.receivedAt)}</Typography.Paragraph>
                 <Descriptions size="small" column={1} className="ri-raw" items={Object.entries(d.source.raw).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => ({ key: k, label: k, children: String(v) }))} />
               </>
             ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}{r.arrived_by === 'web_form' ? 'Sent through the website form' : `Entered manually${r.created_by ? ` by ${personName(String(r.created_by))}` : ''}`} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
-          </section>
-          <section className="ri-card" aria-label="Deadlines">
-            <Typography.Title level={5}>Deadlines</Typography.Title>
-            <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <><FieldValue field={field('referral', k)!} record={r} />{k === 'acknowledge_by' && d.ackSource && <Typography.Text type="secondary" className="ri-small"> {d.ackSource}</Typography.Text>}</> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text> }))} />
-            {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
-          </section>
+          </Panel>
       </div>}>
-        <div className="ri-left l-min0">
-        {r.direction !== 'out' && step === null && <StatusHistory referralId={id} memberId={d.member?.id ?? null} />}
-        {step === null && Boolean(r.service_key) && <RequestServices referralId={id} />}
+        <div className="ri-left">
+        {!editable && told}
+        {step === null && Boolean(r.service_key) && <Panel><RequestServices referralId={id} /></Panel>}
         {dialog === 'services' && <AddServices referralId={id} service={String(r.service_key)} services={services} onClose={() => setDialog(null)} />}
-        <AddInPlace><Form form={form} layout="vertical" className={editable ? 'l-min0' : 'l-min0 ss-form-read'} disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
+        <AddInPlace><Form form={form} layout="vertical" className={editable ? 'ri-form l-min0' : 'ri-form l-min0 ss-form-read'} disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
             // A decided referral is read: what was recorded, and the fields that can still be completed. The rest is not shown empty.
@@ -244,7 +244,7 @@ export function ReferralPage() {
                     if (!f) return null;
                     const planned = d.planValues[key];
                     return (
-                      <Form.Item key={key} name={open(key) ? undefined : key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{key === 'payer_id' && d.planVerified === false && <Tag color="orange" variant="outlined" className="ri-chip">Plan not verified</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
+                      <Form.Item key={key} name={open(key) ? undefined : key} validateStatus={missing.has(key) ? 'warning' : undefined} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{key === 'payer_id' && d.planVerified === false && <Tag color="orange" variant="outlined" className="ri-chip">Plan not verified</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
                         extra={f.help}>
                         {open(key) ? <span className="l-quiet">Not answered</span> : <FieldInput field={f} among={key === 'service_key' ? services.map((s) => s.key) : undefined} disabled={!editable && !(accepted && AFTER.includes(key))} />}
                       </Form.Item>
@@ -255,13 +255,10 @@ export function ReferralPage() {
             if (!editable && step === null && s.key !== 'member') {
               // A fold that holds an unanswered field that matters stands open and says so.
               const lacking = s.fields.filter((key) => kept(key) && open(key)).length; const said = s.fields.filter((key) => !empty(key)).length;
-              return <Fold key={s.key} title={s.label} open={lacking > 0} summary={`${said === 1 ? '1 answer' : `${said} answers`}${lacking ? `, ${lacking} not answered` : ''}`}>{body}</Fold>;
+              return <Panel key={s.key}><Fold title={s.label} open={lacking > 0} summary={`${said === 1 ? '1 answer' : `${said} answers`}${lacking ? `, ${lacking} not answered` : ''}`}>{body}</Fold></Panel>;
             }
             return (
-              <section key={s.key} className="ri-section" aria-label={s.label}>
-                <Typography.Title level={5}>{s.label}</Typography.Title>
-                {body}
-              </section>
+              <Panel key={s.key} title={s.label}>{body}</Panel>
             );
           })}
           {step !== null && (
@@ -285,27 +282,27 @@ export function ReferralPage() {
             {r.direction !== 'out' && d.ecm !== false && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
             {r.direction !== 'out' && (step === null || step === 2) && Boolean(r.program_id) && <ProgramCriteria referralId={id} programId={String(r.program_id)} editable={editable} />}
           </>;
-          return !editable && r.direction !== 'out' && (d.ecm !== false || Boolean(r.program_id)) ? <Fold title="Eligibility checklist" summary="Populations of focus and other programs">{lists}</Fold> : lists;
+          return !editable && r.direction !== 'out' && (d.ecm !== false || Boolean(r.program_id)) ? <Panel><Fold title="Eligibility checklist" summary="Populations of focus and other programs">{lists}</Fold></Panel> : <Panel>{lists}</Panel>;
         })()}
+        {editable && told}
+        {step === null && can('plan_form.view') && Boolean(r.payer_id) && <Panel><PlanFormsCard subject={{ referralId: id }} kinds={['referral', 'screening']} /></Panel>}
         {step === null && can('document.view') && (
-          <section className="ri-section ri-files" aria-label="Referral documents">
-            <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>
+          <Panel title="Referral documents" className="ri-files">
             <RecordFiles object="referral" id={id} label={`Referral ${String(r.number)}`} category="referral" emptyText="No documents" />
-          </section>
+          </Panel>
         )}
         {step === null && (<>
-        <section className="ri-section" aria-label="Tasks and outreach">
+        <Panel>
           {editable ? <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }]} defaults={{ referral_id: id }} columns={['subject', 'status', 'priority', 'due_date', 'assignee_id']} /> : <>
             <RecordsCard object="task" title="Open tasks" addText="New task" empty="No open tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['open'] }]} defaults={{ referral_id: id }} columns={['subject', 'due_date', 'assignee_id']} />
             <Fold title="Finished tasks" summary="Done and canceled"><RecordsCard object="task" title="Finished tasks" addText="" readOnly empty="No finished tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['done', 'cancelled'] }]} columns={['subject', 'status', 'due_date', 'assignee_id']} /></Fold>
           </>}
           <RecordsCard object="outreach_attempt" title="Outreach attempts" addText="" empty="No outreach attempts" readOnly filters={[{ field: 'referral_id', op: 'eq', value: id }]} columns={['attempted_at', 'method', 'outcome', 'staff_id']} />
-        </section>
-        <section className="ri-section" aria-label="Activity">
-          <Typography.Title level={5}><HistoryOutlined /> Activity</Typography.Title>
+        </Panel>
+        <Panel title="Activity">
           <ActivityTimeline object="referral" id={id} canAdd={can('referral.edit')} />
           <Collapse ghost className="ri-history" items={[{ key: 'h', label: 'Change history', children: <RecordHistory object="referral" id={id} /> }]} />
-        </section>
+        </Panel>
         </>)}
         </div>
       </Columns>

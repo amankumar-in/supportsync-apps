@@ -7,7 +7,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { useRecord } from '../../../lib/records';
 import { Icon } from '../../../ui/Icon';
-import { Count, Head, Page } from '../../../ui/Page';
+import { Count, Head, Page, Panel } from '../../../ui/Page';
 import { searchBox } from '../../../ui/Choose';
 import { LoadError } from '../shared';
 import { AGE_LABEL, fromRecord, fromWork, useClosedReferrals, useReferral, useWorklist, type RefRow } from './data';
@@ -28,9 +28,10 @@ export function ReferralsOutPage() {
   const pick: Record<View, () => RefRow[]> = { open: () => openRows.filter((r) => !r.draft), overdue: () => openRows.filter((r) => !r.draft && r.follow_up_overdue), stale: () => openRows.filter((r) => Boolean(r.aging?.stale)), draft: () => openRows.filter((r) => r.draft), board: () => [...openRows, ...closedRows].filter((r) => r.plan_tracked === (path === 'plan')), closed: () => closedRows };
   const rows = pick[view]().filter(fits); const c = work.data?.counts; const services = (picklist('referral_out_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label })); const tab = (key: View, label: string, n?: number, late?: boolean) => ({ key, label: <>{label}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
   return (
-    <Page>
+    <Page cards>
       <Head title="Outgoing referrals" actions={<><EnteredInError object="referral_out" />{can('referral_out.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => set('new', '1')}>New referral</Button>}</>} />
       <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
+      <Panel>
       <div className="ss-list-toolbar">
         <Input className="cr-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />
         <FilterFold active={[service, age, mine].filter(Boolean).length}>
@@ -43,6 +44,7 @@ export function ReferralsOutPage() {
       {work.error || (view === 'closed' && closed.error) ? <LoadError error={work.error ?? closed.error} onRetry={() => { void work.refetch(); void closed.refetch(); }} />
         : view === 'board' ? <ReferralBoard rows={rows} tracked={path === 'plan'} canEdit={can('referral_out.edit')} onMove={(r, status) => setMove({ id: r.id, status })} />
           : <ReferralTable rows={rows} loading={view === 'closed' ? closed.isLoading : work.isLoading} empty={EMPTY[view]} view={view === 'closed' ? 'closed' : view === 'draft' ? 'draft' : 'open'} />}
+      </Panel>
       {move && moving.data && <StatusDialog referral={moving.data} preset={move.status} onClose={() => setMove(null)} />}
       {creating && (!forMember || member.data || member.error) && <NewReferralDrawer open onClose={() => setParams({}, { replace: true })} onCreated={(r) => navigate(`/referrals-out/${r.id}`)} member={forMember && member.data ? { id: forMember, name: String(member.data._name ?? '') } : null} from={params.get('episode') ? { episodeId: params.get('episode') } : null} />}
     </Page>

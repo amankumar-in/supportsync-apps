@@ -13,7 +13,7 @@ import { DataTable } from '../../platform/DataTable';
 import { LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
+import { Count, Head, MoreActions, Nothing, Notice, Page, Section, Status, Panel } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { NewReferralDrawer, useNeeds } from '../clinical/referrals/NewReferral';
@@ -33,7 +33,7 @@ export function DirectoryPage() {
   const tab: Tab = params.get('tab') === 'lists' ? 'lists' : params.get('tab') === 'review' && manage ? 'review' : 'find'; const waiting = (work?.suggestions ?? 0) + (work?.verify ?? 0);
   const items = [...(manage && can('data.import') && can('resource.import') ? [{ key: 'i', icon: <Icon name="upload" />, label: 'Import', onClick: () => setAsk('import') }] : []), ...(manage ? [{ key: 'n', icon: <Icon name="settings" />, label: 'Need categories', onClick: () => navigate('/admin/referrals') }] : [])];
   return (
-    <Page>
+    <Page cards>
       <Head title="Resource directory" actions={<>{items.length > 0 && <MoreActions items={items} />}{manage && (tab === 'lists' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsk('list')}>New list</Button> : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsk('new')}>New listing</Button>)}</>} />
       <Tabs activeKey={tab} onChange={(k) => setParams((p) => { const n = new URLSearchParams(p); if (k === 'find') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true })} items={[{ key: 'find', label: 'Find' }, { key: 'lists', label: 'Lists' }, ...(manage ? [{ key: 'review', label: <>To review{waiting ? <Count n={waiting} /> : null}</> }] : [])]} />
       {tab === 'find' ? <Find /> : tab === 'lists' ? <Lists manage={manage} /> : <Review />}
@@ -67,6 +67,7 @@ function Find() {
   const narrow = <><Select className="rd-needs" mode="multiple" maxTagCount="responsive" allowClear placeholder="Needs" aria-label="Needs" showSearch={searchBox(needs.length)} value={chosen} onChange={(v: string[]) => set({ needs: v.join(',') || null })} options={needs.map((n) => ({ value: n.id, label: String(n.name) }))} /><Input className="rd-zip" allowClear inputMode="numeric" maxLength={5} prefix={<Icon name="place" size={16} />} placeholder={near?.from === 'member' ? near.zip ?? 'ZIP code' : 'ZIP code'} aria-label="ZIP code" value={zip} status={zip && !goodZip && zip.length === 5 ? 'error' : undefined} onChange={(e) => setZip(e.target.value.replace(/\D/g, ''))} /><Select className="rd-miles" allowClear placeholder="Any distance" aria-label="Distance" disabled={!near?.place} value={search.miles ?? undefined} onChange={(v?: number) => set({ miles: v ? String(v) : null })} options={[2, 5, 10, 25, 50, 100].map((n) => ({ value: n, label: `Within ${n} miles` }))} />{can('member.view') && <div className="rd-member"><LookupInput object="member" placeholder="For a member" value={memberId ?? undefined} initialLabel={who?.name} onChange={(v) => set({ member: (v as string | null) ?? null })} /></div>}</>;
   return (
     <>
+      <Panel>
       <div className="ss-list-toolbar rd-toolbar">
         <Input className="rd-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search programs" aria-label="Search programs" value={q} onChange={(e) => { setQ(e.target.value); if (get('page')) set({}); }} />
         {!phone && narrow}
@@ -94,6 +95,7 @@ function Find() {
           </div>
           <div className="rd-map-side"><CountyMap marks={marks} near={near ?? null} active={active} chosen={get('at')} onPick={(z) => set({ at: z })} /></div>
         </div>)}
+      </Panel>
       {ask === 'share' && <ShareDialog ids={picked.map((x) => x.id)} member={who} onClose={() => setAsk(null)} onDone={() => setPicked([])} />}{ask === 'list' && <AddToListDialog ids={picked.map((x) => x.id)} onClose={() => setAsk(null)} onDone={() => setPicked([])} />}
       {ask === 'refer' && refer && <ReferToListing listing={refer} member={who} onClose={() => setAsk(null)} />}
     </>

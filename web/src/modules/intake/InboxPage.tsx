@@ -17,7 +17,7 @@ import { filterRows, InboxFilters, useInboxFilters } from './InboxFilters';
 import { StatusWork } from './StatusWork';
 import { act } from '../../lib/act';
 import { EmailInbox, SAVED_RESTRICTED } from './EmailInbox';
-import { Head } from '../../ui/Page';
+import { Head, Page } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
@@ -104,7 +104,7 @@ export function InboxPage() {
 
   const timingButton = can('setup.agency') && inbox.data ? <Button type="text" className="ri-timing l-push" onClick={() => setTiming(true)}>Timing</Button> : null;
   return (
-    <div className="ss-page ri-page">
+    <Page cards className="ri-page">
       <Head title="Referral inbox" actions={can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>} />
       <div className="ri-layout">
         <nav className="ri-views" aria-label="Referral views">
@@ -146,22 +146,22 @@ export function InboxPage() {
             locale={{ emptyText: view === 'open' ? 'No open referrals' : view === 'new' ? 'No unassigned referrals' : view === 'mine' ? 'No referrals assigned to you' : view === 'late' ? 'No late referrals' : 'No referrals' }}
             columns={[
               { title: 'Name', dataIndex: 'name', width: 240, fixed: 'left', sorter: (a, b) => a.name.localeCompare(b.name), render: (v: string, r) => <div className="ri-namecell"><div className="ri-name">{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}<Link className="ss-row-link" to={`/referrals/${r.id}`}>{v}</Link></div><Typography.Text type="secondary" className="ri-small">{r.number}{r.dob ? ` · DOB ${formatDate(r.dob)}` : ''}</Typography.Text><span className={r.ack_late ? 'ri-need is-late' : 'ri-need'}>{needs(r)}</span></div> },
-              { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', sorter: (a, b) => a.age_hours - b.age_hours, render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
-              { title: 'Referring organization', dataIndex: 'source_name', width: 180, sorter: (a, b) => (a.source_name ?? '').localeCompare(b.source_name ?? ''), render: (v: string | null) => v ?? <Typography.Text type="secondary">Not set</Typography.Text> },
-              { title: 'Origin', dataIndex: 'origin', width: 150, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
-              ...(!can('program.view') ? [] : [{ title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') }]),
-              { title: 'Owner', dataIndex: 'owner_id', width: 170, render: (v: string | null) => person(v, 'Owner') },
-              { title: 'Backup', dataIndex: 'backup_owner_id', width: 150, render: (v: string | null) => person(v, 'Backup') },
-              { title: 'Acknowledge by', dataIndex: 'acknowledge_by', width: 130, render: (v: string | null, r) => (r.acknowledged_at ? <Typography.Text type="secondary">Done</Typography.Text> : v ? <span className={r.ack_late ? 'ri-late' : ''}>{formatDate(v)}</span> : <Tooltip title="No acknowledgment deadline set for this payer"><Typography.Text type="secondary">Not set</Typography.Text></Tooltip>) },
-              { title: 'Checks', key: 'checks', width: 190, render: (_: unknown, r) => (
+              ...(view === 'waitlist' ? [{ title: 'Place', key: 'place', width: 90, sorter: (a: InboxRow, b: InboxRow) => (a.place ?? 0) - (b.place ?? 0), defaultSortOrder: 'ascend' as const, render: (_: unknown, r: InboxRow) => r.place ?? '' }] : []),
+              { title: 'Status', dataIndex: 'status', width: 150, render: (v: string, r) => { const o = option('referral_status', v); return <><Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag><span className={r.late ? 'ri-age ri-late' : 'ri-age'}>{ageText(r.age_hours)}</span></>; } },
+              { title: 'Needs attention', key: 'checks', width: 190, render: (_: unknown, r) => (
                 <span className="l-iflex l-wrap l-g4">
                   {r.duplicates.length > 0 && <Tooltip title={r.duplicates.map((d) => `${d.why}: ${d.number ?? ''} ${d.name}`).join('; ')}><Tag icon={<CopyOutlined />} color="orange" variant="filled">Possible duplicate</Tag></Tooltip>}
                   {r.missing > 0 && <Tag icon={<ExclamationCircleOutlined />} variant="outlined">{r.missing} missing</Tag>}
                   {r.not_opened && <Tag color="red" variant="filled">Not opened</Tag>}
                 </span>
               ) },
-              ...(view === 'waitlist' ? [{ title: 'Place', key: 'place', width: 90, sorter: (a: InboxRow, b: InboxRow) => (a.place ?? 0) - (b.place ?? 0), defaultSortOrder: 'ascend' as const, render: (_: unknown, r: InboxRow) => r.place ?? '' }] : []),
-              { title: 'Status', dataIndex: 'status', width: 150, render: (v: string, r) => { const o = option('referral_status', v); return <><Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag><span className={r.late ? 'ri-age ri-late' : 'ri-age'}>{ageText(r.age_hours)}</span></>; } },
+              { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', sorter: (a, b) => a.age_hours - b.age_hours, render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
+              { title: 'Acknowledge by', dataIndex: 'acknowledge_by', width: 130, render: (v: string | null, r) => (r.acknowledged_at ? <Typography.Text type="secondary">Done</Typography.Text> : v ? <span className={r.ack_late ? 'ri-late' : ''}>{formatDate(v)}</span> : <Tooltip title="No acknowledgment deadline set for this payer"><Typography.Text type="secondary">Not set</Typography.Text></Tooltip>) },
+              { title: 'Owner', dataIndex: 'owner_id', width: 170, render: (v: string | null) => person(v, 'Owner') },
+              { title: 'Referring organization', dataIndex: 'source_name', width: 180, sorter: (a, b) => (a.source_name ?? '').localeCompare(b.source_name ?? ''), render: (v: string | null) => v ?? <Typography.Text type="secondary">Not set</Typography.Text> },
+              ...(!can('program.view') ? [] : [{ title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') }]),
+              { title: 'Origin', dataIndex: 'origin', width: 150, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
+              { title: 'Backup', dataIndex: 'backup_owner_id', width: 150, render: (v: string | null) => person(v, 'Backup') },
               { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting', 'waitlisted'].includes(r.status) ? (
                 <span>
                   <Dropdown trigger={['click']} menu={{ items: [{ key: 'claim', label: 'Claim', disabled: Boolean(r.owner_id) }, { key: 'assign', label: 'Assign' }, { key: 'open', label: 'Open' }], onClick: ({ key }) => { if (key === 'claim') void claim([r.id]); else if (key === 'assign') { setOwner(r.owner_id); setBackup(r.backup_owner_id); setAssigning([r.id]); } else navigate(`/referrals/${r.id}`); } }}>
@@ -181,6 +181,6 @@ export function InboxPage() {
         </Space>
       </Modal>
       <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new', ...(programs.data?.records.length === 1 ? { program_id: programs.data.records[0]!.id } : {}) }} title="New referral" onSaved={(r) => { setCreating(false); if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); void refresh(); } else navigate(`/referrals/${String(r.id)}`); }} />
-    </div>
+    </Page>
   );
 }

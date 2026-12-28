@@ -9,7 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Page, Status, Panel } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { CountyReports } from './dialogs';
@@ -24,9 +24,10 @@ export function QueuePage() {
   const list = useQuery({ queryKey: ['county', 'queue', tab, q, service, mine, page], queryFn: () => act<Queue>('list_county_referrals', { tab, q: q || undefined, service, mine, page }), placeholderData: (p) => p }); const d = list.data; const filtered = Boolean(q || service || mine);
   const label = (t: Tab, name: string) => ({ key: t, label: d ? `${name} (${d.counts[t]})` : name });
   return (
-    <Page>
+    <Page cards>
       <Head title="County referrals" tab="County referrals" actions={<><MoreActions items={[...(can('reports.build') ? [{ key: 'reports', icon: <Icon name="reports" />, label: 'Schedule county reports', onClick: () => setReports(true) }] : []), { key: 'all', icon: <Icon name="table" />, label: 'All fields and export', onClick: () => navigate('/o/county_authorization') }]} />{d?.can_add && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New referral</Button>}</>} />
       <Tabs activeKey={tab} onChange={(t) => put({ tab: t })} items={[label('verify', 'To verify'), label('active', 'Active'), label('closed', 'Closed')]} />
+      <Panel>
       <div className="cy-filters l-flex l-wrap l-g8 ss-gap-bottom">
         <Input allowClear prefix={<Icon name="search" />} aria-label="Search county referrals" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
         <Select allowClear aria-label="Service" placeholder="Service" value={service ?? undefined} onChange={(v) => put({ service: v ?? null })} options={d?.services ?? []} />
@@ -46,6 +47,7 @@ export function QueuePage() {
             ...(tab === 'closed' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Row) => <Status tone="none">{r.status === 'closed' ? 'Closed' : 'Earlier version'}</Status> }] : []),
           ]} />
       )}
+      </Panel>
       {adding && <NewReferral services={d?.services ?? []} onClose={() => setAdding(false)} onSaved={(id) => navigate(`/county-referrals/${id}`)} />}
       {reports && <CountyReports onClose={() => setReports(false)} />}
     </Page>
