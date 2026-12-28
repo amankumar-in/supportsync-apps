@@ -1,5 +1,6 @@
 // The look check, on this computer and before anything is pushed. Run it in the repository, on the branch with the finished commit:
 //   node look/check.mjs            photographs the pages of main and of this version, asks the judges, and when the pages look good seals exactly this version, pushes it and has GitHub put it online
+//   node look/check.mjs <branch>   the same for a branch that a cloud workspace pushed to GitHub
 //   TRY=/,/tasks node look/check.mjs     only says what is seen of these pages as they stand in this version: nothing is sealed or pushed
 // The camera, the judge, the question and the real apps are always main's own (~/.look/lock), never those of the branch. Everything it needs stands in ~/.look; the first run fetches it, later ones take only what changed.
 // It needs git, node, PostgreSQL 15 or newer, the claude command signed in, gh signed in, and in ~/.look: real.key (opens the real screens) and seal (signs a passed version; `signers` holds its public half).
@@ -7,7 +8,7 @@ import { createHash, createHmac } from 'node:crypto'; import { execFileSync, spa
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { HOME, visible, words, guard } from './passed.mjs';
 
-const REPO = 'amankumar-in/supportsync-apps'; const began = Date.now(); const { TRY } = process.env; const LOOK_FROM = TRY && process.env.LOOK_FROM; const here = process.cwd(); // LOOK_FROM: a branch's own copy of the check, only ever for a try
+const REPO = 'amankumar-in/supportsync-apps'; const began = Date.now(); const { TRY } = process.env; const FROM = process.argv[2]; const LOOK_FROM = TRY && process.env.LOOK_FROM; const here = process.cwd(); // LOOK_FROM: a branch's own copy of the check, only ever for a try
 const say = (t) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${t}`); const end = (code, t) => { if (t) console.log(`\n${t}`); process.exit(code); };
 const run = (cmd, args, o = {}) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'], ...o }); const git = (dir, ...a) => run('git', a, { cwd: dir }).trim();
 const quiet = (cmd, args, o = {}) => new Promise((done, fail) => { const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...o }); let out = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out = (out + d).slice(-6000); }); p.on('error', fail); p.on('close', (c) => (c ? fail(new Error(`${cmd} ${args.join(' ')}\n${out}`)) : done(out))); });
@@ -17,19 +18,20 @@ const at = (...p) => path.join(HOME, ...p); fs.mkdirSync(HOME, { recursive: true
 const lock = at('lock', 'look');
 if (fileURLToPath(import.meta.url) !== path.join(fs.realpathSync(HOME), 'lock', 'look', 'check.mjs')) {
   git(here, 'fetch', '-q', 'origin', 'main', ...(LOOK_FROM ? [LOOK_FROM] : [])); fs.rmSync(at('lock'), { recursive: true, force: true }); fs.mkdirSync(at('lock')); run('tar', ['x', '-C', at('lock')], { stdio: ['pipe', 'pipe', 'inherit'], encoding: undefined, input: execFileSync('git', ['archive', LOOK_FROM ? `origin/${LOOK_FROM}` : 'origin/main', 'look'], { cwd: here, maxBuffer: 1 << 28 }) });
-  spawn(process.execPath, [path.join(lock, 'check.mjs')], { stdio: 'inherit' }).on('close', (c) => process.exit(c ?? 1));
+  spawn(process.execPath, [path.join(lock, 'check.mjs'), ...process.argv.slice(2)], { stdio: 'inherit' }).on('close', (c) => process.exit(c ?? 1));
 } else await main();
 
 async function main() {
-  const change = git(here, 'rev-parse', 'HEAD'); const online = git(here, 'rev-parse', 'origin/main'); const branch = git(here, 'branch', '--show-current');
+  if (FROM) git(here, 'fetch', '-q', 'origin', `+refs/heads/${FROM}:refs/remotes/origin/${FROM}`); const change = git(here, 'rev-parse', FROM ? `origin/${FROM}` : 'HEAD'); const online = git(here, 'rev-parse', 'origin/main'); const branch = FROM ?? git(here, 'branch', '--show-current');
   guard(here);
   if (!TRY) {
-    if (git(here, 'status', '--porcelain', '--untracked-files=no')) end(1, 'Commit first: what is looked at is exactly what goes online.'); if (!branch || branch === 'main') end(1, 'Work on a branch of its own.');
+    if (!FROM && git(here, 'status', '--porcelain', '--untracked-files=no')) end(1, 'Commit first: what is looked at is exactly what goes online.'); if (!branch || branch === 'main') end(1, 'Work on a branch of its own.');
     if (!visible(here, change)) { say('Nothing in web/ changed, so there is nothing to look at.'); return send(change, online, branch); }
   }
   const busy = at('busy'); if (fs.existsSync(busy)) { try { process.kill(Number(fs.readFileSync(busy, 'utf8')), 0); end(1, 'Another look check runs on this computer. Wait for it.'); } catch { /* it ended without tidying up */ } } fs.writeFileSync(busy, String(process.pid));
-  const running = []; process.on('exit', () => { for (const p of running) { try { process.kill(-p.pid, 'SIGTERM'); } catch { /* gone */ } } if (stopDb) stopDb(); fs.rmSync(busy, { force: true }); }); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1)); let stopDb = null;
-  for (const port of [4310, 5301, 5302, 5439]) if (!(await new Promise((r) => { const s = net.createServer().once('error', () => r(false)).once('listening', () => s.close(() => r(true))).listen(port, '127.0.0.1'); }))) end(1, `Port ${port} is taken. Stop what runs there: the pictures have to come from this version and nothing else.`);
+  process.on('exit', () => fs.rmSync(busy, { force: true })); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1));
+  const free = async (...ports) => { for (const port of ports) if (!(await new Promise((r) => { const s = net.createServer().once('error', () => r(false)).once('listening', () => s.close(() => r(true))).listen(port, '127.0.0.1'); }))) end(1, `Port ${port} is taken. Stop what runs there: the pictures have to come from this version and nothing else.`); };
+  await free(5301, 5302);
 
   // The version online and the new one, each in a folder of its own that is kept: only what changed is fetched and built again.
   const repo = at('repo'); if (!fs.existsSync(repo)) run('git', ['clone', '-q', `https://github.com/${REPO}.git`, repo]);
@@ -49,19 +51,23 @@ async function main() {
   const bins = [process.env.PG_BIN, ...['/opt/homebrew/opt', '/usr/local/opt', '/usr/lib/postgresql'].filter(fs.existsSync).flatMap((d) => fs.readdirSync(d).filter((x) => /^(postgresql@)?1[5-9]$/.test(x)).sort().reverse().map((x) => path.join(d, x, 'bin')))].filter((d) => d && fs.existsSync(path.join(d, 'initdb'))); if (!bins.length) end(2, 'PostgreSQL 15 or newer is missing here (brew install postgresql@17).');
   const pg = (name, ...a) => run(path.join(bins[0], name), a, { stdio: 'ignore', env: { ...process.env, LC_ALL: 'C' } }); const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); const filled = at('data', `${tree('now', 'api').slice(0, 12)}-${hash(path.join(lock, 'members.ts'))}-${day}`); const live = at('live'); const SECRET = 'only-for-pictures-0123456789-0123456789';
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'production', PORT: '4310', HOST: '127.0.0.1', DATABASE_URL: 'postgres://postgres@127.0.0.1:5439/postgres', UPLOAD_DIR: path.join(live, 'uploads'), ANCHOR_DIR: path.join(live, 'anchors'), BETTER_AUTH_SECRET: SECRET, SENSITIVE_RECORDS_KEY: 'only-for-pictures-9876543210-9876543210', CALENDAR_TOKEN_KEY: 'only-for-pictures-abcdefghij-abcdefghij', BETTER_AUTH_URL: 'http://localhost:4310', WEB_ORIGINS: 'http://localhost:5301,http://localhost:5302', ELIGIBILITY_TRANSPORT: 'simulator', OPERATOR_TWO_STEP: 'off', SEED_ADMIN_EMAIL: 'admin@demo.supportsync.test', SEED_ADMIN_PASSWORD: 'only-for-pictures-1' };
-  const start = async () => {
-    pg('pg_ctl', '-D', path.join(live, 'db'), '-w', '-l', at('db.log'), '-o', `-p 5439 -c listen_addresses=127.0.0.1 -c unix_socket_directories= -c fsync=off`, 'start'); stopDb = () => { try { pg('pg_ctl', '-D', path.join(live, 'db'), '-m', 'fast', '-w', 'stop'); } catch { /* stopped */ } };
-    const log = fs.openSync(at('server.log'), 'w'); const p = spawn(process.execPath, ['dist/index.js'], { cwd: at('now', 'api'), env, detached: true, stdio: ['ignore', log, log] }); running.push(p);
-    for (let i = 0; ; i++) { if (await fetch('http://127.0.0.1:4310/health').then((r) => r.ok, () => false)) return p; if (i > 180 || p.exitCode !== null) end(2, `The server did not start: ${at('server.log')}`); await new Promise((r) => setTimeout(r, 1000)); }
+  // The server and its database stay on after a check (stay.mjs), and the next check with the same server and day uses them as they are.
+  const on = at('on.json'); const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } }; const answers = () => fetch('http://127.0.0.1:4310/health').then((r) => r.ok, () => false);
+  const stop = async () => { if (!fs.existsSync(on)) return; const { pid } = JSON.parse(fs.readFileSync(on, 'utf8')); if (alive(pid)) process.kill(pid, 'SIGTERM'); for (let i = 0; alive(pid) && i < 100; i++) await new Promise((r) => setTimeout(r, 200)); fs.rmSync(on); };
+  const start = async (ready) => {
+    await free(4310, 5439); pg('pg_ctl', '-D', path.join(live, 'db'), '-w', '-l', at('db.log'), '-o', `-p 5439 -c listen_addresses=127.0.0.1 -c unix_socket_directories= -c fsync=off`, 'start'); 
+    const log = fs.openSync(at('server.log'), 'w'); const p = spawn(process.execPath, [path.join(lock, 'stay.mjs'), at('used'), at('now', 'api'), path.join(bins[0], 'pg_ctl'), path.join(live, 'db')], { cwd: HOME, env, detached: true, stdio: ['ignore', log, log] }); p.unref(); fs.writeFileSync(on, JSON.stringify({ pid: p.pid, filled: ready }));
+    for (let i = 0; !(await answers()); i++) { if (i > 900 || p.exitCode !== null) end(2, `The server did not start: ${at('server.log')}`); await new Promise((r) => setTimeout(r, 200)); }
   };
   const copy = (from, to) => { fs.rmSync(to, { recursive: true, force: true }); run('cp', [process.platform === 'darwin' ? '-Rc' : '-R', from, to]); };
+  fs.writeFileSync(at('used'), '');
   if (!fs.existsSync(filled)) {
-    fs.rmSync(at('data'), { recursive: true, force: true }); fs.rmSync(live, { recursive: true, force: true }); for (const d of ['db', 'uploads', 'anchors']) fs.mkdirSync(path.join(live, d), { recursive: true, mode: 0o700 }); pg('initdb', '-D', path.join(live, 'db'), '-U', 'postgres', '-A', 'trust', '-E', 'UTF8', '--no-locale'); const server = await start();
+    await stop(); fs.rmSync(at('data'), { recursive: true, force: true }); fs.rmSync(live, { recursive: true, force: true }); for (const d of ['db', 'uploads', 'anchors']) fs.mkdirSync(path.join(live, d), { recursive: true, mode: 0o700 }); pg('initdb', '-D', path.join(live, 'db'), '-U', 'postgres', '-A', 'trust', '-E', 'UTF8', '--no-locale'); await start(null);
     for (const s of ['seed', 'seed-workflows', 'seed-demo-setup']) await quiet(process.execPath, [`dist/scripts/${s}.js`], { cwd: at('now', 'api'), env });
     const script = at('now', 'api', 'src', 'scripts', 'look-members.ts'); fs.copyFileSync(path.join(lock, 'members.ts'), script); await quiet('npx', ['tsx', 'src/scripts/look-members.ts'], { cwd: at('now', 'api'), env }); fs.rmSync(script);
-    const gone = new Promise((r) => server.on('close', r)); process.kill(-server.pid, 'SIGTERM'); await Promise.race([gone, new Promise((r) => setTimeout(r, 15000))]); running.length = 0; stopDb(); fs.mkdirSync(at('data')); copy(live, filled);
+    await stop(); fs.mkdirSync(at('data')); copy(live, filled);
   }
-  copy(filled, live); await start(); say('The demonstration agency runs.');
+  if (!(fs.existsSync(on) && JSON.parse(fs.readFileSync(on, 'utf8')).filled === filled && (await answers()))) { await stop(); copy(filled, live); await start(filled); } say('The demonstration agency runs.');
 
   const shots = at('shots'); fs.rmSync(shots, { recursive: true, force: true }); const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC)/.test(k))); const all = { ...clean, PLAYWRIGHT_FROM: `${tools}/`, PATH: `${path.join(tools, 'node_modules', '.bin')}:${process.env.PATH}` };
   await quiet(process.execPath, [path.join(lock, 'camera.mjs'), at('was', 'web', 'dist'), at('now', 'web', 'dist'), shots], { env: { ...all, LOOK_PASSWORD: env.SEED_ADMIN_PASSWORD, MEMBER_PASSWORD: createHmac('sha256', SECRET).update('demo-member-sign-in').digest('base64url').slice(0, 18), ...(TRY ? { ONLY: TRY, ALL: '1' } : { CHANGED: at('changed.txt') }) } }); say('The pictures are taken.');

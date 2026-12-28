@@ -14,6 +14,7 @@ export const WAY = 'Commit, then run `node look/check.mjs` in the repository. It
 /** Why this commit may not be pushed to that branch, or null. */
 export const problem = (repo, change, branch) => {
   if (branch === 'main' || branch === 'look-record') return `${branch} takes no push. ${WAY}`;
+  if (!fs.existsSync(path.join(HOME, 'seal'))) return null; // A computer without the judge, as in the cloud: its branch may go to GitHub, where `node look/check.mjs <branch>` on the owner's computer fetches it. It cannot get online without the seal.
   try { if (!visible(repo, change)) return null; } catch { return `It cannot be told whether this version changes a page (is origin/main fetched?). ${WAY}`; }
   const s = seal(change); return s && holds(change, s) ? null : `This version changes pages, and it has not passed the look check on this computer. ${WAY}`;
 };

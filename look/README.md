@@ -18,7 +18,10 @@ Commit on a branch of your own, then run `node look/check.mjs` in the repository
 
 A changed page is judged as it now stands as a whole. A corrected word or number passes; many small changes count together from the last picture that was looked at.
 
-It needs the claude command signed in, so it runs on the owner's computer. A cloud workspace has no such sign-in: there the hook stops a push of pages too.
+It needs the claude command signed in and the key of the seal, so it runs on the owner's computer. **A branch from a cloud workspace** is pushed to GitHub as it is (that puts nothing online), and then checked from any clone on that computer: `node look/check.mjs <branch>`. The answer is the same, and so is what happens after it. The cloud session makes a refused page better, pushes again, and the check is run again.
+
+The server and the database of the check stay on for an hour after it, so a second check starts at once. The first check of a day, or after a change of the server, fills the demonstration agency again, which takes about a minute.
+Both versions are the finished app, as it goes online, not a development copy: building it takes a few seconds, while a development copy sends hundreds of single files for every page that is opened and orders the styles in another way.
 
 ## Why it holds
 | Way around | What stops it |
