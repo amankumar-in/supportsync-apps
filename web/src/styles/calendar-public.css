@@ -25,6 +25,8 @@
 .ss-app:has(.calb-sheet) { background: var(--ss-canvas); }
 .calb-sheet > .calb-head, .calb-sheet > main { max-width: var(--ss-w-960); margin-inline: auto; }
 .calb-sheet .sp-foot { background: transparent; }
+/* A public page has no menu at its foot. */
+.calb-sheet .sp .sp-foot.has-time { bottom: 0; }
 .calb-sheet > .calb-head { margin-bottom: var(--ss-24); }
 .calb-sheet > main { padding: var(--ss-48); border-radius: var(--ss-radius-tray); background: var(--ss-surface); box-shadow: var(--ss-shadow-lift); }
 .calb-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 40px; margin-bottom: var(--ss-64); }

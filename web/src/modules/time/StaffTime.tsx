@@ -39,12 +39,12 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
     <button type="button" className="tm-row-name" onClick={() => setEdit(i)}><strong>{pick('staff_activity', r.activity)}</strong><span>{[source(r.funding_source_id), program(r.program_id), pick('wf_cost_code', r.cost_code)].filter(Boolean).join(' · ')}</span>{r.note && <span>{r.note}</span>}</button>
   );
   const empty = rows.length === 0 && !dirty;
-  const fill = <Dropdown trigger={['click']} menu={{ items: [{ key: 'week', icon: <Icon name="copy" />, label: 'Copy rows from last week', onClick: () => merge(view.last_week, 'No other rows last week') }, { key: 'notes', icon: <Icon name="note" />, label: 'Add hours from my notes', onClick: () => merge(view.from_notes, 'No other hours in your notes this week') }] }}><Button>Fill in</Button></Dropdown>;
+  const fill = <Dropdown trigger={['click']} menu={{ items: [{ key: 'week', icon: <Icon name="copy" />, label: 'Copy rows from last week', onClick: () => merge(view.last_week, 'No other rows last week') }, { key: 'notes', icon: <Icon name="note" />, label: 'Add hours from my notes', onClick: () => merge(view.from_notes, 'No other hours in your notes this week') }] }}><Button>Last week or notes<Icon name="down" /></Button></Dropdown>;
   return (
     <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar">
         <div className="tm-period">
-          <Button icon={<Icon name="left" />} aria-label="Previous week" onClick={() => move(addDay(view.days[0]!, -7))} /><strong>{formatDate(view.days[0])} to {formatDate(view.days[6])}</strong><Button icon={<Icon name="right" />} aria-label="Next week" disabled={view.days[6]! >= view.today} onClick={() => move(addDay(view.days[0]!, 7))} />
+          <Button shape="circle" icon={<Icon name="left" />} aria-label="Previous week" onClick={() => move(addDay(view.days[0]!, -7))} /><strong>{formatDate(view.days[0])} to {formatDate(view.days[6])}</strong><Button shape="circle" icon={<Icon name="right" />} aria-label="Next week" disabled={view.days[6]! >= view.today} onClick={() => move(addDay(view.days[0]!, 7))} />
           {!view.days.includes(view.today) && <Button type="link" size="small" onClick={() => move(view.today)}>This week</Button>}
         </div>
         {!empty && <div className="tm-actions">{fill}<Button icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add row</Button><Button type="primary" disabled={!dirty && !Object.keys(wrong).length} loading={busy} onClick={() => void save()}>Save</Button></div>}

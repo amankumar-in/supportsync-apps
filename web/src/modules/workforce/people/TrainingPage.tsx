@@ -125,11 +125,11 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
           <div className="wf-stack l-flex l-col l-g16">
             {!self && <Notice of={[{ tone: 'info', title: <span>Training for <strong>{d.person.name}</strong> · {d.person.role}. <Link to="/workforce/training">Back to my training</Link></span> }]} />}
             {!d.gate.allowed && d.gate.message ? <Notice of={[{ tone: 'warn', title: d.gate.message }]} /> : null}
-            <div className="wf-filters">
-              <Typography.Text>{d.items.filter((i) => i.group !== 'completed').length} assigned · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
+            <div className="wf-filters l-between">
+              <Typography.Text>{grouped.length ? `${d.items.filter((i) => i.group !== 'completed').length} assigned` : 'No assigned training'} · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
               <Button data-saves type="primary" icon={<Icon name="plus" />} onClick={() => setRecording({ external: true })}>Record external training</Button>
             </div>
-            {grouped.length === 0 ? <Typography.Text type="secondary">No assigned training</Typography.Text> : grouped.map((g) => (
+            {grouped.map((g) => (
               <section key={g.key} aria-label={g.title}>
                 <Typography.Title level={5}>{g.title} ({g.rows.length})</Typography.Title>
                 <DataTable<Item> opens={null} rowKey="assignment_id" size="small" columns={itemColumns(g.key)} dataSource={g.rows} pagination={false} cards={['s', 'd', 'src']} />

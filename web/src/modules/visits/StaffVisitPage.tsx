@@ -61,8 +61,8 @@ function Visit({ id }: { id: string }) {
 
   const closed = useQuery({ queryKey: ['visit-restricted', id], queryFn: () => act<{ record_id: string | null }>('find_restricted_visit', { visit_id: id }), enabled: isMissing(q.error), retry: false });
 
-  if (q.isPending || closed.isLoading) return <Page><Skeleton active /></Page>;
-  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Video and phone visits' }} other={page} /> : page; }
+  if (q.isPending || closed.isLoading) return <Page cards parts className="vv-visit"><Skeleton active /></Page>;
+  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page cards parts className="vv-visit"><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Video and phone visits' }} other={page} /> : page; }
 
   const tools: Tools = { v, set, refresh, run, busy }; const video = v.place === 'video';
   const enter = async (later: boolean) => { setSeat(await takeSeat(id, later)); refresh(); };
@@ -136,10 +136,10 @@ function Visit({ id }: { id: string }) {
   const hold = v.member?.safetyHold ? <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <Link to={`/o/member/${v.member.id}?group=record`}>Safety instructions</Link> }]} /> : null;
   const eventKey = v.appointment.occurrence ? `${v.appointment.id}_${v.appointment.occurrence}` : v.appointment.id;
   // A check-in that still runs after the visit ended stays in sight with its check out: at the expected time somebody is alerted.
-  if (ended) return <Page>{head}{here && <SafetyCheckIn eventId={eventKey} offer={false} />}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
+  if (ended) return <Page cards parts className="vv-visit">{head}{here && <SafetyCheckIn eventId={eventKey} offer={false} />}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
   const waiting = v.seats.filter((s) => s.state === 'waiting'); const live = v.status === 'open';
   return (
-    <Page>{head}{hold}
+    <Page cards parts className="vv-visit">{head}{hold}
       <Columns side={side}>
         {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}

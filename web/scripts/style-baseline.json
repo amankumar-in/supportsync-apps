@@ -143,28 +143,12 @@
   "screen": 2,
   "part": 6
  },
- "src/styles/slot-picker.css": {
-  "size": 9,
-  "space": 6,
-  "width": 3,
-  "columns": 2,
-  "part": 1
- },
  "src/styles/support-now.css": {
   "part": 1
  },
  "src/styles/visit.css": {
   "space": 1,
   "columns": 1
- },
- "src/styles/visits.css": {
-  "color": 9,
-  "shadow": 1,
-  "columns": 10,
-  "screen": 4,
-  "name": 1,
-  "part": 3,
-  "card": 1
  },
  "src/styles/why.css": {
   "part": 1
