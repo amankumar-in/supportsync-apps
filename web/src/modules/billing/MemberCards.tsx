@@ -72,7 +72,7 @@ export function CardsBlock({ setup: s, onAdd, onPlan, canPlan }: { setup: PaySet
   const facts = (p: Plan): Array<[string, ReactNode] | false> => [['Payment', `${money(p.installment)} ${FREQUENCY[p.frequency] ?? ''}`], ['Paid', `${money(p.paid)} of ${money(p.total)}`], p.status === 'active' && (p.retry_on ? ['Retried', formatDate(p.retry_on)] : ['Next payment', p.next_due ? formatDate(p.next_due) : 'None']), Boolean(p.consent_how) && ['Consent', p.consent_how], Boolean(p.end_reason) && ['Ended', p.end_reason]];
   return (
     <>
-      <Panel title="Cards on file" count={cards.length || undefined} extra={s.can_take && <Button size="small" onClick={onAdd}>Add a card</Button>}>
+      <Panel title="Cards on file" count={cards.length || undefined} extra={s.can_take && <Button size="small" onClick={onAdd}>Add card</Button>}>
         {cards.length ? <Rows label="Cards on file" items={cards.map((m) => ({ key: m.id, icon: 'billing', title: m.label, note: `Since ${formatDate(m.consent_at)}${m.consent_how ? `, ${m.consent_how}` : ''}`, actions: s.can_take && <Button size="small" type="text" danger onClick={() => remove(m)}>Remove</Button> }))} /> : <p className="mm-line">None. With a card on file a payment takes one press, and a payment plan can be set up.</p>}
         {oldCards.length > 0 && <Fold title="Removed" summary={`${oldCards.length}`}><Facts items={oldCards.map((m) => [m.label, [m.removed_at && formatDate(m.removed_at), m.removed_reason].filter(Boolean).join(', ')])} /></Fold>}
       </Panel>

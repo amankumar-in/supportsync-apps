@@ -29,7 +29,7 @@ export function SlidingFeeBlock({ memberId, name, onSet, onEnd }: { memberId: st
   return (
     <Panel title={<Term of="sliding" />} extra={now ? <Status tone={STATE[now.state].tone}>{STATE[now.state].text}</Status> : undefined}>
       {now ? <Facts items={facts(now)} /> : <p className="mm-line">None. {name} pays the full charge.</p>}
-      {d.can_edit && d.allowed && <div className="mm-row mm-after"><Button onClick={onSet}>{now ? 'Work it out again' : 'Set a sliding fee'}</Button>{now && <Button type="text" danger onClick={() => onEnd(now)}>End it</Button>}</div>}
+      {d.can_edit && d.allowed && <div className="mm-row mm-after"><Button onClick={onSet}>{now ? 'Work it out again' : 'Set sliding fee'}</Button>{now && <Button type="text" danger onClick={() => onEnd(now)}>End it</Button>}</div>}
       {rest.length > 0 && <Fold title="Earlier" summary={`${rest.length}`}>{rest.map((f) => <Facts key={f.id} items={facts(f)} />)}</Fold>}
     </Panel>
   );

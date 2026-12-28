@@ -60,12 +60,12 @@ function AccountView({ a, around, name }: { a: Account; around?: MoneyAround; na
     ...(l.opening && has(l.owes) && can('billing.request_write_off') ? [{ key: 'w', label: 'Request write-off', onClick: () => setAsk({ writeOff: l }) }] : []), ...(l.opening?.write_off_id && can('billing.write_off') ? [{ key: 'v', label: 'Reverse write-off', onClick: () => setAsk({ unwrite: l }) }] : []),
   ];
   const items = [
-    ...(online && has(owes) ? [{ key: 'l', label: 'Send a payment link', onClick: () => setAsk('link') }, ...(cards.length ? [{ key: 'c', label: 'Charge a card on file', onClick: () => setAsk('charge') }] : [])] : []),
+    ...(online && has(owes) ? [{ key: 'l', label: 'Payment link', onClick: () => setAsk('link') }, ...(cards.length ? [{ key: 'c', label: 'Charge card', onClick: () => setAsk('charge') }] : [])] : []),
     ...(a.can_take && has(credit) ? [{ key: 't', label: 'Transfer credit', onClick: () => setAsk('transfer') }, { key: 'r', label: 'Refund credit', onClick: () => setAsk('refund') }] : []),
     { key: 'p', label: 'Preview statement', onClick: () => setAsk('preview') }, { key: 's', label: 'Superbill', onClick: () => setAsk('superbill') }, { key: 'e', label: 'Good faith estimate', onClick: () => openPaper(`/member-accounts/${id}/estimate/pdf`) }, ...(a.can_take && !a.member.statement_hold ? [{ key: 'h', label: 'Hold statements', onClick: () => setAsk('hold') }] : []),
   ];
   const mayPay = on && a.can_take && !(a.no_credit && !has(a.owes)); // Nothing is owed and no credit may be kept (Medi-Cal): the server refuses a payment, so none is offered.
-  const linkButton = online && <Button onClick={() => setAsk('link')}>Send a payment link</Button>;
+  const linkButton = online && <Button onClick={() => setAsk('link')}>Payment link</Button>;
   const mine = waiting.map((r) => ({ r, step: refunds.data ? refundStep(r, refunds.data) : null })); const toDo = mine.find((x) => x.step); const others = mine.filter((x) => x !== toDo || around?.band);
   const refundAsk = (r: RefundAsk['refund'], step: 'decide' | 'pay') => setAsk({ refundStep: { kind: step, refund: r } });
   // One thing to do: first what the plans wait for, then a refund that waits for this person, then the money the member owes.
