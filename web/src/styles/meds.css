@@ -49,6 +49,7 @@
 .md-people button.is-on { background: var(--ss-selected); }
 .md-people button:focus-visible, .md-done:focus-visible, .md-cell:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 .md-member h2 { margin: 0; font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); }
+.md-member .md-who { margin-inline-start: calc(var(--ss-12) * -1); font: inherit; }
 .md-doses .pg-section { margin-top: var(--ss-24); }
 .md-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, max-content); gap: var(--ss-12); align-items: start; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); } /* own: a dose: its time, the medication, what to do */
 .md-row:last-child { border-bottom: 0; }

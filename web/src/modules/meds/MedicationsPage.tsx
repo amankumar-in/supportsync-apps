@@ -34,7 +34,7 @@ export function MedicationsPage() {
   const main = ['pass', 'orders'].includes(tab) && can('med_order.create') ? { label: 'New order', key: 'order' as const } : tab === 'stored' && can('meds.give') ? { label: 'Receive', key: 'receive' as const } : tab === 'counts' && can('meds.give') ? { label: 'Start count', key: 'count' as const } : null;
   return (
     <PartsFrame title="Medications" by="tab" views={views} count={{ confirm: n }} bare
-      actions={<><MoreActions items={settings ? [{ key: 'settings', label: <Link to="/admin/medications">Medication settings</Link> }] : []} />{main && <Button type="primary" onClick={() => setAdding(main.key)}>{main.label}</Button>}</>}>
+      actions={<><MoreActions items={settings ? [{ key: 'settings', label: <Link to="/admin/medications">Medication settings</Link> }] : []} />{main && <Button type={tab === 'pass' ? 'default' : 'primary'} className={tab === 'pass' ? 'pg-later' : undefined} onClick={() => setAdding(main.key)}>{main.label}</Button>}</>}>
       {tab === 'orders' ? <section className="pg-sheet pg-rows"><ObjectListPage object="med_order" embedded noCreate /></section> : tab === 'stored' ? <StoredList /> : tab === 'counts' ? <section className="pg-sheet"><Counts canManage={can('meds.manage')} /></section> : tab === 'confirm' ? <section className="pg-sheet"><ToConfirm /></section> : tab === 'reports' ? <Reports /> : <MedPass programs={programs} />}
       {adding === 'order' && <MedOrderDrawer onClose={() => setAdding(null)} onSaved={(r) => navigate(`/medications/orders/${r.id}`)} />}
       {adding === 'receive' && <ReceiveDrawer programs={programs} onClose={() => setAdding(null)} onSaved={(r) => navigate(`/medications/stored/${r.id}`)} />}

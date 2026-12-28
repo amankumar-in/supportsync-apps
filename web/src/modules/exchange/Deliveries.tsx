@@ -43,7 +43,7 @@ export const SendMenu = ({ items, name }: { items: Array<{ key: string; label: s
 export function DeliveryList({ options }: { options: Options }) {
   const query = useSends({ open: true }); const steps = useSendSteps(options);
   return <Loaded query={query} title="Could not load deliveries">{({ sends }) => <>
-    <DataTable<Send> rowKey="id" dataSource={sends} scroll={{ x: 'max-content' }} opens={{ to: (s) => paths.file(s.file_id) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Health plan', 'Problem', 'Owner']} locale={{ emptyText: <Nothing title="No deliveries need attention" /> }}
+    <DataTable<Send> className="pg-rows" rowKey="id" dataSource={sends} scroll={{ x: 'max-content' }} opens={{ to: (s) => paths.file(s.file_id) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Health plan', 'Problem', 'Owner']} locale={{ emptyText: <Nothing sign="check" title="No deliveries need attention" /> }}
       columns={[
         { title: 'File', key: 'f', render: (_, s) => <><b>{s.kind}</b><span className="bl-under">{s.number}</span></> }, { title: 'Health plan', key: 'p', render: (_, s) => s.payer },
         { title: 'Status', key: 's', render: (_, s) => <><SendState send={s} />{s.next_try_at && <span className="bl-under">Next try {formatDateTime(s.next_try_at)}</span>}</> },

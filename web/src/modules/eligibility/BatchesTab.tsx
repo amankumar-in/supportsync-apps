@@ -11,7 +11,7 @@ import type { Filter, RecordRow } from '../../lib/types';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
 import { recordPath } from '../../platform/FieldValue';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Facts, Lead, MoreActions, Nothing, Notice, Status } from '../../ui/Page';
+import { Lead, MoreActions, Nothing, Notice, Status, Sums } from '../../ui/Page';
 import { act as actOn } from '../cards/data';
 import { BatchFiles } from './BatchFiles';
 import { useBatch, useEligibilityOptions, useEligibilityRefresh } from './data';
@@ -87,7 +87,7 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
   };
 
   return (
-    <Drawer title="Batch eligibility check" open={open} onClose={onClose} size={kind === 'members' ? 960 : 640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Start checks</Button></div>}>
+    <Drawer title="Check many members" open={open} onClose={onClose} size={kind === 'members' ? 960 : 640} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Start checks</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ kind: initialKind }}>
         <Form.Item required name="kind" label="Members"><Choose options={[{ value: 'unverified', label: 'Not checked recently', note: 'Active coverage with no check in the last days' }, { value: 'members', label: 'Selected members' }, { value: 'appointments', label: 'With an upcoming appointment' }, { value: 'monthly', label: 'All with active coverage', note: options.data?.settings.monthlyRecheck ? 'Also runs automatically once a month' : undefined }]} /></Form.Item>
@@ -142,17 +142,17 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
       {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !batch ? <Nothing title="This run could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, '')}</Nothing> : <>
         <Lead icon={!finished ? 'clock' : batch.failed_count ? 'warning' : 'ok'} tone={!finished ? undefined : batch.failed_count ? 'warn' : 'good'} title={batch.status === 'cancelled' ? `Stopped after ${data.progress.done} of ${data.progress.total}` : !finished && !['queued', 'running'].includes(batch.status) ? `${count(withPayer, 'member')} waiting for the payer’s answer` : !finished ? `${data.progress.done} of ${data.progress.total} checked` : batch.failed_count ? `${count(batch.failed_count, 'member')} without an answer` : batch.total === 0 ? 'No members to check' : `${count(batch.total, 'member')} checked`}
           actions={<><MoreActions items={[...(save ? [{ key: 'csv', label: 'Export results', onClick: exportRows }] : []), { key: 'record', label: <Link to={`/o/eligibility_batch/${batch.id}?record=1`}>All fields and files</Link> }, ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: withPayer ? `${count(waiting, 'member')} not asked about yet will be left out. Answers already asked for are still recorded.` : `${count(waiting, 'member')} not yet checked will be skipped.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
-          {[batch.title || batchKindLabel(batch.kind), `Date of service ${formatDate(batch.service_date)}`, formatDateTime(batch.started_at ?? batch.created_at)].join(' · ')}
+          <span className="pg-who">{[batch.title || batchKindLabel(batch.kind), `Date of service ${formatDate(batch.service_date)}`, `Started ${formatDateTime(batch.started_at ?? batch.created_at)}`].map((x) => <span key={x} className="ss-keep">{x}</span>)}</span>
           {!finished && <Progress percent={data.progress.percent} showInfo={false} aria-label="Progress" />}
         </Lead>
-        <Facts items={[['Active', String(batch.active_count ?? 0)], ['Inactive', String(batch.inactive_count ?? 0)], ['Not found', String(batch.not_found_count ?? 0)], ['No answer', String(batch.failed_count ?? 0)], ['Could not be checked', String(batch.skipped_count ?? 0)], ['Changed since the last check', String(batch.changed_count ?? 0)]]} />
-        <div className="elig-show"><Choose view label="Show" value={show} onChange={(v) => { setShow(String(v)); setPicked([]); }} options={[{ value: 'all', label: `All ${counts.all}` }, { value: 'problems', label: `To follow up ${open.length}` }, { value: 'changed', label: `Changed ${counts.changed}` }]} />{picked.length > 0 && can('task.create') && <Button size="small" onClick={() => setAssigning(true)}>Add {count(picked.length, 'follow-up task')}</Button>}</div>
-        <DataTable<BatchItem> opens={{ run: (item) => onOpenCheck(item.check_id!), when: (item) => Boolean(item.check_id) }} cards={['Result', 'Answer']} size="middle" rowKey="member_id" dataSource={shown} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No members" /> }}
+        <Sums of={[['Active', batch.active_count ?? 0], (batch.inactive_count ?? 0) > 0 && ['Inactive', batch.inactive_count, 'bad'], (batch.not_found_count ?? 0) > 0 && ['Not found', batch.not_found_count], (batch.failed_count ?? 0) > 0 && ['No answer', batch.failed_count, 'bad'], (batch.skipped_count ?? 0) > 0 && ['Not checked', batch.skipped_count, 'bad'], (batch.changed_count ?? 0) > 0 && ['Changed since last check', batch.changed_count]]} />
+        <div className="ss-list-toolbar"><Choose view label="Show" value={show} onChange={(v) => { setShow(String(v)); setPicked([]); }} options={[{ value: 'all', label: `All ${counts.all}` }, { value: 'problems', label: `To follow up ${open.length}` }, { value: 'changed', label: `Changed ${counts.changed}` }]} />{picked.length > 0 && can('task.create') && <Button size="small" onClick={() => setAssigning(true)}>Add {count(picked.length, 'follow-up task')}</Button>}</div>
+        <DataTable<BatchItem> className="pg-rows" opens={{ run: (item) => onOpenCheck(item.check_id!), when: (item) => Boolean(item.check_id) }} cards={['Result', 'Details']} rowKey="member_id" dataSource={shown} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No members" /> }}
           rowSelection={can('task.create') ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined}
           columns={[
-            { title: 'Member', render: (_, item) => (can('member.view') ? <Link to={recordPath('member', item.member_id)}><strong>{item.member_name}</strong></Link> : <strong>{item.member_name}</strong>) },
+            { title: 'Member', render: (_, item) => (can('member.view') && !item.check_id ? <Link className="ss-row-link" to={recordPath('member', item.member_id)}>{item.member_name}</Link> : <strong>{item.member_name}</strong>) },
             { title: 'Result', render: (_, item) => (item.result ? <StatusTag status={item.result} /> : <Status tone={item.state === 'failed' ? 'warn' : 'none'}>{STATE_WORDS[item.state]}</Status>) },
-            { title: 'Details', render: (_, item) => <>{more(item.message)}{item.changed && <> <Status tone="warn">Changed</Status></>}</> },
+            { title: 'Details', render: (_, item) => [item.result === 'not_found' ? '' : more(item.message), item.changed && 'changed since the last check'].filter(Boolean).join(', ').replace(/^c/, 'C') || null },
           ]} />
         <BatchFiles batchId={batch.id} files={data.files} messages={data.messages} mayRun={can('eligibility.run')} onChanged={() => { void refetch(); refresh(); }} />
       </>}
@@ -178,13 +178,12 @@ export function BatchesTab({ startKind, onStartHandled, batchId, onOpenBatch, on
 
   return (
     <>
-      <div className="elig-show">{can('eligibility.run') && <Button type="primary" onClick={() => setStarting('unverified')}>Batch eligibility check</Button>}</div>
-      {list.error ? <Nothing title="Runs could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{errorText(list.error, '')}</Nothing> : <DataTable<Batch> opens={{ run: (row) => onOpenBatch(row.id), to: (row) => `/eligibility?tab=batches&batch=${row.id}` }} cards={['Status', 'Started']}
-        rowKey="id" size="middle" loading={list.isLoading} dataSource={list.data?.records ?? []} pagination={{ current: page, pageSize: 20, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No runs" /> }}
+      {list.error ? <Nothing title="Runs could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{errorText(list.error, '')}</Nothing> : <DataTable<Batch> className="pg-rows" opens={{ run: (row) => onOpenBatch(row.id), to: (row) => `/eligibility?tab=batches&batch=${row.id}` }} cards={['Status', 'Started']}
+        rowKey="id" size="middle" loading={list.isLoading} dataSource={list.data?.records ?? []} pagination={{ current: page, pageSize: 20, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing sign="check" title="No runs" /> }}
         columns={[
-          { title: 'Run', render: (_, row) => <><strong>{row.title || batchKindLabel(row.kind)}</strong><div>{row.number}</div></> }, { title: 'Status', dataIndex: 'status', render: (v: string, row) => <><BatchStatusTag status={v} />{['queued', 'running'].includes(v) && <div>{row.done ?? 0} of {row.total ?? 0}</div>}</> },
-          { title: 'Members', dataIndex: 'total', align: 'right' }, { title: 'Active', dataIndex: 'active_count', align: 'right' }, { title: 'No answer', dataIndex: 'failed_count', align: 'right', render: (v: number) => v || null }, { title: 'Changed', dataIndex: 'changed_count', align: 'right', render: (v: number) => v || null },
-          { title: 'Date of service', dataIndex: 'service_date', render: (v: string) => formatDate(v) }, { title: 'Started', render: (_, row) => <>{formatDateTime(row.started_at ?? row.created_at)}<div>{(row.criteria as { automatic?: boolean } | null)?.automatic || !row.requested_by ? 'SupportSync (automatic)' : personName(row.requested_by)}</div></> },
+          { title: 'Run', render: (_, row) => <><strong>{row.title || batchKindLabel(row.kind)}</strong><span className="bl-under">{row.number}</span></> }, { title: 'Status', dataIndex: 'status', render: (v: string, row) => <><BatchStatusTag status={v} />{['queued', 'running'].includes(v) && <span className="bl-under">{row.done ?? 0} of {row.total ?? 0}</span>}</> },
+          { title: 'Members', dataIndex: 'total', align: 'right' }, { title: 'Active', dataIndex: 'active_count', align: 'right' }, { title: 'No answer', dataIndex: 'failed_count', align: 'right', render: (v: number) => v || null }, { title: 'Changes', dataIndex: 'changed_count', align: 'right', render: (v: number) => v || null },
+          { title: 'Date of service', dataIndex: 'service_date', render: (v: string) => formatDate(v) }, { title: 'Started', render: (_, row) => <>{formatDateTime(row.started_at ?? row.created_at)}<span className="bl-under">{(row.criteria as { automatic?: boolean } | null)?.automatic || !row.requested_by ? 'SupportSync (automatic)' : personName(row.requested_by)}</span></> },
         ]} />}
       <StartBatch open={Boolean(starting)} kind={starting ?? 'unverified'} onClose={() => setStarting(null)} onStarted={(batch) => { refresh(); onOpenBatch(batch.id); }} />
       <BatchDrawer batchId={batchId} onClose={() => onOpenBatch(null)} onOpenCheck={onOpenCheck} />

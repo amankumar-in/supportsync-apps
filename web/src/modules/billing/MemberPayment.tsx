@@ -85,7 +85,7 @@ export function ReceiptPanel({ receipt, onClose, canTake }: { receipt: Receipt; 
 export function ReceiptTable({ rows, loading, onOpen, own, empty }: { rows: Receipt[]; loading?: boolean; onOpen: (r: Receipt) => void; own?: boolean; empty: string }) {
   const { personName } = useMeta(); const pick = usePickLabel();
   return (
-    <DataTable<Receipt> opens={{ run: onOpen }} rowKey="id" loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Receipt', 'Received', 'Amount', 'Status']} pagination={{ pageSize: own ? 10 : 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'receipt') }} locale={{ emptyText: <Nothing title={empty} /> }} columns={[
+    <DataTable<Receipt> className="pg-rows" opens={{ run: onOpen }} rowKey="id" loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Receipt', 'Received', 'Amount', 'Status']} pagination={{ pageSize: own ? 10 : 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'receipt') }} locale={{ emptyText: <Nothing sign={own ? undefined : 'check'} title={empty} /> }} columns={[
       ...(own ? [] : [{ title: 'Member', key: 'm', render: (_: unknown, r: Receipt) => <b className="ss-keep">{r.member_name}</b> }]), { title: 'Receipt', key: 'n', render: (_, r) => (own ? <b className="ss-keep">{r.number}</b> : r.number) }, { title: 'Received', key: 'd', render: (_, r) => <span className="ss-keep">{formatDate(r.received_on)}</span> }, { title: 'Payment method', key: 'h', render: (_, r) => [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ') },
       ...(own ? [] : [{ title: 'Received by', key: 'b', render: (_: unknown, r: Receipt) => (r.received_by ? personName(r.received_by) : 'Paid online') }]), { title: 'Status', key: 's', render: (_, r) => <PickTag list="receipt_status" value={r.status} /> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong muted={r.status === 'voided'} /> },
     ]} />
@@ -101,7 +101,7 @@ export function ReceiptsTab({ filters, canTake }: { filters: Filters; canTake: b
         <DateRange filters={filters} words="Received" label="Date received" /><PickFilter filters={filters} name="method" label="Payment method" options={options('receipt_method')} /><PickFilter filters={filters} name="status" label="Status" options={options('receipt_status')} />
       </Toolbar>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load receipts" /> : <>
-        {q.data && q.data.count > 0 && <div className="bl-totals ss-gap-bottom"><Facts items={[['Receipts', formatNumber(q.data.count)], ['Total without voided', money(q.data.total)]]} /></div>}
+        {q.data && q.data.count > 0 && <div className="bl-totals ss-gap-bottom"><Facts items={[['Receipts', formatNumber(q.data.count)], ['Total received', money(q.data.total)]]} /></div>}
         <ReceiptTable rows={q.data?.receipts ?? []} loading={q.isLoading} onOpen={setOpen} empty={asked.size ? 'Nothing found' : 'No receipts yet'} />
       </>}
       {open && <ReceiptPanel receipt={open} onClose={() => setOpen(null)} canTake={canTake} />}

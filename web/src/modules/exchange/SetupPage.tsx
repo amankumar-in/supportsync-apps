@@ -12,7 +12,8 @@ import { UserInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Fold, Folds, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
-import { States, useUnsavedView } from '../../platform/Views';
+import { useUnsavedView } from '../../platform/Views';
+import { States } from '../billing/PaymentsFrame';
 import { ExchangeFrame } from './Frame';
 import '../../styles/exchange.css';
 import { count, errorText, FormDialog, FormError, Loaded, NoAccess, required } from '../billing/shared';
@@ -27,8 +28,8 @@ export function FileSetup() {
   if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
   const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'plans'; const close = () => { setAdding(null); if (newFor) setParams((now) => { const next = new URLSearchParams(now); next.delete('newFor'); return next; }, { replace: true }); };
   return (
-    <ExchangeFrame actions={tab === 'plans' && o?.can.createSetup ? <Button type="primary" onClick={() => setAdding('setup')}>Add plan setup</Button> : tab === 'connections' && can('exchange_connection.create') ? <Button type="primary" onClick={() => setAdding('connection')}>Add connection</Button> : undefined}>
-      <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'plans', label: 'Plans' }, { value: 'rules', label: 'Rules' }, Boolean(o?.can.seeConnections) && { value: 'connections', label: 'Connections' }, { value: 'layout', label: 'State layout' }]} /></div>
+    <ExchangeFrame bare={tab === 'rules'} actions={tab === 'plans' && o?.can.createSetup ? <Button type="primary" onClick={() => setAdding('setup')}>Add plan setup</Button> : tab === 'connections' && can('exchange_connection.create') ? <Button type="primary" onClick={() => setAdding('connection')}>Add connection</Button> : undefined}>
+      <States value={tab} options={[{ value: 'plans', label: 'Plans' }, { value: 'rules', label: 'Rules' }, Boolean(o?.can.seeConnections) && { value: 'connections', label: 'Connections' }, { value: 'layout', label: 'State layout' }]} />
       <Loaded query={options} rows={6} title="Could not load the setup">{(d) => <>{tab === 'plans' && <Plans options={d} />}{tab === 'rules' && <Rules options={d} />}{tab === 'connections' && d.can.seeConnections && <Connections options={d} />}{tab === 'layout' && <StateLayout />}</>}</Loaded>
       {o && adding === 'setup' && <AddSetup options={o} payer={newFor} onClose={close} />}
       {adding === 'connection' && <RecordForm object="exchange_connection" open defaults={{ route: 'sftp', usage: 'T' }} title="Add connection" onClose={close} onSaved={(r: { id: string }) => { refresh(); void navigate(paths.connection(r.id)); }} />}
@@ -37,10 +38,10 @@ export function FileSetup() {
 }
 
 function Plans({ options }: { options: Options }) {
-  const plan = (id: string | null) => options.payers.find((p) => p.id === id)?.name;
-  return <DataTable<ProfileOption> rowKey="id" dataSource={options.profiles} opens={{ to: (p) => paths.plan(p.id) }} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Files', 'Confirmed on']} locale={{ emptyText: <Nothing title="No plan setups" /> }} columns={[
+  const dated = options.profiles.some((p) => p.confirmed_on); const plan = (id: string | null) => options.payers.find((p) => p.id === id)?.name;
+  return <DataTable<ProfileOption> className="pg-rows" rowKey="id" dataSource={options.profiles} opens={{ to: (p) => paths.plan(p.id) }} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Files', 'Confirmed on']} locale={{ emptyText: <Nothing sign="file" title="No plan setups" /> }} columns={[
     { title: 'Setup', key: 'n', render: (_, p) => <><b>{p.name}</b><span className="bl-under">{plan(p.payer_id) ?? 'For all plans'}</span></> }, { title: 'Status', key: 's', render: (_, p) => <ProfileTag status={p.status} /> },
-    { title: 'Files', key: 'f', render: (_, p) => <span className="bl-needs">{p.enabled.map((k) => nameOf(options, k)).join(', ')}</span> }, { title: 'Confirmed on', key: 'c', render: (_, p) => formatDate(p.confirmed_on) },
+    { title: 'Files', key: 'f', render: (_, p) => <span title={p.enabled.map((k) => nameOf(options, k)).join(', ')}>{count(p.enabled.length, 'file type')}</span> }, ...(dated ? [{ title: 'Confirmed on', key: 'c', render: (_: unknown, p: ProfileOption) => formatDate(p.confirmed_on) }] : []),
   ]} />;
 }
 
@@ -75,17 +76,17 @@ function RulesForm({ options, settings, canEdit }: { options: Options; settings:
     setBusy(true); setError(null);
     try { await api('/api/exchange/settings', { method: 'PUT', json: { ...v, taskAssigneeId: v.taskAssigneeId ?? null, backupId: v.backupId ?? null, ackDays: clean(v.ackDays), repeatReferralStatus: clean(v.repeatReferralStatus), csServiceByProgram: clean(v.csServiceByProgram), crosswalks: { outreachMethod: nulls(v.crosswalks?.outreachMethod), interactionMethod: nulls(v.crosswalks?.interactionMethod) } } }); message.success('Saved'); setTouched(false); refresh(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
-  const days = (name: string, label: string, min: number, max: number, extra?: string) => <Form.Item name={name} label={label} extra={extra} rules={[required(label)]}><InputNumber min={min} max={max} precision={0} className="ss-full" /></Form.Item>;
+  const number = (name: string, label: string, unit: string | undefined, min: number, max: number, extra?: string) => <Form.Item name={name} label={label} extra={extra} rules={[required(label)]}><InputNumber min={min} max={max} precision={0} suffix={unit} className="exch-number" /></Form.Item>;
   return (
-    <Form form={form} layout="vertical" requiredMark="optional" disabled={!canEdit} initialValues={settings} onValuesChange={() => setTouched(true)} onFinish={(v) => void save(v as Partial<Settings>)}>
+    <Form form={form} className="pg-main" layout="vertical" requiredMark="optional" disabled={!canEdit} initialValues={settings} onValuesChange={() => setTouched(true)} onFinish={(v) => void save(v as Partial<Settings>)}>
       <Section title="Approval and tasks">
         <Form.Item name="requireSecondApprover" label="Require second approval" valuePropName="checked"><Switch /></Form.Item>
         <div className="bl-form-row"><Form.Item name="taskAssigneeId" label="Assign tasks to"><UserInput /></Form.Item><Form.Item name="backupId" label="Backup"><UserInput /></Form.Item></div>
-        <div className="bl-form-row">{days('reminderDays', 'Reminder before a file is due (days)', 1, 30)}{days('inboundGraceDays', 'Late file task after (business days)', 0, 30)}</div>
-        <div className="bl-form-row">{days('reviewScore', 'Minimum match score', 40, 100)}{days('maxFileMb', 'Maximum file size (MB)', 1, 50)}</div>
+        <div className="bl-form-row">{number('reminderDays', 'Reminder before a file is due', 'days', 1, 30)}{number('inboundGraceDays', 'Late file task after', 'business days', 0, 30)}</div>
+        <div className="bl-form-row">{number('reviewScore', 'Minimum score for a possible match', 'of 100', 40, 100, 'Members with this score or more are offered as possible matches.')}{number('maxFileMb', 'Maximum file size', 'MB', 1, 50)}</div>
       </Section>
-      {plans.length > 0 && <Section title="Plans">{plans.map((p) => <div className="bl-form-row" key={p.id}>
-        <Form.Item name={['ackDays', p.id]} label={`${p.name}: days to confirm a file`}><InputNumber min={1} max={60} precision={0} placeholder="Not confirmed" className="ss-full" /></Form.Item>
+      {plans.length > 0 && <Section title="By health plan">{plans.map((p) => <div className="bl-form-row" key={p.id}>
+        <Form.Item name={['ackDays', p.id]} label={`${p.name}: time to confirm a file`}><InputNumber min={1} max={60} precision={0} placeholder="Not confirmed" suffix="days" className="exch-number" /></Form.Item>
         <Form.Item name={['repeatReferralStatus', p.id]} label={`${p.name}: repeat an unchanged referral status`} valuePropName="checked"><Switch /></Form.Item></div>)}</Section>}
       <Section title="Contact methods in files">
         {methods.map((m) => <div className="bl-form-row" key={m.value}>
@@ -94,7 +95,7 @@ function RulesForm({ options, settings, canEdit }: { options: Options; settings:
       </Section>
       {cs.length > 0 && <Section title="Community Supports services">{cs.map((p) => <Form.Item key={p.id} name={['csServiceByProgram', p.id]} label={p.name}><Select allowClear placeholder="Select" showSearch={searchBox(services.length)} options={services} /></Form.Item>)}</Section>}
       <FormError>{error}</FormError>
-      {canEdit && <Button type="primary" htmlType="submit" loading={busy}>Save</Button>}
+      {canEdit && <Button className="exch-save" type="primary" htmlType="submit" loading={busy}>Save</Button>}
     </Form>
   );
 }
@@ -104,7 +105,7 @@ interface Partners { payers: Array<{ payerId: string; payer: string; transaction
 function Connections({ options }: { options: Options }) {
   const { option } = useMeta(); const query = useQuery({ queryKey: ['edi', 'partners'], queryFn: () => api<Partners>('/api/edi/partners') }); const label = (list: string, v: string | null) => (v ? option(list, v)?.label ?? v : '');
   return <>
-    <DataTable<ConnectionOption> rowKey="id" dataSource={options.connections} opens={{ to: (c) => paths.connection(c.id) }} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Method', 'Sending']} locale={{ emptyText: <Nothing title="No connections" /> }} columns={[
+    <DataTable<ConnectionOption> className="pg-rows" rowKey="id" dataSource={options.connections} opens={{ to: (c) => paths.connection(c.id) }} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Method', 'Sending']} locale={{ emptyText: <Nothing sign="link" title="No connections" /> }} columns={[
       { title: 'Connection', key: 'n', render: (_, c) => <><b>{c.name}</b><span className="bl-under">{options.payers.find((p) => p.id === c.payer_id)?.name}</span></> }, { title: 'Method', key: 'm', render: (_, c) => label('edi_route', c.route) },
       { title: 'Status', key: 's', render: (_, c) => (c.status === 'inactive' ? <Status tone="none">Inactive</Status> : c.offered_fingerprint ? <Status tone="warn">New fingerprint</Status> : c.last_test_ok ? <Status tone="good">Test passed</Status> : c.last_tested_at ? <Status tone="bad">Test failed</Status> : <Status tone="none">Not tested</Status>) },
       { title: 'Sending', key: 'x', render: (_, c) => label('exchange_plan_send', c.send_plan_files ?? 'off') }, { title: 'Last test', key: 't', render: (_, c) => formatDateTime(c.last_tested_at) },
@@ -125,7 +126,7 @@ function StateLayout() {
   return <Loaded query={query} rows={8} title="Could not load the state layout">{(d) => <>
     <Notice of={[{ tone: 'info', title: file?.sourceTitle ?? '', why: file?.cadenceAsPrinted }]} />
     <div className="ss-list-toolbar"><Select aria-label="File type" value={kind} onChange={setKind} options={d.files.map((f) => ({ value: f.id, label: f.name }))} /><Input className="ss-list-search" allowClear placeholder="Column, code or list" aria-label="Search columns" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    <DataTable<SchemaColumn> rowKey="id" opens={null} dataSource={columns} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Requirement', 'Format']} locale={{ emptyText: <Nothing title="No columns found" /> }} columns={[
+    <DataTable<SchemaColumn> className="pg-rows" rowKey="id" opens={null} dataSource={columns} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Requirement', 'Format']} locale={{ emptyText: <Nothing title="No columns found" /> }} columns={[
       { title: 'Column', key: 'c', render: (_, c) => <><b className="bl-needs">{c.label}</b><span className="bl-under">{c.id}</span></> }, { title: 'Requirement', key: 'r', render: (_, c) => <><Status tone={c.requirement === 'Yes' ? 'bad' : c.requirement === 'Conditional' ? 'warn' : 'none'}>{c.requirementLabel}</Status>{c.conditionText && <span className="bl-under bl-wrap">When {c.conditionText}</span>}</> },
       { title: 'Format', key: 'f', render: (_, c) => <><span className="bl-needs">{c.codes ? (d.codeLists[c.codes] ?? []).map((x) => (x.code === x.meaning ? x.code : `${x.code} ${x.meaning}`)).join('; ') : c.formatText}</span></> }, { title: 'Page', key: 'p', align: 'right', render: (_, c) => c.page }]} />
   </>}</Loaded>;

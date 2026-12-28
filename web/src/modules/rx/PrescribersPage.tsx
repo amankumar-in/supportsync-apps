@@ -9,7 +9,7 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
-import { MoreActions, Nothing, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Notice, Status } from '../../ui/Page';
 import { ReasonDialog } from './parts';
 import { act, problem } from './types';
 import '../../styles/rx.css';
@@ -25,22 +25,22 @@ export function AccessView() {
   const d = q.data;
   const grant = async (p: Prescriber) => { try { await act('grant_controlled_access', { access_id: p.access!.id }); void message.success('Access granted'); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const creds = (p: Prescriber, type: string) => p.credentials.filter((c) => c.type === type);
-  const lines = (list: Credential[]) => (list.length ? <ul className="rx-plain l-list">{list.map((c) => <li key={c.id} className={c.expired ? 'rx-late' : undefined}>{[c.number, c.location, c.expires_on ? `${c.expired ? 'expired' : 'expires'} ${formatDate(c.expires_on)}` : 'no expiration date', c.verified ? null : 'not verified'].filter(Boolean).join(' · ')}</li>)}</ul> : 'None on file');
+  const lines = (list: Credential[]) => (list.length ? <ul className="rx-plain l-list">{list.map((c) => <li key={c.id} className={c.expired ? 'rx-late' : undefined}>{[c.number, c.location, c.expires_on ? `${c.expired ? 'expired' : 'expires'} ${formatDate(c.expires_on).replace(/ /g, '\u00a0')}` : 'no expiration date', c.verified ? null : 'not verified'].filter(Boolean).join(', ')}</li>)}</ul> : 'None on file');
   return (
-    <RxFrame>
+    <RxFrame notice={<Notice of={[Boolean(d) && { tone: 'info', title: 'Electronic prescribing of controlled substances is not certified', why: 'The third-party audit under 21 CFR 1311 is missing.' }]} />}>
       {!d ? <Skeleton active /> : <><DataTable<Prescriber> className="pg-rows rx-access" rowKey="id" dataSource={d.prescribers} opens={null} pagination={false} cards={['Access']} locale={{ emptyText: 'No prescribers' }} columns={[
         { title: 'Prescriber', render: (_, p) => <strong>{p.name}</strong> },
         { title: 'Access', render: (_, p) => (!p.access || p.access.status === 'revoked' ? <Status tone="none">{p.access ? 'Revoked' : 'Not set up'}</Status> : p.access.status === 'pending' ? <Status tone="warn">Pending approval</Status> : <Status tone="good">Active</Status>) },
         { title: 'Identity proofing', render: (_, p) => (p.access && p.access.status !== 'revoked' ? [formatDate(p.access.proofed_on), p.access.requested_by_name].filter(Boolean).join(' · ') : 'Not recorded') },
-        { title: 'Two-step verification', render: (_, p) => (p.two_step ? 'On' : 'Off') },
-        { title: 'DEA registration', render: (_, p) => lines(creds(p, 'dea')) },
-        { title: 'State license', render: (_, p) => lines(creds(p, 'professional_license')) },
+        { title: 'Two-step', render: (_, p) => (p.two_step ? 'On' : 'Off') },
+        { title: 'DEA', render: (_, p) => lines(creds(p, 'dea')) },
+        { title: 'State license', render: (_, p) => <div>{lines(creds(p, 'professional_license'))}{can('workforce.manage') && <Link to="/workforce/credentials">Open credentials</Link>}</div> },
         { title: <span className="ss-sr-only">Actions</span>, key: 'act', align: 'right' as const, render: (_, p) => {
           if (!d.can_manage || p.id === d.me) return null; const a = p.access;
           if (!a || a.status === 'revoked') return <span className="pg-line-do"><Button data-saves onClick={() => setProofing(p)}>Record identity proofing</Button></span>;
           return <span className="pg-line-do">{a.status === 'pending' && a.requested_by !== d.me && <Button onClick={() => void grant(p)}>Grant access</Button>}<MoreActions items={[{ key: 'revoke', label: 'Revoke access', danger: true, onClick: () => setRevoking(p) }]} /></span>;
         } },
-      ]} /><p className="l-quiet l-small ss-gap-top">{can('workforce.manage') && <>DEA registrations and state licenses are kept under <Link to="/workforce/credentials">Credentials</Link>. </>}Electronic prescribing of controlled substances has not been audited or certified by a third party (21&nbsp;CFR&nbsp;1311).</p></>}
+      ]} /></>}
       {proofing && <Proofing person={proofing} onClose={() => setProofing(null)} />}
       {revoking && <ReasonDialog title={`Revoke access for ${revoking.name}`} ok="Revoke access" danger onClose={() => setRevoking(null)} run={async (v) => { await act('revoke_controlled_access', { access_id: revoking.access!.id, reason: v.reason }); await q.refetch(); }} />}
     </RxFrame>

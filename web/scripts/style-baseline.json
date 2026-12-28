@@ -59,13 +59,6 @@
   "screen": 2,
   "part": 2
  },
- "src/styles/eligibility.css": {
-  "size": 6,
-  "family": 2,
-  "columns": 1,
-  "screen": 3,
-  "part": 3
- },
  "src/styles/export.css": {
   "space": 1,
   "screen": 1

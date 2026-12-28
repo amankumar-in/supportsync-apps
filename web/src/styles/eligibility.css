@@ -1,23 +1,15 @@
 /* Eligibility screens. Colours come from Ant Design tokens so light and dark both work. */
 
-/* Layout helpers */
-.elig-stack { display: flex; flex-direction: column; gap: var(--ss-12); min-width: 0; }
 .elig-list { margin: 0; padding-inline-start: var(--ss-20); display: grid; gap: var(--ss-4); }
-.elig-form-row { display: flex; gap: var(--ss-12); flex-wrap: wrap; }
-.elig-form-row > .ant-form-item { min-width: var(--ss-w-180); }
-.elig-grow { flex: 1; }
-.elig-kind-group.ant-radio-group { display: grid; gap: var(--ss-8); }
 
 .elig-raw-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); margin-bottom: var(--ss-4); }
-.elig-raw-text { margin: 0; padding: var(--ss-8) var(--ss-8); max-height: 280px; overflow: auto; font-size: var(--ss-text-tag); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ant-color-fill-quaternary); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); color: var(--ant-color-text); }
+.elig-raw-text { margin: 0; padding: var(--ss-8) var(--ss-8); max-height: var(--ss-w-280); overflow: auto; font-size: var(--ss-text-tag); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ant-color-fill-quaternary); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); color: var(--ant-color-text); }
 
 /* The question: fields in a row, the button at their end */
-.elig-ask { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); align-items: start; padding-bottom: var(--ss-8); margin-bottom: var(--ss-24); border-bottom: 1px solid var(--ss-line); }
+.elig-ask { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); align-items: start; }
 .elig-ask > .elig-go { grid-column: 1 / -1; }
 .elig-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
 .elig-two > .is-wide { grid-column: 1 / -1; }
-.elig-show { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-bottom: var(--ss-16); }
-.elig-show > a { margin-inline-start: auto; }
 .elig-source button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .elig-source button { text-decoration: underline; }
 .elig-none { color: var(--ant-color-text-secondary); }
@@ -28,45 +20,14 @@
 .elig-checks li > * > span:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-4) var(--ss-8); }
 .elig-checks small { color: var(--ant-color-text-secondary); }
 
-/* Lists and filters */
-.elig-filters { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; margin-bottom: var(--ss-12); }
-.elig-filter-search { width: var(--ss-w-170); }
-.elig-filter { width: var(--ss-w-200); min-width: 0; }
-.elig-filter-range { width: var(--ss-w-260); }
-.elig-row { cursor: pointer; }
-.elig-link-button.ant-btn { padding: 0; height: auto; font-weight: var(--ss-weight-medium); }
+/* Choosing members for a run */
 .elig-picker-search { flex: 1; min-width: var(--ss-w-200); }
 .elig-picker-status { width: var(--ss-w-170); }
-.elig-batch-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-12); flex-wrap: wrap; }
-.elig-batch-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ss-12); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
-.elig-batch-stats .ant-statistic-content { font-size: var(--ss-text-lead); font-variant-numeric: tabular-nums; }
-.elig-batch-actions { display: flex; gap: var(--ss-8); flex-wrap: wrap; }
-.elig-batch-filter.ant-segmented { max-width: 100%; overflow-x: auto; }
-.elig-batch-message { display: inline-flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; max-width: var(--ss-w-420); white-space: normal; }
-.elig-batch-progress.ant-progress { min-width: var(--ss-w-140); }
 
 /* Paste and read */
-.elig-paste.ant-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--ss-text-tag); }
-.elig-paste-actions { display: flex; gap: var(--ss-8); flex-wrap: wrap; margin-top: var(--ss-12); }
+.elig-paste.ant-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--ss-text-tag); } /* own: a file of codes is typed in even letters */
 
-/* Member page */
-.elig-banner-actions { display: inline-flex; align-items: center; gap: var(--ss-4); flex-wrap: wrap; }
-.elig-tab-head { display: flex; align-items: center; gap: var(--ss-12); flex-wrap: wrap; }
-.elig-tab-head .elig-section-title.ant-typography { margin: 0; }
-.elig-coverage-grid { display: grid; grid-template-columns: var(--ss-cols-fill-l); gap: var(--ss-12); }
-.elig-coverage-grid:empty { display: none; }
-.elig-coverage-old { opacity: 0.75; }
-.elig-coverage-title { display: inline-flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; white-space: normal; }
-.elig-verified { display: inline-flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; }
-.elig-coverage-actions { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; margin-top: var(--ss-8); }
-
-@media (max-width: 767px) {
-  .elig-batch-stats { grid-template-columns: var(--ss-cols-three); }
-  .elig-filter-search, .elig-filter, .elig-filter-range { width: 100%; }
-  .elig-drawer .ant-drawer-body { padding: var(--ss-12); }
-}
-@media (max-width: 575px) {
-  .elig-coverage-grid { grid-template-columns: var(--ss-cols-one); }
+@media (max-width: 600px) {
   .elig-picker-status { width: 100%; }
 }
 
@@ -74,19 +35,18 @@
 .elig-print-root { display: none; }
 @media print {
   body:has(.elig-print-root) > *:not(.elig-print-root) { display: none !important; }
-  .elig-print-root { display: block; color: var(--ss-black); background: var(--ss-white); font-family: Arial, Helvetica, sans-serif; font-size: var(--ss-print-11pt); line-height: 1.4; padding: 0; }
-  .elig-print-root h1 { font-size: var(--ss-print-22pt); margin: 8pt 0 4pt; }
-  .elig-print-root h2 { font-size: var(--ss-print-12pt); margin: 14pt 0 4pt; }
+  .elig-print-root { display: block; color: var(--ss-black); background: var(--ss-white); font-family: Arial, Helvetica, sans-serif; font-size: var(--ss-text-body); line-height: 1.4; padding: 0; } /* own: the paper copy of an answer */
+  .elig-print-root h1 { font-size: var(--ss-text-greeting); margin: 8pt 0 4pt; }
+  .elig-print-root h2 { font-size: var(--ss-text-section); margin: 14pt 0 4pt; }
   .elig-print-root p { margin: 0 0 6pt; }
   .elig-print-root table { width: 100%; border-collapse: collapse; margin-top: 6pt; }
-  .elig-print-root th, .elig-print-root td { border: 1px solid var(--ss-paper-rule); padding: 3pt 5pt; text-align: left; vertical-align: top; font-size: var(--ss-print-10pt); }
+  .elig-print-root th, .elig-print-root td { border: 1px solid var(--ss-paper-rule); padding: 3pt 5pt; text-align: left; vertical-align: top; font-size: var(--ss-text-small); }
   .elig-print-root tbody th { width: 34%; font-weight: var(--ss-weight-strong); }
-  .elig-print-agency { font-size: var(--ss-print-10pt); color: var(--ss-paper-text); }
+  .elig-print-agency { font-size: var(--ss-text-small); color: var(--ss-paper-text); }
   .elig-print-notice { border: 2px solid var(--ss-black); padding: 6pt; font-weight: var(--ss-weight-bold); }
-  .elig-print-foot { margin-top: 12pt; font-size: var(--ss-print-9pt); color: var(--ss-paper-text); }
+  .elig-print-foot { margin-top: 12pt; font-size: var(--ss-text-tag); color: var(--ss-paper-text); }
 }
 
-.elig-sourced { border-bottom: 1px dotted var(--ant-color-text-quaternary); cursor: help; }
-@media (max-width: 767px) { .elig-ask, .elig-two { grid-template-columns: var(--ss-cols-one); } }
+@media (max-width: 600px) { .elig-ask, .elig-two { grid-template-columns: var(--ss-cols-one); } }
 
 .elig-rule { border-block-end: 1px solid var(--ant-color-border-secondary); padding-block-end: var(--ant-padding-sm); margin-block-end: var(--ant-margin-sm); }

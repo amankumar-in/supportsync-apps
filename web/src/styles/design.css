@@ -273,6 +273,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-form-item .ant-form-item-explain, .ant-form-item .ant-form-item-extra { font-size: var(--ss-text-small); }
 /* A link inside a sentence is told apart by more than its color (WCAG 1.4.1). */
 .ant-form-item-extra a { text-decoration: underline; }
+/* A line of help under a field belongs to it and does not push the next field away. */
+.ant-form-vertical .ant-form-item:has(.ant-form-item-extra) { margin-bottom: var(--ss-12); }
 /* A typed date that was refused says why itself; "is required" under it would only repeat that the box is now empty. */
 .ant-form-item:has(.ss-date-told) .ant-form-item-explain { display: none; }
 .ant-descriptions .ant-descriptions-item-label { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
@@ -787,7 +789,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* On a phone the list inside a page keeps its search readable: New is the plus alone there (the button carries its name). */
 @media (max-width: 600px) { .ss-list-embedded > .ss-list-toolbar > .ls-new > span:not(.ant-btn-icon) { display: none; } }
 /* A choice in plain words at the start of the bar begins where the rows begin. */
-.ss-list-toolbar > .ss-narrow:first-child { margin-inline-start: calc(var(--ss-12) * -1); }
+:is(.ss-list-toolbar, .pg-who) > .ss-narrow:first-child { margin-inline-start: calc(var(--ss-12) * -1); }
 /* On a phone the states of a view keep a line of their own: a button beside them never cuts a state or its count away. */
 @media (max-width: 600px) { .ss-list-toolbar:has(> .ss-states), .ss-list > .ss-list-toolbar:has(> .ss-states) { flex-wrap: wrap; gap: var(--ss-8); margin-inline-end: 0; } .ss-list-toolbar > .ss-states { flex: 1 0 100%; } .ss-list-toolbar:has(> .ss-states) > .ss-toolbar-spacer { display: none; } }
 /* Only the dots beside the states: they stay at the end of the states' line, never alone on a line of their own. */
@@ -1024,6 +1026,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-actions .ant-btn[aria-label='More actions'] { order: 99; }
 
 .pg-columns { display: grid; grid-template-columns: minmax(0, 1fr) var(--ss-beside); gap: var(--ss-32) var(--ss-col); align-items: start; }
+.pg-columns:has(> .pg-side:empty) { grid-template-columns: var(--ss-cols-one); } .pg-side:empty { display: none; }
 .pg-columns.is-document { column-gap: var(--ss-32); }
 .pg-main { min-width: 0; }
 .pg-side { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-24); min-width: 0; }
@@ -1093,7 +1096,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-stages button { cursor: pointer; }
 .pg-stages i { display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box; margin-bottom: 6px; border: 2px solid var(--ss-rule); border-radius: 50%; background: var(--ss-surface); color: var(--ss-surface); }
 .pg-stages .is-done i { border-color: var(--ss-ink); background: var(--ss-ink); }
-.pg-stages .is-here i { border: 5px solid var(--ss-coral); }
+.pg-stages .is-here i { border: 5px solid var(--ss-ink); }
 .pg-stages span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); line-height: 18px; }
 .pg-stages small { font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
 .pg-stages .is-done span { color: var(--ant-color-text); }
@@ -1120,7 +1123,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
   .pg-head:not(:has(.pg-actions :is(.ant-btn:not([aria-label='More actions']), .ant-segmented, .ant-select, .pg-grow))) > .pg-actions { flex: none; width: auto; align-self: flex-start; }
   .pg-lead { flex-wrap: wrap; }
   .pg-lead-words { flex: 1 1 0; }
-  .pg-lead-do { width: 100%; }
+  .pg-lead-do { width: 100%; } .pg-lead-do:not(:has(> :not(.ant-btn-icon-only))) { width: auto; }
   .pg-lead-do > * { flex: 1; }
   .pg-lead-do > .ant-btn-icon-only { flex: none; }
   .pg-lead-do > a > .ant-btn { width: 100%; }
@@ -1128,7 +1131,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
   .pg-stages { gap: var(--ss-4); padding-bottom: 28px; position: relative; }
   .pg-stages li::before { inset: 0 0 auto; height: 4px; border-radius: 2px; }
   .pg-stages li:last-child::before { display: block; }
-  .pg-stages li.is-here::before { background: var(--ss-coral); }
+  .pg-stages li.is-here::before { background: var(--ss-ink); }
   .pg-stages li { position: static; padding-top: var(--ss-12); }
   .pg-stages li > :is(button, div) { position: static; min-height: 0; }
   .pg-stages li > button { min-height: 32px; }
@@ -2027,6 +2030,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 }
 :root:root :is(.pg-cards, .ss-drop, .ss-form-drawer) .pg-choose.ss-states > .ant-radio-button-wrapper { height: calc(var(--ant-control-height) - 4px); border: 0 !important; background: none; color: var(--ant-color-text-secondary); }
 :root:root :is(.pg-cards, .ss-drop, .ss-form-drawer) .pg-choose.ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-shadow-card); }
+:root:root:root .cd-band.is-calm .cd-band-do .ant-btn.ant-btn-default { padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); text-decoration: none; }
 :root:root:root .cd-band:not(.is-calm) .cd-band-do .ant-btn.ant-btn-primary { height: var(--ss-48); padding-inline: var(--ss-24); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-hero-ink); color: var(--ss-hero-deep); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); box-shadow: none; }
 :root:root:root .cd-band:not(.is-calm) .cd-band-do .ant-btn:not(.ant-btn-primary) { border-color: transparent; background: none; color: var(--ss-hero-ink); font-weight: var(--ss-weight-strong); text-decoration: underline; text-underline-offset: 3px; }
 .cd-band :is(a:not(.ant-btn), .ls-more), :root:root:root .cd-band-words .why-open.ant-btn { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
@@ -2440,7 +2444,10 @@ button.tk-card-title { border: 0; background: none; }
 :root:root:root .pg-actions .pg-later.ant-btn.ant-btn-default:not(.ant-btn-dangerous) { background: var(--ss-surface-raised); color: var(--ss-ink); }
 /* What is done with one line of a day's work (a dose given or not): a gray button on the line, the other one is a word. */
 :root:root:root .pg-cards.is-parts .pg-line-do .ant-btn.ant-btn-default { padding-inline: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
-:root:root:root .pg-cards.is-parts .md-give .ant-btn.ant-btn-default { padding-inline: var(--ss-16); border-color: var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-strong); text-decoration: none; }
+:root:root:root .pg-cards.is-parts .md-give .ant-btn.md-given { padding-inline: var(--ss-20); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-good-bg); color: var(--ss-good); font-weight: var(--ss-weight-strong); text-decoration: none; }
+/* A dose is recorded with one of two answers: given is the wide green one with a check, not given a plain word beside it. */
+.md-give { display: flex; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
+@media (max-width: 600px) { .md-give { justify-content: flex-start; } .md-give > .md-given { flex: 1; } }
 :root:root:root .pg-cards.is-parts .pg-line-do .ant-btn.ant-btn-text { padding-inline: var(--ss-12); color: var(--ss-ink); }
 :root:root:root .pg-cards.is-parts .pg-notice-do .ant-btn:is(.ant-btn-link, .ant-btn-default) { padding-inline: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
 :root:root:root:root:root:root .pl-why > .ant-btn.why-open { min-height: 0; padding-inline: 0; background: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); text-decoration: underline; text-underline-offset: 3px; }

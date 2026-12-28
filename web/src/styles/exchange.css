@@ -10,6 +10,12 @@
 .exch-compare thead th { font-weight: var(--ss-weight-strong); }
 .exch-compare tbody th { color: var(--ant-color-text-secondary); }
 .exch-compare td.is-other { font-weight: var(--ss-weight-strong); color: var(--ant-color-error); }
+.exch-range { width: calc(var(--ss-48) * 5); }
+@media (min-width: 601px) { .exch-due { display: none; } }
+.exch-name { overflow-wrap: anywhere; }
+.exch-number { width: calc(var(--ss-48) * 4); }
+.exch-shared { margin: 0 0 var(--ss-12); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.exch-shared ul { display: grid; margin: 0; padding: 0; list-style: none; color: var(--ant-color-text-secondary); }
 .exch-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-12); }
 .exch-lines li { display: grid; gap: var(--ss-4); justify-items: start; }
 .exch-from { color: var(--ant-color-text-secondary); text-decoration: line-through; }

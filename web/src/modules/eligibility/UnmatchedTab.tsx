@@ -1,11 +1,12 @@
 // Answers a payer sent that match no question asked here. A person looks at each one; none is ever put on a member by name.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Form, Input, Modal } from 'antd';
+import { App, Button, Form, Input, Modal } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Nothing } from '../../ui/Page';
+import { States } from '../billing/PaymentsFrame';
 import { fileHref } from './BatchFiles';
 import { errorText } from './shared';
 import type { UnmatchedAnswer } from './types';
@@ -23,11 +24,11 @@ export function UnmatchedTab() {
   };
   return (
     <>
-      <div className="elig-show"><Checkbox checked={reviewed} onChange={(e) => setReviewed(e.target.checked)}>Show reviewed</Checkbox></div>
-      {list.error ? <Nothing title="The list could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{errorText(list.error, '')}</Nothing> : <DataTable<UnmatchedAnswer> opens={{ run: (a) => { window.location.assign(fileHref(a.id)); } }} cards={['Why', 'Received']} size="middle" rowKey="id" loading={list.isLoading} dataSource={list.data?.answers ?? []} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }}
-        locale={{ emptyText: <Nothing title="No unmatched answers" /> }}
+      <States value={reviewed ? 'all' : 'open'} go={(v) => setReviewed(v === 'all')} options={[{ value: 'open', label: 'To review' }, { value: 'all', label: 'All' }]} />
+      {list.error ? <Nothing title="The list could not be loaded" action={<Button onClick={() => void list.refetch()}>Try again</Button>}>{errorText(list.error, '')}</Nothing> : <DataTable<UnmatchedAnswer> className="pg-rows" opens={{ run: (a) => { window.location.assign(fileHref(a.id)); } }} cards={['Why', 'Received']} size="middle" rowKey="id" loading={list.isLoading} dataSource={list.data?.answers ?? []} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }}
+        locale={{ emptyText: <Nothing sign="check" title="No unmatched answers" /> }}
         columns={[
-          { title: 'File', render: (_, a) => <><strong>{a.file_name}</strong><div>{a.payer_name ?? 'Unknown payer'}</div></> },
+          { title: 'File', render: (_, a) => <><strong>{a.file_name}</strong><span className="bl-under">{a.payer_name ?? 'Unknown payer'}</span></> },
           { title: 'Why', render: (_, a) => <>{a.unmatched}{a.review_note && <div>Reviewed: {a.review_note}</div>}</> },
           { title: 'Received', render: (_, a) => formatDateTime(a.at) },
           { title: '', key: 'do', align: 'right', render: (_, a) => (a.reviewed_at ? null : <Button size="small" onClick={() => { form.resetFields(); setAt(a); }}>Mark as reviewed</Button>) },
