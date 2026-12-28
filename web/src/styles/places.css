@@ -26,6 +26,8 @@
 .plc-head.is-first { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
 .plc-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-inline-start: auto; }
 .plc-do:empty { display: none; }
+/* The dots close the row, as in the head of a page. */
+.plc-do > .ant-btn-icon-only { order: 9; }
 .plc-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
 .plc-part { min-width: 0; scroll-margin-top: calc(var(--ss-top) + var(--ss-16)); }
 .plc-part:empty { display: none; }

@@ -47,7 +47,7 @@ function CoreServices({ episodeId }: { episodeId: string }) {
         const is = given(s); const when = is ? formatDate(s.note_on) : s.note_on ? `Last on ${formatDate(s.note_on)}` : `On ${s.goals === 1 ? '1 goal' : `${s.goals} goals`}, no note yet`; const words = <><Icon name={is ? 'ok' : 'todo'} size={20} on={is} label={is ? 'Given' : 'Missing'} /><span><b>{s.label}</b><small>{when}</small></span></>;
         return <li key={s.value} className={is ? 'is-given' : undefined}>{s.note_id ? <Link to={`/notes/${s.note_id}`}>{words}</Link> : <span>{words}</span>}</li>;
       })}</ul>}
-      {(n === rows.length || !shown || never.length > 0) && <p className="mb-none">{n === rows.length ? 'Every service was given this month.' : `${shown && some.length ? 'Nothing yet for' : 'Missing this month'}: ${(shown ? never : rows.filter((s) => !given(s))).map((s) => s.label).join('; ')}.`}</p>}
+      {(n === rows.length || (shown && never.length > 0)) && <p className="mb-none">{n === rows.length ? 'Every service was given this month.' : `${some.length ? 'Nothing yet for' : 'Missing this month'}: ${never.map((s) => s.label).join('; ')}.`}</p>}
     </Panel>
   );
 }

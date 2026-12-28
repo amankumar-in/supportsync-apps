@@ -204,9 +204,12 @@
 @media (min-width: 900px) { .iv-finish .iv-say { columns: 2; column-gap: var(--ss-48, 48px); } }
 @media (max-width: 1439px) { .iv.is-last { grid-template-columns: 192px minmax(0, 1fr); } .iv { grid-template-columns: 192px minmax(0, 640px); justify-content: start; } .iv-right { position: static; grid-column: 2; max-height: none; } }
 @media (max-width: 899px) {
-  .iv { display: block; }
+  /* The bar with Continue stands at the bottom of the screen, also under a short topic. */
+  .ss-page:has(> .iv) { display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(100dvh - var(--ss-bar) - var(--ss-notices, 0px)); }
+  .iv { display: flex; flex: 1; flex-direction: column; }
   .iv-card { padding: 0; border: 0; border-radius: 0; background: none; }
-  .iv-main { gap: var(--ss-16); }
+  .iv-main { display: flex; flex: 1; flex-direction: column; gap: var(--ss-16); }
+  .iv-main > .iv-foot { margin-top: auto; }
   .iv-card > h2 { font-size: var(--ss-text-title); }
   .iv-top { position: sticky; top: var(--ss-top); z-index: 6; margin-inline: calc(var(--ss-16) * -1); padding: var(--ss-8) var(--ss-16) var(--ss-12); border-bottom: 1px solid var(--ss-line); background: var(--iv-ground, var(--ss-surface)); }
   .iv-top button { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: 40px; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; }

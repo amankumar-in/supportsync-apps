@@ -1,8 +1,8 @@
 /* A page of cards (ui/Cards.tsx; ui/Page.tsx, Page cards). Where each piece was drawn first, so that that page can take it from here later:
    ground and cards: .hm-page > .pg-panel (styles/home.css, the new Home) and .pt-tile (member website); band: .hm-hero with .hm-lead; warm tray: .hm-figures; path: .hm-setup and .iv-dot (assessment);
    rows: .hm-first a and .pt-row-link; leaf: .hm-leaf and .pt-day; chips: .hm-chips a; picks: .iv-uses; finished: .pt-sent; places: .iv-topics and .iv-top (styles/places.css). */
-.fr-body > .ss-content:has(.pg-cards) { background: var(--ss-surface-sunken); }
-:root[data-theme='dark'] .fr-body > .ss-content:has(.pg-cards) { background: var(--ss-surface); }
+.fr-body > .ss-content:has(.pg-cards, .cl-print-page) { background: var(--ss-surface-sunken); }
+:root[data-theme='dark'] .fr-body > .ss-content:has(.pg-cards, .cl-print-page) { background: var(--ss-surface); }
 .pg-cards { --cd-pad: var(--ss-24); }
 .pg-cards .pg-columns { gap: var(--ss-24); }
 .pg-cards :is(.pg-main, .pg-side) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); align-content: start; }
@@ -134,11 +134,11 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-band h2 { font-size: var(--ss-text-title); line-height: 1.25; }
   .cd-row { min-height: 64px; }
   /* A tag at the end of a row would squeeze the words beside it: it stands under them. */
-  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-12); }
-  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > :is(.cd-mark, .cd-leaf, .ss-face, .cd-step-mark) { grid-row: 1 / span 2; align-self: start; }
-  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > .cd-row-words { grid-column: 2; }
-  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > .cd-row-end { grid-area: 2 / 2; max-width: none; text-align: start; }
-  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > .cd-go { grid-area: 1 / 3 / span 2; }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-12); }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > :is(.cd-mark, .cd-leaf, .ss-face, .cd-step-mark) { grid-row: 1 / span 2; align-self: start; }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-row-words { grid-column: 2; }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-row-end { grid-area: 2 / 2; max-width: none; text-align: start; }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-go { grid-area: 1 / 3 / span 2; }
   .cd-chips { overflow-x: auto; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); padding-block: 2px; scrollbar-width: none; }
   .cd-chips::-webkit-scrollbar { display: none; }
   .cd-chips ul { flex: none; flex-wrap: nowrap; }
