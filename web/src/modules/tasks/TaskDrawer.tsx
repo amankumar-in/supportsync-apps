@@ -30,7 +30,7 @@ import { useRun } from './run';
 import { NoteEditor } from '../../platform/NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from '../../platform/Talk';
 import { htmlToText, RichTextEditor, RichTextView, textToHtml, type Choice } from '../../lib/richtext';
-import { TaskCrisis } from '../crisis/CrisisMark';
+import { TaskCrisis, useTaskCrisis } from '../crisis/CrisisMark';
 import { findRecords } from '../../lib/lookup';
 import { uploadFile } from '../documents/api';
 import { WriteWithAi } from '../ai/WriteWithAi';
@@ -243,7 +243,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   const { data: needs, isLoading: asking } = useQuery({ queryKey: ['tasks', 'needs', taskId], queryFn: () => act<Needs>('get_task_needs', { task_id: taskId! }), enabled: Boolean(taskId && t && !isSafety(t)) });
   const openAt = item ? null : t && !fromWorkflow && !done && !safety && t.status !== 'cancelled' ? needs?.open ?? null : null;
   const itemName = !t ? '' : openAt ? openAt.label : t.source_key?.startsWith('card_scan:') ? 'Open insurance card' : /^todo:.*:ask$/.test(t.source_key ?? '') ? 'Record answer' : t.source_key?.startsWith('todo') ? 'Open to-do' : ['Assessment', 'Plan form'].includes(String(t.source)) ? `Open ${String(t.source).toLowerCase()}` : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing'].includes(String(t.source)) ? `Go to ${String(t.source).toLowerCase()}` : t.source === 'Member website' ? 'Go to medications' : 'Go to compliance';
-  const tick = t ? editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
+  // While somebody may be in danger, the notice leads: first the call, then what was done. Nothing beside the title closes the task before that.
+  const crisis = useTaskCrisis(taskId, safety); const alarm = safety && !done && (crisis.isLoading || Boolean(crisis.data?.crisis));
+  const pick = usePickLabel(); const inDanger = useRecord('member', safety && can('member.view') ? t?.member_id ?? undefined : undefined).data; const speaks = speaksWords(inDanger, pick);
+  const tick = t && !alarm ? editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
             <Button type={done || safety || item || openAt ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun) && !item && !openAt} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : onComplete && !done && !inRun ? onComplete(t) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {work ? work.label : fromWorkflow ? (done ? 'Open step' : step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
             </Button>
@@ -269,12 +272,12 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
             // The step opens from the button in the head or from the menu; a task that is only read has neither.
             fromWorkflow && step.data?.stepId && !tick ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
           ]} />
-          {safety && <TaskCrisis taskId={t.id} onChanged={() => void task.refetch()} />}
-          {safety && rich && <RichTextView html={rich} />}
+          {safety && <TaskCrisis taskId={t.id} speaks={speaks} hold={inDanger?.safety_hold === true} onChanged={() => void task.refetch()} />}
+          {safety && rich && <div className="tk-danger-said"><RichTextView html={rich} /></div>}
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
           {!safety && isWritten(rich) && !has('description') && <Told html={said.rest} onEdit={editable ? () => begin('description') : undefined} />}
           </section>
-          {t.member_id && can('member.view') && <MemberWork task={t}>{phone && needed}</MemberWork>}
+          {t.member_id && can('member.view') && <MemberWork task={t} alarm={alarm}>{phone && needed}</MemberWork>}
           {(!phone || !t.member_id || !can('member.view')) && needed}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
@@ -457,30 +460,35 @@ const TaskNeeds = ({ of }: { of: Needs }) => (
 );
 
 /** The way into the work for a task about a member: the number to call, the case, and a note (Epic In Basket's patient actions). */
-function MemberWork({ task, children }: { task: TaskRow; /** On a phone what the work needs stands in the same card. */ children?: ReactNode }) {
+function MemberWork({ task, alarm, children }: { task: TaskRow; /** The notice above has the call and the language: one number to press, not two. */ alarm?: boolean; /** On a phone what the work needs stands in the same card. */ children?: ReactNode }) {
   const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
   if (!member) return children ? <section className="tk-part">{children}</section> : null;
   const called = ((task as { _labels?: Record<string, string | null> })._labels ?? {}).member_id;
   const stops = phoneNotes(member, 'phone').some((n) => n !== 'No texts' && n !== 'No voicemail'); const { dial } = dialOf(member);
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
-  // Known before the call starts, so that an interpreter is on the line (NFR-194).
-  const spoken = String(member.spoken_language ?? member.written_language ?? ''); const speaks = [spoken && spoken !== 'english' ? `Speaks ${label('language', spoken)}` : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', ');
+  const speaks = alarm ? '' : speaksWords(member, label);
   return (
     <section className="tk-part tk-work">
       {called && <Face name={called} size="head" />}
       <div>
       <Link to={`/o/member/${task.member_id}`}>{called ? `${called}’s record` : 'Member’s record'}</Link>
       <span className={stops || dialOf(member).safe ? 'tk-work-alert' : undefined}><Dial of={member} /></span>
-      {speaks && <span className={member.interpreter_needed ? 'tk-work-alert' : undefined}>{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
+      {speaks && <span className={member.interpreter_needed ? 'tk-work-alert' : undefined}>{speaks}</span>}
       </div>
       <span className="tk-work-do">
-        {dial && !['done', 'cancelled'].includes(task.status) && <Button href={`tel:${dial.replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />}>Call</Button>}
+        {dial && !alarm && !['done', 'cancelled'].includes(task.status) && <Button href={`tel:${dial.replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />}>Call</Button>}
         {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button icon={<Icon name="note" />}>Write note</Button></Link>}
       </span>
       {children}
     </section>
   );
+}
+
+/** Known before the call starts, so that an interpreter is on the line (NFR-194). */
+function speaksWords(member: Record<string, unknown> | null | undefined, label: (list: string, value: string) => string): string {
+  if (!member) return ''; const spoken = String(member.spoken_language ?? member.written_language ?? '');
+  const words = [spoken && spoken !== 'english' ? `Speaks ${label('language', spoken)}` : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', '); return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** A person in a line of facts: on a computer with their face. */

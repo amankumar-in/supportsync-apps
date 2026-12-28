@@ -290,6 +290,22 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-detail .tk-part .pg-notice li:has(> .pg-notice-do) { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; }
 .tk-detail .tk-part .pg-notice li > .ss-icon { margin-top: 0; }
 .tk-detail .tk-part .pg-notice li > .pg-notice-do { margin: 0; }
+/* Somebody may be in danger: the words take the whole width and the ways to act stand under them, the call first, on every screen. */
+.tk-detail .tk-part .pg-notice.is-bad { padding: var(--ss-16); border-radius: var(--ss-radius-card); }
+.tk-detail .tk-part .pg-notice li.is-bad:has(> .pg-notice-do) { display: grid; grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-16) var(--ss-12); align-items: start; padding: 0; }
+.tk-detail .tk-part .pg-notice li.is-bad > .ss-icon { margin-top: var(--ss-4); }
+.tk-detail .tk-part .pg-notice li.is-bad b { display: block; margin: 0 0 var(--ss-2); font-size: var(--ss-text-section); }
+.tk-detail .tk-part .pg-notice li.is-bad .pg-notice-why { display: grid; gap: var(--ss-8); }
+.tk-danger-speaks { display: flex; align-items: center; gap: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.tk-detail .tk-part .pg-notice li.is-bad > .pg-notice-do { grid-column: 2; }
+.tk-danger-said { margin-top: var(--ss-16); }
+@media (max-width: 600px) {
+  .tk-detail .tk-part .pg-notice li.is-bad > .pg-notice-do { display: block; grid-column: 1 / -1; }
+  .tk-danger-do.ant-space { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
+  .tk-danger-do > .ant-space-item { flex: 1 1 40%; } .tk-danger-do > .ant-space-item:is(:first-child, :has(> a)) { flex-basis: 100%; } .tk-danger-do > .ant-space-item > .ant-btn { width: 100%; }
+  :root .tk-danger-do > .ant-space-item:not(:first-child) > .ant-btn { background: var(--ss-surface-raised); } /* own: a button on red needs a ground of its own */
+  .tk-detail .tk-part .pg-notice li.is-bad .pg-notice-why { line-height: 1.45; }
+}
 .tk-detail .tk-part.is-first .pg-notice { margin: var(--ss-12) 0 0; }
 /* Somebody who may not edit reads values, not locked boxes. */
 .tk-fields.is-readonly :is(.ant-select-disabled, .ant-picker-disabled, .ant-input-number-disabled), .tk-fields.is-readonly .ant-select-disabled .ant-select-selector { background: transparent; border-color: transparent; color: var(--ant-color-text); cursor: default; }
@@ -448,7 +464,7 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
 @media (hover: none) { .tk-page .tk-beside .tk-row > :is(.tk-check, .ant-btn:last-child) { opacity: 1; } .tk-page .tk-beside .tk-row > .tk-face { display: none; } }
 
 /* The open task: what it is and how it stands, whose it is, then the work in it. One sheet, air between its parts, no boxes in it. */
-.tk-paper .tk-detail { gap: var(--ss-24); } .tk-paper .tk-part.is-first { gap: var(--ss-4); } .tk-pane .tk-part.is-first > :not(.tk-told) { padding-inline-end: 13rem; } .tk-pane:has(.tk-pane-do .ant-btn-primary):has(.tk-pane-do .ant-btn-default:not(.ant-btn-icon-only)) .tk-part.is-first > :not(.tk-told) { padding-inline-end: 22rem; } .tk-paper .tk-part > h5.ant-typography { margin: 0; } .tk-paper .pg-folds { margin-top: 0; } /* own: the title leaves room for the two or three buttons that stand beside it */
+.tk-paper .tk-detail { gap: var(--ss-24); } .tk-paper .tk-part.is-first { gap: var(--ss-4); } .tk-pane .tk-part.is-first > :is(.tk-detail-title, .tk-says) { padding-inline-end: 13rem; } .tk-pane:has(.tk-pane-do .ant-btn-primary):has(.tk-pane-do .ant-btn-default:not(.ant-btn-icon-only)) .tk-part.is-first > :is(.tk-detail-title, .tk-says) { padding-inline-end: 22rem; } .tk-paper .tk-part > h5.ant-typography { margin: 0; } .tk-paper .pg-folds { margin-top: 0; } /* own: the title leaves room for the two or three buttons that stand beside it */
  .tk-work-do { display: flex; gap: var(--ss-8); } .tk-paper .tk-work > div > span, .tk-paper .tk-work > div > span a { color: var(--ant-color-text-secondary); }
 .tk-pane > .tk-pane-do { position: absolute; top: var(--ss-32); inset-inline-end: var(--ss-32); z-index: var(--ss-layer-1); }
 .tk-says { display: flex; flex-wrap: wrap; row-gap: var(--ss-4); margin: 0 0 0 calc(-1 * var(--ss-20)); color: var(--ant-color-text-secondary); clip-path: inset(0 0 0 var(--ss-20)); } .tk-says > *::before { content: '·'; display: inline-block; width: var(--ss-20); text-align: center; color: var(--ant-color-text-tertiary); } /* own: every fact brings its dot, and the one that begins a line is cut off with the edge */ .tk-says > .is-late { color: var(--ss-bad); }

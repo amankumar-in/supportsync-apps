@@ -14,14 +14,14 @@ import { Face } from '../ui/Face';
 import { PaymentPlan, Receipts, Superbill, usePlan } from './bills';
 import { useChoices } from './booking';
 import { forgetPlan } from './offline';
-import { BackLink, Card, Typed } from './parts';
+import { BackLink, Card, Drawn, Split, Typed } from './parts';
 import { HomeScene } from './Scene';
 import { CareTeamTile } from './team';
 import { GrievanceCard, RecordsCard } from './rights';
 import { PasskeyCard, SecurityCard, StopServiceCard } from './security';
 import { say } from './say';
 import { papi, type Appointment, type CarePlan, type CareTeam, type Helper, type Me, type Prefs } from './api';
-import { clockTime, longDate, usePortal } from './context';
+import { clockTime, longDate, shortDate, usePortal } from './context';
 import { LANGUAGE_NAMES } from './strings';
 import { formatPhone } from '../lib/format';
 
@@ -292,58 +292,88 @@ function oncePerPlan<A extends { id: string; what: string; who: string | null; h
   return { goals: goals.map((g) => ({ ...g, actions: g.actions.filter((a) => !shared.has(key(a))) })), shared: [...shared.values()] };
 }
 
+/** Somebody to call: who it is, what they do and their number, with one round button for the call. */
+function Reach({ name, says, phone, lead, office }: { name: string; says: string | null; phone: string | null; lead?: boolean; office?: boolean }) {
+  const { t } = usePortal();
+  return (
+    <li>
+      {office ? <span className="pt-reach-mark"><Icon name="office" size={20} /></span> : <Face name={name} />}
+      <span className="pt-fact-words">{lead && <em>{t.lead}</em>}<strong>{name}</strong>{says && <span>{says}</span>}{phone && <span>{formatPhone(phone)}</span>}</span>
+      {phone && <a className="pt-call" href={`tel:${phone}`} aria-label={`${t.callPerson(name)}, ${formatPhone(phone)}`}><Icon name="phone" size={20} /></a>}
+    </li>
+  );
+}
+
+/** Precedents: Cal AI and BitePal (the plan's own sentence on top, then what to do), Noom (a step is a row with its mark, what is done has its tick). */
 export function CarePlanPage() {
   const { t, lang } = usePortal();
-  const { message } = App.useApp();
+  const { message } = App.useApp(); const [busy, setBusy] = useState<string | null>(null);
   const plan = useQuery({ queryKey: ['portal-care-plan'], queryFn: () => papi<CarePlan>('/api/portal/care-plan') });
   const team = useQuery({ queryKey: ['portal-care-team'], queryFn: () => papi<CareTeam>('/api/portal/care-team') });
-  if (plan.isLoading || team.isLoading) return <Loading />;
-  const p = plan.data;
+  const head = <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.carePlan}</h1></header>;
+  if (plan.isLoading || team.isLoading) return <div className="pt-page">{head}<Loading /></div>;
+  const p = plan.data; const { goals, shared } = oncePerPlan(p?.goals ?? []);
+  const did = (id: string) => { setBusy(id); papi(`/api/portal/care-plan/steps/${id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(null)); };
+  const who = (a: { who: string | null; how_often: string | null; due?: string | null }) => [a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(shortDate(a.due, lang)) : null].filter(Boolean).join(' · ');
+  const side = <>
+    {team.data && (team.data.office || team.data.people.length > 0) && (
+      <Card title={t.yourTeam}>
+        <ul className="pt-reach">
+          {team.data.people.map((x) => <Reach key={x.name} name={x.name} lead={x.lead} says={x.role} phone={x.phone} />)}
+          {team.data.office && <Reach office name={team.data.office.name} says={t.office} phone={team.data.office.phone} />}
+        </ul>
+      </Card>
+    )}
+    {Boolean(p?.referrals?.length) && (
+      <Card title={t.referralsTitle}>
+        <ul className="pt-facts">
+          {p!.referrals!.map((r) => <li key={r.id} className="pt-fact"><span className="pt-fact-words"><strong>{t.referralService[r.service] ?? t.referralService.other}</strong><span>{[r.organization, longDate(r.sent_on, lang)].filter(Boolean).join(' · ')}</span><b>{t.referralStatus[r.status]}</b></span></li>)}
+        </ul>
+      </Card>
+    )}
+  </>;
   return (
-    <div className="pt-page pt-plan">
-      <header className="pt-page-head l-flex l-mid l-g16"><h1 className="pt-hello">{t.carePlan}</h1></header>
-      {plan.error ? <Trouble error={plan.error} retry={() => void plan.refetch()} /> : !p?.available ? <Card mark="tasks" title={t.planOff} none>{null}</Card> : !p.shared ? <Card mark="tasks" title={t.planNone} none>{null}</Card> : (
-        <>
-          {/* What the team typed stays as written; said once for the whole page. */}
-          <Typed />
-          {(p.summary || p.in_your_words || p.strengths) && (
-            <Card>
-              {p.summary && <p className="pt-detail">{p.summary}</p>}
-              {p.in_your_words && <><h3 className="pt-sub">{t.inYourWords}</h3><p className="pt-detail">{p.in_your_words}</p></>}
-              {p.strengths && <><h3 className="pt-sub">{t.strengths}</h3><p className="pt-detail">{p.strengths}</p></>}
-              {p.review_due && <p className="pt-quiet">{t.reviewBy(longDate(p.review_due, lang))}</p>}
-            </Card>
-          )}
-          {(p.goals ?? []).length > 0 && <h2 className="pt-section">{t.goals}</h2>}
-          {oncePerPlan(p.goals ?? []).goals.map((g) => (
-            <Card key={g.id} title={g.in_your_words || g.goal}>
-              {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
-              {Boolean(g.progress) && typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
-              {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span>{a.who === 'you' && (a.told ? <span className="pt-meta">{t.stepTold}</span> : <span><Button size="large" onClick={() => void papi(`/api/portal/care-plan/steps/${a.id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.stepDone}</Button></span>)}</span></li>)}</ul>}
-            </Card>
-          ))}
-          {oncePerPlan(p.goals ?? []).shared.length > 0 && (
-            <Card title={t.wholePlan} mark="tasks">
-              <ul className="pt-steps">{oncePerPlan(p.goals ?? []).shared.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who, a.how_often].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
-            </Card>
-          )}
-        </>
-      )}
-      {Boolean(p?.referrals?.length) && (
-        <Card title={t.referralsTitle} mark="referrals">
-          <ul className="pt-list">
-            {p!.referrals!.map((r) => <li key={r.id}><span className="pt-list-main"><strong>{t.referralService[r.service] ?? t.referralService.other}</strong><span className="pt-meta">{[r.organization, longDate(r.sent_on, lang)].filter(Boolean).join(' · ')}</span><span>{t.referralStatus[r.status]}</span></span></li>)}
-          </ul>
-        </Card>
-      )}
-      {team.data && (team.data.office || team.data.people.length > 0) && (
-        <Card title={t.yourTeam} mark="group">
-          <ul className="pt-list">
-            {team.data.people.map((person) => <li key={person.name}><Face name={person.name} size="head" /><span className="pt-list-main"><strong>{person.name}</strong><span className="pt-meta">{[person.lead ? t.lead : null, person.role].filter(Boolean).join(' · ')}</span></span>{person.phone && <a className="pt-link" href={`tel:${person.phone}`}><PhoneOutlined /> {formatPhone(person.phone)}</a>}</li>)}
-            {team.data.office && <li><span className="pt-row-icon"><Icon name="office" size={24} /></span><span className="pt-list-main"><strong>{team.data.office.name}</strong><span className="pt-meta">{t.office}</span></span>{team.data.office.phone && <a className="pt-link" href={`tel:${team.data.office.phone}`}><PhoneOutlined /> {formatPhone(team.data.office.phone)}</a>}</li>}
-          </ul>
-        </Card>
-      )}
+    <div className="pt-page">
+      {head}
+      <Split side={side}>
+        {plan.error ? <Trouble error={plan.error} retry={() => void plan.refetch()} /> : !p?.available ? <Drawn art="paper" title={t.planOff} /> : !p.shared ? <Drawn art="paper" title={t.planNone} /> : (
+          <>
+            {/* What the team typed stays as written; said once for the whole page. */}
+            <Typed />
+            {(p.summary || p.in_your_words || p.strengths || p.review_due) && (
+              <section className="pt-plan-top">
+                {p.in_your_words && <figure><figcaption>{t.inYourWords}</figcaption><blockquote className="pt-detail">{p.in_your_words}</blockquote></figure>}
+                {p.summary && <p className="pt-detail">{p.summary}</p>}
+                {(p.strengths || p.review_due) && <ul className="l-list">
+                  {p.strengths && <li><Icon name="star" size={20} /><span><strong>{t.strengths}</strong><span className="pt-detail">{p.strengths}</span></span></li>}
+                  {p.review_due && <li><Icon name="calendar" size={20} /><span>{t.reviewBy(longDate(p.review_due, lang))}</span></li>}
+                </ul>}
+              </section>
+            )}
+            {goals.length > 0 && <h2 className="pt-section">{t.goals}</h2>}
+            {goals.map((g) => (
+              <section key={g.id} className="pt-card pt-goal">
+                <header>
+                  {Boolean(g.progress) && typeof g.progress === 'number' && <Progress type="circle" size={56} percent={g.progress} strokeWidth={9} strokeColor="var(--ss-coral-fill)" railColor="var(--ss-coral-soft)" aria-label={g.goal} />}
+                  <div><h3>{g.in_your_words || g.goal}</h3>{g.in_your_words && g.in_your_words !== g.goal && <p>{g.goal}</p>}</div>
+                </header>
+                {g.actions.length > 0 && <ul className="pt-steps-list">{g.actions.map((a, i) => (
+                  <li key={i}>
+                    <span className={`pt-step-mark${a.who === 'you' ? a.told ? ' is-done' : ' is-yours' : ''}`}><Icon name={a.who === 'you' ? a.told ? 'check' : 'person' : 'group'} size={20} /></span>
+                    <span className="pt-fact-words"><strong>{a.what}</strong><span>{who(a)}</span>{a.who === 'you' && a.told && <span className="pt-ok">{t.stepTold}</span>}</span>
+                    {a.who === 'you' && !a.told && <Button className="pt-soft" loading={busy === a.id} onClick={() => did(a.id)}>{t.stepDone}</Button>}
+                  </li>
+                ))}</ul>}
+              </section>
+            ))}
+            {shared.length > 0 && (
+              <Card title={t.wholePlan}>
+                <ul className="pt-steps-list">{shared.map((a) => <li key={a.id}><span className="pt-step-mark"><Icon name="group" size={20} /></span><span className="pt-fact-words"><strong>{a.what}</strong><span>{[a.who, a.how_often].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
+              </Card>
+            )}
+          </>
+        )}
+      </Split>
     </div>
   );
 }
