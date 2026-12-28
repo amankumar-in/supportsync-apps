@@ -2,7 +2,8 @@
 .calp-shell { min-height: 100dvh; display: flex; align-items: flex-start; justify-content: center; padding: var(--ss-48) var(--ss-16); background: var(--ant-color-bg-layout); }
 .calp-card.ant-card { width: 100%; max-width: 1020px; box-shadow: var(--ant-box-shadow-tertiary); }
 .calp-card.calp-narrow { max-width: var(--ss-w-520); }
-.calp-type { display: grid; gap: var(--ss-2); text-align: start; padding: 14px var(--ss-16); border-radius: var(--ant-border-radius-lg); border: 1px solid var(--ant-color-border); background: var(--ant-color-bg-container); cursor: pointer; font: inherit; color: var(--ant-color-text); }
+.calp-type { display: grid; gap: var(--ss-2); text-align: start; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-card); border: 1px solid var(--ss-line); background: var(--ss-surface); cursor: pointer; font: inherit; color: var(--ant-color-text); }
+.calp-type strong { font-size: var(--ss-text-lead); }
 .calp-type:hover, .calp-type:focus-visible { border-color: var(--ant-color-primary); outline: none; box-shadow: 0 0 0 2px var(--ant-color-primary-bg); }
 .calp-form { max-width: var(--ss-w-460); }
 .calp-name { display: grid; grid-template-columns: var(--ss-cols-pair); gap: 0 var(--ss-12); }
@@ -20,6 +21,12 @@
 /* Booking and "change time" pages: a plain page, no card. The picker sets the columns; .calb-two repeats them for the forms. */
 .calb { box-sizing: border-box; min-height: 100dvh; max-width: 1278px; margin: 0 auto; padding: 28px 56px 64px; background: var(--ant-color-bg-container); color: var(--ant-color-text); }
 .ss-app:has(.calb) { background: var(--ant-color-bg-container); }
+/* Booking a time: a gray ground with the work on one white sheet, as the app's own pages stand. */
+.calb.calb-sheet { max-width: none; background: var(--ss-canvas); }
+.ss-app:has(.calb-sheet) { background: var(--ss-canvas); }
+.calb-sheet > .calb-head, .calb-sheet > main { max-width: 1166px; margin-inline: auto; }
+.calb-sheet > .calb-head { margin-bottom: var(--ss-24); }
+.calb-sheet > main { padding: var(--ss-48); border-radius: var(--ss-radius-tray); background: var(--ss-surface); box-shadow: var(--ss-shadow-lift); }
 .calb-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 40px; margin-bottom: 64px; }
 .calb-logo img { display: block; height: 28px; max-width: var(--ss-w-220); object-fit: contain; }
 .calb-logo > strong { font-family: var(--ss-font-display); font-size: 18px; font-weight: var(--ss-weight-medium); white-space: nowrap; }
@@ -43,6 +50,8 @@
 @media (max-width: 1080px) { .calb { padding: var(--ss-24) var(--ss-32) var(--ss-48); } .calb-head { margin-bottom: 40px; } .calb-two { grid-template-columns: var(--ss-cols-list-detail); gap: 40px; } }
 @media (max-width: 767px) {
   .calb { padding: var(--ss-12) var(--ss-16) var(--ss-24); }
+  .calb-sheet { padding-inline: var(--ss-12); }
+  .calb-sheet > main { padding: var(--ss-20) var(--ss-16); }
   .calb-head { margin-bottom: var(--ss-20); }
   .calb-logo img { height: 20px; max-width: 124px; }
   .calb-tools { gap: 0; }

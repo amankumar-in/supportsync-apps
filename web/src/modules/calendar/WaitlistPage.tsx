@@ -1,11 +1,14 @@
 // The waitlist: members who want an earlier or currently unavailable time. Each entry can be matched
 // to open times (next available that fits their preferences), booked directly, or offered a time by
 // text or email; the first to accept gets it.
-import { FilterFold } from '../../platform/Views';
+import { MoreFilters } from '../../platform/Views';
+import { MoreActions } from '../../ui/Page';
+import { ListSearch, NewButton } from '../../ui/ListBar';
+import { Icon } from '../../ui/Icon';
 import { Dial } from '../../platform/Dial';
-import { CalendarOutlined, DownloadOutlined, MoreOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
+import { CalendarOutlined, MoreOutlined, SendOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Drawer, Dropdown, Empty, Input, Select, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Dropdown, Empty, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { download } from '../../lib/api';
@@ -13,11 +16,12 @@ import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
 import { formatDateTime } from '../../lib/format';
 import { phoneCells } from '../../lib/phoneTable';
+import { usePhone } from './frontdesk/common';
 import { RecordForm } from '../../platform/RecordForm';
 import { useCalActions } from './actions';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { CalHost } from './host';
-import { CalPage, StaffAvatar, TO_SCHEDULE } from './shared';
+import { CalList, StaffAvatar, TO_SCHEDULE } from './shared';
 import { useViews } from '../../platform/Views';
 import { Stopped } from '../../platform/Stopped';
 import { Recalls } from './RecallsPage';
@@ -37,6 +41,7 @@ export function WaitlistPage() {
 
 function Waitlist() {
   const { boot, format, tz } = useCalContext();
+  const phone = usePhone();
   const { option, picklist, can } = useMeta();
   const { message } = App.useApp();
   const [status, setStatus] = useState<string[]>(['waiting', 'offered']);
@@ -60,25 +65,27 @@ function Waitlist() {
   const downloadCsv = () => { void download('/api/o/waitlist_entry/export', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: 'asc' }], columns: ['member_id', 'appointment_type_id', 'urgency', 'status', 'preferred_days', 'time_from', 'time_to', 'created_at', 'last_contact_at', 'last_contact_note'] }).catch((e) => void message.error(errorText(e))); };
   const statusOptions = (picklist('waitlist_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   return (
-    <CalPage
-      title="To schedule" views={TO_SCHEDULE} subtitle={`${rows.length} ${rows.length === 1 ? 'member' : 'members'}`} wide
-      extra={can('waitlist_entry.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add to waitlist</Button> : null}
+    <CalList title="To schedule" views={TO_SCHEDULE}
+      actions={<>
+        {can('data.export&waitlist_entry.export') && rows.length > 0 && <MoreActions items={[{ key: 'export', label: 'Export', icon: <Icon name="download" />, onClick: downloadCsv }]} />}
+        {can('waitlist_entry.create') && <NewButton words="Add to waitlist" onClick={() => setAdding(true)} />}
+      </>}
+      tools={<>
+        <span className="ss-toolbar-spacer" />
+        <ListSearch what="members" value={q} onChange={setQ} />
+        <MoreFilters active={(type ? 1 : 0) + (urgency ? 1 : 0) + (status.join() === 'waiting,offered' ? 0 : 1)}>
+          <Select mode="multiple" allowClear placeholder="Any status" value={status} onChange={setStatus} options={statusOptions} className="calf-status-select" aria-label="Status" maxTagCount="responsive" />
+          <Select allowClear placeholder="Any appointment type" aria-label="Appointment type" className="calf-staff-select" value={type ?? undefined} onChange={(v) => setType(v ?? null)} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+          <Select allowClear placeholder="Any urgency" aria-label="Urgency" className="calf-staff-select" value={urgency ?? undefined} onChange={(v) => setUrgency(v ?? null)} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+        </MoreFilters>
+      </>}
     >
-      <Space wrap className="calf-toolbar">
-        <Input.Search allowClear placeholder="Search members" onSearch={setQ} className="calf-search" aria-label="Search members" />
-        <FilterFold active={(status.length ? 1 : 0) + (type ? 1 : 0) + (urgency ? 1 : 0)}>
-        <Select mode="multiple" allowClear placeholder="Any status" value={status} onChange={setStatus} options={statusOptions} className="calf-status-select" aria-label="Status" maxTagCount="responsive" />
-        <Select allowClear placeholder="Any appointment type" aria-label="Appointment type" className="calf-staff-select" value={type ?? undefined} onChange={(v) => setType(v ?? null)} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />
-        <Select allowClear placeholder="Any urgency" aria-label="Urgency" className="calf-staff-select" value={urgency ?? undefined} onChange={(v) => setUrgency(v ?? null)} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-        </FilterFold>
-        {can('data.export&waitlist_entry.export') && rows.length > 0 && <Button icon={<DownloadOutlined />} onClick={() => downloadCsv()}>Export</Button>}
-      </Space>
       {list.error ? <Alert type="error" showIcon title={errorText(list.error)} /> : list.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty description="No waitlist entries" /> : (
         <div className="ss-list ss-list-embedded"><DataTable opens={{ to: (r) => `/o/waitlist_entry/${r.id}` }}
           rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1080 }}
           columns={phoneCells<Entry>([
             { title: 'Member', key: 'm', render: (_, r: Entry) => <Link to={`/o/member/${r.member_id}`}>{r._labels?.member_id ?? 'Member'}</Link> },
-            { title: 'Appointment type', key: 't', render: (_, r: Entry) => r._labels?.appointment_type_id ?? (r.appointment_type_id ? boot?.appointment_types.find((t) => t.id === r.appointment_type_id)?.name : 'Any') },
+            { title: 'Appointment type', key: 't', render: (_, r: Entry) => { const type = r._labels?.appointment_type_id ?? (r.appointment_type_id ? boot?.appointment_types.find((t) => t.id === r.appointment_type_id)?.name : null); return phone ? `${type ?? 'Any appointment'} · waiting ${days(r.created_at)} ${days(r.created_at) === 1 ? 'day' : 'days'}` : type ?? 'Any'; } },
             { title: 'Preferences', key: 'p', render: (_, r: Entry) => <Typography.Text type="secondary">{[r.preferred_days?.length ? r.preferred_days.map((d) => d.slice(0, 1).toUpperCase() + d.slice(1, 3)).join(', ') : null, r.time_from || r.time_to ? `${r.time_from ? hhmm(r.time_from) : 'any time'} – ${r.time_to ? hhmm(r.time_to) : 'any time'}` : null, r.modality ? option('appointment_modality', r.modality)?.label : null, r.preferred_staff?.length ? r.preferred_staff.map((s) => boot?.staff.find((x) => x.id === s)?.name).filter(Boolean).join(', ') : null].filter(Boolean).join(' · ') || 'Any time'}</Typography.Text> },
             { title: 'Urgency', key: 'u', render: (_, r: Entry) => { const o = option('priority', r.urgency); return r.urgency ? <Tag color={o?.color && o.color !== 'default' ? o.color : undefined}>{o?.label ?? r.urgency}</Tag> : null; } },
             { title: 'Date added', key: 'c', render: (_, r: Entry) => shortDate(dayOf(r.created_at, tz), true), sorter: (a: Entry, b: Entry) => a.created_at.localeCompare(b.created_at) },
@@ -97,7 +104,7 @@ function Waitlist() {
       <RecordForm object="waitlist_entry" open={adding || Boolean(editing)} record={editing as never} onClose={() => { setAdding(false); setEditing(null); }} onSaved={() => { setAdding(false); setEditing(null); void list.refetch(); }} title={editing ? 'Edit waitlist entry' : 'Add to waitlist'} />
       {calling && <LogContact about={{ waitlist_entry_id: calling.id }} name={calling._labels?.member_id ?? 'Member'} onClose={() => { setCalling(null); void list.refetch(); }} />}
       {matching && <MatchDrawer entry={matching} onClose={() => setMatching(null)} onDone={() => { setMatching(null); void list.refetch(); }} />}
-    </CalPage>
+    </CalList>
   );
 }
 

@@ -9,7 +9,7 @@ import { canDrag } from '../actions';
 import { cv, cx } from '../dyncss';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, longDate, minuteOf, minutesBetween, monthName, today as todayIn, weekNumber, weekdayName, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
+import { eventClasses, eventLabel, eventTitle, eventWho, type LookContext, entryProps } from './appearance';
 import { packBanners, visibleBanners } from './layout';
 
 type Item = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday };
@@ -23,6 +23,8 @@ interface Props {
   tasks: CalEvent[];
   look: LookContext;
   showWeekNumbers: boolean;
+  /** A phone's month: days with a mark per entry, and a press opens the day (Google Calendar's and Apple's phone month). */
+  compact?: boolean;
   quickDay: Day | null;
   quickContent: ReactNode;
   onQuickClose: () => void;
@@ -38,7 +40,7 @@ const isMultiDay = (e: CalEvent, tz: string) => {
   return dayOf(e.start_at, tz) !== dayOf(new Date(new Date(e.end_at).getTime() - 1), tz);
 };
 
-export function MonthView({ days, month, events, holidays, tasks, look, showWeekNumbers, quickDay, quickContent, onQuickClose, onCreateDay, onOpen, onHolidayOpen, onDayClick, onMove }: Props) {
+export function MonthView({ days, month, events, holidays, tasks, look, showWeekNumbers, compact, quickDay, quickContent, onQuickClose, onCreateDay, onOpen, onHolidayOpen, onDayClick, onMove }: Props) {
   const { tz, format } = look;
   const today = todayIn(tz);
   const perWeek = useMemo(() => {
@@ -68,10 +70,16 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
     return () => observer.disconnect();
   }, [perWeek.length]);
 
-  const items: Item[] = useMemo(() => [
-    ...holidays.map((holiday) => ({ kind: 'holiday' as const, holiday })),
-    ...[...events, ...tasks].map((event) => ({ kind: 'event' as const, event })),
-  ], [events, holidays, tasks]);
+  // Several tasks of one day are one line with their number; the work itself stands in Tasks.
+  const items: Item[] = useMemo(() => {
+    const byDay = new Map<Day, CalEvent[]>();
+    for (const t of tasks) { const d = t.start_date ?? dayOf(t.start_at, tz); byDay.set(d, [...(byDay.get(d) ?? []), t]); }
+    const lines = [...byDay].map(([day, list]) => (list.length === 1 ? list[0]! : { ...list[0]!, id: `task_day_${day}`, instance_id: `task_day_${day}`, task_id: undefined, title: `${list.length} tasks`, all_day: true, member_id: null, priority: null, can_edit: false, link: '/tasks' }));
+    return [
+      ...holidays.map((holiday) => ({ kind: 'holiday' as const, holiday })),
+      ...[...events, ...lines].map((event) => ({ kind: 'event' as const, event })),
+    ];
+  }, [events, holidays, tasks, tz]);
   const span = useCallback((item: Item): [Day, Day] => {
     if (item.kind === 'holiday') return [item.holiday.start_date, item.holiday.end_date];
     const e = item.event;
@@ -150,7 +158,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
       >
         {!bar && (e.kind === 'task' ? (e.done ? <CheckSquareOutlined className="cal-mv-taskicon" /> : <BorderOutlined className="cal-mv-taskicon" />) : <span className="cal-mv-dot" aria-hidden />)}
         {!bar && !e.all_day && <span className="cal-mv-time">{clock(minuteOf(e.start_at, tz), format)}</span>}
-        <span className="cal-mv-title">{eventTitle(e)}</span>
+        <span className="cal-mv-title">{bar ? eventTitle(e) : eventWho(e)}</span>
       </div>
     );
   };
@@ -169,9 +177,9 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
   };
 
   return (
-    <div className={cx('cal-mv', cv.cols(width), showWeekNumbers && 'has-weeknums')} role="region" aria-label={month ? `${monthName(`${month}-01`)} ${month.slice(0, 4)}` : 'Calendar'}>
+    <div className={cx('cal-mv', cv.cols(width), showWeekNumbers && !compact && 'has-weeknums', compact && 'is-compact')} role="region" aria-label={month ? `${monthName(`${month}-01`)} ${month.slice(0, 4)}` : 'Calendar'}>
       <div className="cal-mv-head" aria-hidden>
-        {showWeekNumbers && <span className="cal-mv-wkhead" aria-hidden />}
+        {showWeekNumbers && !compact && <span className="cal-mv-wkhead" aria-hidden />}
         {perWeek[0]?.map((d) => <div key={d} className="cal-mv-headcell">{weekdayName(new Date(`${d}T12:00:00Z`).getUTCDay(), true).toUpperCase()}</div>)}
       </div>
       <div ref={bodyRef} className={cx('cal-mv-body', cv.num('weeks', perWeek.length))}>
@@ -187,10 +195,20 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
           const { shown, hidden } = visibleBanners(packed, week.length, maxRows);
           return (
             <div key={week[0]} className="cal-mv-week">
-              {showWeekNumbers && <span className="cal-mv-wknum" aria-label={`Week ${weekNumber(week[0]!)}`}>{weekNumber(week[0]!)}</span>}
+              {showWeekNumbers && !compact && <span className="cal-mv-wknum" aria-label={`Week ${weekNumber(week[0]!)}`}>{weekNumber(week[0]!)}</span>}
               {week.map((day, i) => {
                 const outside = month !== null && day.slice(0, 7) !== month;
                 const isQuick = quickDay === day;
+                if (compact) {
+                  const of = weekItems.filter((item) => { const [a, b] = span(item); return a <= day && b >= day; }).sort(order);
+                  const closed = of.some((item) => item.kind === 'holiday');
+                  return (
+                    <button type="button" key={day} className={cx('cal-mv-cell', cv.col(i + 1), outside && 'is-outside', day === today && 'is-today', closed && 'is-closed')} onClick={() => onDayClick(day)} aria-label={`${longDate(day)}, ${of.length} ${of.length === 1 ? 'entry' : 'entries'}`}>
+                      <span className="cal-mv-num">{dayNumber(day)}</span>
+                      <span className="cal-mv-marks" aria-hidden>{of.filter((item) => item.kind === 'event' && item.event.kind !== 'task').slice(0, 3).map((item) => item.kind === 'event' && <span key={item.event.instance_id} className={cx('cal-mv-dot', eventClasses(item.event, look))} />)}</span>
+                    </button>
+                  );
+                }
                 const cell = (
                   <div
                     key={day} data-day={day}
@@ -208,12 +226,12 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
                 );
                 return isQuick ? <Popover key={day} open content={quickContent} trigger={[]} destroyOnHidden onOpenChange={(open) => { if (!open) onQuickClose(); }} classNames={{ root: 'cal-quick-pop' }}>{cell}</Popover> : cell;
               })}
-              <div className="cal-mv-chips">
+              {!compact && <div className="cal-mv-chips">
                 {shown.map((b) => {
                   const multi = b.last > b.first || (b.item.kind === 'event' && isMultiDay(b.item.event, tz)) || b.item.kind === 'holiday';
                   return chip(b.item, multi, `${b.item.kind === 'event' ? b.item.event.instance_id : b.item.holiday.id}-${b.first}`, cx(cv.col(b.first + 1), cv.span(b.last - b.first + 1), cv.row(b.row + 2), b.startsBefore && 'starts-before', b.endsAfter && 'ends-after'));
                 })}
-              </div>
+              </div>}
             </div>
           );
         })}

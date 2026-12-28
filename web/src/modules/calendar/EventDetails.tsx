@@ -237,7 +237,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     return bits;
   })();
 
-  const bookNext = () => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(7, 'day').toISOString(), end_at: zoned(event.end_at).add(7, 'day').toISOString() });
+  // The same weekday and time, a week later or the first one that lies ahead.
+  const ahead = 7 * Math.max(1, Math.ceil((Date.now() - Date.parse(event.start_at)) / 604_800_000));
+  const bookNext = () => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(ahead, 'day').toISOString(), end_at: zoned(event.end_at).add(ahead, 'day').toISOString() });
   const noteStep = (event.status === 'completed' || event.status === 'in_session') && isAppointment
     ? (event.note_id
       ? <Button type="primary" onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
@@ -252,7 +254,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(primary && noteStep && event.note_id ? [{ key: 'note', icon: 'note' as const, label: 'Open note', run: () => { onClose(); navigate(`/notes/${event.note_id}`); } }] : []),
     ...(movable ? [{ key: 'move', icon: 'clock' as const, label: 'Reschedule', run: () => reschedule.open(event) }] : []),
     // The next visit is proposed for the same time a week later; the person changes it in the form.
-    ...(event.status === 'completed' && isAppointment && event.member_id && can('calendar_event.create') ? [{ key: 'next', icon: 'calendar' as const, label: 'Book next visit', run: bookNext }] : []),
+    ...((event.status === 'completed' || event.status === 'no_show') && isAppointment && event.member_id && can('calendar_event.create') ? [{ key: 'next', icon: 'calendar' as const, label: event.status === 'no_show' ? 'Book again' : 'Book next visit', run: bookNext }] : []),
   ];
 
   // One payer said once: the coverage line names it already.

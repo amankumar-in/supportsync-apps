@@ -1,6 +1,6 @@
 // Recall list: members due to come back, worked by due date. Each try to reach them is kept, and the recall closes when the
 // visit is booked or with a reason. Precedent: the recall worklist in athenaOne and eClinicalWorks.
-import { MoreOutlined, PlusOutlined } from '@ant-design/icons';
+import { MoreOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Dropdown, Empty, Form, Input, Modal, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -16,8 +16,9 @@ import { errorText, useCalContext } from './api';
 import { FindOpenTime } from './FindOpenTime';
 import { usePhone } from './frontdesk/common';
 import { LogContact } from './LogContact';
-import { CalPage, StaffSelect, TO_SCHEDULE } from './shared';
-import { States, FilterFold } from '../../platform/Views';
+import { NewButton } from '../../ui/ListBar';
+import { CalList, StaffSelect, TO_SCHEDULE } from './shared';
+import { States, MoreFilters } from '../../platform/Views';
 
 interface Recall { id: string; member_id: string; member_name: string; phone: string | null; safe_number?: boolean; due_date: string; reason: string; appointment_type_id: string | null; type_name: string | null; staff_id: string | null; staff_name: string | null; status: string; attempts: number; last_contact_at: string | null; close_reason: string | null; closed_at: string | null; booked_event_id: string | null; booked_at: string | null }
 
@@ -55,14 +56,17 @@ export function Recalls() {
   const person = { title: 'Staff', key: 's', render: (_: unknown, r: Recall) => r.staff_name ?? '' };
   const outcome = { title: 'Outcome', key: 'o', render: (_: unknown, r: Recall) => (r.status === 'scheduled' ? `Booked${r.booked_at ? ` for ${formatDateTime(r.booked_at)}` : ''}` : option('recall_close_reason', r.close_reason)?.label ?? 'Closed') };
   return (
-    <CalPage title="To schedule" views={TO_SCHEDULE} wide extra={can('recall.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>New recall</Button> : null}>
-      <States options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} value={tab} onChange={(k) => setParams(k === 'closed' ? { view: 'recalls', tab: 'closed' } : { view: 'recalls' }, { replace: true })} />
-      <Space wrap className="calf-toolbar">
-        <FilterFold active={(staff ? 1 : 0) + (type ? 1 : 0)}>
-        <StaffSelect className="calf-staff-select" placeholder="Any staff" value={staff} onChange={(v: string | null) => setStaff(v)} />
-        <Select allowClear placeholder="Any appointment type" aria-label="Appointment type" className="calf-staff-select" value={type ?? undefined} onChange={(v) => setType(v ?? null)} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />
-        </FilterFold>
-      </Space>
+    <CalList title="To schedule" views={TO_SCHEDULE}
+      actions={can('recall.create') ? <NewButton words="New recall" onClick={() => setAdding(true)} /> : null}
+      tools={<>
+        <States options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} value={tab} onChange={(k) => setParams(k === 'closed' ? { view: 'recalls', tab: 'closed' } : { view: 'recalls' }, { replace: true })} />
+        <span className="ss-toolbar-spacer" />
+        <MoreFilters active={(staff ? 1 : 0) + (type ? 1 : 0)}>
+          <StaffSelect className="calf-staff-select" placeholder="Any staff" value={staff} onChange={(v: string | null) => setStaff(v)} />
+          <Select allowClear placeholder="Any appointment type" aria-label="Appointment type" className="calf-staff-select" value={type ?? undefined} onChange={(v) => setType(v ?? null)} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+        </MoreFilters>
+      </>}
+    >
       {list.error ? <Alert type="error" showIcon title={errorText(list.error)} /> : list.isPending ? <Skeleton active /> : !list.data.recalls.length ? <Empty description="No recalls" /> : (
         <div className="ss-list ss-list-embedded"><DataTable opens={{ to: (r) => `/o/recall/${r.id}` }} rowKey="id" dataSource={list.data.recalls} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 900 }}
           columns={phoneCells<Recall>(tab === 'open' ? [member, due, why, person, tries, ...(mayEdit ? [actions] : [])] : [member, due, why, person, tries, outcome])} /></div>
@@ -71,7 +75,7 @@ export function Recalls() {
       {calling && <LogContact about={{ recall_id: calling.id }} name={calling.member_name} phone={calling.phone} safe={calling.safe_number} onClose={() => { setCalling(null); reload(); }} />}
       {booking && <FindOpenTime memberId={booking.member_id} typeId={booking.appointment_type_id} staffId={booking.staff_id} recallId={booking.id} onClose={() => { setBooking(null); reload(); }} />}
       {closing && <CloseRecall recall={closing} onClose={() => { setClosing(null); reload(); }} />}
-    </CalPage>
+    </CalList>
   );
 }
 

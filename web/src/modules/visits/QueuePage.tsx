@@ -1,6 +1,6 @@
 // Visits: who is waiting and what comes next today, the person's own sessions that still need an outcome or a signed note, and every past session.
 // One list, split by state. Precedent: Doxy.me's waiting room queue for today, Epic's telehealth encounter list for the rest. Requirements: TELE-002, 022, 063.
-import { States } from '../../platform/Views';
+import { Narrow, States } from '../../platform/Views';
 import { setPageTitle } from '../../lib/title';
 import { StatusTag } from '../calendar/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -10,7 +10,6 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { formatClock } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Status } from '../../ui/Page';
 import { useCalHost } from '../calendar/host';
@@ -47,16 +46,18 @@ export function VisitQueue() {
     ...(room.data?.on ? [{ key: 'link', label: 'My video link', icon: <Icon name="link" />, onClick: () => setLink(true) }] : []),
     ...(can('setup.customize') ? [{ key: 'settings', label: 'Video visit settings', icon: <Icon name="settings" />, onClick: () => navigate('/admin/video-visits') }] : []),
   ];
+  const [scope, setScope] = useState<'mine' | 'all'>('mine');
   return (
     <div className="cal-side">
       <h2 className="cal-side-title">{NAME}</h2>
       <div className="ss-list-toolbar cal-side-tools">
         <States options={[{ value: 'today', label: 'Today', count: mine.length }, { value: 'finish', label: 'Incomplete', count: finish.data?.sessions.length }, { value: 'past', label: 'All sessions' }]} value={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} />
+        {tab === 'today' && (q.data?.visits ?? []).some((v) => !v.mine) && <Narrow label="Staff" value={scope} onChange={setScope} options={[{ value: 'mine', label: 'My visits' }, { value: 'all', label: 'All staff' }]} />}
         <span className="ss-toolbar-spacer" />
         {menu.length > 0 && <MoreActions items={menu} />}
         {can('note.create') && !(meta.off ?? []).includes('/dictations') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/notes?tab=dictations')}>Dictations</Button>}
       </div>
-      {tab === 'today' ? <Today pending={q.isPending} error={q.error} retry={() => void q.refetch()} visits={q.data?.visits ?? []} now={q.data ? new Date(q.data.now).getTime() : 0} /> : <SessionList key={tab} finish={tab === 'finish'} />}
+      {tab === 'today' ? <Today scope={scope} pending={q.isPending} error={q.error} retry={() => void q.refetch()} visits={q.data?.visits ?? []} now={q.data ? new Date(q.data.now).getTime() : 0} /> : <SessionList key={tab} finish={tab === 'finish'} />}
       {link && <MyLink url={room.data?.url ?? ''} onClose={() => setLink(false)} onNew={() => void room.refetch()} />}
     </div>
   );
@@ -77,8 +78,8 @@ function NoVisits() {
   const { can } = useMeta(); const host = useCalHost();
   return <Nothing title="No video or phone visits today" action={can('calendar_event.create') && <Button onClick={() => host.newEntry({ kind: 'appointment', location_type: 'telehealth' })}>Schedule a video visit</Button>} />;
 }
-function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; now: number; pending: boolean; error: unknown; retry: () => void }) {
-  const navigate = useNavigate(); const { message } = App.useApp(); const [scope, setScope] = useState<'mine' | 'all'>('mine'); const [opening, setOpening] = useState<string | null>(null);
+function Today({ scope, visits, now, pending, error, retry }: { scope: 'mine' | 'all'; visits: QueueVisit[]; now: number; pending: boolean; error: unknown; retry: () => void }) {
+  const navigate = useNavigate(); const { message } = App.useApp(); const [opening, setOpening] = useState<string | null>(null);
   // Whoever waits stands first.
   const rows = (scope === 'mine' ? visits.filter((v) => v.mine) : [...visits]).sort((a, b) => Number(b.waiting.length > 0) - Number(a.waiting.length > 0)); const waits = rows.some((v) => v.waiting.length); const others = visits.some((v) => !v.mine);
   const open = async (v: QueueVisit) => { setOpening(v.eventRef); try { navigate(`/visits/${v.visitId ?? (await openVisitFor(v.eventRef)).id}`); } catch (e) { void message.error(errorText(e, 'The visit could not be opened.')); setOpening(null); } };
@@ -87,7 +88,6 @@ function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; n
   if (!rows.length && !others) return <NoVisits />;
   return (
     <>
-      {others && <div className="vv-tools"><Choose view label="Staff" options={[{ value: 'mine', label: 'My visits' }, { value: 'all', label: 'All' }]} value={scope} onChange={setScope} /></div>}
       <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }} rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Time', 'Type', 'Wait time']} locale={{ emptyText: 'No video or phone visits today' }} columns={[
         { title: 'Member', key: 'member', render: (_, v) => <strong>{v.memberName ?? v.title}</strong> },
         { title: 'Time', key: 'time', render: (_, v) => `${formatClock(v.start)} to ${formatClock(v.end)}` },

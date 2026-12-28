@@ -7,23 +7,23 @@ import { Link, Navigate, useSearchParams } from 'react-router';
 import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography, Flex } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography, Flex } from 'antd';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { EmbedDialog } from './EmbedDialog';
 import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords } from '../../lib/records';
+import { phoneCells } from '../../lib/phoneTable';
 import { DataTable } from '../../platform/DataTable';
 import { cal, errorText, useCalContext } from './api';
-import { CalPage, HoursEditor, hoursProblem, RecordSelect, StaffSelect, ZoneSelect } from './shared';
+import { NewButton } from '../../ui/ListBar';
+import { CalList, HoursEditor, hoursProblem, RecordSelect, StaffSelect, ZoneSelect } from './shared';
 import type { WeekHours } from './types';
 import { BookingSpanish, type SpanishWords } from './BookingSpanish';
 import { GuestReminders, RoutingEditor, type GuestReminder, type Routing } from './BookingRouting';
 
 interface PageRow { id: string; name: string; slug: string; mode: string; assignment: string; active: boolean; staff_ids: string[]; appointment_type_ids: string[]; url: string }
 export interface Question { key: string; label: string; type: 'text' | 'textarea' | 'dropdown' | 'multiselect' | 'checkbox' | 'phone'; required: boolean; options?: string[]; before?: boolean }
-
-const ASSIGNMENT: Record<string, string> = { one: 'One person', round_robin_availability: 'Round robin, soonest free', round_robin_equal: 'Round robin, shared evenly', collective: 'Everyone together' };
 
 export function BookingPagesPage() {
   const { boot } = useCalContext();
@@ -45,23 +45,24 @@ export function BookingPagesPage() {
   const copy = (text: string) => { void navigator.clipboard.writeText(text); void message.success('Link copied'); };
   const typeName = (id: string) => boot?.appointment_types.find((t) => t.id === id)?.name ?? 'Appointment';
   return (
-    <CalPage title="Booking pages" extra={may('create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>New booking page</Button> : null}>
+    <CalList title="Booking pages" actions={may('create') ? <NewButton words="New booking page" onClick={() => setEditing('new')} /> : null}>
       {pages.error ? <Alert type="error" showIcon title={errorText(pages.error)} /> : pages.isPending ? <Skeleton active /> : pages.data!.pages.length === 0 ? (
         <Empty description="No booking pages yet">{may('create') && <Button type="primary" onClick={() => setEditing('new')}>New booking page</Button>}</Empty>
       ) : (
-        <DataTable<PageRow> size="middle" rowKey="id" pagination={false} scroll={{ x: 900 }} dataSource={pages.data!.pages} opens={may('edit') ? { run: (p) => setEditing(p.id) } : null}
-          columns={[
-            { title: 'Name', dataIndex: 'name', render: (_, p) => <Space size={8}><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag>Off</Tag>}</Space> },
-            { title: 'Link', dataIndex: 'url', render: (_, p) => <Space size={4}><a href={p.url} target="_blank" rel="noopener noreferrer">{new URL(p.url, window.location.origin).pathname}</a><Tooltip title="Copy link"><Button type="text" size="small" icon={<CopyOutlined />} aria-label={`Copy link to ${p.name}`} onClick={() => copy(p.url)} /></Tooltip></Space> },
-            { title: 'Appointment types', key: 'types', render: (_, p) => (p.appointment_type_ids ?? []).map(typeName).join(', ') || (p.active ? <Tag color="error">Nothing to book</Tag> : 'None') },
-            { title: 'Staff', key: 'staff', render: (_, p) => (p.staff_ids ?? []).length },
-            { title: 'Assignment', dataIndex: 'assignment', render: (v: string) => ASSIGNMENT[v] ?? v },
+        <DataTable<PageRow> size="middle" rowKey="id" pagination={false} dataSource={pages.data!.pages} opens={may('edit') ? { run: (p) => setEditing(p.id) } : null}
+          columns={phoneCells<PageRow>([
+            { title: 'Name', dataIndex: 'name', render: (_, p) => <><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag className="ss-gap-left">Off</Tag>}<br />{(p.appointment_type_ids ?? []).length ? <Typography.Text type="secondary">{p.appointment_type_ids.map(typeName).join(', ')}</Typography.Text> : p.active ? <Tag color="error">Nothing to book</Tag> : null}</> },
+            { title: 'Staff', key: 'staff', render: (_, p) => (p.staff_ids ?? []).map((id) => boot?.staff.find((x) => x.id === id)?.name).filter(Boolean).join(', ') || 'Nobody' },
             { title: 'Booking', dataIndex: 'mode', render: (v: string) => (v === 'instant' ? 'Instant' : 'Approval required') },
-            { title: '', key: 'more', width: 56, render: (_, p) => <Dropdown trigger={['click']} menu={{ items: [
-              ...(may('edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
-              { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) }, { key: 'record', label: <Link to={`/o/booking_page/${p.id}?record=1`}>All fields and files</Link> },
-            ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown> },
-          ]} />
+            { title: '', key: 'more', width: 200, render: (_, p) => <Space size={4}>
+              <Button size="small" icon={<CopyOutlined />} onClick={() => copy(p.url)}>Copy link</Button>
+              <Dropdown trigger={['click']} menu={{ items: [
+                { key: 'open', label: <a href={p.url} target="_blank" rel="noopener noreferrer">Open page</a> },
+                ...(may('edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
+                { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) }, { key: 'record', label: <Link to={`/o/booking_page/${p.id}?record=1`}>All fields and files</Link> },
+              ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown>
+            </Space> },
+          ])} />
       )}
       {/* Who may only read a booking page reads it on the general page, as before. */}
       {want && !may('edit') && <Navigate replace to={`/o/booking_page/${want}?record=1`} />}
@@ -69,7 +70,7 @@ export function BookingPagesPage() {
       {stats && <StatsDrawer page={stats} onClose={() => setStats(null)} />}
       {embed && <EmbedDialog page={embed} onClose={() => setEmbed(null)} />}
       {linkFor && <PersonalLink page={linkFor} onClose={() => setLinkFor(null)} />}
-    </CalPage>
+    </CalList>
   );
 }
 
