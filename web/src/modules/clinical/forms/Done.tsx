@@ -41,13 +41,13 @@ export function Done({ how, tasks, view, name, called, score, asksSignature, bac
   else if (whole) next = <Band mark={icon('assessment')} title={`Go on with the ${whole.name}`} actions={<Link to={`${memberAddress(id, 'assessments')}&start=${whole.key}${episode ? `&episode=${episode}` : ''}`}><Button type="primary">Start the {whole.name}</Button></Link>}>The short screen is positive, so all its questions are asked.</Band>;
   else if (!assessment && refers && (needs.length > 0 || (flagged && r.category === 'instrument'))) next = <Band mark={icon('referrals')} title={`Refer ${called} for what was found`} actions={<Button type="primary" onClick={() => setRefer(true)}>Start a referral</Button>}>The result goes with it.</Band>;
   else if (other) next = <Band mark={icon('assessment')} title={`Go on with ${other.name}`} actions={<Link to={`/forms/responses/${other.response_id!}`}><Button type="primary">Open the form</Button></Link>}>It was asked for too.</Band>;
-  else if (toNote) { noteIsNext = true; next = <Band mark={icon('note')} title="Write the note for this contact" actions={<Link to={`/notes/new?${about}`}><Button type="primary">Write the note</Button></Link>}>The result stands in {called}’s record already.</Band>; }
+  else if (toNote) { noteIsNext = true; next = <Band mark={icon('note')} title="Write a note for this contact" actions={<Link to={`/notes/new?${about}`}><Button type="primary">Write note</Button></Link>}>The result stands in {called}’s record already.</Band>; }
 
   const others: Array<RowItem | false> = [
     tasks > 0 && { key: 'tasks', icon: 'tasks', title: `${count(tasks, 'follow-up task')} added`, note: 'The answers asked for it', to: memberAddress(id, 'tasks') },
     danger && !assessment && refers && { key: 'refer', icon: 'referrals', title: `Refer ${called} for what was found`, note: 'The result goes with it', onClick: () => setRefer(true) },
     assessment && needs.length > 0 && { key: 'needs', icon: 'heart', title: `Refer for the needs that were found (${needs.length})`, note: needs.slice(0, 3).map((n) => String(n.detail ?? '')).filter(Boolean).join('. ') || undefined, to: memberAddress(id, 'assessments') },
-    !['returned', 'approved'].includes(how) && !noteIsNext && can('note.create') && { key: 'note', icon: 'note', title: 'Write the note for this contact', to: `/notes/new?${about}` },
+    !['returned', 'approved'].includes(how) && !noteIsNext && can('note.create') && { key: 'note', icon: 'note', title: 'Write a note for this contact', to: `/notes/new?${about}` },
     !['returned', 'approved'].includes(how) && can('calendar_event.create') && { key: 'visit', icon: 'calendar', title: 'Book the next visit', to: `${memberAddress(id, 'visits')}&add=visit` },
     ['returned', 'approved'].includes(how) && can('review_item.view') && { key: 'queue', icon: 'list', title: 'Go on with the next review', to: '/supervision' },
     { key: 'read', icon: 'file', tone: 'none', title: r.status === 'draft' ? 'Read the form' : r.status === 'completed' ? 'Read the answers' : assessment ? 'Read the signed assessment' : 'Read the signed form', onClick: onRead },

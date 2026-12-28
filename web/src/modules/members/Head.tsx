@@ -25,6 +25,8 @@ import { AddMenu } from './AddMenu';
 import { memberAddress } from '../../lib/member-places';
 import { ContactDialog } from './ContactDialog';
 import { MemberSummary } from './MemberSummary';
+import { useOnOverview } from './places';
+import { PlaceHelp } from '../help/PlaceHelp';
 import { allergyName, allergyWords } from '../../lib/allergy-words';
 
 const ChartSearchDrawer = later(() => import('./ChartSearchPage'), 'ChartSearchDrawer', true);
@@ -69,7 +71,7 @@ const Dangers = ({ flags }: { flags: Array<{ flag?: string; key?: string; label?
 const recorded = (at?: { by: string | null; on: string }) => (at ? `Recorded ${formatDate(at.on)}${at.by ? ` by ${at.by}` : ''}` : null);
 
 function About({ member }: { member: RecordRow }) {
-  const { option, can, personName } = useMeta();
+  const { option, can, personName } = useMeta(); const onOverview = useOnOverview();
   const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   const ep = useCase(member.id).data?.episode;
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
@@ -107,6 +109,7 @@ function About({ member }: { member: RecordRow }) {
         {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
         {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
         {primary && <span className="mh-dx">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
+        {onOverview && <PlaceHelp object="member" place="overview" />}
       </p>
       <p className="mh-id">
         <Dial of={member} id={String(member.id)} />

@@ -11,6 +11,7 @@ import { useCase, useHolds } from './case';
 import { useOpenCrisis } from '../crisis/CrisisMark';
 import { useLookAt } from './Head';
 import { useOnOverview } from './places';
+import { taskHere } from '../../lib/member-places';
 
 export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRow }) {
   const coverage = useCoverageSituations(member); const duplicates = useDuplicateSituation(def, member);
@@ -22,7 +23,7 @@ export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRo
   const holds = useHolds(member).filter((h) => h.kind !== 'Care team' && !(h.task_id && lead === `/tasks?task=${h.task_id}`))
     // A hold whose task is late says so where it stands and comes before the others: the task button counts it as late, and the page must show which one it is.
     .map((h) => ({ ...h, late: Boolean(h.due && h.due < today) })).sort((a, b) => Number(b.late) - Number(a.late))
-    .map((h) => ({ tone: h.late ? 'bad' as const : 'warn' as const, title: h.late ? `${h.reason.replace(/\.$/, '')}. Late, due ${formatDate(h.due)}` : h.reason.replace(/\.$/, ''), why: [h.kind, h.owner].filter(Boolean).join(', '), action: h.link ? <Link to={h.link}><Button size="small">Open</Button></Link> : undefined }));
+    .map((h) => ({ tone: h.late ? 'bad' as const : 'warn' as const, title: h.late ? `${h.reason.replace(/\.$/, '')}. Late, due ${formatDate(h.due)}` : h.reason.replace(/\.$/, ''), why: [h.kind, h.owner].filter(Boolean).join(', '), action: h.link ? <Link to={taskHere(member.id, h.link)}><Button size="small">Open</Button></Link> : undefined }));
   // What can harm somebody stands in the head, once; how to reach the member safely opens from there.
   const look = useLookAt(member); const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   if (!here) return <>{coverage.window}{duplicates.window}</>;

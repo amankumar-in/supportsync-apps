@@ -42,7 +42,7 @@ function Place({ member }: { member: RecordRow }) {
       {starts && <PlaceActions><Button icon={<Icon name="plus" />} onClick={add}>Start a form</Button></PlaceActions>}
       <ListCase memberId={memberId} />
       {q.isLoading || source.isLoading ? <Skeleton active title={false} paragraph={{ rows: 3 }} /> : source.data?.episodeId ? <StartCard topics memberId={memberId} source={source.data} rows={rows} /> : source.error ? <LoadError error={source.error} onRetry={() => void source.refetch()} /> : null}
-      {!q.isLoading && <MemberForms memberId={memberId} called={called} rows={rest} chosen={chosen} places={settings.data?.chartPlaces ?? {}} onStart={add} />}
+      {!q.isLoading && <MemberForms memberId={memberId} called={called} rows={rest} chosen={chosen} places={settings.data?.chartPlaces ?? {}} />}
       <Shown member={{ id: memberId, name: String(member._name ?? called), called, episodeId: source.data?.episodeId ?? null }} />
       <SetTimes memberId={memberId} chosen={chosen} onStart={setReady} />
       {open && starts && <StartFormModal open formKey={start ?? undefined} formId={ready ?? undefined} episodeId={(start ? params.get('episode') : null) ?? chosen ?? undefined} hideKeys={source.data?.choice || planIsIt ? [OWN_FORM] : undefined} had={[...new Set(rows.map((r) => r.form_key))]} memberId={memberId} memberName={called} onClose={close} />}

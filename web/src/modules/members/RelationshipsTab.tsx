@@ -85,7 +85,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
       <PlaceActions>{mayAdd && <Button type="primary" icon={<Icon name="plus" />} onClick={askPerson}>Add person</Button>}<MoreActions items={more} label="More ways to add" /></PlaceActions>
       <Reach member={member} />
       <Panel className="mpp-rows" title="Family and helpers" count={d ? d.people.length || undefined : undefined} extra={d && d.people.length > 0 && <Term of="maytell">Who may we talk with?</Term>}>
-        {q.isPending ? <Skeleton active paragraph={{ rows: 3 }} /> : q.error || !d ? <Nothing title="Family and helpers could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : nobody ? <Nothing title={`Nobody is on file who helps ${called}, or who to call in an emergency.`} action={mayAdd ? <Button onClick={askPerson}>Add person</Button> : undefined} /> : (
+        {q.isPending ? <Skeleton active paragraph={{ rows: 3 }} /> : q.error || !d ? <Nothing title="Family and helpers could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : nobody ? <Nothing title={`Nobody is on file who helps ${called}, or who to call in an emergency.`} /> : (
           <>
             {part('Lives with them', household.map((p) => personRow(p, release)))}
             {part(household.length ? 'Other family and helpers' : 'Family and helpers', others.map((p) => personRow(p, release)), !household.length && !d.outside.length && !d.helperFor.length)}

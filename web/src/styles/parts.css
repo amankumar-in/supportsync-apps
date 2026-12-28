@@ -335,17 +335,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* The head of a member (modules/members/Head.tsx): who, what must not be missed, the case. */
 .mh { display: grid; gap: 2px; margin-top: 2px; color: var(--ant-color-text-secondary); }
 .mh p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) 0; margin: 0; }
-.mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: '·'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
+.mh-id > span:not(:last-child)::after { content: '·'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
 .mh-id a { font-weight: 500; }
-.mh-note { margin-inline-start: 6px; color: var(--ss-warn); font-weight: 600; }
-.mh p.mh-marks { gap: 6px; }
-.mh-mark { display: inline-flex; align-items: center; gap: 5px; padding: 1px 10px; border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-small); font-weight: 500; line-height: 22px; }
-.mh-mark.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); font-weight: 600; }
-.mh-mark.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; }
-.mh-case b { color: var(--ss-ink); font-weight: 600; }
 /* On a phone the head is short: the date of birth leaves the line with the age and stands among the facts that slide (finish.css). */
 .mh-born-apart { display: none; }
-.mh p.mh-marks:empty { display: none; }
 /* Even steps down a record: nothing empty takes room, and the parts of the facts column stand one line apart. */
 .ss-record.pg-open > .pg-head { margin-bottom: 0; }
 .ss-record.pg-open > .rc-notices > :empty { display: none; }
@@ -354,7 +347,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* Separators never hang at the end of a line: each stands before its words, and the one that would begin a line is cut off. */
 .mh-id > span { position: relative; padding-inline-start: var(--ss-16); }
 .mh-id > span::before { content: '·'; position: absolute; inset-inline-start: 0; width: var(--ss-16); text-align: center; color: var(--ant-color-text-quaternary); }
-.mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: none; }
+.mh-id > span:not(:last-child)::after { content: none; }
 .mh { overflow-x: clip; }
 .mh p.mh-id { margin-inline-start: calc(var(--ss-16) * -1); }
 /* The head keeps its words on their lines: when the actions do not fit beside them, they go under. */
@@ -557,10 +550,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rd-pair { display: flex; align-items: baseline; gap: var(--ss-4); }
 .rd-pair > .rd-value { width: auto; }
 /* On a phone the Messages tab stands under the dots, so the head of a person gets the way to it; wider screens show the tab itself. */
-.mh-talk { display: none; }
 @media (max-width: 600px) {
-  .ss-record.pg-open > .pg-head > .pg-actions > .mh-talk { display: flex; }
-  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title .pg-star { display: none; }
   /* A notice of a record with one thing to do keeps it beside its words, so that the tabs begin within the first quarter of the screen. A notice of danger, and one
      with several buttons, keeps its whole sentence over the full width and its buttons under it. */
   .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; padding-block: 0; }
@@ -587,10 +577,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .lh-health { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); margin-inline-start: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); vertical-align: middle; cursor: pointer; }
 @media (max-width: 600px) { .rc-whole .sp-line { flex-wrap: nowrap; } .rc-whole .sp-line > .sp-note { flex: 1 1 0; min-width: 0; } .rc-whole .sp-line > button:not(.ant-btn) { flex: none; } }
 /* A member's head on a phone holds four buttons at the right: the name keeps clear of all four and goes on in a second line. */
-@media (max-width: 600px) {
-  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title { padding-inline-end: calc(var(--ss-touch) * 4 + var(--ss-16)); }
-  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title > :is(h1, .pg-name) { min-width: 0; overflow-wrap: anywhere; }
-}
 /* On a phone the sentence of a folded notice has the full width, and "and 1 more" stands under it. A red notice has the same room above its words as under its buttons. */
 @media (max-width: 600px) {
   .pg-notice-fold, .ss-record.pg-open > .rc-notices .pg-notice-fold { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0 var(--ss-8); padding-block: var(--ss-8); }
@@ -617,7 +603,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-figures dd.pg-figure-note { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; line-height: 18px; }
 @media (max-width: 600px) { .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* A phone has one search, in the top bar; the chart search stands under the dots there. */
-@media (max-width: 600px) { .ss-record.pg-open > .pg-head > .pg-actions > .mh-find { display: none; } }
 /* On the member's task button: how many of the open tasks are late. */
 
 /* Settings read as text first (ui/reading.tsx). While a group is read, a value is words; a control that cannot say itself

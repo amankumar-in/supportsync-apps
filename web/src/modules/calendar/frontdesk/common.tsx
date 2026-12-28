@@ -200,7 +200,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
   };
   return (
     <Modal
-      open centered width={440} destroyOnHidden title={proposing ? 'Propose another time' : 'Reschedule appointment'} okText={proposing ? 'Propose time' : 'Reschedule'}
+      open centered width={440} destroyOnHidden title={proposing ? 'Propose another time' : 'Reschedule visit'} okText={proposing ? 'Propose time' : 'Reschedule'}
       okButtonProps={{ loading: busy }} cancelText="Cancel" onOk={() => { if (same) { setUnchanged(true); return; } if (askedBy) { void submit(); return; } setAsked(true); document.getElementById('calf-resched-asked')?.scrollIntoView({ block: 'center' }); }} onCancel={onClose}
     >
       <Typography.Paragraph type="secondary" className="ss-tight">

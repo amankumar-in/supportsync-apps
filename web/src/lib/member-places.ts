@@ -33,6 +33,9 @@ const PLACE_OF = new Map(Object.entries(HOLDS).flatMap(([place, objects]) => obj
 export const placeOf = (object: string | undefined): MemberPlace => (object && PLACE_OF.get(object)) || 'overview';
 export const memberAddress = (memberId: string, place: MemberPlace = 'overview', part?: string) => `/o/member/${memberId}${place === 'overview' && !part ? '' : `?tab=${place}`}${part ? `&sub=${part}` : ''}`;
 
+/** A task of this member opens among the member's tasks when the way to it stands on the member: closing it leaves the person where they were. Any other link stays as it is. */
+export const taskHere = (memberId: string, link: string) => { const task = /^\/tasks\?task=([\w-]+)$/.exec(link)?.[1]; return task ? `${memberAddress(memberId, 'tasks')}&task=${task}` : link; };
+
 export interface MemberWay { to: string; label: string; above: Array<{ to: string; label: string }> }
 /** The way back of a page about a member: to its place there, with the member and the list over it. `name` is how the member is called; the page of the member says it better once it was open. */
 export function memberWay(memberId: string, name: string | null | undefined, place: MemberPlace = 'overview'): MemberWay {

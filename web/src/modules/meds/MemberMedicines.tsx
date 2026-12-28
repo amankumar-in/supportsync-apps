@@ -56,7 +56,7 @@ export function MemberMedicines({ member }: { member: RecordRow }) {
   const left = (r: RecordRow) => `${name} left ${String(r.facility || 'the hospital')} on ${formatDate(r.discharge_date).replace(`, ${today.slice(0, 4)}`, '')}.`;
   return (
     <div className="mhl">
-      <PlaceActions><MoreActions label="More for the medicines" items={menu} />{may && <Button type={band ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={openAdd}>Add medicine</Button>}</PlaceActions>
+      <PlaceActions><MoreActions label="More for the medicines" items={menu} />{may && band !== 'ask' && <Button type={band ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={openAdd}>Add medicine</Button>}</PlaceActions>
       {sees && (chart.error && !c ? <Nothing title="The medicines could not be loaded" action={<Button onClick={() => void chart.refetch()}>Try again</Button>}>{errorText(chart.error)}</Nothing> : !c ? <Skeleton active paragraph={{ rows: 8 }} /> : <>
         {band === 'check' ? <Band mark={<Icon name="swap" size={24} />} title={`Go through the medicines after the ${stayWord(toCheck!.type)}`} actions={<Button type="primary" loading={busy} onClick={() => void start(toCheck!)}>Go through the list</Button>}>{left(toCheck!)} Compare what they take now with the papers they brought home.</Band>
           : band === 'ask' ? <Band mark={<Icon name="pill" size={24} />} title={`Ask ${name} what they take`} actions={<>{reviews && <Button onClick={() => setNone(true)}>Takes no medicine</Button>}<Button type="primary" onClick={openAdd}>Add medicine</Button></>}>{stay ? `${left(stay)} ` : ''}Nobody has written down any medicine yet. Things bought without a prescription count too.</Band>

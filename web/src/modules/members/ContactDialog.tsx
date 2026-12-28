@@ -105,8 +105,8 @@ function After({ logged, d, memberId, onClose, onAgain }: { logged: Logged; d: C
   const served = logged.next.filter((n) => !n.path.startsWith('/notes/new') && !n.path.includes('contact=1')); const consent = served.find((n) => n.path.includes('chart-consents')); const visit = can('calendar_event.create') && `${memberAddress(memberId, 'visits')}&add=visit`;
   const steps: RowItem[] = [
     ...served.map((n): RowItem => ({ key: n.path, icon: n.path.includes('consents') ? 'signature' : n.path.startsWith('/closing') ? 'flag' : n.path.startsWith('/referrals') ? 'referrals' : 'edit', title: n.label, onClick: () => go(n.path) })),
-    ...(can('note.create') && (reached || !outreach) ? [{ key: 'note', icon: 'note' as const, title: 'Write the note', note: 'It starts with the day, the time and your words.', onClick: () => void note.start(a, d.episode).then((ok) => { if (ok) onClose(); }) }] : []),
-    ...(visit && (reached || a.outcome === 'not_home') ? [{ key: 'visit', icon: 'calendar' as const, title: 'Book a visit', onClick: () => go(visit) }] : []),
+    ...(can('note.create') && (reached || !outreach) ? [{ key: 'note', icon: 'note' as const, title: 'Write note', note: 'It starts with the day, the time and your words.', onClick: () => void note.start(a, d.episode).then((ok) => { if (ok) onClose(); }) }] : []),
+    ...(visit && (reached || a.outcome === 'not_home') ? [{ key: 'visit', icon: 'calendar' as const, title: 'Book visit', onClick: () => go(visit) }] : []),
     ...(d.unableToReach.eligible && !reached ? [{ key: 'utr', icon: 'flag' as const, title: 'Propose “unable to reach”', note: 'Every try the plan asks for is made.', onClick: () => setAsking(true) }] : []),
   ];
   // The usual one first: what the member just decided, then the visit they agreed to, then the note.

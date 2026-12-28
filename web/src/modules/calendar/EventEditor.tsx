@@ -59,7 +59,7 @@ const asKind = (k: unknown): Kind => (['appointment', 'event', 'out_of_office', 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | null, me: string, defaultLength = 60): Values {
-  // An entry opened with no time (for example "Book appointment" on a case) starts at the next half hour and lasts the
+  // An entry opened with no time (for example "Book visit" on a case) starts at the next half hour and lasts the
   // usual length, so it is never a zero-length entry that cannot be saved.
   let e = raw;
   if (!raw.all_day && !raw.start_at) { const half = 30 * 60_000; const start = new Date(Math.ceil((Date.now() + 60_000) / half) * half); e = { ...raw, start_at: start.toISOString(), end_at: raw.end_at ?? new Date(start.getTime() + defaultLength * 60_000).toISOString() }; }
@@ -556,14 +556,14 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
     </div>
   );
 
-  const saveWord = isAppt && (!event || duplicateOf) ? 'Book appointment' : 'Save';
+  const saveWord = isAppt && (!event || duplicateOf) ? 'Book visit' : 'Save';
   const resourceIds = [v.room_id, ...v.resource_ids].filter(Boolean) as string[];
   return (
     <div className="cal-editor">
       <div className="cal-editor-head">
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={close} />
         {isAppt
-          ? <Typography.Title level={4} className="cal-editor-name">{event && !duplicateOf ? 'Appointment' : 'New appointment'}</Typography.Title>
+          ? <Typography.Title level={4} className="cal-editor-name">{event && !duplicateOf ? 'Visit' : 'New visit'}</Typography.Title>
           : <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />}
         {event && event.can_edit && !event.external_source && (boot?.permissions.calendar_event.delete || event.organizer_id === boot?.me.id) && <Tooltip title="Delete"><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={isLocked(event)} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
         {screens.md && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button>}

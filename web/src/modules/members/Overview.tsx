@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { agencyToday, dueWords, formatClock, formatDate, zoned } from '../../lib/format';
-import { memberAddress } from '../../lib/member-places';
+import { taskHere, memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -44,7 +44,7 @@ function useTopics(link: string | null | undefined): { done: number; total: numb
 /** The one thing to do now, from the server: a late task, else the step the records ask for. The assistant and the members list give the same answer. */
 function Next({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; busy: boolean }) {
   const { can } = useMeta(); const s = d.lead; const topics = useTopics(s?.link); if (!s) return null;
-  const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link && s.action && <>{s.also && <Link to={s.also.link}><Button>{s.also.action}</Button></Link>}<Link to={s.link.startsWith('#') ? partOf(d.member.id, s.link) : s.link}><Button type="primary">{topics && topics.done > 0 ? 'Continue' : s.action}</Button></Link></>;
+  const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link && s.action && <>{s.also && <Link to={s.also.link}><Button>{s.also.action}</Button></Link>}<Link to={s.link.startsWith('#') ? partOf(d.member.id, s.link) : taskHere(d.member.id, s.link)}><Button type="primary">{topics && topics.done > 0 ? 'Continue' : s.action}</Button></Link></>;
   const said = (() => {
     const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.detail ?? ''); const words = s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const dated = /\b\d{4}\b/.test(s.detail ?? '');
     if (!m && (!s.due || dated || words?.startsWith('Due'))) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, d.today); const rest = m ? s.detail!.slice(m[0].length).replace(/^, [^.]*overdue/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : '.';
@@ -60,7 +60,7 @@ function NoCase({ member }: { member: RecordRow }) {
   const step = q.data?.steps[id]; const late = Boolean(step && (step.tone === 'bad' || (step.due && step.due < q.data!.today)));
   return (
     <div className="mb-stack">
-      {step && <Band mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={step.link}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? `${late ? 'Was due' : 'Due'} ${formatDate(step.due)}` : undefined}</Band>}
+      {step && <Band mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
       <Band calm mark={<Icon name="flag" size={24} />} title="No open case" actions={can('referral.view') ? <Link to="/referrals"><Button>Referral inbox</Button></Link> : undefined}>A case opens when a referral for this member is accepted.</Band>
       <Coming member={member} today={agencyToday()} />
     </div>
@@ -78,11 +78,11 @@ function Coming({ member, d, today }: { member: RecordRow; d?: Overview; today: 
   const items: Array<RowItem & { on: string; first: number }> = [
     ...visits.map((v) => { const at = zoned(String(v.start_at)); return { key: `v-${String(v.id)}`, on: at.format('YYYY-MM-DD'), first: 1, day: at.format('YYYY-MM-DD'), title: String(v._labels?.appointment_type_id ?? v.title ?? 'Visit'), note: `${at.format('dddd')}, ${formatClock(String(v.start_at))}${v.staff_id ? `, ${who(String(v.staff_id))}` : ''}`, to: `/calendar?date=${at.format('YYYY-MM-DD')}&event=${encodeURIComponent(String(v.id))}` }; }),
     ...(d?.steps ?? []).map((s) => ({ key: `s-${s.title}`, on: s.due_date ?? '9', first: 2, icon: 'flag' as const, title: s.title, note: s.owner_id ? who(s.owner_id) : 'Step of the case', ...ends(s.due_date, today) })),
-    ...tasks.map((t) => { const now = t.now ?? t.source === 'Safety check'; return { key: t.id, on: now ? '0' : t.due_date ?? '9', first: now ? 0 : 2, icon: 'tasks' as const, title: t.subject, note: who(t.assignee_id), to: `/tasks?task=${t.id}`, ...(now ? { end: 'Now', late: true } : ends(t.due_date, today)) }; }),
+    ...tasks.map((t) => { const now = t.now ?? t.source === 'Safety check'; return { key: t.id, on: now ? '0' : t.due_date ?? '9', first: now ? 0 : 2, icon: 'tasks' as const, title: t.subject, note: who(t.assignee_id), to: taskHere(id, `/tasks?task=${t.id}`), ...(now ? { end: 'Now', late: true } : ends(t.due_date, today)) }; }),
   ].sort((x, y) => x.on.localeCompare(y.on) || x.first - y.first);
   return (
-    <Panel title="Coming up" extra={<span className="mb-links">{can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>Book a visit</Link>}{can('task.create') && <Link to="?add=task">Add task</Link>}</span>}>
-      {items.length ? <Rows items={items.slice(0, 5)} /> : <p className="mb-none">{d?.lead ? 'Nothing else is planned.' : 'Nothing is planned. Book a visit or add a task.'}</p>}
+    <Panel title="Coming up" extra={<span className="mb-links">{can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>Book visit</Link>}{can('task.create') && <Link to="?add=task">Add task</Link>}</span>}>
+      {items.length ? <Rows items={items.slice(0, 5)} /> : <p className="mb-none">{d?.lead ? 'Nothing else is planned.' : 'Nothing is planned. Book visit or add a task.'}</p>}
       {total > 0 && <Link className="mb-all" to={memberAddress(id, 'tasks')}>{total === 1 ? 'Open the task list' : `All ${total} tasks`}</Link>}
     </Panel>
   );
@@ -109,7 +109,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   return (
     <div className="mb-stack">
       <CaseChoice cases={d.cases} value={ep.id} />
-      {d.lead ? <Next d={d} onEnroll={() => setEnrolling(true)} busy={busy} /> : ep.stage !== 'closed' && <Band calm mark={<Icon name="ok" size={24} />} title="Nothing is waiting for you here" actions={can('note.create') ? <Link to={`/notes/new?member=${id}&episode=${ep.id}`}><Button>Write a note</Button></Link> : undefined}>{ep.next_contact_due ? `Next contact by ${day(ep.next_contact_due)}.` : 'The case is up to date.'}</Band>}
+      {d.lead ? <Next d={d} onEnroll={() => setEnrolling(true)} busy={busy} /> : ep.stage !== 'closed' && <Band calm mark={<Icon name="ok" size={24} />} title="Nothing is waiting for you here" actions={can('note.create') ? <Link to={`/notes/new?member=${id}&episode=${ep.id}`}><Button>Write note</Button></Link> : undefined}>{ep.next_contact_due ? `Next contact by ${day(ep.next_contact_due)}.` : 'The case is up to date.'}</Band>}
       {enrolling && <Ask title="Confirm enrollment" ok="Confirm enrollment" done="Saved" onClose={() => setEnrolling(false)} initial={{ on: suggested ?? agencyToday() }} run={(v) => enroll(undefined, v.on as string)}>
         <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}

@@ -87,7 +87,7 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
   // The microphone is opened before the question, so that nobody answers for nothing. Without a recording it is closed again.
   const keep = useRef(false); const listen = async () => { try { setMic(await openMicrophone()); return true; } catch (e) { void message.error((e as Error).message); return false; } };
   const stops = recs?.gate.recording ?? []; const minutes = Math.max(0, (now - new Date(v.startedAt ?? now).getTime()) / 1000);
-  const answered = async (r: { recording: Here | null; declined: string | null }) => { if (r.declined && !r.recording) { void message.info(`${r.declined} declined. The session is not recorded. Write the note manually.`, 8); } refresh(); };
+  const answered = async (r: { recording: Here | null; declined: string | null }) => { if (r.declined && !r.recording) { void message.info(`${r.declined} declined. The session is not recorded. Write the note yourself.`, 8); } refresh(); };
   const stop = () => run(() => act('stop_session_recording', { visit_id: v.id })).then(() => { setMic(null); refresh(); });
   const end = async () => { const next = await run(() => act<VisitView>('end_session', { visit_id: v.id })); if (next) { set(next); onEnded(); } };
   return (

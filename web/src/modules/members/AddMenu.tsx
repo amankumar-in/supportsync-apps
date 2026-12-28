@@ -16,10 +16,10 @@ export function AddMenu({ member, name, on }: { member: RecordRow; /** What the 
       { title: 'Talk', items: [
         can('outreach_attempt.create') && { key: 'contact', icon: 'phone', label: 'Log a call or contact', words: 'outreach attempt reached voicemail text email', run: () => on('contact') },
         can('conversation.view') && { key: 'message', icon: 'chat', label: 'Send a message', words: 'text sms email write', to: at('messages', 'message') },
-        can('calendar_event.create') && { key: 'visit', icon: 'calendar', label: 'Book a visit', words: 'appointment schedule home video', to: at('visits', 'visit') },
+        can('calendar_event.create') && { key: 'visit', icon: 'calendar', label: 'Book visit', words: 'appointment schedule home video', to: at('visits', 'visit') },
       ] },
       { title: 'Write', items: [
-        can('note.create') && { key: 'note', icon: 'note', label: 'Write a note', words: 'progress service soap', to: `/notes/new?${about}` },
+        can('note.create') && { key: 'note', icon: 'note', label: 'Write note', words: 'progress service soap', to: `/notes/new?${about}` },
         can('form_response.create') && { key: 'form', icon: 'assessment', label: 'Start an assessment or form', words: 'screening phq gad questionnaire', to: at('assessments', 'form') },
         can('care_plan.create') && { key: 'plan', icon: 'target', label: 'Start a care plan', words: 'goals', to: `/care-plans/start?${about}` },
         can('task.create') && { key: 'task', icon: 'tasks', label: 'Add a task', words: 'to do reminder', run: () => on('task') },

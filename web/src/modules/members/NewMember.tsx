@@ -62,7 +62,7 @@ export function NewMember({ open, onClose }: { open: boolean; onClose: () => voi
     const v = await form.validateFields().catch(() => null); if (!v || busy) return; setBusy(true); setRefused(null);
     try {
       if (made) { await finish(made.member, made.plan); return; }
-      const member = await add.mutateAsync({ values: own(form.getFieldsValue(true) as Record<string, unknown>) }); draft.drop(); setDirty(false); await finish(member);
+      const member = await add.mutateAsync({ values: { ...own(form.getFieldsValue(true) as Record<string, unknown>), ...(next === 'only' && cares && fields.has('care_manager_id') && !form.getFieldValue('care_manager_id') ? { care_manager_id: meta.user.id } : {}) } }); draft.drop(); setDirty(false); await finish(member);
     } catch (e) {
       const here = e instanceof ApiError ? e.fields.filter((f) => known.concat(asks).some((k) => k.key === f.path)) : []; form.setFields(here.map((f) => ({ name: f.path, errors: [f.message.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] })));
       if (!here.length) setRefused(e instanceof Error ? e.message : 'Not saved. Try again.');

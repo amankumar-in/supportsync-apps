@@ -80,7 +80,7 @@ export function useNoteFrom(memberId: string) {
       const r = await cPost<{ note: { id: string } }>('/notes', Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')));
       void client.invalidateQueries({ queryKey: ['records', 'note'] }); void navigate(`/notes/${r.note.id}`); return true;
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'needs_appointment' && can('calendar_event.create')) modal.confirm({ title: 'This note needs a visit first', content: errorText(e), okText: 'Book a visit', cancelText: 'Not now', onOk: () => void navigate(`${memberAddress(memberId, 'visits')}&add=visit`) });
+      if (e instanceof ApiError && e.code === 'needs_appointment' && can('calendar_event.create')) modal.confirm({ title: 'This note needs a visit first', content: errorText(e), okText: 'Book visit', cancelText: 'Not now', onOk: () => void navigate(`${memberAddress(memberId, 'visits')}&add=visit`) });
       else void message.error(errorText(e, 'The note could not be started.'));
       return false;
     } finally { setBusy(null); }

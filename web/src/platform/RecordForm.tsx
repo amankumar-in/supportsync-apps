@@ -114,7 +114,7 @@ export function RecordForm(props: Props) {
       footer={<div ref={setFoot} />}
     >
       <InPlace.Provider value={inner ? null : (object, words, done) => setInner({ object, done, defaults: nameAs(getObject(object)!, words) })}>
-        <div hidden={Boolean(inner)}><Fields key={`${props.object}:${props.record?.id ?? 'new'}`} {...props} foot={inner ? null : foot} closingRef={inner ? null : close} onDirty={setDirty} /></div>
+        <div hidden={Boolean(inner)}><Fields key={`${props.object}:${props.record?.id ?? 'new'}`} {...props} adds={props.title && /^(Add|Record) /.test(props.title) ? props.title : undefined} foot={inner ? null : foot} closingRef={inner ? null : close} onDirty={setDirty} /></div>
       </InPlace.Provider>
       {inner && <InPlace.Provider value={null}><Fields object={inner.object} open defaults={inner.defaults} foot={foot} closingRef={close} back={def.label.toLowerCase()} onClose={() => setInner(null)} onSaved={(r) => inner.done?.({ id: r.id, name: String(r._name ?? at.label) })} /></InPlace.Provider>}
     </Drawer>
@@ -144,7 +144,7 @@ function Both({ field, theirs, mine, picked, onPick }: { field: FieldDef; theirs
 
 const CHECKED = ['text', 'email', 'phone', 'url', 'number', 'currency', 'percent'];
 
-function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, carriesOn, foot, closingRef, back, onDirty }: Omit<Props, 'title'> & { foot: HTMLElement | null; closingRef: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
+function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, carriesOn, foot, closingRef, back, onDirty, adds }: Omit<Props, 'title'> & { /** What the button of a new record says, when the window has a name of its own. */ adds?: string;  foot: HTMLElement | null; closingRef: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
   const { object: getObject, meta, option, picklist } = useMeta();
   const def = getObject(object)!;
   const { message, notification } = App.useApp();
@@ -394,7 +394,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   ) : (
     <div className="ss-drawer-footer">
       <Button onClick={close}>{back ? `Back to ${back}` : 'Cancel'}</Button>
-      <Button type="primary" loading={save.isPending} onClick={() => void submit()}>{creating ? `Add ${def.label.toLowerCase()}` : 'Save'}</Button>
+      <Button type="primary" loading={save.isPending} onClick={() => void submit()}>{creating ? (adds ?? `Add ${def.label.toLowerCase()}`) : 'Save'}</Button>
     </div>
   );
 

@@ -20,7 +20,7 @@ export function PlanFinished({ view, done, onRead, reload }: { view: PlanView; d
     ...(approved && view.copy_id ? [{ key: 'send', icon: 'documents' as const, title: 'Send it to the health plan or the care team', note: 'From the approved copy (PDF)', to: `/o/document/${view.copy_id}` }] : []),
     ...(approved && done.tasks ? [{ key: 'tasks', icon: 'tasks' as const, title: done.tasks === 1 ? '1 task was made from the plan' : `${done.tasks} tasks were made from the plan`, to: memberAddress(id, 'tasks') }] : []),
     ...(done.what !== 'returned' && contact ? [{ key: 'visit', icon: 'calendar' as const, title: 'Book the next visit', to: `${memberAddress(id, 'visits')}&add=visit` }] : []),
-    ...(done.what !== 'returned' && can('note.create') ? [{ key: 'note', icon: 'note' as const, title: 'Write a note', to: `/notes/new?${about}` }] : []),
+    ...(done.what !== 'returned' && can('note.create') ? [{ key: 'note', icon: 'note' as const, title: 'Write note', to: `/notes/new?${about}` }] : []),
     ...(done.what !== 'sent' && can('review_item.view') ? [{ key: 'queue', icon: 'list' as const, title: 'What else waits for review', to: '/supervision' }] : []),
     { key: 'read', icon: 'file' as const, title: 'Read the plan', onClick: onRead },
   ];

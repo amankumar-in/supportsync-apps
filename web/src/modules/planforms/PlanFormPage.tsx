@@ -10,7 +10,7 @@ import '../../styles/documents.css';
 import '../../styles/planforms.css';
 import '../../styles/member-money.css';
 import { DocumentPage, penReason, useDocumentPen } from '../../ui/document/pen';
-import { memberAddress, memberWay } from '../../lib/member-places';
+import { MEMBER_PLACES, memberAddress, memberWay } from '../../lib/member-places';
 import { useWayBack } from '../../lib/way-back';
 import { Band, Finished, Ring, Rows } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
@@ -65,7 +65,9 @@ export function PlanFormPage() {
   const reviewed = useRef(false); const [search] = useSearchParams(); const asked = search.get('review') === '1' && toCheck.length > 0 && Boolean(blank.data);
   useEffect(() => { if (!asked || reviewed.current) return undefined; reviewed.current = true; const t = setTimeout(() => goTo(toCheck[0]!), 900); return () => clearTimeout(t); }); // Once, when the pages are drawn.
 
-  const back = useWayBack(v?.referral && v.form.kind === 'referral' ? { to: `/referrals/${v.referral.id}`, label: `Referral ${v.referral.number}` } : v?.member ? memberWay(v.member.id, v.member.name, 'authorization') : { to: '/o/plan_form', label: 'Plan forms' });
+  // A plan's own assessment or care plan stands with the member's others, every other form with the authorization.
+  const stands = v?.form.kind === 'assessment' ? 'assessments' : v?.form.kind === 'care_plan' ? 'care-plan' : 'authorization';
+  const back = useWayBack(v?.referral && v.form.kind === 'referral' ? { to: `/referrals/${v.referral.id}`, label: `Referral ${v.referral.number}` } : v?.member ? memberWay(v.member.id, v.member.name, stands) : { to: '/o/plan_form', label: 'Plan forms' });
   if (q.isLoading) return <Page cards><Panel><Skeleton active paragraph={{ rows: 14 }} /></Panel></Page>;
   if (!v) return <Page cards><Head title="Plan form" back={back} /><Panel><Nothing title="The form did not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel></Page>;
 
@@ -120,7 +122,7 @@ export function PlanFormPage() {
   // Blank for the same reason with the same fix: one line.
   const groups: Array<{ why: string; fix?: Todo['fix']; items: Todo[] }> = []; for (const t of missing) { if (!v.identity.ok && t.message === v.identity.why) continue; const same = groups.find((g) => g.why === t.message && g.fix?.path === t.fix?.path); if (same) same.items.push(t); else groups.push({ why: t.message, fix: t.fix, items: [t] }); }
   const attested = Object.entries(v.attested);
-  const place = v.member ? memberAddress(v.member.id, 'authorization') : back.to; const placeName = v.member ? 'Authorization' : back.label;
+  const after = stands === 'assessments' ? 'care-plan' : stands; const place = v.member ? memberAddress(v.member.id, after) : back.to; const placeName = v.member ? MEMBER_PLACES[after] : back.label;
   if (ended) {
     // What usually comes next: after the last signature the plan, after the referral form the request itself, else the member's place.
     const go = <Link to={place}><Button type="primary">Go to {placeName}</Button></Link>; const asks = ended === 'send' && ['referral', 'authorization'].includes(v.form.kind) && v.member && can('authorization.edit');

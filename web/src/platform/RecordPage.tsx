@@ -280,9 +280,11 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     </span>
   ) : null;
   const places: Place[] = placed ? layout!.map((g) => ({ ...g, items: g.tabs.map((k) => items.find((i) => i.key === k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length) : [];
+  // A place of this record that the person's role does not open: the page says so in its spot, never the overview in its stead.
+  const asksFor = placed && tabKey ? layout!.find((g) => g.key === tabKey || g.tabs.includes(tabKey)) : undefined; const shut = asksFor && !places.some((p) => p.key === asksFor.key) ? asksFor : undefined;
   const stands = placed ? placeAsked(places, tabKey, sub) : null; const nameNow = own?.title || String(record._name ?? ''); const listAbove = { to: listPath(def), label: def.plural }; const home = { to: `/o/${object}/${id}`, label: nameNow };
   // Up from a part to its place, from the place to the overview, from there to the list.
-  const back = !stands ? belongsTo(record, can, object) ?? listAbove : stands.alone ? { to: object === 'member' ? memberAddress(id, stands.place.key as Parameters<typeof memberAddress>[1]) : `/o/${object}/${id}?tab=${stands.place.key}`, label: stands.place.label, above: [listAbove, home] } : stands.place !== places[0] ? { ...home, above: [listAbove] } : { ...listAbove, above: [] };
+  const back = !stands ? belongsTo(record, can, object) ?? listAbove : stands.alone ? { to: object === 'member' ? memberAddress(id, stands.place.key as Parameters<typeof memberAddress>[1]) : `/o/${object}/${id}?tab=${stands.place.key}`, label: stands.place.label, above: [listAbove, home] } : shut || stands.place !== places[0] ? { ...home, above: [listAbove] } : { ...listAbove, above: [] };
   return (
     <div className={placed ? 'ss-page pg-open pg-cards rc-placed' : `ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
       {inError.dialog}
@@ -313,7 +315,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         )}
       />
       {extra.banner && <div className="rc-notices">{extra.banner}</div>}
-      {placed ? <Places object={object} record={record} places={places} tab={tabKey} sub={sub} name={nameNow} side={<>{own?.facts}{extra.side}</>} /> :
+      {placed ? <Places object={object} record={record} places={places} shut={shut} tab={tabKey} sub={sub} name={nameNow} side={<>{own?.facts}{extra.side}</>} /> :
       <Columns side={whole ? (phone ? null : <>{facts}{own?.facts}{extra.side}</>) : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}

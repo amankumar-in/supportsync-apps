@@ -1,4 +1,4 @@
-// The Notes place of a member: "Write a note" always at hand, what waits for this person on top, for an ECM case which of the seven core services were given this month, and then every
+// The Notes place of a member: "Write note" always at hand, what waits for this person on top, for an ECM case which of the seven core services were given this month, and then every
 // note by month with its first words, who wrote it and how it stands. Looked at on Mobbin on 2026-12-28: Zoho CRM's contact timeline (by day, one line each), Attio's notes of a person.
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -38,12 +38,15 @@ const PAGE = 25;
 function CoreServices({ episodeId }: { episodeId: string }) {
   const phone = useSize() === 'phone'; const [open, setOpen] = useState<boolean | null>(null); const q = useQuery({ queryKey: ['core-services', episodeId], queryFn: () => act<{ services: Service[] }>('get_core_services', { episode_id: episodeId }) });
   const rows = q.data?.services ?? []; if (!rows.length) return null; const today = agencyToday(); const given = (s: Service) => Boolean(s.note_on && s.note_on.slice(0, 7) === today.slice(0, 7)); const n = rows.filter(given).length; const shown = open ?? !phone;
+  // A service with something to say has a line: given this month, given before or on a goal. The others stand in one sentence.
+  const some = rows.filter((s) => s.note_on || s.goals).sort((a, b) => Number(given(b)) - Number(given(a))); const never = rows.filter((s) => !some.includes(s));
   return (
     <Panel title={<><Term of="core">Core services</Term> in {dayjs(today).format('MMMM')}</>} extra={<button type="button" className="mpn-fold" aria-expanded={shown} onClick={() => setOpen(!shown)}>{n} of {rows.length}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}>
-      {shown ? <ul className="mpn-core">{[...rows].sort((a, b) => Number(given(b)) - Number(given(a))).map((s) => {
-        const is = given(s); const when = is ? formatDate(s.note_on) : s.note_on ? `Last on ${formatDate(s.note_on)}` : s.goals ? `On ${s.goals === 1 ? '1 goal' : `${s.goals} goals`}, no note yet` : 'Not yet'; const words = <><Icon name={is ? 'ok' : 'todo'} size={20} on={is} label={is ? 'Given' : 'Missing'} /><span><b>{s.label}</b><small>{when}</small></span></>;
+      {shown && some.length > 0 && <ul className="mpn-core">{some.map((s) => {
+        const is = given(s); const when = is ? formatDate(s.note_on) : s.note_on ? `Last on ${formatDate(s.note_on)}` : `On ${s.goals === 1 ? '1 goal' : `${s.goals} goals`}, no note yet`; const words = <><Icon name={is ? 'ok' : 'todo'} size={20} on={is} label={is ? 'Given' : 'Missing'} /><span><b>{s.label}</b><small>{when}</small></span></>;
         return <li key={s.value} className={is ? 'is-given' : undefined}>{s.note_id ? <Link to={`/notes/${s.note_id}`}>{words}</Link> : <span>{words}</span>}</li>;
-      })}</ul> : <p className="mb-none">{n === rows.length ? 'Every service was given this month.' : `Missing this month: ${rows.filter((s) => !given(s)).map((s) => s.label).join('; ')}`}</p>}
+      })}</ul>}
+      {(n === rows.length || !shown || never.length > 0) && <p className="mb-none">{n === rows.length ? 'Every service was given this month.' : `${shown && some.length ? 'Nothing yet for' : 'Missing this month'}: ${(shown ? never : rows.filter((s) => !given(s))).map((s) => s.label).join('; ')}.`}</p>}
     </Panel>
   );
 }
@@ -106,7 +109,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
           { key: 'report', label: <Link to={`/o/member/${memberId}/notes-report`}>Notes report</Link> }, ...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setOpen('print') }] : []),
           ...(can('notes.psychotherapy') ? [{ key: 'psychotherapy', label: <Link to="/notes?tab=psychotherapy">Psychotherapy notes</Link> }] : []),
         ]} />
-        {writes && <Link to={start}><Button type="primary">Write a note</Button></Link>}
+        {writes && <Link to={start}><Button type="primary">Write note</Button></Link>}
       </PlaceActions>
       <ListCase memberId={memberId} />
       {top.length > 0 && <Panel title="Waiting for you"><Rows label="Waiting for you" items={top.map((n, i) => ({ ...row(n), next: i === 0, past: false, title: n.status === 'draft' ? `${n.returned_at ? 'Change' : 'Finish'} your note of ${formatDate(n.service_date)}` : `Co-sign ${n._labels?.author_id ? `${n._labels.author_id}’s` : 'the'} note of ${formatDate(n.service_date)}`, note: <span className="mpn-lines"><span className="mpn-words">{(n.returned_at && n.return_comment) || firstWords(n) || 'Nothing is written yet'}</span><span>{label('note_type', n.type)}</span></span> }))} /></Panel>}

@@ -3,11 +3,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Dropdown, Input, Modal, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDateTime, formatPhone } from '../../lib/format';
 import { hideName, usePrivacy } from '../../lib/privacy';
 import { useMeta } from '../../lib/meta';
+import { taskHere } from '../../lib/member-places';
 import { useSaidHere } from '../../lib/said-here';
 import { answerDoneWith } from '../../lib/what-was-done';
 import { Icon } from '../../ui/Icon';
@@ -20,7 +21,7 @@ const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join
 const REASONS = ['A figure of speech', 'About something in the past', 'Nobody is in danger, I checked with them'];
 
 function CrisisActions({ crisis, onChanged, inTask }: { crisis: OpenCrisis; onChanged: () => void; inTask?: boolean }) {
-  useSaidHere([crisis.task_id]);
+  useSaidHere([crisis.task_id]); const on = /^\/o\/member\/([^/]+)$/.exec(useLocation().pathname)?.[1]; const task = `/tasks?task=${crisis.task_id}`;
   const { message } = App.useApp(); const { can } = useMeta(); const [busy, setBusy] = useState<string | null>(null); const [other, setOther] = useState<string | null>(null);
   const put = async (what: string, values: Record<string, unknown>, said: string) => {
     setBusy(what); try { await api(`/api/o/task/${crisis.task_id}`, { method: 'PATCH', json: values }); void message.success(said); setOther(null); onChanged(); }
@@ -38,7 +39,7 @@ function CrisisActions({ crisis, onChanged, inTask }: { crisis: OpenCrisis; onCh
       {ends && crisis.on_it && can('task.complete') && <Button size="small" type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
       {mine && phone && <Button size="small" href={`tel:${crisis.call}`} icon={<Icon name="phone" />}>Call {phone}</Button>}
       {ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: [...REASONS, 'Other reason'].map((label) => ({ key: label, label })), onClick: ({ key }) => setOther(key === 'Other reason' ? '' : key) }}><Button size="small" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
-      {!inTask && <Link to={`/tasks?task=${crisis.task_id}`}>Open task</Link>}
+      {!inTask && <Link to={on ? taskHere(on, task) : task}>Open task</Link>}
       <Modal open={other !== null} title="False alarm" okText="Close mark" okButtonProps={{ disabled: !other?.trim() }} confirmLoading={busy === 'wrong'} onOk={() => wrong(other!.trim())} onCancel={() => setOther(null)} width={480}>
         <Input.TextArea aria-label="Reason" placeholder="Reason" value={other ?? ''} onChange={(e) => setOther(e.target.value)} maxLength={250} autoSize={{ minRows: 2, maxRows: 5 }} />
       </Modal>

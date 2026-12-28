@@ -35,7 +35,7 @@ const ORDER: Record<Group, number> = { check: 0, todo: 1, member: 2, done: 3, go
 const GROUPS: Array<[Group, string]> = [['check', 'To check'], ['todo', 'In progress'], ['member', 'With the member'], ['done', 'Done'], ['gone', 'Canceled']];
 const MANY = 8;
 
-export function MemberForms({ memberId, called, rows, chosen, places, onStart }: { memberId: string; /** What the member is called. */ called: string; /** The member's answered and open forms, without the one on the band. */ rows: ResponseRow[]; /** The case the lists are narrowed to. */ chosen: string | null; places: Record<string, string>; onStart: () => void }) {
+export function MemberForms({ memberId, called, rows, chosen, places }: { memberId: string; /** What the member is called. */ called: string; /** The member's answered and open forms, without the one on the band. */ rows: ResponseRow[]; /** The case the lists are narrowed to. */ chosen: string | null; places: Record<string, string>; }) {
   const { can, meta, personName } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const q = useAssignments(memberId);
   const [link, setLink] = useState<{ made: Made; name: string } | null>(null); const [sending, setSending] = useState<string | null>(null); const [group, setGroup] = useState<Group | null>(null); const [whole, setWhole] = useState(false);
   const assignments = (q.data?.assignments ?? []).filter((a) => inCase(chosen, a)); const today = q.data?.today ?? '9999'; const edits = can('form_response.edit'); const assigns = can('forms.assign'); const byId = new Map(rows.map((r) => [r.id, r as Assessed])); const shown = new Set<string>();
@@ -80,12 +80,12 @@ export function MemberForms({ memberId, called, rows, chosen, places, onStart }:
     })),
     ...rows.filter((r) => !shown.has(r.id)).map((r) => line(r as Assessed)),
   ].sort((x, y) => ORDER[x.group] - ORDER[y.group] || (x.group === 'done' ? y.on.localeCompare(x.on) : x.on.localeCompare(y.on)));
-  const picked = group ? lines.filter((l) => l.group === group) : lines; const list = whole ? picked : picked.slice(0, 12); const starts = can('form_response.create') || assigns;
+  const picked = group ? lines.filter((l) => l.group === group) : lines; const list = whole ? picked : picked.slice(0, 12);
   return (
     <Panel className="ma-list" title="Other forms" count={lines.length || undefined} extra={lines.length > 0 && can('form_definition.view') && meta.permissions.includes('forms.build') ? <Link to="/setup/forms">All forms of the agency</Link> : undefined}>
       {lines.length > MANY && <div className="ma-chips"><Chips label="Show" items={[{ key: 'all', label: 'All', count: lines.length, on: !group, onPick: () => setGroup(null) }, ...GROUPS.map(([key, label]) => ({ key, label, count: lines.filter((l) => l.group === key).length, on: group === key, onPick: () => setGroup(key) })).filter((c) => c.count > 0)]} /></div>}
       {q.isError && <p className="mb-none">What was sent to {called} could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
-      {lines.length ? <Rows label="Other forms" items={list} /> : <div className="ma-empty"><p>No other forms yet. A short one, such as PHQ-9, takes a few minutes.</p>{starts && <Button onClick={onStart}>Start a form</Button>}</div>}
+      {lines.length ? <Rows label="Other forms" items={list} /> : <p className="mb-none">No other forms yet. A short one, such as PHQ-9, takes a few minutes.</p>}
       {picked.length > list.length && <Button type="link" className="ma-all" onClick={() => setWhole(true)}>Show all {picked.length}</Button>}
       <Modal title={`Remind ${called} about ${link?.name ?? 'the form'}`} open={Boolean(link)} onCancel={() => setLink(null)} footer={<><Button onClick={() => setLink(null)}>Close</Button><Link to={`${memberAddress(memberId, 'messages')}&add=message`}><Button type="primary">Write a message</Button></Link></>} destroyOnHidden>{link && <><p>Copy this new link, then paste it into a message. The last link stops working.</p><LinkBox made={link.made} /></>}</Modal>
       {sending && <SendDialog responseId={sending} onClose={() => { setSending(null); refresh(); }} />}

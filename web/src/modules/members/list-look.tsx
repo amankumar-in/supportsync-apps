@@ -120,8 +120,8 @@ function Reach({ member, name, can, noText }: { member: string; name: string; ca
 }
 const menuOf = (id: string, noText: boolean, can: (p: string) => boolean) => [
   can('conversation.view') && !noText && { key: 'message', label: 'Write a message', icon: <Icon name="chat" />, to: `${memberAddress(id, 'messages')}&add=message` },
-  can('note.create') && { key: 'note', label: 'Write a note', icon: <Icon name="note" />, to: `/notes/new?member=${id}` },
-  can('calendar_event.create') && { key: 'visit', label: 'Book a visit', icon: <Icon name="calendar" />, to: `${memberAddress(id, 'visits')}&add=visit` },
+  can('note.create') && { key: 'note', label: 'Write note', icon: <Icon name="note" />, to: `/notes/new?member=${id}` },
+  can('calendar_event.create') && { key: 'visit', label: 'Book visit', icon: <Icon name="calendar" />, to: `${memberAddress(id, 'visits')}&add=visit` },
   can('task.create') && { key: 'task', label: 'Add a task', icon: <Icon name="tasks" />, to: `${memberAddress(id, 'tasks')}&add=task` },
 ];
 const noTexts = (r: RecordRow) => r.unsafe_to_text === true || r.ok_text === false;

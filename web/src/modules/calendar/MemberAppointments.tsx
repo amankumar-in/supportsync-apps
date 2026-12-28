@@ -37,7 +37,7 @@ const gone = (e: CalEvent) => CANCELLED_STATUSES.includes(e.status) || e.status 
 
 /** What can be done with a visit: one button in words and the rest behind the dots. */
 function Acts({ get, event, label, solid, after, before }: { get: ReturnType<typeof useEventActions>; event: CalEvent; label: string; /** The one step of the place. */ solid?: boolean; /** Its day is over: what is missing is how it went, not its start. */ after?: boolean; /** Before its day it is confirmed or moved, not opened to be held. */ before?: boolean }) {
-  const { primary, more } = get(event); const say = (a: RowAction) => (a.key === 'note' && !event.note_id ? 'Write the note' : after && a.key === 'complete' ? 'It took place' : a.label); if (!primary && !more.length) return null;
+  const { primary, more } = get(event); const say = (a: RowAction) => (a.key === 'note' && !event.note_id ? 'Write note' : after && a.key === 'complete' ? 'It took place' : a.label); if (!primary && !more.length) return null;
   // Confirming and moving are what people come for before the day: they stand open when there is no step of the day.
   const each = primary ? [primary, ...more] : more; const open = (after && each.find((a) => a.key === 'complete')) || (before && primary?.key === 'visit' ? null : primary) || more.find((a) => a.key === 'confirm') || null; const rest = each.filter((a) => a !== open); const last = rest.filter((a) => a.danger); const first = rest.filter((a) => !a.danger);
   return (
@@ -81,14 +81,14 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
       end: open ? <Status tone="warn">Nobody said how it went</Status> : e.status === 'completed' ? (e.note_id ? 'Has a note' : <Status tone="warn">No note</Status>) : state(e), actions: <Acts get={get} event={e} label={kind(e)} after={open} /> };
   };
   const planned = next && (day(next) === today || GOING.includes(next.status)); const step = planned ? get(next).primary : null; const wantsDay = requests.length + waits.length + recalls.length;
-  const button = mayBook && <Button type={step ? 'default' : 'primary'} icon={<Icon name="calendar" />} onClick={() => book()}>Book a visit</Button>;
+  const button = mayBook && <Button type={step ? 'default' : 'primary'} icon={<Icon name="calendar" />} onClick={() => book()}>Book visit</Button>;
   let body: ReactNode;
   if (q.isPending) body = <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   else if (q.error) body = <Panel><Nothing title="The visits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel>;
   else body = <>
     {next && step ? <Band mark={<Leaf day={day(next)} />} title={`${kind(next)} ${GOING.includes(next.status) ? 'has started' : 'today'}`} actions={<Acts get={get} event={next} label={kind(next)} solid />}>{line(next)}<button type="button" className="mc-inline is-on-band" onClick={() => host.showEvent(next)}>See everything about it</button></Band>
       : next ? <Panel title={planned ? 'Today' : 'Next visit'}><Rows items={[{ ...row(next), next: true, end: state(next) }]} /></Panel>
-        : <Panel><Nothing title="No visit is planned" action={mayBook && <Button onClick={() => book()}>{past.length ? 'Book the next one' : 'Book the first one'}</Button>}>{past.length ? null : `Home visits, office visits, video and phone appointments with ${name} stand here.`}</Nothing></Panel>}
+        : <Panel><Nothing title="No visit is planned">{past.length ? null : `Home visits, office visits, video and phone appointments with ${name} stand here.`}</Nothing></Panel>}
     {rest.length > 0 && <Panel title="After that" count={rest.length}><Rows items={rest.map(row)} /></Panel>}
     {wantsDay > 0 && <Panel title="Has no day yet" count={wantsDay}><Rows items={[
       ...requests.map((r): RowItem => ({ key: r.id, icon: 'calendar', title: r.asked_by ? `Asked for by ${String(r.asked_by)}` : 'Asked for a visit', note: [r.reason, r.preferred].filter(Boolean).join(', ') || undefined, end: r.status === 'proposed' ? <Status tone="info">A time was proposed</Status> : <Status tone="warn">Waits for an answer</Status>, to: '/calendar/requests' })),
@@ -114,11 +114,11 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
   );
 }
 
-/** "Book appointment" from anywhere outside the calendar, for one member. */
+/** "Book visit" from anywhere outside the calendar, for one member. */
 export function BookAppointment({ memberId }: { memberId: string }) {
   return <CalHost><Book memberId={memberId} /></CalHost>;
 }
 function Book({ memberId }: { memberId: string }) {
   const host = useCalHost();
-  return <Button icon={<Icon name="calendar" />} onClick={() => host.newEntry({ kind: 'appointment', _tab: 'find', member_id: memberId })}>Book a visit</Button>;
+  return <Button icon={<Icon name="calendar" />} onClick={() => host.newEntry({ kind: 'appointment', _tab: 'find', member_id: memberId })}>Book visit</Button>;
 }

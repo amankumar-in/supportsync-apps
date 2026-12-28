@@ -40,54 +40,55 @@ export const useInPlace = () => useContext(Doing) !== null;
 
 const State = ({ s }: { s?: PlaceState }) => (s ? <em className={s.tone ? `is-${s.tone}` : undefined}>{s.words}</em> : null);
 
-function List({ places, at, states, href, onGo, name }: { places: Place[]; at: Place; states: Record<string, PlaceState | undefined>; href: (p: Place) => string; onGo?: () => void; name: string }) {
+function List({ places, at, states, href, onGo, name }: { places: Place[]; at: Place | null; states: Record<string, PlaceState | undefined>; href: (p: Place) => string; onGo?: () => void; name: string }) {
   const groups = places.reduce<Array<{ title: string; places: Place[] }>>((all, p) => { const title = p.section ?? ''; const last = all.at(-1); if (last && last.title === title) last.places.push(p); else all.push({ title, places: [p] }); return all; }, []);
   return (
     <nav className="plc-list" aria-label={`Places of ${name}`}>
       {groups.map((g) => (
         <section key={g.title || 'first'}>
           {g.title && <h3>{g.title}</h3>}
-          <ul>{g.places.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p.key === at.key ? 'page' : undefined} onClick={onGo}><Icon name={p.icon ?? 'file'} size={16} on={p.key === at.key} /><span>{p.label}</span><State s={states[p.key]} /></Link></li>)}</ul>
+          <ul>{g.places.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p.key === at?.key ? 'page' : undefined} onClick={onGo}><Icon name={p.icon ?? 'file'} size={16} on={p.key === at?.key} /><span>{p.label}</span><State s={states[p.key]} /></Link></li>)}</ul>
         </section>
       ))}
     </nav>
   );
 }
 
-export function Places({ object, record, places, tab, sub, side, name }: { object: string; record: RecordRow; places: Place[]; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
+export function Places({ object, record, places, shut, tab, sub, side, name }: { object: string; record: RecordRow; places: Place[]; /** The place that was asked for and that this person's role does not open. */ shut?: RecordGroup; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
   const useStates = placeStatesOf(object); const states: PlaceStates = useStates(record); const phone = ['phone', 'upright'].includes(useSize());
   const { pathname, key } = useLocation(); const [params] = useSearchParams(); const how = useNavigationType(); const [open, setOpen] = useState(false); const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const { place, alone, at } = placeAsked(places, tab, sub); const first = place === places[0]; const href = (p: Place, part?: string) => placeHref(pathname, params, p, p === places[0], part);
+  const { place, alone, at } = placeAsked(places, tab, sub); const first = place === places[0] && !shut; const href = (p: Place, part?: string) => placeHref(pathname, params, p, p === places[0], part);
+  const current = shut ? null : place;
   // Going from place to place: the new one begins at its top and a screen reader hears its name. Coming back leaves the page where it was.
-  const title = useRef<HTMLHeadingElement>(null); const shown = useRef(`${place.key}|${alone?.key ?? ''}`); const now = `${place.key}|${alone?.key ?? ''}`; const top = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null); const now = shut ? shut.key : `${place.key}|${alone?.key ?? ''}`; const shown = useRef(now); const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (shown.current === now) return; shown.current = now; if (how === 'POP') return;
     const el = top.current; if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); title.current?.focus({ preventScroll: true });
   }, [now, how, key]);
   // A link to one part that stands on the place brings it into view while what stands over it still loads, until the person moves.
   useEffect(() => {
-    if (!at || alone) return undefined; const id = `part-${at}`; if (place.items[0]?.key === at) return undefined; const go = () => document.getElementById(id)?.scrollIntoView({ block: 'start' }); go();
+    if (!at || alone || shut) return undefined; const id = `part-${at}`; if (place.items[0]?.key === at) return undefined; const go = () => document.getElementById(id)?.scrollIntoView({ block: 'start' }); go();
     const watch = new ResizeObserver(go); if (top.current) watch.observe(top.current); const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']; const stop = () => { watch.disconnect(); window.clearTimeout(timer); for (const e of events) window.removeEventListener(e, stop); };
     const timer = window.setTimeout(stop, 3000); for (const e of events) window.addEventListener(e, stop, { passive: true }); return stop;
-  }, [at, alone, place]);
+  }, [at, alone, place, shut]);
   const rest = alone ? [] : place.items.filter((i) => onRow(place, i));
   const body = alone ? <Shown item={alone} as={place.show?.[alone.key] === 'own' ? 'bare' : 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] === 'card' ? 'card' : 'bare'} alone={place.items.length === 1} />);
-  const list = <List places={places} at={place} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1;
+  const list = <List places={places} at={current} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1; const seen = shut ?? place;
   return (
     <div className="plc" ref={top}>
       {phone
-        ? <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={place.icon ?? 'file'} size={20} on /><strong>{place.label}</strong><State s={states[place.key]} /><span>{where} of {places.length}<Icon name="down" size={12} /></span></button>
+        ? <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} on /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span>{shut ? 'All places' : `${where} of ${places.length}`}<Icon name="down" size={12} /></span></button>
         : <aside className="plc-side">{list}</aside>}
       {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
       <Doing value={slot}>
         <div className="plc-main">
           <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
-            <h2 ref={title} tabIndex={-1}>{alone ? alone.label : place.label}</h2>
-            {!alone && <PlaceHelp object={object} place={place.key} />}
+            <h2 ref={title} tabIndex={-1}>{alone && !shut ? alone.label : seen.label}</h2>
+            {!alone && !first && !shut && <PlaceHelp object={object} place={place.key} />}
             <div ref={setSlot} className="plc-do" />
           </header>
-          {first && !alone && side ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
-          {!body && !rest.length && <Nothing title="Nothing here" />}
+          {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
+          {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
         </div>
       </Doing>
     </div>

@@ -132,7 +132,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     <div className="cal-quick" role="dialog" aria-label="New entry" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
       <div className="cal-quick-head">
         {kind === 'appointment'
-          ? <Typography.Title level={4} className="cal-editor-name">New appointment</Typography.Title>
+          ? <Typography.Title level={4} className="cal-editor-name">New visit</Typography.Title>
           : (
             <Input
               ref={titleRef as never} variant="underlined" size="large" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200}
@@ -177,7 +177,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
         {kind !== 'task' && <Button type="link" onClick={more} className="cal-link-button">More options</Button>}
         <span className="ss-toolbar-spacer" />
         {phone && <Button onClick={onClose}>Cancel</Button>}
-        <Button type="primary" onClick={() => void save()} loading={saving}>{kind === 'appointment' ? 'Book appointment' : 'Save'}</Button>
+        <Button type="primary" onClick={() => void save()} loading={saving}>{kind === 'appointment' ? 'Book visit' : 'Save'}</Button>
       </div>
     </div>
   );
