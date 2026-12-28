@@ -41,8 +41,19 @@ Type checks, style check, `test/web-*`, casework and clinical tests on an empty 
 
 These fail on main `82e67a494` as well, and were left alone: `assistant/ai-screens.db` (duplicate the person may not open), `clinical/workflow.db` (4), `casework/casework.db` (2), `casework/next-step.db` (the day of the task), `planforms/selection.db` (3). The plan-form tests that need the blank PDFs were not run.
 
-## Nobody has looked at it yet
-No page of this was seen on a screen. Before the look check: every place light and dark, computer, tablet and phone; long names; a member without a case, before enrollment, enrolled, closing and closed.
+## Looked at on a screen (Dec 28)
+On a private copy with made-up people, in a real browser: every place of a member, the lists beside it and the main windows, at 1728, 1280, 820 and 390 px, light and dark, and as administrator, care manager, supervisor, clinician, biller, intake and privacy officer. What was wrong and is mended:
+- Every page stopped at 1200 px. A page now fills the window up to `--ss-page` (1680 px); text, forms and the assessment keep their own reading width. This is the shared rule, so other pages gain it too.
+- Cards beside the main ones squeezed them on a small laptop or with a panel open. A place now asks how wide it is itself (`@container place` in `styles/places.css`).
+- On a phone: a long status pushed the star off the head, a tag at the end of a row squeezed its words to one letter a line, the name and the place stood twice, the filters of the notes took three lines, a short topic of the assessment left its bar in the middle of the screen.
+- Health plan files, Compliance and the pages of a record about a member stood on the old white ground: they use `Page cards sheet`.
+- A member without a case had no way to open one: `OpenCase`.
+- "Contacts by month" counted signed notes only and seemed to contradict the overview: it says so now.
+
+Not looked at: a real iPhone or Android (sizes were set in the browser), the printed papers on paper, a case that is already closed, and the assessment filled in to its end by eye (a script did that).
+
+## The private copy
+`test-copy/` (server file, Render file, notes) makes a copy with made-up people on its own server and database, in the environment Test of the Render project. Names: `supportsync-test-qa5w` and `supportsync-test-db-qa5w`, Blueprint `supportsync-test`. It costs about $1 a day until it is deleted: delete the Blueprint with its two resources, then the environment. Take `test-copy/` off this branch before it goes to main.
 
 ## Found on the way, not changed
 - A contact that is written into a note has no field that links the two.

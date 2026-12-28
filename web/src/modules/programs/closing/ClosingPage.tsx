@@ -95,7 +95,7 @@ export function ClosingPage() {
   return (
     <DocumentPage pen={pen} me={meta.user.id}><Page cards>
       <Head title="Case closing" back={back} status={<Status tone={STAGE[d.episode.stage] ?? 'info'}>{option('episode_stage', d.episode.stage)?.label ?? d.episode.stage}</Status>}
-        about={<span className="pg-who"><MemberLink id={d.episode.member_id} name={member?._name} /><MemberFacts id={d.episode.member_id} /><span><Link to={`/o/episode/${d.episode.id}`}>Case {d.episode.number}</Link></span></span>}
+        about={<span className="pg-who"><MemberLink id={d.episode.member_id} name={member ? [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' ') : undefined} /><MemberFacts id={d.episode.member_id} /><span><Link to={`/o/episode/${d.episode.id}`}>Case {d.episode.number}</Link></span></span>}
         actions={<><MoreActions items={!closed && c && !fresh && d.can.edit ? [{ key: 'stop', label: 'Stop closing', danger: true, disabled: pen.reading, onClick: () => setOpen('stop') }] : []} /></>} />
       {now && <div className="mpp-now"><Band calm={now.calm} mark={<Icon name={now.calm ? 'clock' : 'flag'} size={24} />} title={now.title} actions={now.do}>{now.words}</Band></div>}
       <Columns side={<>
