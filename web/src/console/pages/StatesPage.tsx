@@ -7,7 +7,7 @@ import { count, formatDate } from '../../lib/format';
 import { STATE_NAMES } from '../../lib/us-states';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { ListViews } from '../../ui/ListBar';
+import { ListViews, NewButton } from '../../ui/ListBar';
 import { Page, Section } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
 import { PageHead, Problem, ListCard, QueryState, Status } from '../bits';
@@ -27,7 +27,7 @@ export function StatesPage() {
   const lookout = params.get('view') === 'lookout'; const [adding, setAdding] = useState(false); const [page, setPage] = useState<Watch | 'new' | null>(null); const [found, setFound] = useState<Watch | null>(null); const [using, setUsing] = useState<Finding | null>(null); const [closing, setClosing] = useState<Finding | null>(null);
   return (
     <Page cards sheet className="lk">
-      <PageHead title="States" actions={may && (lookout ? <Button type="primary" onClick={() => setPage('new')}>Add a page</Button> : <Button type="primary" onClick={() => setAdding(true)}>Add state</Button>)} />
+      <PageHead title="States" actions={may && (lookout ? <NewButton words="Add a page" onClick={() => setPage('new')} /> : <NewButton words="Add state" onClick={() => setAdding(true)} />)} />
       {!closing && <Problem error={problem} />}
       <QueryState query={query}>{(d) => <>
         <ListViews label="States" items={[{ key: 'states', label: 'States', count: d.states.length, on: !lookout, onPick: () => setParams({}, { replace: true }) }, { key: 'lookout', label: 'Lookout', count: d.findings.length || undefined, on: lookout, onPick: () => setParams({ view: 'lookout' }, { replace: true }) }]} />

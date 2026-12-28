@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { ListViews } from '../../ui/ListBar';
+import { ListViews, NewButton } from '../../ui/ListBar';
 import { Nothing, Page, Panel, Section } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
 import { PageHead, Problem, ListCard, QueryState, Status } from '../bits';
@@ -26,7 +26,7 @@ export function RuleChangesPage() {
   ]} />;
   return (
     <Page cards sheet className="lk">
-      <PageHead title="Rule changes" actions={may && (view === 'sources' ? <Button type="primary" onClick={() => setSource('new')}>Add a source</Button> : <Button type="primary" onClick={() => setAdding({})}>Add a change</Button>)} />
+      <PageHead title="Rule changes" actions={may && (view === 'sources' ? <NewButton words="Add a source" onClick={() => setSource('new')} /> : <NewButton words="Add a change" onClick={() => setAdding({})} />)} />
       <Problem error={problem} />
       <QueryState query={query}>{(d) => {
         const open = d.changes.filter((c) => c.open); const soon = open.filter((c) => c.effectiveOn && c.effectiveOn >= d.today && c.effectiveOn <= d.soon); const later = open.filter((c) => c.effectiveOn && c.effectiveOn > d.soon); const none = open.filter((c) => !c.effectiveOn); const past = open.filter((c) => c.effectiveOn && c.effectiveOn < d.today).reverse();
