@@ -1,5 +1,5 @@
-# Nothing gets to main except through here. The pages are looked at where a change is built, before it is pushed (look/check.mjs). Nothing is photographed or judged here: this only puts a version on main,
-# and a version that changes pages only with the seal it got when it passed. How it works and what it cannot do: look/README.md.
+# Nothing gets to main except through here. The judge thread looks at the pictures of a change, and look/check.mjs on the owner's computer seals a version only with its yes. Nothing is judged here: this only puts a version on main,
+# and a version that changes pages only with that seal. How it works and what it cannot do: look/README.md.
 # It always runs main's own copy of this file and of look/, so a change cannot rewrite its own examination. The key that may push to main lies in the environment "look", which only main may use.
 name: Look
 run-name: "Look: ${{ inputs.change }}"
@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       change: { description: The commit that goes online, required: true }
-      main: { description: The commit on main it was looked at with (check.mjs fills this in) }
-      seal: { description: The seal of the pass (check.mjs fills this in) }
+      main: { description: The commit on main it was checked against (check.mjs fills this in) }
+      seal: { description: The seal of this version (check.mjs fills this in) }
   push:
     branches: [main]
 permissions: { contents: read }
