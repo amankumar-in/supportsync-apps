@@ -5,7 +5,7 @@ import { formatNumber } from '../../lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { bulkActionFor } from '../../modules/registry';
+import { bulkActionFor, bulkInsteadOf } from '../../modules/registry';
 import { api, ApiError, download } from '../../lib/api';
 import { act as action } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
@@ -123,7 +123,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
   const items: Array<{ key: string; label: string; icon: ReactNode; danger?: boolean; onClick: () => void } | false> = [
     bulk && canEdit && { key: 'edit', label: 'Edit field', icon: <Icon name="edit" />, onClick: () => setOpen('edit') },
     bulk && canEdit && { key: 'owner', label: 'Change owner', icon: <Icon name="swap" />, onClick: () => setOpen('owner') },
-    tasks && { key: 'tasks', label: 'Create tasks', icon: <Icon name="tasks" />, onClick: () => setOpen('tasks') },
+    tasks && !bulkInsteadOf(object).includes('tasks') && { key: 'tasks', label: 'Create tasks', icon: <Icon name="tasks" />, onClick: () => setOpen('tasks') },
     GROUPED.includes(object) && !meta.readsOnly && { key: 'group', label: 'Add to group', icon: <Icon name="members" />, onClick: () => setOpen('group') },
     REACHED.includes(object) && can('broadcast.create') && { key: 'message', label: 'Send broadcast', icon: <Icon name="mail" />, onClick: () => void go('/messages/broadcasts?new=1', { state: { people: { object, ids } } }) },
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },

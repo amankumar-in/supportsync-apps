@@ -1,10 +1,10 @@
 // Groups: named lists of members, contacts, leads or organizations, picked or by rules, and what to do with a whole group.
-// Precedent: Salesforce list views and campaigns; the reporting workbench of Epic.
+// Precedents: Salesforce list views and campaigns; the reporting workbench of Epic. A page of cards (docs/design-rules.md, 14): the groups as rows, one group as its people with the next step of each.
 import { historyItem } from '../../platform/FieldValue';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Switch } from 'antd';
-import { useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useContext, useMemo, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { api, ApiError, download, isMissing } from '../../lib/api';
 import { formatDate, formatNumber } from '../../lib/format';
@@ -15,10 +15,15 @@ import { LookupInput } from '../../platform/FieldInput';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { FilterBuilder, filterIsComplete } from '../../platform/FilterBuilder';
 import { TasksDialog } from '../../platform/list/Chosen';
+import { Chips, Rows } from '../../ui/Cards';
 import { Choose, searchBox } from '../../ui/Choose';
+import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Notice, Page, Panel, Status, TitleMark } from '../../ui/Page';
+import { PlaceHelp } from '../help/PlaceHelp';
+import { useNextStep } from './next-step';
 import '../../styles/members.css';
+import '../../styles/member-list.css';
 
 /** What a group can be of. */
 export const GROUPED = ['member', 'contact', 'lead', 'organization']; type Of = string;
@@ -28,19 +33,29 @@ export const useGroups = (of?: Of) => useQuery({ queryKey: ['member-groups', 'li
 /** The words for what a group is of, in small letters: "3 contacts". */
 const useWords = () => { const { object } = useMeta(); return (of: Of, n = 2) => { const d = object(of); return ((n === 1 ? d?.label : d?.plural) ?? 'records').toLowerCase(); }; };
 
+/** The round help button beside a page's title and star. */
+export function Helped({ place, children }: { place: string; children: ReactNode }) { const star = useContext(TitleMark); return <TitleMark.Provider value={(t) => <>{star?.(t)}<PlaceHelp object="member" place={place} /></>}>{children}</TitleMark.Provider>; }
+/** More rows than this are searched, and the rest is one press away. */
+const MANY = 25;
+
 export function GroupsPage() {
-  const { can, option, object, meta } = useMeta(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [making, setMaking] = useState(false); const many = GROUPED.filter((o) => can(`${o}.view`)).length > 1;
+  const { can, object, meta } = useMeta(); const words = useWords(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [params, setParams] = useSearchParams(); const [making, setMaking] = useState(false); const [q, setQ] = useState(''); const [all, setAll] = useState(false);
   const create = meta.readsOnly ? undefined : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>;
+  const kinds = GROUPED.filter((o) => can(`${o}.view`) && data?.some((g) => g.of === o)); const show = params.get('show') ?? 'all'; const is: Record<string, (g: Group) => boolean> = { all: () => true, mine: (g) => g.mine, shared: (g) => g.shared, ...Object.fromEntries(kinds.map((o) => [o, (g: Group) => g.of === o])) };
+  const test = is[show] ?? is.all!; const find = q.trim().toLowerCase(); const rows = (data ?? []).filter(test).filter((g) => !find || `${g.name} ${g.description ?? ''} ${g.owner ?? ''}`.toLowerCase().includes(find));
+  const chip = (key: string, label: string) => ({ key, label, count: data?.filter(is[key]!).length, on: show === key, onPick: () => setParams(key === 'all' ? {} : { show: key }, { replace: true }) });
   return (
-    <Page>
-      <Head title="Groups" actions={data && data.length > 0 && create} />
-      {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups" action={create} /> : (
-        <DataTable<Group> rowKey="id" dataSource={data} opens={{ to: (g) => `/member-groups/${g.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} columns={[
-          { title: 'Name', key: 'name', render: (_, g) => <b>{g.name}</b> }, ...(many ? [{ title: 'Record type', key: 'of', render: (_: unknown, g: Group) => object(g.of)?.plural, filters: GROUPED.filter((o) => data.some((g) => g.of === o)).map((o) => ({ text: object(o)?.plural ?? o, value: o })), onFilter: (v: unknown, g: Group) => g.of === v }] : []),
-          { title: 'Size', key: 'members', align: 'right', render: (_, g) => formatNumber(g.members) }, { title: 'Records are added', key: 'kind', render: (_, g) => option('member_group_kind', g.kind)?.label },
-          { title: 'Shared', key: 'shared', render: (_, g) => (g.shared ? 'All staff' : 'Only you') }, { title: 'Owner', key: 'owner', render: (_, g) => (g.mine ? 'You' : g.owner) }, { title: 'Last changed', key: 'updated_at', render: (_, g) => formatDate(g.updated_at) },
-        ]} />
-      )}
+    <Page cards>
+      <Helped place="groups"><Head title="Groups" actions={create} /></Helped>
+      {data && data.length > 0 && <div className="ml-tools"><Chips label="Groups" items={[chip('all', 'All groups'), chip('mine', 'Mine'), chip('shared', 'Shared with all staff'), ...(kinds.length > 1 ? kinds.map((o) => chip(o, object(o)?.plural ?? o)) : [])]} />
+        {data.length > 8 && <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Name, description or owner" aria-label="Search groups" value={q} onChange={(e) => setQ(e.target.value)} />}</div>}
+      <Panel>
+        {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups yet">A group keeps members together, picked by hand or by rules, so that you can give all of them a task, a letter or a message at once.</Nothing>
+          : rows.length === 0 ? <Nothing title="No groups found" action={<Button onClick={() => { setQ(''); setParams({}, { replace: true }); }}>Clear filters</Button>} /> : <>
+            <Rows label="Groups" items={rows.slice(0, all ? undefined : MANY).map((g) => ({ key: g.id, icon: g.kind === 'rules' ? 'automation' : 'group', title: g.name, to: `/member-groups/${g.id}`, end: `${formatNumber(g.members)} ${words(g.of, g.members)}`,
+              note: [g.description, g.kind === 'rules' ? 'Added by rules' : 'Added by hand', g.shared ? 'All staff see it' : 'Only you see it', g.mine ? null : g.owner, `Changed ${formatDate(g.updated_at)}`].filter(Boolean).join(' · ') }))} />
+            {!all && rows.length > MANY && <Button type="link" onClick={() => setAll(true)}>Show all {formatNumber(rows.length)}</Button>}</>}
+      </Panel>
       {making && <GroupDialog onClose={() => setMaking(false)} onSaved={(id) => go(`/member-groups/${id}`)} />}
     </Page>
   );
@@ -53,8 +68,9 @@ export function GroupDialog({ group, of: given, memberIds, onClose, onSaved }: {
   const [filters, setFilters] = useState<Filter[]>((group?.filters as Filter[] | null) ?? []); const [match, setMatch] = useState<'and' | 'or'>((group?.match as 'and' | 'or' | null) ?? 'and');
   const [tried, setTried] = useState(false);
   const save = async () => {
-    const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
-    if ((v.kind ?? kind) === 'rules' && !filters.every(filterIsComplete)) { setTried(true); return; }
+    const v = await form.validateFields().catch(() => null); if (!v) return; setError(null);
+    if ((v.kind ?? kind) === 'rules' && (!filters.length || !filters.every(filterIsComplete))) { setTried(true); setError(filters.length ? 'Finish every rule, or remove the one that is empty.' : 'Add at least one rule.'); return; }
+    setBusy(true);
     try { const r = await act<{ group: { id: string } }>('save_member_group', { ...(group ? { group_id: group.id } : { of }), name: v.name, description: v.description || null, kind: v.kind ?? kind, shared: v.shared === true, match, ...(kind === 'rules' ? { filters: filters.filter(filterIsComplete) } : {}), ...(memberIds ? { member_ids: memberIds } : {}) }); void client.invalidateQueries({ queryKey: ['member-groups'] }); onSaved(r.group.id); }
     catch (e) { setError(errorText(e)); setBusy(false); }
   };
@@ -92,8 +108,9 @@ export function GroupPage() {
   const group = useQuery({ queryKey: ['member-groups', id], queryFn: () => api<RecordRow>(`/api/o/member_group/${id}`) }); const g = group.data; const of = String(g?.of_object ?? 'member'); const def = object(of);
   const filter = [{ field: 'member_group', op: 'in', value: [id] }]; const sort = [{ field: SORT[of] ?? 'last_name', dir: 'asc' }];
   const members = useQuery({ queryKey: ['member-groups', id, 'members', page], enabled: Boolean(g), queryFn: () => api<{ records: RecordRow[]; total: number }>(`/api/o/${of}/query`, { json: { filters: filter, sort, page, pageSize: 25 } }) });
-  if (group.error) return <Page><Nothing title={isMissing(group.error) ? 'This group was deleted or is not shared with you' : 'The group could not load'} action={<Button onClick={() => void group.refetch()}>Try again</Button>} /></Page>;
-  if (!g || !def) return <Page><Skeleton active /></Page>;
+  const step = useNextStep(useMemo(() => (of === 'member' ? (members.data?.records ?? []).map((r) => r.id) : []), [of, members.data]));
+  if (group.error) return <Page cards><Panel><Nothing title={isMissing(group.error) ? 'This group was deleted or is not shared with you' : 'The group could not load'} action={isMissing(group.error) ? <Link to="/member-groups"><Button>All groups</Button></Link> : <Button onClick={() => void group.refetch()}>Try again</Button>} /></Panel></Page>;
+  if (!g || !def) return <Page cards><Panel><Skeleton active /></Panel></Page>;
   const mine = g.created_by === meta.user.id || can('setup.customize'); const picked = g.kind === 'picked'; const total = members.data?.total ?? 0; const people = of === 'member';
   const refresh = () => { setOpen(null); setSelected([]); void client.invalidateQueries({ queryKey: ['member-groups'] }); };
   const run = async (work: () => Promise<unknown>, done?: string) => { try { await work(); if (done) void message.success(done); refresh(); } catch (e) { void message.error(errorText(e)); } };
@@ -104,18 +121,18 @@ export function GroupPage() {
     { key: 'copy', label: 'Copy', onClick: () => setOpen('copy') }, historyItem('member_group', id),
     ...(mine ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: () => modal.confirm({ title: `Delete ${String(g.name)}?`, content: `The ${words(of)} stay.`, okText: 'Delete group', okButtonProps: { danger: true }, onOk: async () => { await act('delete_member_group', { group_id: id }); void client.invalidateQueries({ queryKey: ['member-groups'] }); go('/member-groups'); } }) }] : []),
   ];
-  const shown = def.listColumns.filter((k) => k !== def.nameField && !(def.nameTemplate ?? '').includes(`{${k}}`)).map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f)).slice(0, 5);
+  const shown = def.listColumns.filter((k) => k !== def.nameField && !(def.nameTemplate ?? '').includes(`{${k}}`)).map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f)).slice(0, of === 'member' ? 4 : 5);
   const add = mine && picked && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('add')}>{`Add ${words(of)}`}</Button>;
   return (
-    <Page>
-      <Head title={String(g.name)} status={g.shared === true && <Status tone="none">Shared</Status>} about={g.description ? String(g.description) : undefined} back={{ to: '/member-groups', label: 'Groups' }} actions={<><MoreActions items={items}>{mine && <Button onClick={() => setOpen('edit')}>{picked ? 'Edit' : 'Edit rules'}</Button>}</MoreActions>{total > 0 && add}</>} />
+    <Page cards>
+      <Head title={String(g.name)} status={g.shared === true && <Status tone="none">Shared</Status>} about={[g.description, `${formatNumber(total)} ${words(of, total)}`, picked ? 'added by hand' : 'added by rules'].filter(Boolean).join(' · ')} back={{ to: '/member-groups', label: 'Groups' }} actions={<><MoreActions items={items}>{mine && <Button onClick={() => setOpen('edit')}>{picked ? 'Edit' : 'Edit rules'}</Button>}</MoreActions>{total > 0 && add}</>} />
       {selected.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records"><b>{selected.length} selected</b><Button size="small" onClick={() => void run(() => act('change_group_members', { group_id: id, remove: selected }), 'Removed from the group')}>Remove from group</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setSelected([])}>Clear</Button></div>}
-      {members.isLoading ? <Skeleton active /> : !members.data ? <Nothing title={errorText(members.error)} action={<Button onClick={() => void members.refetch()}>Try again</Button>} /> : total === 0 ? <Nothing title={`No ${words(of)} in this group`} action={add || undefined} /> : (
-        <DataTable<RecordRow> rowKey="id" dataSource={members.data.records} opens={{ to: (r) => recordPath(of, r.id) }} scroll={{ x: 'max-content' }}
+      <Panel className="lk-card">{members.isLoading ? <Skeleton active /> : !members.data ? <Nothing title={errorText(members.error)} action={<Button onClick={() => void members.refetch()}>Try again</Button>} /> : total === 0 ? <Nothing title={`No ${words(of)} in this group`} action={mine && picked ? <Button onClick={() => setOpen('add')}>{`Add ${words(of)}`}</Button> : mine ? <Button onClick={() => setOpen('edit')}>Edit rules</Button> : undefined} /> : (
+        <DataTable<RecordRow> rowKey="id" className="ml-people" dataSource={members.data.records} opens={{ to: (r) => recordPath(of, r.id) }} scroll={{ x: 'max-content' }}
           rowSelection={mine && picked ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (r) => ({ 'aria-label': `Select ${String(r._name ?? '')}` }) as object } : undefined}
           pagination={{ current: page, pageSize: 25, total, showSizeChanger: false, hideOnSinglePage: true, onChange: (n) => setParams(n > 1 ? { page: String(n) } : {}) }}
-          columns={[{ title: def.label, key: 'name', render: (_, r) => <b>{String(r._name ?? '')}</b> }, ...shown.map((f) => ({ title: f.label, key: f.key, render: (_: unknown, r: RecordRow) => <FieldValue field={f} record={r} compact /> }))]} />
-      )}
+          columns={[{ title: def.label, key: 'name', render: (_, r) => <span className="lk-who"><Face name={String(r._name ?? '')} /><span className="lk-words"><b>{String(r._name ?? '')}</b>{r.number ? <small>{String(r.number)}</small> : null}</span></span> }, ...(people && step ? [{ title: 'What to do next', key: 'step', className: 'ls-wide', render: (_: unknown, r: RecordRow) => step(r.id) }] : []), ...shown.filter((f) => f.key !== 'number').map((f) => ({ title: f.label, key: f.key, render: (_: unknown, r: RecordRow) => <FieldValue field={f} record={r} compact /> }))]} />
+      )}</Panel>
       {open === 'edit' && <GroupDialog group={g} onClose={() => setOpen(null)} onSaved={refresh} />}
       {open === 'add' && <PickRecords id={id} of={of} onClose={() => setOpen(null)} onDone={refresh} />}
       {open === 'copy' && <CopyDialog group={g} onClose={() => setOpen(null)} onSaved={(to) => { refresh(); go(`/member-groups/${to}`); }} />}

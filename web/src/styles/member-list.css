@@ -1,0 +1,83 @@
+/* A record list as a page of cards (platform/ObjectListPage.tsx with a look, modules/members/list-look.tsx) and the panel that adds a member (modules/members/NewMember.tsx).
+   Cards, chips and rows are styles/page-cards.css; here stands only what a table on a card needs. */
+.lk .cd-chips { margin-bottom: var(--ss-16); }
+.lk .cd-chips > .ant-btn { flex: none; color: var(--ant-color-text-secondary); font-weight: 500; }
+.lk > .lk-bar { gap: var(--ss-8); margin-bottom: var(--ss-12); }
+.lk-bar > .lk-search { flex: 1 1 var(--ss-menu-col); width: auto; max-width: var(--ss-panel); }
+.lk-bar > .ant-btn { color: var(--ss-ink); }
+.lk-pick.ant-select { width: auto; min-width: 8em; max-width: 14em; }
+.lk-picks { display: grid; gap: var(--ss-12); margin-bottom: var(--ss-16); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+.lk-picks > .lk-pick.ant-select { width: 100%; max-width: none; }
+
+/* The table on its card: one ground for every cell, also for those that stay in sight while the rest scrolls. */
+.pg-cards .pg-panel.lk-card { padding: var(--ss-4) var(--ss-12) var(--ss-8); }
+.lk-card .ant-table-wrapper .ant-table { background: none; }
+.lk-card .ant-table-wrapper :is(.ant-table-thead > tr > th, .ant-table-tbody > tr.ant-table-row:not(:hover, .ant-table-row-selected, .is-picked) > td.ant-table-cell-fix) { background: var(--ss-surface-raised); }
+.lk-card .ant-table-tbody > tr.ant-table-row > td { padding-block: var(--ss-12); vertical-align: middle; }
+.lk-card .ant-table-tbody > tr.ant-table-row + tr.ant-table-row > td:not(.ant-table-selection-column) { border-top: 1px solid var(--ss-line); }
+.lk-card :is(.dt-empty, .dt-wait) { padding: var(--ss-24) var(--ss-12); }
+.lk-card .ant-pagination { margin-bottom: var(--ss-4); }
+
+.lk-who { display: inline-flex; align-items: center; gap: var(--ss-12); min-width: 0; max-width: 100%; vertical-align: middle; text-align: start; }
+.lk-who > .ss-face { flex: none; }
+.lk-words { display: grid; gap: 2px; min-width: 0; }
+.lk-name { display: flex; align-items: center; min-width: 0; }
+.lk-words > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
+.lk-card td.ls-wide .ls-next { display: grid; line-height: 20px; }
+.lk-card td.ls-wide .ls-next > span { font-weight: 500; }
+.lk-own { white-space: nowrap; }
+.lk-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0; }
+.lk-link.ant-btn { color: inherit; }
+
+@media (max-width: 600px) {
+  /* The bar of a phone names the place already; the title stays for a screen reader. */
+  .lk > .pg-head > .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .lk > .pg-head { min-height: 0; margin: 0; padding: 0; }
+  .lk .cd-chips { margin-bottom: var(--ss-12); }
+  .ss-list.lk > .lk-bar { flex-wrap: wrap; gap: var(--ss-8) 0; margin-inline-end: 0; }
+  .lk-bar > .pg-choose { flex: 1 0 100%; display: flex; }
+  .lk-bar > .pg-choose > .ant-radio-button-wrapper { flex: 1; text-align: center; }
+  .lk-bar > .lk-search { flex: 1 1 0; min-width: 0; min-height: var(--ss-touch); }
+  .lk-bar > .ss-toolbar-spacer { display: none; }
+
+  /* A row is one block: the face, the whole name, what to do next, then how the case stands and the next visit; the call stands at its right. */
+  .pg-cards .pg-panel.lk-card { padding-inline: var(--ss-16); }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--ss-8); min-height: 104px; padding-block: var(--ss-12); padding-inline: 0; }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row + tr.ant-table-row { border-top: 1px solid var(--ss-line); }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td { border-top: 0; }
+  .lk-card .ss-short.lk-list tbody > tr > td:is([data-place='right'], [data-place='under'], [data-place='more']) { display: none; }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: static; display: block; grid-area: 1 / 2; align-self: center; margin: 0; padding: 0 !important; }
+  .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { padding-inline-start: 36px; }
+  .lk-who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .lk-card .lk-who .ss-row-link { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
+  .lk-name { flex-wrap: wrap; }
+  .lk-words > small { display: none; }
+  .lk-card .lk-step > .ls-next { display: block; line-height: 20px; }
+  .lk-card .lk-step > .ls-next > small { display: inline; margin-inline-start: var(--ss-8); font-weight: 600; }
+  .lk-line { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
+  .lk-acts > .ant-btn { width: var(--ss-touch); height: var(--ss-touch); }
+}
+
+/* New member */
+.mn .pg-notice { margin-bottom: var(--ss-16); }
+.mn-twins { display: grid; gap: var(--ss-4); }
+.mn-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
+.mn-scan { margin-bottom: var(--ss-16); }
+.mn-more.ant-btn { padding-inline: 0; }
+.mn-next { display: grid; gap: var(--ss-12); margin-top: var(--ss-16); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
+.mn-next h3 { margin: 0; font-size: var(--ss-text-section); font-weight: 650; }
+@media (max-width: 600px) { .mn-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* Groups, to-dos, duplicates and authorizations: chips and a search over one card. */
+.ml-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-bottom: var(--ss-16); }
+.ml-tools > .cd-chips { flex: 1 1 100%; }
+.ml-tools > .lk-search { flex: 1 1 var(--ss-menu-col); max-width: var(--ss-panel); }
+.ml-tools > .ml-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-inline-start: auto; }
+@media (max-width: 600px) { .ml-tools > .lk-search { max-width: none; min-height: var(--ss-touch); } .ml-people .lk-words > b { overflow-wrap: anywhere; } }
+.ml-said { display: grid; gap: 2px; }
+.ml-said b { font-weight: 600; color: var(--ss-ink); }
+.ml-pair { display: grid; gap: var(--ss-12); }
+.ml-why { display: grid; gap: var(--ss-4); justify-items: start; }
+.ml-why > span:first-child, .ml-row-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); }
+.ml-why small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+@media (max-width: 600px) { .lk-card .ml-pairs.ss-short tbody > tr > td[data-place='under'], .lk-card .ml-pairs.ss-short tbody > tr > td[data-place='under'] :is(span, small):not(.pg-tag) { overflow: visible; white-space: normal !important; } }

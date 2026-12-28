@@ -36,6 +36,8 @@ interface Props {
   title?: string;
   /** Said above the fields, such as what still has to be checked. */
   notice?: ReactNode;
+  /** The values come from a shorter panel that the person was just filling (modules/members/NewMember.tsx): every field is shown and the panel's own draft is not offered back. */
+  carriesOn?: boolean;
   /** The field a link asked for: shown and focused when the form opens. */
   focus?: string | null;
 }
@@ -51,7 +53,7 @@ const FORMATS: Array<[(f: FieldDef) => boolean, RegExp, string]> = [
   [(f) => f.type === 'phone', /^(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/, 'Enter a 10-digit US phone number.'],
   [(f) => f.format === 'zip', /^\d{5}(-?\d{4})?$/, 'Enter a 5-digit or 9-digit ZIP code.'],
 ];
-const formatRules = (field: FieldDef) => FORMATS.filter(([is]) => is(field)).map(([, pattern, message]) => ({ pattern, message }));
+export const formatRules = (field: FieldDef) => FORMATS.filter(([is]) => is(field)).map(([, pattern, message]) => ({ pattern, message }));
 
 /** `on` is the record on file, for a field that is asked for once another one differs from it. */
 export const isNeeded = (field: FieldDef, values: Record<string, unknown> | undefined, on?: RecordRow | null): boolean => Boolean(field.required || field.requiredWhen?.some((w) => {
@@ -68,6 +70,19 @@ export function editableFields(def: ObjectDef, creating: boolean): Map<string, F
   }
   map.set('owner_id', SYSTEM_FIELDS.owner_id!);
   return map;
+}
+
+/** What a new record starts with. Defaults that mean "now", "today" or "me" are filled in, so nobody types what the form already knows. */
+export function startValues(fields: Map<string, FieldDef>, me: string): Record<string, unknown> {
+  const initial: Record<string, unknown> = {};
+  for (const field of fields.values()) {
+    if (field.default !== undefined && typeof field.default !== 'string') initial[field.key] = field.default;
+    else if (typeof field.default === 'string' && !field.default.startsWith('$')) initial[field.key] = field.default;
+    else if (field.default === '$now') initial[field.key] = new Date().toISOString();
+    else if (field.default === '$today') initial[field.key] = agencyToday();
+    else if (field.default === '$me') initial[field.key] = me;
+  }
+  return initial;
 }
 
 /** Where this form stands, so that what was typed is found again: the record, or what a new one is added to. */
@@ -129,7 +144,7 @@ function Both({ field, theirs, mine, picked, onPick }: { field: FieldDef; theirs
 
 const CHECKED = ['text', 'email', 'phone', 'url', 'number', 'currency', 'percent'];
 
-function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, foot, closingRef, back, onDirty }: Omit<Props, 'title'> & { foot: HTMLElement | null; closingRef: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
+function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, carriesOn, foot, closingRef, back, onDirty }: Omit<Props, 'title'> & { foot: HTMLElement | null; closingRef: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
   const { object: getObject, meta, option, picklist } = useMeta();
   const def = getObject(object)!;
   const { message, notification } = App.useApp();
@@ -165,19 +180,12 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     if (record) {
       for (const key of fields.keys()) if (!record._masked?.includes(key)) initial[key] = record[key] ?? undefined;
     } else {
-      for (const field of fields.values()) {
-        if (field.default !== undefined && typeof field.default !== 'string') initial[field.key] = field.default;
-        else if (typeof field.default === 'string' && !field.default.startsWith('$')) initial[field.key] = field.default;
-        // Defaults that mean "now", "today" or "me" are shown filled in, so nobody types what the form already knows.
-        else if (field.default === '$now') initial[field.key] = new Date().toISOString();
-        else if (field.default === '$today') initial[field.key] = agencyToday();
-        else if (field.default === '$me') initial[field.key] = meta.user.id;
-      }
+      Object.assign(initial, startValues(fields, meta.user.id));
       Object.assign(initial, defaults);
     }
     form.setFieldsValue(initial); setBase(record ?? null); setClash(null); setPicked({}); setLeaving(false); setAdded([]);
     setDirty(false);
-    setAllFields(false); setOpened(null); setMarked([]);
+    setAllFields(Boolean(carriesOn)); setOpened(null); setMarked([]);
   };
   // What the page behind loads again never takes away what is being typed.
   const from = JSON.stringify([record?.updated_at, defaults]); const start = useRef(begin); const typed = useRef(false); useEffect(() => { start.current = begin; typed.current = dirty; });
@@ -374,7 +382,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
 
   /** Opens the part a field stands in, and on a phone the field itself when it waits behind its "+ Label". */
   const unfold = (keys: string[]) => { reveal(keys); setAdded((had) => [...new Set([...had, ...keys])]); };
-  const offered = draft.found && !dirty ? draft.found : null;
+  const offered = draft.found && !dirty && !carriesOn ? draft.found : null;
   const footer = leaving ? (
     <div className="ss-drawer-footer is-leaving" role="alertdialog" aria-label="Unsaved changes">
       <b>Unsaved changes</b>
