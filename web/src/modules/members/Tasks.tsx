@@ -31,7 +31,7 @@ const groupOf = (t: TaskRow, today: string): (typeof GROUPS)[number]['key'] => (
 
 export function MemberTasks({ member }: { member: RecordRow }) {
   const id = String(member.id); const { meta, can } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const today = agencyToday(); const chosen = useListCase(id); const ep = useCase(id).data?.episode; const name = String(member.preferred_name || member.first_name || 'this member');
-  const [params, setParams] = useSearchParams(); const opened = params.get('task'); const [asked, adding, startAdding] = useAsked('task'); const [who, setWho] = useState<'all' | 'mine' | 'nobody'>('all'); const [finished, setFinished] = useState(false); const [full, setFull] = useState(false); const [copying, setCopying] = useState<TaskRow | null>(null); const [focus, setFocus] = useState(0);
+  const [params, setParams] = useSearchParams(); const opened = params.get('task'); const [asked, adding] = useAsked('task'); const [who, setWho] = useState<'all' | 'mine' | 'nobody'>('all'); const [finished, setFinished] = useState(false); const [full, setFull] = useState(false); const [copying, setCopying] = useState<TaskRow | null>(null); const [focus, setFocus] = useState(0);
   const show = (task: string | null) => setParams((was) => { const next = new URLSearchParams(was); if (task) next.set('task', task); else next.delete('task'); return next; }, { replace: true });
   const actions = useTaskActions(show); const within = caseWithin(chosen); const mine = { field: 'member_id', op: 'eq' as const, value: id };
   const open = useRecords('task', { filters: [mine, { field: 'status', op: 'in', value: OPEN }], within, sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 200 }, can('task.view'));
@@ -57,7 +57,7 @@ export function MemberTasks({ member }: { member: RecordRow }) {
   const many = done.data?.total ?? 0;
   return (
     <div className="plc-stack mc-place mc-tasks">
-      <PlaceActions>{mayAdd && <Button type="primary" icon={<Icon name="plus" />} onClick={startAdding}>Add task</Button>}</PlaceActions>
+      <PlaceActions>{mayAdd && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setFull(true)}>Add task</Button>}</PlaceActions>
       <ListCase memberId={id} />
       {mayAdd && <section className="pg-panel mc-quick" aria-label="Add a task"><div ref={line}><QuickRow today={today} label={`Add task for ${name}`} values={values} onAdded={() => { actions.refresh(); line.current?.querySelector('input')?.focus(); }} /></div><p>Write it and press Enter. A day, a person or a priority can stand in it: “Call the pharmacy tomorrow @{meta.user.name.split(' ')[0]} !high”.</p></section>}
       {all.length > 0 && (own.length < all.length || nobody.length > 0) && <Chips label="Whose tasks" items={[{ key: 'all', label: 'All', count: all.length, late: late(all), on: who === 'all', onPick: () => setWho('all') }, { key: 'mine', label: 'Mine', count: own.length, late: late(own), on: who === 'mine', onPick: () => setWho('mine') }, ...(nobody.length ? [{ key: 'nobody', label: 'Unassigned', count: nobody.length, on: who === 'nobody', onPick: () => setWho('nobody') }] : [])]} />}

@@ -133,9 +133,15 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-band { padding: var(--ss-20) var(--ss-16); gap: var(--ss-16); }
   .cd-band h2 { font-size: var(--ss-text-title); line-height: 1.25; }
   .cd-row { min-height: 64px; }
+  /* A tag at the end of a row would squeeze the words beside it: it stands under them. */
+  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-12); }
+  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > :is(.cd-mark, .cd-leaf, .ss-face, .cd-step-mark) { grid-row: 1 / span 2; align-self: start; }
+  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > .cd-row-words { grid-column: 2; }
+  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > .cd-row-end { grid-area: 2 / 2; max-width: none; text-align: start; }
+  .cd-row:has(> .cd-row-end:is(.is-late, :has(.pg-tag))) > .cd-go { grid-area: 1 / 3 / span 2; }
   .cd-chips { overflow-x: auto; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); padding-block: 2px; scrollbar-width: none; }
   .cd-chips::-webkit-scrollbar { display: none; }
-  .cd-chips ul { flex-wrap: nowrap; }
+  .cd-chips ul { flex: none; flex-wrap: nowrap; }
   .cd-chip { min-height: 44px; }
 }
 @media print { .cd-band { background: none; color: var(--ss-ink); } .pg-cards .pg-panel { box-shadow: none; } }
@@ -156,6 +162,6 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 @media (max-width: 600px) {
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; }
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex-basis: 100%; }
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 1 1 100%; flex-wrap: wrap; box-sizing: border-box; padding: 0 var(--ss-12) var(--ss-12) calc(var(--ss-48) + var(--ss-16)); }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 1 1 100%; flex-wrap: wrap; box-sizing: border-box; padding: 0 var(--ss-12) var(--ss-12) var(--ss-48); }
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
 }

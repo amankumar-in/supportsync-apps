@@ -38,7 +38,7 @@ projects:
                   name: supportsync-test-db
                   property: connectionString
               - key: DATABASE_POOL
-                value: '6'
+                value: '4'
               - key: BETTER_AUTH_SECRET
                 generateValue: true
               - key: SENSITIVE_RECORDS_KEY

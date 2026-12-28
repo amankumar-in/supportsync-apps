@@ -17,9 +17,10 @@ const run = (file) => new Promise((done) => { console.log(`test copy: ${file}`);
 let filled = false;
 (async () => {
   while (!(await up())) await new Promise((r) => setTimeout(r, 2000));
-  for (const f of ['seed', 'seed-workflows', 'seed-demo-setup', 'seed-billing-demo', 'seed-care-plan-demo']) await run(`dist/scripts/${f}.js`);
-  // The conversation form of the assessment stands behind a release flag.
+  // Once: the database is small, and the scripts beside a starting server would run it out of memory. The flag of the assessment is set last, so it says that all is filled.
   const pg = createRequire(path.join(api, 'package.json'))('pg'); const db = new pg.Client({ connectionString: env.DATABASE_URL }); await db.connect();
+  const done = await db.query(`select 1 from pc_flag where key = 'own_assessment'`).then((r) => r.rowCount > 0, () => false); if (done) { await db.end(); filled = true; console.log('test copy: ready, filled before'); return; }
+  for (const f of ['seed', 'seed-workflows', 'seed-demo-setup', 'seed-billing-demo', 'seed-care-plan-demo']) await run(`dist/scripts/${f}.js`);
   await db.query(`insert into pc_flag (key, name, type, owner_name, on_for_all, percent, created_at, created_by_name) values ('own_assessment', 'Our own assessment', 'release', 'Test copy', true, 100, now(), 'Test copy') on conflict (key) do update set on_for_all = true, percent = 100`); await db.end();
   filled = true; console.log('test copy: ready');
 })().catch((e) => console.error('test copy: not filled', e));
@@ -48,11 +49,12 @@ async function as(req, res, who) {
 
 http.createServer((req, res) => {
   const { pathname } = new URL(req.url, here);
-  if (pathname === '/up') { res.writeHead(200, QUIET); res.end(filled ? 'ready' : 'filling'); return; }
+  // The copy that is online stays until the server behind the new one answers.
+  if (pathname === '/up') { up().then((ok) => { res.writeHead(ok ? 200 : 503, QUIET); res.end(!ok ? 'starting' : filled ? 'ready' : 'filling'); }); return; }
   if (pathname === '/robots.txt') { res.writeHead(200, { ...QUIET, 'content-type': 'text/plain' }); res.end('User-agent: *\nDisallow: /\n'); return; }
   if (pathname.startsWith('/test/as/') && req.method === 'GET') { as(req, res, pathname.slice(9)).catch(() => { res.writeHead(502, QUIET); res.end(); }); return; }
   if (pathname.startsWith('/api/')) forward(req, res); else page(req, res);
 }).on('upgrade', (req, socket, head) => {
-  const up = http.request(inner(req)); up.on('upgrade', (r, s, h) => { socket.write(`HTTP/1.1 101 Switching Protocols\r\n${Object.entries(r.headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`); if (h.length) socket.write(h); if (head.length) s.write(head); s.pipe(socket).pipe(s); s.on('error', () => socket.destroy()); socket.on('error', () => s.destroy()); });
-  up.on('error', () => socket.destroy()); up.on('response', () => socket.destroy()); up.end();
+  const on = http.request(inner(req)); on.on('upgrade', (r, s, h) => { socket.write(`HTTP/1.1 101 Switching Protocols\r\n${Object.entries(r.headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`); if (h.length) socket.write(h); if (head.length) s.write(head); s.pipe(socket).pipe(s); s.on('error', () => socket.destroy()); socket.on('error', () => s.destroy()); });
+  on.on('error', () => socket.destroy()); on.on('response', () => socket.destroy()); on.end();
 }).listen(PORT, '0.0.0.0', () => console.log(`test copy: pages on ${PORT}`));

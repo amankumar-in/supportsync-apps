@@ -35,7 +35,11 @@
   /* Three equal buttons with their words; the dots stand at the name. */
   .rc-placed > .pg-head > .pg-actions { flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .rc-placed > .pg-head > .pg-actions > .ant-btn-icon-only { position: absolute; inset: var(--ss-12) var(--ss-12) auto auto; }
-  .rc-placed > .pg-head .pg-title { padding-inline-end: var(--ss-32); }
+  .rc-placed > .pg-head .pg-title { align-items: flex-start; padding-inline-end: var(--ss-32); }
+  /* A long status takes a second line and never pushes the star off the card. */
+  .rc-placed > .pg-head .pg-title > h1 { flex: 1 1 0; min-width: 0; }
+  .rc-placed > .pg-head .pg-status { min-width: 0; margin: 0; }
+  .rc-placed > .pg-head .pg-status > * { height: auto; white-space: normal; line-height: var(--ss-leading, 1.4); }
   .rc-placed > .pg-head > .pg-actions :is(a, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { flex-direction: column; gap: 2px; height: auto; min-height: 60px; padding: var(--ss-8) var(--ss-4); border-radius: var(--ss-radius-card); font-size: var(--ss-text-small); white-space: normal; }
   .rc-placed > .pg-head .mh-born-apart { display: none; }

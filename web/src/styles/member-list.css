@@ -51,7 +51,7 @@
   .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: static; display: block; grid-area: 1 / 2; align-self: center; margin: 0; padding: 0 !important; }
   .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { padding-inline-start: 36px; }
   .lk-who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-  .lk-card .lk-who .ss-row-link { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
+  .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-who .ss-row-link { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
   .lk-name { flex-wrap: wrap; }
   .lk-words > small { display: none; }
   .lk-card .lk-step > .ls-next { display: block; line-height: 20px; }

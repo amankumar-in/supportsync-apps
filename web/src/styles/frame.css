@@ -293,7 +293,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-top.is-looking:has(.fr-kept) .fr-kept-place { display: none; }
   .fr-top.is-looking:has(.fr-kept) .fr-search { flex: 1 1 320px; }
 }
-@media (max-width: 600px) { .fr-kept-place { position: absolute; inset: 100% 0 auto 0; top: 100%; } .fr-kept { inset: 0 0 auto 0; } }
+@media (max-width: 600px) { .fr-kept-place { position: absolute; inset: 100% 0 auto 0; top: 100%; } .fr-kept { inset: 0 0 auto 0; }
+  /* The person's name is said once: in the line, no longer beside the arrow. */
+  .fr-top:has(.fr-kept:not(.is-auto)) .fr-back[title*='Back to'] > span { visibility: hidden; } }
 .fr-kept-place:has(.fr-kept:not(.is-auto)) .fr-kept.is-auto { display: none; }
 /* With a page's actions in the bar, the app's own tools are their icons. */
 .fr-top:has(.fr-acts:not(:empty)) .fr-tool-word { display: none; }

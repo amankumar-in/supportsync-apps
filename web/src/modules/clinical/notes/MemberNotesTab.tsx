@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { App, Button, Modal, Skeleton } from 'antd';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatDate } from '../../../lib/format';
 import { memberAddress } from '../../../lib/member-places';
@@ -13,7 +13,8 @@ import type { Filter, RecordRow } from '../../../lib/types';
 import { AskAdmin } from '../../../platform/denied';
 import { PlaceActions } from '../../../platform/Places';
 import { Chips, Rows, type RowItem } from '../../../ui/Cards';
-import { FilterChips } from '../../../ui/FilterChips';
+import { type Chip, FilterChips } from '../../../ui/FilterChips';
+import { MoreFilters } from '../../../platform/Views';
 import { Icon } from '../../../ui/Icon';
 import { ListSearch } from '../../../ui/ListBar';
 import { MoreActions, Nothing, Panel, Status, type Tone } from '../../../ui/Page';
@@ -69,7 +70,7 @@ const plain = (v: unknown): string => (typeof v === 'string' ? v : '');
 const firstWords = (n: NoteRow) => [plain(n.narrative), plain(n.shared_section), ...Object.values(n.content ?? {}).map(plain).filter((v) => v.includes(' ')), plain(n.member_response), plain(n.plan)].find((v) => v.trim())?.trim().replace(/\s+/g, ' ').slice(0, 260) ?? null;
 
 export function MemberNotesTab({ member }: { member?: RecordRow }) {
-  const { can, meta } = useMeta(); const navigate = useNavigate(); const { message } = App.useApp(); const label = usePickLabel(); const me = meta.user.id; const memberId = member?.id ?? ''; const name = String(member?.preferred_name || member?.first_name || 'the member'); const sees = Boolean(memberId) && can('note.view'); const writes = can('note.create');
+  const { can, meta } = useMeta(); const phone = useSize() === 'phone'; const navigate = useNavigate(); const { message } = App.useApp(); const label = usePickLabel(); const me = meta.user.id; const memberId = member?.id ?? ''; const name = String(member?.preferred_name || member?.first_name || 'the member'); const sees = Boolean(memberId) && can('note.view'); const writes = can('note.create');
   const [view, setView] = useState<View>('all'); const [q, setQ] = useState(''); const [type, setType] = useState<string | null>(null); const [authorId, setAuthorId] = useState<string | null>(null); const [status, setStatus] = useState<string | null>(null); const [size, setSize] = useState(PAGE); const [open, setOpen] = useState<'print' | 'template' | null>(null); const [copying, setCopying] = useState(false);
   const chosen = useListCase(memberId || undefined); const within = caseWithin(chosen); const pick = <T,>(set: (v: T) => void) => (v: T) => { set(v); setSize(PAGE); };
   const VIEWS = useMemo<Record<View, Filter[]>>(() => { const about: Filter = { field: 'member_id', op: 'eq', value: memberId }; const stands: Filter = { field: 'status', op: 'not_in', value: NOT_IN_CHART }; return { all: [about, stands], 'to-sign': [about, { field: 'status', op: 'eq', value: 'draft' }], mine: [about, stands, { field: 'author_id', op: 'eq', value: me }], 'to-cosign': [about, { field: 'status', op: 'eq', value: 'pending_cosign' }] }; }, [memberId, me]);
@@ -95,8 +96,13 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
     const words = firstWords(n); return { key: n.id, day: String(n.service_date).slice(0, 10), past: true, title: label('note_type', n.type) || 'Note', to: `/notes/${n.id}`, end: badge(n), note: <span className="mpn-lines">{words && <span className="mpn-words">{words}</span>}<span>{marks}</span></span> };
   };
   const months = (narrowed || view !== 'all' ? list : list.filter((n) => !top.some((t) => t.id === n.id))).reduce<Array<{ month: string; notes: NoteRow[] }>>((all, n) => { const month = String(n.service_date).slice(0, 7); const last = all.at(-1); if (last?.month === month) last.notes.push(n); else all.push({ month, notes: [n] }); return all; }, []);
-  const chip = (key: View, words: string, count: number | undefined, late?: boolean) => ({ key, label: words, count, late, on: view === key, onPick: () => { setView(key); setStatus(null); setSize(PAGE); } });
   const STATUSES = ['draft', 'pending_cosign', 'signed', 'amended', 'superseded', 'entered_in_error', 'closed_unsigned'];
+  const picks: Chip[] = [
+    { key: 'type', name: 'Note type', said: type && label('note_type', type), clear: () => pick(setType)(null), control: <PickFilter list="note_type" placeholder="Note type" value={type} onChange={pick(setType)} /> },
+    { key: 'author', name: 'Author', said: authorId && (meta.people.find((p) => p.id === authorId)?.name ?? 'Chosen'), clear: () => pick(setAuthorId)(null), control: <PersonFilter placeholder="Author" value={authorId} onChange={pick(setAuthorId)} /> },
+    { key: 'status', name: 'Status', said: status && label('note_status', status), clear: () => pick(setStatus)(null), control: <PickFilter list="note_status" only={STATUSES} placeholder="Status" value={status} onChange={pick(setStatus)} /> },
+  ];
+  const chip = (key: View, words: string, count: number | undefined, late?: boolean) => ({ key, label: words, count, late, on: view === key, onPick: () => { setView(key); setStatus(null); setSize(PAGE); } });
   return (
     <div className="plc-stack">
       <PlaceActions>
@@ -118,11 +124,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
         <Chips label="Which notes" items={[chip('all', 'All', every), chip('to-sign', 'To sign', drafts.data?.total), chip('mine', 'Mine', mine), chip('to-cosign', 'To co-sign', waits.data?.total)]} />
         <div className="mpn-filters">
           <ListSearch what="notes" value={q} onChange={pick(setQ)} open />
-          <FilterChips chips={[
-            { key: 'type', name: 'Note type', said: type && label('note_type', type), clear: () => pick(setType)(null), control: <PickFilter list="note_type" placeholder="Note type" value={type} onChange={pick(setType)} /> },
-            { key: 'author', name: 'Author', said: authorId && (meta.people.find((p) => p.id === authorId)?.name ?? 'Chosen'), clear: () => pick(setAuthorId)(null), control: <PersonFilter placeholder="Author" value={authorId} onChange={pick(setAuthorId)} /> },
-            { key: 'status', name: 'Status', said: status && label('note_status', status), clear: () => pick(setStatus)(null), control: <PickFilter list="note_status" only={STATUSES} placeholder="Status" value={status} onChange={pick(setStatus)} /> },
-          ]} />
+          {phone ? <MoreFilters active={picks.filter((c) => c.said).length}>{picks.map((c) => <Fragment key={c.key}>{c.control}</Fragment>)}</MoreFilters> : <FilterChips chips={picks} />}
         </div>
       </div>}
       {notes.isLoading ? <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>

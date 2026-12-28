@@ -38,5 +38,7 @@
 .plc-now > strong { font-size: var(--ss-text-section); font-weight: 600; }
 .plc-now > span { display: flex; align-items: center; gap: var(--ss-4); margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 @media (max-width: 1220px) { .plc-two { grid-template-columns: minmax(0, 1fr); } }
+/* On a phone the line that opens the list of places names the place already; the title stays for a screen reader and the buttons close up. */
+@media (max-width: 900px) { .plc-head:not(.is-first) { justify-content: flex-end; min-height: 0; } .plc-main:not(.is-alone) > .plc-head > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (max-width: 900px) { .plc { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } .plc-parts, .plc-stack, .plc-two { gap: var(--ss-16); } }
 @media print { .plc-side, .plc-now, .plc-do { display: none; } .plc { display: block; } }

@@ -91,7 +91,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
         : <aside className="plc-side" ref={aside}>{list}</aside>}
       {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
       <Doing value={slot}>
-        <div className="plc-main">
+        <div className={alone && !shut ? 'plc-main is-alone' : 'plc-main'}>
           <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
             <h2 ref={title} tabIndex={-1}>{alone && !shut ? alone.label : seen.label}</h2>
             {!alone && !first && !shut && <PlaceHelp object={object} place={place.key} />}
