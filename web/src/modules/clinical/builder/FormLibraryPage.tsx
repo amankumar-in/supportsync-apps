@@ -45,6 +45,9 @@ export function FormLibraryPage() {
   const query = useClinical<{ forms: FormRow[]; total: number }>(['forms', 'library'], '/forms');
   const blocks = useBlocks();
   const all = useMemo(() => query.data?.forms ?? [], [query.data]);
+  // A form that was refused for its license leads here, to the one step that is missing.
+  const asked = params.get('license'); const askedFor = asked && can('forms.publish') ? all.find((f) => f.id === asked && f.license_confirm_needed && !f.license_confirmed_at) ?? null : null;
+  const closeLicense = () => { setLicense(null); if (asked) setParams((p) => { p.delete('license'); return p; }, { replace: true }); };
   const categoryLabel = (v: string) => option('form_category', v)?.label ?? v;
   const found = (name: string) => !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase());
   const rows = all.filter((f) => (tab === 'retired' ? f.status === 'retired' : tab === 'drafts' ? f.status === 'draft' : f.status !== 'retired') && (!category || f.category === category) && found(`${f.name} ${f.key}`));
@@ -111,7 +114,7 @@ export function FormLibraryPage() {
       </Loadable>
       </>}
       <NewFormModal open={newOpen} importing={importing} copyFrom={copyFrom} onClose={() => setNewOpen(false)} onCreated={(d) => { setNewOpen(false); refresh(); open(d); }} />
-      <LicenseModal form={license} onClose={() => setLicense(null)} onDone={() => { setLicense(null); refresh(); }} />
+      <LicenseModal form={license ?? askedFor} onClose={closeLicense} onDone={() => { closeLicense(); refresh(); }} />
       <LoadWordingModal form={wording} onClose={() => setWording(null)} onDone={() => { setWording(null); refresh(); }} />
       <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </Page>

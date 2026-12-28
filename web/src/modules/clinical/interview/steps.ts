@@ -1,5 +1,5 @@
 // The steps of an assessment held as a conversation: what is asked now, and how far each topic is. One place for the conversation itself and for the card that leads to it.
-import { isEmpty, isInput, unanswered, type FormDefinition, type FormEvaluation, type FormField, type FormPage, type FormSection } from '../forms-eval';
+import { answeredByIdeas, isEmpty, isInput, unanswered, type FormDefinition, type FormEvaluation, type FormField, type FormPage, type FormSection } from '../forms-eval';
 
 export interface Step { key: string; page: FormPage; section: FormSection; fields: FormField[] }
 
@@ -12,6 +12,6 @@ export const pagesOf = (steps: Step[]) => [...new Map(steps.map((s) => [s.page.k
 /** What must be answered on a topic, and whether all of it, or any of it, is. */
 export function topicState(steps: Step[], page: string, evaluation: FormEvaluation) {
   const fields = steps.filter((s) => s.page.key === page).flatMap((s) => s.fields.filter((f) => isInput(f) && !f.readOnly));
-  const asked = fields.filter((f) => !f.optional);
-  return { asked, full: asked.every((f) => !unanswered(f, evaluation.values[f.key])), any: fields.some((f) => !isEmpty(evaluation.values[f.key])) };
+  const asked = fields.filter((f) => !f.optional); const ideas = answeredByIdeas(fields, evaluation.values);
+  return { asked, full: asked.every((f) => ideas.has(f.key) || !unanswered(f, evaluation.values[f.key])), any: fields.some((f) => !isEmpty(evaluation.values[f.key])) };
 }

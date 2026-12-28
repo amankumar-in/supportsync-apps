@@ -42,9 +42,10 @@ defineAction({
     const { record, edit, kind } = await documentOf(ctx, i.object, i.record_id); const at = now();
     if (ctx.can(edit)) {
       const before = i.take ? await holderOf(ctx, i.object, i.record_id) : null;
+      // Leaving a page and coming back in the same window can ask again before the leaving has arrived: the name of the window, before the colon, tells that it is no other.
       const [mine] = await query(`insert into writing_pen (agency_id, object, record_id, user_id, user_name, tab, taken_at, seen_at) values ($1, $2, $3, $4, $5, $6, $7, $7)
         on conflict (agency_id, object, record_id) do update set user_id = excluded.user_id, user_name = excluded.user_name, tab = excluded.tab, seen_at = excluded.seen_at, taken_at = case when writing_pen.user_id = excluded.user_id and writing_pen.tab = excluded.tab then writing_pen.taken_at else excluded.taken_at end
-        where (writing_pen.user_id = excluded.user_id and writing_pen.tab = excluded.tab) or writing_pen.seen_at <= $8 or $9 returning 1`, [ctx.agency.id, i.object, i.record_id, ctx.user.id, ctx.user.name, i.tab, at, free(), i.take === true]);
+        where (writing_pen.user_id = excluded.user_id and split_part(writing_pen.tab, ':', 1) = split_part(excluded.tab, ':', 1)) or writing_pen.seen_at <= $8 or $9 returning 1`, [ctx.agency.id, i.object, i.record_id, ctx.user.id, ctx.user.name, i.tab, at, free(), i.take === true]);
       // Taking the pen from another person is part of the record's history.
       if (mine && before && before.user_id !== ctx.user.id) await logEvent(ctx, kind, record, 'update', `Took over writing from ${before.user_name}`);
       if (mine) return { mine: true, holder: null };

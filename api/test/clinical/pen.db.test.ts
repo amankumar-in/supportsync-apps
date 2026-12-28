@@ -33,6 +33,9 @@ describe.skipIf(!url)('one person writes a draft at a time', () => {
   it('falls free when the holder goes quiet or leaves', async () => {
     const real = Date.now(); clock.setClockOffset((pen.PEN_SECONDS + 1) * 1000); expect((await hold(ana, A)).mine).toBe(true); clock.setClockOffset(0); void real;
     await (await import('../../src/platform/actions.js')).runAction(ana, 'release_pen', { object: 'note', record_id: note.id, tab: A }); expect((await hold(ben, B)).mine).toBe(true);
+    // The same window asks again under a new name before its leaving has arrived: it is not told that it writes in another window. A second window of the same person still is.
+    const W = 'window-one-1234'; expect((await hold(ana, `${W}:first123`, true)).mine).toBe(true); expect((await hold(ana, `${W}:second12`)).mine).toBe(true); expect((await hold(ana, 'window-two-1234:first123')).mine).toBe(false); expect((await hold(ben, `${W}:third123`)).mine).toBe(false);
+    await hold(ben, B, true);
   });
   it('gives no pen to somebody who may only read, and refuses a save made from an older copy', async () => {
     expect((await hold(biller, 'window-bo-1').catch(() => ({ mine: false }))).mine).toBe(false);

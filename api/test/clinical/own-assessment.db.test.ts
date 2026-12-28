@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { Answers, FormDefinition } from '../../src/modules/clinical/forms-eval.js';
 import type { RecordRow } from '../../src/platform/types.js';
-import { checkDefinition, evaluateForm, openQuestions, suggestTier } from '../../src/modules/clinical/forms-eval.js';
+import { answeredByIdeas, checkDefinition, evaluateForm, openQuestions, conditionFields, planNotes, splitNext, suggestTier, testCondition } from '../../src/modules/clinical/forms-eval.js';
+import { stepGoals } from '../../src/modules/clinical/plan-start.js';
 import { ownAssessment } from '../../src/modules/clinical/own-assessment.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -16,13 +17,121 @@ describe('the questions', () => {
     expect(child.pages.find((p) => p.key === 'school')!.visible).toBe(true); expect(adult.pages.find((p) => p.key === 'school')!.visible).toBe(false); expect(child.pages.find((p) => p.key === 'pregnancy')!.visible).toBe(false); expect(adult.pages.find((p) => p.key === 'pregnancy')!.visible).toBe(true);
     expect(child.wording.safety_afraid!.label).toContain('your child'); expect(adult.wording.safety_afraid).toBeUndefined(); expect(child.rows.daily_activities).toHaveLength(8); expect(adult.rows.daily_activities).toHaveLength(17);
   });
+  it('say what an abbreviation stands for, and leave the answers as they were', () => {
+    const options = ownAssessment.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)).find((f) => f.key === 'services_connected')!.options!;
+    expect(options.find((o) => o.label === 'PACE')).toMatchObject({ value: 'pace', hint: 'Program of All-Inclusive Care for the Elderly' }); expect(options.find((o) => o.label === 'Hospice')!.hint).toBeUndefined();
+    // Staff know CalAIM by its name.
+    for (const o of options.filter((x) => /[A-Z]{2,}/.test(String(x.label)) && !String(x.label).startsWith('CalAIM'))) expect(o.hint, String(o.label)).toBeTruthy();
+  });
+  it('ask for another name only when the first name is not the one they use', () => {
+    expect(ask({ visit_version: 'adult' }).visible.member_preferred_name).toBe(false); expect(ask({ visit_version: 'adult', member_name_right: 'yes' }).visible.member_preferred_name).toBe(false);
+    expect(ask({ visit_version: 'adult', member_name_right: 'another' }).visible.member_preferred_name).toBe(true); expect(ask({ visit_version: 'under_21' }, { age: 8, sex_at_birth: 'M' }).wording.member_name_right!.label).toContain('your child');
+  });
+  it('ask about the people, the stay and the place only where they fit', () => {
+    const shown = (a: Answers) => { const v = ask({ visit_version: 'adult', ...a }).visible; return Object.keys(v).filter((k) => v[k] && /^home_(people|settled|here|must|leave|facility)/.test(k)); };
+    expect(shown({ home_living: 'alone' })).toEqual([]); expect(shown({ home_living: 'homeless', home_eviction_risk: 'yes' })).toEqual([]); expect(shown({ home_living: 'alone', home_eviction_risk: 'yes' })).toEqual(['home_leave_soon']);
+    expect(shown({ home_living: 'with_others' })).toEqual(['home_people', 'home_people_about', 'home_settled']); expect(shown({ home_living: 'with_others', home_settled: 'regular' })).toHaveLength(3);
+    expect(shown({ home_living: 'with_others', home_settled: 'for_now', home_eviction_risk: 'yes' })).toEqual(['home_people', 'home_people_about', 'home_settled', 'home_here_why', 'home_must_leave']);
+    for (const home_living of ['residential_treatment', 'board_and_care', 'assisted_living_or_nursing_home']) { expect(shown({ home_living })).toEqual(['home_facility_name', 'home_facility_since', 'home_facility_plan']); expect(shown({ home_living, home_facility_plan: 'yes' })).toContain('home_facility_planner'); }
+    expect(ask({ visit_version: 'under_21', home_living: 'with_others' }, { age: 8, sex_at_birth: 'M' }).wording.home_settled!.label).toContain('your child');
+  });
+  it('point out what may count as homelessness, and never call such a stay stable housing', () => {
+    const look = (a: Answers) => { const e = ask({ visit_version: 'adult', ...a }); return { flagged: e.findings.some((f) => f.key === 'may_be_homeless'), reasons: suggestTier(ownAssessment, e, 'CenCal Health', { today: '2026-12-27' })!.reasons.map((x) => x.key) }; };
+    const stay = { home_living: 'with_others', home_settled: 'for_now', home_eviction_risk: 'no' };
+    for (const more of [{ home_here_why: 'lost_housing' }, { home_here_why: 'money' }, { home_here_why: 'another_reason', home_must_leave: 'yes' }]) { const r = look({ ...stay, ...more }); expect(r.flagged).toBe(true); expect(r.reasons).toContain('housing_risk'); expect(r.reasons).not.toContain('stable_housing'); }
+    const visit = look({ ...stay, home_here_why: 'another_reason', home_must_leave: 'no' }); expect(visit.flagged).toBe(false); expect(visit.reasons).not.toContain('stable_housing');
+    const settled = look({ ...stay, home_settled: 'regular' }); expect(settled.flagged).toBe(false); expect(settled.reasons).toContain('stable_housing'); expect(look({ home_living: 'with_others', home_eviction_risk: 'no' }).reasons).not.toContain('stable_housing');
+    expect(look({ ...stay, home_settled: 'regular', home_here_why: 'lost_housing', home_must_leave: 'yes' }).flagged).toBe(false);
+    expect(look({ home_living: 'alone', home_eviction_risk: 'yes', home_leave_soon: 'yes' }).flagged).toBe(true); expect(look({ home_living: 'alone', home_eviction_risk: 'yes', home_leave_soon: 'no' }).flagged).toBe(false); expect(look({ home_living: 'homeless', home_eviction_risk: 'yes', home_leave_soon: 'yes' }).flagged).toBe(false);
+  });
+  it('take own words or an idea as the answer, and turn both into strengths and small steps', () => {
+    const adult = { visit_version: 'adult' }; const fields = ownAssessment.pages.flatMap((p) => p.sections.flatMap((x) => x.fields)); expect(openQuestions(ownAssessment, ask(adult)).map((q) => q.field)).not.toContain('strengths_good_at_ideas');
+    expect(answeredByIdeas(fields, { strengths_good_at_ideas: ['my_faith'] }).has('strengths_good_at')).toBe(true); expect(answeredByIdeas(fields, { strengths_good_at_ideas: [] }).size).toBe(0); expect(fields.filter((f) => f.ideasFor).every((f) => fields.some((x) => x.key === f.ideasFor && x.type === 'long_text'))).toBe(true);
+    const notes = (a: Answers) => { const n = planNotes(ownAssessment, ask({ ...adult, ...a })); return Object.fromEntries(Object.entries(n).map(([k, v]) => [k, v.map((x) => x.text)])); };
+    const fun = { strengths_good_at: 'My garden', strengths_fun_ideas: ['parks_or_gardening'] };
+    expect(notes(fun)).toMatchObject({ strength: ['My garden', 'Enjoys parks or gardening'], step: [] }); expect(notes({ ...fun, strengths_fun_next: 'more' }).step).toEqual(['Visit a park or garden once a week']); expect(notes({ ...fun, strengths_fun_next: 'keep' }).step).toEqual(['Keep up: visit a park or garden once a week']);
+    // What was asked further goes with the answer that led to it.
+    expect(notes({ strengths_fun_next: 'new', strengths_fun_help_ideas: ['a_ride'] })).toMatchObject({ step: [], staff: [] }); expect(ask({ ...adult, strengths_improve_ideas: ['sleep_better'] }).visible.strengths_improve_why).toBe(true);
+    expect(ask({ ...adult, strengths_ready: 'ready' }).visible.strengths_ready_help).toBe(false); expect(ask({ ...adult, strengths_ready: 'not_ready' }).visible.strengths_ready_help).toBe(true); expect(notes({ strengths_ready: 'thinking', strengths_ready_help_ideas: ['help_with_cost'] })).toMatchObject({ barrier: ['Cost'], staff: ['Look for free or low-cost choices'] }); expect(notes({ strengths_coping_ideas: ['nothing_helps_right_now'] })).toMatchObject({ strength: [], step: [] });
+  });
+  it('take an office for a dentist nobody knows by name, and about when for the last visit', () => {
+    const e = (a: Answers) => ask({ visit_version: 'adult', ...a }).visible; const field = (k: string) => ownAssessment.pages.flatMap((p) => p.sections.flatMap((x) => x.fields)).find((f) => f.key === k)!;
+    for (const k of ['pcp', 'health_dentist', 'baby_doctor']) expect(field(k).contact, k).toEqual({ parts: ['name', 'phone'], office: true });
+    expect(e({ health_dentist_about: 'months_3_to_6' })).toMatchObject({ health_dentist: true, health_dentist_visit: true }); expect(e({ health_dentist_about: 'not_sure' })).toMatchObject({ health_dentist: true, health_dentist_visit: false }); expect(e({ health_dentist_about: 'no_dentist' })).toMatchObject({ health_dentist: false, health_dentist_visit: false });
+    expect(field('checkups_done').rows![0]).toEqual({ key: 'physical_with_your_pcp', label: 'Physical with your PCP (primary care physician)' });
+  });
+  it('let a thing at home be used and needed at once', () => {
+    const child = (walker: string) => ask({ visit_version: 'under_21', equipment_child: { wheelchair: walker, oxygen: walker } }); const adult = (v: string) => ask({ visit_version: 'adult', equipment_everyday: { glasses: v } }).findings.some((f) => f.key === 'equipment');
+    expect(child('both').visible).toMatchObject({ equipment_wheelchair_type: true, care_private_duty_nursing: true }); expect(child('neither').visible).toMatchObject({ equipment_wheelchair_type: false });
+    expect(adult('both')).toBe(true); expect(adult('need')).toBe(true); expect(adult('use')).toBe(false);
+  });
+  it('fill in the help that was asked for on the way, and offer the first step', () => {
+    const said = (a: Answers) => { const e = ask({ visit_version: 'adult', ...a }); return ownAssessment.saidHelp!.filter((x) => testCondition(x.when, { answers: e.values, scores: {}, ctx: {}, today: '2026-12-27' })).map((x) => `${x.area}:${x.help}`); };
+    expect(said({ mind_hard_happened: 'yes', mind_hard_past: 'yes' })).toEqual(['behavioral:now']); expect(said({ mind_hard_happened: 'yes', mind_hard_past: 'no' })).toEqual([]); expect(said({ mind_hard_happened: 'no', mind_hard_past: 'yes' })).toEqual([]); expect(said({ use_any: 'yes', use_wants_to_talk: 'no' })).toEqual(['substance:no']); expect(said({ use_any: 'yes', use_wants_to_talk: 'not_sure' })).toEqual([]);
+    expect(ask({ visit_version: 'adult', mind_hard_happened: 'yes', mind_hard_past: 'yes' }).findings).toMatchObject([{ key: 'hard_past', step: 'Refer to a counselor or a support group' }]); expect(ownAssessment.findings!.filter((f) => !f.step).map((f) => f.key)).toEqual([]);
+  });
+  it('give a summary with every need in it, and leave private answers out', async () => {
+    const { summaryLines, summaryOf } = await import('../../src/modules/clinical/own-assessment-work.js'); const a = { visit_version: 'adult', food_hungry: 'often', food_help: 'now', food_next: 'Apply for CalFresh; Ask her son', money_rides: 'yes', use_tobacco: 'yes', use_any: 'yes', substance_help: 'now', substance_next: 'MARKERPRIVATE', safety_afraid: 'yes', goals_top: [{ goal: 'Walk to the park' }], goals_one_thing_ideas: ['sleep_better'], strengths_good_at_ideas: ['cooking_art_or_music'] };
+    const e = ask(a); expect(e.findings.some((f) => f.restricted)).toBe(true); const told = summaryOf(ownAssessment, e); expect(told.needs.map((n) => n.area)).toEqual(expect.arrayContaining(['Food', 'Rides'])); expect(told.goals).toEqual(['Sleep better', 'Walk to the park']); const text = summaryLines(told);
+    expect(text).toContain('Food: Often hungry. Wants help now. Next: Apply for CalFresh. Ask her son.'); expect(text).toContain('Rides: Missed care for lack of a ride. Not asked yet.'); expect(text).toContain('Goals: Sleep better. Walk to the park.'); expect(text).not.toMatch(/MARKERPRIVATE|tobacco|alcohol|afraid/i);
+  });
+  it('offer next steps for every need, and carry the picked ones to the goal they belong to', async () => {
+    const { FIRST, MORE, stepsOf } = await import('../../src/modules/clinical/own-goals.js'); const { goalsFromFindings } = await import('../../src/modules/clinical/plan-start.js');
+    for (const f of ownAssessment.findings!) { expect(stepsOf(f.key).length, f.key).toBeGreaterThanOrEqual(2); expect(new Set(stepsOf(f.key).map((x) => x.do)).size).toBe(stepsOf(f.key).length); } expect(Object.keys(MORE).filter((k) => !FIRST[k])).toEqual([]); expect(Object.values(MORE).flat().filter((x) => x.do.includes(';'))).toEqual([]);
+    const known = stepsOf('money').map((x) => x.do); expect(splitNext(`${known[0]}; ${known[2]}; Ask her son; then call`, known)).toEqual({ picked: [known[0], known[2]], own: 'Ask her son; then call' }); expect(splitNext('Ask her son', known)).toEqual({ picked: [], own: 'Ask her son' }); expect(splitNext('', known)).toEqual({ picked: [], own: '' });
+    const plan = (a: Answers) => { const e = ask({ visit_version: 'adult', ...a }); return goalsFromFindings(e.values, { label: 'A', path: '/a', mayRead: true, reads: true, found: { list: e.findings, clear: new Set(), minor: false, notes: planNotes(ownAssessment, e) } } as any).goals; }; const todo = (g: any) => g.interventions.filter((x: any) => x.responsible_type === 'staff').map((x: any) => [x.description, x.days]);
+    const [money] = plan({ money_runs_out: 'yes', income_help: 'now', income_next: `${known[0]}; ${known[1]}; ${known[2]}; Ask her son` }); expect(todo(money)).toEqual([['Ask her son', 7], [known[0], 14], [known[1], 7], [known[2], 14]]); expect(money!.ideas).toContain(known[3]);
+    // Two needs in one area: the pick for pain stays off the goal for the doctor.
+    const both = plan({ health_pain: 'yes', health_last_doctor_about: 'no_doctor', physical_help: 'now', physical_next: 'Ask the doctor about physical therapy' }); expect(todo(both.find((g) => g.key === 'f_own_pain'))[0]).toEqual(['Ask the doctor about physical therapy', 21]); expect(todo(both.find((g) => g.key === 'f_primary_care')).map((x: any) => x[0])).not.toContain('Ask the doctor about physical therapy');
+  });
+  it('offer goals from what was said, and tie the one that is picked to its need', async () => {
+    const offered = (a: Answers) => ask({ visit_version: 'adult', ...a }).options.goals_one_thing_ideas ?? []; const usual = ['sleep_better', 'move_more', 'eat_healthier', 'have_less_stress', 'smoke_or_vape_less'];
+    expect(offered({})).toEqual(usual); expect(offered({ health_pain: 'yes', money_rides: 'yes' })).toEqual(['get_to_my_appointments', 'have_less_pain', ...usual]); expect(offered({ strengths_improve_ideas: ['have_less_pain'] })).toEqual(['have_less_pain', ...usual]);
+    // A choice that shows up must not give a restricted answer away, and each one names a goal that exists.
+    const { LIBRARY_GOALS } = await import('../../src/modules/clinical/plan-library.js'); const { OWN_GOALS } = await import('../../src/modules/clinical/own-goals.js'); const all = ownAssessment.pages.flatMap((p) => p.sections).flatMap((x) => x.fields); const ideas = all.find((f) => f.key === 'goals_one_thing_ideas')!.options!; const known = new Set([...LIBRARY_GOALS, ...OWN_GOALS].map((g) => g.key));
+    for (const o of ideas) { for (const k of o.showIf ? conditionFields(o.showIf) : []) { const f = all.find((x) => x.key === k.split('.')[0])!; expect(Boolean(f.sensitive || f.private), `${o.value}: ${k}`).toBe(false); } expect((o.goal ?? []).filter((k) => !known.has(k)), String(o.value)).toEqual([]); expect(o.plan?.step && o.plan.staff).toBeTruthy(); }
+    // An idea tapped into the top goals keeps its step and joins the goal of its need; one with other words stays the member's own.
+    { const { goalsFromFindings: from } = await import('../../src/modules/clinical/plan-start.js'); const top = (goals_top: object[], more: Answers = {}) => { const e = ask({ visit_version: 'adult', health_pain: 'yes', goals_top, ...more } as Answers); return from(e.values, { label: 'A', path: '/a', mayRead: true, reads: true, found: { list: e.findings, clear: new Set(), minor: false, notes: planNotes(ownAssessment, e) } } as any).goals; };
+      const g = top([{ goal: 'Have less pain' }, { goal: 'Move more' }, { goal: 'Move more with my sister' }]); expect(g.filter((x) => x.text === 'Have less pain')).toHaveLength(0); expect(g.find((x) => x.key === 'f_own_pain')).toMatchObject({ mine: true, wants: 'now', objectives: expect.arrayContaining([{ text: 'See the doctor about pain this month', days: 30 }]) });
+      expect(g.filter((x) => x.text === 'Move more')).toMatchObject([{ objectives: [{ text: 'Walk for 10 minutes, 3 days a week', days: 30 }], interventions: [{ description: 'Find a safe place to walk or a free class' }] }]); expect(g.find((x) => x.text === 'Move more with my sister')).toMatchObject({ key: 'm_1', objectives: [] });
+      expect(top([{ goal: 'Move more' }], { goals_one_thing_ideas: ['move_more'] }).filter((x) => /Move more|Walk for/.test(x.text))).toHaveLength(1); }
+    const { goalsFromFindings, firstGoals } = await import('../../src/modules/clinical/plan-start.js'); const a = { health_pain: 'yes', money_rides: 'yes', goals_one_thing_ideas: ['have_less_pain', 'sleep_better'] }; const e = ask({ visit_version: 'adult', ...a }); const made = goalsFromFindings(e.values, { label: 'A', path: '/a', mayRead: true, reads: true, found: { list: e.findings, clear: new Set(), minor: false, notes: planNotes(ownAssessment, e) } } as any).goals;
+    expect(made.filter((g) => /pain/i.test(`${g.title} ${g.text}`))).toHaveLength(1); const pain = made.find((g) => g.key === 'f_own_pain')!; expect(pain).toMatchObject({ mine: true, wants: 'now', problem: 'Pain gets in the way of the day. Would like to: Have less pain.' }); expect(pain.objectives[0]!.text).toBe('See the doctor about pain this month'); expect(pain.interventions[0]!.description).toBe('Book the visit about pain');
+    expect(made.find((g) => g.text === 'Go to bed at the same time 5 nights a week')).toMatchObject({ key: 'm_i2', problem: 'Would like to: Sleep better.' }); expect(firstGoals(made).filter((g) => g.first).map((g) => g.key)).toEqual(expect.arrayContaining(['f_own_pain', 'm_i2']));
+  });
+  it('ask the short hospital questions only after a yes, and never offer words that sound like a date to skip one', () => {
+    const v = (a: string) => ask({ visit_version: 'adult', hospital_last_30: a }).visible; const more = ['hospital_kind', 'hospital_when', 'hospital_name', 'hospital_reason'];
+    for (const k of more) { expect(v('yes')[k], k).toBe(true); expect(v('declined')[k], k).toBe(false); expect(v('not_sure')[k], k).toBe(false); }
+    expect(JSON.stringify(ownAssessment)).not.toMatch(/not today/i);
+    const all = ownAssessment.pages.flatMap((p) => p.sections).flatMap((x) => x.fields); const declined = (k: string) => all.find((f) => f.key === k)!.options!.find((o) => o.value === 'declined');
+    for (const k of ['hospital_er_6_months', 'culture_has', 'pregnancy_now', 'after_outcome']) expect(declined(k), k).toEqual({ value: 'declined', label: 'Declined to answer' });
+    for (const k of ['conditions_new', 'medicine_list', 'medicine_missed', 'falls_last_month', 'youth_private_time', 'pregnancy_warning_signs']) expect(declined(k), k).toBeUndefined();
+    expect(declined('safety_afraid')!.showIf).toEqual({ field: 'visit_version', op: 'eq', value: 'under_21' }); expect(declined('food_skipped')!.showIf).toEqual({ field: 'visit_version', op: 'eq', value: 'adult' });
+    expect(all.find((f) => f.key === 'conditions_brain_nerves')!.options!.find((o) => o.value === 'als')!.hint).toBe('Amyotrophic lateral sclerosis, or Lou Gehrig’s disease');
+    const found = (a: Answers) => ask({ visit_version: 'adult', ...a }).findings.map((x) => x.key).filter((x) => x.startsWith('hospital'));
+    expect(found({ hospital_last_30: 'no', hospital_er_6_months: '1_time' })).toEqual(['hospital_6']); expect(found({ hospital_last_30: 'yes', hospital_er_6_months: '1_time' })).toEqual(['hospital_30']); expect(found({ hospital_last_30: 'yes', hospital_stays_6_months: '3_or_more_times' })).toEqual(['hospital_30', 'hospital_6']); expect(found({ hospital_last_30: 'declined', hospital_er_6_months: 'declined', hospital_stays_6_months: 'not_sure' })).toEqual([]);
+    expect(ownAssessment.pages.flatMap((p) => p.sections).flatMap((x) => x.fields).find((f) => f.key === 'hospital_last_30')!.options!.map((o) => o.label)).toEqual(['Yes', 'No', 'Declined to answer']);
+    // "Not sure" only where Health Net offers it on the same question.
+    const unsure = (version: string) => all.filter((f) => ask({ visit_version: version }).options?.[f.key]?.includes('not_sure') ?? (f.options ?? []).some((o) => o.value === 'not_sure' && !o.showIf)).map((f) => f.key).sort();
+    expect(unsure('adult')).toEqual(['baby_feeding', 'baby_special_care', 'health_dentist_about', 'health_last_doctor_about', 'hospital_er_6_months', 'hospital_stays_6_months', 'mind_hospital_6_months', 'pregnancy_now', 'use_wants_to_talk']); expect(unsure('under_21')).toEqual(['baby_feeding', 'pregnancy_now']);
+  });
+  it('let a doctor visit be remembered roughly or not at all, and keep what to respect for the plan', () => {
+    const e = (a: Answers) => ask({ visit_version: 'adult', ...a }); const found = (v: string) => e({ health_last_doctor_about: v }).findings.map((f) => f.key);
+    expect(found('no_doctor')).toEqual(['no_doctor']); expect(found('over_a_year')).toEqual(['checkup']); expect(found('not_sure')).toEqual([]); expect(e({ health_last_doctor_about: 'not_sure' }).visible.health_last_doctor_visit).toBe(false); expect(e({ health_last_doctor_about: 'under_3_months' }).visible.health_last_doctor_visit).toBe(true);
+    expect(planNotes(ownAssessment, e({ culture_has: 'yes', culture_detail_ideas: ['food_rules_or_fasting'] })).culture.map((n) => n.text)).toEqual(['Follows food rules or fasting']); expect(planNotes(ownAssessment, e({ culture_has: 'no', culture_detail_ideas: ['food_rules_or_fasting'] })).culture).toEqual([]);
+  });
+  it('offer the small steps as goals that a person chooses', () => {
+    const e = ask({ visit_version: 'adult', strengths_improve_ideas: ['take_medicines_on_time'], strengths_improve_why: 'Keep up with my grandkids', strengths_coping_ideas: ['music'], strengths_fun_ideas: ['cooking_or_baking'], strengths_fun_next: 'more', strengths_fun_help_ideas: ['a_ride'] }); const about = { label: 'Assessment', path: '/x', mayRead: true };
+    const [health, joy] = stepGoals(planNotes(ownAssessment, e), about); expect(health).toMatchObject({ text: 'Use a pill box or phone reminder every day', problem: 'Would like to change: Take medicines on time. Why it matters: Keep up with my grandkids', interventions: [{ description: 'Get the pill box or set the reminder together' }] });
+    expect(joy!.objectives.map((o) => o.text)).toEqual(['Play music for 10 minutes a day', 'Cook one favorite meal a week']); expect(joy!.interventions).toMatchObject([{ description: 'Set up a ride' }]); expect(stepGoals(planNotes(ownAssessment, e), { ...about, mayRead: false })).toEqual([]);
+  });
   it('keep a warning about safety when its question disappears', () => {
     const e = ask({ visit_version: 'adult', use_pressured: 'yes', safety_afraid: 'yes' }); expect(e.visible.use_pressured).toBe(false); expect(e.alerts.map((a) => a.key)).toEqual(expect.arrayContaining(['pressured', 'hurt']));
   });
   it('suggest a contact tier from reasons and never from blanks', () => {
     const tier = (a: Answers) => suggestTier(ownAssessment, ask({ visit_version: 'adult', ...a }), 'CenCal Health', { today: '2026-12-27' })!;
-    expect(tier({}).tier).toBeNull(); expect(tier({}).open).toHaveLength(5); expect(tier({ hospital_last_30: 'yes' }).tier).toBe('high'); expect(tier({ hospital_last_6_months: '1_to_6' }).tier).toBeNull();
-    const calm = { hospital_last_30: 'no', hospital_last_6_months: 'more_or_never', conditions_new: 'no', medicine_keeping_up: 'doing_well', connect_support_strength: 'strong', home_living: 'alone', home_eviction_risk: 'no' };
+    expect(tier({}).tier).toBeNull(); expect(tier({}).open).toHaveLength(5); expect(tier({ hospital_last_30: 'yes' }).tier).toBe('high'); expect(tier({ hospital_er_6_months: '1_time' }).tier).toBeNull();
+    const calm = { hospital_last_30: 'no', hospital_er_6_months: 'none', hospital_stays_6_months: 'none', conditions_new: 'no', medicine_keeping_up: 'doing_well', connect_support_strength: 'strong', home_living: 'alone', home_eviction_risk: 'no' };
     expect(tier(calm).tier).toBe('low'); expect(tier({ ...calm, home_eviction_risk: 'yes' }).tier).toBe('moderate'); expect(tier({ ...calm, home_housed_since: '2026-11' }).tier).toBe('high'); expect(tier({ ...calm, medicine_missed: 'yes' }).tier).toBe('high'); expect(tier({ ...calm, conditions_new: 'not_sure' }).tier).toBeNull();
   });
 });
@@ -89,6 +198,15 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
     await flag(true); expect((await forms.getResponse(cm, old.id)).definition.settings?.layout).not.toBe('interview'); await db.query(`update o_payer set assessment_source = null where id = $1`, [cencal]);
   });
 
+  it('writes the name they use and their pronouns on the member’s record, and starts from them next time', async () => {
+    const { id } = await start(); const [before] = await db.query<{ member_id: string }>('select member_id from o_form_response where id = $1', [id]); const member = before!.member_id;
+    await forms.saveResponse(cm, id, { member_name_right: 'another', member_preferred_name: 'ZZTEST Mimi', member_pronouns: 'She/her' }, { merge: true });
+    for (const field of ['member_preferred_name', 'member_pronouns']) await actions.runAction(cm, 'update_record_from_answer', { response_id: id, field });
+    const [m] = await db.query<{ preferred_name: string; pronouns: string }>('select preferred_name, pronouns from o_member where id = $1', [member]); expect(m!.preferred_name).toBe('ZZTEST Mimi'); expect(m!.pronouns).toBeTruthy();
+    const next = await start({ preferred_name: m!.preferred_name, pronouns: m!.pronouns }); expect(next.r.response.answers).toMatchObject({ member_name_right: 'another', member_preferred_name: 'ZZTEST Mimi', member_pronouns: 'She/her' });
+    await db.query('update o_member set preferred_name = null, pronouns = null where id = $1', [member]);
+  });
+
   it('follows up a safety answer at once, in neutral words', async () => {
     const { id, member } = await start(); await forms.saveResponse(cm, id, { safety_money: 'yes' }, { merge: true });
     const tasks = await db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and member_id = $2 and deleted_at is null`, [admin.agency.id, member.id]); expect(tasks.some((t) => /safety/i.test(t.subject))).toBe(true); expect(tasks.some((t) => /money/i.test(t.subject))).toBe(false);
@@ -101,8 +219,23 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
     const answer = ((await forms.getResponse(supervisor, id)).response.answers as any).mind_mood_screen; expect(answer).toMatchObject({ response_id: tool, done: true }); expect(answer.result).toMatch(/Score/);
   });
 
+  it('says which license is missing before a screening is used, and opens it once an administrator confirmed it', async () => {
+    const { id } = await start(); const ask = () => act(cm, 'start_assessment_tool', { response_id: id, field: 'mind_suicide_screen', form_key: 'cssrs_screener' }); const [form] = await db.query<{ id: string }>(`select id from o_form_definition where agency_id = $1 and key = 'cssrs_screener' and deleted_at is null`, [admin.agency.id]);
+    await db.query(`update o_form_definition set license_confirmed_at = null where id = $1`, [form!.id]); const no = await ask().catch((e: any) => e); expect(no.message).toMatch(/administrator has to confirm its license/); expect(no.details).toEqual({ license: form!.id });
+    await expect(forms.confirmLicense(cm, form!.id, 'ZZTEST terms page')).rejects.toThrow(); await forms.confirmLicense(admin, form!.id, 'ZZTEST terms page'); expect((await ask()).id).toBeTruthy();
+  });
+
+  it('goes on from a positive PHQ-2 to the PHQ-9, keeps both results, and lets a screening be done again', async () => {
+    const { id } = await start(); const at = async () => ((await forms.getResponse(supervisor, id)).response.answers as any).mind_mood_screen; const isOpen = async () => openQuestions(ownAssessment, (await forms.getResponse(supervisor, id)).evaluation!).some((q) => q.field === 'mind_mood_screen');
+    const give = async (form: string, n: number) => { const { id: tool } = await act(cm, 'start_assessment_tool', { response_id: id, field: 'mind_mood_screen', form_key: form }); const def = (await forms.getResponse(cm, tool)).definition; const keys = def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)).filter((f) => ['single_choice', 'scale'].includes(f.type)); await forms.completeResponse(cm, tool, Object.fromEntries(keys.map((f) => [f.key, f.options![n]!.value]))); return String(tool); };
+    const first = await give('phq2', 0); expect((await at()).next).toBeUndefined(); expect(await isOpen()).toBe(false);
+    const again = await give('phq2', 3); expect(again).not.toBe(first); expect(await at()).toMatchObject({ response_id: again, next: 'phq9', earlier: [{ response_id: first }] }); expect(await isOpen()).toBe(true);
+    const task = () => db.query<any>(`select status from o_task where agency_id = $1 and source_key = $2`, [admin.agency.id, `form_response:${again}:positive`]); expect(await task()).toMatchObject([{ status: 'open' }]);
+    const full = await give('phq9', 1); const now = await at(); expect(now).toMatchObject({ response_id: full, done: true, form_key: 'phq9' }); expect(now.next).toBeUndefined(); expect(now.earlier.map((x: any) => x.response_id)).toEqual([first, again]); expect(await isOpen()).toBe(false); expect(await task()).toMatchObject([{ status: 'done' }]);
+  });
+
   it('needs a reason for another tier and a licensed clinician, and then the care plan starts from it', async () => {
-    const { id, episode, member } = await start(); const answers: Answers = { hospital_last_30: 'yes', hospital_reason: 'ZZTEST fall', money_rides: 'yes', transportation_help: 'now', transportation_next: 'Set up rides', food_hungry: 'often', food_help: 'later', use_tobacco: 'yes', substance_help: 'no', goals_top: [{ goal: 'Walk to the park again' }], pcp: { name: 'ZZTEST Dr. Rivera', phone: '8055550111' } };
+    const { id, episode, member } = await start(); const answers: Answers = { hospital_last_30: 'yes', hospital_reason: 'ZZTEST fall', money_rides: 'yes', transportation_help: 'now', transportation_next: 'Set up rides', food_hungry: 'often', food_help: 'later', use_tobacco: 'yes', substance_help: 'no', goals_top: [{ goal: 'Walk to the park again' }], strengths_good_at: 'ZZTEST My garden', strengths_fun_ideas: ['cooking_or_baking'], strengths_ready: 'thinking', strengths_ready_help_ideas: ['help_with_cost'], strengths_improve_ideas: ['sleep_better'], pcp: { name: 'ZZTEST Dr. Rivera', phone: '8055550111' } };
     await expect(finish(id, answers)).rejects.toThrow(/different contact tier/); await finish(id, { ...answers, acuity_tier: 'high' });
     expect((await db.query(`select 1 from o_care_team_member where member_id = $1 and name = 'ZZTEST Dr. Rivera'`, [member.id])).length).toBe(1);
     await expect(act(cm, 'propose_care_plan', { episode_id: episode.id, from: 'assessment' })).rejects.toThrow(/no signed assessment/); await expect(forms.reviewResponse(supervisor, id, 'approved')).rejects.toThrow(/licensed clinician/);
@@ -111,6 +244,10 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
     const [e] = await db.query<any>(`select acuity, acuity_reason from o_episode where id = $1`, [episode.id]); expect(e.acuity).toBe('high'); expect(e.acuity_reason).toContain('Tier 1');
     const p = await act(supervisor, 'propose_care_plan', { episode_id: episode.id, from: 'assessment' }); const goal = (k: string) => p.goals.find((g: any) => g.key === k);
     expect(p.goals[0].text).toBe('Walk to the park again');
+    // A step the app only offered is not one that was agreed: the goal starts with what fits it, on its own day.
+    const { goalsFromFindings } = await import('../../src/modules/clinical/plan-start.js'); const fired = ask({ visit_version: 'adult', mind_hard_happened: 'yes', mind_hard_past: 'yes' }).findings; const from = (next: string) => goalsFromFindings({ behavioral_help: 'now', behavioral_next: next }, { label: 'A', path: '/a', mayRead: true, reads: true, found: { list: fired, clear: new Set(), minor: false } } as any).goals[0]!;
+    expect(from('Refer to a counselor or a support group')).toMatchObject({ wants: 'now', next: null, interventions: expect.arrayContaining([expect.objectContaining({ description: 'Refer to a counselor or a support group', days: 14 })]) }); expect(from('Call her old counselor')).toMatchObject({ next: 'Call her old counselor', interventions: expect.arrayContaining([expect.objectContaining({ description: 'Call her old counselor', days: 7 })]) });
+    expect(goal('s_health_1')).toMatchObject({ text: 'Go to bed at the same time 5 nights a week', first: false });
     // Three to start with, one of them about health; the others stay on offer.
     expect(p.goals.filter((g: any) => g.first).map((g: any) => g.key).sort()).toEqual(['f_primary_care', 'f_transport', 'm_1']); expect(goal('f_transport')).toMatchObject({ wants: 'now', next: 'Set up rides' }); expect(goal('f_food').wants).toBe('later'); expect(goal('f_tobacco').wants).toBe('no'); expect(goal('f_tobacco').problem).not.toMatch(/tobacco/i); expect(goal('f_after_discharge')).toBeTruthy(); expect(p.no_need.map((x: any) => x.domain)).not.toContain('community_social');
     // The tier says how often to be in contact, on the case and for the next date.
@@ -118,7 +255,8 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
     const mine = async (who: Ctx) => ((await (await import('../../src/modules/casework/my-work.js')).myWork(who)).sections as any).contacts as any[] | undefined; const line = (await mine(cm))!.find((r) => r.episode_id === episode.id); expect(line).toMatchObject({ member_id: member.id, every_days: 7, goal: null }); expect(line.why).toContain('High tier: every 7 days');
     // Each goal brings its first tasks with a day, and nothing is on anybody's list before a person agreed and the plan is approved.
     const rides = goal('f_transport'); expect(rides.interventions.filter((a: any) => a.responsible_type === 'staff')).toMatchObject([{ description: 'Set up rides', days: 7 }]); expect(rides.ideas).toContain('Book the next ride together through the health plan'); expect(JSON.stringify(goal('f_tobacco').interventions)).not.toMatch(/tobacco/i);
-    const [first] = rides.interventions; const { sources, next, wants, ideas, key, first: begins, private: told, ...plain } = rides; const made = await act(cm, 'start_care_plan', { episode_id: episode.id, goals: [{ ...plain, interventions: [{ ...first, description: 'ZZTEST Set up rides', days: 3 }] }], later: [goal('f_tobacco').domain] });
+    const [first] = rides.interventions; const { sources, next, wants, ideas, key, first: begins, private: told, ...plain } = rides; const made = await act(cm, 'start_care_plan', { episode_id: episode.id, assessment_id: id, goals: [{ ...plain, interventions: [{ ...first, description: 'ZZTEST Set up rides', days: 3 }] }], later: [goal('f_tobacco').domain] });
+    expect((await db.query<any>(`select strengths, barriers from o_care_plan where id = $1`, [made.care_plan_id]))[0]).toEqual({ strengths: 'ZZTEST My garden\nEnjoys cooking', barriers: 'Cost' });
     // A need that was left out stays on the plan for later, and approval doesn't ask for its goal.
     const area = made.plan.domainCoverage.find((d: any) => d.key === 'substance_use'); expect(area).toMatchObject({ state: 'later' }); expect(made.plan.problems.join(' ')).not.toContain('Substance use');
     const saved = await db.query<any>(`select i.description, i.due_date::text as due, p.start_date::text as start, i.goal_id from o_care_plan_intervention i join o_care_plan p on p.id = i.care_plan_id where p.id = $1`, [made.care_plan_id]); expect(saved).toHaveLength(1); expect(saved[0].description).toBe('ZZTEST Set up rides'); expect(saved[0].due).toBeTruthy();
@@ -137,6 +275,25 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
     const paper = JSON.stringify(await forms.printResponse(supervisor, id)); expect(paper).not.toContain('secret words'); expect(paper).not.toContain('street drugs'); expect(paper).toContain('never on a copy'); expect(def.settings?.clinicianSigns).toBe(true);
     const { KINDS } = await import('../../src/modules/documents/record-copies.js'); expect(JSON.stringify(await KINDS.form_response!.make(admin, id))).not.toContain('secret words');
     const p = await act(supervisor, 'propose_care_plan', { episode_id: episode.id, from: 'assessment' }); expect(p.goals.find((g: any) => g.key === 'f_sud_treatment')).toMatchObject({ private: true });
+  });
+
+  it('keeps the medicines on the health record, a copy in the finished assessment, and one task for the rest', async () => {
+    const { id, member } = await start(); const task = () => db.query<any>(`select status, due_date::text as due, assignee_id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at`, [admin.agency.id, `form_response:${id}:medicines`]);
+    const today = (await import('../../src/modules/clinical/common.js')).todayOf(cm); const med = (v: Record<string, unknown>) => engine.createRecord(cm, 'medication', { member_id: member.id, source: 'member', status: 'active', last_verified_on: today, ...v });
+    await med({ name: 'ZZTEST Metformin', dose: '500 mg', frequency: 'Twice a day', prescriber: 'ZZTEST Dr. Rivera' }); await forms.saveResponse(cm, id, { medicine_list: 'done', medicine_more: 'later' }, { merge: true }); await forms.saveResponse(cm, id, { medicine_keeping_up: 'new' }, { merge: true });
+    const { addDays } = await import('../../src/modules/clinical/rules.js'); expect(await task()).toMatchObject([{ status: 'open', due: addDays(today, 7), assignee_id: cm.user.id }]);
+    await med({ name: 'ZZTEST Blood pressure pill' }); await forms.saveResponse(cm, id, { medicine_more: 'no' }, { merge: true }); expect(await task()).toMatchObject([{ status: 'done' }]);
+    await engine.createRecord(admin, 'medication', { member_id: member.id, name: 'ZZTEST Restricted pill', source: 'member', status: 'active', last_verified_on: today, sensitive: true });
+    await finish(id, { acuity_tier: 'moderate', acuity_why: 'ZZTEST Settling in' }); const [r] = await db.query<any>(`select answers from o_form_response where id = $1`, [id]);
+    expect(r.answers.medicine_items).toEqual([{ name: 'ZZTEST Blood pressure pill', dose: '', often: '', taken: '', prescriber: '' }, { name: 'ZZTEST Metformin', dose: '500 mg', often: 'Twice a day', taken: '', prescriber: 'ZZTEST Dr. Rivera' }]);
+    const [review] = await db.query<any>(`select completed_at, performed_on::text as day, items::text as items from o_medication_reconciliation where member_id = $1 and deleted_at is null`, [member.id]); expect(review.completed_at).toBeTruthy(); expect(review.day).toBe(today); expect(review.items).not.toContain('Restricted pill');
+  });
+
+  it('records no medicines only when the list is empty, and no review of a list that is not finished', async () => {
+    const reviews = (m: string) => db.query<any>(`select no_medications from o_medication_reconciliation where member_id = $1 and deleted_at is null`, [m]); const tier = { acuity_tier: 'low' };
+    const none = await start(); await finish(none.id, { ...tier, medicine_list: 'none' }); expect(await reviews(none.member.id)).toEqual([{ no_medications: true }]);
+    const has = await start(); await engine.createRecord(cm, 'medication', { member_id: has.member.id, name: 'ZZTEST Lisinopril', source: 'member', status: 'active' }); await finish(has.id, { ...tier, medicine_list: 'none' }); expect(await reviews(has.member.id)).toEqual([]);
+    const some = await start(); await engine.createRecord(cm, 'medication', { member_id: some.member.id, name: 'ZZTEST Lisinopril', source: 'member', status: 'active' }); await finish(some.id, { ...tier, medicine_list: 'done', medicine_more: 'no' }); expect(await reviews(some.member.id)).toEqual([]);
   });
 
   it('opens again when the clinician sends it back', async () => {
