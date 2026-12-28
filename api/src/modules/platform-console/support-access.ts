@@ -214,7 +214,7 @@ export async function supportRoutes(app: FastifyInstance) {
   await operatorPaperRoutes(app);
 
   let timer: Job | null = null;
-  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => void runSupportJobs().catch(logFailure('Support access could not be checked')), 60_000); });
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => runSupportJobs().catch(logFailure('Support access could not be checked')), 60_000); });
   app.addHook('onClose', async () => { if (timer) timer.stop(); timer = null; });
 }
 

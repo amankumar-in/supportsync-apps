@@ -8,7 +8,7 @@ import { onOneServer } from '../../../db/locks.js';
 import { across } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../../lib/errors.js';
-import { every } from '../../../lib/jobs.js';
+import { every, inBackground } from '../../../lib/jobs.js';
 import { count } from '../../../lib/words.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from '../access.js';
@@ -83,7 +83,7 @@ approvalKind<{ id: string }>('pack_release', { label: 'Release of a setup pack',
 
 interface Release { id: string; pack_id: string; version: number; ring: Ring; state: string; asked_by: string; asked_by_name: string; back_by: string | null; back_by_name: string | null; back_reason: string | null; reference: string | null; back_reference: string | null }
 /** In the background, and only once what asked for it is kept. */
-const begin = (id: string): Promise<void> => whenKept(() => { void runRelease(id).catch(logFailure('A release of a setup pack')); });
+const begin = (id: string): Promise<void> => whenKept(() => inBackground(runRelease(id).catch(logFailure('A release of a setup pack'))));
 /** A server that stopped in the middle left an agency marked as being worked on. After this long it is taken up again. */
 const LOST_MS = 15 * 60_000;
 /** Works through the agencies that wait, one at a time. Safe to run twice at once: each agency is taken by one of them. */

@@ -18,7 +18,7 @@ let timer: Job | null = null;
 export async function intakeRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || timer) return;
-    const tick = () => { intake.escalateUnopened().then((n) => { if (n) app.log.info({ notices: n }, 'Unopened referrals sent to backups and supervisors'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Referral escalation failed')); };
+    const tick = () => intake.escalateUnopened().then((n) => { if (n) app.log.info({ notices: n }, 'Unopened referrals sent to backups and supervisors'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Referral escalation failed'));
     timer = every(tick, 15 * 60 * 1000);
   });
 

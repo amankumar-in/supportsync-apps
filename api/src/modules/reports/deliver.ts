@@ -180,7 +180,7 @@ export async function runDueSchedules(): Promise<number> {
 
 export function startReportJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
   if (timer) return;
-  const tick = () => { runDueSchedules().then((n) => { if (n) log.info({ runs: n }, 'Scheduled reports delivered'); }).catch((error: Error) => log.error({ error: error.message }, 'Scheduled reports failed')); };
+  const tick = () => runDueSchedules().then((n) => { if (n) log.info({ runs: n }, 'Scheduled reports delivered'); }).catch((error: Error) => log.error({ error: error.message }, 'Scheduled reports failed'));
   timer = every(tick, 60_000);
   once(tick, 20_000);
 }

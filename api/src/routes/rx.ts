@@ -21,7 +21,7 @@ let timer: Job | null = null;
 export async function rxRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = every(() => { runRxJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Prescribing checks failed')); }, 60 * 60_000);
+    timer = every(() => runRxJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Prescribing checks failed')), 60 * 60_000);
   });
   const id = (request: { params: unknown }) => z.uuid().parse((request.params as { id: string }).id);
 

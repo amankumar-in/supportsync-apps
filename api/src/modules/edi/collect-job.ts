@@ -26,4 +26,4 @@ export async function collectDue(): Promise<{ collected: number; failed: number 
   return out;
 }
 let timer: Job | null = null;
-export function startCollecting(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => void collectDue().catch((e: Error) => log.error({ error: e.message }, 'Collecting files from payers failed')), 10 * 60_000); }
+export function startCollecting(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => collectDue().catch((e: Error) => log.error({ error: e.message }, 'Collecting files from payers failed')), 10 * 60_000); }

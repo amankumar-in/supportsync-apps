@@ -62,5 +62,5 @@ export async function usageRoutes(app: FastifyInstance) {
 
   // Once a day the meters of every agency are counted again, and a trainee whose placement ended loses access.
   let timer: Job | null = null; let last = '';
-  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => { const today = dayIn(DEFAULT_ZONE); if (last === today) return; last = today; void measureAll().catch((e: Error) => app.log.error(e, 'Usage count failed')); }, 600_000); }); app.addHook('onClose', async () => { if (timer) timer.stop(); });
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => { const today = dayIn(DEFAULT_ZONE); if (last === today) return Promise.resolve(); last = today; return measureAll().catch((e: Error) => app.log.error(e, 'Usage count failed')); }, 600_000); }); app.addHook('onClose', async () => { if (timer) timer.stop(); });
 }

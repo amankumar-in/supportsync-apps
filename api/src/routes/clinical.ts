@@ -75,9 +75,9 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // Every fifteen minutes: a transition nobody acknowledged in time goes to the backup and the supervisors.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || transitionTimer) return;
-    transitionTimer = every(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed')); }, 15 * 60 * 1000);
+    transitionTimer = every(() => Promise.all([transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')), tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed'))]), 15 * 60 * 1000);
     // Looked at every hour, done once a day for each agency, so it happens soon after the agency's day begins.
-    const upkeep = () => { supervision.upkeepAllAgencies().catch((e: Error) => app.log.error({ error: e.message }, 'Daily upkeep failed')); };
+    const upkeep = () => supervision.upkeepAllAgencies().catch((e: Error) => app.log.error({ error: e.message }, 'Daily upkeep failed'));
     every(upkeep, 60 * 60 * 1000); once(upkeep, 2 * 60 * 1000);
   });
   // ----- Settings and reference lists -----

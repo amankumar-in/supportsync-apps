@@ -45,6 +45,7 @@ import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/s
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 import { voiceMode } from '../modules/scheduling/voice.js';
+import { inBackground } from '../lib/jobs.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
 const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
@@ -494,7 +495,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     // Made first, marked as this day's batch, then started, so the mark is never lost to the work that follows.
     const batch = await createBatch(ctx, { kind: 'members', memberIds: members.map((m) => m.member_id), serviceDate: body.date, title: `Appointments on ${body.date}` }, { start: false });
     await query(`update o_eligibility_batch set criteria = coalesce(criteria, '{}'::jsonb) || jsonb_build_object('day_sheet', $2::text) where id = $1`, [batch.id, body.date]);
-    setImmediate(() => { void processBatch(ctx, batch.id); });
+    setImmediate(() => inBackground(processBatch(ctx, batch.id)));
     reply.code(202);
     return { batch: { id: batch.id, status: batch.status, total: batch.total, done: batch.done }, members: batch.total };
   });

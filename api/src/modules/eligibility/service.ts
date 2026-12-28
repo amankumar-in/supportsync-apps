@@ -31,7 +31,7 @@ import { type OnFile, comparable, compareResults, statusLabels, type ComparableR
 import { serviceTypeLabel } from './codes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
-import { every, once, type Job } from '../../lib/jobs.js';
+import { every, once, type Job, inBackground } from '../../lib/jobs.js';
 
 type Row = Record<string, unknown>;
 const str = (value: unknown) => (value == null ? '' : String(value).trim());
@@ -765,7 +765,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput, options: { system
     payer_id: input.payerId ?? null, criteria: { ...criteria, ...(options.system ? { automatic: true } : {}) }, total: items.length, done: left.length, active_count: 0, inactive_count: 0, not_found_count: 0, failed_count: 0, skipped_count: left.length, changed_count: 0, items,
     ...(options.system && input.kind === 'monthly' ? {} : { requested_by: ctx.user.id }),
   }, { system: true });
-  if (options.start !== false) setImmediate(() => { void processBatch(ctx, batch.id, deps); });
+  if (options.start !== false) setImmediate(() => inBackground(processBatch(ctx, batch.id, deps)));
   return batch;
 }
 
@@ -857,7 +857,7 @@ export async function retryBatch(ctx: Ctx, batchId: string, deps: ServiceDeps = 
   // A new key per retry, so the earlier failed check is not handed back as a duplicate.
   const saved = await updateRecord(ctx, 'eligibility_batch', batchId, { status: 'running', items, done: items.length - again, failed_count: 0, finished_at: null }, { system: true });
   await query(`update o_eligibility_check set idempotency_key = idempotency_key || ':retried:' || $3 where agency_id = $1 and batch_id = $2 and status not in ('active', 'inactive', 'not_found')`, [ctx.agency.id, batchId, String(now().getTime())]);
-  setImmediate(() => { void processBatch(ctx, batchId, deps); });
+  setImmediate(() => inBackground(processBatch(ctx, batchId, deps)));
   return saved;
 }
 
@@ -887,7 +887,7 @@ export async function resumeBatches(deps: ServiceDeps = {}): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; requested_by: string | null }>(`select id, agency_id, requested_by from o_eligibility_batch where status in ('queued', 'running') and deleted_at is null`);
   for (const row of rows) await inAgency(row.agency_id, async () => {
     const ctx = await systemContext(row.agency_id, row.requested_by);
-    if (ctx) void processBatch(ctx, row.id, deps);
+    if (ctx) inBackground(processBatch(ctx, row.id, deps));
   });
   return rows.length;
 }
@@ -1052,17 +1052,17 @@ async function dropEmptyEverywhere(): Promise<void> {
 
 export function startEligibilityJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
   if (timer) return;
-  const tick = () => {
-    resumeBatches().catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));
-    runMonthlyRecheck().then((ids) => { if (ids.length) log.info({ batches: ids.length }, 'Monthly eligibility re-check started'); }).catch((error: Error) => log.error({ error: error.message }, 'Monthly eligibility re-check failed'));
-    askForStaleRechecks().catch((error: Error) => log.error({ error: error.message }, 'Eligibility re-check tasks failed'));
-    escalateChanges().catch((error: Error) => log.error({ error: error.message }, 'Coverage change escalation failed'));
-    runRecheckRules().catch((error: Error) => log.error({ error: error.message }, 'Scheduled eligibility checks failed'));
-    runQueuedChecks().catch((error: Error) => log.error({ error: error.message }, 'Waiting eligibility checks failed'));
-    runFileWork().catch((error: Error) => log.error({ error: error.message }, 'Eligibility batch files failed'));
-    dropEmptyEverywhere().catch((error: Error) => log.error({ error: error.message }, 'Coverage verifications could not catch up'));
-    runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
-  };
+  const tick = () => Promise.all([
+      resumeBatches().catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches')),
+      runMonthlyRecheck().then((ids) => { if (ids.length) log.info({ batches: ids.length }, 'Monthly eligibility re-check started'); }).catch((error: Error) => log.error({ error: error.message }, 'Monthly eligibility re-check failed')),
+      askForStaleRechecks().catch((error: Error) => log.error({ error: error.message }, 'Eligibility re-check tasks failed')),
+      escalateChanges().catch((error: Error) => log.error({ error: error.message }, 'Coverage change escalation failed')),
+      runRecheckRules().catch((error: Error) => log.error({ error: error.message }, 'Scheduled eligibility checks failed')),
+      runQueuedChecks().catch((error: Error) => log.error({ error: error.message }, 'Waiting eligibility checks failed')),
+      runFileWork().catch((error: Error) => log.error({ error: error.message }, 'Eligibility batch files failed')),
+      dropEmptyEverywhere().catch((error: Error) => log.error({ error: error.message }, 'Coverage verifications could not catch up')),
+      runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed')),
+  ]);
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));
   once(tick, 30_000);
   timer = every(tick, 60 * 60 * 1000);

@@ -327,14 +327,14 @@ export function startSender(log: { warn: (o: object, m: string) => void }): void
   let busy = false; let slowBusy = false; let lastDigest = 0;
   const guard = (name: string, run: () => Promise<unknown>) => run().catch((error) => { log.warn({ err: String(error) }, `messaging job failed: ${name}`); });
   timers.push(every(() => {
-    if (busy) return;
+    if (busy) return Promise.resolve();
     busy = true;
-    void guard('deliver', async () => { await tickBroadcasts(TICK_SECONDS); await deliverDue(); }).finally(() => { busy = false; });
+    return guard('deliver', async () => { await tickBroadcasts(TICK_SECONDS); await deliverDue(); }).finally(() => { busy = false; });
   }, TICK_SECONDS * 1000));
   timers.push(every(() => {
-    if (slowBusy) return;
+    if (slowBusy) return Promise.resolve();
     slowBusy = true;
-    void guard('housekeeping', async () => {
+    return guard('housekeeping', async () => {
       await housekeeping(); await watchConnections();
       if (Date.now() - lastDigest > 10 * 60_000) { lastDigest = Date.now(); await sendDigests(); }
     }).finally(() => { slowBusy = false; });

@@ -9,7 +9,7 @@ import { env } from './env.js';
 import { startClockSync } from './lib/clock.js';
 import { guardConsole, safeLogger } from './lib/safe-log.js';
 import { startJobs } from './lib/jobs.js';
-import { leave, leaving } from './lib/leaving.js';
+import { closeServer, leave, leaving, watchStartScript } from './lib/leaving.js';
 import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 import { startFileJobs } from './platform/file-sweep.js';
@@ -38,8 +38,9 @@ await across('jobs', () => app.ready());
 startClockSync(app.log);
 
 // The host replaces this server (SIGTERM): it leaves slowly. Ctrl+C on a developer's computer ends it at once.
-const stop = (times?: { answer: number; finish: number }) => void leave(() => app.close(), () => pool.end(), times).finally(() => process.exit(0));
+const stop = (times?: { answer: number; finish: number }) => void leave(() => closeServer(app), () => pool.end(), times).finally(() => process.exit(0));
 process.on('SIGTERM', () => stop());
+if (process.env.RENDER) watchStartScript(() => { app.log.info('The start script has ended: leaving'); stop(); });
 process.on('SIGINT', () => stop({ answer: 0, finish: 2_000 }));
 
 await app.listen({ port: env.PORT, host: env.HOST });

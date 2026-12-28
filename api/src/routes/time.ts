@@ -28,7 +28,7 @@ let timer: Job | null = null;
 export async function timeRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = every(() => { runTimeJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Time clock checks failed')); }, 5 * 60_000);
+    timer = every(() => runTimeJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Time clock checks failed')), 5 * 60_000);
   });
   // The clock
   app.get('/api/time/clock', async (request) => entries.clockState(await requireMember(request)));

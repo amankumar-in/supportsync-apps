@@ -279,7 +279,7 @@ export async function tenantRoutes(app: FastifyInstance) {
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }
     };
-    timer = every(() => void run(), 3_600_000);
+    timer = every(run, 3_600_000);
   });
   app.addHook('onClose', async () => { if (timer) timer.stop(); });
 }

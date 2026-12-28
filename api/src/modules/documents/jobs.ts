@@ -12,6 +12,7 @@ import { scanWaiting, sweepQuarantine } from './storage.js';
 import { sweepUploads } from './uploads.js';
 import { rehashVault } from './vault.js';
 import { every, once, type Job } from '../../lib/jobs.js';
+import { leaving } from '../../lib/leaving.js';
 
 export async function expiryReminders(): Promise<number> {
   const agencies = await query<{ id: string; timezone: string; settings: { documents?: Partial<DocumentSettings> } }>(`select id, timezone, settings from agency where ${moduleOpen('id', 'documents')}`);
@@ -56,14 +57,15 @@ export function startDocumentJobs(log: { info: (o: object, m: string) => void; w
       if (versions || sweep.expired || sweep.reminded || reminders || vault.failed) log.info({ ...sweep, expiryReminders: reminders, integrityFailures: vault.failed, templateVersions: versions }, 'Document jobs ran');
     } catch (error) { log.warn({ err: String(error) }, 'Document jobs failed'); }
   };
-  timer = every(() => void tick(), 60 * 60 * 1000);
+  timer = every(tick, 60 * 60 * 1000);
   // Text recognition: one scan at a time, and the next only when that one is done.
   let reading = false;
   scans = every(() => {
-    if (reading) return;
+    if (reading) return Promise.resolve();
     reading = true;
-    void (async () => { try { while (await readNextScan()); while ((await scanWaiting()).checked); } catch (error) { log.warn({ err: String(error) }, 'Text recognition failed'); } finally { reading = false; } })();
+    // A server that leaves finishes the scan in hand; the next server takes the others.
+    return (async () => { try { while (!leaving() && await readNextScan()); while (!leaving() && (await scanWaiting()).checked); } catch (error) { log.warn({ err: String(error) }, 'Text recognition failed'); } finally { reading = false; } })();
   }, 30_000);
-  once(() => void tick(), 20_000);
+  once(tick, 20_000);
 }
 export function stopDocumentJobs() { if (timer) timer.stop(); if (scans) scans.stop(); timer = null; scans = null; }
