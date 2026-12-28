@@ -45,7 +45,7 @@ export function ItemPanel({ packId, rev, section, item, edits, saved, sources, o
     <Drawer open size={640} title={item?.label ?? `New: ${section.label.toLowerCase()}`} onClose={onClose} footer={edits ? <Space wrap>{item && <Button danger loading={busy} onClick={() => void remove()}>Remove</Button>}<Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space> : undefined}>
       <Problem error={problem} />
       {item && (!typed || item.belongs.length > 0) && <Section title={section.label} extra={edits && !section.typed ? <Button onClick={onTake}>Take from another pack</Button> : undefined}>{(typed ? item.belongs : item.lines).map((l) => <p key={l}>{l}</p>)}</Section>}
-      {typed ? <QueryState query={q}>{(d) => body(d.fields)}</QueryState> : edits ? body([]) : item?.source && <Section title="Source"><p>{[item.source.whose, item.source.document, item.source.edition].filter(Boolean).join(', ')}</p><p>{item.source.confirmed ? 'Confirmed' : 'Not confirmed'}</p></Section>}
+      {typed ? <QueryState query={q}>{(d) => body(d.fields)}</QueryState> : edits ? body([]) : item?.source && <Section title="Source"><p>{[item.source.whose, item.source.document, item.source.edition].filter(Boolean).join(', ')}</p><p>{!item.source.confirmed ? 'Not confirmed' : item.source.document === 'SupportSync practice' ? 'Our own suggestion, not a rule' : 'Confirmed'}</p></Section>}
     </Drawer>
   );
 }
