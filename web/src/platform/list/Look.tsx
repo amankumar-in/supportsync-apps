@@ -34,13 +34,19 @@ export function LookChips({ look, views, counts, now, onPick, onKeep, end }: { l
   );
 }
 
-/** The filters people ask for first, on top of the filter panel. */
-export function LookPicks({ picks, filters, onChange }: { picks: LookPick[]; filters: Filter[]; onChange: (filters: Filter[]) => void }) {
-  return <>{picks.map((p) => {
-    const now = filters.find((f) => f.field === p.field && f.op === p.op); const value = now?.value === undefined ? [] : [now.value].flat().map(String);
-    const set = (v: string[]) => { const others = filters.filter((f) => f !== now); onChange(v.length ? [...others, { field: p.field, op: p.op, value: p.op === 'in' ? v : v[0] }] : others); };
-    return <Select key={p.field} className={value.length ? 'lk-pick is-on' : 'lk-pick'} mode={p.many ? 'multiple' : undefined} value={p.many ? value : value[0]} placeholder={p.label} aria-label={p.label} allowClear showSearch={searchBox(p.options.length)} maxTagCount={0} maxTagPlaceholder={(o) => (o.length === 1 ? o[0]!.label : `${p.label}: ${o.length}`)} popupMatchSelectWidth={false} options={p.options} onChange={(v: string | string[] | undefined) => set(v === undefined || v === null ? [] : [v].flat())} />;
-  })}</>;
+/** The filters people ask for first, on top of the filter panel: a name and a short choice on each line (after Bonsai's and Mailchimp's filters, looked at on Mobbin). */
+export function LookPicks({ picks, filters, onChange, first, last }: { picks: LookPick[]; filters: Filter[]; onChange: (filters: Filter[]) => void; /** What one row of the list stands for. */ first?: ReactNode; /** How the list is laid out, on a phone. */ last?: ReactNode }) {
+  return (
+    <div className="fl-picks">
+      {first && <div><span>Show</span>{first}</div>}
+      {picks.map((p) => {
+        const now = filters.find((f) => f.field === p.field && f.op === p.op); const value = now?.value === undefined ? [] : [now.value].flat().map(String);
+        const set = (v: string[]) => { const others = filters.filter((f) => f !== now); onChange(v.length ? [...others, { field: p.field, op: p.op, value: p.op === 'in' ? v : v[0] }] : others); };
+        return <div key={p.field}><span>{p.label}</span><Select mode={p.many ? 'multiple' : undefined} value={p.many ? value : value[0]} placeholder="Any" aria-label={p.label} allowClear showSearch={searchBox(p.options.length)} maxTagCount={0} maxTagPlaceholder={(o) => (o.length === 1 ? o[0]!.label : `${o.length} chosen`)} popupMatchSelectWidth={false} options={p.options} onChange={(v: string | string[] | undefined) => set(v === undefined || v === null ? [] : [v].flat())} /></div>;
+      })}
+      {last && <div><span>Layout</span>{last}</div>}
+    </div>
+  );
 }
 
 /** What else narrows the list, each a word that can be taken off. */
@@ -48,7 +54,7 @@ export function LookFilters({ def, filters, onOff }: { def: ObjectDef; filters: 
   const { meta, option } = useMeta(); const field = (key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
   const said = (f: Filter) => {
     const d = field(f.field); if (!d) return null; const words = f.value === undefined ? [] : [f.value].flat().map((x) => (d.type === 'picklist' ? option(d.picklist, String(x))?.label ?? String(x) : d.type === 'user' ? (x === 'me' ? 'Me' : x === 'my_team' ? 'My team' : meta.people.find((p) => p.id === x)?.name ?? null) : d.type === 'boolean' ? (String(x) === 'true' ? 'Yes' : 'No') : null));
-    return words.length && words.every(Boolean) && ['in', 'eq'].includes(f.op) ? `${d.label}: ${words.join(', ')}` : d.label;
+    return words.length && words.every(Boolean) && ['in', 'eq', 'contains'].includes(f.op) ? `${d.label}: ${words.join(', ')}` : d.label;
   };
   return <>{filters.map((f, i) => { const words = said(f); return words && <span key={`${f.field}${i}`} className="ls-chip">{words}<Button type="text" size="small" icon={<Icon name="close" size={12} />} aria-label={`Remove filter ${words}`} onClick={() => onOff(f)} /></span>; })}</>;
 }

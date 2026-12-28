@@ -438,10 +438,19 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const layoutPick = def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       );
+  /** The filters that have a line of their own in the panel are not said again under it. */
+  const others = look && match === 'and' ? filters.filter((f) => !picks.some((p) => p.field === f.field && p.op === f.op)) : filters;
   const filterDrop = (
       <Drop
-        open={filterOpen} onOpen={setFilterOpen} title="Filters"
-        content={<>{look && <div className="lk-picks">{listSwitchFor(object)}{match === 'and' && <LookPicks picks={picks} filters={filters} onChange={put} />}{!wide && layoutPick}</div>}<FilterBuilder start={!look} object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />{look && wide && <Button type="text" className="lk-columns" icon={<Icon name="columns" />} onClick={() => { setFilterOpen(false); setPickingColumns(true); }}>Choose columns</Button>}</>}
+        end={Boolean(look)} open={filterOpen} onOpen={setFilterOpen}
+        title={<span className="fl-title">Filter{shownCount > 0 && <Button type="link" size="small" onClick={clear}>Clear all</Button>}</span>}
+        content={(
+          <div className="fl-panel">
+            {look && <LookPicks picks={match === 'and' ? picks : []} filters={filters} onChange={put} first={listSwitchFor(object)} last={!wide && layoutPick ? layoutPick : undefined} />}
+            <FilterBuilder inPanel start={!look} object={object} filters={others} match={match} within={within} onChange={(f, m, w) => { setFilters([...filters.filter((x) => !others.includes(x)), ...f]); setMatch(m); setWithin(w); setPage(1); }} />
+            {look && wide && <Button type="text" className="fl-columns" icon={<Icon name="columns" />} onClick={() => { setFilterOpen(false); setPickingColumns(true); }}>Columns</Button>}
+          </div>
+        )}
       >
         <Button type={embedded ? 'default' : 'text'} icon={<Icon name="filter" />} className={shownCount ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{shownCount > 0 && <b>{shownCount}</b>}</Button>
       </Drop>

@@ -10,9 +10,6 @@
 :root:root .lk-bar > .ant-btn { color: var(--ss-ink); font-weight: 500; }
 .lk-card .ls-set { margin: var(--ss-8) 0; padding-inline: var(--ss-4); }
 .lk-here { align-self: flex-end; width: 0; height: 0; }
-.lk-columns.ant-btn { margin-top: var(--ss-12); padding-inline: var(--ss-4); }
-.lk-picks { display: grid; justify-items: start; gap: var(--ss-12); margin-bottom: var(--ss-16); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
-.lk-picks > .lk-pick.ant-select { width: 100%; max-width: none; }
 
 /* The table on its card: one ground for every cell, also for those that stay in sight while the rest scrolls. */
 .pg-cards .pg-panel.lk-card { padding: 0 var(--ss-12) var(--ss-8); }

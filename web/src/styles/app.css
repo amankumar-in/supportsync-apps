@@ -279,6 +279,31 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .ss-column-item { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
 .ss-column-move { display: inline-flex; }
 .ss-filter-builder { width: 640px; max-width: 86vw; display: grid; gap: 8px; }
+/* The filter panel of a list (platform/ObjectListPage.tsx): as wide as a name and a short choice, one under the other. */
+.fl-title { display: flex; align-items: center; justify-content: space-between; min-height: var(--ss-24); }
+.fl-title > .ant-btn { height: auto; padding: 0; font-weight: 500; }
+.fl-panel { position: relative; display: grid; gap: var(--ss-12); width: 312px; max-width: 100%; }
+.fl-picks { display: grid; gap: var(--ss-8); }
+.fl-picks > div { display: grid; grid-template-columns: minmax(0, 1fr) 176px; align-items: center; gap: var(--ss-12); min-height: 32px; }
+.fl-picks > div > span:first-child { color: var(--ant-color-text-secondary); }
+.fl-picks > div > .ant-select { width: 100%; min-width: 0; }
+:root:root .fl-picks .ss-states { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 2px; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+:root:root:root .fl-picks .ss-states > .ant-radio-button-wrapper { min-height: 28px; height: 28px; padding: 0 var(--ss-4); border: 0; background: none; line-height: 28px; text-align: center; font-size: var(--ss-text-small); }
+:root:root:root .fl-picks .ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(24, 33, 47, 0.12); }
+.fl-panel .ss-filter-builder.is-panel { width: 100%; max-width: 100%; gap: var(--ss-12); }
+.fl-picks + .ss-filter-builder.is-panel { padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
+/* One more filter: its field, then how and what, with the bin at the end of the first line. */
+.fl-panel .ss-filter-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--ss-32); gap: var(--ss-4) var(--ss-8); }
+.fl-panel .ss-filter-row > .ss-filter-field { grid-area: 1 / 1 / 2 / 3; width: 100%; }
+.fl-panel .ss-filter-row > .ant-btn { grid-area: 1 / 3; }
+.fl-panel .ss-filter-row > .ss-filter-op { grid-area: 2 / 1; width: 100%; }
+.fl-panel .ss-filter-row > .ss-filter-value { grid-area: 2 / 2 / 3 / 4; width: 100%; min-width: 0; }
+.fl-panel .ss-filter-row > .ss-filter-missing { grid-column: 1 / -1; }
+.fl-panel > .ss-filter-builder > .ss-filter-field { width: 100%; }
+.fl-panel .ss-filter-actions > .ant-btn-text { padding-inline: var(--ss-4); font-weight: 500; }
+/* The way to the columns stands at the right end of the last line. */
+.fl-panel > .fl-columns { position: absolute; inset: auto 0 0 auto; padding-inline: var(--ss-4); font-weight: 500; }
+@media (max-width: 767px) { .fl-panel { width: 100%; } .fl-picks > div { grid-template-columns: minmax(0, 1fr) minmax(0, 56%); min-height: var(--ss-touch); } .fl-title { padding-inline-end: var(--ss-32); } }
 .ss-filter-match { display: flex; align-items: center; gap: 8px; }
 .ss-filter-row { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
 .ss-filter-field { width: 180px; }
