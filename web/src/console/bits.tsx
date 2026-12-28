@@ -2,6 +2,7 @@
 import { StoppedPage } from '../platform/Stopped';
 import { Alert, Input, Spin } from 'antd';
 import { useContext, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { NameSlot } from '../ui/Frame';
 import { Icon } from '../ui/Icon';
 import { FilterLines, ViewSwitch } from '../ui/ListBar';
