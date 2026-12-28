@@ -164,10 +164,6 @@ export const MORE_REPORTS: LibraryReport[] = [
     object: 'calendar_event', filters: [VISIT, f('status', 'eq', 'no_show')], rows: [g('no_show_reason')], measures: [count('Missed'), measure('members', 'count_distinct', 'member_id', 'Members')], sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'),
     columns: cols('member_id', 'start_at', 'appointment_type_id', 'staff_id', 'no_show_reason'), showDetails: true, dashboardFields: { date: 'start_at', careManager: 'staff_id' },
   }),
-  report('booked_hours', 'Booked hours by staff member', 'Scheduling', 'Hours of timed appointments by staff member and week, without canceled ones. All-day appointments count in Booked and available time.', {
-    object: 'calendar_event', filters: [VISIT, f('status', 'not_in', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled']), f('start_at', 'relative', 'last_90_days')], calcs: [{ id: 'hours', label: 'Hours', formula: 'IF([all_day], 0, DATEDIFF([end_at], [start_at], "minutes") / 60)', decimals: 1 }],
-    rows: [g('staff_id')], cols: [g('start_at', 'week')], measures: [measure('hours', 'sum', 'calc:hours', 'Hours', { decimals: 1 })], chart: chart('heatmap', 'hours'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
-  }),
   report('booking_lead_time', 'Wait for an appointment', 'Scheduling', 'Median days between booking and the appointment, by type.', {
     object: 'calendar_event', filters: [VISIT, f('status', 'in', FINISHED)], calcs: [days('wait', 'Days waited', 'DATEDIFF([start_at], [created_at])')], rows: [g('appointment_type_id')], measures: [count('Appointments'), median('wait', 'calc:wait', 'Median days waited'), measure('p90', 'p90', 'calc:wait', '90th percentile', { format: 'days', decimals: 0 })], chart: chart('bar', 'wait'), dashboardFields: { date: 'start_at', careManager: 'staff_id' },
   }),
