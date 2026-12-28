@@ -54,7 +54,7 @@ function Opened({ detail, options, schemas }: { detail: ProfileDetail; options: 
   ].filter(Boolean) as Array<{ key: string; label: string; onClick: () => void }>;
   const fileLine = [spec.format === 'xlsx' ? `Excel${spec.sheet ? `, sheet ${spec.sheet}` : ''}` : `CSV, ${(DELIMITERS[spec.delimiter ?? ','] ?? spec.delimiter ?? '').toLowerCase()}`].join('');
   return (
-    <Page cards sheet>
+    <Page>
       <Head back={{ to: paths.setup, label: 'File setup' }} title={p.name} tab="Plan setup" status={<ProfileTag status={p.status} />} about={detail.payerName ?? 'For all plans'}
         actions={<><MoreActions items={[...items, historyItem('exchange_profile', p.id)]}>{dirty && <Button onClick={() => { setFiles(p.files ?? {}); setDirty(false); }}>Discard</Button>}</MoreActions>{dirty ? <Button type="primary" onClick={() => setAsk('save')}>Save changes</Button> : edit && p.status === 'not_confirmed' && p.payer_id ? <Button type="primary" onClick={() => setAsk('confirm')}>Record confirmation</Button> : null}</>} />
       <Notice of={[

@@ -433,12 +433,12 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   ) : null;
   const clear = () => { setSearchText(''); setQ(''); setFilters(look ? activeView.config.filters ?? [] : []); setWithin(look ? activeView.config.within ?? [] : []); };
   const put = (f: Filter[]) => { setFilters(f); setPage(1); }; const added = look ? besides(filters, activeView) : filters;
-  /** What the word Filter counts: in a look, what was set beside the chosen view and the filters that stand open. */
-  const shownCount = look ? countFilters(besides(completeFilters, activeView).filter((f) => !wide || !picks.some((p) => p.field === f.field && p.op === f.op)), completeWithin) : filterCount;
+  /** What the word Filter counts: in a look, what was set beside the chosen view. */
+  const shownCount = look ? countFilters(besides(completeFilters, activeView), completeWithin) : filterCount; const [pickingColumns, setPickingColumns] = useState(false);
   const filterDrop = (
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
-        content={<>{look && !wide && match === 'and' && picks.length > 0 && <div className="lk-picks"><LookPicks picks={picks} filters={filters} onChange={put} /></div>}<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} /></>}
+        content={<>{look && <div className="lk-picks">{listSwitchFor(object)}{match === 'and' && <LookPicks picks={picks} filters={filters} onChange={put} />}</div>}<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />{look && wide && <Button type="text" className="lk-columns" icon={<Icon name="columns" />} onClick={() => { setFilterOpen(false); setPickingColumns(true); }}>Choose columns</Button>}</>}
       >
         <Button type={embedded ? 'default' : 'text'} icon={<Icon name="filter" />} className={shownCount ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{shownCount > 0 && <b>{shownCount}</b>}</Button>
       </Drop>
@@ -446,8 +446,9 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const layoutPick = def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       );
-  const columnsDrop = (wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser away={away} always={own && values && !inRecord ? own.title : look?.own.find((c) => c.wide && ownOf[c.key])?.title} def={def} columns={columns} extra={look ? { all: look.own.filter((c) => !c.wide && ownOf[c.key]), off: offColumns[object] ?? [], set: (off) => setOffColumns({ ...offColumns, [object]: off }) } : undefined} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { if (look) setOffColumns({ ...offColumns, [object]: [] }); chooseColumns(startColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
-        <Button type="text" icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />
+  const columnsDrop = (wide || layout === 'board') && <Drop end {...(look && layout === 'table' ? { open: pickingColumns, onOpen: setPickingColumns } : {})} title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser away={away} always={own && values && !inRecord ? own.title : look?.own.find((c) => c.wide && ownOf[c.key])?.title} def={def} columns={columns} extra={look ? { all: look.own.filter((c) => !c.wide && ownOf[c.key]), off: offColumns[object] ?? [], set: (off) => setOffColumns({ ...offColumns, [object]: off }) } : undefined} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { if (look) setOffColumns({ ...offColumns, [object]: [] }); chooseColumns(startColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
+        {/* In a look the filter panel leads here: the panel opens where the bar ends. */}
+        {look && layout === 'table' ? <span className="lk-here" aria-hidden /> : <Button type="text" icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />}
       </Drop>;
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
@@ -478,20 +479,22 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
     </div>;
 
   const mayKeep = mayChange && !saved?.config.locked; const canKeep = urlState && viewId !== 'viewed' && viewId !== 'linked' && activeView.always === undefined;
-  /** The list as a page of cards: chips, one search that stands open, a few filters, then the table on a card. */
+  /** The list as a page of cards: one row of views, then one card that begins with its search and one word for everything that narrows it (Attio's and Linear's lists, looked at on Mobbin). */
   const lookBars = look && !none && (
     <>
       <LookChips look={look} views={allViews} counts={counts.map((c) => c.data)} now={activeView.id} onPick={(key) => { setAsked([]); setViewId(key); setPage(1); }} onKeep={canKeep ? () => setViewDialog('new') : undefined} end={dirty && canKeep ? <>{mayKeep && <Button type="text" data-saves icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}<Button type="text" icon={mayKeep ? undefined : <Icon name="save" />} onClick={() => setViewDialog('new')}>{mayKeep ? 'Save as new view' : 'Save view'}</Button></> : undefined} />
+    </>
+  );
+  const lookSearch = look && !none && (
+    <>
       <div className="ss-list-toolbar lk-bar">
-        {listSwitchFor(object)}
         <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder={look.search} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${called?.items ?? def.plural}`} />
-        {wide && match === 'and' && <LookPicks picks={picks} filters={filters} onChange={put} />}
+        {layoutPick}
         {filterDrop}
         <span className="ls-sort-slot" />
-        <span className="ss-toolbar-spacer" />
-        {layoutPick}{columnsDrop}{inName && more}
+        {columnsDrop}{inName && more}
       </div>
-      {added.length > 0 && match === 'and' && <div className="ls-set"><LookFilters def={def} filters={added} picks={picks} onOff={(f) => put(filters.filter((x) => x !== f))} />{shownCount > 1 && <Button type="link" onClick={clear}>Clear filters</Button>}</div>}
+      {added.length > 0 && match === 'and' && <div className="ls-set"><LookFilters def={def} filters={added} onOff={(f) => put(filters.filter((x) => x !== f))} />{shownCount > 1 && <Button type="link" onClick={clear}>Clear filters</Button>}</div>}
     </>
   );
   const nothing = look?.chips.find((c) => c.view === viewId)?.none;
@@ -504,7 +507,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       all={pageChosen && total > selected.length && total <= MOST_CHOSEN ? { total, busy: choosing, run: () => void chooseAll() } : undefined} />
   );
 
-  const onCard = (table: ReactNode) => (look ? <Panel className={layout === 'board' ? 'lk-card is-board' : 'lk-card'}>{table}</Panel> : table);
+  const onCard = (table: ReactNode) => (look ? <Panel className={layout === 'board' ? 'lk-card is-board' : 'lk-card'}>{lookSearch}{table}</Panel> : table);
   const aroundTable = (table: ReactNode) => (beside ? <Split place={`list:${object}`} label="Preview" beside={look ? <Panel><Preview def={def} id={picked} onClose={() => setAside(false)} /></Panel> : <Preview def={def} id={picked} onClose={() => setAside(false)} />}>{table}</Split> : table);
   const body = (
     <>

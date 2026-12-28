@@ -11,7 +11,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { MoreActions, Notice, Nothing, Page, Status, type Tone, Panel } from '../../ui/Page';
+import { MoreActions, Notice, Nothing, Page, Status, type Tone } from '../../ui/Page';
 import { States, withQuery } from '../../platform/Views';
 import { count, FilterFold, Loaded, LoadError, NoAccess } from '../billing/shared';
 import '../../styles/exchange.css';
@@ -48,12 +48,12 @@ function Files() {
   return (
     <ExchangeFrame actions={<><MoreActions items={items}>{o?.can.receive && <Button onClick={() => setOpen({ what: 'receive', start: {} })}>Receive file</Button>}</MoreActions>{o?.can.send && o.can.receive && <Button type="primary" onClick={() => setOpen({ what: 'prepare', start: {} })}>Prepare file</Button>}</>}>
       <div className="ss-list-toolbar"><States<Tab> value={tab} go={go} options={[{ value: 'due', label: 'Due', count: c?.overdue, late: true }, rows && { value: 'rows', label: 'Rows to review', count: c?.review }, { value: 'deliveries', label: 'Deliveries', count: c?.deliveries, late: true }, { value: 'files', label: 'All files' }]} /></div>
-      <Panel className="lk-card"><Loaded query={options} title="Could not load health plan files">{(opts) => <>
+      <Loaded query={options} title="Could not load health plan files">{(opts) => <>
         {tab === 'due' && <Loaded query={overview} rows={8} title="Could not load the calendar">{(d) => <Due data={d} options={opts} open={(what, s) => setOpen({ what, start: s })} />}</Loaded>}
         {tab === 'rows' && <ReviewList options={opts} />}
         {tab === 'deliveries' && <DeliveryList options={opts} />}
         {tab === 'files' && <Log options={opts} />}
-      </>}</Loaded></Panel>
+      </>}</Loaded>
       {o && open?.what === 'receive' && <ReceiveFile options={o} start={open.start} onClose={close} />}
       {o && open?.what === 'prepare' && <PrepareFile options={o} start={open.start} onClose={close} />}
       {o && open?.what === 'hand' && <RecordByHand options={o} onClose={close} />}

@@ -47,3 +47,11 @@
   .rc-placed > .pg-head .mh-born-apart { display: none; }
   .rc-placed > .pg-head .mh-danger { border-radius: var(--ss-radius); }
 }
+
+/* On the overview the next step stands among the cards: one size down from the band that leads a page of its own. */
+.mb-stack .cd-band.is-calm { padding: var(--ss-20) var(--ss-24); }
+.mb-stack .cd-band.is-calm h2 { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+.mb-stack .cd-band.is-calm .cd-band-words > div { font-size: var(--ss-text-body); }
+/* A fact and its value stand close together. */
+.rc-placed .pg-side .pg-facts > div { grid-template-columns: 7rem minmax(0, 1fr); }
+.rc-placed.pg-cards .pg-side .pg-facts dd { text-align: start; }

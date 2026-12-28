@@ -1,5 +1,4 @@
 // Compliance: what is due first, then each register. Precedent: the work queue and registers of RLDatix and Symplr.
-import '../../styles/member-list.css';
 import { Stopped } from '../../platform/Stopped';
 import { Narrow, States, useViews, ViewTabs } from '../../platform/Views';
 import { COMPLIANCE_VIEWS } from './views';
@@ -13,7 +12,7 @@ import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { ObjectListPage } from '../../platform/ObjectListPage';
-import { Head, Notice, Page, Status, Panel } from '../../ui/Page';
+import { Head, Notice, Page, Status } from '../../ui/Page';
 import { EmergencyAccessTab } from '../security/EmergencyAccess';
 import { PrivacySignals } from '../security/PrivacySignals';
 import { RestrictedAccessTab } from '../security/RestrictedAccess';
@@ -72,12 +71,12 @@ function Items() {
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : 'open';
   const lacking = limits.data && [!limits.data.settings.ack_days || !limits.data.settings.resolution_days ? 'the time limits for grievances' : null, !limits.data.settings.privacy_officer_id ? 'a privacy officer' : null].filter(Boolean);
   return (
-    <Page cards>
+    <Page>
       <Head title="Compliance" tab="Compliance" status={<TestData />} actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
       <ViewTabs views={COMPLIANCE_VIEWS} />
       <Notice of={[lacking?.length ? { tone: 'warn', title: `Not set: ${lacking.join(' and ')}`, why: 'A grievance of a member whose health plan gives no limits gets no due date, and new items have nobody to go to by name.', action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />
       <States value={tab} options={items.map((i) => ({ value: i.key, label: i.label }))} />
-      <Panel className="lk-card">{items.find((i) => i.key === tab)?.children}</Panel>
+      {items.find((i) => i.key === tab)?.children}
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}
     </Page>
   );

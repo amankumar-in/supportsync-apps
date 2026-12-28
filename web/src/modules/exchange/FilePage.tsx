@@ -78,7 +78,7 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
   const at = out ? { draft: 0, awaiting_approval: 1, approved: 2, generated: 3, sent: 4, recorded: 4, acknowledged: 5, accepted: 5, rejected: 5 }[f.status] : { received: 1, blocked: 1, checked: 2, applied: 3 }[f.status];
   const failed = (f.header_problems ?? []).filter((p) => p.level === 'error'); const pending = (s.review ?? 0) + (s.invalid ?? 0);
   return (
-    <Page cards sheet>
+    <Page>
       <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={{ ...f, counts: s as FileRow['counts'] }} />} about={[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).join(', ')}
         actions={<><MoreActions items={[...items, historyItem('exchange_file', f.id)]}>{send && f.status === 'awaiting_approval' && <Button onClick={() => setAsk('return')}>Return</Button>}</MoreActions>{next}</>} />
       {at !== undefined && <Stages label="File progress" at={at} items={out ? [

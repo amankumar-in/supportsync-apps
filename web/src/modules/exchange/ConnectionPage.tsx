@@ -44,7 +44,7 @@ export function ConnectionPage() {
   const items = [edit && { key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }, sftp && options.data?.can.receive && { key: 'plan', label: 'Collect plan files', onClick: () => void collectPlan() }, sftp && edit && (c.transactions as string[] | null)?.length && { key: 'x12', label: 'Collect X12 files', onClick: () => void collectX12() }].filter(Boolean) as Array<{ key: string; label: string; onClick: () => void }>;
   const status = c.status === 'inactive' ? <Status tone="none">Inactive</Status> : c.last_test_ok ? <Status tone="good">Test passed</Status> : c.last_tested_at ? <Status tone="bad">Test failed</Status> : <Status tone="none">Not tested</Status>;
   return (
-    <Page cards sheet>
+    <Page>
       <Head back={back} title={String(c.name)} tab="Connection" status={status} about={options.data?.payers.find((p) => p.id === c.payer_id)?.name} actions={<><MoreActions items={[...items, historyItem('exchange_connection', c.id)]} />{edit && sftp && <Button type={mode === 'off' ? 'primary' : 'default'} loading={busy === 'test'} onClick={() => void test()}>Test connection</Button>}</>} />
       <Notice of={[
         error && { tone: 'bad', title: error },

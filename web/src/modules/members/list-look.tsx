@@ -133,7 +133,7 @@ const SEARCH = 'Name, phone, Medi-Cal ID or birth date';
 
 registerListLook('member', {
   help: <PlaceHelp object="member" place="list" />, search: SEARCH, says, chips: CHIPS, useViews: useMemberViews, first: (meta) => (cares(meta) ? 'mine' : 'all'), usePicks: useMemberPicks,
-  columns: (meta) => ['number', 'last_name', 'first_name', 'case_stages', ...(cares(meta) ? [] : ['care_manager_id']), 'primary_payer'],
+  columns: (meta) => ['number', 'last_name', 'first_name', 'case_stages', ...(cares(meta) ? [] : ['care_manager_id'])],
   own: [{ key: 'step', title: 'What to do next', wide: true }, { key: 'last', title: 'Last contact' }, { key: 'visit', title: 'Next visit' }], useOwn: useMemberOwn,
   under: (r, own) => <Under step={own('step')} stage={r.case_stages ? String(r.case_stages) : null} visit={own('visit')} />,
   acts: (r) => <MemberReach row={r} />, menu: (r, can) => menuOf(r.id, noTexts(r), can), create: NewMember,

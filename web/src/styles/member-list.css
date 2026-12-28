@@ -2,18 +2,25 @@
    Cards, chips and rows are styles/page-cards.css; here stands only what a table on a card needs. */
 .lk .cd-chips { margin-bottom: var(--ss-16); }
 .lk .cd-chips > .ant-btn { flex: none; color: var(--ant-color-text-secondary); font-weight: 500; }
-.lk > .lk-bar { gap: var(--ss-8); margin-bottom: var(--ss-12); }
-.lk-bar > .lk-search { flex: 1 1 var(--ss-menu-col); width: auto; max-width: var(--ss-panel); }
-.lk-bar > .ant-btn { color: var(--ss-ink); }
-.lk-pick.ant-select { width: auto; min-width: 10.5em; max-width: 14em; }
-.lk-picks { display: grid; gap: var(--ss-12); margin-bottom: var(--ss-16); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+/* The card begins with its search and the one word for everything that narrows the list; a line parts them from the rows. */
+.lk-card .lk-bar { flex-wrap: nowrap; gap: var(--ss-8); min-height: 56px; margin: 0 calc(var(--ss-12) * -1) var(--ss-4); padding-inline: var(--ss-16) var(--ss-12); border-bottom: 1px solid var(--ss-line); }
+:root:root .lk-bar > .lk-search { flex: 1 1 0; width: auto; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.lk-bar > .lk-search .ant-input-prefix { margin-inline-end: var(--ss-12); color: var(--ant-color-text-secondary); }
+:root:root .lk-bar > .ant-btn { color: var(--ss-ink); font-weight: 500; }
+.lk-card .ls-set { margin: var(--ss-8) 0; padding-inline: var(--ss-4); }
+.lk-here { align-self: flex-end; width: 0; height: 0; }
+.lk-columns.ant-btn { margin-top: var(--ss-12); padding-inline: var(--ss-4); }
+.lk-picks { display: grid; justify-items: start; gap: var(--ss-12); margin-bottom: var(--ss-16); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 .lk-picks > .lk-pick.ant-select { width: 100%; max-width: none; }
 
 /* The table on its card: one ground for every cell, also for those that stay in sight while the rest scrolls. */
-.pg-cards .pg-panel.lk-card { padding: var(--ss-4) var(--ss-12) var(--ss-8); }
+.pg-cards .pg-panel.lk-card { padding: 0 var(--ss-12) var(--ss-8); }
+.pg-cards .pg-panel.lk-card:not(:has(.lk-bar)) { padding-top: var(--ss-8); }
 .lk-card .ant-table-wrapper .ant-table { background: none; }
 .lk-card .ant-table-wrapper :is(.ant-table-thead > tr > th, .ant-table-tbody > tr.ant-table-row:not(:hover, .ant-table-row-selected, .is-picked) > td.ant-table-cell-fix) { background: var(--ss-surface-raised); }
-.lk-card .ant-table-tbody > tr.ant-table-row > td { padding-block: var(--ss-12); vertical-align: middle; }
+/* Every row is as high as a name with a line under it, and its line runs straight from edge to edge. */
+.lk-card .ant-table-tbody > tr.ant-table-row > td { height: 64px; box-sizing: border-box; padding-block: var(--ss-8); border-radius: 0 !important; vertical-align: middle; }
+.lk-card .ant-table-thead > tr > th { border-radius: 0 !important; }
 .lk-card .ant-table-tbody > tr.ant-table-row + tr.ant-table-row > td:not(.ant-table-selection-column) { border-top: 1px solid var(--ss-line); }
 .lk-card :is(.dt-empty, .dt-wait) { padding: var(--ss-24) var(--ss-12); }
 .lk-card .ant-pagination { margin-bottom: var(--ss-4); }
@@ -25,7 +32,10 @@
 @media (min-width: 768px) { .lk-card :is(td, th):has(.lk-who), .lk-card th.ant-table-cell-fix-start:not(.ant-table-selection-column) { min-width: 15rem; } .lk-card .lk-who { max-width: 22rem; } .lk-card .lk-words > :is(.lk-name, b, strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 .lk-name { display: flex; align-items: center; min-width: 0; }
 .lk-words > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
-.lk-card td.ls-wide .ls-next { display: grid; line-height: 20px; }
+.ss-page .lk-card .ant-table-tbody td.ls-wide .ls-next { display: grid; gap: 2px; line-height: 20px; }
+@media (min-width: 1280px) { .lk-card th.ls-wide { min-width: 18rem; } }
+/* Which columns do not fit is said where columns are chosen. */
+.lk-list ~ .ss-table-away { display: none; }
 .lk-card td.ls-wide .ls-next > span { font-weight: 500; }
 .lk-own { white-space: nowrap; }
 .lk-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0; }
@@ -36,26 +46,24 @@
   .lk > .pg-head > .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .lk > .pg-head { min-height: 0; margin: 0; padding: 0; }
   .lk .cd-chips { margin-bottom: var(--ss-12); }
-  .ss-list.lk > .lk-bar { flex-wrap: wrap; gap: var(--ss-8) 0; margin-inline-end: 0; }
-  .lk-bar > .pg-choose { flex: 1 0 100%; display: flex; }
-  .lk-bar > .pg-choose > .ant-radio-button-wrapper { flex: 1; text-align: center; }
-  .lk-bar > .lk-search { flex: 1 1 0; min-width: 0; min-height: var(--ss-touch); }
-  .lk-bar > .ss-toolbar-spacer { display: none; }
+  .lk-card .lk-bar { gap: 0; min-height: var(--ss-48); margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16) var(--ss-4); }
+  .lk-bar > .lk-search { min-height: var(--ss-touch); }
 
-  /* A row is one block: the face, the whole name, what to do next, then how the case stands and the next visit; the call stands at its right. */
+  /* A row is one block: the face, the name with the call at its right, and under it, as wide as the card, what to do next and how the case stands. */
   .pg-cards .pg-panel.lk-card { padding-inline: var(--ss-16); }
-  .lk-card .ss-short.lk-list tbody > tr.ant-table-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0; min-height: 104px; padding-block: var(--ss-12); padding-inline: 0; }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row { position: relative; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 0; min-height: 96px; padding-block: var(--ss-12); padding-inline: 0; }
   .lk-card .ss-short.lk-list tbody > tr.ant-table-row + tr.ant-table-row { border-top: 1px solid var(--ss-line); }
-  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td { border-top: 0; }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td { height: auto; border-top: 0; }
   .lk-card .ss-short.lk-list tbody > tr > td:is([data-place='right'], [data-place='under'], [data-place='more']) { display: none; }
-  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: static; display: block; grid-area: 1 / 2; align-self: center; margin: 0 calc(var(--ss-8) * -1) 0 0; padding: 0 !important; }
+  .lk-card .ss-short.lk-list tbody > tr.ant-table-row > td[data-place='act'] { position: absolute; inset: var(--ss-4) calc(var(--ss-12) * -1) auto auto; display: block; margin: 0; padding: 0 !important; }
   .lk-card .ss-short.lk-list.ss-choosing tbody > tr.ant-table-row { padding-inline-start: 36px; }
   .lk-who { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-who .ss-row-link { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
-  .lk-name { flex-wrap: wrap; }
+  .lk-name { flex-wrap: wrap; min-height: 28px; padding-inline-end: 80px; }
   .lk-words > small { display: none; }
-  .lk-card .ss-short.lk-list .lk-step > .ls-next { display: block; line-height: 20px; }
-  .lk-card .ss-short.lk-list .lk-step > .ls-next > small { display: inline; margin-inline-start: var(--ss-8); font-weight: 600; }
+  .lk-card .ss-short.lk-list .lk-step > .ls-next { display: grid; gap: 0; line-height: 20px; }
+  .lk-card .ss-short.lk-list .lk-step > .ls-next > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .lk-card .ss-short.lk-list .lk-step > .ls-next > small { font-weight: 600; }
   .lk-line { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; }
   .lk-acts > .ant-btn { width: var(--ss-touch); height: var(--ss-touch); }
 }
@@ -78,7 +86,7 @@
 /* Groups, to-dos, duplicates and authorizations: chips and a search over one card. */
 .ml-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .ml-tools > .cd-chips { flex: 1 1 100%; }
-.ml-tools > .lk-search { flex: 1 1 var(--ss-menu-col); max-width: var(--ss-panel); }
+:root:root .ml-tools > .lk-search { flex: 1 1 var(--ss-menu-col); max-width: var(--ss-panel); height: 40px; padding-inline: var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: none; }
 .ml-tools > .ml-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-inline-start: auto; }
 @media (max-width: 600px) { .ml-tools > .lk-search { max-width: none; min-height: var(--ss-touch); } .ml-people .lk-words > b { overflow-wrap: anywhere; } }
 .ml-said { display: grid; gap: 2px; }

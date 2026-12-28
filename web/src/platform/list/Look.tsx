@@ -1,4 +1,4 @@
-// The pieces of a record list that stands as a page of cards (`registerListLook` in modules/registry.tsx): its views as chips with counts, the few filters that stand open, and what else narrows it.
+// The pieces of a record list that stands as a page of cards (`registerListLook` in modules/registry.tsx): its views as chips with counts, the few filters people ask for first, and what narrows it now.
 // Precedents, looked at on Mobbin: Attio's and HubSpot's lists of people (views with counts over one search), Linear's filters as words that can be taken off.
 import { Button, Dropdown, Select } from 'antd';
 import type { ReactNode } from 'react';
@@ -34,7 +34,7 @@ export function LookChips({ look, views, counts, now, onPick, onKeep, end }: { l
   );
 }
 
-/** The filters that stand open: each answers one question people ask of this list. */
+/** The filters people ask for first, on top of the filter panel. */
 export function LookPicks({ picks, filters, onChange }: { picks: LookPick[]; filters: Filter[]; onChange: (filters: Filter[]) => void }) {
   return <>{picks.map((p) => {
     const now = filters.find((f) => f.field === p.field && f.op === p.op); const value = now?.value === undefined ? [] : [now.value].flat().map(String);
@@ -44,12 +44,12 @@ export function LookPicks({ picks, filters, onChange }: { picks: LookPick[]; fil
 }
 
 /** What else narrows the list, each a word that can be taken off. */
-export function LookFilters({ def, filters, picks, onOff }: { def: ObjectDef; filters: Filter[]; picks: LookPick[]; onOff: (filter: Filter) => void }) {
+export function LookFilters({ def, filters, onOff }: { def: ObjectDef; filters: Filter[]; onOff: (filter: Filter) => void }) {
   const { meta, option } = useMeta(); const field = (key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
   const said = (f: Filter) => {
     const d = field(f.field); if (!d) return null; const words = f.value === undefined ? [] : [f.value].flat().map((x) => (d.type === 'picklist' ? option(d.picklist, String(x))?.label ?? String(x) : d.type === 'user' ? (x === 'me' ? 'Me' : x === 'my_team' ? 'My team' : meta.people.find((p) => p.id === x)?.name ?? null) : d.type === 'boolean' ? (String(x) === 'true' ? 'Yes' : 'No') : null));
     return words.length && words.every(Boolean) && ['in', 'eq'].includes(f.op) ? `${d.label}: ${words.join(', ')}` : d.label;
   };
-  return <>{filters.filter((f) => !picks.some((p) => p.field === f.field && p.op === f.op)).map((f, i) => { const words = said(f); return words && <span key={`${f.field}${i}`} className="ls-chip">{words}<Button type="text" size="small" icon={<Icon name="close" size={12} />} aria-label={`Remove filter ${words}`} onClick={() => onOff(f)} /></span>; })}</>;
+  return <>{filters.map((f, i) => { const words = said(f); return words && <span key={`${f.field}${i}`} className="ls-chip">{words}<Button type="text" size="small" icon={<Icon name="close" size={12} />} aria-label={`Remove filter ${words}`} onClick={() => onOff(f)} /></span>; })}</>;
 }
 

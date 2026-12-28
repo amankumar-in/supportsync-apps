@@ -34,7 +34,7 @@ function useTopics(link: string | null | undefined): { done: number; total: numb
 }
 
 /** The one thing to do now, from the server: a late task, else the step the records ask for. The assistant and the members list give the same answer. */
-export function NextBand({ d, step: s, children }: { d: Overview; step: NonNullable<Overview['lead']>; /** Why this step stands here, said first. */ children?: ReactNode }) {
+export function NextBand({ d, step: s, calm, children }: { d: Overview; step: NonNullable<Overview['lead']>; /** The pale one, where it stands among the cards of the overview. */ calm?: boolean; /** Why this step stands here, said first. */ children?: ReactNode }) {
   const { can } = useMeta(); const topics = useTopics(s.link); const [enrolling, setEnrolling] = useState(false);
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" onClick={() => setEnrolling(true)}>Confirm enrollment</Button> : s.link && s.action && <>{s.also && <Link to={s.also.link}><Button>{s.also.action}</Button></Link>}<Link to={s.link.startsWith('#') ? partOf(d.member.id, s.link) : taskHere(d.member.id, s.link)}><Button type="primary">{topics && topics.done > 0 ? 'Continue' : s.action}</Button></Link></>;
   const said = (() => {
@@ -42,7 +42,7 @@ export function NextBand({ d, step: s, children }: { d: Overview; step: NonNulla
     if (!m && (!s.due || dated || words?.startsWith('Due'))) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, d.today); const rest = m ? all.slice(m[0].length).replace(/^, [^.]*overdue/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : '.';
     return w.look === 'is-late' ? <>{lead}<span className="is-late">{w.words}</span>{rest}</> : `${lead}Due ${w.words === 'Today' ? 'today' : w.words}${rest}`;
   })();
-  return <><Band mark={topics ? <Ring on="band" done={topics.done} total={topics.total} label="Topics done" /> : <Icon name={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} size={24} />} title={s.title} actions={button}>{children && <>{children} </>}{topics?.next ? `Next topic: ${topics.next}. ` : null}{said}{s.rule && <Why rule={s.rule} />}</Band>{enrolling && d.episode && <Enroll episode={d.episode} onClose={() => setEnrolling(false)} />}</>;
+  return <><Band calm={calm} mark={topics ? <Ring on={calm ? undefined : 'band'} done={topics.done} total={topics.total} label="Topics done" /> : <Icon name={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} size={24} />} title={s.title} actions={button}>{children && <>{children} </>}{topics?.next ? `Next topic: ${topics.next}. ` : null}{said}{s.rule && <Why rule={s.rule} />}</Band>{enrolling && d.episode && <Enroll episode={d.episode} onClose={() => setEnrolling(false)} />}</>;
 }
 
 /** Confirms the enrollment with its date. */

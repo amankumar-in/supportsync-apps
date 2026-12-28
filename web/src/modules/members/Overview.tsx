@@ -10,7 +10,7 @@ import { taskHere, memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
-import { Band, Path, Rows, type PathStep, type RowItem } from '../../ui/Cards';
+import { Band, Nones, Path, Rows, type PathStep, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
 import { Panel, Status } from '../../ui/Page';
 import { VisitPrepared } from '../ai/Drafts';
@@ -37,8 +37,8 @@ function NoCase({ member }: { member: RecordRow }) {
   const step = q.data?.steps[id]; const late = Boolean(step && (step.tone === 'bad' || (step.due && step.due < q.data!.today)));
   return (
     <div className="mb-stack">
-      {step && <Band mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
-      <Band calm mark={<Icon name="flag" size={24} />} title="No open case" actions={can('referral.view') || can('episode.create') ? <OpenCase member={member} /> : undefined}>A case opens when a referral for this member is accepted{can('episode.create') ? ', or you open one here' : ''}.</Band>
+      {step && <Band calm mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
+      <Nones items={[{ key: 'case', icon: 'flag', title: 'No open case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}.`, action: can('referral.view') || can('episode.create') ? <OpenCase member={member} /> : undefined }]} />
       <Coming member={member} today={agencyToday()} />
     </div>
   );
@@ -77,7 +77,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   return (
     <div className="mb-stack">
       <CaseChoice cases={d.cases} value={ep.id} />
-      {d.lead ? <NextBand d={d} step={d.lead} /> : ep.stage !== 'closed' && <Band calm mark={<Icon name="ok" size={24} />} title="Nothing is waiting for you here" actions={can('note.create') ? <Link to={`/notes/new?member=${id}&episode=${ep.id}`}><Button>Write note</Button></Link> : undefined}>{ep.next_contact_due ? `Next contact by ${day(ep.next_contact_due)}.` : 'The case is up to date.'}</Band>}
+      {d.lead ? <NextBand calm d={d} step={d.lead} /> : ep.stage !== 'closed' && <Band calm mark={<Icon name="ok" size={24} />} title="Nothing is waiting for you here" actions={can('note.create') ? <Link to={`/notes/new?member=${id}&episode=${ep.id}`}><Button>Write note</Button></Link> : undefined}>{ep.next_contact_due ? `Next contact by ${day(ep.next_contact_due)}.` : 'The case is up to date.'}</Band>}
       <VisitPrepared memberId={d.member.id} short />
       {path.length > 0 && <Panel title="The way through the program" extra={<Status tone="none">{done} of {path.length} done</Status>}><Path label="Steps of the program" items={steps} /></Panel>}
       <Coming member={member} d={d} today={d.today} />
