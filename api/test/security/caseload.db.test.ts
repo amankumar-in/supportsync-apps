@@ -39,8 +39,12 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const cast = await make('broadcast', { template_id: (await engine.createRecord(sys, 'message_template', { name: 'ZZTEST notice', channel: 'email', purpose: 'operational', subject: 'Hours', body: 'We are open.' }, { system: true, skipHooks: true })).id, name: 'ZZTEST notice', status: 'sent', audience: 'member', channel: 'email', owner_id: admin }).catch((e: Error) => { wrong.push(`broadcast: ${e.message}`); return ''; }); if (cast) await db.query(`insert into msg_broadcast_recipient (agency_id, broadcast_id, person_object, person_id, name, status, reasons, body) values ($1, $2, 'member', $3, $4, 'sent', '[]', $4)`, [agencyId, cast, m, `ZZTEST ${MARK}`]);
     expect(wrong).toEqual([]);
     await db.query(`insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id) values ($1, 'member', $2, 'note', $3, $3, now(), $4)`, [agencyId, m, `${MARK} said`, admin]);
+    // Hiring checks are off until an agency gets them. Their addresses are asked here too, so they are on for this agency.
+    await db.query(`insert into pc_flag (key, name, type, owner_name, on_for_all, percent, created_at, created_by_name) values ('hiring_checks','Hiring checks','release','ZZTEST',false,0,now(),'ZZTEST') on conflict (key) do nothing`);
+    await db.query(`insert into pc_flag_rule (flag, scope, value, is_on) values ('hiring_checks','agency',$1,true) on conflict do nothing`, [agencyId]);
+    for (let i = 0; i < 40 && (await call('admin', 'GET', '/api/workforce/exclusions')).s !== 200; i += 1) await new Promise((done) => setTimeout(done, 500));
   }, 120_000);
-  afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });
+  afterAll(async () => { await db?.query(`delete from pc_flag_rule where flag = 'hiring_checks' and value = $1`, [agencyId]).catch(() => undefined); await app?.close(); await db?.pool.end().catch(() => undefined); });
 
   other('offers in a picker only what the role may open', async () => {
     expect((await find('admin', 'member', MARK)).map((o) => o.name)).toHaveLength(1); expect((await find('billing', 'member', MARK))).toHaveLength(1);
