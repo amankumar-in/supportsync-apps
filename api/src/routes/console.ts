@@ -27,6 +27,7 @@ export async function consoleRoutes(app: FastifyInstance) {
   await app.register((await import('../modules/platform-console/work/setup-guide.js')).setupGuideRoutes);
   await app.register((await import('../modules/platform-console/work/plan-profiles.js')).planProfileRoutes);
   await app.register((await import('../modules/platform-console/work/rule-changes.js')).ruleChangeRoutes);
+  await app.register((await import('../modules/platform-console/work/states.js')).stateRoutes);
   await app.register((await import('../modules/platform-console/work/pack-studio.js')).packStudioRoutes);
   await app.register((await import('../modules/platform-console/work/drift.js')).driftRoutes);
   await app.register((await import('../modules/platform-console/work/people.js')).peopleRoutes);

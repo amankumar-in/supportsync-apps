@@ -117,3 +117,8 @@
 .pc-play-moves { display: flex; }
 @media (max-width: 600px) { .pc-play-do { grid-column: 2; } .pc-play-title { min-height: var(--ss-32); } }
 @media print { .pc-play-do, .pc-link-do { display: none; } }
+/* States */
+.pc-state-stops { list-style: none; margin: var(--ss-8) 0 0; padding: 0; display: grid; gap: var(--ss-8); }
+.pc-state-stops > li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--ss-4) var(--ss-12); padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
+.pc-state-stops > li > div { flex: 1 1 200px; min-width: 0; }
+.pc-state-lacks { margin: 0; padding-inline-start: var(--ss-16); }

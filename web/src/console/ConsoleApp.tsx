@@ -70,6 +70,8 @@ const AnnouncementsPage = page(() => import('./pages/AnnouncementsPage'), 'Annou
 const ProofPage = page(() => import('./pages/ProofPage'), 'ProofPage');
 const TeamPage = page(() => import('./pages/TeamPage'), 'TeamPage');
 const PlanProfilePage = page(() => import('./pages/PlanProfilePage'), 'PlanProfilePage');
+const StatesPage = page(() => import('./pages/StatesPage'), 'StatesPage');
+const StatePage = page(() => import('./pages/StatePage'), 'StatePage');
 const RuleChangePage = page(() => import('./pages/RuleChangePage'), 'RuleChangePage');
 const PackEditPage = page(() => import('./pages/PackEditPage'), 'PackEditPage');
 const PlaybookRunPage = page(() => import('./pages/PlaybookRunPage'), 'PlaybookRunPage');
@@ -87,6 +89,7 @@ const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }
   { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
     { path: '/console/plan-profiles', label: 'Plans and counties' }, { path: '/console/rule-changes', label: 'Rule changes' }, { path: '/console/starter-sets', label: 'Starter sets', needs: 'packs.manage' }, { path: '/console/drift', label: 'Differences', needs: 'packs.manage' },
+    { path: '/console/states', label: 'States', every: true, words: 'expansion lookout opportunity' },
   ] },
   { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
     { path: '/console/health', label: 'System health' }, { path: '/console/upkeep', label: 'Upkeep', needs: 'operations.manage' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/accessibility', label: 'Accessibility reports' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' }, { path: '/console/wording', label: 'Spanish wording' },
@@ -168,6 +171,8 @@ export function ConsoleApp() {
               <Route path="team" element={<TeamPage />} />
               <Route path="plan-profiles/:key" element={<PlanProfilePage />} />
               <Route path="rule-changes/:id" element={<RuleChangePage />} />
+              <Route path="states" element={<StatesPage />} />
+              <Route path="states/:id" element={<StatePage />} />
               <Route path="packs/:id/edit" element={<PackEditPage />} />
               <Route path="playbooks/runs/:id" element={<PlaybookRunPage />} />
               <Route path="agencies" element={<AgenciesPage />} />

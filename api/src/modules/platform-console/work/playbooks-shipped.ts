@@ -2,6 +2,7 @@
 // A legal deadline stands here only with the page it was read on, and says "Not confirmed" until somebody of SupportSync has confirmed it for the agreement at hand.
 // Precedents: Process Street and Atlassian's incident playbooks (who does it, by when, where, and what shows that it was done).
 import type { AutoKey } from './playbook-checks.js';
+import { METHOD, type GateKey, type StepKey } from './states-method.js';
 
 export interface Source { label: string; url: string; confirmed: boolean }
 export interface PlayStep { /** Stays the same through later versions. */ key: string; title: string; /** One or two short sentences, only where the title does not say it. */ how?: string | null; /** The page where it is done. `:agency` stands for the agency of the run. */ to?: string | null; /** The server sees by itself when it is done. */ auto?: AutoKey | null; /** Days after the start. */ day: number; /** What has to be written down before the step counts as done. */ proof?: string | null; source?: Source | null }
@@ -10,6 +11,9 @@ export type For = 'agency' | 'company' | 'operator';
 export interface ShippedPlaybook { key: string; title: string; about: string; for: For; steps: PlayStep[]; /** Starts by itself every so many months. */ every?: number }
 
 const cfr = (section: string): Source => ({ label: `45 CFR ${section}`, url: `https://www.law.cornell.edu/cfr/text/45/${section}`, confirmed: false }); const agency = (tab?: string) => `/console/agencies/:agency${tab ? `?tab=${tab}` : ''}`;
+
+/** Our own pace for a new state, in days after the start. No rule asks for it. */
+const STATE_DAYS: Record<StepKey | GateKey, number> = { scan: 7, a: 10, door: 24, b: 28, rules: 42, money: 42, files: 49, law: 63, clinical: 63, talk: 70, c: 77, build: 167, practice: 188, d: 195, pilot: 285 };
 
 export const SHIPPED_PLAYBOOKS: ShippedPlaybook[] = [
   { key: 'new_agency', title: 'New agency in 14 days', about: 'From the signed agreement to the first day of work', for: 'agency', steps: [
@@ -118,4 +122,6 @@ export const SHIPPED_PLAYBOOKS: ShippedPlaybook[] = [
     { key: 'support', title: 'Look at who opened agencies’ records', to: '/console/support-access', day: 21, proof: 'What was found' },
     { key: 'file', title: 'Put the result into the proof locker', to: '/console/proof', auto: 'review_filed', day: 30 },
   ] },
+  // The checklist of the state itself decides about its gates; this one gives the days and the people for it, so it says little and points there.
+  { key: 'new_state', title: 'New state', about: 'From the first look to the first agency, with four decisions on the way', for: 'company', steps: METHOD.map((m) => ('gate' in m ? { key: `gate_${m.gate}`, title: `Decide gate ${m.gate.toUpperCase()}: ${m.title.toLowerCase()}`, how: m.question, to: '/console/states', day: STATE_DAYS[m.gate], proof: 'What was decided, and by whom' } : { key: m.step, title: m.title, how: m.how, to: '/console/states', day: STATE_DAYS[m.step], proof: `Who confirmed it: ${m.confirms.replace(/^[AT](?=[a-z ])/, (c) => c.toLowerCase())}` })) },
 ];

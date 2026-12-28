@@ -15,6 +15,7 @@ import { planById, PLANS, programByKey, PROGRAMS } from '../registry.js';
 import { approvalKind, askApproval, openApprovals, type Decider } from './approvals.js';
 import { agencyFacts, counties, placeOf, programType, worksWith, type AgencyFacts } from './profile-places.js';
 import { SEED_CHANGES, SEED_WATCHES } from './rule-changes-seed.js';
+import { isUsState } from './us-states.js';
 import { addWaiting, groupByDay, type Waiting } from './waiting.js';
 
 registerDdl(
@@ -25,6 +26,9 @@ registerDdl(
   `create table if not exists pc_change_task (id uuid primary key default gen_random_uuid(), change_id uuid not null references pc_change(id) on delete cascade, kind text not null, title text not null, owner_id text, due_on date, done_at timestamptz, done_by_name text, created_at timestamptz not null)`,
   `create table if not exists pc_change_event (id bigserial primary key, change_id uuid not null references pc_change(id) on delete cascade, at timestamptz not null, by_name text not null, what text not null)`,
   `create table if not exists pc_watch (id uuid primary key default gen_random_uuid(), publisher text not null, title text not null, link text not null, owner_id text, every_days integer not null, last_looked_on date, last_looked_by text, last_result text, created_on date not null, ended_at timestamptz)`,
+  // The same lists serve the lookout for new states (states-findings.ts): what is looked at for an opening there is kept apart from what is looked at for a rule.
+  `alter table pc_watch add column if not exists purpose text not null default 'rule'`, `alter table pc_watch add column if not exists us_state text`,
+  `alter table pc_change add column if not exists kind text not null default 'rule'`, `alter table pc_change add column if not exists us_state text`,
 );
 
 export type ChangeState = 'found' | 'checking' | 'confirmed' | 'handed_out' | 'done' | 'not_for_us';
@@ -34,21 +38,22 @@ export const TASK_KINDS = { rule: { label: 'Change a rule value', to: '/console/
 type TaskKind = keyof typeof TASK_KINDS;
 export interface Change { id: string; seed_key: string | null; title: string; what: string; was: string | null; becomes: string | null; publisher: string; source_title: string; source_link: string | null; found_on: string; effective_on: string | null; effective_note: string | null; state: ChangeState; programs: string[]; plans: string[]; counties: string[]; certainty: 'document' | 'excerpt'; review: 'rules' | 'clinical'; owner_id: string | null; reviewer_id: string | null; checked_by: string | null; checked_by_name: string | null; checked_at: Date | null; confirmed_by_name: string | null; confirmed_at: Date | null; told_by_name: string | null; told_at: Date | null; closed_by_name: string | null; closed_at: Date | null; closed_reason: string | null; created_by_name: string; created_at: Date }
 interface Task { id: string; change_id: string; kind: TaskKind; title: string; owner_id: string | null; due_on: string | null; done_at: Date | null; done_by_name: string | null }
-interface Watch { id: string; publisher: string; title: string; link: string; owner_id: string | null; every_days: number; last_looked_on: string | null; last_looked_by: string | null; last_result: 'nothing' | 'change' | null; created_on: string }
-const SELECT = `select c.*, c.found_on::text as found_on, c.effective_on::text as effective_on from pc_change c`;
+interface Watch { id: string; publisher: string; title: string; link: string; owner_id: string | null; us_state: string | null; every_days: number; last_looked_on: string | null; last_looked_by: string | null; last_result: 'nothing' | 'change' | null; created_on: string }
+/** Only rules: an opportunity in another state is never confirmed, announced or handed out from here, because nothing on these pages can find it. */
+const SELECT = `select c.*, c.found_on::text as found_on, c.effective_on::text as effective_on from (select * from pc_change where kind = 'rule') c`;
 const today = () => dayIn(DEFAULT_ZONE, now());
 type Q = typeof query;
 
 /** Once, while the lists have never held anything: what we know of today. Nothing in them is ever deleted, so they never fill twice. */
 export async function ensureChanges(): Promise<void> {
-  const [has] = await query<{ changes: boolean; watches: boolean }>(`select exists (select 1 from pc_change) as changes, exists (select 1 from pc_watch) as watches`); if (has!.changes && has!.watches) return;
+  const [has] = await query<{ changes: boolean; watches: boolean }>(`select exists (select 1 from pc_change where kind = 'rule') as changes, exists (select 1 from pc_watch where purpose = 'rule') as watches`); if (has!.changes && has!.watches) return;
   await transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtext('pc_change'))`); const at = now(); const by = 'SupportSync, shipped';
-    if (!(await q(`select 1 from pc_change limit 1`)).length) for (const c of SEED_CHANGES) {
+    if (!(await q(`select 1 from pc_change where kind = 'rule' limit 1`)).length) for (const c of SEED_CHANGES) {
       const [made] = await q<{ id: string }>(`insert into pc_change (seed_key, title, what, was, becomes, publisher, source_title, source_link, found_on, effective_on, effective_note, programs, certainty, review, created_by_name, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16) returning id`, [c.key, c.title, c.what, c.before, c.after, c.publisher, c.source, c.link, '2026-12-27', c.on, c.note, c.programs, c.certainty, c.review, by, at]);
       if (c.task) await q(`insert into pc_change_task (change_id, kind, title, created_at) values ($1,'form',$2,$3)`, [made!.id, c.task, at]);
     }
-    if (!(await q(`select 1 from pc_watch limit 1`)).length) for (const w of SEED_WATCHES) await q(`insert into pc_watch (publisher, title, link, every_days, created_on) values ($1,$2,$3,$4,$5)`, [w.publisher, w.title, w.link, w.days, today()]);
+    if (!(await q(`select 1 from pc_watch where purpose = 'rule' limit 1`)).length) for (const w of SEED_WATCHES) await q(`insert into pc_watch (publisher, title, link, every_days, created_on) values ($1,$2,$3,$4,$5)`, [w.publisher, w.title, w.link, w.days, today()]);
   });
 }
 
@@ -58,7 +63,7 @@ const CONFIRM_KIND = 'rule_change_confirm';
 const factsOf = (c: Change): string => createHash('sha256').update(JSON.stringify([c.title, c.what, c.was, c.becomes, c.publisher, c.source_title, c.source_link, c.effective_on, c.effective_note, c.programs, c.plans, c.counties, c.checked_at])).digest('hex').slice(0, 24);
 const waitsFor = async () => new Map((await openApprovals(CONFIRM_KIND)).map((a) => [(a.payload as { id: string }).id, { id: a.id, by: a.asked_by_name }]));
 /** Everybody who may take work on here. An Operator of one agency has no part in what belongs to all. */
-const people = async (): Promise<Array<{ value: string; label: string }>> => (await query<{ id: string; name: string }>(`select u.id, u.name from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id where o.scope_agency_id is null and (o.ends_on is null or o.ends_on >= $1) and (a.role = 'admin' or 'readiness.manage' = any(o.keys)) order by u.name`, [today()])).map((p) => ({ value: p.id, label: p.name }));
+export const people = async (): Promise<Array<{ value: string; label: string }>> => (await query<{ id: string; name: string }>(`select u.id, u.name from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id where o.scope_agency_id is null and (o.ends_on is null or o.ends_on >= $1) and (a.role = 'admin' or 'readiness.manage' = any(o.keys)) order by u.name`, [today()])).map((p) => ({ value: p.id, label: p.name }));
 
 export interface Touched { id: string; name: string; /** The change names counties, and this agency has none on record. */ unsure: boolean }
 /** Which agencies a change concerns. A change that names no program, plan or county concerns all of them. */
@@ -73,10 +78,16 @@ const scopeWords = (c: Pick<Change, 'programs' | 'plans' | 'counties'>) => [...c
 const brief = (c: Change, names: Map<string, string>, facts: AgencyFacts[], waits: Awaited<ReturnType<typeof waitsFor>>) => ({ id: c.id, title: c.title, publisher: c.publisher, state: c.state, effectiveOn: c.effective_on, effectiveNote: c.effective_note, certainty: c.certainty, confirmed: Boolean(c.confirmed_at), waits: waits.has(c.id), owner: c.owner_id ? names.get(c.owner_id) ?? null : null, scope: scopeWords(c), agencies: touches(facts, c).length, open: OPEN.includes(c.state) });
 export type ChangeBrief = ReturnType<typeof brief>;
 
+export type Purpose = 'rule' | 'opportunity';
+/** The public pages that somebody looks at, with the day of the next look. */
+export async function watchList(purpose: Purpose) {
+  const [rows, who] = await Promise.all([query<Watch>(`select id, publisher, title, link, owner_id, us_state, every_days, last_looked_on::text, last_looked_by, last_result, created_on::text from pc_watch where ended_at is null and purpose = $1 order by publisher, title`, [purpose]), people()]); const names = new Map(who.map((p) => [p.value, p.label])); const day = today();
+  return rows.map((w) => { const due = addDays(w.last_looked_on ?? w.created_on, w.last_looked_on ? w.every_days : 0); return { id: w.id, publisher: w.publisher, title: w.title, link: w.link, usState: w.us_state, ownerId: w.owner_id, owner: w.owner_id ? names.get(w.owner_id) ?? null : null, every: w.every_days, lastOn: w.last_looked_on, lastBy: w.last_looked_by, lastResult: w.last_result, due, late: due < day }; });
+}
 async function list(o: Operator) {
-  await ensureChanges(); const [rows, who, facts, waits, watches] = await Promise.all([query<Change>(`${SELECT} order by c.effective_on nulls last, c.title`), people(), agencyFacts(o), waitsFor(), query<Watch>(`select id, publisher, title, link, owner_id, every_days, last_looked_on::text, last_looked_by, last_result, created_on::text from pc_watch where ended_at is null order by publisher, title`)]);
+  await ensureChanges(); const [rows, who, facts, waits, watches] = await Promise.all([query<Change>(`${SELECT} order by c.effective_on nulls last, c.title`), people(), agencyFacts(o), waitsFor(), watchList('rule')]);
   const names = new Map(who.map((p) => [p.value, p.label])); const day = today();
-  return { today: day, soon: addDays(day, 120), changes: rows.map((c) => brief(c, names, facts, waits)), people: who, watches: watches.map((w) => { const due = addDays(w.last_looked_on ?? w.created_on, w.last_looked_on ? w.every_days : 0); return { id: w.id, publisher: w.publisher, title: w.title, link: w.link, ownerId: w.owner_id, owner: w.owner_id ? names.get(w.owner_id) ?? null : null, every: w.every_days, lastOn: w.last_looked_on, lastBy: w.last_looked_by, lastResult: w.last_result, due, late: due < day }; }) };
+  return { today: day, soon: addDays(day, 120), changes: rows.map((c) => brief(c, names, facts, waits)), people: who, watches };
 }
 const load = async (id: string, q: Q = query): Promise<Change> => { const [c] = await q<Change>(`${SELECT} where c.id = $1`, [z.uuid().safeParse(id).success ? id : null]); if (!c) throw notFound('Rule change'); return c; };
 async function detail(o: Operator, id: string) {
@@ -119,7 +130,7 @@ async function create(o: Operator, f: Facts, watchId: string | null): Promise<st
   });
   await consoleAudit(o, { action: 'rule_change.add', area: 'readiness', target: id, summary: `Added the rule change “${f.title}”.`, after: f }); return id;
 }
-async function looked(q: Q, o: Operator, id: string, result: 'nothing' | 'change'): Promise<string> { const [w] = await q<{ title: string }>(`update pc_watch set last_looked_on = $2, last_looked_by = $3, last_result = $4 where id = $1 and ended_at is null returning title`, [id, today(), o.user.name, result]); if (!w) throw notFound('Source'); return w.title; }
+export async function looked(q: Q, o: Operator, id: string, result: 'nothing' | 'change'): Promise<string> { const [w] = await q<{ title: string }>(`update pc_watch set last_looked_on = $2, last_looked_by = $3, last_result = $4 where id = $1 and ended_at is null returning title`, [id, today(), o.user.name, result]); if (!w) throw notFound('Source'); return w.title; }
 
 /** Whoever checked the source cannot also confirm it, and a named reviewer is the only one who can. A reviewer who left no longer holds it up. */
 const barred = async (o: Decider, c: Change): Promise<string | null> => {
@@ -151,7 +162,7 @@ addWaiting('rule-changes', { needs: 'readiness.manage', read: async (o) => {
     const past = due < at; out.push({ ...link, group: !owner && due <= addDays(at, 30) ? 'now' : groupByDay(due, at), title: `${c.title}: ${past ? 'date passed' : 'coming'}`, why: `${past ? 'Took effect' : 'Takes effect'} ${usDay(due)}. ${stands}`, due, tone: past ? 'bad' : due <= addDays(at, 7) || !owner ? 'warn' : null });
   }
   const nobody = rows.filter((c) => !near.includes(c) && (!c.owner_id || !who.has(c.owner_id))); if (nobody.length) out.push({ key: 'rule-change:nobody', group: 'later', title: `${count(nobody.length, 'later rule change has', 'later rule changes have')} nobody assigned`, why: nobody.slice(0, 3).map((c) => c.title).join('; '), to: '/console/rule-changes' });
-  const old = await query<{ title: string }>(`select title from pc_watch where ended_at is null and coalesce(last_looked_on, created_on) <= $1 order by title`, [addDays(at, -90)]);
+  const old = await query<{ title: string }>(`select title from pc_watch where purpose = 'rule' and ended_at is null and coalesce(last_looked_on, created_on) <= $1 order by title`, [addDays(at, -90)]);
   if (old.length) out.push({ key: 'rule-change:sources', group: 'now', title: `${count(old.length, 'source was', 'sources were')} not looked at for 90 days`, why: old.slice(0, 3).map((w) => w.title).join('; '), to: '/console/rule-changes?view=sources', tone: 'warn' });
   return out;
 } });
@@ -198,9 +209,9 @@ export async function ruleChangeRoutes(app: FastifyInstance): Promise<void> {
   app.post<P>(`${ROOT}/:id/tasks/:task/done`, async (request) => { await may(request); const { done } = z.object({ done: z.boolean() }).parse(request.body); return onTask(request, 'task_done', async (t, q, o) => { await q(`update pc_change_task set done_at = $2, done_by_name = $3 where id = $1`, [t.id, done ? now() : null, done ? o.user.name : null]); return `${done ? 'Task done' : 'Task opened again'}: ${t.title}`; }); });
   app.delete<P>(`${ROOT}/:id/tasks/:task`, async (request) => onTask(request, 'task_remove', async (t, q) => { await q(`delete from pc_change_task where id = $1`, [t.id]); return `Task removed: ${t.title}`; }));
 
-  const WatchBody = z.object({ publisher: need('Publisher', 120), title: need('Title', 200), link: z.url({ protocol: /^https?$/, error: 'Enter a web address.' }).max(600), owner_id: person, every_days: z.number({ error: 'Look every is required.' }).int().min(1).max(365) });
-  app.post(`${ROOT}/sources`, async (request, reply) => { const o = await may(request); const b = WatchBody.parse(request.body); await isPerson(b.owner_id, 'owner_id'); await ensureChanges(); const [w] = await query<{ id: string }>(`insert into pc_watch (publisher, title, link, owner_id, every_days, created_on) values ($1,$2,$3,$4,$5,$6) returning id`, [b.publisher, b.title, b.link, b.owner_id, b.every_days, today()]); await consoleAudit(o, { action: 'rule_source.add', area: 'readiness', target: w!.id, summary: `Added the source to watch “${b.title}”.`, after: b }); return reply.code(201).send(w); });
-  app.put<P>(`${ROOT}/sources/:id`, async (request) => { const o = await may(request); const b = WatchBody.parse(request.body); await isPerson(b.owner_id, 'owner_id'); const [w] = await query(`update pc_watch set publisher = $2, title = $3, link = $4, owner_id = $5, every_days = $6 where id = $1 and ended_at is null returning id`, [uuid(request.params.id, 'Source'), b.publisher, b.title, b.link, b.owner_id, b.every_days]); if (!w) throw notFound('Source'); await consoleAudit(o, { action: 'rule_source.edit', area: 'readiness', target: request.params.id!, summary: `Changed the source to watch “${b.title}”.`, after: b }); return { ok: true }; });
+  const WatchBody = z.object({ publisher: need('Publisher', 120), title: need('Title', 200), link: z.url({ protocol: /^https?$/, error: 'Enter a web address.' }).max(600), owner_id: person, every_days: z.number({ error: 'Look every is required.' }).int().min(1).max(365), purpose: z.enum(['rule', 'opportunity']).optional(), us_state: z.string().max(2).nullish().transform((v) => (v === undefined ? undefined : v || null)).refine((v) => !v || isUsState(v), 'Choose a state from the list.') });
+  app.post(`${ROOT}/sources`, async (request, reply) => { const o = await may(request); const b = WatchBody.parse(request.body); await isPerson(b.owner_id, 'owner_id'); await ensureChanges(); const [w] = await query<{ id: string }>(`insert into pc_watch (publisher, title, link, owner_id, every_days, created_on, purpose, us_state) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [b.publisher, b.title, b.link, b.owner_id, b.every_days, today(), b.purpose ?? 'rule', b.us_state ?? null]); await consoleAudit(o, { action: 'rule_source.add', area: 'readiness', target: w!.id, summary: `Added the source to watch “${b.title}”.`, after: b }); return reply.code(201).send(w); });
+  app.put<P>(`${ROOT}/sources/:id`, async (request) => { const o = await may(request); const b = WatchBody.parse(request.body); await isPerson(b.owner_id, 'owner_id'); const [w] = await query(`update pc_watch set publisher = $2, title = $3, link = $4, owner_id = $5, every_days = $6, purpose = coalesce($7, purpose), us_state = case when $8 then $9 else us_state end where id = $1 and ended_at is null returning id`, [uuid(request.params.id, 'Source'), b.publisher, b.title, b.link, b.owner_id, b.every_days, b.purpose ?? null, b.us_state !== undefined, b.us_state ?? null]); if (!w) throw notFound('Source'); await consoleAudit(o, { action: 'rule_source.edit', area: 'readiness', target: request.params.id!, summary: `Changed the source to watch “${b.title}”.`, after: b }); return { ok: true }; });
   app.post<P>(`${ROOT}/sources/:id/nothing`, async (request) => { const o = await may(request); const title = await looked(query, o, uuid(request.params.id, 'Source'), 'nothing'); await consoleAudit(o, { action: 'rule_source.look', area: 'readiness', target: request.params.id!, summary: `Looked at “${title}”: nothing new.` }); return { ok: true }; });
   app.delete<P>(`${ROOT}/sources/:id`, async (request) => { const o = await may(request); const [w] = await query<{ title: string }>(`update pc_watch set ended_at = $2 where id = $1 and ended_at is null returning title`, [uuid(request.params.id, 'Source'), now()]); if (!w) throw notFound('Source'); await consoleAudit(o, { action: 'rule_source.end', area: 'readiness', target: request.params.id!, summary: `Stopped watching “${w.title}”.` }); return { ok: true }; });
 }
