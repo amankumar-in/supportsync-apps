@@ -9,9 +9,10 @@ import { DataTable } from '../../platform/DataTable';
 import { AnnouncementFull, AnnouncementLine, type StaffNotice } from '../../shell/Announcements';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, Fold, MoreActions, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { ListViews } from '../../ui/ListBar';
+import { Facts, Fold, MoreActions, Notice, Page, Section, type Tone } from '../../ui/Page';
 import { capi, errorText, useConsole, useOperator, useOptions, type ConsoleOption } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { ListCard, PageHead, Problem, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { ReasonModal } from '../ReasonModal';
 import { useSave } from '../useSave';
@@ -33,16 +34,16 @@ export function AnnouncementsPage() {
   const query = useConsole<List>(['announcements'], ROOT); const may = useOperator().data?.keys.includes('operations.manage') ?? false; const [params, setParams] = useSearchParams(); const old = params.get('show') === 'ended'; const id = params.get('id'); const edit = params.get('edit'); const fresh = params.get('new') === '1';
   const go = (next: Record<string, string>) => setParams({ ...(old ? { show: 'ended' } : {}), ...next }, { replace: true });
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title="Announcements" actions={may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ new: '1' })}>New announcement</Button>} />
       <QueryState query={query}>{(d) => { const past = (a: Line) => a.state === 'ended' || a.state === 'down'; return <>
-        <div className="ss-list-toolbar"><Choose view label="Show" value={old ? 'ended' : 'now'} onChange={(v) => setParams(v === 'ended' ? { show: v } : {}, { replace: true })} options={[{ value: 'now', label: 'Current' }, { value: 'ended', label: 'Ended' }]} /></div>
-        <DataTable<Line> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['State', 'Reaches', 'Read', 'Shown']} dataSource={d.announcements.filter((a) => past(a) === old)} opens={{ run: (a) => go(a.state === 'draft' && may ? { edit: a.id } : { id: a.id }) }} locale={{ emptyText: old ? 'None has ended' : 'No announcements' }} columns={[
+        <ListViews label="Announcements" items={[{ key: 'now', label: 'Current', on: !old, onPick: () => setParams({}, { replace: true }) }, { key: 'ended', label: 'Ended', on: old, onPick: () => setParams({ show: 'ended' }, { replace: true }) }]} />
+        <ListCard><DataTable<Line> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['State', 'Reaches', 'Read', 'Shown']} dataSource={d.announcements.filter((a) => past(a) === old)} opens={{ run: (a) => go(a.state === 'draft' && may ? { edit: a.id } : { id: a.id }) }} locale={{ emptyText: old ? 'None has ended' : 'No announcements' }} columns={[
           { title: 'Announcement', render: (_, a) => <div className="pc-wrap"><strong>{a.title}</strong><div className="pc-quiet">{KIND[a.kind]}{a.version > 1 && `, version ${a.version}`}</div></div> },
           { title: 'State', render: (_, a) => <Status tone={STATE[a.state][1]}>{STATE[a.state][0]}</Status> },
           { title: 'Reaches', render: (_, a) => (a.agencies ? <>{count(a.agencies, 'agency', 'agencies')}<div className="pc-quiet">{count(a.people, 'person', 'people')}</div></> : 'Not sent') },
           { title: 'Read', render: (_, a) => (a.agencies ? a.read : '') }, { title: 'Shown', render: (_, a) => `${formatDate(a.starts_on)} to ${formatDate(a.ends_on)}` }, { title: 'By', render: (_, a) => <>{a.by}<div className="pc-quiet">{formatDate(a.updated_at)}</div></> },
-        ]} />
+        ]} /></ListCard>
         {fresh && may && <Editor d={d} from={null} start={{ title: params.get('title') ?? '', change_ref: params.get('change') }} onClose={() => go({})} />}
         {edit && may && <Draft key={edit} id={edit} d={d} onClose={() => go({})} />}
         {id && <Record key={id} id={id} may={may} onClose={() => go({})} onDraft={(x) => go({ edit: x })} onOpen={(x) => go({ id: x })} />}

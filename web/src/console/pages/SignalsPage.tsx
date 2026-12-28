@@ -5,9 +5,9 @@ import { Link, useSearchParams } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Fold, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
+import { Fold, Notice, Nothing, Page, Section } from '../../ui/Page';
 import { useConsole, useOptions } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 
@@ -29,15 +29,16 @@ const Strength = ({ s }: { s: Signal }) => (s.quietUntil ? <Status tone="none">Q
 export function SignalsPage() {
   const query = useConsole<Answer>(['signals'], ROOT); const [params, setParams] = useSearchParams(); const [rule, setRule] = useState<Rule | null>(null); const openId = params.get('agency'); const open = query.data?.agencies.find((a) => a.id === openId); const show = (id: string | null) => setParams(id ? { agency: id } : {}, { replace: true });
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title="Agency signals" subtitle={query.data?.checked ? `Checked ${formatDateTime(query.data.checked.at)}` : undefined} />
       <QueryState query={query}>{(d) => <>
         <Notice of={[!d.checked && d.agencies.length > 0 && { tone: 'info', title: 'Not checked yet', why: 'The first check runs tonight.' }, d.checked?.failed.length ? { tone: 'warn', title: 'Some signs could not be checked last night', why: `They show what was true before: ${d.checked.failed.join(', ')}.` } : null]} />
-        <DataTable<Agency> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Signs', 'Last 12 weeks']} dataSource={d.agencies} opens={{ run: (a) => show(a.id) }} locale={{ emptyText: 'No real agency yet' }} columns={[
+        <ListName name="Agency signals" count={d.agencies.length} />
+        <ListCard><DataTable<Agency> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Signs', 'Last 12 weeks']} dataSource={d.agencies} opens={{ run: (a) => show(a.id) }} locale={{ emptyText: 'No real agency yet' }} columns={[
           { title: 'Agency', render: (_, a) => <strong>{a.name}</strong> },
-          { title: 'Signs', render: (_, a) => (a.signals.length ? <div className="pc-signs">{a.signals.map((s) => <Status key={s.id} tone={s.quietUntil ? 'none' : s.strong ? 'bad' : 'warn'}>{s.title}</Status>)}</div> : 'None') },
+          { title: 'Signs', render: (_, a) => (a.signals.length ? <div className="l-grid l-g2">{a.signals.map((s) => <span key={s.id} className={!s.quietUntil && s.strong ? 'pg-tag is-word is-bad' : undefined}>{s.title}</span>)}</div> : 'None') },
           { title: 'Assigned to', render: (_, a) => [...new Set(a.signals.flatMap((s) => (s.assignee ? [s.assignee.name] : [])))].join(', ') || 'Nobody' }, { title: 'Last 12 weeks', render: (_, a) => <Weeks of={a.weeks} /> },
-        ]} />
+        ]} /></ListCard>
         <Section title="When a sign shows">
           <DataTable<Rule> rowKey="key" pagination={false} scroll={{ x: 'max-content' }} cards={['State', 'Limits']} dataSource={d.rules} opens={d.mayRule ? { run: setRule } : null} columns={[
             { title: 'Sign', render: (_, r) => <strong>{r.title}</strong> }, { title: 'Limits', render: (_, r) => <div className="pc-limits">{r.limits.map((l) => <div key={l.key}>{l.label} {l.value} {l.value === 1 ? l.unit.replace(/^days/, 'day') : l.unit}</div>)}</div> },

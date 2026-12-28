@@ -6,9 +6,9 @@ import { count, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, Fold, MoreActions, Notice, Page, Section, Status } from '../../ui/Page';
+import { Facts, Fold, MoreActions, Notice, Page, Section } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 import { SetForm, type Choices, type SetValues } from './StarterSetForm';
 
@@ -22,9 +22,10 @@ const Left = ({ rows }: { rows: Install['skipped'] }) => (rows.length ? <Fold ti
 
 export function StarterSetsPage() {
   const query = useConsole<List>(['starter-sets'], '/api/console/starter-sets'); const [params, setParams] = useSearchParams(); const open = params.get('set'); const show = (key?: string) => setParams(key ? { set: key } : {}, { replace: true }); const [form, setForm] = useState<{ start?: Partial<SetValues>; setKey?: string; rev?: number } | null>(null); const me = useOperator().data; const may = Boolean(me?.keys.includes('packs.manage') && !me.scopeAgencyId);
-  return <Page><PageHead title="Starter sets" actions={may && <Button type="primary" icon={<Icon name="plus" />} disabled={!query.data} onClick={() => setForm({})}>New set</Button>} />
+  return <Page cards sheet className="lk"><PageHead title="Starter sets" actions={may && <Button type="primary" icon={<Icon name="plus" />} disabled={!query.data} onClick={() => setForm({})}>New set</Button>} />
     <QueryState query={query}>{(d) => <>
-      <DataTable<Row> rowKey="key" opens={{ run: (s) => show(s.key) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={['Packs', 'Items', 'Agencies']} dataSource={d.sets} locale={{ emptyText: 'No starter sets' }} columns={[{ title: 'Set', render: (_, s) => <><strong>{s.name}</strong>{!s.shipped && <> <Status tone="info">Own</Status></>}{s.missing > 0 && <> <Status tone="warn">A pack is missing</Status></>}<div className="pc-quiet">{s.why}</div></> }, { title: 'Packs', render: (_, s) => s.layers.map((l) => <div key={l.pack}>{l.name}</div>) }, { title: 'Items', align: 'right', render: (_, s) => formatNumber(s.items) }, { title: 'Agencies', align: 'right', render: (_, s) => formatNumber(s.agencies) }]} />
+      <ListName name="Starter sets" count={d.sets.length} />
+      <ListCard><DataTable<Row> rowKey="key" opens={{ run: (s) => show(s.key) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={['Packs', 'Items', 'Agencies']} dataSource={d.sets} locale={{ emptyText: 'No starter sets' }} columns={[{ title: 'Set', render: (_, s) => <><strong>{s.name}</strong>{!s.shipped && <> <Status tone="info">Own</Status></>}{s.missing > 0 && <> <Status tone="warn">A pack is missing</Status></>}<div className="pc-quiet">{s.why}</div></> }, { title: 'Packs', render: (_, s) => s.layers.map((l) => <div key={l.pack}>{l.name}</div>) }, { title: 'Items', align: 'right', render: (_, s) => formatNumber(s.items) }, { title: 'Agencies', align: 'right', render: (_, s) => formatNumber(s.agencies) }]} /></ListCard>
       {open && !form && <SetPanel key={open} id={open} of={d} may={may} onEdit={setForm} onClose={() => show()} />}{form && <SetForm of={d} {...form} onClose={(key) => { setForm(null); if (key) show(key); }} />}
     </>}</QueryState></Page>;
 }

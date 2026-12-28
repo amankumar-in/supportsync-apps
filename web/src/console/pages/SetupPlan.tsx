@@ -5,9 +5,9 @@ import { Link } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { PasskeysCard } from '../../modules/setup/PasskeysCard';
 import { TwoStepCard } from '../../modules/setup/TwoStepCard';
-import { Columns, Facts, Fold, Notice, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Fold, Notice, Section, Side } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { QueryState } from '../bits';
+import { QueryState, Status } from '../bits';
 import { LeftList, WHO, type Draft, type Party } from './SetupReceipt';
 
 interface Line { key: string; group: 'package' | 'sets' | 'plans' | 'rules' | 'steps' | 'answers'; title: string; why: string; out: boolean; mayLeave: boolean; due?: string | null; who?: Party; parts?: string[]; notConfirmed?: string[] }

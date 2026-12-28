@@ -4,9 +4,8 @@ import { useState } from 'react';
 import { count, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Status } from '../../ui/Page';
 import { useConsole } from '../api';
-import { Problem, QueryState } from '../bits';
+import { Problem, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 
 interface Row { id: string; key: string; label: string; lines: string[]; section: string }

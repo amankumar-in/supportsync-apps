@@ -996,6 +996,9 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-tag.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); }
 .pg-tag.is-info { background: var(--ss-info-bg); color: var(--ss-info); }
 .pg-tag.is-none { background: var(--ss-none-bg); color: var(--ss-none); }
+/* A state as a plain word, on pages that keep color for what is late or wrong. */
+.pg-tag.is-word { padding: 0; background: none; color: inherit; font-size: inherit; font-weight: var(--ss-weight-medium); line-height: inherit; white-space: normal; }
+.pg-tag.is-word.is-bad { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 
 .pg-lead { display: flex; align-items: flex-start; gap: 14px; margin-bottom: var(--ss-24); padding-bottom: var(--ss-24); border-bottom: 1px solid var(--ss-line); }
 .pg-lead > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }

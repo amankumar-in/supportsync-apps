@@ -5,10 +5,10 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { Choose } from '../../ui/Choose';
-import { Facts, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { ListViews } from '../../ui/ListBar';
+import { Facts, Notice, Page, Section, type Tone } from '../../ui/Page';
 import { useConsole } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, ListCard, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 
 type State = 'waiting' | 'applying' | 'done' | 'refused' | 'withdrawn' | 'failed' | 'expired';
@@ -22,15 +22,15 @@ export function ApprovalsPage() {
   const query = useConsole<{ approvals: Approval[] }>(['approvals'], ROOT); const [params, setParams] = useSearchParams(); const past = params.get('show') === 'decided'; const id = params.get('id');
   const put = (key: string, value: string | null) => setParams((p) => { if (value) p.set(key, value); else p.delete(key); return p; }, { replace: true });
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title="Approvals" />
       <QueryState query={query}>{({ approvals }) => { const open = approvals.filter((a) => OPEN.includes(a.state)); return <>
-        <div className="ss-list-toolbar"><Choose view label="Show" value={past ? 'decided' : 'waiting'} onChange={(v) => put('show', v === 'decided' ? v : null)} options={[{ value: 'waiting', label: `Waiting (${open.length})` }, { value: 'decided', label: 'Decided' }]} /></div>
-        <DataTable<Approval> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['State', 'Agencies', 'Asked by']} dataSource={past ? approvals.filter((a) => !OPEN.includes(a.state)) : open} opens={{ run: (a) => put('id', a.id) }} locale={{ emptyText: past ? 'Nothing was decided in the last 90 days' : 'Nothing waits for approval' }} columns={[
+        <ListViews label="Approvals" items={[{ key: 'waiting', label: 'Waiting', count: open.length, on: !past, onPick: () => put('show', null) }, { key: 'decided', label: 'Decided', on: past, onPick: () => put('show', 'decided') }]} />
+        <ListCard><DataTable<Approval> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['State', 'Agencies', 'Asked by']} dataSource={past ? approvals.filter((a) => !OPEN.includes(a.state)) : open} opens={{ run: (a) => put('id', a.id) }} locale={{ emptyText: past ? 'Nothing was decided in the last 90 days' : 'Nothing waits for approval' }} columns={[
           { title: 'Change', render: (_, a) => <div className="pc-wrap"><strong>{a.title}</strong><div className="pc-quiet">{a.kindLabel}</div></div> },
           { title: 'State', render: (_, a) => <Status tone={STATE[a.state][1]}>{STATE[a.state][0]}</Status> }, { title: 'Agencies', render: (_, a) => reachOf(a) },
           { title: 'Asked by', render: (_, a) => <>{a.askedBy}<div className="pc-quiet">{formatDate(a.askedAt)}</div></> }, ...(past ? [{ title: 'Decided by', render: (_: unknown, a: Approval) => (a.decidedBy ? <>{a.decidedBy}<div className="pc-quiet">{formatDate(a.decidedAt)}</div></> : '') }] : []),
-        ]} />
+        ]} /></ListCard>
       </>; }}</QueryState>
       {id && <Record key={id} id={id} onClose={() => put('id', null)} />}
     </Page>

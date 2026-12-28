@@ -1,9 +1,16 @@
 // Small shared pieces every console screen uses, so loading, empty and error states look the same everywhere.
 import { StoppedPage } from '../platform/Stopped';
-import { Alert, Spin } from 'antd';
-import type { ReactNode } from 'react';
-import { Head } from '../ui/Page';
+import { Alert, Input, Spin } from 'antd';
+import { useContext, type ReactNode } from 'react';
+import { NameSlot } from '../ui/Frame';
+import { Icon } from '../ui/Icon';
+import { FilterLines, ViewSwitch } from '../ui/ListBar';
+import { Head, Panel } from '../ui/Page';
+import { useSize } from '../ui/size';
 import { errorText } from './api';
+import '../styles/member-list.css';
+
+export { Standing as Status } from '../ui/Page';
 
 /** The head of a console page. `subtitle` is one line about the thing itself, never about the feature. */
 export const PageHead = ({ title, status, subtitle, actions, back }: { title: ReactNode; status?: ReactNode; subtitle?: ReactNode; actions?: ReactNode; back?: { to: string; label: string } }) => <Head title={title} status={status} about={subtitle} actions={actions} back={back} />;
@@ -25,4 +32,25 @@ export function QueryState<T>({ query, children }: { query: { data: T | undefine
   if (query.isLoading) return <Loading />;
   if (query.error || query.data === undefined) return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
   return <>{children(query.data)}</>;
+}
+
+/** The name of a list without views: on a phone it stands in the top bar with its count, as the view of every other list does. */
+export function ListName({ name, count }: { name: string; count?: number }) {
+  return useContext(NameSlot) ? <ViewSwitch views={[{ key: 'all', name, count }]} value="all" /> : null;
+}
+
+/** A list of the console on its white card, after the lists of members (styles/member-list.css): one line with the search and what narrows it, then the rows.
+ *  `narrow` are the choices, each with its name: on a phone they stand behind Filter. */
+export function ListCard({ children, search, narrow = [], extra }: { children: ReactNode; search?: { what: string; value: string; onChange: (text: string) => void }; narrow?: Array<{ label: string; set: boolean; children: ReactNode }>; extra?: ReactNode }) {
+  const phone = useSize() === 'phone'; const bar = search || narrow.length > 0 || extra;
+  return (
+    <Panel className="lk-card">
+      {bar && <div className="ss-list-toolbar lk-bar">
+        {search && <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder={search.what} aria-label={`Search: ${search.what}`} value={search.value} onChange={(e) => search.onChange(e.target.value)} />}
+        {narrow.length > 0 && (phone ? <FilterLines set={narrow.filter((n) => n.set).length} lines={narrow} /> : narrow.map((n) => <span key={n.label}>{n.children}</span>))}
+        {extra}
+      </div>}
+      {children}
+    </Panel>
+  );
 }

@@ -6,9 +6,9 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Columns, Facts, Fold, MoreActions, Notice, Nothing, Page, Section, Side, Stages, Status } from '../../ui/Page';
+import { Columns, Facts, Fold, MoreActions, Notice, Nothing, Page, Section, Side, Stages } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 import { ChangeDrawer } from './RuleChangeForm';
@@ -23,7 +23,7 @@ export function RuleChangePage() {
   const { id = '' } = useParams(); const root = `/api/console/rule-changes/${id}`; const query = useConsole<Detail>(['rule-changes', id], root); const { data: me } = useOperator(); const may = Boolean(me?.keys.includes('readiness.manage') && !me.scopeAgencyId); const go = useNavigate(); const { save, busy, problem } = useSave(); const [open, setOpen] = useState<Open>(null); const close = () => setOpen(null);
   const post = (path: string, done: string) => void save(`${root}/${path}`, 'POST', {}, done);
   return (
-    <Page>
+    <Page cards sheet>
       <QueryState query={query}>{(c) => {
         const left = c.tasks.filter((t) => !t.doneAt).length; const past = c.open && c.effectiveOn !== null && c.effectiveOn < c.today; const announce = `/console/announcements?new=1&title=${encodeURIComponent(c.title)}&change=${c.id}`; const at = { found: 0, checking: 1, confirmed: left ? 2 : 3, handed_out: left ? 2 : 4, done: 5, not_for_us: 0 }[c.state];
         // The one solid button is the next step; what is not yet possible is not offered.

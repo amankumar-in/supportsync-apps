@@ -5,9 +5,9 @@ import { Link } from 'react-router';
 import { count, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
-import { Fold, Notice, Section, Status, type Tone } from '../../ui/Page';
+import { Fold, Notice, Section, type Tone } from '../../ui/Page';
 import { capi, errorText, useConsole } from '../api';
-import { Problem, QueryState } from '../bits';
+import { Problem, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 
 interface At { id: string; name: string; state: string; stateLabel: string; failed: boolean; from: number | null; added: number; changed: number; kept: Array<{ label: string; reason: string }>; message: string | null }

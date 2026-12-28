@@ -3,9 +3,9 @@ import { Alert, Button, Form, Input, Modal, Space } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
-import { Facts, Section, Status, type Tone } from '../../ui/Page';
+import { Facts, Section, type Tone } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { Problem, QueryState } from '../bits';
+import { Problem, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 import { CopyLink } from './NewAgencyPage';
 

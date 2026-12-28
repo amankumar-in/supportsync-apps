@@ -1,6 +1,6 @@
 // Proof that data is protected: the documents with their dates, what the console proves by itself, and the approved answers to security questionnaires.
 // Precedents: Vanta's document center, SafeBase (who may receive what).
-import { Button, Drawer, Form, Input, Select, Tabs, Upload } from 'antd';
+import { Button, Drawer, Form, Input, Select, Upload } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -8,9 +8,10 @@ import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, MoreActions, Page, Section, Status, type Tone } from '../../ui/Page';
+import { ListViews } from '../../ui/ListBar';
+import { Facts, MoreActions, Page, Section, type Tone } from '../../ui/Page';
 import { capi, cdownload, errorText, useConsole, useOperator, type ConsoleOption } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { ListCard, PageHead, Problem, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { ReasonModal } from '../ReasonModal';
 import { useSave } from '../useSave';
@@ -30,30 +31,28 @@ function Until({ d }: { d: Doc }) {
 
 export function ProofPage() {
   const me = useOperator().data; const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'answers' ? 'answers' : 'documents';
-  if (me?.scopeAgencyId) return <Page><PageHead title="Proof and answers" /><p>Your Operator account is limited to one agency. This page belongs to all of them.</p></Page>;
+  if (me?.scopeAgencyId) return <Page cards sheet><PageHead title="Proof and answers" /><p>Your Operator account is limited to one agency. This page belongs to all of them.</p></Page>;
   return <Body may={me?.keys.includes('operations.manage') ?? false} tab={tab} params={params} go={(next) => setParams({ ...(tab === 'answers' ? { tab } : {}), ...next }, { replace: true })} pick={(t) => setParams(t === 'answers' ? { tab: t } : {}, { replace: true })} />;
 }
 
 function Body({ may, tab, params, go, pick }: { may: boolean; tab: 'documents' | 'answers'; params: URLSearchParams; go: (next: Record<string, string>) => void; pick: (tab: string) => void }) {
   const query = useConsole<Proof>(['proof'], ROOT); const id = params.get('id'); const fresh = params.get('new') === '1';
   return (
-    <Page>
+    <Page cards sheet>
       <PageHead title="Proof and answers" actions={may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ new: '1' })}>{tab === 'answers' ? 'New question' : 'New document'}</Button>} />
-      <QueryState query={query}>{(d) => { const one = d.documents.find((x) => x.id === id); return (
-        <Tabs activeKey={tab} onChange={pick} destroyOnHidden items={[
-          { key: 'documents', label: 'Documents', children: <>
-            <DataTable<Doc> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Valid until', 'Owner', 'Given to']} dataSource={d.documents} opens={{ run: (x) => go({ id: x.id }) }} locale={{ emptyText: 'No documents yet' }} columns={[
+      <QueryState query={query}>{(d) => { const one = d.documents.find((x) => x.id === id); return <>
+          <ListViews label="Proof and answers" items={[{ key: 'documents', label: 'Documents', count: d.documents.length }, { key: 'answers', label: 'Answers' }].map((v) => ({ ...v, on: tab === v.key, onPick: () => pick(v.key) }))} />
+          {tab === 'documents' ? <>
+            <ListCard><DataTable<Doc> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Valid until', 'Owner', 'Given to']} dataSource={d.documents} opens={{ run: (x) => go({ id: x.id }) }} locale={{ emptyText: 'No documents yet' }} columns={[
               { title: 'Document', render: (_, x) => <div className="pc-wrap"><strong>{x.title}</strong><div className="pc-quiet">{nameOf(d.kinds, x.kind)}</div></div> }, { title: 'Valid until', render: (_, x) => <Until d={x} /> }, { title: 'Date', render: (_, x) => (x.dated_on ? formatDate(x.dated_on) : '') },
               { title: 'Owner', render: (_, x) => x.owner ?? 'Nobody' }, { title: 'Given to', render: (_, x) => <>{nameOf(d.shares, x.share)}{x.giver && <div className="pc-quiet">By {x.giver}</div>}</> },
-            ]} />
+            ]} /></ListCard>
             <Section title="What the console shows by itself">
               <DataTable<Live> rowKey="key" pagination={false} opens={null} cards={['Now']} dataSource={d.live} columns={[{ title: 'Proof', render: (_, l) => <Link to={l.to}>{l.title}</Link> }, { title: 'Now', render: (_, l) => <Status tone={TONE[l.state]}>{l.words}</Status> }]} />
             </Section>
             {fresh && may && <Edit d={d} doc={null} onClose={() => go({})} onSaved={(x) => go({ id: x })} />}{one && <Record key={one.id} doc={one} d={d} may={may} onClose={() => go({})} />}
-          </> },
-          { key: 'answers', label: 'Answers', children: <AnswersTab proof={d} may={may} fresh={fresh} id={id} due={params.get('show') === 'due'} go={go} /> },
-        ]} />
-      ); }}</QueryState>
+          </> : <AnswersTab proof={d} may={may} fresh={fresh} id={id} due={params.get('show') === 'due'} go={go} />}
+      </>; }}</QueryState>
     </Page>
   );
 }

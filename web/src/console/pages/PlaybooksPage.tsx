@@ -1,14 +1,15 @@
 // Playbooks: what is under way, and the guides that can be started, changed and put on a schedule. Precedents: Process Street, Trainual.
-import { Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Tabs } from 'antd';
+import { Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, MoreActions, Page, Section, Status, type Tone } from '../../ui/Page';
+import { ListViews } from '../../ui/ListBar';
+import { Facts, MoreActions, Page, Section, type Tone } from '../../ui/Page';
 import { useConsole, useOperator, type ConsoleOption } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { ListCard, PageHead, Problem, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 
@@ -26,19 +27,20 @@ export function PlaybooksPage() {
   const query = useConsole<List>(['playbooks'], ROOT); const me = useOperator().data; const edits = Boolean(me?.keys.includes('operations.manage') && !me.scopeAgencyId); const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const asked = params.get('tab'); const tab = asked ?? (query.data && !query.data.runs.some((r) => r.state === 'open') ? 'guides' : 'runs');
   const go = (next: Record<string, string>) => setParams({ ...(asked ? { tab: asked } : {}), ...next }, { replace: true });
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <QueryState query={query}>{(d) => { const by = (k: string) => d.playbooks.find((p) => p.id === params.get(k)); const open = by('id'); const starting = by('start'); const runs = (over: boolean) => (
-        <DataTable<RunLine> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['For', 'Steps', 'Next', 'Lead']} dataSource={d.runs.filter((r) => (r.state !== 'open') === over)} opens={{ run: (r) => navigate(`/console/playbooks/runs/${r.id}`) }} locale={{ emptyText: over ? 'None has ended' : 'Nothing is under way' }} columns={[
+        <ListCard><DataTable<RunLine> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['For', 'Steps', 'Next', 'Lead']} dataSource={d.runs.filter((r) => (r.state !== 'open') === over)} opens={{ run: (r) => navigate(`/console/playbooks/runs/${r.id}`) }} locale={{ emptyText: over ? 'None has ended' : 'Nothing is under way' }} columns={[
           { title: 'Playbook', render: (_, r) => <div className="pc-wrap"><strong>{r.title}</strong>{r.subject && <div className="pc-quiet">{r.subject}</div>}</div> }, { title: 'For', render: (_, r) => r.agency ?? r.user_name ?? 'SupportSync' }, { title: 'Steps', render: (_, r) => `${r.settled} of ${r.total}` },
           ...(over ? [{ title: 'State', render: (_: unknown, r: RunLine) => <Status tone={RUN_STATE[r.state][1]}>{RUN_STATE[r.state][0]}</Status> }, { title: 'Ended', render: (_: unknown, r: RunLine) => formatDate(r.ended_at) }]
             : [{ title: 'Next', render: (_: unknown, r: RunLine) => (r.next ? <div className="pc-wrap">{r.next}<div>{r.next_due! < d.today ? <Status tone="bad">Late since {formatDate(r.next_due)}</Status> : r.next_due === d.today ? <Status tone="warn">Today</Status> : <span className="pc-quiet">{formatDate(r.next_due)}</span>}</div></div> : <Status tone="good">Ready to finish</Status>) }]),
           { title: 'Lead', render: (_, r) => r.lead ?? 'Nobody' }, { title: 'Started', render: (_, r) => <>{formatDate(r.started_on)}<div className="pc-quiet">{r.started_by_name}</div></> },
-        ]} />); return <>
+        ]} /></ListCard>); return <>
         <PageHead title="Playbooks" actions={<>{edits && <Button onClick={() => go({ new: '1' })}>New playbook</Button>}{d.may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ start: 'choose' })}>Start a playbook</Button>}</>} />
-        <Tabs activeKey={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} items={[{ key: 'runs', label: 'Under way', children: runs(false) }, { key: 'guides', label: 'Guides', children: (
-          <DataTable<Play> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['For', 'Steps', 'Starts by itself']} dataSource={d.playbooks} opens={{ run: (p) => go({ id: p.id }) }} locale={{ emptyText: 'No playbooks' }} columns={[
+        <ListViews label="Playbooks" items={[{ key: 'runs', label: 'Under way', count: d.runs.filter((r) => r.state === 'open').length }, { key: 'guides', label: 'Guides', count: d.playbooks.length }, { key: 'ended', label: 'Ended' }].map((v) => ({ ...v, on: tab === v.key, onPick: () => setParams({ tab: v.key }, { replace: true }) }))} />
+        {tab !== 'guides' ? runs(tab === 'ended') : (
+          <ListCard><DataTable<Play> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['For', 'Steps', 'Starts by itself']} dataSource={d.playbooks} opens={{ run: (p) => go({ id: p.id }) }} locale={{ emptyText: 'No playbooks' }} columns={[
             { title: 'Playbook', render: (_, p) => <div className="pc-wrap"><strong>{p.title}</strong><div className="pc-quiet">{p.about}</div></div> }, { title: 'For', render: (_, p) => FOR[p.for] }, { title: 'Steps', render: (_, p) => p.steps.length }, { title: 'Starts by itself', render: (_, p) => (p.every_months && p.next_on ? <>Every {count(p.every_months, 'month')}<div className="pc-quiet">Next {formatDate(p.next_on)}</div></> : 'No') }, { title: 'Version', render: (_, p) => p.version },
-          ]} />) }, { key: 'ended', label: 'Ended', children: runs(true) }]} />
+          ]} /></ListCard>)}
         {open && <Guide key={open.id} p={open} d={d} edits={edits} onClose={() => go({})} onStart={() => go({ start: open.id })} />}
         {params.has('start') && d.may && <Start key={params.get('start')} d={d} p={starting ?? null} agency={params.get('agency')} onClose={() => go({})} onStarted={(id) => navigate(`/console/playbooks/runs/${id}`)} />}
         {params.get('new') === '1' && edits && <Edit d={d} p={null} onClose={() => go({})} onSaved={(id) => setParams({ tab: 'guides', id }, { replace: true })} />}

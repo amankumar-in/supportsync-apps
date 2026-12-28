@@ -6,7 +6,7 @@ import { formatDate } from '../../../lib/format';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Notice, Nothing, Status, type Situation, type Tone } from '../../../ui/Page';
+import { Notice, Nothing, Standing as Status, type Situation, type Tone } from '../../../ui/Page';
 import { PdfPages } from '../../documents/PdfPages';
 import { DropPage, failure, HowToSave, pagesForm, SiteLink, Step, Steps } from './OfficialPage';
 import '../../../styles/lookups.css';

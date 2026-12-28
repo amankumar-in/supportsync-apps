@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { Choose, searchBox } from '../../ui/Choose';
+import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, MoreActions, Notice, Section, Status } from '../../ui/Page';
+import { Facts, MoreActions, Notice, Section } from '../../ui/Page';
 import { capi, errorText, useConsole, type ConsoleOption } from '../api';
-import { Problem, QueryState } from '../bits';
+import { ListCard, Problem, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 import { nameOf, type Proof } from './ProofPage';
 
@@ -33,13 +33,10 @@ export function AnswersTab({ proof, may, fresh, id, due, go }: { proof: Proof; m
     const rows = d.answers.filter((a) => (show === 'all' || (show === 'ready' ? ready(a) : show === 'due' ? a.due : !a.answer)) && words.every((w) => `${a.question} ${a.answer ?? a.draft ?? ''} ${nameOf(d.topics, a.topic)}`.toLowerCase().includes(w)));
     return <>
       <Problem error={problem} />
-      <div className="ss-list-toolbar"><Input.Search allowClear aria-label="Search answers" placeholder="Search" className="pc-filter-search" value={text} onChange={(e) => setText(e.target.value)} />
-        <Choose<Show> view label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'ready', label: 'Approved' }, { value: 'due', label: 'Check again' }, { value: 'open', label: 'Not approved' }]} />
-        {picked.length > 0 && <Button icon={<Icon name="copy" />} loading={busy} onClick={() => void copy()}>Copy answers ({picked.length})</Button>}</div>
-      <DataTable<Answer> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['State', 'Owner', 'Checked']} dataSource={rows} opens={{ run: (a) => go({ id: a.id }) }} locale={{ emptyText: 'No questions found' }}
+      <ListCard search={{ what: 'Question or topic', value: text, onChange: setText }} narrow={[{ label: 'Status', set: show !== 'all', children: <Select<Show> aria-label="Status" className="pc-pick" value={show} onChange={setShow} options={[{ value: 'all', label: 'Every answer' }, { value: 'ready', label: 'Approved' }, { value: 'due', label: 'Check again' }, { value: 'open', label: 'Not approved' }]} /> }]} extra={picked.length > 0 && <Button icon={<Icon name="copy" />} loading={busy} onClick={() => void copy()}>Copy answers ({picked.length})</Button>}><DataTable<Answer> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['State', 'Owner', 'Checked']} dataSource={rows} opens={{ run: (a) => go({ id: a.id }) }} locale={{ emptyText: 'No questions found' }}
         rowSelection={{ selectedRowKeys: picked, preserveSelectedRowKeys: true, onChange: (keys) => setPicked(keys.map(String)), getCheckboxProps: (a) => ({ disabled: !ready(a), 'aria-label': `Choose “${a.question}”` } as object) }} columns={[
           { title: 'Question', render: (_, a) => <div className="pc-wrap"><strong>{a.question}</strong><div className="pc-quiet">{nameOf(d.topics, a.topic)}</div></div> }, { title: 'State', render: (_, a) => <State a={a} /> }, { title: 'Owner', render: (_, a) => a.owner ?? 'Nobody' }, { title: 'Checked', render: (_, a) => (a.checked_on ? <>{formatDate(a.checked_on)}<div className="pc-quiet">Again {formatDate(a.again_on)}</div></> : 'Never') },
-        ]} />
+        ]} /></ListCard>
       {fresh && may && <Edit bank={d} proof={proof} a={null} onClose={() => go({})} />}{one && <Record key={one.id} a={one} bank={d} proof={proof} may={may} onClose={() => go({})} />}
       <Modal open={byHand !== null} title="Copy the answers" onCancel={() => setByHand(null)} footer={<Button onClick={() => setByHand(null)}>Close</Button>}><p>The browser did not allow copying. Select the text and copy it.</p><Input.TextArea readOnly aria-label="Answers" value={byHand ?? ''} autoSize={{ minRows: 6, maxRows: 16 }} onFocus={(e) => e.target.select()} /></Modal>
     </>;

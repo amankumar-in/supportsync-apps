@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { Section, Status } from '../../ui/Page';
+import { Section } from '../../ui/Page';
 import { useConsole } from '../api';
-import { QueryState } from '../bits';
+import { QueryState, Status } from '../bits';
 import { WHO } from './SetupReceipt';
 
 interface Check { key: string; group: string; label: string; ready: boolean; text: string; who: 'agency' | 'supportsync'; to: string | null; path: string | null }

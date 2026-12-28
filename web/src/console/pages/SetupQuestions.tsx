@@ -39,7 +39,7 @@ export function SetupQuestions({ draft, questions, today, onMade, onReload }: { 
   const real = answers.real === 'real'; const demo = answers.real === 'demo'; const known = [...new Set(answers.counties.flatMap((c) => questions.plansByCounty[c] ?? []))].filter((p) => !answers.plans.includes(p));
   const addKnown = () => { const plans = [...answers.plans, ...known]; form.setFieldValue('plans', plans); const all = { ...answers, plans }; setAnswers(all); change({ answers: all }); };
   return (
-    <Page>
+    <Page cards sheet>
       <PageHead title={answers.name || 'New agency'} back={{ to: '/console/agencies/setup', label: 'Agency setup' }} actions={<MoreActions items={[{ key: 'drop', label: 'Delete draft', danger: true, onClick: drop }]} />} />
       <Stages label="Steps of the setup" at={step} items={STEPS.map((label, i) => ({ key: label, label, onPick: () => void go(i) }))} />
       <Problem error={problem ?? wrong} />{wrong && <Button className="ss-gap-bottom" onClick={onReload}>Load the draft again</Button>}

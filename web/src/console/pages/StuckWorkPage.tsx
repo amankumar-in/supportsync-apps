@@ -7,9 +7,9 @@ import { Link, useSearchParams } from 'react-router';
 import { count, formatDateTime, formatNumber, fromNow } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Facts, Page, Section, Status } from '../../ui/Page';
+import { Facts, Page, Section } from '../../ui/Page';
 import { capi, useConsole } from '../api';
-import { Problem, PageHead, QueryState } from '../bits';
+import { Problem, PageHead, ListCard, ListName, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 
 type Act = 'retry' | 'stop' | 'release' | 'aside';
@@ -25,19 +25,16 @@ export function StuckWorkPage() {
   const query = useConsole<List>(['stuck'], '/api/console/stuck-work', { refetchInterval: 60_000 }); const [params, setParams] = useSearchParams(); const kind = params.get('kind') ?? undefined; const agency = params.get('agency') ?? undefined; const openKey = params.get('open');
   const put = (key: string, value?: string) => setParams((p) => { const next = new URLSearchParams(p); if (value) next.set(key, value); else next.delete(key); return next; }, { replace: true });
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title="Stuck work" />
       <QueryState query={query}>{(d) => {
         const agencies = [...new Map(d.groups.map((g) => [g.agencyId, { value: g.agencyId, label: g.agency }])).values()].sort((a, b) => a.label.localeCompare(b.label)); const rows = d.groups.filter((g) => (!kind || g.kind === kind) && (!agency || g.agencyId === agency)); const open = d.groups.find((g) => g.key === openKey);
         return <>
-          {(d.groups.length > 0 || kind || agency) && <Space wrap className="ss-gap-bottom">
-            <Select allowClear aria-label="Kind of work" className="pc-pick" placeholder="All kinds" value={kind} onChange={(v?: string) => put('kind', v)} options={d.kinds} showSearch={searchBox(d.kinds.length)} />
-            <Select allowClear aria-label="Agency" className="pc-pick" placeholder="All agencies" value={agencies.some((a) => a.value === agency) ? agency : undefined} onChange={(v?: string) => put('agency', v)} options={agencies} showSearch={searchBox(agencies.length)} />
-          </Space>}
-          <DataTable<Group> rowKey="key" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Jobs', 'Agency', 'Since']} dataSource={rows} opens={{ run: (g) => put('open', g.key) }} locale={{ emptyText: 'Nothing is stuck' }} columns={[
+          <ListName name="Stuck work" count={rows.length} />
+          <ListCard narrow={d.groups.length > 0 || kind || agency ? [{ label: 'Kind of work', set: Boolean(kind), children: <Select allowClear aria-label="Kind of work" className="pc-pick" placeholder="All kinds" value={kind} onChange={(v?: string) => put('kind', v)} options={d.kinds} showSearch={searchBox(d.kinds.length)} /> }, { label: 'Agency', set: Boolean(agency), children: <Select allowClear aria-label="Agency" className="pc-pick" placeholder="All agencies" value={agencies.some((a) => a.value === agency) ? agency : undefined} onChange={(v?: string) => put('agency', v)} options={agencies} showSearch={searchBox(agencies.length)} /> }] : []}><DataTable<Group> rowKey="key" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Jobs', 'Agency', 'Since']} dataSource={rows} opens={{ run: (g) => put('open', g.key) }} locale={{ emptyText: 'Nothing is stuck' }} columns={[
             { title: 'Cause', render: (_, g) => <><strong>{g.title}</strong><div className="pc-quiet">{g.kindName}</div></> }, { title: 'Agency', render: (_, g) => <>{g.agency}{g.practice && <div className="pc-quiet">Practice</div>}</> },
             { title: 'Jobs', align: 'right', render: (_, g) => formatNumber(g.n) }, { title: 'Since', render: (_, g) => <span title={formatDateTime(g.since)}>{fromNow(g.since)}</span> }, { title: 'Tries', align: 'right', render: (_, g) => formatNumber(g.tries) }, { title: 'Next try', render: (_, g) => (g.next ? formatDateTime(g.next) : 'None') },
-          ]} />
+          ]} /></ListCard>
           {open && <GroupPanel key={open.key} g={open} onClose={() => put('open')} />}
         </>;
       }}</QueryState>

@@ -9,7 +9,7 @@ import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Facts, Fold, Lead, Notice, Nothing, Status, type Tone } from '../../../ui/Page';
+import { MoreActions, Facts, Fold, Lead, Notice, Nothing, Standing as Status, type Tone } from '../../../ui/Page';
 import { DropPage, failure, HowToSave, pagesForm, SiteLink, Step, Steps } from './OfficialPage';
 import { SavedFile } from './SavedFile';
 import { useWorkforce, useWorkforceRefresh } from './shared';
@@ -60,9 +60,8 @@ export function ExclusionChecks() {
         {d.people.length > 0 && <Choose view label="Show" value={view} onChange={setView} options={[{ value: 'all', label: `All (${d.people.length})` }, { value: 'open', label: `Needs attention (${waiting.length})` }]} />}
         {d.people.length > 7 && <Input.Search className="wf-search" allowClear aria-label="Search staff" placeholder="Search staff" value={text} onChange={(e) => setText(e.target.value)} />}
         <span className="wf-spacer" />
-        <Button onClick={() => setLists(true)}>See the lists</Button>
+        <MoreActions items={[{ key: 'lists', label: 'See the lists', onClick: () => setLists(true) }, ...(d.run && !running ? [{ key: 'last', label: 'Last results', onClick: () => setRound(true) }] : [])]} />
         {d.mayManage && fresh.length > 0 && <Button onClick={() => (fresh.length === 1 ? open(fresh[0]!.user_id) : setPicking(true))}>Check a new hire</Button>}
-        {d.run && !running && <Button onClick={() => setRound(true)}>Last results</Button>}
         {d.mayManage && d.people.length > 0 && <Button type="primary" loading={busy} onClick={() => (running ? setRound(true) : void everyone())}>{running ? `Checking, ${d.run!.done} of ${d.run!.total}` : 'Check everyone'}</Button>}
       </div>
       <DataTable opens={{ run: (r) => open(r.user_id) }} rowKey="user_id" size="middle" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={['Status']}
@@ -131,7 +130,7 @@ function PersonDrawer({ userId, start, onClose }: { userId: string; start: Sourc
   return (
     <Drawer open size={640} title={p.name} onClose={onClose} footer={<div className="ss-drawer-footer">{p.checks.length > 0 && <Button loading={busy && !main} onClick={() => void save()}>Save all as PDF</Button>}<Button onClick={onClose}>Close</Button>{main}</div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }, said && { tone: 'info', title: said }]} />
-      {head && <Lead icon={head.icon} tone={head.tone} title={head.title}>{head.text}</Lead>}
+      {head && <Lead icon={head.icon} tone={head.tone === 'bad' ? 'bad' : undefined} title={head.title}>{head.text}</Lead>}
       <ul className="wf-lists l-list">
         {p.lists.map((l) => {
           const c = p.checks.find((x) => x.id === l.screening_id); const shown = failed(l) ? STATE.could_not_check : STATE[l.state]; const open = !passes(l) || l.due;

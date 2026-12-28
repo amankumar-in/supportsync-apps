@@ -6,9 +6,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDateTime, fromNow } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
-import { MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Notice, Page, Section } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 import { ComparePanel } from './PackCompare';
 import { ItemPanel, type Item } from './PackItemPanel';
@@ -21,7 +21,7 @@ type Open = { what: 'item'; section: string; key: string | null } | { what: 'lib
 
 export function PackEditPage() {
   const { id = '' } = useParams(); const query = useConsole<Studio>(['packs', id, 'draft'], `/api/console/packs/${id}/draft`); const me = useOperator().data; const may = Boolean(me?.keys.includes('packs.manage') && !me.scopeAgencyId);
-  return <Page><QueryState query={query}>{(d) => <Pack d={d} may={may} />}</QueryState></Page>;
+  return <Page cards sheet><QueryState query={query}>{(d) => <Pack d={d} may={may} />}</QueryState></Page>;
 }
 function Pack({ d, may }: { d: Studio; may: boolean }) {
   const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'contents'; const [open, setOpen] = useState<Open>(null); const { save, busy, problem } = useSave(); const id = d.pack.id; const edits = may && !d.builtIn && !d.pack.archived; const close = () => setOpen(null); const full = d.sections.filter((s) => s.items.length); const at = open?.what === 'item' ? d.sections.find((s) => s.key === open.section) : undefined;

@@ -5,9 +5,9 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, MoreActions, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, MoreActions, Notice, Page, Section, Side } from '../../ui/Page';
 import { useConsole, type ConsoleOption } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { ReasonModal } from '../ReasonModal';
 import { useSave } from '../useSave';
@@ -23,7 +23,7 @@ export function PlaybookRunPage() {
   const { id } = useParams(); const root = `/api/console/playbooks/runs/${id}`; const query = useConsole<Run>(['playbooks', 'run', id], root, { refetchInterval: 30_000, retry: false }); const [params, setParams] = useSearchParams(); const { save, busy, problem, clear } = useSave(); const [mode, setMode] = useState<'stop' | 'lead' | null>(null);
   const pick = (step: string | null) => { clear(); setParams(step ? { step } : {}, { replace: true }); };
   return (
-    <Page>
+    <Page cards sheet>
       <QueryState query={query}>{(d) => { const { run: r, steps, notes } = d; const open = steps.filter((s) => s.state === 'open'); const live = r.state === 'open'; const works = live && d.may; const one = steps.find((s) => s.id === params.get('step')); const next = [...open].sort((a, b) => a.due_on.localeCompare(b.due_on) || a.position - b.position)[0]; const late = steps.filter((s) => s.late).length; const whom = r.agency ?? r.user_name ?? 'SupportSync'; return <>
         <PageHead title={r.title} back={{ to: '/console/playbooks', label: 'Playbooks' }} status={<Status tone={RUN_STATE[r.state][1]}>{RUN_STATE[r.state][0]}</Status>} subtitle={[whom, r.subject].filter(Boolean).join(', ')} actions={<><MoreActions items={works ? [{ key: 'lead', label: 'Change the lead', onClick: () => { clear(); setMode('lead'); } }, { key: 'stop', label: 'Stop', onClick: () => { clear(); setMode('stop'); } }] : []}><Button icon={<Icon name="print" />} onClick={() => window.print()}>Print</Button></MoreActions>
           {works && <Button type="primary" disabled={open.length > 0} loading={busy && !mode && !one} onClick={() => void save(`${root}/finish`, 'POST', {}, 'Playbook finished')}>Finish</Button>}</>} />
@@ -32,11 +32,11 @@ export function PlaybookRunPage() {
         <Columns side={<Side title="About"><Facts items={[['For', r.agency_id ? <Link key="a" to={`/console/agencies/${r.agency_id}`}>{whom}</Link> : whom], ['Lead', r.lead ?? 'Nobody'], ['Started', `${formatDate(r.started_on)}, ${r.started_by_name}`], ['Steps', `${steps.length - open.length} of ${steps.length}`], r.state === 'done' && ['Finished', `${r.ended_by_name}, ${formatDateTime(r.ended_at)}`], ['Playbook', <Link key="p" to={`/console/playbooks?tab=guides&id=${r.playbook_id}`}>Version {r.playbook_version}</Link>]]} /></Side>}>
           <ol className="pc-play">{steps.map((s) => { const said = notes.filter((n) => n.step_id === s.id); return <li key={s.id} className={s.id === next?.id && live ? 'is-next' : undefined}>
             <span className="pc-play-mark">{s.state === 'done' ? <Icon name="check" label="Done" /> : s.state === 'skipped' ? <Icon name="close" label="Skipped" /> : <span>{s.position}</span>}</span>
-            <div className="pc-play-body"><button type="button" className="pc-play-title" onClick={() => pick(s.id)}>{s.title}</button>
+            <div className="pc-play-body"><strong>{s.title}</strong>
               {s.state === 'open' && s.how && <p>{s.how}</p>}{s.source && <Cite s={s.source} />}
               <div className="pc-play-line">{s.state === 'open' ? <>{s.late ? <Status tone="bad">Late since {formatDate(s.due_on)}</Status> : s.due_on === d.today && live ? <Status tone="warn">Today</Status> : <span>Due {formatDate(s.due_on)}</span>}<span>{s.owner ?? 'Nobody'}</span>{s.check && <span>Finishes by itself</span>}</> : s.state === 'skipped' ? <span>Skipped by {s.done_by_name}, {formatDate(s.done_at)}: {s.skip_reason}</span> : <span>{s.by_itself ? 'Finished by itself' : `Done by ${s.done_by_name}`}, {formatDate(s.done_at)}</span>}</div>
               {s.proof && <p className="pc-text">{s.proof}</p>}{said.map((n) => <NoteLine key={n.id} n={n} />)}</div>
-            {works && s.state === 'open' && <div className="pc-play-do">{s.goes_to && <Go to={s.goes_to}>Open page</Go>}{!s.auto && <Button size="small" aria-label={`Done: ${s.title}`} onClick={() => pick(s.id)}>Done</Button>}</div>}
+            <div className="pc-play-do">{works && s.state === 'open' && s.goes_to && <Go to={s.goes_to}>Open page</Go>}{works && s.state === 'open' && !s.auto ? <Button size="small" aria-label={`Mark as done: ${s.title}`} onClick={() => pick(s.id)}>Mark as done</Button> : <Button size="small" aria-label={`Details: ${s.title}`} onClick={() => pick(s.id)}>Details</Button>}</div>
           </li>; })}</ol>
           <Section title="Notes">{notes.filter((n) => !n.step_id).map((n) => <NoteLine key={n.id} n={n} />)}{works ? <NoteForm root={root} step={null} /> : !notes.some((n) => !n.step_id) && <p>No notes.</p>}</Section>
         </Columns>

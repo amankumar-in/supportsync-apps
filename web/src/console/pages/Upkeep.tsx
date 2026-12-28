@@ -6,9 +6,9 @@ import { useRef, useState, type ReactNode } from 'react';
 import { count, formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Fold, Notice, Page, Section, Status } from '../../ui/Page';
+import { Fold, Notice, Page, Section } from '../../ui/Page';
 import { capi, errorText, useConsole, type ConsoleOption } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 
@@ -36,19 +36,20 @@ export function UpkeepPage() {
     } catch (e) { setRefused({ list, why: errorText(e) }); } finally { running.current = false; setLoading(null); }
   };
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title="Upkeep" subtitle={query.data && !query.data.in_use ? 'No agency uses this yet. Downloads and reminders start when one does.' : undefined} />
       <Problem error={problem ?? (open ? null : refused?.why)} />
       <QueryState query={query}>{(d) => {
         const name = (id: string | null) => d.owners.find((o) => o.value === id)?.label ?? 'Not chosen'; const oig = d.lists.find((l) => l.list === 'oig'); const job = d.jobs.find((j) => j.key === open);
         const rows: Job[] = oig?.automatic && d.in_use && !d.jobs.some((j) => j.key === 'oig_file') ? [...d.jobs, { key: 'oig_auto', title: 'Load the newest OIG list', every: null, link: null, owner_id: null, backup_id: null, due_on: null, last_done_on: oig.loaded_at, last_done_by: oig.loaded_by, list: null, sets: null, missed: '', late: false, itself: true }] : d.jobs;
         return <>
-          <DataTable<Job> rowKey="key" pagination={false} scroll={{ x: 'max-content' }} cards={['Due', 'Owner', 'Backup']} dataSource={rows} opens={{ when: (j) => !j.itself, run: (j) => { setRefused(null); setOpen(j.key); } }} locale={{ emptyText: 'No jobs' }} columns={[
+          <ListName name="Upkeep" count={d.jobs.length} />
+          <ListCard><DataTable<Job> rowKey="key" pagination={false} scroll={{ x: 'max-content' }} cards={['Due', 'Owner', 'Backup']} dataSource={rows} opens={{ when: (j) => !j.itself, run: (j) => { setRefused(null); setOpen(j.key); } }} locale={{ emptyText: 'No jobs' }} columns={[
             { title: 'Job', render: (_, j) => <><strong>{j.title}</strong><div className="pc-quiet">{j.itself ? 'Nothing to do. We’ll add a job here if a download fails.' : often(j)}</div></> },
             { title: 'Owner', render: (_, j) => (j.itself ? '' : name(j.owner_id)) }, { title: 'Backup', render: (_, j) => (j.itself ? '' : name(j.backup_id)) },
             { title: 'Due', render: (_, j) => (j.itself ? <Status tone="good">Automatic</Status> : j.late ? <Status tone="bad">Late since {formatDate(j.due_on)}</Status> : j.due_on === d.today ? <Status tone="warn">Today</Status> : formatDate(j.due_on)) },
             { title: 'Last done', render: (_, j) => (j.last_done_on ? <>{formatDate(j.last_done_on)}{j.last_done_by && <div className="pc-quiet">{j.last_done_by}</div>}</> : 'Never') },
-          ]} />
+          ]} /></ListCard>
           <Section title="Lists">
             <DataTable<List> rowKey="list" pagination={false} scroll={{ x: 'max-content' }} cards={['State', 'List date', 'Records']} dataSource={d.lists} opens={null} columns={[
               { title: 'List', render: (_, l) => <><strong>{l.title}</strong>{l.problem && <div className="pc-quiet">{l.problem}</div>}</> },

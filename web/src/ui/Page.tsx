@@ -140,6 +140,8 @@ export const Count = ({ n, tone }: { n: number; tone?: 'fresh' | 'late' }) => <s
 export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'none';
 /** Status in words on a tint, one per item. good: finished or fine. info: moving, nothing to do. warn: needs attention soon, or not finished. bad: an error or late. none: not started or waiting. */
 export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`pg-tag is-${tone}`}>{children}</span>;
+/** The same as a plain word, for pages of cards (docs/design-rules.md, 14): red only for what is late or went wrong, nothing else has a color. */
+export const Standing = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={tone === 'bad' ? 'pg-tag is-word is-bad' : 'pg-tag is-word'}>{children}</span>;
 
 /** Level one of a page: the state in plain words, why, and the one thing to do. Late work gets the `late` icon, never a ticked box. */
 export function Lead({ icon, tone, title, children, actions }: { icon: IconName; tone?: 'bad' | 'warn' | 'good' | 'here'; title: ReactNode; children?: ReactNode; actions?: ReactNode }) {

@@ -5,9 +5,9 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { Columns, Facts, MoreActions, Notice, Nothing, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, MoreActions, Notice, Nothing, Page, Section, Side } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, QueryState, Status } from '../bits';
 import { ReasonModal } from '../ReasonModal';
 import { useSave } from '../useSave';
 import { AskModal, EditModal, FactDrawer, GapModal, NotNowModal, QuestionModal, ScoreModal, StepModal, StopModal } from './StateForms';
@@ -26,7 +26,7 @@ export function StatePage() {
   const { save, busy, problem, clear } = useSave(); const [params, setParams] = useSearchParams(); const [open, setOpen] = useState<Open>(null); const close = () => setOpen(null); const tab = params.get('tab') ?? 'programs'; const show = (t: string) => setParams(t === 'programs' ? {} : { tab: t }, { replace: true });
   const move = (m: Move) => { clear(); if (m.back) setOpen({ back: m }); else void save(`${root}/stage`, 'POST', { to: m.to }, 'Stage changed'); };
   return (
-    <Page>
+    <Page cards sheet>
       <QueryState query={query}>{(d) => {
         const free = may && !d.waiting; const works = free && !d.base; const forward = d.moves.find((m) => !m.back); const lacks = d.gate ? d.gate.missing.map((m) => m.text) : forward?.missing ?? []; const stopped = d.gate?.missing.some((m) => m.text.startsWith('This stops it')); const gateName = d.gate && `gate ${d.gate.key.toUpperCase()}`; const programs = [...new Set(d.facts.map((f) => f.program))];
         // The one solid button is the next stage. At a gate it asks a second person; while something is missing it cannot be pressed, and the notice says what.

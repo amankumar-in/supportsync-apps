@@ -1,9 +1,9 @@
 // How long an agency has been in onboarding, whom the days waited for, when it will go live, and the list of what waits for the agency.
 import { App, Button } from 'antd';
 import { count, formatDate } from '../../lib/format';
-import { Facts, Fold, Nothing, Section, Status } from '../../ui/Page';
+import { Facts, Fold, Nothing, Section } from '../../ui/Page';
 import { useConsole } from '../api';
-import { QueryState } from '../bits';
+import { QueryState, Status } from '../bits';
 
 type Holder = 'agency' | 'supportsync' | 'other' | 'hold' | 'none';
 interface Clock { status: string; startedOn: string; targetOn: string | null; days: number; split: { agency: number; supportsync: number; other: number; hold: number; counted: number; from: string | null }; before: number; now: { party: Holder; title: string | null; since: string } | null; forecast: { on: string | null; late: number; risk: boolean; why: string }; waits: Array<{ party: Holder; title: string | null; from: string; to: string | null; days: number }> }

@@ -2,9 +2,9 @@
 import { Drawer, Select, Space } from 'antd';
 import { useState } from 'react';
 import { DataTable } from '../../platform/DataTable';
-import { Status, type Tone } from '../../ui/Page';
+import { type Tone } from '../../ui/Page';
 import { useConsole } from '../api';
-import { QueryState } from '../bits';
+import { QueryState, Status } from '../bits';
 
 interface Row { id: string; sectionLabel: string; label: string; what: 'Added' | 'Changed' | 'Removed'; lines: string[] }
 const TONE: Record<Row['what'], Tone> = { Added: 'good', Changed: 'info', Removed: 'warn' };

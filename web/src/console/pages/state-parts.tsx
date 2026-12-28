@@ -1,5 +1,6 @@
 // What the pages about new states share: the stages and how sure a fact is, in words. Precedent: the stage tags of Salesforce's opportunities.
-import { Status, type Tone } from '../../ui/Page';
+import { type Tone } from '../../ui/Page';
+import { Status } from '../bits';
 
 export type Stage = 'watching' | 'researching' | 'decision' | 'building' | 'practice' | 'pilot' | 'open' | 'not_now';
 export type Certainty = 'read' | 'excerpt' | 'unconfirmed'; export type GapKind = 'carries' | 'setting' | 'rebuild'; export type Whom = 'state' | 'plan' | 'agency' | 'lawyer';

@@ -6,10 +6,11 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { STATE_NAMES } from '../../lib/us-states';
 import { DataTable } from '../../platform/DataTable';
-import { Choose, searchBox } from '../../ui/Choose';
-import { Page, Section, Status } from '../../ui/Page';
+import { searchBox } from '../../ui/Choose';
+import { ListViews } from '../../ui/ListBar';
+import { Page, Section } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, ListCard, QueryState, Status } from '../bits';
 import { ReasonModal } from '../ReasonModal';
 import { useSave } from '../useSave';
 import { FindingDrawer, UseModal, type Finding } from './StateFindings';
@@ -25,16 +26,16 @@ export function StatesPage() {
   const query = useConsole<List>(['states'], ROOT); const { data: me } = useOperator(); const may = Boolean(me?.keys.includes('readiness.manage') && !me.scopeAgencyId); const [params, setParams] = useSearchParams(); const go = useNavigate(); const { save, busy, problem, clear } = useSave();
   const lookout = params.get('view') === 'lookout'; const [adding, setAdding] = useState(false); const [page, setPage] = useState<Watch | 'new' | null>(null); const [found, setFound] = useState<Watch | null>(null); const [using, setUsing] = useState<Finding | null>(null); const [closing, setClosing] = useState<Finding | null>(null);
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title="States" actions={may && (lookout ? <Button type="primary" onClick={() => setPage('new')}>Add a page</Button> : <Button type="primary" onClick={() => setAdding(true)}>Add state</Button>)} />
       {!closing && <Problem error={problem} />}
       <QueryState query={query}>{(d) => <>
-        <div className="ss-gap-bottom"><Choose<'states' | 'lookout'> view label="Show" value={lookout ? 'lookout' : 'states'} onChange={(v) => setParams(v === 'states' ? {} : { view: v }, { replace: true })} options={[{ value: 'states', label: 'States' }, { value: 'lookout', label: d.findings.length ? `Lookout (${d.findings.length})` : 'Lookout' }]} /></div>
-        {!lookout && <DataTable<Row> rowKey="code" pagination={false} scroll={{ x: 'max-content' }} cards={['Stage', 'Score', 'Next step']} dataSource={d.states} opens={{ to: (s) => `/console/states/${s.code}` }} locale={{ emptyText: 'No states' }} columns={[
+        <ListViews label="States" items={[{ key: 'states', label: 'States', count: d.states.length, on: !lookout, onPick: () => setParams({}, { replace: true }) }, { key: 'lookout', label: 'Lookout', count: d.findings.length || undefined, on: lookout, onPick: () => setParams({ view: 'lookout' }, { replace: true }) }]} />
+        {!lookout && <ListCard><DataTable<Row> rowKey="code" pagination={false} scroll={{ x: 'max-content' }} cards={['Stage', 'Score', 'Next step']} dataSource={d.states} opens={{ to: (s) => `/console/states/${s.code}` }} locale={{ emptyText: 'No states' }} columns={[
           { title: 'State', render: (_, s) => <strong>{s.name}</strong> }, { title: 'Stage', render: (_, s) => <Space orientation="vertical" size={2}><StageTag stage={s.stage} />{s.waits && <Status tone="info">Waiting for a decision</Status>}</Space> },
           { title: 'Score', render: (_, s) => (s.score ? <>{s.score.points} of {s.score.of}{s.score.first && <div className="pc-quiet">First judgment</div>}</> : s.base ? '' : quiet('Not scored')) }, { title: 'Not known', align: 'right', render: (_, s) => s.score?.unknown ?? '' },
           { title: 'Next step', render: (_, s) => s.next ?? '' }, { title: 'Owner', render: (_, s) => s.owner ?? (s.base ? '' : quiet('Nobody')) }, { title: 'Look again', render: (_, s) => (s.again ? s.againDue ? <Status tone="warn">{formatDate(s.again)}</Status> : formatDate(s.again) : '') },
-        ]} />}
+        ]} /></ListCard>}
         {lookout && <>
           {d.findings.length > 0 && <Section title="Openings to sort" count={d.findings.length}><DataTable<Finding> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} cards={['Found']} dataSource={d.findings} opens={may ? { run: (f) => setUsing(f) } : null} columns={[
             { title: 'Opening', render: (_, f) => <><strong>{f.title}</strong><div className="pc-quiet">{f.what}</div></> }, { title: 'State', render: (_, f) => (f.us_state ? STATE_NAMES[f.us_state] : '') }, { title: 'Source', render: (_, f) => <>{f.source_link ? <a href={f.source_link} target="_blank" rel="noopener noreferrer">{f.source_title}</a> : f.source_title}<div className="pc-quiet">{f.publisher}{f.certainty === 'excerpt' && ', excerpt only'}</div></> },
@@ -43,7 +44,7 @@ export function StatesPage() {
           <Section title="Pages to watch" count={d.watches.length}><DataTable<Watch> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} cards={['Next look', 'Who looks']} dataSource={d.watches} opens={may ? { run: (w) => setPage(w) } : null} locale={{ emptyText: 'No pages' }} columns={[
             { title: 'Page', render: (_, w) => <><a href={w.link} target="_blank" rel="noopener noreferrer">{w.title}</a><div className="pc-quiet">{w.publisher}</div></> }, { title: 'State', render: (_, w) => (w.usState ? STATE_NAMES[w.usState] : 'All') }, { title: 'Who looks', render: (_, w) => w.owner ?? quiet('Nobody') }, { title: 'How often', render: (_, w) => `Every ${count(w.every, 'day')}` },
             { title: 'Last looked', render: (_, w) => (w.lastOn ? <>{formatDate(w.lastOn)}<div className="pc-quiet">{w.lastBy}, {w.lastResult === 'change' ? 'found something' : 'nothing new'}</div></> : 'Never') }, { title: 'Next look', render: (_, w) => (w.late ? <Status tone="bad">Late since {formatDate(w.due)}</Status> : w.due === d.today ? <Status tone="warn">Today</Status> : formatDate(w.due)) },
-            ...(may ? [{ title: 'Result', render: (_: unknown, w: Watch) => <Space orientation="vertical" size={0}><Button data-saves size="small" disabled={busy} aria-label={`Nothing new, ${w.title}`} onClick={() => void save(`/api/console/rule-changes/sources/${w.id}/nothing`, 'POST', {}, 'Saved')}>Nothing new</Button><Button size="small" aria-label={`Found something, ${w.title}`} onClick={() => setFound(w)}>Found something</Button></Space> }] : []),
+            ...(may ? [{ title: 'Result', render: (_: unknown, w: Watch) => <Space><Button data-saves size="small" disabled={busy} aria-label={`Nothing new, ${w.title}`} onClick={() => void save(`/api/console/rule-changes/sources/${w.id}/nothing`, 'POST', {}, 'Saved')}>Nothing new</Button><Button size="small" aria-label={`Found something, ${w.title}`} onClick={() => setFound(w)}>Found something</Button></Space> }] : []),
           ]} /></Section>
         </>}
         {adding && <AddState d={d} onClose={() => setAdding(false)} onSaved={(code) => go(`/console/states/${code}`)} />}

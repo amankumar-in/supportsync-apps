@@ -6,9 +6,9 @@ import { Link, useParams } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Columns, Facts, Notice, Nothing, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Notice, Nothing, Page, Section, Side } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 
@@ -34,7 +34,7 @@ export function PlanProfilePage() {
   const { key = '' } = useParams(); const root = `/api/console/plan-profiles/${key}`; const query = useConsole<Profile>(['plan-profiles', key], root); const { data: me } = useOperator(); const may = Boolean(me?.keys.includes('readiness.manage') && !me.scopeAgencyId);
   const { save, busy, problem } = useSave(); const [rule, setRule] = useState<{ program: string; key: string } | null>(null); const [entering, setEntering] = useState<Partial<Value> | null>(null); const [handing, setHanding] = useState(false); const [contact, setContact] = useState<Contact | 'new' | null>(null); const [adding, setAdding] = useState(false); const [undo, setUndo] = useState<Handout | null>(null);
   return (
-    <Page>
+    <Page cards sheet>
       <QueryState query={query}>{(d) => {
         const shown = rule && d.values.find((v) => v.program === rule.program && v.key === rule.key); const waiting = d.versions.filter((v) => v.waits).length; const other = d.kind === 'plan' ? 'Counties' : 'Health plans';
         return <>

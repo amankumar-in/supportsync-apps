@@ -6,9 +6,9 @@ import { Link } from 'react-router';
 import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Facts, Notice, Page, Section, Status } from '../../ui/Page';
+import { Facts, Notice, Page, Panel, Section } from '../../ui/Page';
 import { capi, errorText, useConsole, useOperator } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
 import { useSave } from '../useSave';
 import { CopyLink } from './NewAgencyPage';
 
@@ -25,19 +25,20 @@ export function PeoplePage() {
   // The words that were looked for stay on this page: they are in no address and no history of the browser.
   const find = async (text: string) => { const turn = ++asked.current; setBusy(true); setProblem(null); try { const r = await capi<{ people: Person[]; more: boolean }>('/api/console/people/search', { json: { text } }); if (turn === asked.current) setFound(r); } catch (e) { if (turn === asked.current) { setFound(null); setProblem(errorText(e)); } } finally { if (turn === asked.current) setBusy(false); } };
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title="Find a person" />
-      <Form form={form} className="pc-find" onFinish={(v) => void find(v.text)}>
+      <ListName name="Find a person" />
+      <Panel><Form form={form} className="pc-find" onFinish={(v) => void find(v.text)}>
         <Form.Item name="text" rules={[{ required: true, whitespace: true, message: 'Name or email is required.' }]}><Input type="search" size="large" autoFocus allowClear autoComplete="off" spellCheck={false} maxLength={200} aria-label="Name or email of a staff member" placeholder="Staff name or whole email address" /></Form.Item>
         <Button type="primary" size="large" htmlType="submit" loading={busy}>Find</Button>
-      </Form>
+      </Form></Panel>
       <Problem error={problem} />
       {found && <>
         {found.more && <Notice of={[{ tone: 'info', title: `Only the first ${found.people.length} are shown`, why: 'Enter more of the name, or the email address.' }]} />}
-        <DataTable<Person> rowKey={(p) => p.agencyId + p.userId} pagination={false} scroll={{ x: 'max-content' }} cards={['State', 'Agency', 'Role']} dataSource={found.people} opens={{ run: setOpen }} locale={{ emptyText: 'No staff account found' }} columns={[
+        <ListCard><DataTable<Person> rowKey={(p) => p.agencyId + p.userId} pagination={false} scroll={{ x: 'max-content' }} cards={['State', 'Agency', 'Role']} dataSource={found.people} opens={{ run: setOpen }} locale={{ emptyText: 'No staff account found' }} columns={[
           { title: 'Name', render: (_, p) => <><strong>{p.name}</strong><div className="pc-quiet">{p.email}</div></> }, { title: 'Agency', dataIndex: 'agency' }, { title: 'Role', dataIndex: 'role' }, { title: 'State', render: (_, p) => <Standing p={p} /> },
           { title: 'Last sign-in', render: (_, p) => (p.lastSignIn ? formatDate(p.lastSignIn) : 'Never') }, { title: 'Two-step', render: (_, p) => (p.twoStep ? 'On' : 'Off') },
-        ]} />
+        ]} /></ListCard>
       </>}
       {open && <PersonPanel key={open.agencyId + open.userId} of={open} onChanged={() => { const text = form.getFieldValue('text') as string | undefined; if (text) void find(text); }} onClose={() => setOpen(null)} />}
     </Page>

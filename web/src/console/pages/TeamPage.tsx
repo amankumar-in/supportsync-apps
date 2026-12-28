@@ -1,15 +1,16 @@
 // Who covers while somebody is away, the roles that fill an Operator's permissions, and what is risky about who holds what.
 // Precedents: Stripe's team roles, Google Workspace's pre-built admin roles, PagerDuty's overrides.
-import { Button, Checkbox, Drawer, Form, Input, Modal, Select, Tabs } from 'antd';
+import { Button, Checkbox, Drawer, Form, Input, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, Page, Section, Status } from '../../ui/Page';
+import { ListViews } from '../../ui/ListBar';
+import { Facts, Page, Section } from '../../ui/Page';
 import { useConsole, type ConsoleOption } from '../api';
-import { PageHead, Problem, QueryState } from '../bits';
+import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 
@@ -24,12 +25,12 @@ export const useTeam = (enabled = true) => useConsole<Team>(['team'], ROOT, { en
 export function TeamPage() {
   const query = useTeam(); const [params, setParams] = useSearchParams(); const d = query.data; const tab = d?.manage ? params.get('tab') ?? 'cover' : 'cover'; const [role, setRole] = useState<Role | 'new' | null>(null); const [away, setAway] = useState(false); const waiting = d?.risks.filter((r) => !r.accepted).length ?? 0;
   return (
-    <Page>
+    <Page cards sheet className="lk">
       <PageHead title={d && !d.manage ? 'Cover' : 'Roles and cover'} actions={d && (tab === 'cover' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAway(true)}>Add cover</Button> : tab === 'roles' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setRole('new')}>New role</Button> : undefined)} />
       <QueryState query={query}>{(t) => <>
-        {t.manage ? <Tabs activeKey={tab} onChange={(k) => setParams(k === 'cover' ? {} : { tab: k }, { replace: true })} destroyOnHidden items={[
-          { key: 'cover', label: 'Cover', children: <Cover t={t} /> }, { key: 'roles', label: 'Roles', children: <Roles t={t} onOpen={setRole} /> }, { key: 'risks', label: waiting ? `Risks (${waiting})` : 'Risks', children: <Risks t={t} /> },
-        ]} /> : <Cover t={t} />}
+        {t.manage && <ListViews label="Roles and cover" items={[{ key: 'cover', label: 'Cover' }, { key: 'roles', label: 'Roles' }, { key: 'risks', label: 'Risks', count: waiting || undefined }].map((v) => ({ ...v, on: tab === v.key, onPick: () => setParams(v.key === 'cover' ? {} : { tab: v.key }, { replace: true }) }))} />}
+        {!t.manage && <ListName name="Cover" />}
+        {tab === 'roles' ? <Roles t={t} onOpen={setRole} /> : tab === 'risks' ? <Risks t={t} /> : <Cover t={t} />}
         {away && <AddCover t={t} onClose={() => setAway(false)} />}
         {role && <RoleDrawer key={role === 'new' ? 'new' : role.key} value={role === 'new' ? null : role} keys={t.keys} onClose={() => setRole(null)} />}
       </>}</QueryState>
@@ -39,12 +40,12 @@ export function TeamPage() {
 
 function Cover({ t }: { t: Team }) {
   const { save, busy, problem } = useSave();
-  return <><Problem error={problem} /><DataTable<Away> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} opens={null} dataSource={t.away} cards={['Covered by', 'Away', 'Cannot settle']} locale={{ emptyText: 'Nobody is away' }} columns={[
+  return <><Problem error={problem} /><ListCard><DataTable<Away> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} opens={null} dataSource={t.away} cards={['Covered by', 'Away', 'Cannot settle']} locale={{ emptyText: 'Nobody is away' }} columns={[
     { title: 'Operator', render: (_, w) => <strong>{w.name}</strong> }, { title: 'Covered by', dataIndex: 'cover' }, { title: 'Away', render: (_, w) => <>{formatDate(w.from_on)} to {formatDate(w.to_on)}{w.now && <> <Status tone="info">Now</Status></>}</> },
     // Cover gives no permission, so what stays undone is said here before the person leaves.
     { title: 'Cannot settle', render: (_, w) => <div className="pc-wrap">{w.lacks.length ? w.lacks.join('; ') : 'Nothing'}</div> },
     { title: '', key: 'do', align: 'right', render: (_, w) => w.may && <Button size="small" disabled={busy} aria-label={`End cover for ${w.name}`} onClick={() => void save(`${ROOT}/away/${w.id}`, 'DELETE', undefined, 'Cover ended')}>End cover</Button> },
-  ]} /></>;
+  ]} /></ListCard></>;
 }
 function AddCover({ t, onClose }: { t: Team; onClose: () => void }) {
   const [form] = Form.useForm(); const { save, busy, problem } = useSave(); const who = Form.useWatch('user_id', form) as string | undefined;
@@ -59,9 +60,9 @@ function AddCover({ t, onClose }: { t: Team; onClose: () => void }) {
 function Roles({ t, onOpen }: { t: Team; onOpen: (r: Role) => void }) {
   const navigate = useNavigate(); const total = Object.keys(t.keys).length;
   return <>
-    <DataTable<Role> rowKey="key" pagination={false} scroll={{ x: 'max-content' }} opens={{ run: onOpen }} dataSource={t.roles} cards={['Permissions', 'Operators']} columns={[
+    <ListCard><DataTable<Role> rowKey="key" pagination={false} scroll={{ x: 'max-content' }} opens={{ run: onOpen }} dataSource={t.roles} cards={['Permissions', 'Operators']} columns={[
       { title: 'Role', render: (_, r) => <><strong>{r.name}</strong>{r.own && <div className="pc-quiet">Your own</div>}</> }, { title: 'Permissions', render: (_, r) => (r.admin ? 'All, as administrator' : r.keys.length ? `${r.keys.length} of ${total}` : 'Only looks') }, { title: 'Operators', render: (_, r) => r.people.join(', ') },
-    ]} />
+    ]} /></ListCard>
     <Section title="Operators" count={t.operators.length}>
       <DataTable<Person> rowKey="user_id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} opens={{ run: (p) => void navigate(`/console/operators?id=${encodeURIComponent(p.user_id)}`) }} dataSource={t.operators} cards={['Role', 'Compared with the role', 'Last used']} columns={[
         { title: 'Name', render: (_, p) => <><strong>{p.name}</strong>{(p.agency || !p.open) && <div className="pc-quiet">{p.open ? `Only ${p.agency}` : 'Account ended'}</div>}</> }, { title: 'Role', render: (_, p) => p.role ?? 'None' },
