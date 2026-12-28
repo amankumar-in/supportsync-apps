@@ -201,7 +201,9 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 
 /* The inbox's rows are one white sheet on the gray ground, as on every list. */
 .sg-inbox .dx-sheet, .dt-inbox .dx-sheet { padding: var(--ss-4) var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-@media (max-width: 600px) { .sg-inbox .dx-sheet, .dt-inbox .dx-sheet { padding: 0; border-radius: 0; background: none; box-shadow: none; } .sg-inbox .dx-sheet thead, .dt-inbox .dx-sheet thead { display: none; } }
+@media (max-width: 600px) { .sg-inbox .dx-sheet, .dt-inbox .dx-sheet { padding: var(--ss-4) var(--ss-16); } .sg-inbox .dx-sheet thead, .dt-inbox .dx-sheet thead { display: none; }
+  .sg-inbox .dx-sheet > .pg-notice:first-child { margin: var(--ss-12) 0; }
+  .sg-inbox .dx-sheet .ant-table-tbody > tr:not(:last-child) > td, .dt-inbox .dx-sheet .ant-table-tbody > tr:not(:last-child) > td { border-bottom: 1px solid var(--ss-line); border-radius: 0; } }
 /* The view chips stand in the head's one row, level with search and Filter. */
 .sg-inbox .ss-list-toolbar > .ml-tools, .dt-inbox .ss-list-toolbar > .ml-tools { margin-bottom: 0; }
 .sg-dates { display: grid; grid-template-columns: var(--ss-cols-halves-end); align-items: end; gap: var(--ss-8); max-width: var(--ss-w-560); padding: var(--ss-12) 0; }

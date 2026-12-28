@@ -8,7 +8,7 @@
 .dm-words > p[data-kind='bullet']::before { content: '•'; position: absolute; inset-inline-start: 6px; }
 .dm-words > p[data-kind='break'] { min-height: 0; height: 0; margin: var(--ss-16) 0; border-top: 1px dashed var(--ss-line); }
 .dm-chip { display: inline; padding: var(--ss-1) var(--ss-8); border-radius: var(--ss-radius-mark); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-body); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.dm-chip.is-part { background: var(--ss-warn-bg); }
+.dm-chip.is-part { background: var(--ss-warn-bg); white-space: nowrap; }
 /* A field that does not exist: the letter would print a hole there. */
 .dm-chip.is-wrong { background: var(--ss-bad-bg); color: var(--ss-bad); text-decoration: underline wavy; }
 .dm-chip button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: start; }
@@ -28,3 +28,9 @@
 @media (max-width: 600px) { .dm.is-plain { flex-direction: column; align-items: stretch; } .dm-put.ant-select { width: auto; } }
 .dm-columns { display: grid; gap: var(--ss-8); justify-items: start; }
 .dm-column { display: grid; grid-template-columns: var(--ss-cols-halves-end); gap: var(--ss-8); width: 100%; }
+/* The finished letter, as the member reads it. */
+.dm-read { max-width: var(--ss-w-640); }
+.dm-read p, .dm-read h3 { margin: 0 0 var(--ss-12); overflow-wrap: anywhere; }
+.dm-read p.is-near { margin-bottom: var(--ss-2); }
+.dm-read h3 { margin-top: var(--ss-16); color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
+.dm-read .is-unwritten { padding: var(--ss-8) var(--ss-12); border: 1px dashed var(--ss-line); border-radius: var(--ss-radius-mark); color: var(--ant-color-text-secondary); }

@@ -3,9 +3,9 @@
 import { historyItem } from '../../../platform/FieldValue';
 import { count } from '../../../lib/format';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
+import { App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { act } from '../../../lib/act';
 import { api, ApiError } from '../../../lib/api';
@@ -24,6 +24,7 @@ import { PdfPages } from '../PdfPages';
 import { SendManyDrawer } from '../sign/SigningDialogs';
 import { ApproveTemplate } from '../../../shell/TemplateApproval';
 import { approvalOf, KINDS, STATUS } from './TemplatesPage';
+import '../../../styles/documents-merge.css';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
 interface Template { id: string; name: string; kind: string; status: string; folder: string | null; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; consent_type: string | null; approved_at: string | null; approved_by: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null; program_ids: string[] | null; role_ids: string[] | null }
@@ -65,7 +66,7 @@ export function TemplatePage() {
   useEffect(() => { const timer = setTimeout(() => setShown(t?.body ?? ''), 500); return () => clearTimeout(timer); }, [t?.body]);
   const preview = useQuery({
     queryKey: ['template-preview', id, shown, member], retry: false, enabled: Boolean(shown) && t?.kind !== 'pdf_form',
-    queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }>; stops: string | null; unknown: string[] }>('/api/documents/templates/preview', { json: { body: shown, member_id: member, sample: !member } }),
+    queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }>; stops: string | null; unknown: string[]; unwritten: string[] }>('/api/documents/templates/preview', { json: { body: shown, member_id: member, sample: !member } }),
   });
 
   const filed = useQuery({ queryKey: ['template-folders'], enabled: editable, queryFn: () => api<{ records: Array<{ folder: string | null }> }>('/api/o/document_template/query', { json: { pageSize: 200 } }).then((r) => [...new Set(r.records.flatMap((x) => (x.folder ? [x.folder] : [])))].sort((a, b) => a.localeCompare(b))) }); const folders = filed.data ?? [];
@@ -102,7 +103,9 @@ export function TemplatePage() {
       void message.success(starts_on ? `New version starts on ${formatDate(starts_on)}` : 'New version in use');
     } catch (error) { setPublishing(false); setProblem(errorText(error)); if (error instanceof ApiError) setRefused(Object.fromEntries(error.fields.map((f) => [f.path, f.message]))); }
   };
-  const [approving, setApproving] = useState(false); const refreshAll = async () => { await client.invalidateQueries({ queryKey: ['document-template', id] }); await client.invalidateQueries({ queryKey: ['document-template-state', id] }); void client.invalidateQueries({ queryKey: ['document-templates'] }); };
+  const [approving, setApproving] = useState(false); const [view, setView] = useState<'read' | 'edit'>();
+  const unwritten = preview.data?.unwritten ?? [];
+  const toWrite = unwritten.length ? `Nothing is written under ${unwritten.map((p) => `“${p}”`).join(' and ')}. Whoever sends this letter has to write it.` : ''; const refreshAll = async () => { await client.invalidateQueries({ queryKey: ['document-template', id] }); await client.invalidateQueries({ queryKey: ['document-template-state', id] }); void client.invalidateQueries({ queryKey: ['document-templates'] }); };
   const discard = async () => { try { await act('discard_document_template_draft', { template_id: id }); setDraft({}); await client.invalidateQueries({ queryKey: ['document-template-state', id] }); void message.success('Draft discarded'); } catch (error) { setProblem(errorText(error)); } };
 
   if (q.isLoading || state.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
@@ -143,19 +146,19 @@ export function TemplatePage() {
             {beside && next && !dirty ? <Button type="primary" onClick={() => setPublishing(true)}>Publish</Button> : t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : dirty && <Button type="primary" loading={busy} onClick={() => void save(draft, beside ? 'Draft saved' : 'Template saved')}>{beside ? 'Save draft' : 'Save template'}</Button>}
           </>
         ) : <MoreActions items={[historyItem('document_template', id!)]} />} />
-      <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }, unapproved && { tone: 'warn', title: next ? 'This draft is not approved for real members' : 'Not approved for real members', action: can('setup.customize') ? <Button data-saves type={t.status === 'active' && !next ? 'primary' : 'default'} onClick={() => setApproving(true)}>Approve</Button> : undefined }]} />
-      {approving && <ApproveTemplate template={{ template_id: t.id, name: t.name, language: t.language ?? 'English', can_approve: true }} draft={Boolean(next)} onClose={(done) => { setApproving(false); if (done) void refreshAll(); }} />}
+      <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }, unapproved && { tone: 'warn', title: next ? 'This draft is not approved for real members' : 'Not approved for real members', why: toWrite || undefined, action: can('setup.customize') ? <Button data-saves type={t.status === 'active' && !next && !toWrite ? 'primary' : 'default'} onClick={() => setApproving(true)}>Approve</Button> : undefined }]} />
+      {approving && <ApproveTemplate template={{ template_id: t.id, name: t.name, language: t.language ?? 'English', can_approve: true }} draft={Boolean(next)} unwritten={toWrite} onClose={(done) => { setApproving(false); if (done) void refreshAll(); }} />}
       {t.kind === 'pdf_form' ? <Mapping template={t} groups={fields.data ?? []} editable={editable} onBlank={(blank) => void save({ blank_document_id: blank }, 'Form chosen')} onChange={(mapping) => set({ mapping })} /> : (
         <Columns side={(
           <>
-          <Side title="Preview" extra={paper.data && <Button type="link" size="small" onClick={() => setLarge(true)}>Enlarge</Button>}>
+          <Side title="Sample" extra={paper.data && <Button type="link" size="small" onClick={() => setLarge(true)}>See the page</Button>}>
             {can('member.view') && <LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Sample person" />}
             {preview.error ? <p className="dx-problem" role="alert">{errorText(preview.error)}</p> : preview.data ? (
               <>
                 {stops && <p className="dx-problem" role="alert">{t.status === 'active' && !next && !dirty ? 'To correct' : 'Before this template can be in use'}: {stops}</p>}
                 {preview.data.held.length > 0 && <p className="dx-problem">Not printed: {preview.data.held.map((h) => h.field).join(', ')}. {preview.data.held[0]!.reason}</p>}
                 {member && preview.data.missing.length > 0 && <p className="dx-quiet">Not on file: {preview.data.missing.join(', ')}</p>}
-                {paper.data ? <PdfPages data={paper.data} className="dx-template-paper" reader={false} zoom={1} /> : paper.error ? <p className="dx-problem" role="alert">{errorText(paper.error)}</p> : <Skeleton active />}
+                {paper.error && <p className="dx-problem" role="alert">{errorText(paper.error)}</p>}
               </>
             ) : <p className="dx-quiet">{shown ? 'Loading' : 'No text yet'}</p>}
           </Side>
@@ -164,11 +167,14 @@ export function TemplatePage() {
           {state.data && state.data.versions.length > 0 && <Side title="Versions"><ul className="dx-uses">{state.data.versions.map((v) => <li key={v.version}><b>Version {v.version}</b>{v.version === q.data!.version && q.data!.status === 'active' ? ' · In use' : ''}<div className="dx-quiet">From {formatDate(v.created_at)}{v.created_by_name && ` · ${v.created_by_name}`}{editable && v.version !== q.data!.version && <> · <Button type="link" size="small" className="dx-inline" onClick={() => void bringBack(v.version)}>Use this wording</Button></>}</div></li>)}</ul></Side>}
           </>
         )}>
-          <Section title="Template"><Form layout="vertical" disabled={!editable}>
-            <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
-            <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} wrong={stops ? preview.data?.unknown : undefined} /></Form.Item>
-          </Form></Section>
+          <Section title="Text">
+            <Segmented block={false} value={view ?? (t.body && !refused.body ? 'read' : 'edit')} onChange={(v) => setView(v as 'read' | 'edit')} options={[{ value: 'read', label: 'As sent' }, { value: 'edit', label: 'Edit' }]} />
+            {(view ?? (t.body && !refused.body ? 'read' : 'edit')) === 'read'
+              ? <div className="ss-gap-top">{preview.data ? <Finished text={preview.data.text} unwritten={unwritten} /> : preview.error ? <p className="dx-problem" role="alert">{errorText(preview.error)}</p> : <Skeleton active />}</div>
+              : <Form layout="vertical" disabled={!editable} className="ss-gap-top"><Form.Item required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} wrong={stops ? preview.data?.unknown : undefined} /></Form.Item></Form>}
+          </Section>
           <Section title="Settings"><Form layout="vertical" disabled={!editable}>
+            <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
             <Form.Item label="Folder"><AutoComplete allowClear value={t.folder ?? ''} onChange={(v?: string) => set({ folder: v || null })} options={folders.map((f) => ({ value: f }))}><Input maxLength={80} /></AutoComplete></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             {t.kind === 'letter' && <Form.Item label="Used for"><Select allowClear value={t.letter_use ?? undefined} onChange={(v) => set({ letter_use: v ?? null })} options={(picklist('letter_use')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
@@ -276,5 +282,20 @@ function Mapping({ template, groups, editable, onBlank, onChange }: { template: 
           onDragOver={(e) => e.preventDefault()} onDrop={(e) => { const source = e.dataTransfer.getData(DRAG); if (source && editable) { e.preventDefault(); put(b.control, { rule: 'mapped', source }); setPicked(b.control); } }}><title>{row(b.control)?.source ?? b.control}</title></rect>
       ))} />
     </Columns>
+  );
+}
+
+/** The words as the finished letter has them: its headings, its lists, and a marked place where something is still to be written. */
+function Finished({ text, unwritten }: { text: string; unwritten: string[] }) {
+  const plain = (line: string) => line.replace(/^#{1,6}\s+|^\*\*|\*\*$/g, '');
+  return (
+    <div className="dm-read">
+      {text.split('\n').map((line, i, all) => {
+        const l = line.trim(); if (!l || /^([-•*]|---)$/.test(l)) return null;
+        // Lines that belong together, such as an address, stand close; a free line in the text parts them.
+        if (!/^(#{1,6}\s|\*\*[^*]+\*\*$)/.test(l)) return <p key={i} className={all[i + 1]?.trim() ? 'is-near' : undefined}>{plain(l.replace(/^[-*]\s+/, '• '))}</p>;
+        return <Fragment key={i}><h3>{plain(l)}</h3>{unwritten.includes(plain(l).replace(/:$/, '')) && <p className="is-unwritten">To be written for each letter</p>}</Fragment>;
+      })}
+    </div>
   );
 }
