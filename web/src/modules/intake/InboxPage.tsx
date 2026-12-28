@@ -36,17 +36,17 @@ export interface InboxRow {
 interface RestrictedRow { id: string; number: string; status: string; received_at: string; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; owner_id: string | null; late: boolean }
 interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: TimingValues; /** Only for people approved for their tags. */ restricted: RestrictedRow[] }
 
-const VIEWS: Array<{ key: View; label: string; hint: string }> = [
-  { key: 'open', label: 'Open', hint: 'Every referral waiting for a decision' },
+const VIEWS: Array<{ key: View; label: string; title?: string; hint: string }> = [
+  { key: 'open', title: 'Open referrals', label: 'Open', hint: 'Every referral waiting for a decision' },
   { key: 'new', label: 'Unassigned', hint: 'Open referrals without an owner' },
-  { key: 'mine', label: 'Mine', hint: 'Open referrals you own' },
+  { key: 'mine', title: 'My referrals', label: 'Mine', hint: 'Open referrals you own' },
   { key: 'backup', label: 'My backup', hint: 'Open referrals where you are the backup owner' },
-  { key: 'late', label: 'Late', hint: 'Past the acknowledgment date or not opened in time' },
+  { key: 'late', title: 'Late referrals', label: 'Late', hint: 'Past the acknowledgment date or not opened in time' },
   { key: 'waiting', label: 'Pending information', hint: 'Missing details requested from the referrer' },
   { key: 'waitlist', label: 'Waitlist', hint: 'Waiting for a place, highest priority first' },
   { key: 'duplicates', label: 'Possible duplicates', hint: 'Matches another referral or member' },
   { key: 'decided', label: 'Decided', hint: 'Accepted, declined, or marked duplicate' },
-  { key: 'all', label: 'All', hint: 'All incoming referrals' },
+  { key: 'all', title: 'All referrals', label: 'All', hint: 'All incoming referrals' },
   { key: 'restricted', label: 'Restricted', hint: 'Open them one by one, with a reason' },
   { key: 'email', label: 'Email', hint: 'The shared intake mailbox' },
   { key: 'status', label: 'Status for the plan', hint: 'Statuses to record before the monthly return file' },
@@ -107,7 +107,7 @@ export function InboxPage() {
   const show = (key: string) => { setSelected([]); setParams(key === 'open' ? {} : { view: key }); };
   return (
     <Page cards className={phone ? 'ri-page ss-list ls-led' : 'ri-page'}>
-      <ViewHead title="Referral inbox" tabs={false} value={view} onChange={show} views={views.map((v) => ({ key: v.key, name: v.label, count: counts?.[v.key], late: v.key === 'late' }))}
+      <ViewHead title="Referral inbox" tabs={false} value={view} onChange={show} views={views.map((v) => ({ key: v.key, name: v.label, title: v.title, count: counts?.[v.key], late: v.key === 'late' }))}
         actions={<>{can('setup.agency') && inbox.data && <MoreActions items={[{ key: 'timing', label: 'Referral timing', onClick: () => setTiming(true) }]} />}{can('referral.create') && <NewButton words="New referral" onClick={() => setCreating(true)} />}</>} />
       <div className="ri-layout">
         {!phone && <nav className="ri-views" aria-label="Referral views">

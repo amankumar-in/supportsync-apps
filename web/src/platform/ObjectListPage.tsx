@@ -503,7 +503,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const lookSearch = look && !none && (
     <>
       <div className="ss-list-toolbar lk-bar">
-        <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder={wide ? look.search : `Search ${called?.items ?? itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${called?.items ?? def.plural}`} />
+        <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder={wide ? look.search : (called?.items ?? itemsOf(def)).length > 14 ? 'Search' : `Search ${called?.items ?? itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${called?.items ?? def.plural}`} />
         {wide && layoutPick}
         {filterDrop}
         <span className="ls-sort-slot" />

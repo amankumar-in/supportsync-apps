@@ -31,7 +31,7 @@ export function ReferralsOutPage() {
   const rows = pick[view]().filter(fits); const c = work.data?.counts; const services = (picklist('referral_out_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label })); const tab = (key: View, name: string, n?: number, late?: boolean) => ({ key, name, count: n, late });
   return (
     <Page cards className={phone ? 'ss-list ls-led' : undefined}>
-      <ViewHead title="Outgoing referrals" value={view} onChange={(k) => set('tab', k === 'open' ? null : k)} views={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]}
+      <ViewHead title="Outgoing referrals" value={view} onChange={(k) => set('tab', k === 'open' ? null : k)} views={[{ ...tab('open', 'Open', c?.open), title: 'Open referrals' }, tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), { ...tab('closed', 'Closed'), title: 'Closed cases' }]}
         actions={<><MoreActions items={[]}><EnteredInError object="referral_out" /></MoreActions>{can('referral_out.create') && <NewButton words="New referral" onClick={() => set('new', '1')} />}</>} />
       <Panel>
       <div className="ss-list-toolbar">

@@ -36,7 +36,7 @@ export function DirectoryPage() {
   return (
     <Page cards className={phone ? 'ss-list ls-led' : undefined}>
       <ViewHead title="Resource directory" value={tab} onChange={(k) => setParams((p) => { const n = new URLSearchParams(p); if (k === 'find') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true })}
-        views={[{ key: 'find', name: 'Find' }, { key: 'lists', name: 'Lists' }, ...(manage ? [{ key: 'review', name: 'To review', count: waiting || undefined }] : [])]}
+        views={[{ key: 'find', name: 'Find', title: 'Find programs' }, { key: 'lists', name: 'Lists', title: 'Program lists' }, ...(manage ? [{ key: 'review', name: 'To review', count: waiting || undefined }] : [])]}
         actions={<>{items.length > 0 && <MoreActions items={items} />}{manage && (tab === 'lists' ? <NewButton words="New list" onClick={() => setAsk('list')} /> : <NewButton words="New listing" onClick={() => setAsk('new')} />)}</>} />
       {tab === 'find' ? <Find /> : tab === 'lists' ? <Lists manage={manage} /> : <Review />}
       {ask === 'new' && <ListingForm mode="manage" onClose={() => setAsk(null)} onSaved={(id) => navigate(`/directory/${id}`)} />}{ask === 'import' && <StartImport object="resource" onClose={() => setAsk(null)} />}{ask === 'list' && <ListDialog onClose={() => setAsk(null)} />}

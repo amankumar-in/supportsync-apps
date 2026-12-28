@@ -26,7 +26,7 @@ export function QueuePage() {
   const label = (t: Tab, name: string) => ({ key: t, name, count: d?.counts[t] });
   return (
     <Page cards className={phone ? 'ss-list ls-led' : undefined}>
-      <ViewHead title="County referrals" value={tab} onChange={(t) => put({ tab: t })} views={[label('verify', 'To verify'), label('active', 'Active'), label('closed', 'Closed')]}
+      <ViewHead title="County referrals" value={tab} onChange={(t) => put({ tab: t })} views={[label('verify', 'To verify'), { ...label('active', 'Active'), title: 'Active cases' }, { ...label('closed', 'Closed'), title: 'Closed cases' }]}
         actions={<><MoreActions items={[...(can('reports.build') ? [{ key: 'reports', icon: <Icon name="reports" />, label: 'Schedule county reports', onClick: () => setReports(true) }] : []), { key: 'all', icon: <Icon name="table" />, label: 'All fields and export', onClick: () => navigate('/o/county_authorization') }]} />{d?.can_add && <NewButton words="New referral" onClick={() => setAdding(true)} />}</>} />
       <Panel>
       <div className="cy-filters l-flex l-wrap l-g8 ss-gap-bottom">

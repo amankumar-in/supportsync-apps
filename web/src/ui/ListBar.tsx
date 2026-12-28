@@ -12,7 +12,7 @@ import { ActsSlot, NameSlot } from './Frame';
 import { Icon } from './Icon';
 import { Count, Head } from './Page';
 
-export interface ViewChoice { key: string; name: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean; /** What the listed ones add up to, beside the count. */ sum?: string | null }
+export interface ViewChoice { key: string; name: string; /** What the top bar of a phone calls it, where the name alone does not say what is listed. */ title?: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean; /** What the listed ones add up to, beside the count. */ sum?: string | null }
 
 export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: Array<ViewChoice | false | null | undefined>; value: string; onChange?: (key: string) => void; label?: string }) {
   const bar = useContext(NameSlot);
@@ -22,7 +22,7 @@ export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: 
   // A list with one view has nothing to switch: its name is the title.
   const shown = all.length < 2 ? <span className={w(now.name).length > 18 ? 'ls-view is-one is-long' : 'ls-view is-one'}><b>{w(now.name)}</b>{counted(now)}</span> : (
     <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [now.key], onClick: ({ key }) => onChange?.(key), items: all.map((v) => ({ key: v.key, label: <span className="ls-view-line"><span>{w(v.name)}</span>{counted(v)}</span> })) }}>
-      <button type="button" className={w(now.name).length > 18 ? 'ls-view is-long' : 'ls-view'} aria-label={`${label}: ${w(now.name)}`}><b>{w(now.name)}</b>{counted(now)}<Icon name="down" size={12} /></button>
+      <button type="button" className={w(now.title ?? now.name).length > 18 ? 'ls-view is-long' : 'ls-view'} aria-label={`${label}: ${w(now.name)}`}><b>{w(now.title ?? now.name)}</b>{counted(now)}<Icon name="down" size={12} /></button>
     </Dropdown>
   );
   return bar ? createPortal(shown, bar) : shown;
