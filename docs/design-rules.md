@@ -110,7 +110,7 @@ Headings name the thing ("Payments"), not the feature ("Payment management").
 - No access: say it, and who can give it. Do not show a button that is refused afterwards; leave it out, or turn it off with the reason when others on the team can do it.
 
 ## 13. What we decided against
-Floating action buttons. A right column on a list. Sticky footers with buttons (the head has them). Tabs inside tabs. Tabs on a member. Accordions with everything closed. Icons without words, except in the top bar, the text toolbar and `…`.
+Floating action buttons. A right column on a list. Sticky footers with buttons (the head has them). Tabs inside tabs. Tabs on a member. Accordions with everything closed. Icons without words, except in the top bar, the text toolbar, `…`, and the two that everybody knows and that do what they show: the phone that calls and the bubble that writes a message.
 Green banners. Colored side stripes. Capitals for labels. Popups on arrival. Boxes that repeat the status. "View" and "Open" buttons in rows. Tooltips that carry something a person needs.
 
 ## 14. A page of cards
@@ -128,8 +128,13 @@ A member has eighteen places (`lib/member-places.ts`): Overview; Assessments, Ca
 - They stand in a list at the left, always in view, on a phone behind one line that names the place that is open. Two lists of words side by side are two menus, so on a record with places the app's own menu stands as its rail of icons (`Frame rest`, as HubSpot does); the button in the top bar brings it back whole and is remembered for such pages.
 - **Coral is for one thing**: the step that waits. The open place, links, buttons in words and the signs of rows are ink and gray, and notices are a row of a card under the next step. A person in danger is a white card with a red sign and one red button, and the next step's button is quiet while it stands. On a phone the band is white, and the head's buttons are small gray pills. Each says in a word how it stands ("In progress", "1 late", "Until Jun 3"); a place without news says nothing. The words come from the server in one answer (`casework/places.ts`), and only what the person may see has one.
 - **A place is one page**: its title, the round help button, and its own main button at the right (`PlaceActions`). What people come for stands on it; what is looked at seldom is a row at its end that opens alone.
-- **From any place to any work in one press**: the head keeps Log a call, Message and Add (everything that can be added, with a search) on every place. A window that adds something has an address (`?add=allergy`, `lib/asked.ts`), so a menu, a task or an email can open it.
-- What can harm somebody (allergies, a safety hold, danger) is in the head on every place. What is in the way of the case is one notice on the Overview.
+- **The top has a limit.** On every size the top is one bar: the way back, the name, one short line (age and date of birth, by which staff check who it is), the phone and the message sign, and Add on a computer. On a phone Add stands beside the name of the place on the Overview, and in the list of places everywhere. Without a warning the bar and the line of the place take at most 112px on a phone; inside a place the bar alone names the place first and the person under it.
+- **A warning stands there only when there is one**, in this order, and only the first is said in full: a person in danger; a safety hold; a real allergy; unsafe to call or to text. "Not recorded" is no warning: it is work, and stands in the health record and in To fix.
+- **What gives way first** when something new wants to stand on top: every fact that is not needed to know who this is or to keep them safe. It goes to the sheet that opens on the name, then to its place. Nothing is made smaller to fit; it moves.
+- **One strong button on a screen.** In a crisis it is Call in the red block; the phone sign in the bar is then not shown a second time, and no other button on the page is solid. Otherwise it is the next step's.
+- **A sign does what it shows.** The phone calls, the bubble writes a message. To write down a call is a note: "Log a call" is in Add with the note sign. Where a call or a text is unsafe, its sign is struck through and says why on a press; it does not vanish.
+- **The size of a title follows how much stands around it.** A name in a bar is 17 to 18px. A large title is for a page with little else on its top.
+- Everything that can be added is in Add, with a search. A window that adds something has an address (`?add=allergy`, `lib/asked.ts`), so a menu, a task or an email can open it.
 - The help of a place (`help/place-help.ts`) says what it is in one sentence, at most three steps, and what its difficult words mean. A difficult word on the page itself is a `Term`.
 - A record type about a member names its place in `lib/member-places.ts`, or its page goes back to the Overview.
 
