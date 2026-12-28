@@ -34,7 +34,7 @@
 .mhl-beside b { display: block; color: var(--ss-warn); }
 @media (max-width: 600px) {
   .mhl { gap: var(--ss-16); }
-  .mhl-quiet.ant-btn, .mhl .mb-all { min-height: 44px; }
+  .mhl-quiet.ant-btn, .mhl .mb-all { min-height: var(--ss-touch); }
   .mhl .mb-all { display: inline-flex; align-items: center; padding-top: 0; }
   .mhl .cd-row-end { max-width: 40%; }
   /* Two buttons do not fit beside the words: they stand under them, in line with them. */

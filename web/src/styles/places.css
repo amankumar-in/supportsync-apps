@@ -6,7 +6,7 @@
 .plc-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); }
 .plc-list h3 { margin: 0; padding: 0 var(--ss-12) var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
 .plc-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin: 0; padding: 0; list-style: none; }
-.plc-list a { display: flex; align-items: center; gap: var(--ss-12); min-height: 36px; box-sizing: border-box; padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius); color: var(--ss-ink); line-height: 1.3; }
+.plc-list a { display: flex; align-items: center; gap: var(--ss-12); min-height: var(--ant-control-height); box-sizing: border-box; padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius); color: var(--ss-ink); line-height: 1.3; }
 .plc-list a:hover { background: var(--ss-selected); color: var(--ss-ink); text-decoration: none; }
 .plc-list a > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
 .plc-list a > span { flex: 1 0 auto; }
@@ -21,7 +21,7 @@
 .plc-sheet .plc-list a { min-height: var(--ss-48); }
 
 .plc-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); min-width: 0; }
-.plc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); min-height: 40px; }
+.plc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); min-height: var(--ant-control-height); }
 .plc-head h2 { margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 700; letter-spacing: var(--ss-tight-title, -0.02em); outline: 0; }
 /* The first place needs no words over it: the person's name is its title. A screen reader still hears where it is. */
 .plc-head.is-first { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
@@ -34,7 +34,7 @@
 .plc-part:empty { display: none; }
 /* Several cards of one part stand as far apart as the parts. */
 .plc-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
-.plc-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 296px); gap: var(--ss-24); align-items: start; }
+.plc-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--ss-side)); gap: var(--ss-24); align-items: start; }
 
 .plc-now { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-48); box-sizing: border-box; padding: 0 var(--ss-16); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; text-align: start; box-shadow: var(--ss-shadow-lift); cursor: pointer; }
 .plc-now > .ss-icon { flex: none; color: var(--ss-coral); }
@@ -62,17 +62,17 @@
   .plc { position: relative; }
   .plc-now { width: calc(100% + var(--ss-pad) * 2); }
   /* The arrow stands behind the name, and the place's own signs at the end of the same line: a plus, the dots, help. Only a button that says more than "add" has a line of its own. */
-  .plc-now { gap: var(--ss-8); padding-inline-end: 120px; }
+  .plc-now { gap: var(--ss-8); padding-inline-end: calc(var(--ss-touch) * 2 + var(--ss-32)); }
   .plc-now > span { margin-inline-start: 0; }
   .plc-now > span > small { display: none; }
   .plc-now > :is(strong, em) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .plc-now > strong { flex: 0 1 auto; }
   .plc-main:not(.is-alone) > .plc-head:not(.is-first) { gap: 0; }
-  .plc-main:not(.is-alone) > .plc-head:not(.is-first) > .hp-ask { position: absolute; inset: 4px calc(var(--ss-8) * -1) auto auto; width: 40px; min-width: 40px; height: 40px; min-height: 40px; }
+  .plc-main:not(.is-alone) > .plc-head:not(.is-first) > .hp-ask { position: absolute; inset: 0 calc(var(--ss-8) * -1) auto auto; width: var(--ss-touch); min-width: var(--ss-touch); height: var(--ss-touch); min-height: var(--ss-touch); }
   /* Buttons in words stand on the same white as the line above them, so the two are one head and no strip of ground parts them. */
   .plc-main:not(.is-alone) > .plc-head > .plc-do:not(.is-signs, :empty) { flex: none; box-sizing: border-box; flex-wrap: nowrap; width: calc(100% + var(--ss-pad) * 2); justify-content: flex-end; margin: calc(var(--ss-8) * -1) calc(var(--ss-pad) * -1) 0; padding: 0 var(--ss-pad) var(--ss-12); background: var(--ss-surface-raised); }
-  .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs { position: absolute; inset: 4px 32px auto auto; width: auto; gap: 0; padding: 0; }
-  :root:root .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs .ant-btn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; border-color: transparent; border-radius: 50%; background: none; box-shadow: none; color: var(--ss-ink); }
+  .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs { position: absolute; inset: 0 calc(var(--ss-touch) - var(--ss-8)) auto auto; width: auto; gap: 0; padding: 0; }
+  :root:root .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs .ant-btn { width: var(--ss-touch); min-width: var(--ss-touch); height: var(--ss-touch); min-height: var(--ss-touch); padding: 0; border-color: transparent; border-radius: 50%; background: none; box-shadow: none; color: var(--ss-ink); }
   .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .plc-do.is-signs :is([data-icon='plus'], [data-icon='phone']) { width: 20px; height: 20px; }
 }

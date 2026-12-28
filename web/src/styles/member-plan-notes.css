@@ -32,7 +32,7 @@
 
 @media (max-width: 600px) {
   .mpn-progress { flex-wrap: wrap; }
-  .mpn-progress > .ant-btn { width: 100%; min-height: 44px; }
+  .mpn-progress > .ant-btn { width: 100%; min-height: var(--ss-touch); }
 }
 
 /* Several short lines under the title of a row. */
@@ -50,7 +50,7 @@
 .mpn-fold { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-32); padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
 .mpn-fold:hover { background: var(--ss-hover); }
 .mpn-core { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--ss-4) var(--ss-16); margin: 0; padding: 0; list-style: none; }
-.mpn-core li > * { display: flex; gap: var(--ss-12); min-height: 44px; box-sizing: border-box; padding: var(--ss-8); margin-inline: calc(var(--ss-8) * -1); border-radius: var(--ss-radius); color: var(--ss-ink); }
+.mpn-core li > * { display: flex; gap: var(--ss-12); min-height: var(--ss-touch); box-sizing: border-box; padding: var(--ss-8); margin-inline: calc(var(--ss-8) * -1); border-radius: var(--ss-radius); color: var(--ss-ink); }
 .mpn-core a:hover { background: var(--ss-hover); color: var(--ss-ink); text-decoration: none; }
 .mpn-core .ss-icon { flex: none; color: var(--ant-color-text-quaternary); }
 .mpn-core .is-given .ss-icon { color: var(--ss-good); }

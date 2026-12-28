@@ -36,14 +36,14 @@
 .rd-groups > section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); }
 .rd-groups h3 { margin: 0; padding-bottom: var(--ss-4); color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
 .rd-groups > section + section { padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
-.rd-groups dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--ss-12) var(--ss-24); margin: 0; }
+.rd-groups dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--ss-12) var(--ss-24); margin: 0; }
 .rd-groups dl > .is-wide, .rd-groups dl > div:has(.rd-edit) { grid-column: 1 / -1; }
 .rd-groups dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .rd-groups dd { margin: 0; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .rd-groups dd .rd-value { cursor: pointer; border-radius: var(--ss-radius); }
 .rd-groups dd .rd-value:hover { color: var(--ss-coral-text); }
 .rd-groups .rd-add { height: auto; padding: 0; }
-@media (max-width: 600px) { .rd-groups dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-12) var(--ss-16); } .rd-groups .rd-add { min-height: 44px; } .rd-groups .rd-pencil { display: none; } }
+@media (max-width: 600px) { .rd-groups dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-12) var(--ss-16); } .rd-groups .rd-add { min-height: var(--ss-touch); } .rd-groups .rd-pencil { display: none; } }
 
 /* Family and helpers. */
 .mpp-kin { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-weight: 400; }

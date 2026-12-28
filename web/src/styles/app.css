@@ -282,7 +282,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 /* The filter panel of a list (platform/ObjectListPage.tsx): as wide as a name and a short choice, one under the other. */
 .fl-title { display: flex; align-items: center; justify-content: space-between; min-height: var(--ss-24); }
 .fl-title > .ant-btn { height: auto; padding: 0; font-weight: 500; }
-.fl-panel { position: relative; display: grid; gap: var(--ss-12); width: 312px; max-width: 100%; }
+.fl-panel { position: relative; display: grid; gap: var(--ss-12); width: var(--ss-menu-card); max-width: 100%; }
 .fl-picks { display: grid; gap: var(--ss-8); }
 .fl-picks > div { display: grid; grid-template-columns: minmax(0, 1fr) 176px; align-items: center; gap: var(--ss-12); min-height: 32px; }
 .fl-picks > div > span:first-child { color: var(--ant-color-text-secondary); }

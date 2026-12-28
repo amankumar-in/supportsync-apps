@@ -13,7 +13,7 @@
 .mc-line { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); color: var(--ant-color-text-secondary); }
 .mc-line.is-not { align-items: center; color: var(--ss-bad); font-weight: 600; }
 .mc-pin { display: flex; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-warn-bg); color: var(--ss-ink); }
-.mc-pin > .ss-icon { flex: none; margin-top: 3px; color: var(--ss-warn); }
+.mc-pin > .ss-icon { flex: none; margin-top: var(--ss-4); color: var(--ss-warn); }
 .mc-quiet { margin: 0; padding: var(--ss-4) 0; color: var(--ant-color-text-secondary); }
 .mc-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-20); }
 .mc-form .ant-form-item { min-width: 0; margin: 0; }
@@ -29,7 +29,7 @@
 .mc-next h3 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 650; }
 /* An answer is a pill, whichever it is; the chosen one is coral. Wins over the joined buttons of the library. */
 .mc-pills.ant-radio-group { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
-.mc-pills.ant-radio-group .ant-radio-button-wrapper { display: inline-flex; align-items: center; height: auto; min-height: 40px; padding: var(--ss-4) var(--ss-16); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); line-height: 1.3; }
+.mc-pills.ant-radio-group .ant-radio-button-wrapper { display: inline-flex; align-items: center; height: auto; min-height: var(--ant-control-height); padding: var(--ss-4) var(--ss-16); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); line-height: 1.3; }
 .mc-pills.ant-radio-group .ant-radio-button-wrapper::before { display: none; }
 .mc-pills.ant-radio-group .ant-radio-button-wrapper > .ant-radio-button-label { display: inline-flex; align-items: center; gap: var(--ss-8); }
 .mc-pills.ant-radio-group .ant-radio-button-wrapper:hover:not(.ant-radio-button-wrapper-disabled) { border-color: var(--ss-coral-fill); }
@@ -46,7 +46,7 @@
   .mc-foot > .ant-btn { flex: 1; }
   .mc-foot > span:first-child { flex: 0 0 100%; margin: 0; }
   .mc-foot > span:first-child .ant-btn { width: 100%; }
-  .mc-pills.ant-radio-group .ant-radio-button-wrapper { min-height: 44px; }
+  .mc-pills.ant-radio-group .ant-radio-button-wrapper { min-height: var(--ss-touch); }
   .mc-row { gap: var(--ss-12); }
 }
 
@@ -55,7 +55,7 @@
 @media (max-width: 600px) {
   .mc-place .cd-row { flex-wrap: wrap; }
   .mc-place .cd-row-words { flex: 1 1 0; }
-  .mc-place .cd-row-end:has(.pg-tag) { order: 3; flex: 0 0 100%; max-width: none; box-sizing: border-box; padding-inline-start: 52px; text-align: start; }
+  .mc-place .cd-row-end:has(.pg-tag) { order: 3; flex: 0 0 100%; max-width: none; box-sizing: border-box; padding-inline-start: var(--ss-48); text-align: start; }
 }
 
 /* Calls and contacts. */
@@ -71,13 +71,13 @@
 .mc-quick p { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .mc-list { margin: 0; padding: 0; list-style: none; }
 .mc-list > li + li { border-top: 1px solid var(--ss-line); }
-.mc-list .tk-row.tk-row-my { min-height: 60px; margin-inline: calc(var(--ss-12) * -1); padding-inline: var(--ss-12); border: 0; border-radius: var(--ss-radius); }
+.mc-list .tk-row.tk-row-my { min-height: var(--ss-row-two); margin-inline: calc(var(--ss-12) * -1); padding-inline: var(--ss-12); border: 0; border-radius: var(--ss-radius); }
 .mc-list .tk-subject { font-weight: 600; white-space: normal; }
 .mc-tasks .pg-panel.is-late > header h2 { color: var(--ss-bad); }
 .mc-fold { width: calc(100% + var(--ss-24)); margin-inline: calc(var(--ss-12) * -1); }
 @media (max-width: 600px) {
   .mc-list .tk-row.tk-row-my { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "chk main more"; align-items: start; padding-block: var(--ss-8); }
-  .mc-list .tk-row-my :is(.tk-check, .tk-check-gap) { width: 44px; height: 44px; margin-inline-start: calc(var(--ss-12) * -1); }
+  .mc-list .tk-row-my :is(.tk-check, .tk-check-gap) { width: var(--ss-touch); height: var(--ss-touch); margin-inline-start: calc(var(--ss-12) * -1); }
 }
 .mc-late { color: var(--ss-bad); font-weight: 600; }
 /* The buttons of a part that stands on another record's page, where no title of a place holds them. */

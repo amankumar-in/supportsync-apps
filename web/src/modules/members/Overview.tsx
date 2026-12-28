@@ -94,10 +94,12 @@ export function CaseOverview({ member }: { member: RecordRow }) {
 
 /** The few facts of the day, each once and each with the way to where it is kept. */
 export function AtAGlance({ member }: { member: RecordRow }) {
-  const { option, can } = useMeta(); const id = String(member.id); const money = useMoneyFacts(member); const d = useCase(member.id).data; const ep = d?.episode; const label = (name: string, v: unknown) => (v ? option(name, v)?.label ?? String(v) : '');
+  const { option, can, personName } = useMeta(); const id = String(member.id); const money = useMoneyFacts(member); const d = useCase(member.id).data; const ep = d?.episode; const label = (name: string, v: unknown) => (v ? option(name, v)?.label ?? String(v) : '');
   const last = [...(d?.contacts ?? [])].sort((x, y) => String(y.date).localeCompare(String(x.date)))[0]; const service = d?.authorizations.service; const lastOn = (last ? dayIn(last.date) : null) ?? ep?.last_contact_on ?? null;
   const late = (on: string | null | undefined) => Boolean(on && d && on < d.today); const at = (words: ReactNode, to: string, bad?: boolean) => <Link className={bad ? 'is-late' : undefined} to={to}>{words}</Link>;
   const facts: Array<false | [ReactNode, ReactNode]> = [
+    // With a case the care team stands under these facts and says it.
+    Boolean(d) && !ep && Boolean(member.care_manager_id) && ['Care manager', personName(String(member.care_manager_id))],
     Boolean(d) && ['Last contact', lastOn ? at(`${lastOn === d!.today ? 'Today' : day(lastOn)}${last ? `, ${(last.kind === 'note' ? 'note' : label('outreach_method', last.method) || 'contact').toLowerCase()}` : ''}`, memberAddress(id, 'calls')) : 'None yet'],
     ep?.stage === 'outreach' && ['Tries', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}${ep.outreach_period ? `, until ${day(ep.outreach_period.ends)}` : ''}`],
     Boolean(ep?.next_contact_due) && ['Contact due', at(day(ep!.next_contact_due!), memberAddress(id, 'calls'), late(ep!.next_contact_due))],

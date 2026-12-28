@@ -71,17 +71,15 @@ const Dangers = ({ flags }: { flags: Array<{ flag?: string; key?: string; label?
 const recorded = (at?: { by: string | null; on: string }) => (at ? `Recorded ${formatDate(at.on)}${at.by ? ` by ${at.by}` : ''}` : null);
 
 function About({ member }: { member: RecordRow }) {
-  const { option, can, personName } = useMeta(); const onOverview = useOnOverview();
+  const { option, can } = useMeta(); const onOverview = useOnOverview(); const phone = useSize() === 'phone';
   const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
-  const ep = useCase(member.id).data?.episode;
-  const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
   const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
   const age = chart?.member.age ?? null; const allergies = chart?.allergies;
   const safety = (member.safety_flags as string[] | null | undefined) ?? []; const primary = chart?.problems.primary;
   const speaks = [member.spoken_language && member.spoken_language !== 'english' ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ');
-  // Three lines, each of its own kind (athenaOne's chart banner, Attio's record on a phone): who this is, how to reach and talk with them, and what can harm somebody.
+  // One line of facts (two on a phone): who this is and how to reach and talk with them. What can harm somebody stands beside the name. The band is low, because it stands on every place.
   // Only harm is red, in plain words and said once; work that waits stands in the notice under the head, not here.
   const talk = safety.filter((f) => TALK.includes(f)).map((f) => (label('safety_flag', f) ?? flagWords(f)).toLowerCase());
   const harm = [
@@ -105,13 +103,10 @@ function About({ member }: { member: RecordRow }) {
     <div className="mh" role="group" aria-label="Member summary">
       <KeptMember member={member} />
       <p className="mh-id">
-        {member.date_of_birth ? <span>{age !== null ? <>{ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}</span> : <span>No date of birth</span>}
+        {member.date_of_birth ? <span>{age !== null ? <>{phone && age >= 6 ? age : ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}</span> : <span>No date of birth</span>}
         {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
         {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
         {primary && <span className="mh-dx">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
-        {onOverview && <PlaceHelp object="member" place="overview" />}
-      </p>
-      <p className="mh-id">
         {!member.phone && !member.safe_phone && !member._masked?.includes('phone') && can('member.edit') ? <span><Link to={`/o/member/${String(member.id)}?edit=1&field=phone`}>Add a phone number</Link></span> : <Dial of={member} id={String(member.id)} />}
         {speaks && <span>{speaks}</span>}
         {talk.filter((t) => !(member.interpreter_needed && t.startsWith('interpreter'))).map((t) => <span key={t}>{t}</span>)}
@@ -119,7 +114,7 @@ function About({ member }: { member: RecordRow }) {
         {Boolean(member.preferred_contact || member.best_time) && <span>Best reached {[member.preferred_contact ? `by ${label('contact_method', member.preferred_contact)?.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
         {allergies && allergies.list.length === 0 && <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
         {Boolean(member.date_of_birth) && age !== null && <span className="mh-born-apart">Born {formatDate(member.date_of_birth)}</span>}
-        {!ep && manager && <span>Care manager {personName(manager)}</span>}
+        {onOverview && <PlaceHelp object="member" place="overview" />}
       </p>
       {harm.length > 0 && (
         <Popover trigger="click" placement="bottomLeft" content={
