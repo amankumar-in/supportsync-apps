@@ -28,7 +28,7 @@ type Row = Record<string, string | null | boolean | number>;
 interface Work {
   today: string; monthStart: string; weekStart: string; caseload: number; backup: number;
   encounters: { members: number; average: number } | null;
-  sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; consents: Row[]; authorizations: Row[]; proxies: Row[]; missed: Row[]; gaps?: Row[] };
+  sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; contacts?: Row[]; consents: Row[]; authorizations: Row[]; proxies: Row[]; missed: Row[]; gaps?: Row[] };
   week: Row[];
 }
 type Key = keyof Work['sections'];
@@ -41,6 +41,7 @@ const SECTIONS: Array<{ key: Key; label: string; empty: string }> = [
   { key: 'acknowledge', label: 'Assignments to acknowledge', empty: 'No assignments' },
   { key: 'responses', label: 'Member responses to verify', empty: 'No member responses' },
   { key: 'noContact', label: 'Contact due', empty: 'No members' },
+  { key: 'contacts', label: 'Contact due', empty: 'No members' },
   { key: 'consents', label: 'Consents expiring', empty: 'No consents expiring' },
   { key: 'authorizations', label: 'Authorizations ending', empty: 'No authorizations ending' },
   { key: 'proxies', label: 'Representative access ending', empty: 'No representative access ending' },
@@ -111,13 +112,13 @@ export function MyWeek() {
 type When = 'late' | 'today' | 'week' | 'later';
 const WHEN: Array<{ key: When; label: string }> = [{ key: 'late', label: 'Late' }, { key: 'today', label: 'Today' }, { key: 'week', label: 'This week' }, { key: 'later', label: 'Later' }];
 /** What a line says about its kind, after the person. A task says nothing: it is the usual. */
-const WORD: Record<Key, string | null> = { tasks: null, clocks: 'Deadline', acknowledge: 'New assignment', responses: 'Member response', noContact: null, consents: null, authorizations: null, proxies: 'Representative access', missed: 'Missed visit', gaps: 'Care gap' };
+const WORD: Record<Key, string | null> = { tasks: null, clocks: 'Deadline', acknowledge: 'New assignment', responses: 'Member response', noContact: null, contacts: null, consents: null, authorizations: null, proxies: 'Representative access', missed: 'Missed visit', gaps: 'Care gap' };
 /** A line without a person carries the sign of its kind of work, so that a note, a message and a claim are told apart before they are read. */
-const SIGN: Record<Key, IconName> = { tasks: 'tasks', clocks: 'clock', acknowledge: 'referrals', responses: 'reply', noContact: 'phone', consents: 'signature', authorizations: 'shield', proxies: 'person', missed: 'calendar', gaps: 'vitals' };
+const SIGN: Record<Key, IconName> = { tasks: 'tasks', clocks: 'clock', acknowledge: 'referrals', responses: 'reply', noContact: 'phone', contacts: 'phone', consents: 'signature', authorizations: 'shield', proxies: 'person', missed: 'calendar', gaps: 'vitals' };
 const LINE_SIGN: Array<[RegExp, IconName]> = [[/^q:/, 'billing'], [/^claims/, 'billing'], [/^(rx|med)_/, 'pill'], [/^(notes|cosign|visits)$/, 'note'], [/^(orders_sign|sign)$/, 'signature'], [/^results$/, 'vitals'], [/^stays$/, 'visit'], [/^messages$/, 'chat'], [/^(booking|time_off)$/, 'calendar'], [/^(approvals|reviews)$/, 'check'], [/^filing$/, 'file'], [/^(funders|grants_ending|contracts|agreements)$/, 'bank'], [/^reports/, 'reports'], [/^(opportunities|new_leads)$/, 'partners'], [/^(emergency|restricted|tag_)/, 'lock'], [/privacy_incident/, 'shield'], [/records_request/, 'documents'], [/grievance/, 'hand'], [/incident_report/, 'warning']];
 const lineSign = (key: string): IconName => LINE_SIGN.find(([test]) => test.test(key))?.[1] ?? 'list';
 type Kind = 'all' | 'tasks' | 'deadlines' | 'contact' | 'ending' | 'other';
-const KIND: Record<Key, Kind> = { tasks: 'tasks', clocks: 'deadlines', acknowledge: 'other', responses: 'other', noContact: 'contact', missed: 'contact', consents: 'ending', authorizations: 'ending', proxies: 'ending', gaps: 'other' };
+const KIND: Record<Key, Kind> = { tasks: 'tasks', clocks: 'deadlines', acknowledge: 'other', responses: 'other', noContact: 'contact', contacts: 'contact', missed: 'contact', consents: 'ending', authorizations: 'ending', proxies: 'ending', gaps: 'other' };
 const KINDS: Array<{ key: Kind; label: string }> = [{ key: 'all', label: 'All' }, { key: 'tasks', label: 'Tasks' }, { key: 'deadlines', label: 'Deadlines' }, { key: 'contact', label: 'Contact' }, { key: 'ending', label: 'Ending soon' }, { key: 'other', label: 'Other' }];
 interface Line { key: string; label: string; count: number; late: number; to: string; about?: string }
 
@@ -151,7 +152,8 @@ export function useUnread(): { failed: boolean; loading: boolean; retry: () => v
 /** Every piece of work of the list with the day it belongs to: one source for the list, its counts and the first sentence of Home. */
 function waitingOf(w: Work, gapRows: Row[], privacy: boolean) {
   const today = w.today; const monthEnd = dayjs(w.monthStart).endOf('month').format('YYYY-MM-DD'); const weekEnd = dayjs(today).add(7, 'day').format('YYYY-MM-DD');
-  const items = (key: Key): Item[] => (key === 'gaps' ? gapRows : (w.sections[key] ?? []).filter((r) => !isSafety(r))).map((r) => {
+  // An agency with our own assessment has one list of whom to contact, by the contact tier that was signed: it holds everybody of the other list, so only one of them stands here.
+  const items = (key: Key): Item[] => (key === 'noContact' && w.sections.contacts ? [] : key === 'gaps' ? gapRows : (w.sections[key] ?? []).filter((r) => !isSafety(r))).map((r) => {
     const who = name(r, privacy);
     switch (key) {
       case 'tasks': return { key: `t:${r.id}`, section: key, title: String(r.subject), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : null, tag: null, row: r };
@@ -165,6 +167,13 @@ function waitingOf(w: Work, gapRows: Row[], privacy: boolean) {
         const sign = !(days > 0) && Boolean(last) && r.stage !== 'outreach';
         const why = days > 0 ? (last ? `Last contact ${last}` : undefined) : !last ? undefined : r.stage === 'outreach' ? `Last reached ${last}` : `Reached ${last}, the note is not signed`;
         return { key: `n:${r.episode_id}`, section: key, title: sign ? (who ? `Sign the contact note for ${who}` : 'Sign the contact note') : who ? `${r.stage === 'outreach' ? 'Reach' : 'Contact'} ${who}` : 'Contact the member', who, sub: why, when: days > 0 || !last ? null : r.stage === 'outreach' ? (r.next_attempt_on ? String(r.next_attempt_on) : null) : monthEnd, tone: days > 0 || !last ? 'bad' : null, tag: days > 0 ? `${count(days, 'day')} late` : !last ? 'Not reached yet' : null, row: r };
+      }
+      case 'contacts': {
+        const late = Number(r.days_late); const due = String(r.due_on); const enrolled = r.stage !== 'outreach'; const last = r.last_contact_on ? String(r.last_contact_on) : null;
+        // Reached this month without a signed note of it: the work is the note, by the end of the month.
+        const sign = enrolled && !late && due > today && Boolean(r.none_this_month) && last !== null && last >= w.monthStart;
+        return { key: `n:${r.episode_id}`, section: key, title: sign ? (who ? `Sign the contact note for ${who}` : 'Sign the contact note') : who ? `${enrolled ? 'Contact' : 'Reach'} ${who}` : 'Contact the member', who,
+          sub: sign ? `Reached ${dayjs(last).format('MMM D')}, the note is not signed` : String(r.why), when: enrolled && r.none_this_month && due > monthEnd ? monthEnd : due, tone: late > 0 ? 'bad' : null, tag: late > 0 ? `${count(late, 'day')} late` : null, row: r };
       }
       case 'proxies': return { key: `p:${r.id}`, section: key, title: 'Review representative access', who, sub: 'Access ends', when: String(r.expires_on), tone: 'warn', tag: null, row: r };
       case 'missed': return { key: `m:${r.id}`, section: key, title: `Rebook the ${String(r.title ?? 'appointment').toLowerCase()}`, who, sub: `Missed on ${dayjs(String(r.day)).format('MMM D')}`, when: null, tone: null, tag: null, row: r };
@@ -242,16 +251,25 @@ export function MyWork({ room = 5 }: { /** How many lines Home names: more of th
   const caseLink = (i: Item) => (i.section === 'acknowledge' ? `/o/referral/${String(i.row.id)}` : memberOf(i) ? `/o/member/${memberOf(i)}` : i.row.episode_id ? `/o/episode/${String(i.row.episode_id)}` : null);
   const shown = all.filter((i) => kind === 'all' || KIND[i.section] === kind); const kinds = KINDS.filter((k) => k.key === 'all' || all.some((i) => KIND[i.section] === k.key) || (k.key === 'other' && lines.length > 0));
   const FIRST: Record<When, number> = { late: 8, today: 8, week: 5, later: 3 };
+  /** The attempts so far and how to reach the member. A member who is enrolled and was reached before has no attempts to name. */
+  const known = (i: Item) => {
+    const r = i.section === 'contacts' ? w.sections.noContact.find((c) => c.episode_id === i.row.episode_id) : i.row;
+    const tried = r && (i.section === 'noContact' || i.row.stage === 'outreach' || r.attempts_by_method) ? [r.attempts_by_method ? `Attempts: ${String(r.attempts_by_method)}` : 'No attempts yet', r.engagement_status ? option('engagement_status', String(r.engagement_status))?.label : null, r.next_attempt_on ? `next attempt ${dayjs(String(r.next_attempt_on)).format('MMM D')}` : null] : [];
+    return [...tried, reach(i.row)].filter(Boolean).join(' · ');
+  };
+  /** A note of a contact that is about a goal starts from that goal. */
+  const noteFor = (i: Item) => `/notes/new?member=${memberOf(i)}${i.row.goal_id ? `&episode=${String(i.row.episode_id)}&goal=${String(i.row.goal_id)}` : ''}`;
   const details = (i: Item) => (
     <div className="mw-details">
-      {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null, reach(i.row)].filter(Boolean).join(' · ')}</span>}
+      {i.section === 'contacts' && i.row.goal && !privacy && <span>Goal: <b>{String(i.row.goal)}</b></span>}
+      {(i.section === 'noContact' || i.section === 'contacts') && known(i) && <span>{known(i)}</span>}
       {i.section === 'clocks' && <span>{String(i.row.clock ?? '')}{i.row.confirmed ? '' : '. Not confirmed.'}</span>}
       <div className="mw-do">
         {i.section === 'acknowledge' && <Button type="primary" onClick={() => void acknowledge(i)}>Acknowledge</Button>}
         {i.section === 'tasks' && <Button icon={<Icon name="check" />} onClick={() => void complete(i)}>Complete</Button>}
         {i.section === 'clocks' && i.row.task_id && <Button onClick={() => navigate(`/tasks?task=${String(i.row.task_id)}`)}>Open step</Button>}
         {memberOf(i) && <Button icon={<Icon name="phone" />} onClick={() => navigate(`/o/member/${memberOf(i)}?contact=1`)}>Log contact</Button>}
-        {memberOf(i) && <Button icon={<Icon name="note" />} onClick={() => navigate(`/notes/new?member=${memberOf(i)}`)}>Write note</Button>}
+        {memberOf(i) && <Button icon={<Icon name="note" />} onClick={() => navigate(noteFor(i))}>Write note</Button>}
         {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>{i.section === 'acknowledge' ? 'Open referral' : `Open ${i.who && !privacy ? i.who : 'member'}`}</Button>}
         {i.section === 'tasks' && <TaskWait taskId={String(i.row.id)} overdue={String(i.row.due_date ?? '') < today} onDone={() => { setOpenKey(null); refresh(); }} />}
       </div>

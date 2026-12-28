@@ -29,7 +29,7 @@
   --ss-record-side: 384px; --ss-fact-label: 96px; --ss-fact-label-wide: 220px; --ss-read: 720px; --ss-record-wide: 1180px;
   --ss-dialog-top: min(100px, 8dvh);
   /* The page frame, the same on every screen: the title never moves */
-  --ss-menu: 244px; --ss-bar: 60px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 32px; --ss-pad-top: 24px; --ss-side: 336px; --ss-col: 24px; --ss-page: 1520px; --ss-page-read: 1200px; --ss-sheet: 28px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
+  --ss-menu: 244px; --ss-bar: 60px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 32px; --ss-pad-top: 24px; --ss-side: 336px; --ss-beside: clamp(336px, 23.3vw, 440px); --ss-col: 24px; --ss-page: 1760px; --ss-sheet: 28px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
   --ss-card: 328px; --ss-menu-col: 256px; --ss-menu-card: 304px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
   --ss-touch: 32px; --ss-radius: 8px; --ss-radius-card: 14px; --ss-radius-pill: 999px; --ss-row: 52px; --ss-face: 36px; --ss-face-large: 56px;
   /* Older names, kept until the last screen that uses them has moved */
@@ -48,7 +48,7 @@
   --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5); --ss-shadow-card: none; --ss-shadow-lift: 0 0 0 1px rgba(255, 255, 255, 0.07);
 }
 /* Tablet sideways */
-@media (max-width: 1220px) { :root { --ss-menu: 208px; --ss-pad: 20px; --ss-side: 288px; --ss-col: 20px; --ss-sheet: 20px; --ss-touch: 40px; } }
+@media (max-width: 1220px) { :root { --ss-menu: 208px; --ss-pad: 20px; --ss-side: 288px; --ss-beside: 288px; --ss-col: 20px; --ss-sheet: 20px; --ss-touch: 40px; } }
 /* Tablet upright: the menu is a rail and the right column goes under the main one */
 @media (max-width: 900px) { :root { --ss-menu: 88px; } }
 /* Phone: the menu is a bar at the bottom */

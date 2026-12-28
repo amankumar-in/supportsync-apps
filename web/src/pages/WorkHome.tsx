@@ -129,7 +129,7 @@ export function WorkHome({ below, side }: { below?: ReactNode; /** What a role r
 
   return (
     <Page open className="hm-page">
-      <header className={`hm-hero${(lead && !setup) || first || idleBand ? ' has-lead' : ''}`}>
+      <header className={`hm-hero${(lead && !setup) || first || idleBand ? ' has-lead' : visits.length ? '' : ' is-calm'}`}>
         <div className="hm-hero-words">
           <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
           <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
