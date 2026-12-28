@@ -199,7 +199,7 @@ defineObject({
     { key: 'what', label: 'Incident', columns: 2, fields: ['type', 'severity', 'member_id', 'occurred_at', 'place', 'place_detail', 'site_id', 'subject_user_id', 'people_present'] },
     { key: 'detail', label: 'Description', columns: 1, fields: ['description', 'immediate_action', 'injuries', 'medical_attention', 'emergency_services', 'people_notified'] },
   ],
-  listColumns: ['number', 'occurred_at', 'type', 'severity', 'member_id', 'status', 'supervisor_id', 'assigned_to'], defaultSort: { field: 'occurred_at', dir: 'desc' },
+  listColumns: ['type', 'number', 'occurred_at', 'severity', 'member_id', 'status', 'supervisor_id', 'assigned_to'], defaultSort: { field: 'occurred_at', dir: 'desc' },
   ownAccessRule: true, rowFilter: register('assigned_to', ['supervisor_id']),
   hooks: {
     ...viaSteps('incident report', () => false),
@@ -232,7 +232,7 @@ defineObject({
     ...clockFields('privacy_incident'),
   ],
   sections: [{ key: 'what', label: 'Privacy incident', columns: 2, fields: ['category', 'occurred_on', 'discovered_at', 'phi_involved', 'ongoing', 'subject_user_id', 'vendor_id', 'device', 'reported_from', 'reporter_member_id', 'reporter_name', 'report_method', 'what_happened', 'done_so_far', 'practice'] }],
-  listColumns: ['number', 'discovered_on', 'category', 'severity', 'stage', 'assigned_to', 'affected_count', 'decision', 'next_due_on'], defaultSort: { field: 'created_at', dir: 'desc' },
+  listColumns: ['category', 'number', 'discovered_on', 'severity', 'stage', 'assigned_to', 'affected_count', 'decision', 'next_due_on'], defaultSort: { field: 'created_at', dir: 'desc' },
   ownAccessRule: true, rowFilter: register('assigned_to'), hooks: dayOfDiscovery(viaSteps('privacy incident', (r) => r.stage === 'closed', ['what_happened', 'done_so_far', 'containment', 'risk_information', 'risk_recipient', 'risk_acquired', 'risk_mitigation', 'decision_reason', 'root_cause', 'lessons', 'timeline', 'fixes', 'tests_added', 'false_alarm_reason'])),
 });
 

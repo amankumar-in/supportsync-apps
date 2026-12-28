@@ -26,12 +26,6 @@
   "columns": 2,
   "screen": 1
  },
- "src/styles/compliance.css": {
-  "space": 1,
-  "columns": 3,
-  "screen": 5,
-  "part": 3
- },
  "src/styles/console.css": {
   "width": 1,
   "columns": 2,

@@ -12,11 +12,11 @@
 .cp-why { white-space: normal; display: inline-block; max-width: var(--ss-w-260); }
 .cp-addendum { padding: var(--ss-8) 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .cp-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
-.cp-label .ant-form-item-optional { font-weight: var(--ss-weight-plain); }
+.cp-label .ant-form-item-optional { font-weight: var(--ss-weight-plain); } /* own: the word optional must not look like part of the label */
 .cp-settings { max-width: var(--ss-w-860); }
 .cp-hidden { display: none; }
 .cp-progress { max-width: var(--ss-w-260); margin-bottom: var(--ss-12); }
-@media (max-width: 767px) { .cp-two { grid-template-columns: var(--ss-cols-one); } }
+@media (max-width: 900px) { .cp-two { grid-template-columns: var(--ss-cols-one); } }
 .cp-record { min-width: var(--ss-w-180); max-width: var(--ss-w-340); white-space: normal; overflow-wrap: anywhere; }
 /* A compliance item: facts side by side, lines with an end, deadlines and steps beside the work. */
 .cp-facts { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-12) var(--ss-32); margin: var(--ss-8) 0 var(--ss-16); }
@@ -38,9 +38,9 @@ p.cp-quiet { padding: var(--ss-12) 0; }
 .cp-clocks dd { display: grid; justify-items: start; gap: var(--ss-2); margin: 0; }
 .cp-steps li { display: grid; }
 .cp-steps p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cp-attempt { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 120px 32px; gap: 0 var(--ss-12); align-items: end; }
+.cp-attempt { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 120px 32px; gap: 0 var(--ss-12); align-items: end; } /* own: one attempt is one line of fields, each as wide as its value */
 .cp-attempt > .ant-btn { margin-bottom: var(--ss-16); }
-@media (max-width: 767px) {
+@media (max-width: 900px) {
   .cp-attempt { grid-template-columns: var(--ss-cols-two); padding-bottom: var(--ss-8); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
   .cp-attempt > :first-child { grid-column: 1 / -1; }
   .cp-gap { display: none; }
@@ -61,14 +61,14 @@ p.cp-quiet { padding: var(--ss-12) 0; }
 .cp-problem { color: var(--ant-color-error); margin: 0; }
 .cp-part2 { display: grid; gap: var(--ss-8); justify-items: start; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .cp-part2 > div { display: grid; gap: var(--ss-2); }
-@media (max-width: 575px) { .cp-pair { grid-template-columns: var(--ss-cols-whole); } .cp-kinds.ant-checkbox-group { grid-template-columns: var(--ss-cols-whole); } .cp-dates > :not(button) { width: calc(50% - 4px); } }
-.cp-kinds .ant-checkbox-wrapper .ant-checkbox { align-self: flex-start; margin-top: 3px; }
+@media (max-width: 600px) { .cp-pair { grid-template-columns: var(--ss-cols-whole); } .cp-kinds.ant-checkbox-group { grid-template-columns: var(--ss-cols-whole); } .cp-dates > :not(button) { width: calc(50% - 4px); } }
+.cp-kinds .ant-checkbox-wrapper .ant-checkbox { align-self: flex-start; margin-top: var(--ss-4); }
 
 /* An entry that no longer counts is read as past. */
-tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn *)) { color: var(--ant-color-text-tertiary); font-weight: var(--ss-weight-plain); }
-tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); }
+tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn *)) { color: var(--ant-color-text-tertiary); font-weight: var(--ss-weight-plain); } /* own: a replaced line reads as past */
+tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); } /* own: a replaced line reads as past */
 .cp-state { display: grid; justify-items: start; gap: var(--ss-2); min-width: 0; max-width: 44ch; white-space: normal; }
-.cp-steps + .cp-more.ant-btn { padding-inline: 0; margin-top: var(--ss-8); }
+.cp-steps + .cp-more.ant-btn { padding-inline: 0; margin-top: var(--ss-8); } /* own: this word button lines up with the steps above it */
 .cp-state small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; overflow-wrap: anywhere; }
 .ss-stack .cp-state small { margin-inline-start: var(--ss-8); }
 
@@ -81,16 +81,16 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-rule { min-width: 0; margin: 0 0 var(--ss-16); padding: 0 0 var(--ss-16); border: 0; border-bottom: 1px solid var(--ss-line); }
 .cp-num { font-variant-numeric: tabular-nums; }
 .cp-range { justify-content: flex-start; gap: var(--ss-16); }
-.cp-contact-row { display: grid; grid-template-columns: 1fr 1fr 150px 1.2fr 32px; gap: 0 var(--ss-12); align-items: end; }
+.cp-contact-row { display: grid; grid-template-columns: 1fr 1fr 150px 1.2fr 32px; gap: 0 var(--ss-12); align-items: end; } /* own: one contact is one line of fields, each as wide as its value */
 .cp-contact-row > .ant-btn { margin-bottom: var(--ss-24); }
-@media (max-width: 767px) { .cp-contact-row { grid-template-columns: var(--ss-cols-two); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
+@media (max-width: 900px) { .cp-contact-row { grid-template-columns: var(--ss-cols-two); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
 .cp-steps { margin: 0; white-space: pre-line; max-width: 80ch; }
 .cp-access { width: 38%; }
-.cp-map-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px; gap: var(--ss-12); align-items: center; }
+.cp-map-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px; gap: var(--ss-12); align-items: center; } /* own: the two names share the room and the choice keeps its width */
 .cp-map-row strong { overflow-wrap: anywhere; }
 .cp-words { display: grid; gap: var(--ss-8); width: var(--ss-card); max-width: 80vw; max-height: 320px; overflow-y: auto; }
 .cp-words label { display: grid; grid-template-columns: var(--ss-cols-pair); gap: var(--ss-8); align-items: center; }
-@media (max-width: 767px) { .cp-map-row { grid-template-columns: var(--ss-cols-whole); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .cp-map-row > span:empty { display: none; } }
+@media (max-width: 900px) { .cp-map-row { grid-template-columns: var(--ss-cols-whole); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .cp-map-row > span:empty { display: none; } }
 
 /* The side list of a compliance view, in named groups. */
 .cp-group { display: grid; gap: var(--ss-2); }

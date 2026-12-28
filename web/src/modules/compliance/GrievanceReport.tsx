@@ -19,8 +19,8 @@ export function GrievanceReport({ from, to }: { from: string; to: string }) {
   const cells = (l: Line) => [l.name, l.grievances, l.appeals, l.open, share(l.ack_on_time, l.ack_due), share(l.decided_on_time, l.decided_due), l.median_days ?? ''];
   const heads = [name, 'Grievances', 'Appeals', 'Open', 'Acknowledged on time', 'Decided on time', 'Median days to decide'];
   return (
-    <Section title="Grievances and appeals" extra={<><Select size="small" aria-label="Count by" value={by} onChange={setBy} options={BY.map(([value, label]) => ({ value, label: `By ${label.toLowerCase()}` }))} popupMatchSelectWidth={false} />
-      {save && <MoreActions items={[{ key: 'table', label: 'Export this table', disabled: !rows.length, onClick: () => save(`Grievances by ${name.toLowerCase()}`, heads, rows.map(cells)) }, { key: 'log', label: 'Export grievance log', onClick: () => setExporting(true) }]} />}</>}>
+    <Section title="Grievances and appeals" extra={<span className="l-flex l-mid l-g4"><Select size="small" aria-label="Count by" value={by} onChange={setBy} options={BY.map(([value, label]) => ({ value, label: `By ${label.toLowerCase()}` }))} popupMatchSelectWidth={false} />
+      {save && <MoreActions items={[{ key: 'table', label: 'Export this table', disabled: !rows.length, onClick: () => save(`Grievances by ${name.toLowerCase()}`, heads, rows.map(cells)) }, { key: 'log', label: 'Export grievance log', onClick: () => setExporting(true) }]} />}</span>}>
       <DataTable<Line> rowKey="name" loading={q.isLoading} pagination={false} dataSource={rows} opens={null} cards={['Grievances', 'Appeals', 'Decided on time']} locale={{ emptyText: 'No grievances or appeals' }}
         columns={heads.map((title, i) => ({ title, render: (_: unknown, l: Line) => (i === 0 ? <strong>{l.name}</strong> : cells(l)[i]) }))} />
       {exporting && <ExportLog from={from} to={to} onClose={() => setExporting(false)} />}

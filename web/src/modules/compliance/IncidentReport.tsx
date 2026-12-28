@@ -18,8 +18,8 @@ export function IncidentReport({ from, to }: { from: string; to: string }) {
   // A small count, and everything worked out from it, stays out of a copy for somebody outside.
   const outside = () => { const any = q.data!.rows.some((r) => r.hidden); saveCsv(`Incidents by ${name.toLowerCase()}, small counts left out`, [name, 'Reports'], [...q.data!.rows.map((r) => [r.name, r.hidden ? 'Not shown' : r.total]), ['Total', q.data!.total.total > 0 && q.data!.total.total < 11 ? 'Not shown' : q.data!.total.total], ...(any ? [[q.data!.note]] : [])]); };
   return (
-    <Section title="Incident reports" extra={<><Select size="small" aria-label="Count incidents by" value={by} onChange={setBy} options={BY.map(([value, label]) => ({ value, label: `By ${label.toLowerCase()}` }))} popupMatchSelectWidth={false} />
-      <MoreActions items={[{ key: 'table', label: 'Export for staff', disabled: !rows.length, onClick: () => saveCsv(`Incidents by ${name.toLowerCase()}`, heads, rows.map(cells)) }, { key: 'outside', label: 'Export for someone outside the agency', disabled: !rows.length, onClick: outside }]} /></>}>
+    <Section title="Incident reports" extra={<span className="l-flex l-mid l-g4"><Select size="small" aria-label="Count incidents by" value={by} onChange={setBy} options={BY.map(([value, label]) => ({ value, label: `By ${label.toLowerCase()}` }))} popupMatchSelectWidth={false} />
+      <MoreActions items={[{ key: 'table', label: 'Export for staff', disabled: !rows.length, onClick: () => saveCsv(`Incidents by ${name.toLowerCase()}`, heads, rows.map(cells)) }, { key: 'outside', label: 'Export for someone outside the agency', disabled: !rows.length, onClick: outside }]} /></span>}>
       <DataTable<Line> rowKey="name" loading={q.isLoading} pagination={false} dataSource={rows} opens={null} cards={['Reports', 'Major or critical', 'Median days to close']} locale={{ emptyText: 'No incident reports' }}
         columns={heads.map((title, i) => ({ title, render: (_: unknown, l: Line) => (i === 0 ? <strong>{l.name}</strong> : cells(l)[i]) }))} />
       {q.error && <Button onClick={() => void q.refetch()}>Try again</Button>}

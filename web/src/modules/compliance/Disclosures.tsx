@@ -30,7 +30,7 @@ export function DisclosuresPage() {
       <Head title="Compliance" tab="Disclosure log" status={<TestData />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/tasks?view=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
       <ViewTabs views={COMPLIANCE_VIEWS} />
       {refused && <States value={tab} options={[{ value: 'log', label: 'Disclosures' }, { value: 'refused', label: 'Refused' }]} />}
-      <section className="ri-main" aria-label={tab === 'log' ? 'Disclosures' : 'Refused'}>{tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}</section>
+      <section className="ri-main" aria-label={tab === 'log' ? 'Disclosures' : 'Refused'}>{tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate onPhone={['member_id', 'recipient_name', 'disclosed_at']} /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate onPhone={['member_id', 'recipient_name', 'tried_at', 'reason']} />}</section>
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
     </Page>
   );
