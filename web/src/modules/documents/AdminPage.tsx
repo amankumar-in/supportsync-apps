@@ -45,14 +45,14 @@ export function DocumentAdminPage() {
     finally { setBusy(false); }
   };
 
-  if (!can('setup.customize')) return <Page><Head title="Documents" /><Nothing title="Your role can’t change document settings"><AskAdmin /></Nothing></Page>;
-  if (q.isLoading) return <Page><Head title="Documents" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
-  if (q.error || !q.data) return <Page><Head title="Documents" /><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Document settings" /><Nothing title="Your role can’t change document settings"><AskAdmin /></Nothing></Page>;
+  if (q.isLoading) return <Page><Head title="Document settings" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  if (q.error || !q.data) return <Page><Head title="Document settings" /><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const d = q.data;
 
   return (
-    <Page>
-      <Head title="Documents" />
+    <Page cards sheet>
+      <Head title="Document settings" />
       <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
         { key: 'rules', label: 'Rules', children: (
           <Form key={JSON.stringify(d.settings)} layout="vertical" className="dx-admin" initialValues={d.settings} onFinish={(v: Partial<Setup['settings']>) => void run(async () => {

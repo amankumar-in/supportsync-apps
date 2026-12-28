@@ -238,18 +238,22 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     </>
   );
 
-  return (
-    <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title l-mid l-flex l-g8 l-min0"><FileIcon doc={d} /> <span>{d.name}</span></span> : 'Details'}
-      extra={d && (
+  // On a phone the header keeps the name of the file, and its actions stand under it.
+  const actions = d && (
         <span className="dx-actions l-m0">
           <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
           {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} documentName={d.name} memberId={d.member_id} />}
           {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
           {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>
-      )}>
+  );
+
+  return (
+    <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title l-mid l-flex l-g8 l-min0"><FileIcon doc={d} /> <span>{d.name}</span></span> : 'Details'}
+      extra={!phone && actions}>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : q.error || !d ? <Unreachable id={id} why={errorText(q.error)} retry={() => void q.refetch()} /> : (
         <>
+          {phone && <div className="ss-gap-bottom">{actions}</div>}
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
           <Tabs activeKey={tab} onChange={setTab} items={[
             { key: 'details', label: 'Details', children: details },

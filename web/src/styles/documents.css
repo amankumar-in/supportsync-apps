@@ -13,7 +13,7 @@
 .ss-pdf-room { display: block; width: 100%; height: auto; }
 .ss-pdf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ss-pdf-overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
-.ss-pdf-page-number { position: absolute; right: 6px; bottom: 6px; padding: var(--ss-2) 6px; border-radius: var(--ss-radius-mark); font-size: 11px; line-height: 1.4; color: var(--ss-white); background: var(--ss-shade-45); pointer-events: none; }
+.ss-pdf-page-number { position: absolute; right: 6px; bottom: 6px; padding: var(--ss-2) var(--ss-8); border-radius: var(--ss-radius-mark); font-size: var(--ss-text-tag); line-height: 1.4; color: var(--ss-white); background: var(--ss-shade-45); pointer-events: none; }
 .ss-pdf-hits { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ss-pdf-hits rect { fill: var(--ant-color-warning); fill-opacity: 0.35; }
 .ss-pdf-hits rect.is-at { fill-opacity: 0.55; stroke: var(--ant-color-error); stroke-width: 1.5; }

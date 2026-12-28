@@ -13,7 +13,7 @@ import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, LookupInput } from '../../../platform/FieldInput';
 import { ListInput } from '../../../platform/ListInput';
-import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, Status } from '../../../ui/Page';
+import { Section, Columns, Head, MoreActions, Notice, Nothing, Page, Side, Status } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
@@ -126,7 +126,7 @@ export function TemplatePage() {
   const setStatus = (next: string, done: string) => void save({ status: next }, done);
 
   return (
-    <Page>
+    <Page cards parts>
       <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{approval && ' '}{approval && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${count(t.placed_fields.length, 'field')} placed` : ''}`}
         actions={editable ? (
           <>
@@ -163,7 +163,7 @@ export function TemplatePage() {
           {state.data && state.data.versions.length > 0 && <Side title="Versions"><ul className="dx-uses">{state.data.versions.map((v) => <li key={v.version}><b>Version {v.version}</b>{v.version === q.data!.version && q.data!.status === 'active' ? ' · In use' : ''}<div className="dx-quiet">From {formatDate(v.created_at)}{v.created_by_name && ` · ${v.created_by_name}`}{editable && v.version !== q.data!.version && <> · <Button type="link" size="small" className="dx-inline" onClick={() => void bringBack(v.version)}>Use this wording</Button></>}</div></li>)}</ul></Side>}
           </>
         )}>
-          <Form layout="vertical" disabled={!editable}>
+          <Section title="Template"><Form layout="vertical" disabled={!editable}>
             <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
             <Form.Item label="Folder"><AutoComplete allowClear value={t.folder ?? ''} onChange={(v?: string) => set({ folder: v || null })} options={folders.map((f) => ({ value: f }))}><Input maxLength={80} /></AutoComplete></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
@@ -182,7 +182,7 @@ export function TemplatePage() {
                 <Form.Item label="Message to signers"><Input.TextArea value={t.signing_message ?? ''} onChange={(e) => set({ signing_message: e.target.value })} autoSize /></Form.Item>
               </>
             )}
-          </Form>
+          </Form></Section>
         </Columns>
       )}
       <Modal open={publishing} title={`Publish version ${q.data!.version + 1}`} okText="Publish" onOk={() => when.submit()} onCancel={() => setPublishing(false)} destroyOnHidden>

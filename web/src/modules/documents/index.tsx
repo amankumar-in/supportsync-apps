@@ -20,4 +20,4 @@ registerModule({
 
 // Records of these two are made from a file or a template, never by a form of their own (R-290): the list offers that way instead.
 const StartSigning = later(() => import('./sign/StartSigning'), 'StartSigningButton');
-registerListAction('signature_request', () => <StartSigning type="primary">Request signature</StartSigning>);
+registerListAction('signature_request', () => <StartSigning bar type="primary">Request signature</StartSigning>);

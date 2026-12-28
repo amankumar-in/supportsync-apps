@@ -42,7 +42,7 @@ export function Unfiled() {
   if (q.error) return <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   const bar = (
     <div className="dx-toolbar">
-      <b>{count(items.length, 'document')} to file</b>
+      {items.length > 0 && <b>{count(items.length, 'document')} to file</b>}
       <span className="dx-toolbar-end">
         <Dropdown trigger={['click']} menu={{ items: add }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
         <Button icon={<Icon name="upload" />} onClick={() => input.current?.click()}>Upload</Button>

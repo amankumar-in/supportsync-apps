@@ -1,6 +1,8 @@
 // Document templates: letters, packets, documents to sign, and PDF forms. Precedent: Docusign and Box templates.
 import { useQuery } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Form, Input, Modal, Select, Skeleton } from 'antd';
+import { FilterLines, ListHead, ListSearch, ListViews, NewButton } from '../../../ui/ListBar';
+import { useSize } from '../../../ui/size';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { act } from '../../../lib/act';
@@ -9,8 +11,7 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import '../../../styles/documents-sign.css';
-import { Icon } from '../../../ui/Icon';
-import { Head, Nothing, Page, Status } from '../../../ui/Page';
+import { Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 import { useForms } from '../../consents/data';
 
@@ -20,6 +21,7 @@ export const approvalOf = (t: Pick<Row, 'kind' | 'consent_type' | 'lawyer_approv
 export const KINDS = [{ value: 'letter', label: 'Letter' }, { value: 'packet', label: 'Packet (several pages)' }, { value: 'signable', label: 'Document to sign' }, { value: 'pdf_form', label: 'PDF form to fill in' }];
 export const STATUS: Record<string, { tone: 'good' | 'none' | 'warn'; label: string }> = { active: { tone: 'good', label: 'Active' }, draft: { tone: 'warn', label: 'Draft' }, retired: { tone: 'none', label: 'Retired' } };
 
+const VIEW_NAMES: Record<string, string> = { letter: 'Letters', signable: 'To sign', pdf_form: 'PDF forms', packet: 'Packets' };
 const NO_FOLDER = '-';
 const sharedWith = (r: Row) => [r.program_ids?.length ? `${r.program_ids.length} ${r.program_ids.length === 1 ? 'program' : 'programs'}` : null, r.role_ids?.length ? `${r.role_ids.length} ${r.role_ids.length === 1 ? 'role' : 'roles'}` : null].filter(Boolean).join(', ') || 'Everyone';
 
@@ -51,29 +53,39 @@ export function TemplatesPage() {
   // Whether a consent form can be given to a member is decided on Consent forms: this list says the same.
   const forms = useForms(can('consent.view'));
   const create = can('document_template.create');
+  const phone = useSize() === 'phone';
+  const newOne = () => { form.resetFields(); if (folder && folder !== NO_FOLDER) form.setFieldValue('folder', folder); setAdding(true); };
+  const inFolder = all.filter((r) => !folder || (folder === NO_FOLDER ? !r.folder : r.folder === folder));
+  const views = [{ key: 'all', label: 'All', count: inFolder.length }, ...KINDS.map((k) => ({ key: k.value, label: VIEW_NAMES[k.value]!, count: inFolder.filter((r) => r.kind === k.value).length })).filter((v) => v.count)];
+  // The list says a status only where it is not the usual one.
+  const statusOf = (r: Row) => { const consent = forms.data?.forms.find((f) => f.key === r.id); if (consent?.active && !consent.ready) return <Status tone="warn">Not ready</Status>; return r.status === 'active' ? null : <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>; };
+  const lacks = (r: Row) => r.status !== 'retired' && (r.kind === 'signable' ? !r.lawyer_approval : approvalOf(r)?.tone === 'warn');
+  // Where no template at all is approved, the list says it once and not on every row.
+  const noneApproved = rows.length > 1 && rows.every(lacks);
+  const needs = (r: Row) => (noneApproved ? null : r.status === 'retired' ? null : r.kind === 'signable' && !r.lawyer_approval ? <Status tone="warn">Not approved</Status> : approvalOf(r)?.tone === 'warn' ? <Status tone="warn">Not approved</Status> : null);
   return (
-    <Page>
-      <Head title="Document templates" actions={create ? <Button type="primary" onClick={() => { form.resetFields(); if (folder && folder !== NO_FOLDER) form.setFieldValue('folder', folder); setAdding(true); }}>New template</Button> : undefined} />
+    <Page cards className="ss-list ls-led dt-inbox">
+      <ListHead title="Document templates" view={<ListViews label="Type" items={views.map((v) => ({ ...v, on: (kind ?? 'all') === v.key, onPick: () => put('type', v.key === 'all' ? undefined : v.key) }))} />}
+        actions={create ? <NewButton words="New template" onClick={newOne} /> : undefined}>
+        <ListSearch what="templates" value={search} onChange={setSearch} />
+        {folders.length > 0 && <FilterLines set={folder ? 1 : 0} lines={[{ label: 'Folder', children: <Select allowClear placeholder="All folders" aria-label="Folder" value={folder ?? undefined} onChange={(v) => put('folder', v)} options={[...folders.map((f) => ({ value: f, label: `${f} (${count(f)})` })), ...(count(NO_FOLDER) ? [{ value: NO_FOLDER, label: `No folder (${count(NO_FOLDER)})` }] : [])]} /> }]} />}
+      </ListHead>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : q.error ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />
-        : !q.data!.length ? <Nothing title="No templates" action={can('setup.customize') ? <Button onClick={() => void starter()}>Add example templates</Button> : undefined} /> : (<>
-          <div className="sg-filters l-flex l-wrap l-g8 l-mb12">
-            <Input allowClear prefix={<Icon name="search" />} placeholder="Search templates" aria-label="Search templates" value={search} onChange={(e) => setSearch(e.target.value)} />
-            {folders.length > 0 && <Select allowClear placeholder="All folders" aria-label="Folder" value={folder ?? undefined} onChange={(v) => put('folder', v)} options={[...folders.map((f) => ({ value: f, label: `${f} (${count(f)})` })), ...(count(NO_FOLDER) ? [{ value: NO_FOLDER, label: `No folder (${count(NO_FOLDER)})` }] : [])]} />}
-            <Select allowClear placeholder="All types" aria-label="Type" value={kind ?? undefined} onChange={(v) => put('type', v)} options={KINDS} />
-          </div>
-          {!rows.length ? <Nothing title="No results" /> : <DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} cards={['Folder', 'Type', 'Status', 'Approval']} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={[
+        : !q.data!.length ? <Nothing title="No templates" action={can('setup.customize') ? <Button onClick={() => void starter()}>Add example templates</Button> : undefined} />
+        : !rows.length ? <Nothing title="No results" /> : (
+          <div className="dx-sheet">{noneApproved && <p className="dt-none"><Status tone="warn">Not approved</Status> No template here is approved for real members yet.</p>}<DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={phone ? [
+            { title: 'Template', render: (_, r) => <div className="sg-name"><b>{r.name}</b><span className="sg-line"><small>{[KINDS.find((k) => k.value === r.kind)?.label, r.folder].filter(Boolean).join(' · ')}</small>{statusOf(r)}{needs(r)}</span></div> },
+          ] : [
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             ...(folders.length ? [{ title: 'Folder', render: (_: unknown, r: Row) => r.folder }] : []),
-            { title: 'Type', render: (_, r) => KINDS.find((k) => k.value === r.kind)?.label },
-            { title: 'Status', render: (_, r) => { const consent = forms.data?.forms.find((f) => f.key === r.id); return consent?.active && !consent.ready ? <Status tone="warn">Not ready</Status> : <><Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>{r.kind === 'signable' && r.status !== 'retired' && !r.lawyer_approval && <> <Status tone="warn">Not approved for real members</Status></>}</>; } },
-            ...(rows.some((r) => approvalOf(r)) ? [{ title: 'Approval', render: (_: unknown, r: Row) => { const a = approvalOf(r); return a && <Status tone={a.tone}>{a.label}</Status>; } }] : []),
-            { title: 'Category', render: (_, r) => (r.category ? option('document_category', r.category)?.label : null) },
-            { title: 'Shared with', render: (_, r) => sharedWith(r) },
-            { title: 'Version', dataIndex: 'version', align: 'right' },
+            ...(kind ? [] : [{ title: 'Type', render: (_: unknown, r: Row) => KINDS.find((k) => k.value === r.kind)?.label }]),
+            { title: 'Status', render: (_, r) => <span className="sg-line">{statusOf(r)}{needs(r)}</span> },
+            ...(rows.some((r) => r.category) ? [{ title: 'Category', render: (_: unknown, r: Row) => (r.category ? option('document_category', r.category)?.label : null) }] : []),
+            ...(rows.some((r) => sharedWith(r) !== 'Everyone') ? [{ title: 'Shared with', render: (_: unknown, r: Row) => sharedWith(r) }] : []),
             { title: 'Times used', align: 'right', render: (_, r) => r.times_used ?? 0 },
-            { title: 'Date modified', render: (_, r) => formatDate(r.updated_at) },
-          ]} />}
-        </>)}
+            { title: 'Changed', render: (_, r) => formatDate(r.updated_at) },
+          ]} /></div>
+        )}
       <Modal open={adding} title="New template" okText="Create template" confirmLoading={busy} onCancel={() => setAdding(false)} onOk={() => void make()} destroyOnHidden>
         <Form form={form} layout="vertical" initialValues={{ kind: 'letter' }}>
           <Form.Item name="kind" required label="Type"><Select options={KINDS} /></Form.Item>

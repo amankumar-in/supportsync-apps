@@ -8,7 +8,7 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .ss-sign-agency .ant-typography { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
 .ss-sign-agency { display: flex; align-items: center; gap: var(--ss-8); min-width: 0; flex: 1; }
 .ss-sign-logo { height: 28px; width: auto; }
-.ss-sign-head .ant-segmented-item-label { min-height: 36px; line-height: 36px; padding-inline: 10px; }
+.ss-sign-head .ant-segmented-item-label { min-height: 36px; line-height: 36px; padding-inline: var(--ss-8); } /* own: large touch targets for a signer on a phone */
 /* The agency's own words, in the settings and on the page of its signers. */
 .sg-words-title { margin: var(--ss-24) 0 0; font-size: var(--ss-text-section); }
 .ss-sign-greeting { margin: 0 0 var(--ss-16); font-size: var(--ss-text-section); white-space: pre-line; text-wrap: pretty; }
@@ -19,40 +19,40 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .ss-sign.is-inside .ss-sign-bar { position: sticky; }
 .ss-sign main:focus, .ss-sign section:focus { outline: none; }
 .ss-sign-main { width: 100%; max-width: var(--ss-w-560); margin: 0 auto; padding: var(--ss-12) var(--ss-12) var(--ss-32); flex: 1; }
-.ss-sign-main-wide { max-width: 900px; padding-bottom: 132px; }
-.ss-sign-card.ant-card { border-radius: var(--ant-border-radius-lg); }
-.ss-sign-card .ant-card-body { padding: var(--ss-20) var(--ss-16); }
+.ss-sign-main-wide { max-width: var(--ss-w-860); padding-bottom: calc(var(--ss-64) * 2); }
+.ss-sign-card.ant-card { border-radius: var(--ant-border-radius-lg); } /* own: the one sheet a signer reads */
+.ss-sign-card .ant-card-body { padding: var(--ss-20) var(--ss-16); } /* own: the one sheet a signer reads */
 .ss-sign-card .ant-result { padding: var(--ss-24) 0; }
-.ss-sign .ant-btn-lg { min-height: 48px; white-space: normal; height: auto; }
+.ss-sign .ant-btn-lg { min-height: 48px; white-space: normal; height: auto; } /* own: large touch targets for a signer on a phone */
 .ss-sign-label { display: block; margin-top: var(--ss-16); font-weight: var(--ss-weight-medium); }
-.ss-sign-label .ant-input, .ss-sign-label .ant-input-affix-wrapper { margin-top: 6px; }
+.ss-sign-label .ant-input, .ss-sign-label .ant-input-affix-wrapper { margin-top: var(--ss-8); }
 .ss-sign-fieldset { border: 0; padding: 0; margin: 0; }
-.ss-sign-fieldset legend { font-weight: var(--ss-weight-medium); font-size: var(--ss-text-body); margin-bottom: 6px; border: 0; color: inherit; }
-.ss-sign-dob { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: var(--ss-8); }
+.ss-sign-fieldset legend { font-weight: var(--ss-weight-medium); font-size: var(--ss-text-body); margin-bottom: var(--ss-8); border: 0; color: inherit; }
+.ss-sign-dob { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: var(--ss-8); } /* own: the year of birth needs more room than month and day */
 .ss-sign-dob label { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); display: grid; gap: var(--ss-4); }
-.ss-sign-topics { padding-inline-start: 22px; margin: 0 0 var(--ss-16); display: grid; gap: var(--ss-12); font-size: 15px; line-height: 1.5; }
-.ss-sign-check.ant-checkbox-wrapper { align-items: flex-start; font-size: 15px; padding: var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); width: 100%; }
-.ss-sign-check .ant-checkbox { margin-top: 3px; }
-.ss-sign-check .ant-checkbox-inner { width: 22px; height: 22px; }
+.ss-sign-topics { padding-inline-start: var(--ss-24); margin: 0 0 var(--ss-16); display: grid; gap: var(--ss-12); font-size: var(--ss-text-section); line-height: 1.5; }
+.ss-sign-check.ant-checkbox-wrapper { align-items: flex-start; font-size: var(--ss-text-section); padding: var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); width: 100%; } /* own: a consent box large enough to tap */
+.ss-sign-check .ant-checkbox { margin-top: var(--ss-2); }
+.ss-sign-check .ant-checkbox-inner { width: 22px; height: 22px; } /* own: a consent box large enough to tap */
 .ss-sign-lead.ant-typography { font-size: var(--ss-text-section); line-height: 1.55; }
 .ss-sign-options.ant-radio-group { display: grid; gap: var(--ss-8); width: 100%; }
-.ss-sign-options .ant-radio-wrapper { min-height: 48px; align-items: center; padding: var(--ss-8) var(--ss-12); margin: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); font-size: 15px; }
-.ss-sign-options .ant-radio-wrapper-checked { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+.ss-sign-options .ant-radio-wrapper { min-height: 48px; align-items: center; padding: var(--ss-8) var(--ss-12); margin: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); font-size: var(--ss-text-section); } /* own: answers large enough to tap */
+.ss-sign-options .ant-radio-wrapper-checked { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); } /* own: answers large enough to tap */
 
 .ss-sign-doc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-8); margin-bottom: var(--ss-8); }
-.ss-sign-zoom .ant-btn { width: 44px; height: 44px; }
+.ss-sign-zoom .ant-btn { width: 44px; height: 44px; } /* own: large touch targets for a signer on a phone */
 .ss-sign-doc { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .ss-sign-doc .ss-pdf-pages { align-items: flex-start; }
 .ss-sign-after { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ss-8); padding: var(--ss-16) 0; }
-.ss-sign-terms { font-size: 15px; line-height: 1.55; margin-bottom: var(--ss-16); }
-.ss-form-text.ss-form-text h4 { margin: 14px 0 var(--ss-4); font-size: 1em; font-weight: var(--ss-weight-strong); }
+.ss-sign-terms { font-size: var(--ss-text-section); line-height: 1.55; margin-bottom: var(--ss-16); }
+.ss-form-text.ss-form-text h4 { margin: var(--ss-12) 0 var(--ss-4); font-size: 1em; font-weight: var(--ss-weight-strong); }
 .ss-form-text.ss-form-text p { margin: 0 0 var(--ss-8); }
-.ss-form-text ul { margin: 0 0 var(--ss-8); padding-inline-start: 22px; }
-.ss-sign-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--ss-layer-30); padding: 10px var(--ss-12) calc(10px + env(safe-area-inset-bottom)); background: var(--ant-color-bg-container); border-top: 1px solid var(--ant-color-border); box-shadow: 0 -4px 16px var(--ss-shade-8); }
-.ss-sign-bar-inner { display: flex; align-items: center; gap: var(--ss-8); max-width: 876px; margin: 0 auto; }
+.ss-form-text ul { margin: 0 0 var(--ss-8); padding-inline-start: var(--ss-24); }
+.ss-sign-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--ss-layer-30); padding: var(--ss-8) var(--ss-12) calc(var(--ss-8) + env(safe-area-inset-bottom)); background: var(--ant-color-bg-container); border-top: 1px solid var(--ant-color-border); box-shadow: 0 -4px 16px var(--ss-shade-8); } /* own: a shadow upward from the bar at the foot */
+.ss-sign-bar-inner { display: flex; align-items: center; gap: var(--ss-8); max-width: var(--ss-w-860); margin: 0 auto; }
 .ss-sign-ok { color: var(--ant-color-success); }
-.ss-sign-bar-main.ant-btn { min-width: 132px; }
-.ss-sign-bar-help { display: block; max-width: 876px; margin: var(--ss-4) auto 0; font-size: var(--ss-text-tag); text-align: right; }
+.ss-sign-bar-main.ant-btn { min-width: var(--ss-w-130); }
+.ss-sign-bar-help { display: block; max-width: var(--ss-w-860); margin: var(--ss-4) auto 0; font-size: var(--ss-text-tag); text-align: right; }
 
 .ss-sign-field { cursor: pointer; outline: none; }
 .ss-sign-field-idle { cursor: default; }
@@ -68,33 +68,33 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .ss-sign-field-tick { fill: none; stroke: var(--ss-signature-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .ss-sign-field image { pointer-events: none; }
 
-.ss-sign-modal .ant-modal-content, .ss-sign-modal .ant-modal-container { padding: var(--ss-16); }
-.ss-sign-modal-foot { flex: 1; display: grid; grid-template-columns: var(--ss-cols-pair); gap: var(--ss-8); }
-.ss-sign-modal-foot .ant-btn { min-height: 48px; margin: 0 !important; }
-.ss-sign-modal .ant-tabs-tab { min-height: 44px; }
+.ss-sign-modal .ant-modal-content, .ss-sign-modal .ant-modal-container { padding: var(--ss-16); } /* own: large touch targets while signing */
+.ss-sign-modal-foot { flex: 1; display: grid; grid-template-columns: var(--ss-cols-pair); gap: var(--ss-8); } /* own: large touch targets while signing */
+.ss-sign-modal-foot .ant-btn { min-height: 48px; margin: 0 !important; } /* own: large touch targets while signing */
+.ss-sign-modal .ant-tabs-tab { min-height: 44px; } /* own: large touch targets while signing */
 .ss-sign-pad { width: 100%; height: auto; aspect-ratio: 3 / 1; background: var(--ss-white); border: 2px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); touch-action: none; cursor: crosshair; display: block; }
-.ss-sign-pad-foot .ant-btn { min-height: 44px; }
+.ss-sign-pad-foot .ant-btn { min-height: 44px; } /* own: large touch targets while signing */
 .ss-sign-styles.ant-radio-group { display: grid; gap: var(--ss-8); margin: var(--ss-12) 0; width: 100%; }
-.ss-sign-styles .ant-radio-wrapper { min-height: 52px; align-items: center; padding: var(--ss-4) var(--ss-12); margin: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
-.ss-sign-typed { font-size: 32px; line-height: 1.3; color: var(--ant-color-text); white-space: nowrap; }
-.ss-sign-font-0 { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
-.ss-sign-font-1 { font-family: 'Dancing Script', cursive; }
-.ss-sign-font-2 { font-family: 'Caveat', cursive; }
-.ss-sign-font-3 { font-family: 'Great Vibes', cursive; }
+.ss-sign-styles .ant-radio-wrapper { min-height: 52px; align-items: center; padding: var(--ss-4) var(--ss-12); margin: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); overflow: hidden; } /* own: handwriting choices large enough to tap */
+.ss-sign-typed { font-size: var(--ss-text-greeting); line-height: 1.3; color: var(--ant-color-text); white-space: nowrap; }
+.ss-sign-font-0 { font-family: Georgia, 'Times New Roman', serif; font-style: italic; } /* own: the handwriting the signer chose */
+.ss-sign-font-1 { font-family: 'Dancing Script', cursive; } /* own: the handwriting the signer chose */
+.ss-sign-font-2 { font-family: 'Caveat', cursive; } /* own: the handwriting the signer chose */
+.ss-sign-font-3 { font-family: 'Great Vibes', cursive; } /* own: the handwriting the signer chose */
 .ss-sign-upload-preview { margin-top: var(--ss-12); padding: var(--ss-8); background: var(--ss-white); border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); }
 .ss-sign-upload-preview img { max-width: 100%; max-height: 140px; display: block; margin: 0 auto; }
 
-@media (min-width: 576px) {
-  .ss-sign-main { padding: var(--ss-24) var(--ss-16) 40px; }
-  .ss-sign-main-wide { padding-bottom: 132px; }
-  .ss-sign-card .ant-card-body { padding: 28px; }
+@media (min-width: 601px) {
+  .ss-sign-main { padding: var(--ss-24) var(--ss-16) var(--ss-40); }
+  .ss-sign-main-wide { padding-bottom: calc(var(--ss-64) * 2); }
+  .ss-sign-card .ant-card-body { padding: calc(var(--ss-24) + var(--ss-4)); } /* own: the one sheet a signer reads */
 }
 
 /* ----- Staff screens ----- */
-.ss-sig-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
-.ss-sig-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); overflow-wrap: anywhere; }
+.ss-sig-dot { display: inline-block; width: 12px; height: 12px; border-radius: var(--ss-radius-mark); flex: none; }
+.ss-sig-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); overflow-wrap: anywhere; } /* own: a fingerprint is read in fixed width */
 .ss-sig-script { padding: var(--ss-12); background: var(--ant-color-fill-quaternary); border-radius: var(--ss-radius-box); white-space: pre-wrap; }
-.ss-sig-suggest .ant-checkbox-wrapper { align-items: flex-start; padding: var(--ss-8) var(--ss-12); margin: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
+.ss-sig-suggest .ant-checkbox-wrapper { align-items: flex-start; padding: var(--ss-8) var(--ss-12); margin: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); } /* own: a suggestion is a box that can be tapped */
 .sg-name { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .sg-name small, .sg-results small, .sg-history small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .sg-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }
@@ -105,8 +105,8 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .sg-results li { display: flex; gap: var(--ss-8); align-items: center; justify-content: space-between; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .sg-results li > span { display: block; min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .sg-results b { display: block; }
-.sg-people li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: var(--ss-8); align-items: center; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.sg-people.is-tracker li { grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: start; }
+.sg-people li { display: grid; grid-template-columns: var(--ss-cols-sign-text-end); gap: var(--ss-8); align-items: center; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.sg-people.is-tracker li { grid-template-columns: var(--ss-cols-sign-text-ends); align-items: start; }
 .sg-order { margin: 0; padding-inline-start: var(--ss-24); }
 .sg-order li { padding: var(--ss-4) 0; }
 .sg-order li span { display: inline-block; margin-inline-end: var(--ss-8); padding: var(--ss-4) var(--ss-8); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-box); }
@@ -114,7 +114,7 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .sg-palette { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; margin-bottom: var(--ss-12); }
 .sg-palette .ant-select { flex: 0 1 var(--ss-menu); min-width: var(--ss-w-160); }
 .sg-palette .ant-btn[draggable='true'] { cursor: grab; }
-.sg-palette .ant-btn.is-on { border-color: var(--ant-color-primary); color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+.sg-palette .ant-btn.is-on { border-color: var(--ant-color-primary); color: var(--ant-color-primary); background: var(--ant-color-primary-bg); } /* own: shows which field is being placed */
 .sg-props label:not(.ant-checkbox-wrapper) { display: grid; gap: var(--ss-4); font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .sg-props > .ant-btn { align-self: flex-start; }
 .sg-offers > li { align-items: start; }
@@ -134,7 +134,7 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
   .sg-foot > * { flex: 1; }
   .sg-two { grid-template-columns: var(--ss-cols-whole); }
   .sg-filters > * { flex-basis: 100%; }
-  .sg-people.is-tracker li { grid-template-columns: 12px minmax(0, 1fr) auto; }
+  .sg-people.is-tracker li { grid-template-columns: var(--ss-cols-sign-text-end); }
   .sg-people.is-tracker li > .pg-tag { grid-column: 2; grid-row: 2; justify-self: start; }
 }
 
@@ -156,25 +156,25 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .ss-sig-c4 { background: var(--ss-hue-purple-6); } .ss-place-c4 .ss-place-box, .ss-place-c4 .ss-place-handle { fill: var(--ss-hue-purple-6); stroke: var(--ss-hue-purple-7); } .ss-place-c4 .ss-place-label { fill: var(--ss-hue-purple-8); }
 .ss-sig-c5 { background: var(--ss-hue-cyan-6); } .ss-place-c5 .ss-place-box, .ss-place-c5 .ss-place-handle { fill: var(--ss-hue-cyan-6); stroke: var(--ss-hue-cyan-7); } .ss-place-c5 .ss-place-label { fill: var(--ss-hue-cyan-8); }
 .ss-place-field .ss-place-handle { fill: var(--ss-white); }
-.ss-sign-words { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-box); padding: var(--ss-16); font-size: 17px; line-height: 1.55; overflow-wrap: anywhere; }
-.ss-sign-words h2 { margin: 0 0 var(--ss-12); font-size: 20px; }
+.ss-sign-words { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-box); padding: var(--ss-16); font-size: var(--ss-text-section); line-height: 1.55; overflow-wrap: anywhere; }
+.ss-sign-words h2 { margin: 0 0 var(--ss-12); font-size: var(--ss-text-lead); }
 .ss-sign-words hr { border: 0; border-top: 1px solid var(--ant-color-border); margin: var(--ss-12) 0; }
 .ss-sign-words fieldset { border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-box); margin: 0 0 var(--ss-12); padding: var(--ss-12); min-width: 0; }
 .ss-sign-words legend { float: left; width: 100%; font-weight: var(--ss-weight-strong); margin-bottom: var(--ss-4); font-size: inherit; }
 .ss-sign-words .ant-radio-group { display: grid; clear: both; width: 100%; }
-.ss-sign-words .ant-radio-wrapper, .ss-sign-words .ant-checkbox-wrapper { font-size: 17px; padding: 10px 0; margin: 0; align-items: flex-start; }
+.ss-sign-words .ant-radio-wrapper, .ss-sign-words .ant-checkbox-wrapper { font-size: var(--ss-text-section); padding: var(--ss-8) 0; margin: 0; align-items: flex-start; } /* own: answers in the paper are large enough to tap */
 /* The box stands level with the first line of its words, also when they wrap. */
-.ss-sign-words .ant-radio, .ss-sign-words .ant-checkbox { align-self: flex-start; margin-top: 5px; }
-.ss-sign-check .ant-checkbox, .ss-sig-suggest .ant-checkbox { align-self: flex-start; margin-top: 3px; }
-.ss-sign-words .is-focus { border-color: var(--ant-color-primary); box-shadow: 0 0 0 2px var(--ant-color-primary-bg-hover); }
+.ss-sign-words .ant-radio, .ss-sign-words .ant-checkbox { align-self: flex-start; margin-top: var(--ss-4); }
+.ss-sign-check .ant-checkbox, .ss-sig-suggest .ant-checkbox { align-self: flex-start; margin-top: var(--ss-2); }
+.ss-sign-words .is-focus { border-color: var(--ant-color-primary); box-shadow: 0 0 0 2px var(--ant-color-primary-bg-hover); } /* own: a ring around the field to fill next */
 .ss-sign-words-field { margin-top: var(--ss-12); border-radius: var(--ss-radius-box); }
-.ss-sign-words-field button { width: 100%; min-height: 64px; padding: var(--ss-8) 14px; text-align: start; font: inherit; font-weight: var(--ss-weight-strong); color: var(--ant-color-text); background: var(--ant-color-warning-bg); border: 2px solid var(--ant-color-warning); border-radius: var(--ss-radius-box); cursor: pointer; }
+.ss-sign-words-field button { width: 100%; min-height: 64px; padding: var(--ss-8) var(--ss-12); text-align: start; font: inherit; font-weight: var(--ss-weight-strong); color: var(--ant-color-text); background: var(--ant-color-warning-bg); border: 2px solid var(--ant-color-warning); border-radius: var(--ss-radius-box); cursor: pointer; }
 .ss-sign-words-field button.is-done { background: transparent; border-color: var(--ant-color-border); }
 /* A drawn or uploaded signature is dark ink, so it keeps its paper on a dark page. */
 .ss-sign-words-field img { max-height: 56px; max-width: 100%; padding: var(--ss-4) var(--ss-8); background: var(--ss-white); border-radius: var(--ant-border-radius); }
 .ss-sign-words-field button span { font-size: var(--ss-text-title); font-weight: var(--ss-weight-plain); }
-.ss-sign-words-date { margin: var(--ss-8) 0 0; font-size: 15px; color: var(--ant-color-text-secondary); }
-.ss-sign-after .ant-btn { height: auto; min-height: 48px; padding-block: var(--ss-8); white-space: normal; }
+.ss-sign-words-date { margin: var(--ss-8) 0 0; font-size: var(--ss-text-section); color: var(--ant-color-text-secondary); }
+.ss-sign-after .ant-btn { height: auto; min-height: 48px; padding-block: var(--ss-8); white-space: normal; } /* own: large touch targets for a signer on a phone */
 
 .ss-sign-doc-title h1 { margin: 0; font-size: var(--ss-text-section); }
 .ss-sign-message { margin: 0 0 var(--ss-12); padding: var(--ss-12); background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); white-space: pre-wrap; }
@@ -187,7 +187,7 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .ss-sign-wrong { display: block; color: var(--ant-color-error); }
 /* A place that was sent empty. On the paper itself only the outline and a wash, so the words stay readable. */
 .ss-sign .ss-sign-field-missing .ss-sign-field-box { stroke: var(--ant-color-error); stroke-width: 2; fill: var(--ant-color-error); fill-opacity: 0.16; }
-.ss-sign-words-field.is-missing button, .ss-sign-check.ant-checkbox-wrapper.is-missing, .ss-sign-modal .is-missing canvas, .ss-sign .is-missing canvas { border-color: var(--ant-color-error); }
+.ss-sign-words-field.is-missing button, .ss-sign-check.ant-checkbox-wrapper.is-missing, .ss-sign-modal .is-missing canvas, .ss-sign .is-missing canvas { border-color: var(--ant-color-error); } /* own: what is missing is outlined */
 .ss-sign-full { margin-top: var(--ss-12); line-height: 1.5; }
 /* What someone before them marked: words to read, with no box to press. */
 .ss-sign-marked { margin: 0 0 var(--ss-12); }
@@ -197,3 +197,10 @@ html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
 .ss-sign-signed { margin: var(--ss-12) 0 0; font-weight: var(--ss-weight-strong); }
 .sg-pad.is-missing canvas { border-color: var(--ant-color-error); }
 .ss-sign-words fieldset.is-missing, .ss-sign-options.is-missing, .ss-sign-block .is-missing .pg-choose { outline: 1px solid var(--ant-color-error); border-radius: var(--ant-border-radius-lg); }
+
+/* The inbox's rows are one white sheet on the gray ground, as on every list. */
+.sg-inbox .dx-sheet, .dt-inbox .dx-sheet { padding: var(--ss-4) var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+@media (max-width: 600px) { .sg-inbox .dx-sheet, .dt-inbox .dx-sheet { padding: 0; border-radius: 0; background: none; box-shadow: none; } .sg-inbox .dx-sheet thead { display: none; } }
+.sg-dates { display: grid; grid-template-columns: var(--ss-cols-halves-end); align-items: center; gap: var(--ss-8); max-width: var(--ss-w-560); padding: var(--ss-12) 0; }
+@media (max-width: 600px) { .sg-dates { grid-template-columns: var(--ss-cols-halves); } }
+.dt-none { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: 0; padding: var(--ss-12) 0 var(--ss-4); }

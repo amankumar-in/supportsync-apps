@@ -1,6 +1,6 @@
 // The signing inbox: what needs my signature, what I am waiting on, drafts and what is finished. Precedent: the DocuSign inbox.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Select, Skeleton, Tabs, type TableColumnsType } from 'antd';
+import { App, Button, Select, Skeleton, type TableColumnsType } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -10,8 +10,8 @@ import { useSize } from '../../../ui/size';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { LookupInput } from '../../../platform/FieldInput';
-import { Icon } from '../../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
+import { FilterLines, ListHead, ListSearch, ListViews } from '../../../ui/ListBar';
+import { MoreActions, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
 import { SigningReport } from './ReportsPage';
@@ -21,7 +21,7 @@ import { StartSigningButton } from './StartSigning';
 import type { Inbox, InboxRow } from './types';
 import '../../../styles/documents-sign.css';
 
-const TABS = [['mine', 'Needs my signature'], ['waiting', 'Waiting for others'], ['drafts', 'Drafts'], ['completed', 'Completed'], ['all', 'All']] as const;
+const TABS = [['mine', 'To sign'], ['waiting', 'Waiting for others'], ['drafts', 'Drafts'], ['completed', 'Completed'], ['all', 'All']] as const;
 type Tab = (typeof TABS)[number][0];
 
 export function SigningInboxPage() {
@@ -38,12 +38,12 @@ export function SigningInboxPage() {
   const phone = useSize() === 'phone';
 
   const all: InboxRow[] = data ? [...new Map([...data.waiting, ...data.drafts, ...data.completed, ...data.closed, ...data.mine].map((r) => [r.id, r])).values()] : [];
-  const rows: Record<Tab, InboxRow[]> = { mine: data?.mine ?? [], waiting: data?.waiting ?? [], drafts: data?.drafts ?? [], completed: data?.completed ?? [], all };
+  const rows: Record<Tab, InboxRow[]> = { mine: (data?.mine ?? []).filter((r) => r.my_turn), waiting: data?.waiting ?? [], drafts: data?.drafts ?? [], completed: data?.completed ?? [], all };
   const q = search.trim().toLowerCase();
   const match = (list: InboxRow[]) => list.filter((r) => (!member || r.member_id === member) && (!basis || (r.consent_basis ?? 'not_recorded') === basis) && (!q || `${r.number} ${r.title} ${r.member_name ?? ''} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)));
   const asked = params.get('tab') as Tab | null;
   const report = params.get('tab') === 'reports';
-  const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
+  const tab: Tab = asked && asked in rows ? asked : data && !data.mine.some((r) => r.my_turn) && data.waiting.length ? 'waiting' : 'mine';
   // One solid button on the page: the request of mine that runs out first.
   const next = [...rows.mine].filter((r) => r.my_turn && r.my_role !== 'editor').sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
   const [signing, setSigning] = useState<{ url: string; title: string } | null>(null);
@@ -72,37 +72,37 @@ export function SigningInboxPage() {
 
   // On a phone a row is the name, its status and one quiet line. An end date is said only when it is close.
   const near = (r: InboxRow) => (r.expires_at && ['sent', 'viewed', 'partly_signed'].includes(r.status) && dayjs(r.expires_at).diff(agencyToday(), 'day') <= 7 ? `Expires ${formatDate(r.expires_at)}` : null);
+  // Who is waited for, unless the row already begins with that name.
+  const others = (r: InboxRow) => (r.waiting_on ?? []).filter((n) => n !== whose(r)).join(', ');
   const line: TableColumnsType<InboxRow>[number] = {
     title: 'Name', key: 'title', render: (_, r) => (
-      <div className="sg-name"><b>{whose(r)}</b>{whose(r) !== r.title && <small>{r.title}</small>}<span className="sg-line">{r.nothing_went ? <Status tone="warn">Waiting, no message sent</Status> : <RequestStatus value={r.status} />}<small>{[r.waiting_on?.length && `Waiting for ${r.waiting_on.join(', ')}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
+      <div className="sg-name"><b>{whose(r)}</b>{whose(r) !== r.title && <small>{r.title}</small>}<span className="sg-line">{r.nothing_went ? <Status tone="warn">No message sent</Status> : <RequestStatus value={r.status} />}<small>{[others(r) && `Waiting for ${others(r)}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
     ),
   };
+  const narrowed = (member ? 1 : 0) + (basis ? 1 : 0);
   return (
-    <Page>
-      <Head title="Signature requests" tab="Signature requests" actions={<>
-        <MoreActions items={[
-          ...(can('signature_request.create') ? [{ key: 'many', label: 'Send to many', onClick: () => setPanel('many') }] : []),
-          ...(can('document_template.view') ? [{ key: 'templates', label: 'Templates', onClick: () => void navigate('/documents/templates') }] : []),
-          { key: 'signature', label: 'My signature', onClick: () => setPanel('signature') },
-          ...(can('setup.customize') ? [{ key: 'settings', label: 'Signing settings', onClick: () => setPanel('settings') }] : []),
-        ]} />
-        <StartSigningButton type={next ? 'default' : 'primary'}>Request signature</StartSigningButton>
-      </>} />
-      {error ? <Nothing title="Signature requests could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : (
-        <>
-          <Tabs activeKey={report ? 'reports' : tab} onChange={(t) => setParams({ tab: t }, { replace: true })} items={[...TABS.map(([key, label]) => ({ key: key as string, label: <>{label}<Count n={match(rows[key]).length} /></> })), { key: 'reports', label: 'Reports' }]} />
-          {report ? <SigningReport /> : <>
-          <div className="sg-filters l-flex l-wrap l-g8 l-mb12">
-            <Input allowClear prefix={<Icon name="search" />} placeholder="Title, number, or person" aria-label="Search signature requests" value={search} onChange={(e) => setSearch(e.target.value)} />
-            {can('member.view') && <LookupInput object="member" placeholder="Member" value={member ?? undefined} onChange={setMember} />}
-            <Select allowClear placeholder="Consent basis" aria-label="Consent basis" value={basis ?? undefined} onChange={(v) => setBasis(v ?? null)} options={[...(picklist('consent_basis')?.options ?? []).map((o) => ({ value: o.value, label: o.label })), { value: 'not_recorded', label: 'Not recorded' }]} />
-          </div>
-          {match(rows[tab]).length ? (
-            <DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} />
-          ) : <Nothing title={q || member || basis ? 'No results' : empty[tab]} />}
-          </>}
-        </>
-      )}
+    <Page cards className="ss-list ls-led sg-inbox">
+      <ListHead title="Signature requests" view={<ListViews label="Show" items={[...TABS.map(([key, label]) => ({ key: key as string, label, count: data ? match(rows[key]).length : undefined, on: !report && tab === key, onPick: () => setParams({ tab: key }, { replace: true }) })), { key: 'reports', label: 'Reports', on: report, onPick: () => setParams({ tab: 'reports' }, { replace: true }) }]} />}
+        actions={<>
+          <MoreActions items={[
+            ...(can('signature_request.create') ? [{ key: 'many', label: 'Send to many', onClick: () => setPanel('many') }] : []),
+            ...(can('document_template.view') ? [{ key: 'templates', label: 'Templates', onClick: () => void navigate('/documents/templates') }] : []),
+            { key: 'signature', label: 'My signature', onClick: () => setPanel('signature') },
+            ...(can('setup.customize') ? [{ key: 'settings', label: 'Signing settings', onClick: () => setPanel('settings') }] : []),
+          ]} />
+          <StartSigningButton bar type={next ? 'default' : 'primary'}>Request signature</StartSigningButton>
+        </>}>
+        {!report && <>
+          <ListSearch what="requests" value={search} onChange={setSearch} />
+          <FilterLines set={narrowed} lines={[
+            ...(can('member.view') ? [{ label: 'Member', children: <LookupInput object="member" placeholder="Anyone" value={member ?? undefined} onChange={setMember} /> }] : []),
+            { label: 'Consent basis', children: <Select allowClear placeholder="Any" aria-label="Consent basis" value={basis ?? undefined} onChange={(v) => setBasis(v ?? null)} options={[...(picklist('consent_basis')?.options ?? []).map((o) => ({ value: o.value, label: o.label })), { value: 'not_recorded', label: 'Not recorded' }]} /> },
+          ]} />
+        </>}
+      </ListHead>
+      {error ? <Nothing title="Signature requests could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : report ? <SigningReport /> : match(rows[tab]).length ? (
+        <div className="dx-sheet"><DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} /></div>
+      ) : <Nothing title={q || member || basis ? 'No results' : empty[tab]} />}
       {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}
       <SignDrawer url={signing?.url ?? null} title={signing?.title ?? ''} onClose={() => { setSigning(null); void refetch(); }} />
       {panel === 'settings' && <SettingsDrawer onClose={() => setPanel(null)} />}

@@ -269,7 +269,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const days = (label: string, key: 'first_reminder_days' | 'remind_every_days' | 'expiry_warning_days', max: number) => <Form.Item label={label}><InputNumber className="ss-full" min={0} max={max} value={settings[key]} onChange={(v) => set(key, v ?? 0)} /></Form.Item>;
 
   return (
-    <Page className="sg-page">
+    <Page cards parts className="sg-page">
       <Head title={correcting ? 'Correct fields' : request.title} tab="Signature request" back={correcting ? { label: 'Request', onBack: onClose } : { to: '/documents/signing', label: 'Signature requests' }}
         status={correcting ? undefined : <Status tone="none">Draft</Status>} about={[request.number, correcting ? request.title : detail.document?.name].filter(Boolean).join(' · ')}
         actions={preview ? <Button type="primary" onClick={() => setPreview(null)}>Close preview</Button> : correcting ? (

@@ -141,7 +141,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const first = waiting.find((s) => s.not_sent && s.kind !== 'staff' && !detail.paper_only.includes(s.id));
 
   return (
-    <Page className="sg-page">
+    <Page cards parts className="sg-page">
       <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signature requests' }} status={nothingWent ? <Status tone="warn">Waiting, no message sent</Status> : <RequestStatus value={request.status} />}
         about={<>{[request.number, request.progress].filter(Boolean).join(' · ')}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>{request._labels?.member_id ?? 'Member'}</Link></> : null}</>}
         actions={<>
