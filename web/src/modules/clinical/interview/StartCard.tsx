@@ -47,8 +47,8 @@ export function StartCard({ memberId, source, rows, topics, called }: { memberId
   const planBand = byPlan ?? (source.source === 'plan');
   if (planBand && source.episodeId && !(choice && lead?.status === 'draft')) return (
     <>
-      <PlanBand memberId={memberId} episodeId={source.episodeId} name={source.planName ?? plan?.name ?? 'The health plan'} done={Boolean(source.done)} way={way} />
-      {choice && !required && !started && may && <p className="iv-else">You may ask our questions instead of the form of {plan?.name ?? 'the health plan'}. {ours('Use our assessment', 'link')}</p>}
+      <PlanBand memberId={memberId} episodeId={source.episodeId} name={source.planName ?? plan?.name ?? 'The health plan'} done={Boolean(source.done)} way={way} chosen={Boolean(byPlan)} />
+      {choice && !required && !started && may && <p className="iv-else">You may ask our questions instead of the form of {plan?.name ?? 'the health plan'}. {byPlan ? <Button type="link" onClick={() => setByPlan(null)}>Use our assessment</Button> : ours('Use our assessment', 'link')}</p>}
     </>
   );
   // A program that asks for no comprehensive assessment has no band until somebody started one.
@@ -105,7 +105,7 @@ function Topics({ id }: { id: string }) {
 
 const languages = (f: FormOption) => f.language.replace('; ', ' and ');
 /** The health plan's own form as the assessment. The usual case needs one press; everything else about the plan's forms (other languages, a blank to add, forms that do not apply) is one press away. */
-function PlanBand({ memberId, episodeId, name, done, way }: { memberId: string; episodeId: string; name: string; done: boolean; way: ReturnType<typeof useWay> }) {
+function PlanBand({ memberId, episodeId, name, done, way, chosen }: { memberId: string; episodeId: string; name: string; done: boolean; /** Staff chose the plan's form just now. */ chosen?: boolean; way: ReturnType<typeof useWay> }) {
   const { message } = App.useApp(); const navigate = useNavigate(); const [busy, setBusy] = useState<string | null>(null); const [all, setAll] = useState<false | true | 'blank'>(false); const q = useQuery({ queryKey: ['plan-form-options', null, null, episodeId], queryFn: () => getOptions({ episodeId }) });
   const forms = (q.data?.forms ?? []).filter((f) => f.kind === 'assessment'); const hand = q.data?.hand?.forms.find((f) => f.kind === 'assessment' && !['superseded', 'cancelled'].includes(f.status)); const held = forms.map((f) => ({ f, v: f.versions.find((x) => !['superseded', 'cancelled'].includes(x.status)) })).find((x) => x.v); const now = held?.v ?? hand ?? null;
   const view = useQuery({ queryKey: ['plan-form', now?.id, 'pages'], queryFn: () => getForm(now!.id), enabled: now?.status === 'draft' && !hand }).data; const pages = (view?.progress ?? []).filter((p) => p.questions > 0);
@@ -123,7 +123,7 @@ function PlanBand({ memberId, episodeId, name, done, way }: { memberId: string; 
   else if (now || done) band = <Band calm mark={icon('ok')} title="The comprehensive assessment is done" actions={<>{now && go('Read it', 'default')}{way.toPlan}</>}>On the form of {name}{now?.sentAt ? `, sent ${shortDay(now.sentAt)}` : ''}.{now?.status === 'sent' && now.acknowledgeBy ? ` ${name} confirms it by ${shortDay(now.acknowledgeBy)}.` : ''}</Band>;
   else if (!first && !byHand) band = <Band calm mark={icon(waits ? 'seal' : 'assessment')} title="The comprehensive assessment cannot start yet" actions={waits ? <Link to={memberAddress(memberId, 'authorization')}><Button>Open authorization</Button></Link> : <Button onClick={() => setAll(true)}>See the forms</Button>}>{refused ?? `No form of ${name} fits this member.`}</Band>;
   else if (!d.canEdit) band = <Band calm mark={icon('assessment')} title="The comprehensive assessment is not started">A care manager starts it. {way.due}</Band>;
-  else band = <Band mark={icon('assessment')} title="Start the comprehensive assessment" actions={several || byHand || !first ? <Button type="primary" onClick={() => setAll(true)}>Choose the form</Button> : <>{others.slice(0, 1).map((f) => <Button key={f.id} loading={busy === f.id} onClick={() => void start(f)}>In {languages(f)}</Button>)}<Button type="primary" loading={busy === first.id} onClick={() => void start(first)}>Start assessment</Button></>}>{name} asks for its own form, so the questions are asked once. {way.due}</Band>;
+  else band = <Band mark={icon('assessment')} title="Start the comprehensive assessment" actions={several || byHand || !first ? <Button type="primary" onClick={() => setAll(true)}>Choose the form</Button> : <>{others.slice(0, 1).map((f) => <Button key={f.id} loading={busy === f.id} onClick={() => void start(f)}>In {languages(f)}</Button>)}<Button type="primary" loading={busy === first.id} onClick={() => void start(first)}>Start assessment</Button></>}>{chosen ? `It is written on the form of ${name}.` : `${name} asks for its own form, so the questions are asked once.`} {way.due}</Band>;
   return (
     <>
       {band}

@@ -91,7 +91,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-band-do { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 :root:root:root .cd-band:not(.is-calm) .cd-band-do .ant-btn.ant-btn-primary { height: var(--ss-48); padding-inline: var(--ss-24); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-hero-ink); color: var(--ss-hero-deep); font-size: var(--ss-text-section); font-weight: 600; box-shadow: none; }
 :root:root:root .cd-band:not(.is-calm) .cd-band-do .ant-btn:not(.ant-btn-primary) { border-color: transparent; background: none; color: var(--ss-hero-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.cd-band :is(a:not(.ant-btn), .ls-more) { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.cd-band :is(a:not(.ant-btn), .ls-more), :root:root:root .cd-band-words .why-open.ant-btn { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .cd-band .cd-band-do > a { text-decoration: none; }
 .cd-band :is(a, button):focus-visible { outline: 2px solid var(--ss-hero-ink); outline-offset: 2px; }
 .cd-band.is-calm { background: var(--ss-coral-tint); color: var(--ss-ink); }
