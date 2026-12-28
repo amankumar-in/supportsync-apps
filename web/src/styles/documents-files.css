@@ -7,6 +7,9 @@
 .dx-rail-head { margin: var(--ss-12) var(--ss-12) var(--ss-4); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); }
 .dx-rail-empty { padding: 0 var(--ss-12); font-size: var(--ss-text-small); }
 .dx-tree.ant-tree { background: transparent; }
+/* Folders stand in line with the places above them, one line each. */
+.dx-tree .ant-tree-switcher-noop { display: none; } /* own: a folder with nothing in it has no arrow to leave room for */
+.dx-tree .ant-tree-title { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } /* own: a long folder name stays one line */
 .dx-usage { display: grid; gap: var(--ss-2); margin: var(--ss-16) var(--ss-12) 0; padding-top: var(--ss-12); border-top: 1px solid var(--ant-color-border-secondary); }
 .dx-usage-text { font-size: var(--ss-text-tag); }
 .dx-main { min-width: 0; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
@@ -156,6 +159,19 @@
 .dx-mk-redact { fill: black; }
 .dx-mk-text { font-size: var(--ss-text-tag); fill: black; }
 .dx-mk-stamp { font-size: var(--ss-text-document); font-weight: var(--ss-weight-bold); fill: firebrick; }
+/* A dialog's title stands clear of its first field, and the close sign on its line. */
+.dx-dialog .ant-modal-header { margin-bottom: var(--ss-20); }
+.dx-dialog .ant-modal-close { inset-block-start: var(--ss-20); }
+.dx-inline.ant-btn { vertical-align: baseline; }
+.dx-actions.dx-start { justify-content: flex-start; }
+.dx-toggle { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-16); max-width: var(--ss-w-560); padding-block: var(--ss-8); }
+/* Categories as rows side by side: names in plain weight, a line between them. */
+.dx-cats { display: grid; grid-template-columns: var(--ss-cols-fill-m); gap: 0 var(--ss-24); margin: 0; padding: 0; list-style: none; }
+.dx-cats li { border-bottom: 1px solid var(--ss-line); }
+.dx-cats li > * { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-touch); padding: var(--ss-8) 0; text-align: start; }
+.dx-cats button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.dx-cats small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dx-cats.is-figures li > span { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
 .dx-sheets { display: grid; grid-template-columns: var(--ss-cols-fill-s); gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
 .dx-sheets li { display: grid; justify-items: center; gap: var(--ss-8); padding: var(--ss-8); background: var(--ss-surface); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-box); cursor: grab; }
 .dx-sheets li.is-out { opacity: 0.45; }
@@ -253,7 +269,7 @@
 .dx-removed { margin: var(--ss-8) 0 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 
 /* The few files worth opening now: small rows side by side, so the list under them starts high. */
-.dx-worth { display: grid; grid-template-columns: var(--ss-cols-fill-m); gap: var(--ss-8); margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
+.dx-worth { display: grid; grid-template-columns: var(--ss-cols-fill-l); gap: var(--ss-8); margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
 .dx-worth button { display: grid; grid-template-columns: var(--ss-cols-sign-text); align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-row); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-box); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .dx-worth button:hover { background: var(--ss-hover); }
 .dx-worth button > span { display: grid; min-width: 0; }

@@ -11,6 +11,7 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import '../../../styles/documents-sign.css';
+import '../../../styles/documents-files.css';
 import { Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 import { useForms } from '../../consents/data';
@@ -27,7 +28,7 @@ const sharedWith = (r: Row) => [r.program_ids?.length ? `${r.program_ids.length}
 
 export function TemplatesPage() {
   const { message } = App.useApp();
-  const { can, option } = useMeta();
+  const { can } = useMeta();
   const navigate = useNavigate();
   const q = useQuery({ queryKey: ['document-templates'], queryFn: () => api<{ records: Row[] }>('/api/o/document_template/query', { json: { pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }).then((r) => r.records) });
   const [params, setParams] = useSearchParams();
@@ -56,13 +57,14 @@ export function TemplatesPage() {
   const phone = useSize() === 'phone';
   const newOne = () => { form.resetFields(); if (folder && folder !== NO_FOLDER) form.setFieldValue('folder', folder); setAdding(true); };
   const inFolder = all.filter((r) => !folder || (folder === NO_FOLDER ? !r.folder : r.folder === folder));
-  const views = [{ key: 'all', label: 'All', count: inFolder.length }, ...KINDS.map((k) => ({ key: k.value, label: VIEW_NAMES[k.value]!, count: inFolder.filter((r) => r.kind === k.value).length })).filter((v) => v.count)];
+  const views = [{ key: 'all', label: phone ? 'All templates' : 'All', count: inFolder.length }, ...KINDS.map((k) => ({ key: k.value, label: VIEW_NAMES[k.value]!, count: inFolder.filter((r) => r.kind === k.value).length })).filter((v) => v.count)];
   // The list says a status only where it is not the usual one.
   const statusOf = (r: Row) => { const consent = forms.data?.forms.find((f) => f.key === r.id); if (consent?.active && !consent.ready) return <Status tone="warn">Not ready</Status>; return r.status === 'active' ? null : <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>; };
   const lacks = (r: Row) => r.status !== 'retired' && (r.kind === 'signable' ? !r.lawyer_approval : approvalOf(r)?.tone === 'warn');
-  // Where no template at all is approved, the list says it once and not on every row.
-  const noneApproved = rows.length > 1 && rows.every(lacks);
-  const needs = (r: Row) => (noneApproved ? null : r.status === 'retired' ? null : r.kind === 'signable' && !r.lawyer_approval ? <Status tone="warn">Not approved</Status> : approvalOf(r)?.tone === 'warn' ? <Status tone="warn">Not approved</Status> : null);
+  // Where most are not approved, the list says so once and marks the few that are.
+  const lacking = rows.filter(lacks).length; const most = rows.length > 1 && lacking * 2 > rows.length;
+  const needs = (r: Row) => (r.status === 'retired' ? null : most ? (lacks(r) || !approvalOf(r) ? null : <Status tone="good">Approved</Status>) : lacks(r) ? <Status tone="warn">Not approved</Status> : null);
+  const marked = rows.some((r) => statusOf(r) || needs(r));
   return (
     <Page cards className="ss-list ls-led dt-inbox">
       <ListHead title="Document templates" view={<ListViews label="Type" items={views.map((v) => ({ ...v, on: (kind ?? 'all') === v.key, onPick: () => put('type', v.key === 'all' ? undefined : v.key) }))} />}
@@ -73,20 +75,19 @@ export function TemplatesPage() {
       {q.isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : q.error ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />
         : !q.data!.length ? <Nothing title="No templates" action={can('setup.customize') ? <Button onClick={() => void starter()}>Add example templates</Button> : undefined} />
         : !rows.length ? <Nothing title="No results" /> : (
-          <div className="dx-sheet">{noneApproved && <p className="dt-none"><Status tone="warn">Not approved</Status> No template here is approved for real members yet.</p>}<DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={phone ? [
+          <div className="dx-sheet">{most && <p className="dt-none">{lacking === rows.length ? 'No template here is approved for real members yet.' : `${lacking} of ${rows.length} are not approved for real members yet.`}</p>}<DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={phone ? [
             { title: 'Template', render: (_, r) => <div className="sg-name"><b>{r.name}</b><span className="sg-line"><small>{[KINDS.find((k) => k.value === r.kind)?.label, r.folder].filter(Boolean).join(' · ')}</small>{statusOf(r)}{needs(r)}</span></div> },
           ] : [
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             ...(folders.length ? [{ title: 'Folder', render: (_: unknown, r: Row) => r.folder }] : []),
             ...(kind ? [] : [{ title: 'Type', render: (_: unknown, r: Row) => KINDS.find((k) => k.value === r.kind)?.label }]),
-            { title: 'Status', render: (_, r) => <span className="sg-line">{statusOf(r)}{needs(r)}</span> },
-            ...(rows.some((r) => r.category) ? [{ title: 'Category', render: (_: unknown, r: Row) => (r.category ? option('document_category', r.category)?.label : null) }] : []),
+            ...(marked ? [{ title: 'Status', render: (_: unknown, r: Row) => <span className="sg-line">{statusOf(r)}{needs(r)}</span> }] : []),
             ...(rows.some((r) => sharedWith(r) !== 'Everyone') ? [{ title: 'Shared with', render: (_: unknown, r: Row) => sharedWith(r) }] : []),
             { title: 'Times used', align: 'right', render: (_, r) => r.times_used ?? 0 },
             { title: 'Changed', render: (_, r) => formatDate(r.updated_at) },
           ]} /></div>
         )}
-      <Modal open={adding} title="New template" okText="Create template" confirmLoading={busy} onCancel={() => setAdding(false)} onOk={() => void make()} destroyOnHidden>
+      <Modal open={adding} className="dx-dialog" title="New template" okText="Create template" confirmLoading={busy} onCancel={() => setAdding(false)} onOk={() => void make()} destroyOnHidden>
         <Form form={form} layout="vertical" initialValues={{ kind: 'letter' }}>
           <Form.Item name="kind" required label="Type"><Select options={KINDS} /></Form.Item>
           {newKind === 'letter' && <Form.Item name="start" label="Start from"><Select loading={starters.isLoading} allowClear placeholder="A blank page" options={(starters.data ?? []).map((s) => ({ value: s.key, label: s.label }))} onChange={(key: string | undefined) => { const s = starters.data?.find((x) => x.key === key); const typed = form.getFieldValue('name') as string | undefined; if (s && (!typed || starters.data!.some((x) => x.name === typed))) form.setFieldValue('name', s.name); }} /></Form.Item>}

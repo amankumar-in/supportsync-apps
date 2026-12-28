@@ -28,7 +28,7 @@ import '../../../styles/documents-sign.css';
 import { OrRestricted } from '../../../modules/security/RestrictedRecords';
 
 const stateOf = (s: Signer, open: boolean, paper: boolean): [Tone, string] => (s.status === 'skipped' ? ['none', 'Not needed'] : open && paper ? ['warn', 'Paper only'] : !open && s.status !== 'signed' && s.status !== 'declined' ? ['none', 'Not signed'] : s.status === 'signed' ? ['good', s.role === 'editor' ? 'Passed on' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
-  : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'No message sent']
+  : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Waiting']
     : s.status === 'viewed' ? ['info', 'Opened'] : open && s.not_before && s.status === 'waiting' && !s.active ? ['none', `Asked on ${formatDate(s.not_before)}`] : s.active ? ['info', s.role === 'editor' ? 'Editing' : 'Waiting'] : ['none', 'Waiting for earlier signers']);
 
 /** Why each way of sending was refused, one line each. */
@@ -142,7 +142,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
 
   return (
     <Page cards parts className="sg-page">
-      <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signature requests' }} status={nothingWent ? <Status tone="warn">Waiting, no message sent</Status> : <RequestStatus value={request.status} />}
+      <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signature requests' }} status={nothingWent ? <Status tone="warn">Waiting</Status> : <RequestStatus value={request.status} />}
         about={<>{[request.number, request.progress].filter(Boolean).join(' · ')}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>{request._labels?.member_id ?? 'Member'}</Link></> : null}</>}
         actions={<>
           <MoreActions items={menu} />
@@ -161,13 +161,13 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         request.status === 'expired' && { tone: 'warn', title: 'Request expired', why: 'Send a new request if it is still needed.' },
         ...(open ? waiting.filter((s) => detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} requires paper documents`, why: 'They withdrew consent to electronic documents. Print this and record the signed copy.', action: manage ? <Button data-saves onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
         ...(detail.stopped ?? []).map((x) => ({ tone: 'warn' as const, title: `${signers.find((s) => s.id === x.signer_id)?.name ?? 'A recipient'} can’t open their link`, why: x.why })),
-        ...(open ? waiting.filter((s) => s.not_sent && !detail.paper_only.includes(s.id) && !(detail.stopped ?? []).some((x) => x.signer_id === s.id)).map((s) => ({ tone: 'warn' as const, title: s.kind === 'member' ? `${s.name} can sign on the member website` : `${s.name} can sign in person or on paper`, why: s.kind === 'member' ? 'No message was sent to them. They can also sign in person or on paper.' : 'No message was sent to them.', details: <Reasons text={s.not_sent!} /> })) : []),
+        ...(open ? waiting.filter((s) => s.not_sent && !detail.paper_only.includes(s.id) && !(detail.stopped ?? []).some((x) => x.signer_id === s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} has not been notified`, why: s.kind === 'member' ? 'Sign in person, on paper or on the member website.' : 'Sign in person or on paper.', details: <Reasons text={s.not_sent!} /> })) : []),
         ...(open ? waiting.filter((s) => s.wants_paper_at && !detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} asked to sign on paper`, action: manage ? <Button data-saves onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
       ]} />
       <Columns side={(
         <Side title="Details">
           <Facts items={[
-            ['Sent', request.sent_at && !noMessage ? formatDateTime(request.sent_at) : request.sent_at ? 'No message sent' : 'Not sent'],
+            !noMessage && ['Sent', request.sent_at ? formatDateTime(request.sent_at) : 'Not sent'],
             ['Sender', request.owner_id ? personName(request.owner_id) : 'SupportSync'],
             open && ['Expires', request.expires_at ? formatDateTime(request.expires_at) : 'No expiry'],
             request.completed_at && ['Completed', formatDateTime(request.completed_at)],
@@ -187,7 +187,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
                   <span className={`ss-sig-dot ss-sig-c${index % 6}`} aria-hidden />
                   <span className="sg-name">
                     <b>{s.name}</b>
-                    <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email, formatPhone(s.phone)].filter(Boolean).join(' · ')}</small>
+                    <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email].filter(Boolean).join(' · ')}{s.phone ? <> · <span className="ss-keep">{formatPhone(s.phone)}</span></> : null}</small>
                     {s.typed_other && <small><Status tone="warn">Another name typed</Status> {s.typed_other}</small>}
                     {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.visit ? ', during a video visit' : s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}{s.proof ? ` · ${s.proof}` : ''}</small>}
                     {!s.signed_at && s.viewed_at && <small>Opened {formatDateTime(s.viewed_at)}</small>}

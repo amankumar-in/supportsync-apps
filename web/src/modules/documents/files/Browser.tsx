@@ -350,11 +350,11 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(mayLink ? [{ key: 'attach', label: 'Link existing document', onClick: () => { setAttachId(null); setAttach(true); } }] : []),
   ];
 
-  const addButtons = canUpload && !adding ? (
-    <>
-      <Dropdown trigger={['click']} menu={{ items: newItems }}><Button type={top ? 'text' : 'default'} icon={<Icon name="plus" />}>New</Button></Dropdown>
-      <Button type={compact ? 'default' : 'primary'} icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>
-    </>
+  // Over the whole page: one way in that shows, the others behind "…", so that the bar has no second "New".
+  const upload = <Button type={compact ? 'default' : 'primary'} icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>;
+  const addButtons = canUpload && !adding ? (top
+    ? <>{upload}<Dropdown trigger={['click']} menu={{ items: newItems }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown></>
+    : <><Dropdown trigger={['click']} menu={{ items: newItems }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>{upload}</>
   ) : null;
   // On a phone one plus in the top bar holds every way to add, as on every list.
   const addPlus = canUpload && !adding ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'upload', label: 'Upload files', onClick: () => fileInput.current?.click() }, ...newItems] }}><Button type="text" className="ls-plus" icon={<Icon name="plus" />} aria-label="Add" /></Dropdown> : null;

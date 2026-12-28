@@ -239,13 +239,15 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   );
 
   // On a phone the header keeps the name of the file, and its actions stand under it.
+  const more = d && <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button type={phone ? 'text' : 'default'} icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>;
   const actions = d && (
-        <span className="dx-actions l-m0">
-          <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
-          {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} documentName={d.name} memberId={d.member_id} />}
-          {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
-          {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
-        </span>
+    <span className={phone ? 'dx-actions dx-start l-m0' : 'dx-actions l-m0'}>
+      {!phone && more}
+      {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} documentName={d.name} memberId={d.member_id} />}
+      {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
+      {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
+      {phone && more}
+    </span>
   );
 
   return (
@@ -255,11 +257,11 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         <>
           {phone && <div className="ss-gap-bottom">{actions}</div>}
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
-          <Tabs activeKey={tab} onChange={setTab} items={[
+          <Tabs activeKey={tab} onChange={setTab} tabBarGutter={phone ? 16 : undefined} items={[
             { key: 'details', label: 'Details', children: details },
             { key: 'comments', label: 'Comments', children: <Comments id={id} editable={q.data!.level !== 'viewer' && !d.deleted_at} /> },
-            { key: 'versions', label: `Versions (${q.data!.versions.length + q.data!.earlier.length})`, children: versions },
-            { key: 'links', label: `Linked records (${q.data!.links.length})`, children: links },
+            { key: 'versions', label: phone && q.data!.versions.length + q.data!.earlier.length < 2 ? 'Versions' : `Versions (${q.data!.versions.length + q.data!.earlier.length})`, children: versions },
+            { key: 'links', label: phone ? (q.data!.links.length ? `Links (${q.data!.links.length})` : 'Links') : `Linked records (${q.data!.links.length})`, children: links },
             ...(can('audit.view') || (d.owner_id ?? d.created_by) === me ? [{ key: 'activity', label: 'Activity', children: activity.isLoading ? <Skeleton active /> : (
               <Timeline className="l-mt8" items={(activity.data ?? []).map((a) => ({ key: a.id, content: <><span>{a.summary ?? ACTIONS[a.action] ?? a.action}</span><br /><small>{a.user_name ?? 'System'} · {formatDateTime(a.at)}{a.reason ? ` · Reason: ${a.reason}` : ''}</small></> }))} />
             ) }] : []),

@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { LookupInput } from '../../../platform/FieldInput';
 import { Icon, type IconName } from '../../../ui/Icon';
-import { Count, Head, Nothing, Page } from '../../../ui/Page';
+import { Count, Head, Nothing, Page, Status } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { ViewSwitch } from '../../../ui/ListBar';
 import '../../../styles/documents.css';
@@ -96,7 +96,7 @@ export function DocumentsPage() {
             {usage && (
               <div className="dx-usage">
                 <small>{formatBytes(usage.bytes)} used · {count(usage.documents, 'document')}</small>
-                {overview.data && !overview.data.limits.scanner.connected && <small>No virus scanner connected</small>}
+                {overview.data && !overview.data.limits.scanner.connected && <Status tone="warn">No virus scanner</Status>}
               </div>
             )}
           </nav>

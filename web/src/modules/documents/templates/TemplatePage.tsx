@@ -3,7 +3,7 @@
 import { historyItem } from '../../../platform/FieldValue';
 import { count } from '../../../lib/format';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
+import { App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -112,6 +112,8 @@ export function TemplatePage() {
   const status = STATUS[t.status] ?? { tone: 'none' as const, label: t.status }; 
   // New words in the draft take the approval of the version in use away, until the draft has its own.
   const reworded = next && (['body', 'summary', 'what_it_means', 'verbal_script', 'language'] as const).some((k) => k in next.values && (next.values[k] ?? null) !== (q.data?.[k] ?? null)); const approval = approvalOf(reworded ? { ...t, approved_at: next.values.approved_at ?? null, lawyer_approval: next.values.lawyer_approval ?? null } : t);
+  // Said once: by the notice with its button while there is one, else beside the status.
+  const unapproved = approval?.tone === 'warn' && !dirty;
   const signable = t.kind === 'signable'; const sends = t.status === 'active' && !dirty && ['signable', 'letter'].includes(t.kind);
   // An open link is for people we do not know yet, so its text can name no member.
   const forAnyone = !/\{\{[^}]*\b(member|episode|record|staff)\./.test(t.body ?? '');
@@ -127,7 +129,7 @@ export function TemplatePage() {
 
   return (
     <Page cards parts>
-      <Head back={{ to: '/documents/templates', label: 'Document templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{approval && ' '}{approval && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${count(t.placed_fields.length, 'field')} placed` : ''}`}
+      <Head back={{ to: '/documents/templates', label: 'Templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{approval && !unapproved && ' '}{approval && !unapproved && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${count(t.placed_fields.length, 'field')} placed` : ''}`}
         actions={editable ? (
           <>
             <Dropdown trigger={['click']} menu={{ items: [
@@ -138,11 +140,10 @@ export function TemplatePage() {
               ...(t.status !== 'retired' ? [{ key: 'retire', label: 'Retire', onClick: () => modal.confirm({ title: 'Retire this template?', content: `${state.data?.uses.length ? `${state.data.uses.length === 1 ? 'One place uses' : `${state.data.uses.length} places use`} it: ${state.data.uses.slice(0, 5).map((u) => u.name).join(', ')}. ` : ''}You can’t create new documents from it. Existing documents aren’t affected.`, okText: 'Retire', onOk: () => save({ status: 'retired' }, 'Template retired') }) }] : []),
               historyItem('document_template', id!),
             ] }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
-            {beside && next && !dirty ? <Button type="primary" onClick={() => setPublishing(true)}>Publish</Button> : t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : <Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save(draft, beside ? 'Draft saved' : 'Template saved')}>{beside ? 'Save draft' : 'Save template'}</Button>}
+            {beside && next && !dirty ? <Button type="primary" onClick={() => setPublishing(true)}>Publish</Button> : t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : dirty && <Button type="primary" loading={busy} onClick={() => void save(draft, beside ? 'Draft saved' : 'Template saved')}>{beside ? 'Save draft' : 'Save template'}</Button>}
           </>
         ) : <MoreActions items={[historyItem('document_template', id!)]} />} />
-      <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }]} />
-      {approval?.tone === 'warn' && !dirty && <Alert type="info" showIcon className="ss-gap-bottom" title={next ? 'This draft is not approved for real members' : 'Not approved for real members'} action={can('setup.customize') ? <Button data-saves size="small" onClick={() => setApproving(true)}>Approve</Button> : undefined} />}
+      <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }, unapproved && { tone: 'warn', title: next ? 'This draft is not approved for real members' : 'Not approved for real members', action: can('setup.customize') ? <Button data-saves onClick={() => setApproving(true)}>Approve</Button> : undefined }]} />
       {approving && <ApproveTemplate template={{ template_id: t.id, name: t.name, language: t.language ?? 'English', can_approve: true }} draft={Boolean(next)} onClose={(done) => { setApproving(false); if (done) void refreshAll(); }} />}
       {t.kind === 'pdf_form' ? <Mapping template={t} groups={fields.data ?? []} editable={editable} onBlank={(blank) => void save({ blank_document_id: blank }, 'Form chosen')} onChange={(mapping) => set({ mapping })} /> : (
         <Columns side={(
@@ -154,7 +155,7 @@ export function TemplatePage() {
                 {stops && <p className="dx-problem" role="alert">{t.status === 'active' && !next && !dirty ? 'To correct' : 'Before this template can be in use'}: {stops}</p>}
                 {preview.data.held.length > 0 && <p className="dx-problem">Not printed: {preview.data.held.map((h) => h.field).join(', ')}. {preview.data.held[0]!.reason}</p>}
                 {member && preview.data.missing.length > 0 && <p className="dx-quiet">Not on file: {preview.data.missing.join(', ')}</p>}
-                {paper.data ? <PdfPages data={paper.data} className="dx-template-paper" /> : paper.error ? <p className="dx-problem" role="alert">{errorText(paper.error)}</p> : <Skeleton active />}
+                {paper.data ? <PdfPages data={paper.data} className="dx-template-paper" reader={false} zoom={1} /> : paper.error ? <p className="dx-problem" role="alert">{errorText(paper.error)}</p> : <Skeleton active />}
               </>
             ) : <p className="dx-quiet">{shown ? 'Loading' : 'No text yet'}</p>}
           </Side>
@@ -165,13 +166,15 @@ export function TemplatePage() {
         )}>
           <Section title="Template"><Form layout="vertical" disabled={!editable}>
             <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
+            <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} wrong={stops ? preview.data?.unknown : undefined} /></Form.Item>
+          </Form></Section>
+          <Section title="Settings"><Form layout="vertical" disabled={!editable}>
             <Form.Item label="Folder"><AutoComplete allowClear value={t.folder ?? ''} onChange={(v?: string) => set({ folder: v || null })} options={folders.map((f) => ({ value: f }))}><Input maxLength={80} /></AutoComplete></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             {t.kind === 'letter' && <Form.Item label="Used for"><Select allowClear value={t.letter_use ?? undefined} onChange={(v) => set({ letter_use: v ?? null })} options={(picklist('letter_use')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
             {t.kind === 'letter' && <Form.Item label="Language"><Select showSearch={{ optionFilterProp: 'label' }} value={t.language ?? 'English'} onChange={(v) => set({ language: v })} options={(picklist('language')?.options ?? []).map((o) => ({ value: o.label, label: o.label }))} /></Form.Item>}
             <Form.Item label="Programs" htmlFor="dt-programs"><ListInput id="dt-programs" listOf="program" placeholder="Every program" disabled={!editable} value={t.program_ids} onChange={(program_ids) => set({ program_ids })} /></Form.Item>
             <Form.Item label="Roles" htmlFor="dt-roles"><ListInput id="dt-roles" listOf="role" placeholder="Every role" disabled={!editable} value={t.role_ids} onChange={(role_ids) => set({ role_ids })} /></Form.Item>
-            <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} wrong={stops ? preview.data?.unknown : undefined} /></Form.Item>
             <Form.Item label="Font size" required={signable} {...red('font_size')}><InputNumber min={9} max={18} precision={0} value={t.font_size ?? 11} onChange={(v) => set({ font_size: v ?? 11 })} /></Form.Item>
             {signable && (
               <>

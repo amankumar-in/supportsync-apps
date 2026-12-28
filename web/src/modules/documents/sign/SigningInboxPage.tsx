@@ -56,37 +56,42 @@ export function SigningInboxPage() {
   // Whose it is comes first, then what it is.
   const whose = (r: InboxRow) => r.member_name || (r.signers ?? []).map((s) => s.name).join(', ') || r.title;
   const name: TableColumnsType<InboxRow>[number] = { title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{whose(r)}</b><small>{whose(r) === r.title ? r.number : `${r.title} · ${r.number}`}</small></div> };
-  const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}</> };
+  const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{others(r)}</> };
   const when = (title: string, key: 'sent_at' | 'expires_at' | 'completed_at'): TableColumnsType<InboxRow>[number] => ({ title, dataIndex: key, render: (v: string | null) => (v ? formatDate(v) : '') });
   const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string, r) => (r.nothing_went ? <Status tone="warn">Waiting, no message sent</Status> : <RequestStatus value={v} />) };
   const owner: TableColumnsType<InboxRow>[number] = { title: 'Sent by', dataIndex: 'owner_id', render: (v: string | null) => (v ? personName(v) : '') };
   const go: TableColumnsType<InboxRow>[number] = { title: '', key: 'go', align: 'right', render: (_, r) => (r.my_turn && r.my_role === 'editor' ? <Button onClick={() => void navigate(`/documents/signing/${r.id}`)}>Review and edit</Button> : r.my_turn ? <Button type={r.id === next ? 'primary' : 'default'} loading={opening === r.id} onClick={() => void sign(r)}>Review and sign</Button> : <span>Waiting for {(r.waiting_on ?? []).join(', ')}</span>) };
+  // Who is waited for, unless the row already begins with that name.
+  const others = (r: InboxRow) => (r.waiting_on ?? []).filter((n) => n !== whose(r)).join(', ');
+  // A column that says nothing more than the name, or the same on every row, is left out; what every row says stands once above.
+  const listed = match(rows[tab]);
+  const one = listed.length > 1 && listed.every((r) => r.status === listed[0]!.status && Boolean(r.nothing_went) === Boolean(listed[0]!.nothing_went)) ? listed[0]! : null;
+  const stated = (shown: boolean, column: TableColumnsType<InboxRow>[number]) => (shown ? [column] : []);
   const columns: Record<Tab, TableColumnsType<InboxRow>> = {
     mine: [name, when('Sent', 'sent_at'), when('Expires', 'expires_at'), go],
-    waiting: [name, status, people, { title: 'Signed', dataIndex: 'progress' }, when('Sent', 'sent_at'), when('Expires', 'expires_at'), owner],
+    waiting: [name, ...stated(!one, status), ...stated(listed.some((r) => others(r)), people), { title: 'Signed', dataIndex: 'progress' }, when('Sent', 'sent_at'), when('Expires', 'expires_at'), owner],
     drafts: [name, owner],
     completed: [name, when('Completed', 'completed_at'), owner],
-    all: [name, status, when('Sent', 'sent_at'), owner],
+    all: [name, ...stated(!one, status), when('Sent', 'sent_at'), owner],
   };
   const empty: Record<Tab, string> = { mine: 'Nothing to sign', waiting: 'No pending requests', drafts: 'No drafts', completed: 'No completed requests', all: 'No signature requests' };
 
   // On a phone a row is the name, its status and one quiet line. An end date is said only when it is close.
   const near = (r: InboxRow) => (r.expires_at && ['sent', 'viewed', 'partly_signed'].includes(r.status) && dayjs(r.expires_at).diff(agencyToday(), 'day') <= 7 ? `Expires ${formatDate(r.expires_at)}` : null);
-  // Who is waited for, unless the row already begins with that name.
-  const others = (r: InboxRow) => (r.waiting_on ?? []).filter((n) => n !== whose(r)).join(', ');
   const line: TableColumnsType<InboxRow>[number] = {
     title: 'Name', key: 'title', render: (_, r) => (
-      <div className="sg-name"><b>{whose(r)}</b>{whose(r) !== r.title && <small>{r.title}</small>}<span className="sg-line">{r.nothing_went ? <Status tone="warn">No message sent</Status> : <RequestStatus value={r.status} />}<small>{[others(r) && `Waiting for ${others(r)}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
+      <div className="sg-name"><b>{whose(r)}</b>{whose(r) !== r.title && <small>{r.title}</small>}<span className="sg-line">{one ? null : r.nothing_went ? <Status tone="warn">No message sent</Status> : <RequestStatus value={r.status} />}<small>{[others(r) && `Waiting for ${others(r)}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
     ),
   };
   const narrowed = (member ? 1 : 0) + (basis ? 1 : 0);
   return (
     <Page cards className="ss-list ls-led sg-inbox">
-      <ListHead title="Signature requests" view={<ListViews label="Show" items={[...TABS.map(([key, label]) => ({ key: key as string, label, count: data ? match(rows[key]).length : undefined, on: !report && tab === key, onPick: () => setParams({ tab: key }, { replace: true }) })), { key: 'reports', label: 'Reports', on: report, onPick: () => setParams({ tab: 'reports' }, { replace: true }) }]} />}
+      <ListHead title="Signature requests" view={<ListViews label="Show" items={[...TABS.map(([key, label]) => ({ key: key as string, label: phone && key === 'all' ? 'All requests' : label, count: data ? match(rows[key]).length : undefined, on: !report && tab === key, onPick: () => setParams({ tab: key }, { replace: true }) })), ...(report ? [{ key: 'reports', label: 'Report', on: true, onPick: () => undefined }] : [])]} />}
         actions={<>
           <MoreActions items={[
             ...(can('signature_request.create') ? [{ key: 'many', label: 'Send to many', onClick: () => setPanel('many') }] : []),
             ...(can('document_template.view') ? [{ key: 'templates', label: 'Templates', onClick: () => void navigate('/documents/templates') }] : []),
+            { key: 'reports', label: 'Signing report', onClick: () => setParams({ tab: 'reports' }, { replace: true }) },
             { key: 'signature', label: 'My signature', onClick: () => setPanel('signature') },
             ...(can('setup.customize') ? [{ key: 'settings', label: 'Signing settings', onClick: () => setPanel('settings') }] : []),
           ]} />
@@ -101,7 +106,7 @@ export function SigningInboxPage() {
         </>}
       </ListHead>
       {error ? <Nothing title="Signature requests could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : report ? <SigningReport /> : match(rows[tab]).length ? (
-        <div className="dx-sheet"><DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} /></div>
+        <div className="dx-sheet">{one && tab !== 'mine' && (tab === 'waiting' || tab === 'all') && <p className="dt-none">{one.nothing_went ? <span>{tab === 'all' ? 'No message was sent for any request below.' : 'No message was sent for any of these.'}</span> : <><RequestStatus value={one.status} /> {tab === 'all' ? 'Every request below' : 'All of these'}</>}</p>}<DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} /></div>
       ) : <Nothing title={q || member || basis ? 'No results' : empty[tab]} />}
       {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}
       <SignDrawer url={signing?.url ?? null} title={signing?.title ?? ''} onClose={() => { setSigning(null); void refetch(); }} />

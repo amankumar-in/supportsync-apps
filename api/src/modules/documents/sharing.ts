@@ -149,7 +149,7 @@ async function alsoOpen(ctx: Ctx, target: Target, item: { doc?: DocumentRow }, l
   while (top?.parent_id && byId.get(top.parent_id)) top = byId.get(top.parent_id);
   const links = doc ? await query<{ object: string }>(`select distinct object from doc_link where agency_id = $1 and document_id = $2`, [ctx.agency.id, doc.id]) : [];
   if (doc?.sensitive_tags && (doc.sensitive_tags as string[]).length) return ['It is a restricted record. Only people approved for its tag can open it, whatever is listed here.'];
-  if (doc?.member_id || links.some((l) => l.object === 'member')) return ['Staff who can open the member’s record can also open it, because it is part of that record.'];
+  if (doc?.member_id || links.some((l) => l.object === 'member')) return ['This is in the member’s record, so staff with access to that record can also open it.'];
   if (links.length) return ['Staff who can open the record it is attached to can also open it.'];
   if (limitedBy) return [];
   const [narrowed] = doc?.category ? await query(`select 1 from doc_category_access where agency_id = $1 and category = $2 limit 1`, [ctx.agency.id, doc.category]) : [];

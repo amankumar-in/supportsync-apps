@@ -1,7 +1,7 @@
 // Starts a signature request: for a document that is already on file, or from a template for a member.
 import { SignatureOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Form, Input, Modal, Select, Spin, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Select, Spin, Typography } from 'antd';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { NameSlot } from '../../../ui/Frame';
@@ -15,6 +15,7 @@ import { LookupInput } from '../../../platform/FieldInput';
 import { errorText } from '../api';
 import { searchBox } from '../../../ui/Choose';
 import { Notice } from '../../../ui/Page';
+import '../../../styles/documents-files.css';
 import { KIND_LABEL, type Suggestion } from './types';
 import '../../../styles/documents-sign.css';
 
@@ -84,7 +85,7 @@ export function StartSigningButton({ documentId, documentName, memberId, object,
   return (
     <>
       {!shown && (bar && slot ? createPortal(<Button type="text" className="ls-plus" icon={<Icon name="plus" />} aria-label="Request signature" onClick={() => setOpen(true)} />, slot) : <Button type={type} size={size} block={block} icon={<SignatureOutlined />} onClick={() => setOpen(true)}>{children ?? 'Send for signature'}</Button>)}
-      <Modal open={open} title={documentId ? (documentName ? `Send “${documentName}” for signature` : 'Send for signature') : 'Request signature'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
+      <Modal open={open} className="dx-dialog" title={documentId ? (documentName ? `Send “${documentName}” for signature` : 'Send for signature') : 'Request signature'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
         <Notice of={[problem && { tone: 'bad', title: problem }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign.' }]} />
         <Form layout="vertical">
           {!documentId && (
@@ -108,8 +109,8 @@ export function StartSigningButton({ documentId, documentName, memberId, object,
                 <Checkbox.Group className="ss-sig-suggest l-grid l-g8" value={chosen} onChange={(v) => setPicked(oneForMember(v as string[], chosen, options))}>
                   {options.map((s) => (
                     <Checkbox key={keyOf(s)} value={keyOf(s)} disabled={Boolean(s.blocked)}>
-                      <span>{s.name} <Tag variant="filled">{KIND_LABEL[s.kind]}</Tag></span>
-                      <br /><Typography.Text type={s.blocked ? 'warning' : 'secondary'}>{s.blocked ?? [s.relationship, s.note].filter(Boolean).join(' · ')}</Typography.Text>
+                      <span>{s.name}</span>
+                      <br /><Typography.Text type={s.blocked ? 'warning' : 'secondary'}>{s.blocked ? `${KIND_LABEL[s.kind]} · ${s.blocked}` : [...new Set([KIND_LABEL[s.kind], s.relationship, s.note].filter(Boolean))].join(' · ')}</Typography.Text>
                       {s.blocked && s.contact_id && <><br /><Link to={`/o/member_contact/${s.contact_id}`} onClick={() => setOpen(false)}>Open their record</Link></>}
                     </Checkbox>
                   ))}

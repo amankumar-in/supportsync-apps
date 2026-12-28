@@ -11,6 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
+import { useSize } from '../../../ui/size';
 import { Columns, Fold, Head, MoreActions, Nothing, Notice, Page, Side, Status } from '../../../ui/Page';
 import { AiButton } from '../../ai/AiButton';
 import { useAiButtons } from '../../ai/WriteWithAi';
@@ -32,6 +33,7 @@ const localId = () => `n${++serial}`;
 export function Prepare({ detail, correcting, onChanged, onClose }: { detail: RequestDetail; /** Correct the boxes of a sent request. */ correcting?: boolean; onChanged: () => void; onClose?: () => void }) {
   const { request } = detail;
   const { can, option } = useMeta();
+  const phone = useSize() === 'phone';
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const ai = useAiButtons();
@@ -237,10 +239,12 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         const size = clamp(h * 0.5, 5, 10);
         const words = `${b.label || FIELD_LABEL[b.type]}${b.required ? '' : ' (optional)'}${preview ? '' : `: ${signer?.name ?? ''}`}`;
         const still = Boolean(preview) || locked.has(b.signer);
+        // Never half a name: when the whole line does not fit, the box says only what it is for. Its color says whose it is.
+        const room = Math.max(4, Math.floor((w - 6) / (size * 0.56))); const shortened = (words.length <= room ? words : b.label || FIELD_LABEL[b.type]).slice(0, room);
         return (
           <g key={b.local} className={`ss-place-field ss-place-c${colorOf.get(b.signer) ?? 0} ${picked.includes(b.local) ? 'ss-place-selected' : ''} ${still ? 'ss-place-static' : ''}`} {...(still ? { 'aria-label': words } : { tabIndex: 0, role: 'button', 'aria-label': `${FIELD_LABEL[b.type]} for ${signer?.name ?? 'recipient'}, page ${b.page}`, onKeyDown: (e: React.KeyboardEvent) => keys(e, b), onFocus: () => setPicked((p) => (p.includes(b.local) ? p : [b.local])) })}>
             <rect className="ss-place-box" x={x} y={y} width={w} height={h} rx={2} onPointerDown={still ? undefined : (e) => startDrag(e, b, 'move')} onPointerMove={onDrag} onPointerUp={endDrag} onPointerCancel={endDrag} />
-            {b.type !== 'checkbox' && <text className="ss-place-label" x={x + 3} y={y + h / 2 + size * 0.35} fontSize={size}>{words.slice(0, Math.max(4, Math.floor((w - 6) / (size * 0.56))))}</text>}
+            {b.type !== 'checkbox' && <text className="ss-place-label" x={x + 3} y={y + h / 2 + size * 0.35} fontSize={size}>{shortened}</text>}
             {!still && picked.length === 1 && picked[0] === b.local && <rect className="ss-place-handle" x={x + w - 5} y={y + h - 5} width={10} height={10} rx={2} onPointerDown={(e) => startDrag(e, b, 'resize')} onPointerMove={onDrag} onPointerUp={endDrag} onPointerCancel={endDrag} />}
           </g>
         );
@@ -265,7 +269,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
 
   const set = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => { setSettings((s) => ({ ...s, [key]: value })); touch(); };
   const identityWords = option('signer_identity_check', settings.identity_check)?.label ?? settings.identity_check;
-  const paletteMore: MenuProps['items'] = (Object.keys(FIELD_LABEL) as FieldType[]).filter((t) => !FIRST.includes(t)).map((t) => ({ key: t, label: FIELD_LABEL[t], onClick: () => setTool(t) }));
+  const paletteMore: MenuProps['items'] = (Object.keys(FIELD_LABEL) as FieldType[]).filter((t) => phone || !FIRST.includes(t)).map((t) => ({ key: t, label: FIELD_LABEL[t], onClick: () => setTool(t) }));
   const days = (label: string, key: 'first_reminder_days' | 'remind_every_days' | 'expiry_warning_days', max: number) => <Form.Item label={label}><InputNumber className="ss-full" min={0} max={max} value={settings[key]} onChange={(v) => set(key, v ?? 0)} /></Form.Item>;
 
   return (
@@ -275,7 +279,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         actions={preview ? <Button type="primary" onClick={() => setPreview(null)}>Close preview</Button> : correcting ? (
           <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save fields</Button></>
         ) : (
-          <><MoreActions items={menu} /><Button data-saves loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save draft</Button><Button type="primary" loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button></>
+          <><MoreActions items={menu} />{dirty && <Button data-saves loading={busy === 'save'} onClick={() => void saveOnly()}>Save draft</Button>}<Button type="primary" loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button></>
         )} />
       <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button data-saves loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : refused ? <Button onClick={() => void navigate(`/o/member_contact/${refused}`)}>Open their record</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
       <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : fieldSide ? <div className="sg-fieldside">{fieldSide}</div> : proposals.length ? <div className="sg-fieldside"><SuggestedFields list={proposals} names={new Map(recipients.map((r) => [r.local, r.name]))} colors={colorOf} onKeep={keep} onDrop={(p) => setProposals((l) => l.filter((x) => x !== p))} onClear={() => setProposals([])} /></div> : (
@@ -301,7 +305,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
             </Side>
           )}
           {!correcting && (
-            <Fold title="Settings" summary={`${settings.order_mode === 'parallel' ? 'All at once' : 'In order'} · ${identityWords}`}>
+            <Fold title="Settings" summary={settings.order_mode === 'parallel' ? 'All at once' : 'In order'}>
               <Form layout="vertical">
                 <Form.Item label="Title"><Input value={settings.title} maxLength={200} onChange={(e) => set('title', e.target.value)} /></Form.Item>
                 <Form.Item label="Signing order"><Choose value={settings.order_mode} onChange={(v) => set('order_mode', v)} options={[{ value: 'sequential', label: 'In order' }, { value: 'parallel', label: 'All at once' }]} /></Form.Item>
@@ -321,8 +325,9 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         {!preview && (
           <div className="sg-palette" role="toolbar" aria-label="Fields">
             <Select aria-label="Fields are for" placeholder="Recipient" value={active} onChange={setWho} options={eligible.map((s) => ({ value: s.local, label: <><span className={`ss-sig-dot ss-sig-c${colorOf.get(s.local) ?? 0}`} aria-hidden /> {s.name || 'Unnamed'}</> }))} />
-            {FIRST.map((t) => <Button key={t} draggable onDragStart={(e) => e.dataTransfer.setData('text/field', t)} aria-pressed={tool === t} className={tool === t ? 'is-on' : undefined} onClick={() => setTool(tool === t ? null : t)}>{FIELD_LABEL[t]}</Button>)}
-            <Dropdown menu={{ items: paletteMore }} trigger={['click']}><Button className={tool && !FIRST.includes(tool) ? 'is-on' : undefined}>{tool && !FIRST.includes(tool) ? FIELD_LABEL[tool] : 'More fields'} <Icon name="down" size={12} /></Button></Dropdown>
+            {/* A phone holds one way to choose a box; a wider screen shows the usual ones, to press or drag. */}
+            {!phone && FIRST.map((t) => <Button key={t} draggable onDragStart={(e) => e.dataTransfer.setData('text/field', t)} aria-pressed={tool === t} className={tool === t ? 'is-on' : undefined} onClick={() => setTool(tool === t ? null : t)}>{FIELD_LABEL[t]}</Button>)}
+            <Dropdown menu={{ items: paletteMore }} trigger={['click']}><Button className={tool && (phone || !FIRST.includes(tool)) ? 'is-on' : undefined}>{tool && (phone || !FIRST.includes(tool)) ? FIELD_LABEL[tool] : phone ? 'Add field' : 'More fields'} <Icon name="down" size={12} /></Button></Dropdown>
             <Button onClick={signatureAtEnd}>Signature and date at the end</Button>
             {!correcting && ai && <AiButton loading={suggesting} onClick={() => void suggest()}>Suggest fields</AiButton>}
           </div>
