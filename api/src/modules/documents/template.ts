@@ -357,7 +357,8 @@ export function evaluateSource(source: string, data: Record<string, unknown>, to
 
 /** The parts of a finished text that say nothing: a heading with nothing under it, or a list mark with no words after it. Such a paper neither goes to a member nor is filed, because a PDF cannot be completed afterwards. */
 /** Parts that can honestly have nothing in them. Left empty, the heading is not in the finished letter. */
-const MAY_BE_EMPTY = ['What to bring'];
+// In Spanish too: an agency writes its own appointment letter under either heading.
+const MAY_BE_EMPTY = ['What to bring', 'Qué traer', 'Qué llevar'];
 
 /** The headings and bare list marks of a text that have nothing under them, each with its line. */
 function emptyLines(text: string): Array<{ at: number; part: string }> {

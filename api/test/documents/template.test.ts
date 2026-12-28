@@ -125,6 +125,7 @@ describe('parts of a letter that say nothing', () => {
   });
   it('names a bold label that was left without its answer', () => {
     expect(emptyParts('**Date and time:** \n\n**Where:** \n\n**With:** Dana\n\n**What to bring:** \n\nCall us.')).toEqual(['Date and time', 'Where']);
+    expect(emptyParts('**Hora:** Lunes\n\n**Qué traer:** \n\nLlámenos.')).toEqual([]);
     expect(emptyParts('**Date and time:** Monday\n\n**Where:**\nOur office\n\n**With:** Dana')).toEqual([]);
   });
   it('leaves out a part that may be empty', () => {
