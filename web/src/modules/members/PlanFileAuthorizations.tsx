@@ -1,6 +1,6 @@
 // Authorizations a plan's file lists, for a person to confirm. Precedent: the bank feed of QuickBooks: tick the right lines and
 // confirm them together; a line that disagrees with the books shows both values.
-import { App, Button, Form, Input, Modal, Space, Typography } from 'antd';
+import { App, Button, Form, Input, Modal, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -10,6 +10,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
 import { MemberLink } from '../clinical/shared';
+import { Face } from '../../ui/Face';
 import { Nothing, Status } from '../../ui/Page';
 
 type Fact = 'status' | 'plan_reference' | 'start_date' | 'end_date' | 'decision_on' | 'denial_reason';
@@ -29,15 +30,15 @@ export function PlanFileAuthorizations({ find }: { find: string }) {
   if (q.error) return <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   return (
     <>
-      {picked.length > 0 && <Space className="ss-gap-bottom"><Typography.Text>{picked.length} selected</Typography.Text><Button type="primary" onClick={() => { form.resetFields(); setConfirming(true); }}>Confirm</Button></Space>}
-      <DataTable<Proposed> rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No authorizations to confirm' }}
+      {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected authorizations"><b aria-live="polite">{picked.length} selected</b><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button><Button size="small" type="primary" onClick={() => { form.resetFields(); setConfirming(true); }}>Confirm</Button></div>}
+      <DataTable<Proposed> rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true }} className="ml-people" locale={{ emptyText: <Nothing title={find ? 'No authorizations found' : 'Nothing to confirm'}>{find ? undefined : 'When a health plan’s file names an authorization that is new or differs from yours, it waits here until somebody confirms it.'}</Nothing> }}
         rowSelection={q.data?.may_edit ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined}
         columns={[
-          { title: 'Member', key: 'm', fixed: 'left', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> },
+          { title: 'Member', key: 'm', fixed: 'left', render: (_, r) => <span className="lk-who"><Face name={r.member} /><span className="lk-words"><strong><MemberLink id={r.member_id} name={r.member} /></strong><small>{r.payer}</small></span></span> },
           { title: 'In the plan’s file', key: 'p', render: (_, r) => (r.fresh ? <><strong>{word('status', r.proposal.status)}</strong>{r.proposal.plan_reference ? ` · ${r.proposal.plan_reference}` : ''}<div><Typography.Text type="secondary">{r.proposal.start_date ? formatDate(r.proposal.start_date) : 'No start date'} to {r.proposal.end_date ? formatDate(r.proposal.end_date) : 'no end date'}</Typography.Text></div></>
             : <>{r.changed.map((k) => <div key={k}>{NAME[k]}: <Typography.Text delete type="secondary">{word(k, r.now![k])}</Typography.Text> <strong>{word(k, r.proposal[k])}</strong></div>)}</>) },
           { title: 'Type', key: 't', render: (_, r) => <>{option('auth_type', r.type)?.label ?? ''}{!r.fresh && <> <Status tone="warn">Differs from {r.number}</Status></>}</> },
-          { title: 'Plan', dataIndex: 'payer' }, { title: 'File', key: 'f', render: (_, r) => <><Link to={`/exchange/files/${r.proposal.file_id}`}>{r.proposal.file}</Link>, row {r.proposal.row}</> },
+          { title: 'File', key: 'f', render: (_, r) => <><Link to={`/exchange/files/${r.proposal.file_id}`}>{r.proposal.file}</Link>, row {r.proposal.row}</> },
           ...(q.data?.may_edit ? [{ title: <span className="ss-sr-only">Actions</span>, key: 'x', render: (_: unknown, r: Proposed) => <Button size="small" onClick={() => { form.resetFields(); setWrong(r); }}>Dismiss</Button> }] : []),
         ]} />
       <Modal open={confirming} title={`Confirm ${picked.length} ${picked.length === 1 ? 'authorization' : 'authorizations'}`} okText="Confirm" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setConfirming(false)} destroyOnHidden>

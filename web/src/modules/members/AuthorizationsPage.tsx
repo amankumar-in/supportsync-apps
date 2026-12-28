@@ -1,7 +1,8 @@
 // Authorizations to work on: where each one stands, what is left, and the services given without one. Precedent: the prior
-// authorization worklists of athenahealth and Waystar: one row per authorization, its state, its clock and its owner.
+// authorization worklists of athenahealth and Waystar: one row per authorization, its state, its clock and its owner. A page of cards
+// (docs/design-rules.md, 14): the states as chips with counts, one search, and each row with the one thing to do about it.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Select, Tabs } from 'antd';
+import { App, Button, Form, Input, Modal, Select } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -10,16 +11,21 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, UserInput } from '../../platform/FieldInput';
+import { memberAddress } from '../../lib/member-places';
+import { Chips } from '../../ui/Cards';
 import { Choose } from '../../ui/Choose';
+import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Notice, Page, Panel, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { MemberLink } from '../clinical/shared';
 import { useSaveRows } from '../../platform/save-rows';
 import { STATE, StateTag, type State } from './AuthorizationHead';
 import { AuthorizationReminders } from './AuthorizationRenewal';
+import { Helped } from './GroupsPage';
 import { PlanFileAuthorizations, usePlanFileAuthorizations } from './PlanFileAuthorizations';
 import '../../styles/members.css';
+import '../../styles/member-list.css';
 
 interface Row { id: string; number: string; member_id: string; member: string; payer: string; type: string | null; state: State; reference: string | null; start: string | null; end: string | null; approved: number | null; used: number; booked?: number | null; left?: number | null; runs_out?: string | null; days_left: number | null; due: string | null; owner: string | null; closed: boolean; renewed: boolean; coverage_ended_on: string | null; imported?: boolean }
 interface Outside { id: string; member_id: string; member: string; payer: string; on: string; age: number; why: string; line_id: string; charge: string; owner: string | null; note_id?: string | null }
@@ -30,6 +36,11 @@ const TEST: Record<Exclude<Show, 'outside' | 'file'>, (r: Row) => boolean> = {
   waiting: (r) => ['draft', 'waiting', 'more_info'].includes(r.state), attention: (r) => !r.closed && !r.renewed && (['low_units', 'ending', 'used_up', 'lapsed', 'expired'].includes(r.state) || Boolean(r.coverage_ended_on) || r.imported === true),
   active: (r) => ['active', 'low_units', 'ending', 'future'].includes(r.state), ended: (r) => ['used_up', 'lapsed', 'expired'].includes(r.state), denied: (r) => ['denied', 'cancelled', 'withdrawn', 'replaced'].includes(r.state),
 };
+/** The one thing to do about it, in a word, and the place on the member where it is done. */
+const DO: Partial<Record<State, string>> = { draft: 'Send to the plan', waiting: 'Record decision', more_info: 'Record reply', ending: 'Renew', low_units: 'Renew', used_up: 'Renew', expired: 'Renew' };
+const next = (r: Row): [string | undefined, string] => (r.closed ? [undefined, ''] : r.imported ? ['Confirm', `/o/authorization/${r.id}`] : r.coverage_ended_on && !DO[r.state] ? ['Check coverage', memberAddress(r.member_id, 'coverage')] : [DO[r.state], memberAddress(r.member_id, 'authorization')]);
+/** Who it is about, as in every list of people. */
+const Who = ({ id, name, note }: { id: string; name: string; note?: string }) => <span className="lk-who"><Face name={name} /><span className="lk-words"><strong><MemberLink id={id} name={name} /></strong>{note && <small>{note}</small>}</span></span>;
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Not saved. Try again.');
 
 export function AuthorizationsPage() {
@@ -38,28 +49,37 @@ export function AuthorizationsPage() {
   const show = (['file', 'waiting', 'attention', 'active', 'ended', 'denied', 'outside'].includes(params.get('show') ?? '') ? params.get('show') : 'attention') as Show;
   const find = q.trim().toLowerCase(); const hit = (r: { member: string; payer: string; number?: string; reference?: string | null }) => !find || [r.member, r.payer, r.number, r.reference].some((x) => String(x ?? '').toLowerCase().includes(find));
   const n = (k: Show) => (k === 'file' ? files.data?.rows.length : k === 'outside' ? d?.outside.length : d?.rows.filter(TEST[k as Exclude<Show, 'outside' | 'file'>]).length) ?? 0; const late = (day: string | null) => Boolean(day && d && day < d.today);
-  const rows = show === 'file' || show === 'outside' ? [] : (d?.rows ?? []).filter(TEST[show]).filter(hit); const tab = (key: Show, label: string, tone?: 'late') => ({ key, label: <>{label} {n(key) > 0 && <Count n={n(key)} tone={tone} />}</> });
+  const rows = show === 'file' || show === 'outside' ? [] : (d?.rows ?? []).filter(TEST[show]).filter(hit); const pick = (v: Show) => { setPicked([]); setParams(v === 'attention' ? {} : { show: v }, { replace: true }); }; const tab = (key: Show, label: string, late?: boolean) => ({ key, label, late, count: d || key === 'file' ? n(key) : undefined, on: show === key, onPick: () => pick(key) });
   const columns: ColumnsType<Row> = [
-    { title: 'Member', key: 'm', sorter: (a, b) => a.member.localeCompare(b.member), render: (_, r) => <strong><MemberLink id={r.member_id} name={r.member} /></strong> }, { title: 'Status', render: (_, r) => <><StateTag state={r.state} />{r.coverage_ended_on && <div><Status tone="bad">Coverage ended</Status></div>}{r.imported && <div><Status tone="warn">Imported, not confirmed</Status></div>}</> },
-    { title: 'Authorization', render: (_, r) => <>{r.number}{r.reference && <div>{r.reference}</div>}</> }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Request', render: (_, r) => option('auth_type', r.type)?.label ?? '' }, { title: 'Units used', align: 'right', render: (_, r) => (r.approved === null ? 'Not stated' : `${r.used} of ${r.approved}`) },
+    { title: 'Member', key: 'm', sorter: (a, b) => a.member.localeCompare(b.member), render: (_, r) => <Who id={r.member_id} name={r.member} note={r.payer} /> }, { title: 'Status', render: (_, r) => <><StateTag state={r.state} />{r.coverage_ended_on && <div><Status tone="bad">Coverage ended</Status></div>}{r.imported && <div><Status tone="warn">Imported, not confirmed</Status></div>}</> },
+    { title: 'Authorization', render: (_, r) => <>{r.number}{r.reference && <div>{r.reference}</div>}{r.type && <small className="bl-under">{option('auth_type', r.type)?.label ?? ''}</small>}</> }, { title: 'Units used', align: 'right', render: (_, r) => (r.approved === null ? 'Not stated' : `${r.used} of ${r.approved}`) },
     ...(show === 'active' ? [{ title: 'Booked', align: 'right' as const, render: (_: unknown, r: Row) => r.booked ?? '' }, { title: 'Left', align: 'right' as const, render: (_: unknown, r: Row) => r.left ?? '' }, { title: 'Units run out about', render: (_: unknown, r: Row) => formatDate(r.runs_out ?? null) }] : []),
     show === 'waiting' ? { title: 'Due', sorter: (a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'), render: (_, r) => <>{formatDate(r.due)}{late(r.due) && <div><Status tone="bad">Overdue</Status></div>}</> } : { title: 'End date', sorter: (a, b) => (a.end ?? '9').localeCompare(b.end ?? '9'), render: (_, r) => <>{formatDate(r.end) || 'No end date'}{r.days_left !== null && r.days_left >= 0 && r.days_left <= 60 && <div>{r.days_left} {r.days_left === 1 ? 'day' : 'days'} left</div>}</> },
     { title: 'Care manager', render: (_, r) => r.owner ?? <Status tone="warn">Unassigned</Status> },
+    ...(['attention', 'waiting'].includes(show) && can('member.view') ? [{ title: <span className="ss-sr-only">What to do</span>, key: 'do', render: (_: unknown, r: Row) => { const [words, to] = next(r); return words && <Link to={to}><Button size="small">{words}</Button></Link>; } }] : []),
   ];
   const assign = async (v: { subject: string; assignee_id?: string; due_on?: string }) => { setBusy(true); try { const r = await act<{ made: number }>('assign_authorization_work', { authorization_ids: picked, ...v }); void message.success(`${r.made} ${r.made === 1 ? 'task' : 'tasks'} added`); setPicked([]); setAssigning(false); void client.invalidateQueries({ queryKey: ['tasks'] }); } catch (e) { void message.error(said(e)); } finally { setBusy(false); } };
   const saveRows = useSaveRows(); const save = () => { if (!saveRows) return; const name = `authorizations-${show}.csv`; if (show === 'outside') saveRows(name, ['Member', 'Date of service', 'Charge', 'Payer', 'Reason', 'Care manager'], (d?.outside ?? []).filter(hit).map((r) => [r.member, r.on, r.charge, r.payer, option('auth_flag_why', r.why)?.label ?? r.why, r.owner])); else saveRows(name, ['Member', 'Authorization', 'Plan number', 'Payer', 'Status', 'Start', 'End', 'Units approved', 'Units used', 'Units booked', 'Units left', 'Days left', 'Units run out about', 'Due', 'Care manager'], rows.map((r) => [r.member, r.number, r.reference, r.payer, STATE[r.state]?.label ?? r.state, r.start, r.end, r.approved, r.used, r.booked ?? '', r.left ?? '', r.days_left, r.runs_out ?? '', r.due, r.owner])); };
   const items = [{ key: 'all', label: <Link to="/o/authorization">All authorizations and saved views</Link> }, { key: 'flags', label: <Link to="/o/auth_flag">Services without an authorization, including resolved ones</Link> }, ...(can('payer.view') ? [{ key: 'arr', label: <Link to="/o/streamlined_arrangement">Streamlined arrangements</Link> }] : []), ...(can('data.export&authorization.export') && show !== 'file' ? [{ key: 'csv', label: 'Export this list', onClick: save }] : []), ...(can('setup.agency') ? [{ key: 'set', label: 'Reminders', onClick: () => setSettings(true) }] : [])];
+  const none: Record<Exclude<Show, 'file'>, [string, string?]> = { attention: ['Nothing needs attention', 'An authorization stands here when it ends soon, runs low on units or ended without a renewal.'], waiting: ['Nothing waits for a plan', 'Requests that are not sent, not decided or need more information stand here.'], outside: ['No services without an authorization'], active: ['No active authorizations'], ended: ['No ended authorizations'], denied: ['No denied or withdrawn requests'] };
+  const empty = (key: Exclude<Show, 'file'>) => (find ? <Nothing title="No authorizations found" action={<Button onClick={() => setQ('')}>Clear search</Button>} /> : <Nothing title={none[key][0]}>{none[key][1]}</Nothing>);
   return (
-    <Page>
-      <Head title="Authorizations" actions={<MoreActions items={items} />} />
-      <Tabs activeKey={show} onChange={(v) => { setPicked([]); setParams(v === 'attention' ? {} : { show: v }, { replace: true }); }} items={[tab('attention', 'Needs attention', 'late'), tab('waiting', 'With the plan'), tab('outside', 'Services without authorization', 'late'), tab('file', 'From plan files'), tab('active', 'Active'), tab('ended', 'Ended'), tab('denied', 'Denied or withdrawn')]} />
-      <div className="cs-tools"><Input allowClear prefix={<Icon name="search" />} placeholder="Member, payer or number" aria-label="Search authorizations" value={q} onChange={(e) => setQ(e.target.value)} />{show !== 'file' && <Choose view label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />}{picked.length > 0 && <Button onClick={() => { form.resetFields(); setAssigning(true); }}>Add {picked.length} {picked.length === 1 ? 'task' : 'tasks'}</Button>}</div>
-      {work.error ? <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void work.refetch()}>Try again</Button>}>{said(work.error)}</Nothing> : show === 'file' ? <PlanFileAuthorizations find={find} /> : show === 'outside' ? (
-        <DataTable<Outside> rowKey="id" size="middle" loading={work.isLoading} dataSource={(d?.outside ?? []).filter(hit)} opens={{ to: (r) => `/billing/charges?charge=${r.line_id}` }} cards={['Date of service', 'Reason']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No services without an authorization" /> }} columns={[
-          { title: 'Member', key: 'm', render: (_, r) => <strong><MemberLink id={r.member_id} name={r.member} /></strong> }, { title: 'Date of service', sorter: (a, b) => a.on.localeCompare(b.on), render: (_, r) => <>{formatDate(r.on)}<div>{r.age} {r.age === 1 ? 'day' : 'days'} ago</div></> }, { title: 'Reason', render: (_, r) => option('auth_flag_why', r.why)?.label ?? r.why }, { title: 'Charge', render: (_, r) => <>{r.charge}{r.note_id && <div><Link to={`/notes/${r.note_id}`}>Note</Link></div>}</> }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Care manager', render: (_, r) => r.owner ?? <Status tone="warn">Unassigned</Status> },
-          ...(d?.can_clear ? [{ title: '', key: 'x', render: (_: unknown, r: Outside) => <Button size="small" onClick={() => setClearing(r)}>None needed</Button> }] : []),
-        ]} />
-      ) : <DataTable<Row> rowKey="id" size="middle" loading={work.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} columns={columns} cards={['Status', 'Authorization', show === 'waiting' ? 'Due' : 'End date']} rowSelection={can('task.create') ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No authorizations" /> }} />}
+    <Page cards>
+      <Helped place="authorizations"><Head title="Authorizations" actions={<MoreActions items={items} />} /></Helped>
+      <div className="ml-tools">
+        <Chips label="Authorizations" items={[tab('attention', 'Needs attention', true), tab('waiting', 'With the plan'), tab('outside', 'Services without authorization', true), ...(show === 'file' || n('file') > 0 ? [tab('file', 'From plan files')] : []), tab('active', 'Active'), tab('ended', 'Ended'), tab('denied', 'Denied or withdrawn')]} />
+        <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Member, payer or number" aria-label="Search authorizations" value={q} onChange={(e) => setQ(e.target.value)} />
+        {show !== 'file' && <div className="ml-do"><Choose view label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'Everyone’s' }, { value: 'mine', label: 'My members' }]} /></div>}
+      </div>
+      {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected authorizations"><b aria-live="polite">{picked.length} selected</b><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button><Button size="small" type="text" icon={<Icon name="tasks" />} onClick={() => { form.resetFields(); setAssigning(true); }}>{picked.length === 1 ? 'Add a task' : `Add ${picked.length} tasks`}</Button></div>}
+      <Panel className="lk-card">
+        {work.error && show !== 'file' ? <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void work.refetch()}>Try again</Button>}>{said(work.error)}</Nothing> : show === 'file' ? <PlanFileAuthorizations find={find} /> : show === 'outside' ? (
+          <DataTable<Outside> rowKey="id" size="middle" className="ml-people" loading={work.isLoading} dataSource={(d?.outside ?? []).filter(hit)} opens={{ to: (r) => `/billing/charges?charge=${r.line_id}` }} cards={['Reason', 'Date of service']} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: empty('outside') }} columns={[
+            { title: 'Member', key: 'm', render: (_, r) => <Who id={r.member_id} name={r.member} note={r.payer} /> }, { title: 'Date of service', sorter: (a, b) => a.on.localeCompare(b.on), render: (_, r) => <>{formatDate(r.on)}<div>{r.age} {r.age === 1 ? 'day' : 'days'} ago</div></> }, { title: 'Reason', render: (_, r) => option('auth_flag_why', r.why)?.label ?? r.why }, { title: 'Charge', render: (_, r) => <>{r.charge}{r.note_id && <div><Link to={`/notes/${r.note_id}`}>Note</Link></div>}</> }, { title: 'Care manager', render: (_, r) => r.owner ?? <Status tone="warn">Unassigned</Status> },
+            ...(d?.can_clear ? [{ title: '', key: 'x', render: (_: unknown, r: Outside) => <Button size="small" onClick={() => setClearing(r)}>None needed</Button> }] : []),
+          ]} />
+        ) : <DataTable<Row> rowKey="id" size="middle" className="ml-people" loading={work.isLoading} dataSource={rows} opens={{ to: (r) => `/o/authorization/${r.id}` }} columns={columns} cards={['Status', show === 'waiting' ? 'Due' : 'End date', 'Authorization']} scroll={{ x: 'max-content' }} rowSelection={can('task.create') ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (r) => ({ 'aria-label': `Select ${r.member}, ${r.number}` }) as object } : undefined} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: empty(show) }} />}
+      </Panel>
       {clearing && <ClearDialog flag={clearing} onClose={() => setClearing(null)} />}{settings && <AuthorizationReminders days={d?.settings.alertDays ?? [30, 14, 7]} percent={d?.settings.unitPercent ?? 80} onClose={() => setSettings(false)} />}
       <Modal open={assigning} title="Add tasks" okText="Add tasks" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setAssigning(false)} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void assign(v as { subject: string })}><Form.Item name="subject" label="Task" rules={[{ required: true, whitespace: true, message: 'Task is required.' }]}><Input maxLength={160} placeholder="Ask the plan for its decision" /></Form.Item><Form.Item name="due_on" label="Due date"><DateInput /></Form.Item><Form.Item name="assignee_id" label="Assigned to" extra="If blank, each task goes to the care manager."><UserInput /></Form.Item></Form>

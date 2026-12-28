@@ -30,9 +30,12 @@ const listViews = new Map<string, ListView[]>();
 export function registerListViews(object: string, views: ListView[]) { listViews.set(object, [...(listViews.get(object) ?? []), ...views]); }
 export const listViewsFor = (object: string): ListView[] => listViews.get(object) ?? [];
 /** Adds an action for the records chosen in the list of one record type, beside Change owner. `done` clears the choice. Without data.bulk_edit the rows can be chosen when this is there. */
-const bulkActions = new Map<string, (chosen: { ids: string[]; done: () => void }) => ReactNode>();
+const bulkActions = new Map<string, (chosen: { ids: string[]; done: () => void }) => ReactNode>(); const bulkInstead = new Map<string, string[]>();
 export function registerBulkAction(object: string, fn: (chosen: { ids: string[]; done: () => void }) => ReactNode) { bulkActions.set(object, fn); }
 export const bulkActionFor = (object: string) => bulkActions.get(object);
+/** General steps of the bar ('tasks') that the type's own action does as well, so that the same thing does not stand there twice. */
+export const registerBulkInstead = (object: string, steps: string[]) => { bulkInstead.set(object, steps); };
+export const bulkInsteadOf = (object: string): string[] => bulkInstead.get(object) ?? [];
 /** Stands under the list of one record type: something true of the whole list that no row can say. */
 const listFeet = new Map<string, () => ReactNode>();
 /** Two lists of the same thing seen two ways (people, and one row per case) stand in one place: the switch in the head of both. */
@@ -41,6 +44,33 @@ export function registerListSwitch(objects: string[], fn: () => ReactNode) { for
 export const listSwitchFor = (object: string): ReactNode => listSwitches.get(object)?.() ?? null;
 export function registerListFoot(object: string, foot: () => ReactNode) { listFeet.set(object, foot); }
 export const listFootFor = (object: string): ReactNode => listFeet.get(object)?.() ?? null;
+/** A view of a list's look. `always` is a condition of its own that is worked out on the screen (members with late work): it holds whatever is filtered, stands in no filter and cannot be saved. Null while it is on its way. */
+export interface LookView extends ListView { always?: FilterSet[] | null; /** It did not arrive: asks again. */ retry?: () => void }
+/** A filter that stands open beside the search. `many`: several answers at once. */
+export interface LookPick { field: string; label: string; op: 'in' | 'contains'; options: Array<{ value: string; label: string }>; many?: boolean }
+export interface LookColumn { key: string; title: string; /** Long sentences stand in it: it follows the name and is always shown. */ wide?: boolean }
+type Row = import('../lib/types').RecordRow;
+/** How the list of one record type stands as a page of cards (docs/design-rules.md, 14): the title, its views as chips with counts, a search that is always open, up to three filters, and the table as one white card.
+ *  Everything the list can do stays the list's own (platform/ObjectListPage.tsx); a type without a look is drawn as before. All `use…` are hooks. */
+export interface ListLook {
+  /** Beside the title: the round help button. */ help?: ReactNode;
+  /** What the search finds, in words. */ search: string; /** Words as the server's search reads them ("Sep 9, 2011" as a date). */ says?: (words: string) => string;
+  /** The search of a type that cannot search what people type (a case by its member's name): the condition in its place, null while it is on its way, undefined where the list searches by itself. */ useFind?: (words: string) => FilterSet[] | null | undefined;
+  /** The chips in their order, by the id of the view. Saved views follow, every other view stands behind "More views". `none` is said when the view is empty. */ chips: Array<{ view: string; label: string; late?: boolean; none?: string }>;
+  /** Its own views, or others in place of the general ones with the same id. */ useViews: () => LookView[];
+  /** The view a person starts with who chose none. */ first?: (meta: import('../lib/types').Meta) => string;
+  usePicks: () => LookPick[]; /** The columns until somebody chooses others. */ columns: (meta: import('../lib/types').Meta) => string[];
+  /** Columns worked out from other records. A person can put away those that are not `wide`. */ own: LookColumn[]; useOwn: (rows: Row[]) => Record<string, ((row: Row) => ReactNode) | null | undefined>;
+  /** What its rows are called where the record type's own name would mislead. */ called?: { items: string; add: string };
+  /** Who or what a row is about, when that is not the record's own name. */ who?: (row: Row) => { name: string; note?: string };
+  /** What a phone says under the name: the next step, then one line. */ under: (row: Row, own: (key: string) => ReactNode) => ReactNode;
+  /** Buttons on a row that need no opening, and what its menu offers beside the general steps. */ acts?: (row: Row) => ReactNode; menu?: (row: Row, can: (permission: string) => boolean) => Array<{ key: string; label: string; icon: ReactNode; to: string } | false>;
+  /** What a row opens, when it is not the record's own page. */ opens?: (row: Row) => string | null;
+  /** The panel that adds one, in place of the general form. */ create?: ComponentType<{ open: boolean; onClose: () => void }>;
+}
+const listLooks = new Map<string, ListLook>();
+export const registerListLook = (object: string, look: ListLook) => { listLooks.set(object, look); };
+export const listLookFor = (object: string): ListLook | undefined => listLooks.get(object);
 const listColumns = new Map<string, ListColumn>();
 export function registerListColumn(object: string, column: ListColumn) { listColumns.set(object, column); }
 export const listColumnFor = (object: string): ListColumn | undefined => listColumns.get(object);
