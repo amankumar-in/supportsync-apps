@@ -1,12 +1,14 @@
 // My tasks on a month calendar and on a timeline (Asana calendar and timeline). A bar runs from the start date to the due date;
 // drag it to move it, or drag an end to change one date. The same dates are fields of the task, for a keyboard.
-// On the timeline the task's name stands beside its bar, not in a column that cuts it (ClickUp and Wrike's Gantt charts). A phone reads both
+// On the timeline the tasks stand as a list, their days beside them (Asana and Wrike). A phone reads both
 // as days with their tasks: the calendar under a week strip (Todoist's Upcoming), the timeline along a line (Craft, Structured).
 import { DownOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Popover, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState, type DragEvent } from 'react';
 import { count } from '../../lib/format';
+import { Face } from '../../ui/Face';
+import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
 import { reschedule, runOf, type DragMode } from './schedule';
 import { TaskRowView, type useTaskActions } from './TaskRowView';
@@ -39,13 +41,16 @@ const tone = (t: TaskRow, today: string) => `${t.status === 'done' ? ' is-done' 
 const End = ({ t, mode, day }: { t: TaskRow; mode: 'start' | 'due'; day: string }) => <span className={`tk-end is-${mode}`} draggable onDragStart={startDrag(t, mode, day)} title={mode === 'start' ? 'Drag to change the start date' : 'Drag to change the due date'} aria-hidden="true" />;
 
 /** One day's piece of a task's run. */
+/** A record number stays on one line. */
+const whole = (words: string) => words.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011');
+
 function Piece({ t, day, today, label, onOpen }: { t: TaskRow; day: string; today: string; label: boolean; onOpen: (id: string) => void }) {
   const run = runOf(t)!; const range = run.from !== run.to;
   return (
     <button type="button" draggable onDragStart={startDrag(t, 'move', day)} onClick={() => onOpen(t.id)} title={t.subject} aria-label={t.subject}
       className={`tk-cal-item l-rel${tone(t, today)}${range ? ' is-range' : ''}${day === run.from ? ' is-from' : ''}${day === run.to ? ' is-to' : ''}`}>
       {day === run.from && <End t={t} mode="start" day={day} />}
-      <span>{label ? <>{t.due_time && day === run.to ? <strong>{dayjs(`2000-01-01T${t.due_time}`).format('h:mm A')} </strong> : null}{t.subject}</> : ' '}</span>
+      <span>{label ? <>{t.due_time && day === run.to ? <strong>{dayjs(`2000-01-01T${t.due_time}`).format('h:mm A')} </strong> : null}{whole(t.subject)}</> : ' '}</span>
       {day === run.to && <End t={t} mode="due" day={day} />}
     </button>
   );
@@ -138,25 +143,28 @@ export function MonthCalendar(props: Props) {
   return useSize() === 'phone' ? <PhoneCalendar {...props} /> : <WideCalendar {...props} />;
 }
 
+/** Four weeks from the first one that has something left to do, so that no blank weeks stand before the work. A week is as tall as its tasks, and a task is written in full. */
+const WEEKS = 4; const MOST = 4;
 function WideCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Props) {
-  const [month, setMonth] = useState(() => dayjs(today).startOf('month'));
-  const start = month.startOf('week'); const drop = useDrop({ tasks, actions });
-  const days = Array.from({ length: 42 }, (_, i) => start.add(i, 'day'));
+  const home = () => { const late = tasks.filter((t) => t.status !== 'done' && t.due_date && t.due_date.slice(0, 10) < today && dayjs(today).diff(dayjs(t.due_date), 'day') < 14).map((t) => t.due_date!.slice(0, 10)).sort()[0]; return dayjs(late ?? today).startOf('week'); };
+  const [start, setStart] = useState(home); const drop = useDrop({ tasks, actions });
+  const days = Array.from({ length: WEEKS * 7 }, (_, i) => start.add(i, 'day')); const last = days[days.length - 1]!;
+  const title = start.isSame(last, 'month') ? start.format('MMMM YYYY') : `${start.format(start.isSame(last, 'year') ? 'MMMM' : 'MMMM YYYY')} to ${last.format('MMMM YYYY')}`;
   return (
     <div className="l-grid l-g10">
-      <Move unit="month" title={month.format('MMMM YYYY')} back={() => setMonth(month.subtract(1, 'month'))} forward={() => setMonth(month.add(1, 'month'))} reset={() => setMonth(dayjs(today).startOf('month'))} />
+      <Move unit="four weeks" title={title} back={() => setStart(start.subtract(WEEKS, 'week'))} forward={() => setStart(start.add(WEEKS, 'week'))} reset={() => setStart(home())} />
       <div className={`tk-cal-wrap${tasks.some((t) => !t.due_date) ? '' : ' is-alone'}`}>
-        <div className="tk-cal-grid ss-box" role="group" aria-label={month.format('MMMM YYYY')}>
+        <div className="tk-cal-grid ss-box" role="group" aria-label={title}>
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow">{d}</div>)}
-          {days.map((d) => {
-            const key = iso(d); const list = on(tasks, key);
+          {days.map((d, i) => {
+            const key = iso(d); const list = on(tasks, key); const more = list.length > MOST + 1; const word = i === 0 || d.date() === 1 ? d.format('MMM D') : d.date();
             return (
-              <div key={key} className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} {...drop(key)}>
-                {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
-                {list.slice(0, 3).map((t) => <Piece key={t.id} t={t} day={key} today={today} onOpen={onOpen} label={key === runOf(t)!.from || d.day() === 0} />)}
-                {list.length > 3 && (
+              <div key={key} className={`tk-cal-cell${key < today ? ' is-past' : ''}${key === today ? ' is-today' : ''}`} {...drop(key)}>
+                {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{word}</button> : <span className="tk-cal-date">{word}</span>}
+                {(more ? list.slice(0, MOST) : list).map((t) => <Piece key={t.id} t={t} day={key} today={today} onOpen={onOpen} label={key === runOf(t)!.from || d.day() === 0} />)}
+                {more && (
                   <Popover trigger="click" title={d.format('dddd, MMM D')} content={<div className="tk-cal-all">{list.map((t) => <Piece key={t.id} t={t} day={key} today={today} onOpen={onOpen} label />)}</div>}>
-                    <Button type="link" size="small" className="tk-cal-more">+{list.length - 3} more</Button>
+                    <Button type="link" size="small" className="tk-cal-more">{list.length - MOST} more</Button>
                   </Popover>
                 )}
               </div>
@@ -169,39 +177,53 @@ function WideCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Props) {
   );
 }
 
-const DAYS = 28;
+const DAYS = 21;
 export function Timeline(props: Props) {
   return useSize() === 'phone' ? <PhoneTimeline {...props} /> : <WideTimeline {...props} />;
 }
 
+/** The tasks as a list with their days beside it (Asana, Wrike): every bar hangs on the line of today, red back to the day it was due, light on to the day it is due. */
 function WideTimeline({ tasks, today, onOpen, actions }: Props) {
   const from = () => dayjs(today).startOf('week').subtract(1, 'week');
   const [start, setStart] = useState(from); const drop = useDrop({ tasks, actions });
   const days = Array.from({ length: DAYS }, (_, i) => start.add(i, 'day'));
-  const [first, last] = [iso(days[0]!), iso(days[DAYS - 1]!)];
+  const [first, last] = [iso(days[0]!), iso(days[DAYS - 1]!)]; const week = iso(dayjs(today).endOf('week')); const next = iso(dayjs(today).endOf('week').add(7, 'day'));
   const rows = tasks.filter((t) => { const r = runOf(t); return r && r.to >= first && r.from <= last; })
-    .sort((a, b) => runOf(a)!.from.localeCompare(runOf(b)!.from) || runOf(a)!.to.localeCompare(runOf(b)!.to));
+    .sort((a, b) => runOf(a)!.to.localeCompare(runOf(b)!.to) || runOf(a)!.from.localeCompare(runOf(b)!.from));
+  const late = (t: TaskRow) => t.status !== 'done' && runOf(t)!.to < today;
+  const groups = [['Late', rows.filter(late)], ['This week', rows.filter((t) => !late(t) && runOf(t)!.to <= week)], ['Next week', rows.filter((t) => runOf(t)!.to > week && runOf(t)!.to <= next)], ['Later', rows.filter((t) => runOf(t)!.to > next)]] as const;
   const cell = (d: dayjs.Dayjs) => `tk-tl-day l-min0${d.day() === 0 || d.day() === 6 ? ' is-weekend' : ''}${d.day() === 0 ? ' is-week' : ''}${iso(d) === today ? ' is-today' : ''}`;
-  // The name stands behind the bar; near the right edge, before it.
-  const name = (t: TaskRow, before: boolean) => { const late = t.status !== 'done' && t.due_date!.slice(0, 10) < today ? dayjs(today).diff(dayjs(t.due_date), 'day') : 0;
-    return <button type="button" className={`tk-tl-name${before ? ' is-before' : ''}`} onClick={() => onOpen(t.id)}><span>{t.subject}</span>{late > 0 && <small>{count(late, 'day')} late</small>}</button>; };
+  const line = (t: TaskRow) => {
+    const run = runOf(t)!; const isLate = late(t); const who = (t._labels as Record<string, string | null> | undefined)?.member_id;
+    // The days between today and the task: how long it has been late, or how long there still is.
+    const between = (key: string) => t.status !== 'done' && (isLate ? key > run.to && key <= today : key >= today && key < run.from);
+    return (
+      <div key={t.id} className="tk-tl-line">
+        <button type="button" className="tk-tl-task" onClick={() => onOpen(t.id)}>
+          <span aria-hidden>{who ? <Face name={who} /> : <span className="tk-mark"><Icon name="tasks" size={16} /></span>}</span>
+          <span><strong>{whole(t.subject)}</strong><small className={isLate ? 'is-late' : undefined}>{isLate ? `${count(dayjs(today).diff(dayjs(run.to), 'day'), 'day')} late` : dayjs(run.to).format('ddd, MMM D')}{who && <i>{who}</i>}</small></span>
+        </button>
+        <div className="tk-tl-row">{days.map((d) => { const key = iso(d); return <div key={key} className={`${cell(d)}${between(key) ? (isLate ? ' is-lag' : ' is-ahead') : ''}`} {...drop(key)}>{run.from <= key && key <= run.to && <Piece t={t} day={key} today={today} onOpen={onOpen} label={false} />}</div>; })}</div>
+      </div>
+    );
+  };
   return (
     <div className="l-grid l-g10">
       <Move unit="week" title={`${days[0]!.format('MMM D')} to ${days[DAYS - 1]!.format('MMM D, YYYY')}`} back={() => setStart(start.subtract(1, 'week'))} forward={() => setStart(start.add(1, 'week'))} reset={() => setStart(from())} />
       <div className={`tk-cal-wrap${tasks.some((t) => !t.due_date) ? '' : ' is-alone'}`}>
         <div className="tk-tl ss-box" role="group" aria-label="Timeline">
-          <div className="tk-tl-row is-weeks" aria-hidden>{[0, 1, 2, 3].map((w) => <span key={w}>{days[w * 7]!.format('MMM D')} – {days[w * 7 + 6]!.format(days[w * 7]!.month() === days[w * 7 + 6]!.month() ? 'D' : 'MMM D')}</span>)}</div>
-          <div className="tk-tl-row is-head">{days.map((d) => <div key={iso(d)} className={cell(d)} title={d.format('dddd, MMMM D')}><small>{d.format('dd')[0]}</small><b>{d.date()}</b></div>)}</div>
-          {rows.map((t) => {
-            const run = runOf(t)!; const end = run.to > last ? last : run.to; const begin = run.from < first ? first : run.from; const before = end > iso(days[17]!);
-            return (
-              <div key={t.id} className="tk-tl-row">
-                {days.map((d) => { const key = iso(d); return <div key={key} className={cell(d)} {...drop(key)}>{run.from <= key && key <= run.to && <Piece t={t} day={key} today={today} onOpen={onOpen} label={false} />}{key === (before ? begin : end) && name(t, before)}</div>; })}
-              </div>
-            );
-          })}
+          <div className="tk-tl-line is-head"><span /><div>
+            <div className="tk-tl-row is-weeks" aria-hidden>{[0, 1, 2].map((w) => <span key={w}>{days[w * 7]!.format('MMM D')} – {days[w * 7 + 6]!.format(days[w * 7]!.month() === days[w * 7 + 6]!.month() ? 'D' : 'MMM D')}</span>)}</div>
+            <div className="tk-tl-row is-head">{days.map((d) => <div key={iso(d)} className={cell(d)} title={d.format('dddd, MMMM D')}><small>{d.format('dd')[0]}</small><b>{d.date()}</b></div>)}</div>
+          </div></div>
+          {groups.filter(([, list]) => list.length > 0).map(([name, list]) => (
+            <section key={name} aria-label={name}>
+              <div className="tk-tl-line is-group"><h3 className={name === 'Late' ? 'is-late' : undefined}>{name} <span>{list.length}</span></h3><div className="tk-tl-row">{days.map((d) => <div key={iso(d)} className={cell(d)} />)}</div></div>
+              {list.map(line)}
+            </section>
+          ))}
           {/* An empty row, so that an undated task can be dropped on a day. */}
-          <div className="tk-tl-row is-last">{days.map((d) => <div key={iso(d)} className={cell(d)} {...drop(iso(d))} />)}{rows.length === 0 && <p>No tasks in these weeks</p>}</div>
+          <div className="tk-tl-line is-last"><span>{rows.length === 0 && 'No tasks in these weeks'}</span><div className="tk-tl-row">{days.map((d) => <div key={iso(d)} className={cell(d)} {...drop(iso(d))} />)}</div></div>
         </div>
         <Undated tasks={tasks.filter((t) => !t.due_date)} onOpen={onOpen} />
       </div>

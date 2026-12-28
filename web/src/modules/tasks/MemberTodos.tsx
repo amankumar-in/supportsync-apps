@@ -1,5 +1,6 @@
 // The member's open tasks, opened from the member's header: the benchmark EHR opens patient-specific To Dos from an icon on
 // the Patient Ribbon (manual topic "To Dos"; docs/requirements/tasks-rebuild-precedents.md, "Member To Dos").
+import { useShortPanel } from '../../ui/size';
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Input, Skeleton } from 'antd';
@@ -22,6 +23,7 @@ const BESIDE = { on: true, first: () => undefined };
 export function MemberTodos({ memberId, memberName }: { memberId: string; memberName: string }) {
   const { meta, can } = useMeta();
   const { message } = App.useApp();
+  const panel = useShortPanel(560);
   const [open, setOpen] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -49,7 +51,7 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
     <>
       <Button icon={<Icon name="tasks" />} onClick={() => setOpen(true)} aria-label={`Tasks for ${memberName}: ${list.data?.total ?? 0} open${late ? `, ${late} late` : ''}`}><span className="pg-word">Tasks</span>{Boolean(list.data?.total) && <Count n={list.data!.total} />}{late > 0 && <span className="mt-late">{late} late</span>}</Button>
       {/* One panel at a time: the list steps aside while a task is open and comes back when it closes. */}
-      <Drawer open={open && !taskId} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden rootClassName="tk-drawer">
+      <Drawer open={open && !taskId} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} placement={panel.placement} size={panel.size} destroyOnHidden rootClassName={`tk-drawer ${panel.className}`}>
         {can('task.create') && (
           <div className="tk-inline-add tk-inline-add-boxed">
             <PlusOutlined aria-hidden />

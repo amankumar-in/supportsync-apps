@@ -2,7 +2,7 @@
 // see its history. A task made by a workflow shows its step: finishing the step (with its outcome and
 // evidence) finishes the task and moves the member's workflow on.
 import { Presence } from '../../platform/Presence';
-import { TaskWait } from './TaskWait';
+import { TaskWait, useHandToBackup, type Wait } from './TaskWait';
 import { TaskCover } from './TaskCover';
 import { DateInput } from '../../platform/FieldInput';
 import { ArrowDownOutlined, ArrowUpOutlined, CheckOutlined, DeleteOutlined, EditOutlined, LinkOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
@@ -200,6 +200,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
     try { await navigator.clipboard.writeText(`${window.location.origin}/tasks?task=${t!.id}`); void message.success('Link copied'); }
     catch { void message.error('The browser did not allow copying.'); }
   };
+  const [wait, setWait] = useState<Wait | null>(null); const [signing, setSigning] = useState(false);
+  const toBackup = useHandToBackup(() => { void task.refetch(); onChanged(); });
   const labels = (t?._labels ?? {}) as Record<string, string | null>;
   const fromWorkflow = t?.source === 'workflow'; const safety = Boolean(t && isSafety(t));
   const done = t?.status === 'done';
@@ -212,7 +214,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
 
   const number = t?.number ? String(t.number).replace(/^T-0*/, 'T-') : null;
   const empties = t && editable ? [!safety && !has('description') && ['description', isWritten(rich) ? 'Edit description' : 'Add description'], !checklist.length && !has('checklist') && ['checklist', 'Add checklist'], can('task.create') && !(subtasks.data?.records.length) && !has('subtasks') && ['subtasks', 'Add subtask']].filter(Boolean) as Array<[string, string]> : [];
+  // Putting it off, handing it over and a signature are wanted now and then: they wait in the menu, not on the page.
+  const putOff = Boolean(t && editable && !done && !safety && t.status !== 'cancelled');
   const menu = t ? [
+    ...(putOff ? [{ key: 'snooze', icon: <Icon name="clock" />, label: 'Snooze' }, ...(t.due_date && String(t.due_date).slice(0, 10) < agencyToday() ? [{ key: 'extend', icon: <Icon name="calendar" />, label: 'Extend' }] : []), { key: 'backup', icon: <Icon name="swap" />, label: 'Hand to backup' }, ...(t.member_id && can('member.view') ? [{ key: 'signing', icon: <Icon name="signature" />, label: 'Request signature' }] : []), { type: 'divider' as const }] : []),
     ...empties.map(([key, label]) => ({ key: `part:${key}`, icon: key === 'description' ? <EditOutlined /> : <PlusOutlined />, label })), ...(empties.length ? [{ type: 'divider' as const }] : []),
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
     ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print task' }] : []),
@@ -225,15 +230,19 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
 
   const go = (to: string) => { onClose(); void navigate(to); };
   const others = t ? (
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key.startsWith('part:')) begin(key.slice(5)); else if (key === 'link') void copyLink(); else if (key === 'print') { if (pane) onOpenTask(t.id); window.setTimeout(() => window.print(), pane ? 300 : 0); } else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key.startsWith('part:')) begin(key.slice(5)); else if (key === 'snooze' || key === 'extend') setWait(key); else if (key === 'backup') void toBackup(t.id); else if (key === 'signing') setSigning(true); else if (key === 'link') void copyLink(); else if (key === 'print') { if (pane) onOpenTask(t.id); window.setTimeout(() => window.print(), pane ? 300 : 0); } else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
   ) : null;
-  const forward = t ? editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
-            <Button type={done || safety ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : onComplete && !done && !inRun ? onComplete(t) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
+  // Work that is done on another page leads there; ticking it off by hand stands beside it.
+  const item = t && !fromWorkflow && !done && !safety && t.status !== 'cancelled' ? complianceTarget(t.source_key, t.member_id) : null;
+  const itemName = !t ? '' : t.source_key?.startsWith('card_scan:') ? 'Open insurance card' : t.source_key?.startsWith('todo') ? 'Open to-do' : ['Assessment', 'Plan form'].includes(String(t.source)) ? `Open ${String(t.source).toLowerCase()}` : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing'].includes(String(t.source)) ? `Go to ${String(t.source).toLowerCase()}` : t.source === 'Member website' ? 'Go to medications' : 'Go to compliance';
+  const tick = t ? editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
+            <Button type={done || safety || item ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun) && !item} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : onComplete && !done && !inRun ? onComplete(t) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {work ? work.label : fromWorkflow ? (done ? 'Open step' : step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
             </Button>
           ) : null;
+  const forward = item ? <>{tick}<Button type="primary" autoFocus={Boolean(inRun)} onClick={() => go(item)}>{itemName}</Button></> : tick;
   const extra = t ? <Space>{others}{forward}</Space> : null;
   const late = t?.due_date && !done && t.status !== 'cancelled' ? dayjs(agencyToday()).diff(dayjs(String(t.due_date).slice(0, 10)), 'day') : 0;
   const statusName = t ? (t.status_detail ? setup.data?.statuses.find((x) => x.key === t.status_detail)?.label : null) ?? picklist('task_status')?.options.find((o) => o.value === t.status)?.label : null;
@@ -249,15 +258,15 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open task</Button> },
             !done && t.status !== 'cancelled' && /^(episode:[0-9a-f-]{36}:(death|left)|member:[0-9a-f-]{36}:left)$/.test(t.source_key ?? '') && can('task.edit') ? { tone: 'warn' as const, title: 'Visits and tasks may still be open', action: <Button size="small" onClick={() => void cancelLeft(t.id)}>Cancel visits and tasks</Button> } : null,
             fromNote ? { tone: 'info' as const, title: 'Next step from a note', action: <Link to={`/notes/${fromNote}`}><Button size="small">Open note</Button></Link> } : null,
-            fromWorkflow && step.data?.stepId ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
-            complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
+            // The step has its own button in the head, unless the work is on another page or the task is only read.
+            fromWorkflow && step.data?.stepId && (work || !tick) ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
           ]} />
           {safety && <TaskCrisis taskId={t.id} onChanged={() => void task.refetch()} />}
           {safety && rich && <RichTextView html={rich} />}
           </section>
-          {t.member_id && can('member.view') && <MemberWork task={t} />}
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
           {!safety && isWritten(rich) && !has('description') && <Told html={rich} onEdit={editable ? () => begin('description') : undefined} />}
+          {t.member_id && can('member.view') && <MemberWork task={t} />}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
               {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
@@ -309,41 +318,6 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           {can('task.create') && <Input size="small" prefix={<PlusOutlined />} placeholder="Add subtask" value={newSub} onChange={(e) => setNewSub(e.target.value)} onPressEnter={() => void addSub()} aria-label="Add subtask" />}
           </section>}
 
-          <section className="tk-part">
-            <Typography.Title level={5}>Comments {comments.length > 0 && <Typography.Text type="secondary">{comments.length}</Typography.Text>}</Typography.Title>
-              <div className="l-grid l-g10">
-                {versions && <Versions id={versions} noun="comment" onClose={() => setVersions(null)} />}
-                {comments.map((a) => {
-                  return (
-                    <div key={a.id} className="tk-comment-row">
-                      <Presence userId={a.user_id}><Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar></Presence>
-                      <div>
-                        <div className="l-mid l-flex l-g8 l-between">
-                          <span><Typography.Text strong>{a.user_name ?? 'Unknown'}</Typography.Text> <Typography.Text type="secondary" title={when(a.occurred_at)}>{fromNow(a.occurred_at)}</Typography.Text><Edited of={a} onOpen={() => setVersions(a.id)} /></span>
-                          {editingComment !== a.id && (
-                            <Dropdown trigger={['click']} menu={{ items: [{ key: 'resolve', label: a.resolved_at ? 'Reopen' : 'Resolve' }, ...(a.user_id === meta.user.id ? [{ key: 'edit', label: 'Edit' }] : []), { key: 'delete', label: 'Delete', danger: true }], onClick: ({ key }) => (key === 'edit' ? setEditingComment(a.id) : key === 'resolve' ? void resolveNote(a.id, !a.resolved_at).then(() => activity.refetch(), (e: unknown) => message.error(e instanceof Error ? e.message : 'Could not save.')) : void deleteComment(a.id)) }}>
-                              <Button size="small" type="text" icon={<Icon name="more" />} aria-label="Comment actions" />
-                            </Dropdown>
-                          )}
-                        </div>
-                        {editingComment === a.id
-                          ? <NoteEditor object="task" id={t.id} word="Comment" okText="Save comment" start={a.meta?.rich ?? textToHtml((a.body ?? a.subject ?? '').replace(tokens, '@$1'))} onSave={(note) => saveComment(a.id, note)} onCancel={() => setEditingComment(null)} />
-                          : <Words of={{ ...a, body: a.body ?? a.subject }} />}
-                        <Files of={a} />
-                        <Talk entry={a} object="task" recordId={t.id} noun="comment" canAdd post={(note) => api(`/api/tasks/${t.id}/comments`, { json: note })} onChanged={() => void activity.refetch()} />
-                      </div>
-                    </div>
-                  );
-                })}
-              <NoteEditor key={`${t.id}-${posted}`} object="task" id={t.id} word="Comment" okText="Post" quiet attach onSave={postComment} />
-              </div>
-          </section>
-          {editable && !done && !safety && t.status !== 'cancelled' && (
-            <div className="tk-wait">
-              <TaskWait taskId={t.id} overdue={Boolean(t.due_date) && String(t.due_date).slice(0, 10) < agencyToday()} onDone={() => void task.refetch()} />
-              {t.member_id && can('member.view') && <StartSigningButton memberId={t.member_id} object="task" recordId={t.id}>Request signature</StartSigningButton>}
-            </div>
-          )}
           {/* What is looked up now and then waits under its name, each with how it stands. */}
           <Folds>
             <Fold title="Details" summary={[statusName, t.assignee_id ? personName(t.assignee_id) : 'Unassigned'].filter(Boolean).join(' · ')}>{(() => {
@@ -400,6 +374,35 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
               </div>
             </Fold>
           </Folds>
+          <section className="tk-part">
+            <Typography.Title level={5}>Comments {comments.length > 0 && <Typography.Text type="secondary">{comments.length}</Typography.Text>}</Typography.Title>
+              <div className="l-grid l-g10">
+                {versions && <Versions id={versions} noun="comment" onClose={() => setVersions(null)} />}
+                {comments.map((a) => {
+                  return (
+                    <div key={a.id} className="tk-comment-row">
+                      <Presence userId={a.user_id}><Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar></Presence>
+                      <div>
+                        <div className="l-mid l-flex l-g8 l-between">
+                          <span><Typography.Text strong>{a.user_name ?? 'Unknown'}</Typography.Text> <Typography.Text type="secondary" title={when(a.occurred_at)}>{fromNow(a.occurred_at)}</Typography.Text><Edited of={a} onOpen={() => setVersions(a.id)} /></span>
+                          {editingComment !== a.id && (
+                            <Dropdown trigger={['click']} menu={{ items: [{ key: 'resolve', label: a.resolved_at ? 'Reopen' : 'Resolve' }, ...(a.user_id === meta.user.id ? [{ key: 'edit', label: 'Edit' }] : []), { key: 'delete', label: 'Delete', danger: true }], onClick: ({ key }) => (key === 'edit' ? setEditingComment(a.id) : key === 'resolve' ? void resolveNote(a.id, !a.resolved_at).then(() => activity.refetch(), (e: unknown) => message.error(e instanceof Error ? e.message : 'Could not save.')) : void deleteComment(a.id)) }}>
+                              <Button size="small" type="text" icon={<Icon name="more" />} aria-label="Comment actions" />
+                            </Dropdown>
+                          )}
+                        </div>
+                        {editingComment === a.id
+                          ? <NoteEditor object="task" id={t.id} word="Comment" okText="Save comment" start={a.meta?.rich ?? textToHtml((a.body ?? a.subject ?? '').replace(tokens, '@$1'))} onSave={(note) => saveComment(a.id, note)} onCancel={() => setEditingComment(null)} />
+                          : <Words of={{ ...a, body: a.body ?? a.subject }} />}
+                        <Files of={a} />
+                        <Talk entry={a} object="task" recordId={t.id} noun="comment" canAdd post={(note) => api(`/api/tasks/${t.id}/comments`, { json: note })} onChanged={() => void activity.refetch()} />
+                      </div>
+                    </div>
+                  );
+                })}
+              <NoteEditor key={`${t.id}-${posted}`} object="task" id={t.id} word="Comment" okText="Post" quiet attach onSave={postComment} />
+              </div>
+          </section>
           {done && Boolean(proof.data?.records.length) && <p className="ss-gap-top">Evidence: {proof.data!.records.map((n, i) => <Fragment key={String(n.id)}>{i > 0 && ', '}<Link to={`/notes/${String(n.id)}`}>{String(n._name ?? 'Note')}</Link></Fragment>)}</p>}
           <Typography.Paragraph type="secondary" className="tk-note ss-gap-top">
             Created {t.created_at ? when(t.created_at) : ''}{createdBy ? ` by ${createdBy}` : t.source ? ` by ${sourceLabel(t.source)?.toLowerCase()}` : ''}{done && t.completed_at ? ` · completed ${when(t.completed_at)}${t.completed_by ? ` by ${personName(t.completed_by)}` : ''}` : ''}
@@ -410,6 +413,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
         <StepDrawer stepId={step.data.stepId} onClose={() => { setStepOpen(false); void task.refetch().then((r) => { if (inRun && r.data?.status === 'done') next(true); }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); onChanged(); }} actions={stepActions} canEdit={step.data.subject ? can(`${step.data.subject.object}.edit`) : false} recordLink={step.data.subject ? { to: recordPath(step.data.subject.object, step.data.subject.id), label: 'Open case' } : undefined} />
       )}
       {covering && t && <TaskCover taskId={String(t.id)} onClose={() => setCovering(false)} />}
+      {t && <TaskWait taskId={String(t.id)} kind={wait} onClose={() => setWait(null)} onDone={() => void task.refetch()} />}
+      {signing && t?.member_id && <StartSigningButton memberId={t.member_id} object="task" recordId={t.id} shown={{ open: true, onClose: () => setSigning(false) }}>Request signature</StartSigningButton>}
       {copying && t && <CopyTask task={t} onClose={() => setCopying(false)} onCopied={(ids) => { setCopying(false); onChanged(); if (ids.length === 1) onOpenTask(ids[0]!); }} />}
       {/* The step's Complete, Skip and Hand over dialogs. */}
       {stepActions.element}

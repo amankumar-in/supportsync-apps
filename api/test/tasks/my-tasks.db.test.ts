@@ -52,14 +52,16 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
 
   it('has the four built-in sections; a new assignment lands in Recently assigned', async () => {
     const board = await my.myBoard(ana, { show: 'incomplete' });
-    expect(board.sections.map((s) => s.name)).toEqual(['Recently assigned', 'Do today', 'Do next week', 'Do later']);
+    expect(board.sections.map((s) => s.name)).toEqual(['Recently assigned', 'Do today', 'Next 7 days', 'Do later']);
     const task = await engine.createRecord(admin, 'task', { subject: 'Zztest call the member', assignee_id: ana.user.id, due_date: '2027-03-20' });
     expect(await sectionOf(ana, task.id)).toBe('Recently assigned');
+    const near = await engine.createRecord(admin, 'task', { subject: 'Zztest call the county', assignee_id: ana.user.id, due_date: '2027-03-04' });
+    expect(await sectionOf(ana, near.id)).toBe('Next 7 days'); // due in three days: the section says what it holds
     // Only my own tasks: Ben sees nothing of Ana's.
     expect((await my.myBoard(ben, { show: 'incomplete' })).placements).toEqual([]);
   });
 
-  it('dates move tasks up when their day comes: Upcoming 7 days before, Today 1 day before; a task just placed stays; custom sections are left alone', async () => {
+  it('dates move tasks up when their day comes: Next 7 days, then Do today on the day itself; a task just placed stays; custom sections are left alone', async () => {
     const board = await my.myBoard(ana, { show: 'incomplete' });
     const later = board.sections.find((s) => s.builtin === 'later')!;
     const task = await engine.createRecord(ana, 'task', { subject: 'Zztest due on the 12th', assignee_id: ana.user.id, due_date: '2027-03-12' });
@@ -75,11 +77,13 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
     const parked = await engine.createRecord(ana, 'task', { subject: 'Zztest parked', assignee_id: ana.user.id, due_date: '2027-03-07' });
     await my.placeTask(ana, { taskId: parked.id, sectionId: mine.id });
     setNow('2027-03-06T17:00:00Z'); // six days before the 12th
-    expect(await sectionOf(ana, task.id)).toBe('Do next week');
+    expect(await sectionOf(ana, task.id)).toBe('Next 7 days');
     expect(await sectionOf(ana, soon.id)).toBe('Do today'); // overdue now: its day came after it was placed
     expect(await sectionOf(ana, undated.id)).toBe('Do later');
     expect(await sectionOf(ana, parked.id)).toBe('Waiting on the county');
     setNow('2027-03-11T17:00:00Z');
+    expect(await sectionOf(ana, task.id)).toBe('Next 7 days'); // due tomorrow is not of today
+    setNow('2027-03-12T17:00:00Z');
     expect(await sectionOf(ana, task.id)).toBe('Do today');
     await expect(my.placeTask(ben, { taskId: task.id, sectionId: mine.id })).rejects.toThrow();
     await expect(my.deleteSection(ana, later.id)).rejects.toThrow(/always there/);

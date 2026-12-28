@@ -2,6 +2,7 @@
 // category, the agency's own status, a person or a team queue, and the member it is about. Asana's "start from a task
 // template" (TASK-074). A task put in a queue waits there unassigned.
 import { FieldInput } from '../../platform/FieldInput';
+import { Icon, type IconName } from '../../ui/Icon';
 import { useOff } from './taskUtils';
 import { useQuery } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Drawer, Form, Input, Select, Space } from 'antd';
@@ -11,6 +12,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { useOtherPrograms } from '../../lib/offered';
+import { useShortPanel } from '../../ui/size';
 import { searchBox } from '../../ui/Choose';
 import { listRecords } from '../../lib/records';
 import { RecordSelect } from '../calendar/shared';
@@ -25,6 +27,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   const { message, modal } = App.useApp();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
+  const panel = useShortPanel(640);
   const [more, setMore] = useState(false);
   const today = agencyToday();
   const templates = useQuery({ queryKey: ['records', 'task_template', 'active'], queryFn: () => listRecords('task_template', { filters: [{ field: 'active', op: 'ne', value: false }], sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }), enabled: open });
@@ -76,8 +79,9 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
     if (!form.isFieldsTouched()) { onClose(); return; }
     modal.confirm({ title: 'Discard this task?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { form.resetFields(); onClose(); } });
   };
+  const sign = (icon: IconName, words: string) => <span className="ss-fact-name"><Icon name={icon} />{words}</span>;
   return (
-    <Drawer open={open} title="New task" onClose={leave} destroyOnHidden size={640} rootClassName="ss-form-drawer ss-lines tk-new"
+    <Drawer open={open} title="New task" onClose={leave} destroyOnHidden placement={panel.placement} size={panel.size} rootClassName={`ss-form-drawer ss-lines tk-new ${panel.className}`}
       footer={<Space className="l-end ss-full"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Add task</Button></Space>}>
       <Form form={form} layout="vertical" requiredMark={(label, { required }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label)} initialValues={{ priority: 'normal', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (
@@ -86,23 +90,21 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         <Form.Item className="ss-ask" label="Subject" name="subject" required rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}>
           <AutoComplete autoFocus options={subjects} filterOption={(input, o) => String(o?.value ?? '').toLowerCase().includes(input.toLowerCase())} placeholder="What has to be done?" />
         </Form.Item>
+        <Form.Item className="ss-ask-more" name="description" hidden={!more}><Input.TextArea autoSize={{ minRows: 1, maxRows: 8 }} maxLength={5000} placeholder="Add a description" aria-label="Description" /></Form.Item>
         {/* As in Todoist and Asana: the task in large words, then its facts as lines of one card. */}
         <div className="ss-facts">
-          <Form.Item label="Assigned to" name="assignee_id"><Select allowClear showSearch={searchBox(people.length)} placeholder={queue ? 'Unassigned' : 'Me'} options={people} /></Form.Item>
-          <Form.Item label="Due" name="due"><DatePicker format={dateFormats('ddd, MMM D, YYYY')} /></Form.Item>
-        <Form.Item label="Member" name="member_id" required={memberRequired} rules={memberRequired ? [{ required: true, message: 'Member is required for this category.' }] : undefined}>
-          <RecordSelect object="member" placeholder="Search members" />
-        </Form.Item>
+          <Form.Item label={sign('person', 'Assigned to')} name="assignee_id"><Select allowClear showSearch={searchBox(people.length)} placeholder={queue ? 'Unassigned' : 'Me'} options={people} /></Form.Item>
+          <Form.Item label={sign('calendar', 'Due')} name="due"><DatePicker format={dateFormats('ddd, MMM D, YYYY')} /></Form.Item>
+          <Form.Item label={sign('group', 'Member')} name="member_id" required={memberRequired} rules={memberRequired ? [{ required: true, message: 'Member is required for this category.' }] : undefined}>
+            <RecordSelect object="member" placeholder="Search members" />
+          </Form.Item>
+          {/* Kept in the form while folded, so that a template's values are sent. */}
+          <Form.Item hidden={!more} label={sign('tag', 'Type')} name="type"><Select allowClear placeholder="To-do" onChange={usual} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item hidden={!more} label={sign('flag', 'Priority')} name="priority"><Select options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item hidden={!more} label={sign('inbox', 'Team queue')} name="queue_id"><Select allowClear placeholder="None" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
         </div>
         {!more && <Button type="link" size="small" className="tk-link ss-gap-bottom" onClick={() => setMore(true)}>More fields</Button>}
-        {/* Kept in the form while folded, so that a template's values are sent. */}
         <div hidden={!more}>
-          <div className="ss-facts">
-            <Form.Item label="Type" name="type"><Select allowClear placeholder="To-do" onChange={usual} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-            <Form.Item label="Priority" name="priority"><Select options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-            <Form.Item label="Team queue" name="queue_id"><Select allowClear placeholder="None" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
-          </div>
-          <Form.Item label="Description" name="description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={5000} /></Form.Item>
           {own.map((f) => <Form.Item key={f.key} name={f.key} label={f.label} valuePropName={f.type === 'boolean' ? 'checked' : 'value'} rules={f.required ? [{ required: true, message: `${f.label} is required.` }] : undefined}><FieldInput field={f} /></Form.Item>)}
         </div>
         <Form.Item name="_checklist" hidden><Input /></Form.Item>

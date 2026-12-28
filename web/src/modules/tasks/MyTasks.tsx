@@ -1,5 +1,5 @@
 // My tasks, after Asana's My Tasks (docs/requirements/tasks-rebuild-precedents.md): only my tasks, in sections I can
-// arrange (Recently assigned, Do today, Do next week, Do later and my own), shown as a list, a board or a month calendar.
+// arrange (Recently assigned, Do today, Next 7 days, Do later and my own), shown as a list, a board or a month calendar.
 // Dates move tasks up on their own (the server decides where each task sits); I can drag a task anywhere, or use its
 // menu to move it without dragging.
 import { TaskSummaryButton } from './Summary';
@@ -178,7 +178,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
     actions.refresh();
   };
   const deleteSection = (s: Section) => modal.confirm({
-    title: `Delete “${s.name}”?`, content: 'Its tasks move to Do today, Do next week or Do later by due date.', okText: 'Delete section', okButtonProps: { danger: true },
+    title: `Delete “${s.name}”?`, content: 'Its tasks move to Do today, Next 7 days or Do later by due date.', okText: 'Delete section', okButtonProps: { danger: true },
     onOk: async () => { await api(`/api/tasks/my/sections/${s.id}`, { method: 'DELETE' }); actions.refresh(); },
   });
   const addSection = () => {
@@ -225,7 +225,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
 
   if (layout === 'board') {
     // On a phone one column at a time, chosen from the row of them on top (Structured, Google Calendar's day strip).
-    const seen = ordered.find((s) => s.id === column) ?? ordered.find((s) => bySection.get(s.id)?.length) ?? ordered[0]; const short = (s: Section) => (s.builtin ? s.name.replace(/^Do (.)/, (_, c: string) => c.toUpperCase()).replace(/^Recently assigned$/, 'Recent').replace(/^Someone may be in danger$/, 'Danger').replace(/^Messages to read first$/, 'To read') : s.name);
+    const seen = ordered.find((s) => s.id === column) ?? ordered.find((s) => bySection.get(s.id)?.length) ?? ordered[0]; const short = (s: Section) => (s.builtin ? s.name.replace(/^Do (.)/, (_, c: string) => c.toUpperCase()).replace(/^Recently assigned$/, 'Recent').replace(/^Next 7 days$/, '7 days').replace(/^Someone may be in danger$/, 'Danger').replace(/^Messages to read first$/, 'To read') : s.name);
     return (
       <>
         {phone && <div className="tk-days" role="group" aria-label="Section">{ordered.map((s) => <button key={s.id} type="button" className={s.id === seen?.id ? 'is-on' : undefined} aria-pressed={s.id === seen?.id} onClick={() => setColumn(s.id)}><span>{short(s)}</span><b>{bySection.get(s.id)?.length ?? 0}</b></button>)}</div>}
@@ -240,7 +240,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
                 return (
                 <div key={t.id} className="tk-card ss-box" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
                   {cover(t.id)}
-                  <button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span className="tk-card-more" onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span>
+                  <button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011')}</button><span className="tk-card-more" onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span>
                   {(t.member_id || t.due_date) && <div className="tk-meta">
                     {t.member_id && <span className="tk-card-who"><Face name={who} size="small" /><span>{who}</span></span>}
                     {t.due_date && <span className={overdue ? 'tk-overdue' : undefined}>{overdue ? `${count(dayjs(today).diff(dayjs(t.due_date), 'day'), 'day')} late` : dayjs(t.due_date).format('MMM D')}</span>}
