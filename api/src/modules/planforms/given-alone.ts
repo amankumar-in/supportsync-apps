@@ -10,7 +10,7 @@ const BOXES = new Map<string, readonly string[]>([[formH.sha256, formH.ALONE]]);
 
 /** The same question as `formAloneSql`, for a record that is already read. */
 export const closedToParents = (form: Record<string, unknown>, born: unknown): boolean => {
-  if (!(form.private_answers ?? form.form_kind === 'assessment') || !born) return false; const age = ageOn(toDay(born as string | Date)!, toDay((form.created_at as string | Date | null) ?? now())!); return isMinorAge(age) && !underOwnAge(age);
+  if (!(form.private_answers ?? form.form_kind === 'assessment')) return false; if (!born) return true; const age = ageOn(toDay(born as string | Date)!, toDay((form.created_at as string | Date | null) ?? now())!); return isMinorAge(age) && !underOwnAge(age);
 };
 export function holdsPrivate(blank: unknown, entries: Filled | null | undefined): boolean {
   return [...(BOXES.get(String(blank)) ?? []), ...(entries?.assessment?.alone ?? [])].some((name) => Boolean(entries?.text?.[name]?.trim() || entries?.checks?.[name]));

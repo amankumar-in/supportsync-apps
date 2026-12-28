@@ -290,7 +290,7 @@ export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentR
     // A photo or scan becomes a PDF copy for signing; the picture itself stays as it was uploaded.
     const pdf = await imageToPdf(await readBlob(ctx.agency.id, doc.sha256), doc.mime, doc.name);
     const links = await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [doc.id, ctx.agency.id]);
-    return createDocumentFromBuffer(ctx, pdf, { name: `${doc.name.replace(/\.[a-z0-9]+$/i, '')}.pdf`, mime: 'application/pdf', folderId: doc.folder_id, category: doc.category, kind: 'generated', source: 'system', memberId: doc.member_id, sensitive: Boolean(doc.sensitive), links: links.map((l) => ({ object: l.object, recordId: l.record_id })), description: `PDF copy of “${doc.name}” made for signing.` });
+    return createDocumentFromBuffer(ctx, pdf, { name: `${doc.name.replace(/\.[a-z0-9]+$/i, '')}.pdf`, mime: 'application/pdf', folderId: doc.folder_id, category: doc.category, kind: 'generated', source: 'system', memberId: doc.member_id, sensitive: Boolean(doc.sensitive), links: links.map((l) => ({ object: l.object, recordId: l.record_id })), description: `PDF copy of “${doc.name}” made for signing.`, from: [doc.id] });
   }
   throw badRequest('Only PDF files and pictures (PNG or JPG) can be sent for signature. Save this file as a PDF first.');
 }
@@ -370,7 +370,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     else {
       const joined = await joinPdfs(await Promise.all(files.map(async (f) => ({ bytes: await readBlob(ctx.agency.id, f.sha256), id: f.id, name: f.name }))));
       parts = joined.parts;
-      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${count(files.length, 'document')} joined for signing: ${files.map((f) => f.name).join(', ')}.` });
+      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${count(files.length, 'document')} joined for signing: ${files.map((f) => f.name).join(', ')}.`, from: files.map((f) => f.id) });
     }
   } else throw badRequest('Choose a document or a template to sign.');
 
@@ -1471,7 +1471,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     ...kept, name: `${request.title.replace(/\.pdf$/i, '')} (signed).pdf`, mime: 'application/pdf', folderId: sourceDoc?.folder_id ?? null, category: request.category ?? sourceDoc?.category ?? UNNAMED, kind: 'signed', source: 'esign',
     locked: true, lockReason: 'This signed copy is locked. It can’t be changed or deleted.', memberId: request.member_id ?? sourceDoc?.member_id ?? null, sensitive: Boolean(sourceDoc?.sensitive),
     links: links.map((l) => ({ object: l.object, recordId: l.record_id })), signatureStatus: 'completed', ownerId: request.owner_id, documentDate: todayIn(tz, completedAt),
-    description: `Signed copy of ${request.number}, with its certificate of completion.`,
+    description: `Signed copy of ${request.number}, with its certificate of completion.`, ...(request.document_id ? { from: [String(request.document_id)] } : {}),
   });
   await transaction(async (q) => {
     await appendEvent(q, agency.id, { requestId: request.id, signerId: null, kind: 'completed', body: { by_name: 'SupportSync', signed_sha256: kept.sha256, signed_document_id: signedDoc.id, source_sha256: request.source_sha256 }, at: completedAt });

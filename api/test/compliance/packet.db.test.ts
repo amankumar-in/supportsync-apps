@@ -138,6 +138,41 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     const small = await make_('2020-05-01'); expect(small.packet).toEqual(['included', 'included']); expect(small.parentSees).toHaveLength(2);
   });
 
+  it('keeps the paper closed to a parent after the form or consent behind it is deleted, and every file made from it', async () => {
+    const { createDocumentFromBuffer, unlinkDocument } = await import('../../src/modules/documents/files.js'); const { textToPdf } = await import('../../src/modules/documents/pdf.js'); const { shareDocument } = await import('../../src/modules/portal/sharing.js'); const { listDocuments, downloadDocument } = await import('../../src/modules/portal/wired.js');
+    const { combineDocuments, copyDocument, extractPages } = await import('../../src/modules/documents/library.js'); const { deleteRecord } = await import('../../src/platform/engine.js'); const esign = await import('../../src/modules/documents/esign.js');
+    const { sha256 } = await import('../../src/modules/planforms/own-to-form-h.js'); const { internal } = await import('../../src/modules/planforms/internal.js');
+    const born = '2012-05-01'; const m = await person({ date_of_birth: born }); const parent = await make('member_contact', { member_id: m, first_name: 'Zztest', last_name: 'Parent', relationship: 'parent', is_guardian: true, may_sign: true, authority_basis: 'Parent of a minor', email: 'zztest.parent2@example.com' });
+    const paper = async (name: string, links: Array<{ object: string; recordId: string }> = []) => createDocumentFromBuffer(f.officer, await textToPdf({ title: 'ZZTEST', body: 'ZZTEST', agencyName: 'ZZTEST' }), { name, mime: 'application/pdf', memberId: m, links } as never);
+    const values = { member_id: m, form_id: 'zztest', form_title: 'ZZTEST form', form_kind: 'assessment', blank_sha256: sha256, entries: { text: {}, checks: { Group24: 'Choice2' } } };
+    const plain = await paper('plain.pdf'); const said = await paper('said.pdf'); const form = await make('plan_form', internal({ ...values, final_document_id: said.id }));
+    const second = await make('plan_form', internal(values)); const unlinked = await paper('unlinked.pdf', [{ object: 'plan_form', recordId: second.id }]);
+    const allowed = await paper('allowed.pdf'); const alone = await consent({ member_id: m, type: 'release_of_information', recipient_name: 'ZZTEST Office', categories: ['general_medical'], purpose: 'ZZTEST', signers: ['member'], signed_on: '2026-12-01', method: 'written', document_id: allowed.id });
+    const made = { copy: await copyDocument(f.backup, String(said.id)), pages: await extractPages(f.backup, String(said.id), [{ page: 1 }], 'pages'), joined: await combineDocuments(f.backup, [String(plain.id), String(said.id)], 'joined') };
+    await unlinkDocument(f.backup, String(unlinked.id), 'plan_form', second.id);
+    for (const [object, id] of [['plan_form', form.id], ['plan_form', second.id], ['consent', alone.id]] as const) await deleteRecord(f.officer, object, id, { system: true, reason: 'ZZTEST', inError: object === 'consent' });
+    const closed = { said, unlinked, allowed, ...made }; const all = [plain, ...Object.values(closed)];
+    for (const d of all) await shareDocument(f.officer, m, String(d.id));
+    const contact = { id: parent.id, member_id: m, is_guardian: true, may_discuss: true, may_schedule: true, may_receive_messages: true, may_sign: true, valid_from: null, valid_until: null, revoked_on: null, deleted: false }; const grant = { id: 'g', member_id: m, contact_id: parent.id, account_id: 'a', scopes: ['documents'], basis: 'guardian', starts_on: null, expires_on: null, revoked_at: null };
+    const view = (viewer: object, self: boolean) => ({ agency: f.officer.agency, member: { id: m, date_of_birth: born, is_minor_consent: false, safety_hold: false }, viewer, self, account: null, today: '2026-12-22', preview: true }) as never; const asParent = view({ kind: 'helper', accountId: 'a', grant, contact }, false);
+    expect((await listDocuments(asParent)).documents.map((d) => d.name)).toEqual(['plain.pdf']);
+    expect((await listDocuments(view({ kind: 'member', memberId: m }, true))).documents).toHaveLength(all.length);
+    for (const d of Object.values(closed)) await expect(downloadDocument(asParent, String(d.id))).rejects.toThrow();
+    const r = await ask(m, { requester: 'representative', requester_name: 'Zztest Parent', contact_id: parent.id }); const items = await gathered(r.id); const state = (d: { id: unknown }) => items.find((i) => i.record_id === d.id)?.state;
+    expect(state(plain)).toBe('included'); expect(Object.entries(closed).filter(([, d]) => state(d) !== 'hidden').map(([k]) => k)).toEqual([]);
+    const signer = { kind: 'helper', role: 'signer', contact_id: parent.id, name: 'Zztest Parent', email: 'zztest.parent2@example.com' };
+    for (const d of Object.values(closed)) await expect((async () => esign.sendRequest(f.backup, (await esign.createRequest(f.backup, { documentId: String(d.id), memberId: m, signers: [signer] } as never)).id, { quiet: true }))()).rejects.toThrow('said in private');
+    const { sendOutside } = await import('../../src/modules/documents/sharing.js');
+    for (const recipient of ['Zztest Parent', 'zztest.parent2@example.com']) await expect(sendOutside(f.backup, { documentId: String(said.id), recipient, route: 'secure_email', purpose: 'care_coordination', categories: ['general_medical'] } as never)).rejects.toThrow('said in private');
+    expect(await f.db.query(`select count(*)::int as n from o_document where agency_id = $1 and member_id = $2 and said_alone is true`, [f.agencyId, m])).toEqual([{ n: Object.keys(closed).length - 1 }]); // The consent was put in past its save hook: its paper is closed by the record alone.
+    // What was on file before papers were marked: the copies are found again, also when what they were made from is gone, and other files stay open.
+    const { keepAllClosed } = await import('../../src/modules/documents/said-alone.js'); const marks = async () => (await f.db.query<{ name: string }>(`select name from o_document where agency_id = $1 and member_id = $2 and said_alone is true order by name`, [f.agencyId, m])).map((d) => d.name);
+    const own = await copyDocument(f.backup, String(plain.id)); const clear = () => f.db.query(`update o_document set said_alone = null where agency_id = $1`, [f.agencyId]);
+    await clear(); expect(await marks()).toEqual([]); await keepAllClosed(); expect(await marks()).toEqual(['allowed.pdf', 'joined.pdf', 'pages.pdf', 'said (2).pdf', 'said.pdf', 'unlinked.pdf']);
+    await clear(); await f.db.query(`delete from doc_version where document_id = $1`, [said.id]); await f.db.query(`delete from o_document where id = $1`, [said.id]);
+    await keepAllClosed(); expect(await marks()).toEqual(['allowed.pdf', 'joined.pdf', 'pages.pdf', 'said (2).pdf', 'unlinked.pdf']); expect(own.name).toBe('plain (2).pdf');
+  });
+
   it('lists for a third party only the disclosures its release covers', async () => {
     const m = await person(); const release = await consent({ member_id: m, type: 'release_of_information', recipient_name: 'ZZTEST Office', categories: ['general_medical'], purpose: 'ZZTEST', signers: ['member'], signed_on: '2026-12-01', expires_on: '2027-11-30', method: 'written' });
     const { writeDisclosure } = await import('../../src/modules/compliance/disclosures.js');

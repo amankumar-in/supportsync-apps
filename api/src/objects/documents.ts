@@ -114,6 +114,8 @@ defineObject({
     text('lock_reason', 'Lock reason', { readOnly: true }), text('source', 'Source', { readOnly: true }),
     text('signature_status', 'Signature status', { readOnly: true }), ref('superseded_by_id', 'Superseded by', 'document', { readOnly: true }),
     text('trashed_from_folder', 'Original folder', { readOnly: true }),
+    // Set once and never taken off (modules/documents/said-alone.ts): closed to parents and helpers, also when the record behind the paper is gone.
+    bool('said_alone', 'Holds what the member said in private', { readOnly: true }),
     // The paper of a record entered in error stays with it: out of the chart and the Trash, open only from that record (modules/clinical/entered-in-error.ts).
     datetime('error_at', 'Entered in error on', { readOnly: true }), text('error_object', 'Kind of record entered in error', { readOnly: true }), text('error_record_id', 'Record entered in error', { readOnly: true }),
   ],

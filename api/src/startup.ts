@@ -58,6 +58,7 @@ import { joinSameWork } from './modules/tasks/same-work.js';
 import { joinOwnFunds } from './modules/time/funding.js';
 import { countBroadcasts } from './modules/messaging/broadcast.js';
 import { nameOldAsks } from './modules/tasks/old-asks.js';
+import { keepAllClosed } from './modules/documents/said-alone.js';
 import { sortBlockers } from './modules/billing/lines.js';
 import { factsChanged, settleEverywhere } from './platform/facts.js';
 import { repairSignatureNames } from './platform/signatures.js';
@@ -73,6 +74,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'sealed_values', failed: 'Stored numbers of members could not be encrypted', run: sealStoredValues },
   { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
+  { key: 'said_alone_papers', failed: 'Papers that a young person gave or filled in alone could not be marked', run: () => onceFor('said_alone_papers', ['modules/documents/minor-rules', 'modules/documents/said-alone'], keepAllClosed) },
   { key: 'restricted_scores', failed: 'Scores made from restricted answers could not be marked', run: markRestrictedScores },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },

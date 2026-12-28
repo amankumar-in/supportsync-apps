@@ -26,6 +26,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { assertLevel, atLeast, fileLevel, withinFolder, folderAccess, FOLDER_LEVELS, LEVELS, LEVEL_WORDS, type Level, type WhoType } from './access.js';
 import { allFolders, assertRecordAccess, assertTakesAway, getDocument, linkDocument, logAccess, updateDocument, type DocumentRow } from './files.js';
+import { refuseHelper } from './said-alone.js';
 import { internal } from './internal.js';
 import { count } from '../../lib/words.js';
 import { publicBaseUrl } from '../scheduling/access.js';
@@ -222,7 +223,7 @@ export async function createPublicLink(ctx: Ctx, input: LinkInput): Promise<{ id
     if (input.target.type !== 'file') throw badRequest('A link can share only one document.');
     const item = await assertMayShare(ctx, { type: 'file', id: input.target.id });
     const linked = await query(`select 1 from doc_link where document_id = $1 and object = any($2::text[]) limit 1`, [input.target.id, ['member', 'episode', 'referral', 'authorization', 'claim']]);
-    if (item.memberId || linked.length || item.doc!.sensitive) throw forbidden('Member and sensitive documents can’t be shared by link. Share with staff, or send it to a named recipient with a purpose.');
+    if (item.memberId || linked.length || item.doc!.sensitive || item.doc!.said_alone) throw forbidden('Member and sensitive documents can’t be shared by link. Share with staff, or send it to a named recipient with a purpose.');
   } else {
     if (!settings.upload_links) throw badRequest('Upload links are turned off. An administrator turns them on in Admin, Documents.');
     if (input.target.type === 'member') { if (!ctx.can('document.create')) throw forbidden(); await assertRecordAccess(ctx, 'member', input.target.id); memberId = input.target.id; }
@@ -300,6 +301,8 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
   let disclosureId: string | null = null;
   let notice: string | null = null; let withoutBasis: string | null = null;
   const about = await memberBehind(ctx, doc);
+  // What already left is written down as it was.
+  if (about && !input.happened) await refuseHelper(ctx.agency.id, about, doc.id, [input.recipient, input.detail]);
   if (about) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');

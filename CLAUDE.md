@@ -212,6 +212,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   rows go through the same check (`decide`). A lab result shows only after it is shared.
 - What a member of 12 to 17 permitted alone is never told to a parent, guardian or helper, not even that something was left out: `givenAloneSql` (`documents/minor-rules.ts`) finds it, for records packets, the accounting of disclosures
   and the documents of the member website. A new way in which a helper gets papers, lists or letters asks it too. A plan's form that holds such an answer is closed to them as a whole, with its copies (`private_answers`, `formAloneSql`, `paperAloneSql`), and only the member signs it. The papers of a member's own records request are for the member only.
+  Such a paper is marked `said_alone` (`documents/said-alone.ts`) and stays closed when the form or consent behind it is deleted, corrected, replaced or taken off the file. Code that makes a file out of documents passes them as `from`, so that the mark goes along.
 - What a member does in the member app is recorded with `portalCtx` and no staff author, and shown to them in English and Spanish.
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.

@@ -2,6 +2,7 @@
 // the health record (problems, medications, allergies, vitals, immunizations, hospital stays, labs),
 // consents and the disclosure log, referrals out, group sessions and supervision.
 // The workflows on top of these records live in modules/clinical and routes/clinical.ts.
+import { keepConsentClosed } from '../modules/documents/said-alone.js';
 import type { Ctx } from '../lib/context.js';
 import { MEMBER_WIDE } from './consent-types.js';
 import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
@@ -1028,6 +1029,7 @@ defineObject({
       if (facts.expires_on) next.reminder_on = addDays(facts.expires_on, -settings.consentReminderDays);
     },
     afterSave: async (ctx, saved, existing) => {
+      await keepConsentClosed(ctx.agencyId, saved.id);
       // The AB 133 answers given here are the episode's answers too, so the workflow step that asks them is answered.
       const criteria = saved.criteria as { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown } | null;
       if (isAscmi(saved.type) && criteria && JSON.stringify(criteria) !== JSON.stringify(existing?.criteria ?? null)) {

@@ -3,6 +3,7 @@
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
 import { holdsPrivate } from '../modules/planforms/given-alone.js';
+import { keepFormClosed } from '../modules/documents/said-alone.js';
 import { takeInternal } from '../modules/planforms/internal.js';
 import { area, bool, date, datetime, json, num, pick, ref, text, user } from './helpers.js';
 
@@ -64,5 +65,6 @@ defineObject({
       if (!takeInternal(next)) throw badRequest('Plan forms are completed on the form itself. Open the form to change it.');
       if (next.entries !== undefined) next.private_answers = holdsPrivate(next.blank_sha256 ?? existing?.blank_sha256, next.entries as Parameters<typeof holdsPrivate>[1]);
     },
+    afterSave: (ctx, saved) => keepFormClosed(ctx.agencyId, saved.id),
   },
 });
