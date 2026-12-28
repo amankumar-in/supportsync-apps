@@ -30,7 +30,7 @@ function Until({ d }: { d: Doc }) {
 
 export function ProofPage() {
   const me = useOperator().data; const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'answers' ? 'answers' : 'documents';
-  if (me?.scopeAgencyId) return <Page><PageHead title="Proof" /><p>Your Operator account is limited to one agency. This page belongs to all of them.</p></Page>;
+  if (me?.scopeAgencyId) return <Page><PageHead title="Proof and answers" /><p>Your Operator account is limited to one agency. This page belongs to all of them.</p></Page>;
   return <Body may={me?.keys.includes('operations.manage') ?? false} tab={tab} params={params} go={(next) => setParams({ ...(tab === 'answers' ? { tab } : {}), ...next }, { replace: true })} pick={(t) => setParams(t === 'answers' ? { tab: t } : {}, { replace: true })} />;
 }
 
@@ -38,7 +38,7 @@ function Body({ may, tab, params, go, pick }: { may: boolean; tab: 'documents' |
   const query = useConsole<Proof>(['proof'], ROOT); const id = params.get('id'); const fresh = params.get('new') === '1';
   return (
     <Page>
-      <PageHead title="Proof" actions={may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ new: '1' })}>{tab === 'answers' ? 'New question' : 'New document'}</Button>} />
+      <PageHead title="Proof and answers" actions={may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ new: '1' })}>{tab === 'answers' ? 'New question' : 'New document'}</Button>} />
       <QueryState query={query}>{(d) => { const one = d.documents.find((x) => x.id === id); return (
         <Tabs activeKey={tab} onChange={pick} destroyOnHidden items={[
           { key: 'documents', label: 'Documents', children: <>
