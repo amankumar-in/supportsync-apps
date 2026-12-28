@@ -12,7 +12,7 @@ export const CHECKED_ON = '2026-12-27';
 const source = (title: string, link: string, dated: string | null): SeedSource => ({ title, link, dated }); const CMS = 'https://www.medicaid.gov/medicaid/section-1115-demonstrations';
 /** The facts of one program, each: name, value, source. */
 const of = (program: string) => ({
-  read: (label: string, value: string, s: SeedSource | null): SeedFact => ({ program, label, value, certainty: 'read', source: s }), excerpt: (label: string, value: string, s: SeedSource | null = null): SeedFact => ({ program, label, value, certainty: 'excerpt', source: s }),
+  read: (label: string, value: string, s: SeedSource): SeedFact => ({ program, label, value, certainty: 'read', source: s }), excerpt: (label: string, value: string, s: SeedSource | null = null): SeedFact => ({ program, label, value, certainty: 'excerpt', source: s }),
   open: (...labels: string[]): SeedFact[] => labels.map((label) => ({ program, label, value: null, certainty: 'unconfirmed', source: null })),
 });
 
@@ -43,7 +43,7 @@ export const SEED_STATES: SeedState[] = [
     tcm.read('Who pays', 'Tailored Plans and LME/MCOs (managed care)', NC.manual), tcm.read('Authority', 'State plan, Health Home option. Not a waiver', NC.manual),
     tcm.read('Who may deliver', 'State-certified primary care practices (AMH+), certified Care Management Agencies, or the plan itself. An agency’s main purpose must be other Medicaid or state-funded behavioral health, I/DD or brain injury services', NC.manual),
     // Read, but the research does not say on which page, so that is left open instead of guessed.
-    tcm.read('Certification', 'Round 4 is closed. NCQA is no longer the certification partner', null), ...tcm.open('A new round of certification'),
+    tcm.excerpt('Certification', 'Round 4 is closed. NCQA is no longer the certification partner'), ...tcm.open('A new round of certification'),
     tcm.read('Rate', 'Rate published, for each month, effective July 1, 2025. An add-on applies to certain waiver and 1915(i) members', NC.manual), tcm.read('What earns the payment', 'One qualifying member contact in the month', NC.manual), tcm.excerpt('Temporary rate extension', 'Ended', NC.rate), ...tcm.open('Rate for fiscal 2027'),
     tcm.read('Consent', 'Best effort within 30 days of assignment', NC.manual), tcm.read('Assessment', 'Within 90 days of consent, and at least yearly', NC.manual), tcm.read('Care plan', 'Within 30 days of the assessment, and at least yearly', NC.manual), tcm.read('Reassessment', 'Within 30 days of certain events', NC.manual),
     tcm.read('Staffing', 'A supervisor has at most eight care managers and no caseload. Community health workers and peers may help as extenders', NC.manual), tcm.read('Forms', 'The state fixes what the assessment must contain. No single required state form was found', NC.manual),
@@ -53,7 +53,7 @@ export const SEED_STATES: SeedState[] = [
   gaps: { deadlines: 'Assessment within 90 days of consent, care plan within 30 days after it, and at most eight care managers for each supervisor.', files: 'State file layouts and the Patient Risk List.', billing: 'One payment a month, earned by one qualifying member contact.', forms: 'The state fixes what the assessment must contain. No single required form was found.' },
   questions: [['state', 'Will certification open again, and when?'], ['state', 'May a certified agency choose its own care management data system?'], ['state', 'What is the rate for fiscal 2027?']] },
   { code: 'NV', stage: 'researching', next: 'Find out about money, software and rules', facts: [
-    ilos.read('Services', 'Specialized Case Management, housing transition, housing sustaining, housing deposits and nutrition', NV.enroll), ilos.read('Who pays', 'Medicaid managed care plans', NV.type), ilos.read('Number of plans', 'The state says it contracts with five', null), ilos.excerpt('Managed care', 'Statewide since January 1, 2026'),
+    ilos.read('Services', 'Specialized Case Management, housing transition, housing sustaining, housing deposits and nutrition', NV.enroll), ilos.read('Who pays', 'Medicaid managed care plans', NV.type), ilos.excerpt('Number of plans', 'The state says it contracts with five'), ilos.excerpt('Managed care', 'Statewide since January 1, 2026'),
     ilos.read('Who may deliver', 'Community organizations, under the new provider type 50', NV.enroll), ilos.read('Enrollment', 'Open since June 15, 2026. It may be backdated to January 1, 2026', NV.enroll), ilos.excerpt('Whether a plan must offer them', 'One state page describes housing supports as the plan’s choice'),
     ...ilos.open('Whether every plan must offer the services', 'Rates', 'Assessment', 'Authorization form', 'File layouts'), ilos.excerpt('Codes', 'An undated state document names T1023 with modifier XU for screening'), ...ilos.open('All other codes'),
     ilos.excerpt('Policy text', 'Medicaid Services Manual chapter 3600, section 3603.15, effective January 1, 2026. A person must open it on the state’s site'),
