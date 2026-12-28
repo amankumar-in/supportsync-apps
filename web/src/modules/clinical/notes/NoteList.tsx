@@ -30,7 +30,7 @@ export const rowFromUnsigned = (n: UnsignedNote & { frozen_at?: string | null; s
 });
 
 /** How the note stands, in one tag: what needs doing first. */
-function standing(row: NoteListRow): [Tone, string] {
+export function standing(row: NoteListRow): [Tone, string] {
   if (row.status === 'draft') {
     if (row.frozen_at) return ['bad', 'Frozen'];
     if (row.returned_at) return ['warn', 'Returned'];
@@ -66,8 +66,8 @@ export function NoteList({ rows, loading, showMember = true, showAuthor = true, 
 }
 
 /** Filter dropdowns for the toolbars above a list. */
-export function PickFilter({ list, value, onChange, placeholder }: { list: string; value: string | null; onChange: (value: string | null) => void; placeholder: string }) {
-  const { picklist } = useMeta(); const options = (picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+export function PickFilter({ list, only, value, onChange, placeholder }: { list: string; /** Only these answers of the list. */ only?: string[]; value: string | null; onChange: (value: string | null) => void; placeholder: string }) {
+  const { picklist } = useMeta(); const options = (picklist(list)?.options ?? []).filter((o) => o.active !== false && (!only || only.includes(o.value))).map((o) => ({ value: o.value, label: o.label }));
   return <Select className="cln-filter" allowClear showSearch={searchBox(options.length)} placeholder={placeholder} aria-label={placeholder} value={value ?? undefined} onChange={(v) => onChange(v ?? null)} options={options} />;
 }
 export function PersonFilter({ value, onChange, placeholder }: { value: string | null; onChange: (value: string | null) => void; placeholder: string }) {

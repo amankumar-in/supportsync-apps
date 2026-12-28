@@ -1,7 +1,7 @@
 // The fields of a goal (with its objectives and interventions) or of a single intervention, inside a form. The library, the plan templates and the
 // page where a plan is started all use them.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Form, Input, InputNumber, Typography } from 'antd';
+import { Button, Form, Input, InputNumber } from 'antd';
+import { Icon } from '../../../ui/Icon';
 import { ListWords, PicklistInput } from '../../../platform/FieldInput';
 
 export interface GoalDraft { title?: string | null; text: string; domain: string; problem?: string | null; measurable?: string | null; target_days?: number | null; objectives: Array<{ text: string; days?: number | null }>; interventions: Array<{ description: string; responsible_type?: string | null; frequency?: string | null; /** Days until it is due: an action of staff with a date becomes a task at approval. */ days?: number | null }>; core_services: string[] }
@@ -22,7 +22,7 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
               <Form.Item name="target_days" label="Target days"><InputNumber min={0} max={3650} className="ss-full" /></Form.Item>
             </div>
             <Form.Item name="core_services" label="ECM core services"><PicklistInput picklist="ecm_core_service" multiple /></Form.Item>
-            <Typography.Title level={5} className="clp-form-title">Objectives</Typography.Title>
+            <h3 className="pl-set">Objectives</h3>
             <Form.List name="objectives">
               {(fields, { add, remove }) => (
                 <div className="clp-list-edit">
@@ -30,20 +30,20 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
                     <div key={field.key} className="clp-inline-row">
                       <Form.Item name={[field.name, 'text']} className="l-grow l-min0" rules={[{ required: true, whitespace: true, message: 'Objective is required.' }]}><Input aria-label="Objective" placeholder="Objective" /></Form.Item>
                       <Form.Item name={[field.name, 'days']}><InputNumber min={1} max={3650} aria-label="Days until due" placeholder="Days" /></Form.Item>
-                      <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove objective" onClick={() => remove(field.name)} />
+                      <Button type="text" danger icon={<Icon name="trash" />} aria-label="Remove objective" onClick={() => remove(field.name)} />
                     </div>
                   ))}
-                  <Button icon={<PlusOutlined />} onClick={() => add({})}>Add objective</Button>
+                  <Button icon={<Icon name="plus" />} onClick={() => add({})}>Add objective</Button>
                 </div>
               )}
             </Form.List>
-            <Typography.Title level={5} className="clp-form-title">Actions</Typography.Title>
+            <h3 className="pl-set">Actions</h3>
             <Form.List name="interventions">
               {(fields, { add, remove }) => (
                 <div className="clp-list-edit">
                   {fields.map((field, index) => (
                     <div key={field.key} className="clp-list-card">
-                      <div className="clp-list-card-head"><Typography.Text strong>Action {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove</Button></div>
+                      <div className="clp-list-card-head"><b>Action {index + 1}</b><Button type="text" danger size="small" icon={<Icon name="trash" />} onClick={() => remove(field.name)}>Remove</Button></div>
                       <Form.Item name={[field.name, 'description']} label="Action" rules={[{ required: true, whitespace: true, message: 'Action is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
                       <div className="clp-form-grid">
                         <Form.Item name={[field.name, 'responsible_type']} label="Responsible party" initialValue="staff"><PicklistInput picklist="responsible_type" /></Form.Item>
@@ -52,7 +52,7 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
                       </div>
                     </div>
                   ))}
-                  <Button icon={<PlusOutlined />} onClick={() => add({ responsible_type: 'staff' })}>Add action</Button>
+                  <Button icon={<Icon name="plus" />} onClick={() => add({ responsible_type: 'staff' })}>Add action</Button>
                 </div>
               )}
             </Form.List>

@@ -1,6 +1,6 @@
 // The closing sections of the care plan's page: the care domains, the care team, how the member took part, and the signatures. They are facts from records,
 // so they are filled in and not typed. A signature is shown as what the record proves: who, how and when. No drawn handwriting stands in for one.
-import { Alert, App, Button, Dropdown, Form, Input, Modal, Radio, Select } from 'antd';
+import { App, Button, Dropdown, Form, Input, Modal, Radio, Select } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../../lib/format';
@@ -8,6 +8,7 @@ import { useMeta } from '../../../lib/meta';
 import { useRecords } from '../../../lib/records';
 import { DateInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
+import { Notice } from '../../../ui/Page';
 import { CallCareTeam } from '../CareTeamContact';
 import { SignatureLines, type useMemberSignature } from '../MemberSignature';
 import { usePickLabel } from '../shared';
@@ -51,7 +52,7 @@ function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal
       {missing.length > 0 && !view.can.edit && <p>Not covered in this version: {inWords(missing.map((d) => small(d.label)))}.</p>}
       {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet{d.findings.length > 0 && <><br />Shows a need: {shows(d)}</>}</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button>{d.findings.length > 0 && <Button size="small" type="text" aria-label={`Leave ${d.label} for later`} onClick={() => putOff(d.key)}>Not now</Button>}<Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => noNeed(d)}>No need identified</Button></span></li>)}</ul>}
       <Modal open={Boolean(asking)} onCancel={() => setAsking(null)} title={asking ? `No need identified: ${asking.label}` : ''} okText="Record no need" onOk={() => void save()} destroyOnHidden>
-        {asking && (asking.findings.length > 0 ? <Alert className="ss-gap-bottom" type="warning" showIcon title="An answer shows a need" description={shows(asking)} /> : <p>The assessment doesn’t say whether there is a need.</p>)}
+        {asking && (asking.findings.length > 0 ? <div className="ss-gap-bottom"><Notice of={[{ tone: 'warn', title: 'An answer shows a need', why: shows(asking) }]} /></div> : <p>The assessment doesn’t say whether there is a need.</p>)}
         <Form form={form} layout="vertical" requiredMark="optional"><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 3 }} maxLength={500} /></Form.Item></Form>
       </Modal>
     </section>
@@ -79,7 +80,8 @@ function Team({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: 
   );
 }
 
-function Participation({ view, run }: { view: PlanView; run: Run }) {
+/** Whether the member took part in making the plan: how it reads, and the window that records it. */
+export function useParticipation(view: PlanView, run: Run) {
   const { plan } = view; const label = usePickLabel(); const [open, setOpen] = useState(false); const [form] = Form.useForm(); const took = Form.useWatch('member_participated', form); const known = plan.member_participated !== null && plan.member_participated !== undefined;
   // Not recorded yet: the method and the day of the last signed visit or call on the case are filled in, since that is where the plan was discussed. The person changes them when it was another day.
   const { can } = useMeta(); const visits = useRecords('note', { filters: [{ field: 'episode_id', op: 'eq', value: plan.episode_id }, { field: 'status', op: 'eq', value: 'signed' }, { field: 'contact_method', op: 'in', value: ['in_person', 'phone', 'video'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 1 }, open && !known && Boolean(plan.episode_id) && can('note.view'));
@@ -88,18 +90,25 @@ function Participation({ view, run }: { view: PlanView; run: Run }) {
   const edit = () => { form.resetFields(); form.setFieldsValue({ member_participated: plan.member_participated, participation_method: plan.participation_method, participation_date: plan.participation_date, participants: plan.participants }); setOpen(true); };
   const save = async () => { const v = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, { ...v, ...(v.member_participated === false ? { participation_method: 'not_present' } : {}) }), 'Saved')) setOpen(false); };
   const words = !known ? null : plan.member_participated ? `The member took part${plan.participation_method && plan.participation_method !== 'not_present' ? ` (${label('participation_method', plan.participation_method).toLowerCase()})` : ''}${plan.participation_date ? ` on ${formatDate(plan.participation_date)}` : ''}` : 'The member did not take part';
+  const dialog = (
+    <Modal open={open} onCancel={() => setOpen(false)} title="Member participation" okText="Save" onOk={() => void save()} destroyOnHidden>
+      <Form form={form} layout="vertical" requiredMark="optional">
+        <Form.Item name="member_participated" label="Member participated" rules={[{ required: true, message: 'Member participated is required.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>
+        {took !== false && <Form.Item name="participation_method" label="Method"><Select allowClear options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'Phone' }, { value: 'video', label: 'Video' }]} /></Form.Item>}
+        <Form.Item name="participation_date" label="Date" extra={visit ? `From note ${String(visit.number ?? '')} of ${formatDate(String(visit.service_date).slice(0, 10))}.` : undefined}><DateInput what="Date" max="today" /></Form.Item>
+        <Form.Item name="participants" label="Others present"><Input autoComplete="off" /></Form.Item>
+      </Form>
+    </Modal>
+  );
+  return { known, words: words && `${words}${plan.participants ? `, with ${plan.participants}` : ''}`, record: edit, dialog };
+}
+function Participation({ view, run }: { view: PlanView; run: Run }) {
+  const { known, words, record, dialog } = useParticipation(view, run);
   return (
     <section className="is-participation">
       <h2>Participation</h2>
-      <p>{words ? `${words}${plan.participants ? `, with ${plan.participants}` : ''}.` : <span className={view.can.edit ? 'pl-open' : 'pl-none'}>{view.can.edit && <Icon name="warning" />}Not recorded</span>}{view.can.edit && <> <Button size="small" type={known ? 'text' : 'default'} onClick={edit}>{known ? 'Change' : 'Record participation'}</Button></>}</p>
-      <Modal open={open} onCancel={() => setOpen(false)} title="Member participation" okText="Save" onOk={() => void save()} destroyOnHidden>
-        <Form form={form} layout="vertical" requiredMark="optional">
-          <Form.Item name="member_participated" label="Member participated" rules={[{ required: true, message: 'Member participated is required.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>
-          {took !== false && <Form.Item name="participation_method" label="Method"><Select allowClear options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'Phone' }, { value: 'video', label: 'Video' }]} /></Form.Item>}
-          <Form.Item name="participation_date" label="Date" extra={visit ? `From note ${String(visit.number ?? '')} of ${formatDate(String(visit.service_date).slice(0, 10))}.` : undefined}><DateInput what="Date" max="today" /></Form.Item>
-          <Form.Item name="participants" label="Others present"><Input autoComplete="off" /></Form.Item>
-        </Form>
-      </Modal>
+      <p>{words ? `${words}.` : <span className={view.can.edit ? 'pl-open' : 'pl-none'}>{view.can.edit && <Icon name="warning" />}Not recorded</span>}{view.can.edit && <> <Button size="small" type={known ? 'text' : 'default'} onClick={record}>{known ? 'Change' : 'Record participation'}</Button></>}</p>
+      {dialog}
     </section>
   );
 }

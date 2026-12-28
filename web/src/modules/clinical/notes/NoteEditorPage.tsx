@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { agencyNow } from '../../../lib/agencyTime';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
+import { memberWay } from '../../../lib/member-places';
 import { useWayBack } from '../../../lib/way-back';
 import { OwnFields } from '../OwnFields';
 import { useMeta } from '../../../lib/meta';
@@ -31,6 +32,7 @@ import { HEADER_LABELS, useMemberGoals, useNote, useNoteTemplates, type NoteView
 import { AmendModal, ReferenceDrawer, SignDialog, VersionsDrawer } from './EditorParts';
 import { AttachAssessment, BillingModal, PrivacyModal } from './NoteDialogs';
 import { NewNote } from './NewNote';
+import { NoteFinished, type NoteDone } from './NoteFinished';
 import { noteTone } from './NoteParts';
 import { fieldOf, noteDoc, partKey, templateHas } from './note-doc';
 import { DETAIL_FIELDS, openDetails } from './NoteDetails';
@@ -55,7 +57,7 @@ const BILLED = ['service_code', 'modifiers', 'units', 'diagnosis_code', 'authori
 const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 function toPart(core: Core | null, key: string) { if (!core || core.isDestroyed) return; let at = -1; core.state.doc.forEach((n, pos) => { if (n.type.name === 'part' && n.attrs.key === key) at = pos; }); if (at >= 0) core.chain().focus(at + 2).scrollIntoView().run(); }
 
-function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen }) {
+function NoteBody({ view, reload, tab, writing, stopped, pen, onDone }: { /** Signed, co-signed or returned: the page says so and what comes next. */ onDone: (done: NoteDone) => void; view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen }) {
   const { meta, can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const today = useToday(); const label = usePickLabel(); const ask = useAsk(); const kept = useKeptWords(); const settings = useClinicalSettings(); const aiOn = useAiButtons();
   const id = view.note.id; const draft = view.note.status === 'draft'; const frozen = view.rules.frozen; const mayEdit = draft && view.can.edit && !frozen; const edit = mayEdit && writing; const work = useNoteDraft({ view, tab, on: edit }); const { note, set, save, saving } = work;
   const [core, setCore] = useState<Core | null>(null); const [asked, setAsked] = useState(false); const [plan, setPlan] = useState(false); const [ideas, setIdeas] = useState<Idea[]>([]); const [suggesting, setSuggesting] = useState(false); const [busy, setBusy] = useState(false);
@@ -121,14 +123,14 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
     const go = async () => { if (await save(false, { template_form_id: templateId, ...(templateId ? {} : { content: null }) })) reload(); else message.error('The template could not be changed.'); };
     if (Object.keys(content).length) modal.confirm({ title: 'Change template?', content: 'Sections that the new template does not have are hidden.', okText: 'Change template', onOk: go }); else if (templateId && !template && work.textOf('narrative')) modal.confirm({ title: 'Change template?', content: 'Your narrative moves to the first section of the template.', okText: 'Change template', onOk: go }); else void go();
   };
-  const discard = async () => { const reason = await ask({ title: 'Delete draft', label: 'Reason', okText: 'Delete draft', required: true, intro: <p>The draft is removed from your list. It stays in the audit trail with this reason.</p> }); if (!reason) return; try { work.forget(); await act('delete_draft_note', { note_id: id, reason }); message.success('Draft deleted'); refresh(); void navigate('/notes'); } catch (e) { message.error(errorText(e)); } };
+  const discard = async () => { const reason = await ask({ title: 'Delete draft', label: 'Reason', okText: 'Delete draft', required: true, intro: <p>The draft is removed from your list. It stays in the audit trail with this reason.</p> }); if (!reason) return; try { work.forget(); await act('delete_draft_note', { note_id: id, reason }); message.success('Draft deleted'); refresh(); void navigate(back.to, { replace: true }); } catch (e) { message.error(errorText(e)); } };
   const reopen = async () => { const reason = await ask({ title: 'Reopen note', label: 'Reason', okText: 'Reopen note', required: true }); if (!reason) return; try { await act('reopen_frozen_note', { note_id: id, reason }); message.success('Note reopened'); done(); } catch (e) { message.error(errorText(e)); } };
   const files = async (list: FileList | null) => {
     for (const file of list ?? []) try { const r = await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', object: 'note', record_id: id, member_id: note.member_id, description: `Attached to note ${note.number}` }, () => undefined).done; const d = (r.results ?? [])[0] as { document?: { id: string; name: string }; message?: string } | undefined; if (!d?.document) throw new Error(d?.message ?? 'The file could not be saved.'); set({ attached: [...(attached.current ?? []), { object: 'document', id: d.document.id, label: d.document.name }] }); } catch (e) { message.error(errorText(e)); }
   };
   const attached = useRef(note.attached); useEffect(() => { attached.current = note.attached; });
-  const cosignNow = async () => { const comment = await ask({ title: 'Co-sign note', label: 'Comment', okText: 'Co-sign', intro: <p>Signing as {meta.user.name}{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}.</p> }); if (comment === null) return; setBusy(true); try { await cPost(`/notes/${id}/cosign`, { comment: comment || null }); message.success('Note co-signed'); done(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
-  const sendBack = async () => { const comment = await ask({ title: 'Return note', label: 'What needs to change', okText: 'Return', required: true }); if (!comment) return; setBusy(true); try { await cPost(`/notes/${id}/return`, { comment }); message.success('Note returned'); done(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
+  const cosignNow = async () => { const comment = await ask({ title: 'Co-sign note', label: 'Comment', okText: 'Co-sign', intro: <p>Signing as {meta.user.name}{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}.</p> }); if (comment === null) return; setBusy(true); try { await cPost(`/notes/${id}/cosign`, { comment: comment || null }); done(); onDone({ what: 'cosigned' }); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
+  const sendBack = async () => { const comment = await ask({ title: 'Return note', label: 'What needs to change', okText: 'Return', required: true }); if (!comment) return; setBusy(true); try { await cPost(`/notes/${id}/return`, { comment }); done(); onDone({ what: 'returned' }); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
 
   // What “Write with AI” may read of this note, unsaved words included.
   const around = useCallback(() => Object.fromEntries([...(!template ? [['Narrative', work.textOf('narrative')], ['Member response', work.textOf('member_response')]] : []), ['Plan', work.textOf('plan')], ...Object.entries(content).map(([k, v]) => [k, typeof v === 'string' ? work.textOf(`content.${k}`) : v])].filter((x): x is [string, string] => typeof x[1] === 'string' && x[1].trim() !== '')), [content, template, work]);
@@ -154,7 +156,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const marks: Record<string, ReactNode> = { ...Object.fromEntries((copied.includes('content') ? Object.keys(view.note.content ?? {}) : []).map((k) => [k, copyMark])), ...Object.fromEntries(copied.filter((f) => f !== 'content').map((f) => [f, copyMark])), ...Object.fromEntries(written.map((f) => [f, ASSISTANT_MARK])) };
   const tools: NoteTools = { view, note, edit, set, needed, template, evaluation, showErrors: asked, today, goals: goals.data, marks, ideas, suggesting, stepFocus: null, suggest: aiOn && edit ? () => void suggest() : null, attach: { file: () => picker.current?.click(), assessment: () => setOpen('assessment') }, writer: edit ? { place: 'note', recordId: id, memberId: note.member_id, goals: ticked, around } : null };
 
-  const back = useWayBack(note.member_id ? { to: memberPath(note.member_id), label: 'Member' } : { to: '/notes', label: 'Notes' });
+  const back = useWayBack(note.member_id ? memberWay(note.member_id, view.head.member ?? view.note._labels?.member_id, 'notes') : { to: '/notes', label: 'Notes' });
   const failed = saving.state === 'error' || saving.state === 'conflict'; const retry = () => { if (saving.state === 'conflict') kept(work.unsaved(), () => { work.forget(); reload(); }); else void save(); };
   const state = saving.state === 'saving' || saving.state === 'dirty' ? 'Saving…' : failed ? <span className="pl-unsaved"><Icon name="warning" />Not saved</span> : saving.state === 'kept' ? `No connection. Saved on this device ${formatClock(saving.at)}` : saving.at ? `Saved ${formatClock(saving.at)}` : null;
   const others = usePenSituation(pen, meta.user.id);
@@ -213,7 +215,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
         />
       </NoteToolsContext>
       {phrases.list}{corrections.dialog}
-      {draft && <SignDialog open={open === 'sign' && edit} onClose={shut} view={{ ...view, note }} template={template} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={() => { shut(); done(); }} />}
+      {draft && <SignDialog open={open === 'sign' && edit} onClose={shut} view={{ ...view, note }} template={template} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={(d) => { shut(); done(); onDone(d); }} />}
       {/* A need found while writing the note: the referral starts here and keeps a link to this note. */}
       {open === 'refer' && note.member_id && <NewReferralDrawer open onClose={shut} member={{ id: String(note.member_id), name: String(view.note._labels?.member_id ?? '') }} from={{ noteId: id, episodeId: note.episode_id ? String(note.episode_id) : null }} />}
       <VersionsDrawer noteId={id} open={open === 'history'} onClose={shut} canRestore={edit} template={template} onRestored={done} />
@@ -229,11 +231,13 @@ function NoteScreen({ id }: { id: string }) {
   const query = useNote(id);
   // The editor keeps its own copy while typing. It starts again from the server's copy only when asked to (after signing, restoring a version or
   // changing the template), never because of a background refresh.
-  const { meta } = useMeta(); const writes = query.data?.note.status === 'draft' && Boolean(query.data.can.edit); const pen = useDocumentPen('note', id, writes, query.refetch, query.data?.note.updated_at);
+  // Nobody writes while the finished page is shown, so a note that was just returned is free for its author.
+  const [finished, setFinished] = useState<NoteDone | null>(null); const { meta } = useMeta(); const writes = !finished && query.data?.note.status === 'draft' && Boolean(query.data.can.edit); const pen = useDocumentPen('note', id, writes, query.refetch, query.data?.note.updated_at);
   if (query.isLoading) return <Page><Skeleton active paragraph={{ rows: 12 }} /></Page>;
   if (query.error || !query.data) return <OrRestricted object="note" id={id} status={query.error}><Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page></OrRestricted>;
   const view = query.data;
-  return <Page><NoteBody key={`${writes ? pen.copy : `${pen.copy}-read`}`} view={view} reload={pen.restart} tab={pen.pen.tab} writing={writes && pen.pen.state === 'mine'} stopped={penReason(pen.pen, meta.user.id)} pen={pen.pen} /></Page>;
+  if (finished) return <Page cards><NoteFinished view={view} done={finished} onRead={() => setFinished(null)} /></Page>;
+  return <Page><NoteBody key={`${writes ? pen.copy : `${pen.copy}-read`}`} view={view} reload={pen.restart} tab={pen.pen.tab} writing={writes && pen.pen.state === 'mine'} stopped={penReason(pen.pen, meta.user.id)} pen={pen.pen} onDone={(d) => { setFinished(d); window.scrollTo(0, 0); }} /></Page>;
 }
 
 export function NoteEditorPage() {

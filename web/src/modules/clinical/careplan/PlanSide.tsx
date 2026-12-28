@@ -3,40 +3,36 @@ import { Button, Dropdown, Progress, Space } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
+import { memberAddress } from '../../../lib/member-places';
 import { useMeta } from '../../../lib/meta';
 import { Icon } from '../../../ui/Icon';
 import { Side } from '../../../ui/Page';
 import { cPost, useToday } from '../api';
 import { usePickLabel } from '../shared';
-import { isOpenGoal, overdue, type GoalRow, type PlanView } from './data';
+import { useAssessmentState, type MissingAssessment } from './assessment-state';
+import { gathered, isOpenGoal, overdue, SHARED_WAYS, type GoalRow, type PlanView } from './data';
 import { Why } from '../../../platform/Why';
 
-const SHARED_WAYS = ['Reviewed in person', 'Reviewed by phone', 'Reviewed by video', 'Printed copy given', 'Printed copy mailed'];
 type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
 const step = (title: ReactNode, detail?: ReactNode, tone?: 'late' | 'warn') => <p className={`pl-step${tone ? ` is-${tone}` : ''}`}>{tone && <Icon name={tone === 'late' ? 'late' : 'warning'} />}<span><b>{title}</b>{detail && <span>{detail}</span>}</span></p>;
 
 const see = (selector: string) => { const el = document.querySelector<HTMLElement>(`.pl ${selector}`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
 /** What is missing, as the way to where it is put right. */
-function Fix({ words, view, shown = words, onGoal }: { words: string; view: PlanView; shown?: string; onGoal?: (goal: PlanView['goals'][number]) => void }) {
-  if (/assessment/i.test(words)) return <Link to={`/o/member/${view.plan.member_id}?tab=chart-assessments`}>{shown}</Link>;
+function Fix({ words, view, shown = words, assessment, onGoal }: { words: string; view: PlanView; shown?: string; assessment: MissingAssessment | null; onGoal?: (goal: PlanView['goals'][number]) => void }) {
+  if (/assessment/i.test(words)) return assessment ? <>{assessment.to ? <Link to={assessment.to}>{assessment.title}</Link> : assessment.title}<span className="pl-line">{assessment.why}</span></> : <Link to={memberAddress(String(view.plan.member_id), 'assessments')}>{shown}</Link>;
   const goal = view.goals.find((g) => words.startsWith(`“${g.goal.trim().length <= 60 ? g.goal.trim() : g.goal.trim().slice(0, 60).replace(/\s+\S*$/, '')}`)); const to = goal && /another wording/.test(words) ? `[data-part="care_plan_goal:${goal.id}:goal"] ~ .is-steps` : goal ? `[data-part="care_plan_goal:${goal.id}:goal"]` : /participation/i.test(words) ? '.is-participation' : /suggestion/i.test(words) ? '.dc-insertion, .dc-deletion' : /area/i.test(words) ? '.pl-missing' : '.pl-add.is-goal';
   // The member’s words of a goal stand in its form and nowhere on the page: the line opens that form.
   if (goal && onGoal && /member’s words/.test(words)) return <button type="button" className="pl-fix" onClick={() => onGoal(goal)}>{shown}</button>;
   return <button type="button" className="pl-fix" onClick={() => see(to)}>{shown}</button>;
 }
 
-/** The same thing missing on several goals is one line, and it leads to the first of them. */
-const gathered = (list: string[]): Array<{ words: string; first: string }> => {
-  const by = new Map<string, string[]>(); for (const b of list) { const tail = /^“.*”: (.+)$/s.exec(b)?.[1] ?? b; by.set(tail, [...(by.get(tail) ?? []), b]); }
-  return [...by].map(([tail, all]) => ({ first: all[0]!, words: all.length > 1 ? `${all.length} goals: ${tail}` : all[0]! }));
-};
 
 /** What this version needs now, and what only the member can clear up. */
-export function PlanNext({ view, blockers, soon, asks, onGoal }: { view: PlanView; blockers: string[]; soon: boolean; asks: ReactNode[]; onGoal?: (goal: PlanView['goals'][number]) => void }) {
+export function PlanNext({ view, blockers, soon, asks, waitsFor, onGoal }: { /** Sent back: its author changes it, and this person reads along. */ waitsFor?: string | null; view: PlanView; blockers: string[]; soon: boolean; asks: ReactNode[]; onGoal?: (goal: PlanView['goals'][number]) => void }) {
   const { plan, review } = view; const { personName } = useMeta(); const today = useToday();
   const late = view.goals.filter((g) => isOpenGoal(g) && overdue(g.target_date, today)).length;
-  const todo = gathered(blockers);
-  const next = view.can.edit ? (blockers.length ? <>{step(todo.length === 1 ? 'Finish 1 thing, then submit' : `Finish ${todo.length} things, then submit`, undefined, 'warn')}<ul className="pl-todo">{todo.map((b) => <li key={b.words}><Fix words={b.first} shown={b.words} view={view} onGoal={onGoal} /></li>)}</ul><Why rule="care_plan.complete" /></> : step('Submit for approval', plan.member_signed_at || plan.member_declined_signature ? 'The plan is complete' : 'The member has not signed yet. That can follow later.'))
+  const todo = gathered(blockers); const waits = blockers.some((b) => /assessment/i.test(b)); const assessment = useAssessmentState(waits ? { id: String(plan.episode_id), member_id: plan.member_id } : undefined, view.head.member ?? 'the member').missing;
+  const next = waitsFor ? step(`${waitsFor} changes the plan and sends it again`, plan.returned_at ? `Returned ${formatDateTime(plan.returned_at)}` : undefined) : view.can.edit ? (blockers.length ? <>{step(todo.length === 1 ? 'Finish 1 thing, then submit' : `Finish ${todo.length} things, then submit`, undefined, 'warn')}<ul className="pl-todo">{todo.map((b) => <li key={b.words}><Fix words={b.first} shown={b.words} view={view} assessment={assessment} onGoal={onGoal} /></li>)}</ul><Why rule="care_plan.complete" /></> : step('Submit for approval', plan.member_signed_at || plan.member_declined_signature ? 'The plan is complete' : 'The member has not signed yet. That can follow later.'))
     : plan.status === 'in_review' ? (view.can.approve ? step('Read the plan, then approve or return it', `Submitted by ${personName(plan.submitted_by)} on ${formatDateTime(plan.submitted_at)}`) : step(plan.reviewer_id ? `${personName(plan.reviewer_id)} approves or returns it` : 'A supervisor approves or returns it', `Submitted ${formatDateTime(plan.submitted_at)}`))
     : plan.status === 'active' ? (review.overdue ? step('Review the plan with the member', `Was due ${formatDate(review.due)}`, 'late') : soon ? step('Review the plan with the member', `Due ${formatDate(review.due)}`, 'warn') : !plan.member_signed_at && !plan.member_declined_signature ? step('Get the member’s signature', 'The plan is approved. The member has not signed it.') : step(review.due ? `Review the plan by ${formatDate(review.due)}` : 'No review date', review.due ? undefined : 'Record a review to set one'))
     : plan.status === 'superseded' ? step('A newer version is in effect', plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}` : undefined) : null;
