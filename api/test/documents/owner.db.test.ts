@@ -64,12 +64,16 @@ describe.skipIf(!url)('whose a file is', () => {
   it('proposes the member a file’s name or words point to, and none when two could be meant', async () => {
     const ask = async (name: string, text: string) => (await send('admin', '/api/documents/owner', name, text)).b;
     const byName = await ask('Consent Quimby ZZTESTAnn.txt', 'words');
-    expect(byName.files).toEqual([{ member: { id: memberId, name: 'ZZTESTAnn Quimby' }, from: 'name' }]);
+    expect(byName.files).toEqual([{ member: { id: memberId, name: 'Quimby, ZZTESTAnn' }, from: 'name' }]);
     expect(byName.agency).toBe('Everyone at ZZTEST Owner Agency who can see documents.');
-    expect((await ask('scan.txt', 'Re: ZZTESTBo Trask, seen on Monday')).files).toEqual([{ member: { id: other, name: 'ZZTESTBo Trask' }, from: 'text' }]);
+    expect((await ask('scan.txt', 'Re: ZZTESTBo Trask, seen on Monday')).files).toEqual([{ member: { id: other, name: 'Trask, ZZTESTBo' }, from: 'text' }]);
     expect((await ask('both.txt', 'ZZTESTBo Trask and ZZTESTAnn Quimby')).files).toEqual([{ member: null, from: null }]);
     expect((await ask('rota.txt', 'Holiday rota')).files).toEqual([{ member: null, from: null }]);
     expect(await stored('scan.txt')).toEqual([]);
+    // Somebody who goes by another first name is found by it, and listed under it.
+    await db.query(`update o_member set preferred_name = 'ZZTESTBee' where id = $1`, [other]);
+    expect((await ask('visit.txt', 'ZZTESTBee Trask came in')).files).toEqual([{ member: { id: other, name: 'Trask, ZZTESTBee' }, from: 'text' }]);
+    await db.query(`update o_member set preferred_name = null where id = $1`, [other]);
   });
 
   it('lists agency files that name a member for an administrator, and moves none by itself', async () => {

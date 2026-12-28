@@ -502,8 +502,7 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
   // The tasks that belonged to these to-dos end with them, and the care plan is no longer in effect.
   const asked = await query<{ id: string }>(`select t.id from o_task t join portal_todo p on p.agency_id = t.agency_id and (t.source_key like 'todo:' || p.id || ':%' or t.source_key = 'todo_overdue:' || p.id) where t.agency_id = $1 and p.member_id = $2 and p.status = 'cancelled' and t.deleted_at is null and t.status not in ('done', 'cancelled')`, [ctx.agency.id, row.member_id]);
   for (const t of asked) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The case was closed' }, { system: true, reason: 'The case was closed' });
-  const plans = await query<{ id: string }>(`select id from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'active'`, [ctx.agency.id, row.episode_id]);
-  for (const p of plans) await (await import('../clinical/common.js')).sysUpdate(ctx, 'care_plan', p.id, { status: 'closed' }, 'The case was closed');
+  await (await import('../clinical/careplans.js')).closeCarePlans(ctx, row.episode_id, 'The case was closed');
   await (await import('../forms/assign.js')).cancelMemberAssignments(ctx, row.member_id, 'The case was closed', row.episode_id);
   if (reasonByCode(row.dhcs_reason)?.means === 'deceased') {
     const { stopMessagesFor } = await import('../clinical/transitions.js');

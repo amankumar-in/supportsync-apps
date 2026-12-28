@@ -20,7 +20,9 @@ describe.skipIf(!url)('a payment while signing', () => {
   };
   const owing = async (amount: number) => {
     const m = await person(); const program = await t.make('program', { name: `ZZTEST Counseling P${serial}`, code: `CP${serial}`, type: 'other', status: 'active' });
-    const line = (await t.signedNote(m.id, { program_id: program.id, service_date: '2026-11-16', service_code: 'H0004', modifiers: null, author_id: t.chwId, signed_by: t.chwId })).line!; await mb.markSelfPay(t.ctx, line.id, { financialClass: 'self_pay', amount, reason: 'ZZTEST not covered' }); return m;
+    const line = (await t.signedNote(m.id, { program_id: program.id, service_date: '2026-11-16', service_code: 'H0004', modifiers: null, author_id: t.chwId, signed_by: t.chwId })).line!; const bill = { financialClass: 'self_pay', amount, reason: 'ZZTEST not covered' } as const;
+    // The member has a plan on the day and no claim went to it, so a person has to say that the member is billed all the same.
+    await expect(mb.markSelfPay(t.ctx, line.id, bill)).rejects.toThrow('Bill the member anyway'); await mb.markSelfPay(t.ctx, line.id, { ...bill, anyway: true }); return m;
   };
   const request = async (m: any, amount: number, signer: Record<string, unknown> = {}) => {
     const template = await t.make('document_template', { name: `ZZTEST Payment agreement ${++serial}`, kind: 'letter', status: 'active', body: 'I agree to pay.' });

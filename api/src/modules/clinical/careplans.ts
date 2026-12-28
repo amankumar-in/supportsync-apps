@@ -265,6 +265,12 @@ async function tasksFromActions(ctx: Ctx, plan: RecordRow): Promise<number> {
   return actions.length;
 }
 
+/** A closed case has no care plan in force. */
+export async function closeCarePlans(ctx: Ctx, episodeId: string, reason: string): Promise<void> {
+  const plans = await query<{ id: string }>(`select id from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'active'`, [ctx.agency.id, episodeId]);
+  for (const plan of plans) await sysUpdate(ctx, 'care_plan', plan.id, { status: 'closed' }, reason);
+}
+
 export async function approveCarePlan(ctx: Ctx, planId: string, comment?: string | null) {
   assertCan(ctx, 'notes.cosign');
   const plan = await getRecord(ctx, 'care_plan', planId, { system: true });

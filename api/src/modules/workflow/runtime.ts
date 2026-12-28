@@ -7,6 +7,7 @@ import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
 import { earlier, REFERRAL_STEP, taskToAdopt, workOfStep } from '../tasks/same-work.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
+import { lateTaskSql } from '../tasks/standing.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { An, count, usDay } from '../../lib/words.js';
@@ -1685,7 +1686,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
   const params = agencyId ? [agencyId] : [];
   const open = await query<StepRow & { timezone: string; subject_object: string; subject_id: string; version_id: string }>(
     `select s.*, a.timezone, i.subject_object, i.subject_id, i.version_id from wf_step s join wf_instance i on i.id = s.instance_id join agency a on a.id = s.agency_id
-      where i.status = 'active' and s.status in ('available', 'in_progress') and not s.routine and (s.due_date is not null or s.wait_mode = 'timer' or (s.work is null and exists (select 1 from o_task t where t.id = s.task_id and t.due_date < agency_day(s.agency_id, $${params.length + 1})))) ${scope}`,
+      where i.status = 'active' and s.status in ('available', 'in_progress') and not s.routine and (s.due_date is not null or s.wait_mode = 'timer' or (s.work is null and exists (select 1 from o_task t where t.id = s.task_id and ${lateTaskSql('t', `agency_day(s.agency_id, $${params.length + 1})`)}))) ${scope}`,
     [...params, now()],
   );
   const labels = await Promise.all([...new Set(open.map((r) => r.agency_id))].map(async (id) => [id, await subjectLabels(id, open.filter((r) => r.agency_id === id).map((r) => ({ object: r.subject_object, id: r.subject_id })))] as const));
