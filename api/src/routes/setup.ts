@@ -18,9 +18,10 @@ import { myWork } from '../modules/casework/my-work.js';
 import { agencyTotals, seesAgencyTotals } from '../modules/home/agency-totals.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
-import { boundKey, devicesOf, removeDevice, factOf, mayChangeWays, onlyFor, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
-import { askAgain } from '../auth/sso.js';
-import { countryOf } from '../auth/events.js';
+import { confirmedByPasskey, devicesOf, removeDevice, factOf, onlyFor, usedPasskey, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
+import { doorsOf, stepBefore } from '../auth/doors.js';
+import { askAgain, localAdminUsed } from '../auth/sso.js';
+import { countryOf, recordSignIn } from '../auth/events.js';
 import { idleOn, policyOf, sessionLimitsFor } from '../auth/policy.js';
 import { fromServerClock, endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
 import { prove, proofWays } from '../modules/portal/step-up.js';
@@ -41,10 +42,11 @@ import '../modules/security/sensitive-records.js';
 import '../modules/security/signals.js';
 import { hoursFor } from '../modules/security/sign-in.js';
 import { query, queryAs } from '../db/client.js';
+import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, requireUser, requireUserLocked } from '../lib/context.js';
 import { across } from '../db/scope.js';
-import { badRequest, forbidden, notFound, HttpError } from '../lib/errors.js';
+import { badRequest, forbidden, logFailure, notFound, HttpError } from '../lib/errors.js';
 import { assertOneRoleOnly } from '../modules/workforce/leaving.js';
 import { locksOf } from '../platform/staff-roles.js';
 import { audit } from '../platform/audit.js';
@@ -108,6 +110,9 @@ export async function setupRoutes(app: FastifyInstance) {
     return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, logo_named: a.branding?.logoNamed === true, color: a.branding?.primaryColor || null, icon: a.branding?.iconUrl || null, picture: a.branding?.signInUrl || null } : null };
   });
 
+  // A passkey works only at the address it is made for (auth/passkeys.ts): a sign-in page at another address says so and links there.
+  app.get('/api/public/passkeys-at', async (request) => { limitTries(request, 'passkeys-at', 120); return { origin: new URL(env.WEB_ORIGINS[0]!).origin }; });
+
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
@@ -115,21 +120,26 @@ export async function setupRoutes(app: FastifyInstance) {
   });
   // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
   app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
-  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); return { name: user.name, passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id), sso: await askAgain(request.staff!.sessionId) }; });
-  /** After a sign-in through an identity provider that asked for no second factor: the person's own passkey is one. */
-  app.get('/api/session/confirm', async (request) => { const user = await requireUser(request); const fact = await factOf(request.staff!.sessionId); return { name: user.name, needed: onlyFor(fact) !== null, passkey: (await proofWays(request)).passkey, may_add: (await mayChangeWays({ id: request.staff!.sessionId, userId: user.id })) === null }; });
+  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); const id = request.staff!.sessionId; const fact = await factOf(id); return { name: user.name, method: usedPasskey(fact) ? 'passkey' : fact.method === 'sso' ? 'sso' : 'password', passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id, id), sso: await askAgain(id) }; });
+  /** The step between one sign-in and a place that asks for more (`next`: the page the person was going to): their own passkey, used right there. */
+  app.get<{ Querystring: { next?: string } }>('/api/session/confirm', async (request) => {
+    const user = await requireUser(request); const id = request.staff!.sessionId; const header = request.headers['x-agency-id']; const { step, ...about } = await stepBefore(user, id, String(request.query.next ?? ''), isUuid(header) ? header : null);
+    return { name: user.name, email: user.email, needed: step !== null, step, ...about, passkey: step === 'use' ? (await proofWays(request)).passkey : null, may_add: step === 'add' };
+  });
   app.post('/api/session/confirm', async (request) => {
-    await requireUser(request); const b = z.object({ passkey: z.looseObject({ id: z.string() }) }).parse(request.body); await prove(request, { passkey: b.passkey });
-    await queryAs('sign-in', `update session_fact set second = 'passkey', key_bound = $2, fresh = true where session_id = $1 and method = 'sso'`, [request.staff!.sessionId, await boundKey(b.passkey.id)]); return { ok: true };
+    const user = await requireUser(request); const b = z.object({ passkey: z.looseObject({ id: z.string() }) }).parse(request.body); await prove(request, { passkey: b.passkey }); await confirmedByPasskey(request.staff!.sessionId, user.id, b.passkey.id);
+    const from = { ip: request.ip, userAgent: request.headers['user-agent'] ?? null }; await recordSignIn({ email: user.email, userId: user.id, ...from, outcome: 'success', method: 'passkey' }); await localAdminUsed(user.id, 'passkey', from).catch(logFailure('A sign-in past single sign-on could not be told')); return { ok: true };
   });
   app.post('/api/session/unlock', async (request) => {
     const user = await requireUserLocked(request); const b = z.object({ password: z.string().min(1, 'Password is required.').max(200).optional(), passkey: z.record(z.string(), z.unknown()).optional() }).refine((v) => v.password || v.passkey, 'Password is required.').parse(request.body);
-    if (!b.passkey && !(await passwordUnlocks(user.id))) throw badRequest('Unlock with your passkey.');
+    if (!b.passkey && !(await passwordUnlocks(user.id, request.staff!.sessionId))) throw badRequest('Unlock with your passkey.');
     await prove(request, b.passkey ? { passkey: b.passkey } : { password: b.password }); await unlockSession(request.staff!.sessionId); return { ok: true };
   });
 
   /** Where this account may go: the staff app, the member website, the Operator console. Asked after signing in. */
   app.get('/api/session/places', async (request) => { const user = await requireUser(request); return { places: onlyFor(await factOf(request.staff!.sessionId)) ? ['staff'] : await placesOf(user.id) }; });
+  /** The same places one by one and by name, with what each still asks this sign-in for: the choice after signing in and the account menu. */
+  app.get('/api/session/doors', async (request) => { const user = await requireUser(request); return { who: { name: user.name, email: user.email }, doors: await doorsOf(user, request.staff!.sessionId) }; });
 
   // ----- People -----
   app.get('/api/setup/users', async (request) => {
