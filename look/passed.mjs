@@ -17,3 +17,9 @@ export const problem = (repo, change, branch) => {
   try { if (!visible(repo, change)) return null; } catch { return `It cannot be told whether this version changes a page (is origin/main fetched?). ${WAY}`; }
   const s = seal(change); return s && holds(change, s) ? null : `This version changes pages, and it has not passed the look check on this computer. ${WAY}`;
 };
+/** Puts git's own hook in place for a clone and all its worktrees. Every check does it, and every command of Claude Code in a new clone (warn.mjs). */
+export const guard = (repo) => {
+  const check = path.join(HOME, 'lock', 'look', 'pre-push.mjs'); if (!fs.existsSync(check)) return;
+  const at = path.join(path.resolve(repo, git(repo, 'rev-parse', '--git-common-dir')), 'hooks', 'pre-push'); const hook = `#!/bin/sh\nexec "${process.execPath}" "${check}"\n`;
+  if (fs.existsSync(at) && fs.readFileSync(at, 'utf8') === hook) return; fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, hook, { mode: 0o755 });
+};

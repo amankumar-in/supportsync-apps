@@ -5,7 +5,7 @@
 // It needs git, node, PostgreSQL 15 or newer, the claude command signed in, gh signed in, and in ~/.look: real.key (opens the real screens) and seal (signs a passed version; `signers` holds its public half).
 import { createHash, createHmac } from 'node:crypto'; import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { HOME, visible, words } from './passed.mjs';
+import { HOME, visible, words, guard } from './passed.mjs';
 
 const REPO = 'amankumar-in/supportsync-apps'; const began = Date.now(); const { TRY } = process.env; const LOOK_FROM = TRY && process.env.LOOK_FROM; const here = process.cwd(); // LOOK_FROM: a branch's own copy of the check, only ever for a try
 const say = (t) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${t}`); const end = (code, t) => { if (t) console.log(`\n${t}`); process.exit(code); };
@@ -22,9 +22,9 @@ if (fileURLToPath(import.meta.url) !== path.join(fs.realpathSync(HOME), 'lock', 
 
 async function main() {
   const change = git(here, 'rev-parse', 'HEAD'); const online = git(here, 'rev-parse', 'origin/main'); const branch = git(here, 'branch', '--show-current');
+  guard(here);
   if (!TRY) {
     if (git(here, 'status', '--porcelain', '--untracked-files=no')) end(1, 'Commit first: what is looked at is exactly what goes online.'); if (!branch || branch === 'main') end(1, 'Work on a branch of its own.');
-    const hook = path.join(path.resolve(here, git(here, 'rev-parse', '--git-common-dir')), 'hooks', 'pre-push'); fs.mkdirSync(path.dirname(hook), { recursive: true }); fs.writeFileSync(hook, `#!/bin/sh\nexec "${process.execPath}" "${path.join(lock, 'pre-push.mjs')}"\n`, { mode: 0o755 });
     if (!visible(here, change)) { say('Nothing in web/ changed, so there is nothing to look at.'); return send(change, online, branch); }
   }
   const busy = at('busy'); if (fs.existsSync(busy)) { try { process.kill(Number(fs.readFileSync(busy, 'utf8')), 0); end(1, 'Another look check runs on this computer. Wait for it.'); } catch { /* it ended without tidying up */ } } fs.writeFileSync(busy, String(process.pid));
@@ -76,7 +76,7 @@ async function main() {
 async function send(change, online, branch, passed) {
   let seal = ''; if (passed) { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'seal-')), 'words'); fs.writeFileSync(f, words(online, change)); run('ssh-keygen', ['-q', '-Y', 'sign', '-f', at('seal'), '-n', 'look', f]); seal = fs.readFileSync(`${f}.sig`).toString('base64'); fs.rmSync(path.dirname(f), { recursive: true }); fs.mkdirSync(at('passed'), { recursive: true }); fs.writeFileSync(at('passed', `${change}.json`), JSON.stringify({ main: online, seal })); }
   if (process.env.HOLD) end(0, 'Passed and sealed. Nothing was pushed (HOLD).');
-  run('git', ['push', '-q', 'origin', `${change}:refs/heads/${branch}`], { cwd: here, stdio: 'inherit' }); run('gh', ['api', '-X', 'POST', `repos/${REPO}/actions/workflows/look.yml/dispatches`, '-f', 'ref=main', '-f', `inputs[change]=${change}`, '-f', `inputs[main]=${online}`, '-f', `inputs[seal]=${seal}`]); say('Pushed. GitHub puts it on main.');
+  run('git', ['-c', `url.git@github.com:${REPO}.pushInsteadOf=https://github.com/${REPO}`, 'push', '-q', 'origin', `${change}:refs/heads/${branch}`], { cwd: here, stdio: 'inherit' }); run('gh', ['api', '-X', 'POST', `repos/${REPO}/actions/workflows/look.yml/dispatches`, '-f', 'ref=main', '-f', `inputs[change]=${change}`, '-f', `inputs[main]=${online}`, '-f', `inputs[seal]=${seal}`]); say('Pushed. GitHub puts it on main.');
   for (let i = 0; i < 24; i++) { await new Promise((r) => setTimeout(r, 5000)); git(here, 'fetch', '-q', 'origin', 'main'); try { git(here, 'merge-base', '--is-ancestor', change, 'origin/main'); end(0, 'It is on main and live in a few minutes.'); } catch { /* not yet */ } }
   end(1, `It is not on main after two minutes. The reason stands at https://github.com/${REPO}/actions/workflows/look.yml`);
 }

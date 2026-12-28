@@ -1,9 +1,10 @@
 // The hook in Claude Code (.claude/settings.json). It stops a push of pages that have not passed the look check on this computer, before git's own hook does (pre-push.mjs), and a change of the check itself.
 // Whoever gets round it gains nothing: GitHub puts no version of a page online without the seal of a pass.
-import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { problem, WAY } from './passed.mjs';
+import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { guard, problem, WAY } from './passed.mjs';
 let text = ''; for await (const part of process.stdin) text += part;
 const { tool_name: tool, tool_input: input = {}, cwd = process.cwd() } = JSON.parse(text);
 const stop = (why) => { console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })); process.exit(0); };
+try { guard(process.env.CLAUDE_PROJECT_DIR || cwd); } catch { /* no clone here */ }
 if (tool === 'Bash') {
   let at = cwd;
   for (const one of String(input.command ?? '').split(/&&|\|\||[;|\n]/)) {
