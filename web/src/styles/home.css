@@ -434,6 +434,7 @@ a.ag-start { grid-template-columns: var(--ss-cols-sign-text-end); align-items: c
 /* On a phone a long task keeps to three lines; opened, it is there in full. */
 @media (max-width: 600px) { .hm-page .mw-item:not(.is-open) > button .dy-what > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; } }
 .hm-hero-words > p { text-wrap: balance; }
+@media (max-width: 600px) { .hm-hero-words > p > b { display: block; } }
 /* On a computer every row of Home keeps the same two columns, and two cards side by side end at one height. */
 @media (min-width: 1101px) {
   .hm-page .ag-board:not(.is-single) { grid-template-columns: minmax(0, 1fr) var(--ss-beside); }

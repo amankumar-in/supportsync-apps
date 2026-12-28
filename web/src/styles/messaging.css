@@ -399,15 +399,8 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .notice-bar.is-picked { flex-wrap: wrap; }
 .notice-page > .notice-bar { margin-bottom: var(--ss-16); }
 :root:root .notice-bar > .ss-states.ss-states { flex: 0 1 auto; min-width: 0; margin: 0; }
-/* Somebody may be in danger: the only red on this page, with room of its own before the days begin. */
-.notice-page > .pg-notice.is-bad { margin-bottom: var(--ss-16); padding: var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-tray); box-shadow: var(--ss-shadow-lift); }
-.notice-page > .pg-notice li { gap: var(--ss-16); }
-.notice-page > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); padding: var(--ss-8); border-radius: 50%; background: var(--ss-bad-fill); color: var(--ss-hero-ink); }
-.notice-page > .pg-notice b { display: block; color: var(--ss-bad); font-family: var(--ss-font-display); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
-.notice-page > .pg-notice .pg-notice-do { margin-inline-start: auto; } .notice-page > .pg-notice .cr-do { gap: var(--ss-16); }
 @media (max-width: 600px) {
   .notice-page > .pg-head { flex-wrap: nowrap; }
-  .notice-page > .pg-notice.is-bad { padding: var(--ss-16); } .notice-page > .pg-notice li { gap: var(--ss-12); } .notice-page > .pg-notice .pg-notice-do { grid-column: 1 / -1; width: 100%; margin: 0; } .notice-page > .pg-notice .cr-do { width: 100%; gap: var(--ss-4) var(--ss-16); } .notice-page > .pg-notice .cr-do > .cr-call { flex: 1 0 100%; } .notice-page > .pg-notice .cr-do > .cr-wrong { margin-inline-start: auto; }
 }
 
 .notice-day + .notice-day { margin-top: var(--ss-16); }

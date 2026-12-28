@@ -403,7 +403,7 @@ button.bl-views { align-items: center; gap: var(--ss-8); min-height: var(--ss-to
 @media (max-width: 600px) {
   .bl-top { gap: var(--ss-8); margin-bottom: var(--ss-8); } .bl-about { display: none; } .bl-ground .bl-top .pg-actions { flex-wrap: nowrap; width: auto; }
   .bl-totals dl { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-12); } .bl-ground .bl-totals dl > div { display: block; }
-  .bl-tray { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; } .bl-tray button { min-width: 0; }
+  .bl-tray { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; } .bl-tray button { min-width: 0; }
   .bl-stage-of, .bl-first { margin-inline: calc(var(--ss-pad) * -1); margin-bottom: var(--ss-8); padding: var(--ss-16) var(--ss-pad); border-radius: 0; box-shadow: none; } .bl-stake > b { font-size: var(--ss-text-greeting); }
 }
 .bl-lines, .bl-lines > span, .bl-parts { display: grid; gap: var(--ss-4); }

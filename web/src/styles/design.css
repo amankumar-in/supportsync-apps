@@ -644,14 +644,15 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-form-vertical .ant-form-item-label > label::after { display: none; }
 /* A finger needs more than the drawing of a switch. */
 @media (pointer: coarse) { .ant-switch::after { content: ''; position: absolute; inset: -11px -6px; } }
-/* On a phone a row of steps shows the numbers and the name of the one you are on. */
+/* On a phone the steps are one bar in as many parts, with the name of the one you are on under it (like the stages of a claim, `.pg-stages`). */
 @media (max-width: 600px) {
-  .ant-steps.ant-steps-horizontal .ant-steps-item:not(.ant-steps-item-active) :is(.ant-steps-item-title, .ant-steps-item-content, .ant-steps-item-description, .ant-steps-item-subtitle) { display: none; }
-  .ant-steps.ant-steps-horizontal .ant-steps-item { flex: none; }
-  .ant-steps.ant-steps-horizontal { gap: var(--ss-16); }
-  .ant-steps.ant-steps-horizontal .ant-steps-item-active { min-width: 0; }
-  .ant-steps.ant-steps-horizontal .ant-steps-item-rail { display: none; }
-  .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
+  .ant-steps.ant-steps-horizontal { position: relative; gap: var(--ss-4); padding-bottom: var(--ss-32); counter-reset: ss-step; }
+  .ant-steps.ant-steps-horizontal .ant-steps-item.ant-steps-item { position: static; flex: 1 1 0; height: var(--ss-4); min-width: 0; margin: 0; padding: 0; border-radius: var(--ss-radius-pill); background: var(--ss-line); counter-increment: ss-step; }
+  .ant-steps.ant-steps-horizontal .ant-steps-item:is(.ant-steps-item-active, .ant-steps-item-finish) { background: var(--ss-coral); }
+  .ant-steps.ant-steps-horizontal .ant-steps-item :is(.ant-steps-item-icon, .ant-steps-item-rail, .ant-steps-item-content, .ant-steps-item-description, .ant-steps-item-subtitle) { display: none; }
+  .ant-steps.ant-steps-horizontal .ant-steps-item:not(.ant-steps-item-active) .ant-steps-item-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ant-steps.ant-steps-horizontal .ant-steps-item-active .ant-steps-item-title { position: absolute; inset: var(--ss-12) 0 auto; margin: 0; padding: 0; color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+  .ant-steps.ant-steps-horizontal .ant-steps-item-active .ant-steps-item-title::before { content: 'Step ' counter(ss-step) ': '; color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-medium); }
 }
 .ai-optional { color: var(--ant-color-text-secondary); }
 
@@ -761,6 +762,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 @media (max-width: 600px) { .ss-list-toolbar:has(> .ant-select ~ .ant-select) { flex-wrap: wrap; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > .ant-select { flex: 1 1 40%; min-width: 0; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > :is(.ss-list-search, .ant-input-affix-wrapper, .ant-input-search) { flex: 1 0 100%; } }
 /* On a phone the list inside a page keeps its search readable: New is the plus alone there (the button carries its name). */
 @media (max-width: 600px) { .ss-list-embedded > .ss-list-toolbar > .ls-new > span:not(.ant-btn-icon) { display: none; } }
+/* A choice in plain words at the start of the bar begins where the rows begin. */
+.ss-list-toolbar > .ss-narrow:first-child { margin-inline-start: calc(var(--ss-12) * -1); }
 /* On a phone the states of a view keep a line of their own: a button beside them never cuts a state or its count away. */
 @media (max-width: 600px) { .ss-list-toolbar:has(> .ss-states), .ss-list > .ss-list-toolbar:has(> .ss-states) { flex-wrap: wrap; gap: var(--ss-8); margin-inline-end: 0; } .ss-list-toolbar > .ss-states { flex: 1 0 100%; } .ss-list-toolbar:has(> .ss-states) > .ss-toolbar-spacer { display: none; } }
 /* Only the dots beside the states: they stay at the end of the states' line, never alone on a line of their own. */
@@ -921,7 +924,11 @@ span > a + .ss-phone-note { margin-inline-start: 6px; }
 /* A notice above every page (the console's own warning) keeps its distance from the page under it, on a phone too. */
 main.ss-content > .ant-alert.ant-alert-banner { margin-block-end: var(--ss-16) !important; }
 /* A row of states that is wider than a phone runs on sideways: its end fades while there is more to come, so that a cut word reads as "more this way". */
-@keyframes ss-more-this-way { from, 94% { mask-image: linear-gradient(to right, black calc(100% - var(--ss-32)), transparent); } to { mask-image: none; } }
+@keyframes ss-more-this-way {
+  from { mask-image: linear-gradient(to right, black 0, black 0, black calc(100% - var(--ss-32)), transparent 100%); }
+  6%, 94% { mask-image: linear-gradient(to right, transparent 0, black var(--ss-32), black calc(100% - var(--ss-32)), transparent 100%); }
+  to { mask-image: linear-gradient(to right, transparent 0, black var(--ss-32), black 100%, black 100%); }
+}
 @supports (animation-timeline: scroll()) { @media (max-width: 767px) { .ss-states, .ant-segmented-group { animation: ss-more-this-way linear both; animation-timeline: scroll(self inline); } } }
 /* A filter row built with Space: on a phone its boxes stand two to a line and fill it, the search has its own line. */
 @media (max-width: 767px) {
@@ -1934,6 +1941,31 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 .hp-place > .ant-btn { justify-self: start; padding: 0; }
 /* A page of cards: its switches, and the buttons on the coral band (styles/page-cards.css) */
 .pg-cards .pg-nothing > .ant-btn-link { margin-top: 0; padding-inline: 0; }
+/* Somebody may be in danger (modules/crisis/CrisisMark.tsx): first on Home and on Notifications, on a red ground that nothing else has, with the call as the strongest button. */
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) { margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-bad-bg); box-shadow: var(--ss-shadow-lift); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) li { gap: var(--ss-16); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); padding: var(--ss-8); border-radius: 50%; background: var(--ss-bad-fill); color: var(--ss-hero-ink); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) b { display: block; color: var(--ss-bad); font-family: var(--ss-font-display); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .pg-notice-why { color: var(--ss-ink); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .pg-notice-do { margin-inline-start: auto; }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do { gap: var(--ss-16); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-call { height: var(--ant-control-height-lg); padding-inline: var(--ss-20); font-size: var(--ss-text-body); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > :not(.cr-call, .cr-wrong) { color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-wrong { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
+/* While somebody may be in danger the visit's button steps back: the call is the one solid button. */
+:root:root .hm-page:has(> .pg-notice .cr-do) .hm-lead .ant-btn-primary { background: var(--ss-surface-sunken); color: var(--ss-ink); }
+@media (max-width: 600px) {
+  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) { padding: var(--ss-8) var(--ss-16); } :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) li { gap: var(--ss-12); }
+  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .pg-notice-do { flex: 1 0 100%; grid-column: 1 / -1; margin: 0; padding: 0; }
+  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do { width: 100%; gap: var(--ss-4) var(--ss-16); }
+  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-call { flex: 1 0 100%; } :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-wrong { margin-inline-start: auto; }
+  /* A sentence that stands over a list says itself in the size of the text. */
+  :root :is(.tk-page, .pg-cards.is-parts) > .pg-notice b { font-size: var(--ss-text-body); }
+  /* A drop-down beside a search is the same shape as the search. */
+  :root:root .pg-cards .ss-list-toolbar > .ant-select:not(.ant-select-borderless) { height: var(--ant-control-height-lg); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+  /* A row of states runs to both edges of the phone. */
+  .pg-cards > .ss-states { max-width: none; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); }
+}
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper { height: var(--ant-control-height); padding-inline: var(--ss-16); border: 1px solid var(--ss-line) !important; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-medium); line-height: 34px; box-shadow: none; }
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper:hover { color: var(--ss-coral-text); }
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper-checked { border-color: transparent !important; background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }

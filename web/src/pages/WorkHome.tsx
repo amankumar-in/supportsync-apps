@@ -129,6 +129,7 @@ export function WorkHome({ below, side }: { below?: ReactNode; /** What a role r
 
   return (
     <Page open className="hm-page">
+      <MyDanger />
       <header className={`hm-hero${(lead && !setup) || first || idleBand ? ' has-lead' : visits.length ? '' : ' is-calm'}`}>
         <div className="hm-hero-words">
           <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
@@ -145,7 +146,6 @@ export function WorkHome({ below, side }: { below?: ReactNode; /** What a role r
         {lead && !setup && <LeadVisit a={lead} past={past(lead)} />}
         {(first || idleBand) && <FirstDays title={first ? undefined : 'Worth setting up'} hours={schedule} band />}
       </header>
-      <MyDanger />
       <Columns side={(
         <>
           {beside && setupCard}{beside && !short && today}

@@ -8,6 +8,7 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { Situation } from '../../ui/Page';
 import { Stages, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { billingPost, useBillingRefresh, useSettings } from './data';
 import { count, errorText, FormDialog, paths, usePickLabel, ClaimStatus } from './shared';
 import { correctionFor } from './corrections';
@@ -98,7 +99,8 @@ function Approve({ claims, onClose, onDone }: { claims: Approvable[]; onClose: (
 // ----- Claim status -----
 /** The way of a claim from draft to the payer's decision. A rejected claim stands at Sent; a replaced or voided one has no way to go. */
 export function ClaimStages({ claim, submission, decided }: { claim: Claim; submission: Submission | null; /** The payer’s decision in words. */ decided?: string }) {
-  if (['voided', 'superseded'].includes(claim.status)) return null;
+  const phone = useSize() === 'phone'; if (['voided', 'superseded'].includes(claim.status)) return null;
+  if (phone && claim.status === 'draft') return null; // Nothing has happened yet, and the mark beside the name says so.
   const at = { draft: 0, approved: 1, submitted: 2, rejected: 2, accepted: 3, adjudicated: 4, closed: 5 }[claim.status] ?? 0; const day = (v: string | null | undefined) => (v ? formatDate(v) : undefined); const answered = submission?.answered_on ?? submission?.ack_277_at;
   return <Stages label="Claim status" at={at} items={[
     { key: 'draft', label: 'Draft', note: day(claim.created_at as string | undefined) }, { key: 'approved', label: 'Approved', note: day(claim.approved_at) }, { key: 'sent', label: claim.status === 'rejected' ? 'Rejected' : 'Submitted', note: at >= 2 ? day(claim.submitted_at) : undefined },
