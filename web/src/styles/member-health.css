@@ -1,0 +1,44 @@
+/* The places Health record, Medicines, and Orders and results of a member (modules/clinical/chart, modules/meds, modules/rx). Rows, bands, chips and cards come from page-cards.css; here stands
+   only what those places have of their own. */
+.mhl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
+/* A card's quiet control: a word in the color of a link, as high as a finger on a phone. */
+.mhl-quiet.ant-btn { height: auto; min-height: var(--ss-32); padding-inline: 0; font-weight: 500; white-space: normal; text-align: start; }
+.mhl-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }
+.mhl-value { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 650; }
+.mhl-value small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.mhl-none { margin: 0; padding: var(--ss-8) 0; color: var(--ant-color-text-secondary); }
+.mhl-more { margin: var(--ss-8) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mhl-more.is-first { margin: 0; }
+.mhl-bad { color: var(--ss-bad); font-weight: 600; }
+.mhl-unit { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }
+.mhl-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }
+.mhl-cell .is-out { font-weight: 600; }
+.mhl-cell small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
+.mhl-past { padding-top: var(--ss-4); }
+/* A statement with a name and a day under it, and the button that changes it. */
+.mhl-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-16); padding: var(--ss-8) 0; }
+.mhl-said > p { flex: 1 1 var(--ss-fact-label-wide); display: grid; gap: 2px; min-width: 0; margin: 0; }
+.mhl-said small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mhl-said .is-open { color: var(--ss-warn); }
+/* The months of doses and the tools over them. */
+.mhl-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); margin-bottom: var(--ss-12); }
+/* What is to be taken or done, in the size of a sentence that is read aloud. */
+.mhl-lead { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); font-weight: 600; overflow-wrap: anywhere; }
+.mhl-text { margin: var(--ss-8) 0; max-width: var(--ss-read); overflow-wrap: anywhere; white-space: pre-wrap; }
+.mhl-buttons { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
+/* The one-page summary: two parts beside each other where there is room. */
+.mhl-sheet { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); gap: var(--ss-16) var(--ss-48); align-items: start; }
+.mhl-sheet .cd-row { min-height: var(--ss-48); }
+/* An entry of a record from another place: what the chart has beside it stands on a line of its own. */
+.mhl-beside { display: block; }
+.mhl-beside b { display: block; color: var(--ss-warn); }
+@media (max-width: 600px) {
+  .mhl { gap: var(--ss-16); }
+  .mhl-quiet.ant-btn, .mhl .mb-all { min-height: 44px; }
+  .mhl .mb-all { display: inline-flex; align-items: center; padding-top: 0; }
+  .mhl .cd-row-end { max-width: 40%; }
+  /* Two buttons do not fit beside the words: they stand under them, in line with them. */
+  :is(.mhl-nones, .mhl-decide) .cd-rows > li.has-acts { flex-wrap: wrap; }
+  :is(.mhl-nones, .mhl-decide) .cd-row-acts { flex: 1 1 100%; padding: 0 var(--ss-12) var(--ss-12) 64px; }
+  :is(.mhl-nones, .mhl-decide) .cd-row-acts .ant-btn { min-height: 44px; }
+}

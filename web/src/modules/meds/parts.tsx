@@ -8,8 +8,7 @@ import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { RecordHistory } from '../../platform/RecordPage';
 import { Icon } from '../../ui/Icon';
-import { Fold, Folds, Head, Nothing, Page, Side, Status, type Tone } from '../../ui/Page';
-import { useSize } from '../../ui/size';
+import { Fold, Folds, Head, Nothing, Page, Panel, Status, type Tone } from '../../ui/Page';
 import type { StepLine } from '../compliance/types';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { MemberFacts } from '../members/Head';
@@ -41,17 +40,11 @@ export function About({ id, name, tab, children }: { id: string; name: string; /
   return <span className="pg-who">{can('member.view') ? <Link to={`/o/member/${id}?tab=${tab}`}>{name}</Link> : <b>{name}</b>}<MemberFacts id={id} />{children}</span>;
 }
 
-/** The next step of a document: at the top of the right column, or one line above the page where that column goes underneath. */
-export function useNext(words: ReactNode) {
-  const size = useSize(); const narrow = size === 'phone' || size === 'upright';
-  return { above: words && narrow ? <p className="md-above"><b>Next step</b> {words}</p> : null, beside: words && !narrow ? <Side title="Next step"><p className="md-next">{words}</p></Side> : null };
-}
-
 /** The page when a record cannot be read: no access, not there, or a failure that can be tried again. */
 export function Unread({ what, back, error, retry }: { what: string; back: { to: string; label: string }; error: unknown; retry: () => void }) {
   const status = error instanceof ApiError ? error.status : 0;
   return (
-    <Page>
+    <Page cards>
       <Head title={what} back={back} />
       {status === 403 ? <Nothing title={`Your role can’t open this ${what.toLowerCase()}`}>{problem(error)} <AskAdmin /></Nothing>
         : isMissing(error) ? <Nothing title={`${what} not found`} action={<Link to={back.to}>Go to {back.label}</Link>} />
@@ -66,12 +59,12 @@ export const stepsOf = (value: unknown) => [...((value as StepLine[] | null) ?? 
 export function Trail({ object, id, label, steps }: { object: string; id: string; label: string; steps: StepLine[] }) {
   const { can } = useMeta(); const [history, setHistory] = useState(false); const last = steps[0];
   return (
-    <Folds>
+    <Panel title="What was done"><Folds>
       <Fold title="Activity" summary={last ? `${last.label} · ${last.by_name} · ${formatDateTime(last.at)}` : 'No activity'}>
         {steps.length ? <ol className="md-activity l-list l-grid l-g12">{steps.map((s) => <li key={`${s.at}${s.label}`}><b>{s.label}</b><span>{s.by_name} · {formatDateTime(s.at)}</span>{s.note && <p>{s.note}</p>}</li>)}</ol> : <p>No activity</p>}
       </Fold>
       {can('document.view') && <Fold title="Files"><RecordFiles object={object} id={id} label={label} /></Fold>}
       <section className="pg-fold"><button type="button" aria-expanded={history} onClick={() => setHistory(!history)}><b>Change history</b><span /><Icon name={history ? 'up' : 'down'} size={12} /></button>{history && <div><RecordHistory object={object} id={id} /></div>}</section>
-    </Folds>
+    </Folds></Panel>
   );
 }

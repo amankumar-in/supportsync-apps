@@ -1,14 +1,15 @@
-// How one test has moved over time: the chart of one person's measurements (ui/TimeChart), with the values in a table under it. Values that are not numbers stay in the table.
+// How one test has moved over time: the chart of one person's measurements (ui/TimeChart), with every value under it. A value that is not a number is not drawn.
 import { useQuery } from '@tanstack/react-query';
-import { Modal, Skeleton } from 'antd';
+import { Button, Modal, Skeleton } from 'antd';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
-import { DataTable } from '../../platform/DataTable';
 import { TimeChart } from '../../ui/TimeChart';
-import { StatusTag } from '../foster/CaseFrame';
+import { Nothing } from '../../ui/Page';
+import { line, Newest } from '../clinical/chart/kit';
+import { ResultFlag } from './results';
 
 interface Point { id: string; value: string; unit: string | null; reference_range: string | null; flag: string; day: string }
-/** A plain number only: "<5" and "positive" are shown in the table and not drawn. */
+/** A plain number only: "<5" and "positive" are listed and not drawn. */
 const numeric = (v: string) => (/^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : null);
 
 export function LabTrend({ memberId, test, onClose }: { memberId: string; test: string; onClose: () => void }) {
@@ -17,9 +18,9 @@ export function LabTrend({ memberId, test, onClose }: { memberId: string; test: 
   const points = rows.filter((r) => (r.unit ?? null) === unit).flatMap((r) => { const value = numeric(r.value); return value === null ? [] : [{ on: r.day, value }]; });
   return (
     <Modal open title={unit ? `${test}, ${unit}` : test} footer={null} width={640} onCancel={onClose}>
-      {q.isLoading ? <Skeleton active /> : <>
+      {q.isLoading ? <Skeleton active /> : q.error ? <Nothing title="The results could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : <>
         {points.length > 1 && <div className="ss-gap-bottom"><TimeChart label={`${test} over time`} height={200} words={(v) => String(Number(v.toFixed(2)))} lines={[{ name: unit ? `${test}, ${unit}` : test, points }]} /></div>}
-        <DataTable<Point> rowKey="id" size="small" opens={null} dataSource={[...rows].reverse()} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No results' }} columns={[{ title: 'Date', render: (_, r) => <strong>{formatDate(r.day)}</strong> }, { title: 'Result', render: (_, r) => [r.value, r.unit].filter(Boolean).join(' ') }, { title: 'Flag', render: (_, r) => <StatusTag list="lab_flag" value={r.flag} /> }, { title: 'Reference range', dataIndex: 'reference_range' }]} />
+        {rows.length ? <Newest label={`${test}, every result`} first={8} items={[...rows].reverse().map((r) => ({ key: r.id, day: r.day, past: true, title: <span className="mhl-name">{[r.value, r.unit].filter(Boolean).join(' ')}<ResultFlag flag={r.flag} /></span>, note: line(formatDate(r.day), r.reference_range && `normal ${r.reference_range}`) }))} /> : <p className="mhl-none">No results</p>}
       </>}
     </Modal>
   );

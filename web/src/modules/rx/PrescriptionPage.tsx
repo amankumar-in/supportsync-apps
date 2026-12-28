@@ -8,11 +8,14 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, download } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { memberWay } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
+import { useWayBack } from '../../lib/way-back';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side } from '../../ui/Page';
+import { Band } from '../../ui/Cards';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Panel } from '../../ui/Page';
 import { MemberFacts } from '../members/Head';
 import { RestrictedMatch } from '../security/RestrictedMatch';
 import { amountWords, ReasonDialog, RxStatus } from './parts';
@@ -25,9 +28,10 @@ type Open = 'approve' | 'edit' | 'return' | 'cancel' | 'fax' | 'pdmp' | 'favorit
 export function PrescriptionPage() {
   const { id = '' } = useParams(); const { option, can } = useMeta(); const { message, modal } = App.useApp(); const [open, setOpen] = useState<Open>(null);
   const q = useQuery({ queryKey: ['rx', 'one', id], queryFn: () => act<Detail>('get_prescription', { prescription_id: id }) });
-  const back = { to: '/prescriptions', label: 'Prescriptions' };
-  if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
-  if (!q.data) return <Page><Head title="Prescription" back={back} /><Nothing title="This prescription could not be opened" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></Page>;
+  const held = q.data; const who0 = held ? `${held.member.last_name}, ${held.member.first_name}` : null;
+  const back = useWayBack(held && can('member.view') ? memberWay(held.member.id, who0, 'medicines') : { to: '/prescriptions', label: 'Prescriptions' });
+  if (q.isLoading) return <Page cards><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (!q.data) return <Page cards><Head title="Prescription" back={back} /><Nothing title="This prescription could not be opened" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></Page>;
   const d = q.data; const r = d.record; const name = [r.name, r.strength].filter(Boolean).join(' '); const who = `${d.member.last_name}, ${d.member.first_name}`; const unit = option('med_unit', r.quantity_unit)?.label ?? '';
   const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); void message.success(done); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const print = () => void download(`/api/rx/prescriptions/${id}/pdf`).catch((e: unknown) => message.error(problem(e)));
@@ -45,50 +49,55 @@ export function PrescriptionPage() {
     historyItem('prescription', r.id),
     ...(d.can.cancel ? [{ type: 'divider' as const }, { key: 'cancel', label: 'Cancel prescription', danger: true, onClick: () => setOpen('cancel') }] : []),
   ];
+  // How it stands and whose step is next, in one line each.
+  const STAND: Record<string, [string, string]> = {
+    draft: ['This prescription is a draft', d.can.submit ? `${d.prescriber} approves it after you send it.` : 'Whoever prepared it sends it for approval.'], pending: d.can.approve ? ['This prescription needs your approval', d.blocked ? 'What is in the way stands above.' : 'Read it, and choose how it goes to the pharmacy.'] : ['Waiting for the prescriber', `${d.prescriber} approves it.`],
+    signed: ['Not at the pharmacy yet', 'The prescriber signs the printed copy by hand before it is handed over or faxed.'], error: ['The pharmacy did not receive it', String(r.transmission_error ?? '')],
+  };
+  const stand = STAND[String(r.status)] ?? ['The prescription is done', [d.pharmacy?.name, r.sent_at ? formatDateTime(r.sent_at) : null].filter(Boolean).join(', ') || 'It is on the medicine list of the member.'];
   const controlled = Boolean(r.controlled_schedule); const waiting = r.status === 'draft' || r.status === 'pending';
   return (
-    <Page>
-      <Head title={name} tab="Prescription" back={back} status={<RxStatus value={r.status} />} about={<span className="pg-who"><Link to={`/o/member/${d.member.id}?tab=chart-health`}>{who}</Link><MemberFacts id={d.member.id} /></span>}
-        actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={main.run}>{main.label}</Button>}</>} />
+    <Page cards>
+      <Head title={name} tab="Prescription" back={back} status={<RxStatus value={r.status} />} about={<span className="pg-who"><Link to={`/o/member/${d.member.id}?tab=medicines`}>{who}</Link><MemberFacts id={d.member.id} /></span>}
+        actions={<MoreActions items={menu} />} />
+      {!['cancelled'].includes(String(r.status)) && <Band calm={!main} mark={<Icon name={main ? 'signature' : waiting || r.status === 'signed' ? 'clock' : r.status === 'error' ? 'error' : 'ok'} size={24} />} title={stand[0]} actions={main ? <Button type="primary" onClick={main.run}>{main.label}</Button> : undefined}>{stand[1]}</Band>}
       {waiting && (!d.allergies.asked || d.allergies.by_hand) && <div className="md-line"><AllergyLine a={d.allergies} memberId={d.member.id} /></div>}
       <Notice of={[
-        r.status === 'error' && { tone: 'bad', title: 'The pharmacy did not receive this prescription.', why: String(r.transmission_error ?? '') },
         d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
         // One reason given for several warnings is said once, under the last of them.
         ...d.warnings.map((w, i, all) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: (w.reason ?? r.override_reason) && !all.slice(i + 1).some((x) => String(x.reason ?? r.override_reason) === String(w.reason ?? r.override_reason)) ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
-        r.status === 'signed' && { tone: 'warn', title: 'Not sent to the pharmacy yet.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },
       ]} />
       <Columns side={<>
-        <Side title="Pharmacy">{d.pharmacy ? <Facts items={[['Name', d.pharmacy.name], ['Address', [d.pharmacy.street, d.pharmacy.city, d.pharmacy.state, d.pharmacy.zip].filter(Boolean).join(', ')], d.pharmacy.phone && ['Phone', formatPhone(d.pharmacy.phone)], d.pharmacy.fax && ['Fax', formatPhone(d.pharmacy.fax)]]} /> : <Typography.Text type="secondary">No pharmacy</Typography.Text>}</Side>
-        {controlled && <Side title={d.pdmp_name || 'Prescription monitoring database'} extra={d.pdmp_url ? <a href={d.pdmp_url} target="_blank" rel="noreferrer noopener">Open database</a> : undefined}>
+        <Panel title="Pharmacy">{d.pharmacy ? <Facts items={[['Name', d.pharmacy.name], ['Address', [d.pharmacy.street, d.pharmacy.city, d.pharmacy.state, d.pharmacy.zip].filter(Boolean).join(', ')], d.pharmacy.phone && ['Phone', formatPhone(d.pharmacy.phone)], d.pharmacy.fax && ['Fax', formatPhone(d.pharmacy.fax)]]} /> : <Typography.Text type="secondary">No pharmacy</Typography.Text>}</Panel>
+        {controlled && <Panel title={d.pdmp_name || 'Prescription monitoring database'} extra={d.pdmp_url ? <a href={d.pdmp_url} target="_blank" rel="noreferrer noopener">Open database</a> : undefined}>
           {r.pdmp_checked_at ? <Facts items={[['Checked by', d.pdmp_checked_by], ['Date and time', formatDateTime(r.pdmp_checked_at)], Boolean(r.pdmp_note) && ['Note', String(r.pdmp_note)]]} /> : <Typography.Paragraph type="secondary">Not checked</Typography.Paragraph>}
           {d.can.pdmp && <Button data-saves onClick={() => setOpen('pdmp')}>Record check</Button>}
-        </Side>}
+        </Panel>}
       </>}>
-        <Section title="Prescription">
+        <Panel title="Prescription">
           <Facts items={[
             ['Directions', String(r.directions ?? '')], ['Quantity', amountWords(Number(r.quantity), unit)], ['Days’ supply', String(Number(r.days_supply))], ['Refills', String(Number(r.refills))],
             Boolean(r.daw) && ['Dispense as written', 'Yes'], Boolean(r.earliest_fill_on) && ['Earliest fill date', formatDate(r.earliest_fill_on)], Boolean(r.indication) && ['Reason for the medication', String(r.indication)],
             Boolean(r.pharmacy_note) && ['Note to the pharmacist', String(r.pharmacy_note)], Boolean(r.ingredients) && ['Ingredients', String(r.ingredients)], controlled && ['Controlled substance', option('med_schedule_class', r.controlled_schedule)?.label],
             Boolean(r.weight_lb) && ['Weight used', `${Number(r.weight_lb)} lb, ${formatDate(r.weight_on)}`], Boolean(r.sensitive) && ['Restricted', 'Yes'],
           ]} />
-        </Section>
-        <Section title="Prescriber">
+        </Panel>
+        <Panel title="Prescriber">
           <Facts items={[
             ['Prescriber', d.prescriber], Boolean(d.prepared_by) && ['Prepared by', d.prepared_by], Boolean(d.location) && ['Prescribing location', d.location],
             Boolean(r.approved_at) && ['Approved', `${d.approved_by} · ${formatDateTime(r.approved_at)}`], Boolean(r.dea_number) && ['DEA number used', String(r.dea_number)],
             Boolean(r.route_chosen) && ['Sent by', option('rx_route_chosen', r.route_chosen)?.label], Boolean(r.sent_at) && ['Sent on', formatDateTime(r.sent_at)], Boolean(r.sent_to) && ['Sent to', String(r.sent_to)], ['Number', String(r.number)],
             Boolean(d.replaces) && ['Replaces', <Link key="r" to={`/prescriptions/${d.replaces?.id}`}>{d.replaces?.number}</Link>], Boolean(d.request) && ['Pharmacy request', d.request?.number],
           ]} />
-        </Section>
-        {d.series.length > 1 && <Section title="Prescribed together">
+        </Panel>
+        {d.series.length > 1 && <Panel title="Prescribed together">
           <DataTable rowKey="id" dataSource={d.series} opens={{ to: (x) => (x.id === id ? null : `/prescriptions/${x.id}`) }} pagination={false} columns={[{ title: 'Number', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Earliest fill date', render: (_, x) => formatDate(x.earliest_fill_on) }, { title: 'Status', render: (_, x) => <RxStatus value={x.status} /> }]} />
-        </Section>}
-        <Section title="History">
+        </Panel>}
+        <Panel title="History">
           <DataTable rowKey="id" dataSource={d.events} opens={null} pagination={false} locale={{ emptyText: 'No history' }} columns={[{ title: 'Event', render: (_, x) => <strong>{x.label}</strong> }, { title: 'Details', dataIndex: 'detail' }, { title: 'Staff', dataIndex: 'user_name' }, { title: 'Date and time', render: (_, x) => formatDateTime(x.at) }]} />
-        </Section>
+        </Panel>
       </Columns>
       {open === 'edit' && <RxDrawer record={r} member={{ id: d.member.id, name: who }} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void q.refetch(); }} />}
       {open === 'approve' && <ApproveDialog d={d} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void q.refetch(); }} />}
