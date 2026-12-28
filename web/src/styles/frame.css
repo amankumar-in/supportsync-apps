@@ -351,6 +351,7 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
 @media (max-width: 600px) {
   .tk-run:has(> .tk-run-words) { flex-wrap: nowrap; align-items: flex-start; }
   .tk-run-words:not(.is-all) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .tk-run.is-news:has(> .tk-run-words) { flex-wrap: wrap; } .tk-run.is-news > .tk-run-words { flex-basis: 80%; } .tk-run.is-news > .tk-run-do { flex: 1 1 100%; align-items: center; justify-content: flex-end; }
   .tk-run-hide.ant-btn { width: var(--ss-32); padding: 0; border-color: transparent; background: none; box-shadow: none; }
   .tk-run-hide .ss-icon { display: inline-block; }
   .tk-run-hide > span:not(.ss-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -118,4 +118,4 @@
 .wf-saved { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
 .wf-saved-pages { margin-top: var(--ss-8); }
 .wf-saved-pages img { display: block; max-width: 100%; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); }
-@media (max-width: 600px) { .wf-checks > .wf-search { order: 1; flex: 1 1 0; width: auto; } .wf-checks > .ant-btn-primary { order: 2; } }
+@media (max-width: 600px) { .wf-checks > .wf-spacer { order: 1; flex: 0 0 100%; } .wf-checks.wf-filters > .wf-search { order: 2; flex: 1 1 0; width: auto; } .wf-checks > .ant-btn-primary { order: 3; } }
