@@ -1,0 +1,45 @@
+/* The page of a member: the head, the first place and small pieces of the others. The places are in places.css, cards and rows in page-cards.css. */
+/* The head on a warm tray, as Home greets: who this is, and what a person comes for. */
+.rc-placed > .pg-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-16) var(--ss-24); margin: 0 0 var(--ss-16); padding: var(--ss-20) var(--ss-24); border: 0; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: linear-gradient(160deg, var(--ss-coral-tint), var(--ss-warm)); }
+.rc-placed > .pg-head > .pg-head-main { flex: 1 1 24rem; min-width: 0; align-items: flex-start; }
+.rc-placed > .pg-head .pg-title > h1 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); overflow-wrap: anywhere; white-space: normal; }
+.rc-placed > .pg-head .pg-about { font-size: var(--ss-text-body); }
+.rc-placed > .pg-head > .pg-actions { display: flex; flex: none; align-items: center; gap: var(--ss-8); margin: 0; }
+:root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: 40px; padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: var(--ss-shadow-lift); }
+:root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) .ss-icon { color: var(--ss-coral-text); }
+/* The dots stand last. */
+.rc-placed > .pg-head > .pg-actions > .ant-btn-icon-only { order: 9; }
+.rc-placed .mh { display: grid; gap: var(--ss-4); }
+.rc-placed .mh p { margin-block: 0; }
+.rc-placed .mh-danger { width: fit-content; padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-bad-bg); }
+.rc-placed > .rc-notices { gap: var(--ss-12); margin-bottom: var(--ss-16); }
+
+.mb-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
+.mb-links { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); font-weight: 500; }
+.mb-none { margin: 0; padding: var(--ss-8) 0; color: var(--ant-color-text-secondary); }
+.mb-all { display: inline-block; padding-top: var(--ss-12); font-weight: 500; }
+.mb-mark { margin: calc(var(--ss-12) * -1) 0 0; padding-inline: var(--ss-4); }
+.mb-mark:empty { display: none; }
+.rc-placed .pg-facts dd a { color: var(--ss-ink); }
+.rc-placed .pg-facts dd a:hover { color: var(--ss-coral-text); }
+.rc-placed .pg-facts dd .is-late { color: var(--ss-bad); }
+.rc-placed .pg-side .pg-panel .cd-row { min-height: var(--ss-48); }
+
+/* Sticky notes: slips of the team on the first place. */
+.rc-placed .mb-sticky { padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-card); }
+
+@media (max-width: 900px) {
+  .rc-placed .mb-stack { gap: var(--ss-16); }
+  .rc-placed > .pg-head { padding: var(--ss-16); }
+}
+@media (max-width: 600px) {
+  .rc-placed > .pg-head { position: relative; margin-inline: 0; }
+  /* Three equal buttons with their words; the dots stand at the name. */
+  .rc-placed > .pg-head > .pg-actions { flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .rc-placed > .pg-head > .pg-actions > .ant-btn-icon-only { position: absolute; inset: var(--ss-12) var(--ss-12) auto auto; }
+  .rc-placed > .pg-head .pg-title { padding-inline-end: var(--ss-32); }
+  .rc-placed > .pg-head > .pg-actions :is(a, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
+  :root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { flex-direction: column; gap: 2px; height: auto; min-height: 60px; padding: var(--ss-8) var(--ss-4); border-radius: var(--ss-radius-card); font-size: var(--ss-text-small); white-space: normal; }
+  .rc-placed > .pg-head .mh-born-apart { display: none; }
+  .rc-placed > .pg-head .mh-danger { border-radius: var(--ss-radius); }
+}

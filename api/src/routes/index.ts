@@ -7,6 +7,7 @@ import { setupRoutes } from './setup.js';
 import { installCasework } from '../modules/casework/engine.js';
 import { installContactLog } from '../modules/casework/contact.js';
 import '../modules/casework/conference.js';
+import '../modules/casework/places.js';
 import '../modules/casework/caseload-actions.js';
 import '../modules/casework/overview.js';
 import '../modules/scheduling/safety.js';

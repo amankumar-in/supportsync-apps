@@ -1,34 +1,55 @@
-// The pages this person came through, so that "back" leads to where they came from. The names of records stay in memory, because they can be members.
-// A reload keeps the addresses, without what was searched for, and the titles of the browser tab, which never name a person.
+// Where a page belongs, and the pages this person came through. The way back goes one level up (docs/design-rules.md, "The way back"): from a form to the
+// place on the member that holds it, from there to the member's overview, from there to the list. It never swaps two pages for each other, because a level up is
+// always nearer to the list. When that page is in the history already, the way back goes to it there, so that a list still has its search and its place; when it is
+// not (a link in an email, a new tab), it opens in place of this page, so the browser's own button does not lead down again.
+// One exception, a work queue: whoever opened this page from a list of work to do goes back to that list. A queue has no way back of its own.
+// The names of records stay in memory, because they can be members. A reload keeps the addresses, without what was searched for.
 import { nameOf } from './title';
-interface Stop { path: string; url: string; label: string | null; /** Its entry in the browser's history, so that the way back can go back to it. */ at?: number }
-const entry = () => (window.history.state as { idx?: number } | null)?.idx;
-let stops: Stop[] = []; const names = new Map<string, string>(); const kinds = new Map<string, string>(); let read = false;
-const KEY = 'supportsync.trail'; const WORDS = ['q', 'f'];
-const withoutWords = (url: string) => { const [path, asked] = url.split('?'); const p = new URLSearchParams(asked); for (const k of WORDS) p.delete(k); return p.size ? `${path}?${p}` : path!; };
-function load(): void { if (read) return; read = true; try { const kept = JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as Stop[]; if (Array.isArray(kept)) stops = kept.filter((s) => typeof s?.path === 'string' && typeof s.url === 'string'); } catch { /* Nothing kept. */ } }
-function keep(): void { try { sessionStorage.setItem(KEY, JSON.stringify(stops.map((s) => ({ path: s.path, url: withoutWords(s.url), label: kinds.get(s.path) ?? nameOf(s.path) ?? s.label, at: s.at })))); } catch { /* Private browsing: kept until the page is reloaded. */ } }
-/** A page that is only a step on the way (a new record, a print view) is no place to go back to. */
-const PASSING = /\/(new|start|edit|print|packet|face-sheet|activity-print|notes-report)(\/|$)/;
 
-export function visit(path: string, search: string, label: string | null, replaced: boolean): void {
-  load(); const stop = { path, url: path + search, label, at: entry() }; const top = stops.at(-1);
-  if (top?.path === path) stops[stops.length - 1] = stop;
-  else if (stops.at(-2)?.path === path) { stops.pop(); stops[stops.length - 1] = stop; }
-  else { if (replaced) stops.pop(); if (stops.at(-1)?.path === path) stops.pop(); stops.push(stop); }
-  if (stops.length > 40) stops = stops.slice(-40);
-  keep();
+export interface Crumb { to: string; label: string }
+interface Stop { /** Its entry in the browser's history. */ at: number; path: string; url: string }
+const entry = () => (window.history.state as { idx?: number } | null)?.idx ?? 0;
+let stops: Stop[] = []; const names = new Map<string, string>(); const kinds = new Map<string, string>(); let read = false;
+const KEY = 'supportsync.trail'; const WORDS = ['q', 'f', 'find'];
+const withoutWords = (url: string) => { const [path, asked] = url.split('?'); const p = new URLSearchParams(asked); for (const k of WORDS) p.delete(k); return p.size ? `${path}?${p}` : path!; };
+function load(): void { if (read) return; read = true; try { const kept = JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as Stop[]; if (Array.isArray(kept)) stops = kept.filter((s) => typeof s?.path === 'string' && typeof s.url === 'string' && Number.isInteger(s.at)); } catch { /* Nothing kept. */ } }
+function keep(): void { try { sessionStorage.setItem(KEY, JSON.stringify(stops.map((s) => ({ ...s, url: withoutWords(s.url) })))); } catch { /* Private browsing: kept until the page is reloaded. */ } }
+
+/** A page is on screen. The list holds what stands before it in the browser's history, entry by entry, and nothing else: what was left with the way back is gone from it. */
+export function visit(path: string, search: string): void {
+  load(); const at = entry(); stops = stops.filter((s) => s.at < at); stops.push({ at, path, url: path + search }); if (stops.length > 60) stops = stops.slice(-60); keep();
 }
 /** What a page calls itself, such as the name of the record. */
 export const named = (path: string, name: string) => { names.set(path, name); };
+export const nameFor = (path: string): string | null => names.get(path) ?? null;
 /** What sort of record a page shows, such as "Contact": what is left of its name after a reload. */
 export const sortOf = (path: string, kind: string) => { kinds.set(path, kind); };
 export const forget = () => { stops = []; names.clear(); kinds.clear(); read = false; };
 /** Somebody signs in: the pages of whoever was here before are gone. */
 export const startOver = () => { forget(); try { sessionStorage.removeItem(KEY); } catch { /* Nothing kept. */ } };
-/** The page this person was on before this one. */
-export function cameFrom(path: string): { to: string; label: string; /** How many steps back in the browser's history it is, when it is. */ back?: number } | null {
-  load(); const last = stops.at(-1); const before = last?.path === path ? stops.slice(0, -1) : stops.at(-2)?.path === path ? stops.slice(0, -2) : stops;
-  for (const s of [...before].reverse()) { const label = names.get(s.path) ?? s.label; if (s.path !== path && label && !PASSING.test(s.path)) return { to: s.url, label, ...(s.at !== undefined && (entry() ?? 0) > s.at ? { back: (entry() ?? 0) - s.at } : {}) }; }
-  return null;
+
+/** Lists of work that people go through one by one: back from what was opened there is back to the list. None of them has a way back of its own. */
+const QUEUES: Array<[RegExp, string]> = [
+  [/^\/tasks$/, 'Tasks'], [/^\/inbox$/, 'Inbox'], [/^\/calendar$/, 'Calendar'], [/^\/authorizations$/, 'Authorizations'], [/^\/member-todos$/, 'Member to-dos'], [/^\/supervision$/, 'Supervision'],
+  [/^\/referrals$/, 'Referrals'], [/^\/referrals-out$/, 'Outgoing referrals'], [/^\/county-referrals$/, 'County referrals'], [/^\/notes$/, 'Notes'], [/^\/forms$/, 'Assessments'], [/^\/documents$/, 'Documents'], [/^\/documents\/prior-system$/, 'Prior system records'],
+  [/^\/orders$/, 'Orders'], [/^\/medications$/, 'Medications'], [/^\/prescriptions$/, 'Prescriptions'], [/^\/eligibility$/, 'Eligibility'], [/^\/clinical\/(outside-records|hospital-follow-ups|pregnancies)$/, 'Follow-up'], [/^\/duplicates$/, 'Duplicates'],
+  [/^\/compliance$/, 'Compliance'], [/^\/billing\/(charges|claims|follow-up|remittances|member-accounts|fixes)$/, 'Billing'], [/^\/member-groups\/[^/]+$/, 'Group'], [/^\/foster-care$/, 'Foster care'],
+];
+export const isQueue = (path: string) => QUEUES.some(([p]) => p.test(path));
+
+/** The part of an address that says which page it is: for a record with places (?tab=) the place counts, everything else (a search, a filter) is how the page was left. */
+const place = (url: string) => { const [path, asked] = url.split('?'); const p = new URLSearchParams(asked); return `${path}|${p.get('tab') ?? ''}|${p.get('sub') ?? ''}`; };
+const lists = (url: string) => !/[?&](tab|sub)=/.test(url);
+
+export interface Up extends Crumb { /** How many entries back in the browser's history the page stands, when it is there. */ back?: number; /** The person came from a list of work, which now stands in place of the page's parents. */ queue?: boolean }
+/** One level up from this page. `parent` is the page it belongs to. */
+export function levelUp(path: string, parent: Crumb): Up {
+  load(); const now = entry(); const before = stops.filter((s) => s.at < now);
+  // The entry before this page, past the other places of the same page.
+  const from = [...before].reverse().find((s) => s.path !== path);
+  if (from && isQueue(from.path) && from.path !== parent.to.split('?')[0]) return { to: from.url, label: names.get(from.path) ?? nameOf(from.path) ?? QUEUES.find(([p]) => p.test(from.path))![1], back: now - from.at, queue: true };
+  const want = place(parent.to); const [parentPath] = parent.to.split('?');
+  // A list is the same page whatever is searched or filtered in it. A record's overview is not the same page as one of its places.
+  const same = [...before].reverse().find((s) => s.path === parentPath && (/^\/o\/[^/]+\/[^/]+$/.test(parentPath!) || !lists(parent.to) ? place(s.url) === want : true));
+  return same ? { to: same.url, label: parent.label, back: now - same.at } : parent;
 }

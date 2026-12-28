@@ -64,11 +64,7 @@ export function StickyNotes({ memberId }: { memberId: string }) {
     </ul>
   );
 }
-export function AddStickyNote({ memberId }: { memberId: string }) {
-  const [open, setOpen] = useState(false);
-  return <><Button icon={<PushpinOutlined />} onClick={() => setOpen(true)}>Add sticky note</Button>{open && <StickyDialog memberId={memberId} onClose={() => setOpen(false)} />}</>;
-}
-function StickyDialog({ memberId, note, onClose }: { memberId: string; note?: Sticky; onClose: () => void }) {
+export function StickyDialog({ memberId, note, onClose }: { memberId: string; note?: Sticky; onClose: () => void }) {
   const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const { picklist } = useMeta();
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true);

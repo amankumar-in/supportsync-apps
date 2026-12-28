@@ -5,10 +5,9 @@ import { useSize } from './size';
 import { Drawer, Dropdown } from 'antd';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
-import { nameOf } from '../lib/title';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useScrollPlace } from '../lib/scroll';
-import { cameFrom, forget, visit } from '../lib/trail';
+import { forget, levelUp, nameFor, visit, type Crumb } from '../lib/trail';
 import { Notices, RestButton, useRest } from './Notices';
 import { Icon, type IconName } from './Icon';
 import '../styles/frame.css';
@@ -47,23 +46,28 @@ export function Kept({ children, auto }: { children: ReactNode; /** The page's o
   }, []);
   return <><span ref={place} hidden />{gone && slot && createPortal(<div className={auto ? 'fr-kept is-auto' : 'fr-kept'}><div className="fr-kept-line">{children}</div></div>, slot)}</>;
 }
-const Above = createContext<Array<{ to: string; label: string }>>([]);
-/** The way back from a record, shown in the top bar so that the title keeps its place. It leads to the page the person came from; `to` is for a page that was opened directly. */
-export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
-  const slot = useContext(BarSlot); const above = useContext(Above); const { pathname } = useLocation(); const navigate = useNavigate();
+const Above = createContext<Crumb[]>([]);
+/** The way back, shown in the top bar so that the title keeps its place: an arrow to the page this one belongs to (`to`), and the levels over it. The arrow and the last of the
+ *  levels are always the same page (lib/trail.ts), so nobody has to guess where it leads. `above` are levels of the record's own between the list and `to`; `onBack` is a step inside the page. */
+export function Back({ to, label, onBack, above: own }: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }) {
+  const slot = useContext(BarSlot); const menu = useContext(Above); const { pathname } = useLocation(); const navigate = useNavigate();
   if (!slot) return null;
-  const came = to && !onBack ? cameFrom(pathname) : null; const shown = came ?? { to, label };
-  const inside = <><Icon name="back" /><span>{shown.label}</span></>;
-  // Back to where the person came from goes back in the history: a list then stands where it was left, with its search and its page.
-  const steps_ = 'back' in shown ? shown.back : undefined; const go_ = (e: MouseEvent) => { if (!steps_ || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); void navigate(-steps_); };
-  const click = onBack ?? go_;
-  const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={click}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
-  // The parents of the page, from its area down. The way back stands first and may lead somewhere else: to where the person came from.
-  const steps = above.filter((s) => s.to !== pathname); const home = steps.some((s) => s.to === shown.to || s.label === shown.label);
-  // Where the person came from is one of the parents: the arrow alone goes back, and the parents stand in their order.
-  const arrow = home && steps.length > 1; const go = arrow && shown.to ? <Link to={shown.to} className="fr-back is-bare" onClick={click} aria-label={`Back to ${shown.label}`} title={`Back to ${shown.label}`}>{inside}</Link> : back;
-  return createPortal(<>{go}{steps.length > (home ? 1 : 0) && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.label}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
+  if (!to || onBack) return createPortal(<button type="button" className="fr-back" onClick={onBack}><Icon name="back" /><span>{label}</span></button>, slot);
+  const up = levelUp(pathname, { to, label });
+  // Back goes to that page where it stands in the browser's history, so that a list is as it was left. Where it does not stand there, it takes this page's place.
+  const go = (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); void (up.back ? navigate(-up.back) : navigate(up.to, { replace: true })); };
+  const named = (c: Crumb): Crumb => ({ ...c, label: (/^\/o\/member\/[^/?]+$/.test(c.to) && nameFor(c.to)) || c.label });
+  // The menu's own levels stand before a page that belongs to one of them; a record's chain begins at its own list.
+  const chain = up.queue ? [up] : own ? [...own, { to, label }] : [...menu.filter((s) => s.to !== pathname && s.to !== to && s.label !== label && !isRecord(to)), { to, label }];
+  const steps = chain.map(named); const last = steps.at(-1)!;
+  return createPortal(
+    <>
+      <Link to={up.to} className="fr-back is-bare" onClick={go} aria-label={`Back to ${last.label}`} title={`Back to ${last.label}`}><Icon name="back" /><span>{last.label}</span></Link>
+      <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s, i) => <li key={`${s.to}${s.label}`}><Link to={i === steps.length - 1 ? up.to : s.to} onClick={i === steps.length - 1 ? go : undefined}>{s.label}</Link></li>)}</ol></nav>
+    </>, slot);
 }
+/** Whether an address is one record's page: what stands over it is named by the record, not by the menu. */
+const isRecord = (to: string) => /^\/o\/[^/]+\/[^/?]+/.test(to);
 
 const shown = (area: MenuArea) => area.pages.filter((p) => !p.own);
 
@@ -221,9 +225,9 @@ function OneLine({ going }: { going: ReactNode }) {
 }
 
 export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
-  const { pathname, search: asked } = useLocation(); const how = useNavigationType();
-  const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
-  useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []); useScrollPlace();
+  const { pathname, search: asked, key: entry } = useLocation();
+  const at = menu.areas.find((a) => a.key === menu.area);
+  useEffect(() => { visit(pathname, asked); }, [pathname, asked, entry]); useEffect(() => forget, []); useScrollPlace();
   const above = menu.back ? [{ to: menu.areas[0]?.path ?? menu.back.to, label: menu.label }] : at ? [{ to: at.path, label: at.label }, ...at.pages.filter((p) => p.key === menu.page && !p.own).map((p) => ({ to: p.path, label: p.label }))] : [];
   const [slot, setSlot] = useState<HTMLElement | null>(null); const [keptSlot, setKeptSlot] = useState<HTMLElement | null>(null); const [actsSlot, setActsSlot] = useState<HTMLElement | null>(null); const [nameSlot, setNameSlot] = useState<HTMLElement | null>(null);
   // A page's actions stand in the bar while the bar is wide: a desktop, with the menu and the assistant as they are. Narrower, they stand in the page.

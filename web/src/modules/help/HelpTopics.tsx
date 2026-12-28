@@ -1,12 +1,12 @@
 // What stands in the Help panel. It holds the whole manual, so it loads when Help is opened.
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Button, Input, Typography } from 'antd';
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { articleFor, ARTICLES, searchHelp, type Article } from './articles';
+import { rich } from './rich';
 
-const rich = (t: string) => t.split(/\*\*(.+?)\*\*/).map((x, i) => (i % 2 ? <strong key={i}>{x}</strong> : <Fragment key={i}>{x}</Fragment>));
-export function HelpTopics({ pathname }: { pathname: string }) {
-  const [q, setQ] = useState(''); const [article, setArticle] = useState<Article | null>(() => articleFor(pathname, new URLSearchParams(window.location.search).get('view'), new URLSearchParams(window.location.search).get('tab'), new URLSearchParams(window.location.search).get('kind'))); const found = searchHelp(q); const areas = [...new Set(ARTICLES.map((a) => a.area))];
+export function HelpTopics({ pathname, topic }: { pathname: string; /** Opens at this topic (open-help.ts). */ topic?: string }) {
+  const [q, setQ] = useState(''); const [article, setArticle] = useState<Article | null>(() => ARTICLES.find((a) => a.id === topic) ?? articleFor(pathname, new URLSearchParams(window.location.search).get('view'), new URLSearchParams(window.location.search).get('tab'), new URLSearchParams(window.location.search).get('kind'))); const found = searchHelp(q); const areas = [...new Set(ARTICLES.map((a) => a.area))];
   return (
     <>
       <Input.Search allowClear placeholder="Search help" aria-label="Search help" value={q} onChange={(e) => { setQ(e.target.value); setArticle(null); }} />

@@ -6,19 +6,21 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { setPageTitle } from '../lib/title';
-import { named } from '../lib/trail';
+import { named, type Crumb } from '../lib/trail';
 import { ActsSlot, Back, Kept } from './Frame';
 import { useHeadingLevel } from './heading';
 import { Icon, type IconName } from './Icon';
 import { useSize } from './size';
 import { GroupsEdit, Reading } from './reading';
+import '../styles/page-cards.css';
 
 export { Back };
 
 /** The page itself: one white sheet. `fill` is the canvas layout: it runs to the edge of the window. `open` is a page made of panels (Home, a person, a visit):
  *  the panels are the sheets and stand on the paper, so each kind of thing has its own ground (Shopify: content in cards, nothing but the title on the background). */
-export function Page({ children, className, fill, open }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean }) {
-  return <div className={[fill ? 'pg-fill' : open ? 'ss-page pg-open' : 'ss-page', className].filter(Boolean).join(' ')}>{children}</div>;
+/** `cards`: its parts stand as white cards on a quiet ground (ui/Cards.tsx), the newest look, which every page gets when it is redone. */
+export function Page({ children, className, fill, open, cards }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean; cards?: boolean }) {
+  return <div className={[fill ? 'pg-fill' : open || cards ? 'ss-page pg-open' : 'ss-page', cards && 'pg-cards', className].filter(Boolean).join(' ')}>{children}</div>;
 }
 
 /** One panel of an open page: a title, perhaps one quiet control at its right, and its content. `flush`: rows run from edge to edge. On a phone a panel runs from edge to edge of the screen. */
@@ -35,13 +37,13 @@ export const TitleMark = createContext<((title: string) => ReactNode) | null>(nu
  *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person).
  *  `reach` is the one action that must stay within reach on a phone while the person writes (signing a note): there it stands in the top bar, above the keyboard,
  *  and the page leaves it out of `actions`. */
-export function Head({ title: given, status, about, actions, back, photo, tab, reach }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string; reach?: ReactNode }) {
+export function Head({ title: given, status, about, actions, back, photo, tab, reach, stay }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }; photo?: ReactNode; tab?: string; reach?: ReactNode; /** The actions belong to the head itself (a person's: call, message, add) and stand in it at every width. */ stay?: boolean }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const mark = useContext(TitleMark);
   const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
   useLayoutEffect(() => { setOwn(Boolean(self.current?.closest('.ant-drawer, .ant-modal'))); }, []);
   useEffect(() => { setTight(0); }, [bar.width]);
-  const up = Boolean(actions && bar.el && !own && tight < 2);
+  const up = Boolean(actions && bar.el && !own && !stay && tight < 2);
   // What does not fit beside the search: first the buttons that are not the main one go into the dots, and only if that is not enough
   // do the actions go back to the page, until the bar changes its width.
   useLayoutEffect(() => {

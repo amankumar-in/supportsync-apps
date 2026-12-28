@@ -10,17 +10,18 @@ confirmations, the empty page, the long page, the page that could not load. On w
 | Layout | For | Good example |
 | --- | --- | --- |
 | List | Many records of one kind, or a work queue | `platform/ObjectListPage.tsx`, `clinical/supervision/ReviewQueue.tsx` |
-| Record | One thing with facts, history and actions: `Page`, `Head`, `Columns` | `members/CaseOverview.tsx`, `intake/ReferralPage.tsx` |
+| Record | One thing with facts, history and actions: `Page`, `Head`, `Columns` | `intake/ReferralPage.tsx` |
+| A person | A record with many parts: its places in a list at the left (section 15) | `platform/Places.tsx`, `members/index.tsx` |
 | Document | Something that is written, read and signed | `clinical/careplan/PlanView.tsx` |
 | Canvas | Calendar, inbox, board: `Page fill` | `messaging/InboxPage.tsx` |
 | Form in a side panel | Creating or changing a record | `platform/RecordForm.tsx` |
 
 Never cards inside cards, a grid of cards where a table belongs, a row of number tiles over a list that shows the same counts in its tabs, or a dashboard on a record.
 
-On a phone, content sits straight on the page: no card or box around a whole screen's content.
+On a phone, content sits straight on the page: no card or box around a whole screen's content. A page of cards (section 14) keeps its cards at every width, because there the card is what sets one part apart from the next.
 
 ## 2. The frame
-1. The way back (`Head back`) is in the top bar. The title never moves.
+1. The way back (`Head back`) is in the top bar and follows section 16. The title never moves.
 2. Title, then one status, then one line of facts about it. On every screen about a member: name, date of birth, allergies (`MemberFacts`).
 3. Actions at the right edge: at most one other button, then the **one solid button: the real next step** for this person now, then `…`, which closes the row. Nothing to do means no solid button.
 4. No sentence that explains what the page is for. Help does that.
@@ -107,8 +108,33 @@ Headings name the thing ("Payments"), not the feature ("Payment management").
 - No access: say it, and who can give it. Do not show a button that is refused afterwards; leave it out, or turn it off with the reason when others on the team can do it.
 
 ## 13. What we decided against
-Floating action buttons. A right column on a list. Sticky footers with buttons (the head has them). Tabs inside tabs. Accordions with everything closed. Icons without words, except in the top bar, the text toolbar and `…`.
+Floating action buttons. A right column on a list. Sticky footers with buttons (the head has them). Tabs inside tabs. Tabs on a member. Accordions with everything closed. Icons without words, except in the top bar, the text toolbar and `…`.
 Green banners. Colored side stripes. Capitals for labels. Popups on arrival. Boxes that repeat the status. "View" and "Open" buttons in rows. Tooltips that carry something a person needs.
+
+## 14. A page of cards
+The newest look, first drawn for Home, the comprehensive assessment, the care plan draft and the member website. A page that is redone takes it; an older look of a part is not carried over, it is replaced by the piece below that does the same job.
+- `Page cards`: a quiet ground, each part a white `Panel` with a short display title and at most one quiet control at its right. A card never stands in a card: inside one there are rows (`Rows`), facts, or a table.
+- **One coral band** (`Band`) where there is one thing to do now, with its one button. When nothing waits, or the step is somebody else's, the pale one (`calm`). Never two, and no other solid button in view beside it.
+- What comes next stands on the pale tint (`Rows` with `next`, `Path` with `now`). Color says where to look, so it stands on one row and not on all.
+- `Rows`: a sign, a face or the day (`Leaf`), the name, one line, how it stands, an arrow when it opens. `Path`: the steps of one thing in their order. `Chips`: what a list can show, with counts. `Picks`: two to four large answers. `Ring`: so many of so many.
+- **Something was finished** gets `Finished`: what it was, the one thing that usually comes next, other likely steps, the way back. Nobody is left on the form they just signed.
+- Parts with nothing on file stand together in one card (`Nones`), each with the button that adds the first. An empty part always says how to fill it.
+- Never a page of only gray lines, nor several amber boxes under each other: what waits is a word beside its place, a row, or one notice.
+
+## 15. A person
+A member has eighteen places (`lib/member-places.ts`): Overview; Assessments, Care plan, Notes, Calls and contacts, Tasks, Referrals out, Visits, Messages; Health record, Medicines, Orders and results; Coverage, Authorization, Charges and payments; Documents, Details and family, Case and history.
+- They stand in a list at the left, always in view, on a phone behind one line that names the place that is open. Each says in a word how it stands ("In progress", "1 late", "Until Jun 3"); a place without news says nothing. The words come from the server in one answer (`casework/places.ts`), and only what the person may see has one.
+- **A place is one page**: its title, the round help button, and its own main button at the right (`PlaceActions`). What people come for stands on it; what is looked at seldom is a row at its end that opens alone.
+- **From any place to any work in one press**: the head keeps Log a call, Message and Add (everything that can be added, with a search) on every place. A window that adds something has an address (`?add=allergy`, `lib/asked.ts`), so a menu, a task or an email can open it.
+- What can harm somebody (allergies, a safety hold, danger) is in the head on every place. What is in the way of the case is one notice on the Overview.
+- The help of a place (`help/place-help.ts`) says what it is in one sentence, at most three steps, and what its difficult words mean. A difficult word on the page itself is a `Term`.
+- A record type about a member names its place in `lib/member-places.ts`, or its page goes back to the Overview.
+
+## 16. The way back
+- **The arrow goes one level up, always to the same page**: a part to its place, a place to the Overview, the Overview to Members; a consent to Documents, a note to Notes. The trail beside it shows the levels and each can be pressed.
+- When that page is in the browser's history the arrow goes back to it, with its place on the page and its filters. When it is not (a link from an email) the arrow opens it in place of this one. So two pages never lead to each other in a circle.
+- A page opened from a work queue (Tasks, the Inbox, a list of approvals) goes back to that queue, because the next piece of work is there.
+- A page gives its parent with `useWayBack(parent)` or `belongsTo(record, can, object)`. It never calls `navigate(-1)` for a Back button.
 
 ## Checking a page
 ```bash

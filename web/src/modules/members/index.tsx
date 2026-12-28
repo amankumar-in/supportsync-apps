@@ -5,7 +5,7 @@ import type { RecordRow } from '../../lib/types';
 import { TraineeDisclosure } from '../workforce/people/TraineeDisclosure';
 import { DeathNotice } from './DeathNotice';
 import { later, lazy } from '../../lib/ahead';
-import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerListSwitch, registerModule, registerMovedTabs, registerPartGlance, registerRecordExtras, registerRecordLayout, registerRelatedScope, registerTabsLeftOut } from '../registry';
+import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerListSwitch, registerModule, registerMovedTabs, registerRecordExtras, registerRecordLayout, registerRelatedScope, registerTabsLeftOut } from '../registry';
 import { MemberListScope, useNarrowed } from './ListCase';
 import { MemberListSwitch } from './ListSwitch';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
@@ -14,15 +14,19 @@ import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
 import { ConfidentialAddressActions } from './ConfidentialAddress';
 import { MemberNotice } from './MemberNotice';
+import './places';
 import { Waitlist } from './Waitlist';
 import { useNextStep } from './next-step';
 import '../../styles/members.css';
 import '../../styles/relationships.css';
+import '../../styles/member.css';
 import { EligibilityMarker } from '../eligibility/Marker';
-import { registerSectionAction } from '../registry';
+import { registerSectionAction, type RecordGroup } from '../registry';
+import { MEMBER_PLACES, type MemberPlace } from '../../lib/member-places';
+import type { IconName } from '../../ui/Icon';
 import { CopyFromMember } from './CopyFromMember';
 
-const CaseOverview = later(() => import('./CaseOverview'), 'CaseOverview');
+const CaseOverview = later(() => import('./Overview'), 'CaseOverview'); const AtAGlance = later(() => import('./Overview'), 'AtAGlance', true);
 const CareGaps = later(() => import('../quality/CareGaps'), 'CareGaps');
 const CareTeam = later(() => import('./CaseOverview'), 'CareTeam');
 const CasePart = later(() => import('./CasePart'), 'CasePart');
@@ -31,9 +35,6 @@ const RenewalRules = later(() => import('./RenewalRules'), 'RenewalRules');
 const CoverageAuthorizations = later(() => import('./CoverageAuthorizations'), 'CoverageAuthorizations');
 const Openings = later(() => import('./Openings'), 'Openings');
 const RelationshipsTab = later(() => import('./RelationshipsTab'), 'RelationshipsTab'); const MayTell = later(() => import('./RelationshipsTab'), 'MayTell', true);
-
-// The short form of each part on the person's tabs (./glances.tsx).
-for (const [part, name] of [['chart-care-plan', 'CarePlanGlance'], ['chart-notes', 'NotesGlance'], ['chart-assessments', 'AssessmentsGlance'], ['rel-task-member_id', 'TasksGlance'], ['chart-referrals', 'ReferralsOutGlance'], ['rel-outreach_attempt-member_id', 'ContactsGlance'], ['chart-consents', 'ConsentsGlance'], ['relationships', 'FamilyGlance'], ['rel-member_address-member_id', 'AddressesGlance'], ['rel-referral-member_id', 'IncomingReferralsGlance']] as const) registerPartGlance('member', part, later(() => import('./glances'), name));
 
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
 registerModule({ routes: [
@@ -64,29 +65,40 @@ registerRecordExtras('authorization', (record) => ({ head: { status: <Authorizat
 
 registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs: [{ key: 'renewal', label: 'Renewal packet', ownWork: true, children: <RenewalRules payer={record} /> }] } : {}));
 registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
-registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), side: record.case_stages ? <CareTeam member={record} /> : undefined, actions: <ConfidentialAddressActions member={record} />, banner: <><MemberCrisis memberId={record.id} hold={Boolean(record.safety_hold)} /><p><EligibilityMarker memberId={record.id} bannerSays /></p><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(record.case_stages && can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CasePart member={record} part="workflow" /> }, { key: 'case-program', label: 'Program', children: <CasePart member={record} part="program" /> }, { key: 'case-details', label: 'Case details', children: <CasePart member={record} part="details" /> }] : []), ...(can('authorization.view') ? [{ key: 'case-authorization', label: 'Current authorization', children: <CasePart member={record} part="authorization" /> }] : []), ...(record.case_stages && can('plan_form.view') ? [{ key: 'case-forms', label: 'Plan forms', children: <CasePart member={record} part="forms" /> }] : []), { key: 'care-gaps', label: 'Care gaps', children: <CareGaps memberId={String(record.id)} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
+registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), side: <><AtAGlance member={record} /><p className="mb-mark"><EligibilityMarker memberId={record.id} bannerSays /></p>{Boolean(record.case_stages) && <CareTeam member={record} />}</>, actions: <ConfidentialAddressActions member={record} />, banner: <><MemberCrisis memberId={record.id} hold={Boolean(record.safety_hold)} /><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(record.case_stages && can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CasePart member={record} part="workflow" /> }, { key: 'case-program', label: 'Program', children: <CasePart member={record} part="program" /> }, { key: 'case-details', label: 'Case details', children: <CasePart member={record} part="details" /> }] : []), ...(can('authorization.view') ? [{ key: 'case-authorization', label: 'Current authorization', children: <CasePart member={record} part="authorization" /> }] : []), ...(record.case_stages && can('plan_form.view') ? [{ key: 'case-forms', label: 'Plan forms', children: <CasePart member={record} part="forms" /> }] : []), { key: 'care-gaps', label: 'Care gaps', children: <CareGaps memberId={String(record.id)} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
 registerRelatedScope('member', ({ recordId, other, children }) => <MemberListScope memberId={recordId} other={other}>{children}</MemberListScope>, useNarrowed);
 /** Whether this person opens the member of a case: only then do the case's lists stand on the member's page for them. */
 const useOpensMember = (episode: RecordRow | undefined) => { const id = episode?.member_id ? String(episode.member_id) : ''; return Boolean(useRecord('member', id).data); };
 // The case's own record keeps what only it has (all fields, workflow, program, consents, transitions, files, history). Its lists stand on the member, narrowed to the case.
 registerTabsLeftOut('episode', ['appointments', ...['outreach_attempt', 'authorization', 'note', 'task', 'care_plan', 'form_response', 'plan_form', 'referral', 'referral_out', 'service_line'].map((o) => `rel-${o}-episode_id`)], useOpensMember);
-// Old names of tabs and places on a member's page, and where each stands now.
+// Old names of tabs and places on a member's page, and where each stands now. A name of a part (?tab=chart-notes) needs no line here: it opens the place that holds the part (platform/Places.tsx).
 registerMovedTabs('member', {
-  'case#authorization': 'case-authorization', 'case#plan-forms': 'case-forms', authorization: 'case-authorization', authorizations: 'rel-authorization-member_id', 'plan-forms': 'case-forms',
-  consents: 'chart-consents', 'care-plan': 'chart-care-plan', notes: 'chart-notes', assessments: 'chart-assessments', referrals: 'chart-referrals', summary: 'chart-summary', medications: 'med-record',
-  contacts: 'relationships', tasks: 'rel-task-member_id', cases: 'rel-episode-member_id', workflow: 'case-workflow', program: 'case-program', profile: 'record', chart: 'health',
+  'case#authorization': 'authorization', 'case#plan-forms': 'case-forms', authorizations: 'rel-authorization-member_id', 'plan-forms': 'case-forms',
+  consents: 'chart-consents', summary: 'chart-summary', medications: 'med-record', contacts: 'relationships', cases: 'rel-episode-member_id', workflow: 'case-workflow', program: 'case-program',
+  care: 'overview', schedule: 'visits', profile: 'person', record: 'person', chart: 'health', more: 'story',
 });
+// The places of a person (lib/member-places.ts has their names and what else belongs to each; docs/design-rules.md, "A person"): eighteen, always in view at the left with a word on how each stands,
+// so nobody has to guess which of eight tabs holds a thing. A part named in `show` stands on its place; the others are rows at its end.
+const place = (key: MemberPlace, icon: IconName, tabs: string[], show: NonNullable<RecordGroup['show']>, labels: Record<string, string> = {}, section?: string): RecordGroup => ({ key, label: MEMBER_PLACES[key], icon, tabs, show, labels, section });
+const CARE = 'Care'; const HEALTH = 'Health'; const MONEY = 'Coverage and money'; const PAPERS = 'Person and papers';
 registerRecordLayout('member', [
-  // One page for a person (docs/design-rules.md, "A person"): eight tabs in one row. Overview is a page of its own (`lead`): the next step and the facts of the day, then the
-  // activity (which has its own search and filter) and the workflow, closed. The program's own work, the case's details and the timeline over all records stand under Care. A part belongs to one tab.
-  { key: 'overview', label: 'Overview', lead: true, tabs: ['case', 'case-workflow'], labels: { case: 'Case' } },
-  { key: 'care', label: 'Care', tabs: ['rel-task-member_id', 'chart-care-plan', 'chart-notes', 'chart-assessments', 'chart-referrals', 'rel-outreach_attempt-member_id', 'care-gaps', 'case-program', 'case-details', 'timeline', 'rel-episode-member_id', 'foster'], open: { 'care-gaps': 'bare' }, labels: { timeline: 'Timeline', 'rel-episode-member_id': 'All cases', 'chart-assessments': 'Assessments', 'rel-outreach_attempt-member_id': 'Contacts', 'chart-referrals': 'Outgoing referrals' } },
-  { key: 'health', label: 'Health', tabs: ['chart-health', 'med-record', 'orders', 'outside-records', 'chart-summary'], open: { 'chart-health': 'bare' }, labels: { 'chart-summary': 'One-page health summary' } },
-  { key: 'schedule', label: 'Visits', tabs: ['appointments'] },
-  { key: 'coverage', label: 'Coverage and billing', tabs: ['eligibility', 'case-authorization', 'rel-authorization-member_id', 'case-forms', 'billing'], open: { eligibility: 'titled', 'case-authorization': 'bare', 'case-forms': 'bare' }, labels: { eligibility: 'Coverage', 'case-authorization': 'Authorization', 'rel-authorization-member_id': 'All authorizations', billing: 'Charges and claims' } },
-  { key: 'documents', label: 'Documents', tabs: ['chart-consents', 'rel-document-member_id', 'prior-records'], open: { 'rel-document-member_id': 'titled' } },
-  { key: 'messages', label: 'Messages', tabs: ['messages'] },
-  { key: 'record', label: 'Profile', tabs: ['details', 'relationships', 'rel-member_address-member_id', 'member-app', 'rel-referral-member_id'], open: { details: 'bare' }, labels: { 'rel-referral-member_id': 'Incoming referrals', 'rel-member_address-member_id': 'Other addresses' } },
-  { key: 'more', label: 'Record', menu: true, tabs: ['history', 'openings', 'compliance'], labels: { history: 'History', openings: 'Who opened this record', compliance: 'Compliance' } },
+  place('overview', 'home', ['case', 'case-workflow'], { case: 'bare' }, { 'case-workflow': 'Steps of the workflow' }),
+  place('assessments', 'assessment', ['chart-assessments'], { 'chart-assessments': 'bare' }, {}, CARE),
+  place('care-plan', 'target', ['chart-care-plan', 'care-gaps'], { 'chart-care-plan': 'bare', 'care-gaps': 'bare' }, { 'care-gaps': 'Care gaps' }, CARE),
+  place('notes', 'note', ['chart-notes'], { 'chart-notes': 'bare' }, {}, CARE),
+  place('calls', 'phone', ['rel-outreach_attempt-member_id'], { 'rel-outreach_attempt-member_id': 'bare' }, {}, CARE),
+  place('tasks', 'tasks', ['rel-task-member_id'], { 'rel-task-member_id': 'bare' }, {}, CARE),
+  place('referrals', 'referrals', ['chart-referrals'], { 'chart-referrals': 'bare' }, {}, CARE),
+  place('visits', 'calendar', ['appointments'], { appointments: 'bare' }, {}, CARE),
+  place('messages', 'chat', ['messages'], { messages: 'bare' }, {}, CARE),
+  place('health', 'heart', ['chart-health', 'outside-records', 'chart-summary'], { 'chart-health': 'bare' }, { 'outside-records': 'Records from other places', 'chart-summary': 'One-page health summary' }, HEALTH),
+  place('medicines', 'pill', ['med-record'], { 'med-record': 'bare' }, {}, HEALTH),
+  place('orders', 'flask', ['orders'], { orders: 'bare' }, {}, HEALTH),
+  place('coverage', 'shield', ['eligibility'], { eligibility: 'bare' }, {}, MONEY),
+  place('authorization', 'seal', ['case-authorization', 'case-forms', 'rel-authorization-member_id'], { 'case-authorization': 'bare', 'case-forms': 'bare' }, { 'rel-authorization-member_id': 'All authorizations', 'case-forms': 'Forms of the health plan' }, MONEY),
+  place('charges', 'billing', ['billing'], { billing: 'bare' }, {}, MONEY),
+  place('documents', 'documents', ['chart-consents', 'rel-document-member_id', 'prior-records'], { 'chart-consents': 'bare', 'rel-document-member_id': 'card' }, { 'rel-document-member_id': 'Files' }, PAPERS),
+  place('person', 'person', ['relationships', 'details', 'member-app', 'rel-member_address-member_id'], { relationships: 'bare', details: 'bare', 'member-app': 'bare' }, { 'rel-member_address-member_id': 'Other addresses' }, PAPERS),
+  place('story', 'briefcase', ['case-program', 'case-details', 'timeline', 'activity', 'rel-episode-member_id', 'foster', 'rel-referral-member_id', 'history', 'openings', 'compliance'], { 'case-program': 'bare' }, { 'case-program': 'The program’s work', 'case-details': 'Dates and details of the case', timeline: 'Timeline of all records', 'rel-episode-member_id': 'All cases', 'rel-referral-member_id': 'Incoming referrals', history: 'Changes to this record', openings: 'Who opened this record', compliance: 'Records requests, complaints and incidents' }, PAPERS),
 ]);

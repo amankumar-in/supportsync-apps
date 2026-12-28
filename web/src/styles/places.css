@@ -1,0 +1,40 @@
+/* The places of a record (platform/Places.tsx), after the topics of the assessment (.iv-topics and .iv-top in styles/interview.css). */
+.plc { display: grid; grid-template-columns: var(--ss-places) minmax(0, 1fr); gap: var(--ss-24); align-items: start; scroll-margin-top: calc(var(--ss-top) + var(--ss-8)); }
+.plc-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100dvh - var(--ss-top) - var(--ss-32)); overflow-y: auto; scrollbar-width: thin; }
+.plc-list { display: grid; gap: var(--ss-16); }
+.plc-list h3 { margin: 0; padding: 0 var(--ss-12) var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
+.plc-list ul { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.plc-list a { display: flex; align-items: center; gap: var(--ss-12); min-height: 36px; box-sizing: border-box; padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius); color: var(--ss-ink); line-height: 1.3; }
+.plc-list a:hover { background: var(--ss-selected); color: var(--ss-ink); text-decoration: none; }
+.plc-list a > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
+.plc-list a > span { flex: 1; min-width: 0; }
+.plc-list a[aria-current] { background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: 600; }
+.plc-list a[aria-current] > .ss-icon { color: var(--ss-coral); }
+.plc em { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+:is(.plc, .plc-sheet) em.is-late { color: var(--ss-bad); font-weight: 600; }
+:is(.plc, .plc-sheet) em.is-warn { color: var(--ss-warn); font-weight: 600; }
+:is(.plc, .plc-sheet) em.is-new { color: var(--ss-coral-text); font-weight: 600; }
+.plc-sheet em { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-style: normal; font-weight: 500; }
+.plc-sheet .plc-list a { min-height: var(--ss-48); }
+
+.plc-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); min-width: 0; }
+.plc-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); min-height: 40px; }
+.plc-head h2 { margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 700; letter-spacing: var(--ss-tight-title, -0.02em); outline: 0; }
+/* The first place needs no words over it: the person's name is its title. A screen reader still hears where it is. */
+.plc-head.is-first { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+.plc-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-inline-start: auto; }
+.plc-do:empty { display: none; }
+.plc-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
+.plc-part { min-width: 0; scroll-margin-top: calc(var(--ss-top) + var(--ss-16)); }
+.plc-part:empty { display: none; }
+/* Several cards of one part stand as far apart as the parts. */
+.plc-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
+.plc-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 296px); gap: var(--ss-24); align-items: start; }
+
+.plc-now { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-48); box-sizing: border-box; padding: 0 var(--ss-16); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; text-align: start; box-shadow: var(--ss-shadow-lift); cursor: pointer; }
+.plc-now > .ss-icon { flex: none; color: var(--ss-coral); }
+.plc-now > strong { font-size: var(--ss-text-section); font-weight: 600; }
+.plc-now > span { display: flex; align-items: center; gap: var(--ss-4); margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+@media (max-width: 1220px) { .plc-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .plc { grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); } .plc-parts, .plc-stack, .plc-two { gap: var(--ss-16); } }
+@media print { .plc-side, .plc-now, .plc-do { display: none; } .plc { display: block; } }

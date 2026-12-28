@@ -1,9 +1,9 @@
 // The head of a member's record. Under the name, at every size: date of birth, allergies, and what must not be missed (safety, an
-// interpreter, alerts from screenings, a recent hospital stay). Beside it: tasks, a contact, a note. Everything else is in the menu.
+// interpreter, alerts from screenings, a recent hospital stay). Under or beside it: a call, a message, and Add with everything else.
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Popover, Tooltip } from 'antd';
 import { useContext, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { count } from '../eligibility/shared';
 import { flagWords } from '../clinical/shared';
@@ -17,12 +17,12 @@ import { Status, TitleMark, type Situation } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
-import { MemberTodos } from '../tasks/MemberTodos';
 import { later } from '../../lib/ahead';
 import { useCase } from './case';
-import { MemberCoverageFacts } from './CoverageFacts';
 import { Dial } from '../../platform/Dial';
-import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
+import { MemberPhoto, StickyDialog, useAlerts } from './ChartNotes';
+import { AddMenu } from './AddMenu';
+import { memberAddress } from '../../lib/member-places';
 import { ContactDialog } from './ContactDialog';
 import { MemberSummary } from './MemberSummary';
 import { allergyName, allergyWords } from '../../lib/allergy-words';
@@ -71,14 +71,14 @@ const recorded = (at?: { by: string | null; on: string }) => (at ? `Recorded ${f
 function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
-  const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
+  const ep = useCase(member.id).data?.episode;
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
   const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
   const age = chart?.member.age ?? null; const allergies = chart?.allergies;
   const safety = (member.safety_flags as string[] | null | undefined) ?? []; const primary = chart?.problems.primary;
-  const stage = ep ? label('episode_stage', ep.stage) : null; const speaks = [member.spoken_language && member.spoken_language !== 'english' ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ');
+  const speaks = [member.spoken_language && member.spoken_language !== 'english' ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ');
   // Three lines, each of its own kind (athenaOne's chart banner, Attio's record on a phone): who this is, how to reach and talk with them, and what can harm somebody.
   // Only harm is red, in plain words and said once; work that waits stands in the notice under the head, not here.
   const talk = safety.filter((f) => TALK.includes(f)).map((f) => (label('safety_flag', f) ?? flagWords(f)).toLowerCase());
@@ -103,7 +103,6 @@ function About({ member }: { member: RecordRow }) {
     <div className="mh" role="group" aria-label="Member summary">
       <KeptMember member={member} />
       <p className="mh-id">
-        {ep && <span className="mh-case"><b>{String(episode?._labels?.program_id ?? 'Case')}</b>{stage ? `, ${stage.toLowerCase()}` : ''}</span>}
         {member.date_of_birth ? <span>{age !== null ? <>{ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}</span> : <span>No date of birth</span>}
         {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
         {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
@@ -129,7 +128,7 @@ function About({ member }: { member: RecordRow }) {
               {allergies?.list.map((a, i) => <li key={`a${i}`}><b>{allergyName(a)}</b>{a.reaction ? String(a.reaction) : 'Allergy'}{a.created_at ? `, recorded ${formatDate(String(a.created_at).slice(0, 10))}${a._labels?.created_by ? ` by ${a._labels.created_by}` : ''}` : ''}</li>)}
             </ul>
             {rules && <p>{rules}</p>}
-            <Link to={`/o/member/${member.id}?tab=details`}>Safety section</Link>
+            <Link to={memberAddress(String(member.id), 'person', 'details')}>Safety section</Link>
           </div>
         }>
           <button type="button" className="mh-danger" aria-label={`Safety: ${harm.join(', ')}. Show details`}><Icon name="warning" />{harm.map((h) => <span key={h}>{h}</span>)}</button>
@@ -189,51 +188,48 @@ export function MemberFacts({ id }: { id: string }) {
   );
 }
 
+/** What a person comes for most, on every place of the member: a call, a message, and everything else behind Add. Each carries its word, also on a phone. */
 function Buttons({ member }: { member: RecordRow }) {
-  const { can } = useMeta(); const client = useQueryClient(); const ep = useCase(member.id).data?.episode;
-  // A workflow step opens the log here with ?contact=1.
-  const contactName = ep && !['referral', 'outreach'].includes(ep.stage) ? 'Log contact' : 'Log outreach attempt';
-  const [contact, setContact] = useState(() => new URLSearchParams(window.location.search).get('contact') === '1');
-  // The old address of the chart search opens it here with ?find=<words>.
-  const [find, setFind] = useState<string | null>(() => { const f = new URLSearchParams(window.location.search).get('find'); return f === null ? null : f === '1' ? '' : f; });
+  const { can } = useMeta(); const client = useQueryClient(); const ep = useCase(member.id).data?.episode; const name = String(member.preferred_name || member.first_name || member._name || 'this member');
+  // Links and tasks open the log with ?contact=1 and the search with ?find=<words>, also while the member already stands open.
+  const [asked, setAsked] = useSearchParams(); const drop = (key: string) => setAsked((was) => { const next = new URLSearchParams(was); next.delete(key); return next; }, { replace: true });
+  const [own, setOwn] = useState<null | 'contact' | 'task' | 'sticky' | 'stay'>(null); const add = asked.get('add'); const open = own ?? (asked.get('contact') === '1' || add === 'contact' ? 'contact' : add === 'task' && asked.get('tab') !== 'tasks' ? 'task' : null); const find = asked.get('find');
+  const close = () => { setOwn(null); for (const k of ['contact', 'add']) if (asked.has(k)) drop(k); }; const done = () => { close(); void client.invalidateQueries({ queryKey: ['case', member.id] }); };
+  const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
   return (
     <>
-      <MemberTodos memberId={member.id} memberName={String(member.first_name ?? member._name ?? 'this member')} />
-      {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} onClick={() => setContact(true)}>{contactName}</Button>}
-      {/* The sign for a message stands only where a message may be written: not for a member who takes no texts or for whom a text is unsafe. Messages stays a tab. */}
-      {can('conversation.view') && member.unsafe_to_text !== true && member.ok_text !== false && <Link className="mh-talk" to={`/o/member/${member.id}?tab=messages`}><Button icon={<Icon name="chat" />} aria-label="Message" /></Link>}
-      {can('note.create') && <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button type="primary" icon={<Icon name="note" />}>Write note</Button></Link>}
-      <Button className="mh-find" icon={<Icon name="search" />} aria-label="Search chart" title="Search chart" onClick={() => setFind('')} />
-      {find !== null && <ChartSearchDrawer id={member.id} first={find} onClose={() => setFind(null)} />}
-      {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
+      {can('outreach_attempt.create') && <Button icon={<Icon name="phone" />} onClick={() => setOwn('contact')}>Log a call</Button>}
+      {/* The button for a message stands only where a message may be written: not for a member who takes no texts or for whom a text is unsafe. The place Messages stays. */}
+      {can('conversation.view') && member.unsafe_to_text !== true && member.ok_text !== false && <Link to={`${memberAddress(String(member.id), 'messages')}&add=message`}><Button icon={<Icon name="chat" />}>Message</Button></Link>}
+      <AddMenu member={member} name={name} on={setOwn} />
+      {find !== null && <ChartSearchDrawer id={member.id} first={find === '1' ? '' : find} onClose={() => drop('find')} />}
+      {open === 'contact' && <ContactDialog memberId={member.id} onClose={(logged) => (logged ? done() : close())} />}
+      {open === 'task' && <RecordForm object="task" open defaults={{ ...base, status: 'open' }} title="New task" onClose={close} onSaved={done} />}
+      {open === 'stay' && <RecordForm object="transition_event" open defaults={{ member_id: member.id }} title="Record a hospital stay" onClose={close} onSaved={done} />}
+      {open === 'sticky' && <StickyDialog memberId={String(member.id)} onClose={close} />}
     </>
   );
 }
 
 function Folded({ member }: { member: RecordRow }) {
-  const { can } = useMeta(); const client = useQueryClient(); const ep = useCase(member.id).data?.episode;
-  const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
-  const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
-  // On a phone the top right holds the dots, the call, the message and the note, so the star stands under the dots, as on a list.
+  const { can } = useMeta(); const ep = useCase(member.id).data?.episode; const [, setAsked] = useSearchParams();
+  // On a phone the star stands under the dots, as on a list.
   const star = useContext(TitleMark); const phone = useSize() === 'phone';
   return (
     <>
-      <Link to={`/o/member/${member.id}/search`}><Button icon={<Icon name="search" />}>Search chart</Button></Link>
-      {can('task.create') && <Button icon={<Icon name="tasks" />} onClick={() => setForm({ object: 'task', defaults: { ...base, status: 'open' }, title: 'New task' })}>New task</Button>}
-      <Link to={`/referrals-out?new=1&member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<Icon name="referrals" />}>Refer out</Button></Link>
-      {can('transition_event.create') && <Button data-saves icon={<Icon name="swap" />} onClick={() => setForm({ object: 'transition_event', defaults: { member_id: member.id }, title: 'Record transition' })}>Record transition</Button>}
+      <Button icon={<Icon name="search" />} onClick={() => setAsked((was) => { const next = new URLSearchParams(was); next.set('find', '1'); return next; }, { replace: true })}>Search chart</Button>
       {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>Close case</Button></Link>}
       {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>{ep.stage === 'closing' ? 'Continue closing' : 'Closing summary'}</Button></Link>}
-      <AddStickyNote memberId={member.id} />
       {phone && star && <div className="ls-star">{star(String(member._name ?? 'Member'))}<span>Favorite</span></div>}
-      {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
   );
 }
 
+/** Where the member stands, beside the name: the program and how far ("Enrolled in ECM"), or that they are inactive, since when and why. */
 function Standing({ member }: { member: RecordRow }) {
-  // An active member with a case says so in the line under the name ("enrolled"); only another state gets the mark.
-  const { option } = useMeta(); if (!member.status || (member.status === 'active' && member.case_stages)) return null;
+  const { can } = useMeta(); const ep = useCase(member.id).data?.episode; const program = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data?._labels?.program_id;
+  const { option } = useMeta(); if (ep && member.status !== 'inactive' && member.status !== 'deceased') { const stage = option('episode_stage', ep.stage)?.label ?? ep.stage; return <Status tone={ep.stage === 'enrolled' ? 'good' : ep.stage === 'closing' ? 'warn' : 'info'}>{program ? (ep.stage === 'enrolled' ? `Enrolled in ${String(program)}` : `${stage}, ${String(program)}`) : stage}</Status>; }
+  if (!member.status) return null;
   // Somebody inactive says since when and why, here where it is asked.
   const why = member.status === 'inactive' && member.inactive_reason ? option('member_inactive_reason', String(member.inactive_reason))?.label : null;
   const since = member.status === 'inactive' && member.inactive_on ? ` since ${formatDate(member.inactive_on)}` : '';
@@ -246,5 +242,5 @@ const said = (member: RecordRow) => [member.preferred_name || member.first_name,
 export const memberHead = (member: RecordRow): RecordHead => ({
   story: 'timeline',
   title: said(member),
-  shown: ['number', 'phone', 'care_manager_id', 'spoken_language', 'written_language', 'interpreter_needed', 'preferred_contact', 'best_time', 'sex_at_birth', 'pronouns', 'safety_flags', 'primary_payer', 'programs', 'case_stages', 'contact_overdue_days'], facts: <MemberCoverageFacts member={member} />, photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
+  shown: ['number', 'phone', 'care_manager_id', 'spoken_language', 'written_language', 'interpreter_needed', 'preferred_contact', 'best_time', 'sex_at_birth', 'pronouns', 'safety_flags', 'primary_payer', 'programs', 'case_stages', 'contact_overdue_days'], photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
 });

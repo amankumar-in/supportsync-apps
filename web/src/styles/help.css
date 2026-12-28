@@ -11,3 +11,12 @@
 /* Settings is also in the account menu; on a phone the search box needs the room. */
 @media (max-width: 480px) { .ss-header-settings { display: none; } }
 @media print { .hp-drawer { display: none; } }
+/* The short help of a place, beside its title. */
+.hp-ask.ant-btn { color: var(--ant-color-text-secondary); }
+.hp-place { display: grid; gap: var(--ss-12); max-width: 22rem; line-height: 1.5; }
+.hp-place p { margin: 0; }
+.hp-place ol { display: grid; gap: var(--ss-8); margin: 0; padding-inline-start: var(--ss-20); }
+.hp-place dl { display: grid; gap: var(--ss-8); margin: 0; padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
+.hp-place dt { color: var(--ss-ink); font-weight: 600; }
+.hp-place dd { margin: 0; }
+.hp-place > .ant-btn { justify-self: start; padding: 0; }

@@ -1,0 +1,96 @@
+// A record with many parts (a person): its places in a list at the left, each with its sign and, beside its name, how it stands ("3 of 8", "1 late"). One press goes from any place to any
+// other, and the list never leaves while a place is open. On a phone the place stands as one line over the page, and a press on it opens the whole list from the bottom.
+// Drawn after the topics of the comprehensive assessment (modules/clinical/interview/Interview.tsx) and, for the counts beside the names, a contact in Zoho CRM.
+import { Drawer } from 'antd';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
+import type { RecordRow } from '../lib/types';
+import { placeStatesOf, type PlaceState, type PlaceStates, type RecordGroup } from '../modules/registry';
+import { PlaceHelp } from '../modules/help/PlaceHelp';
+import { Rows } from '../ui/Cards';
+import { Icon } from '../ui/Icon';
+import { Columns, Nothing, Panel } from '../ui/Page';
+import { useSize } from '../ui/size';
+import '../styles/places.css';
+
+export interface PlacePart { key: string; label: ReactNode; children: ReactNode }
+export interface Place extends RecordGroup { items: PlacePart[] }
+
+/** What stands on the page for an address: the place, and the part of it that is open alone. An old address names a part (?tab=chart-notes) or a part of a place (?sub=): both lead to the place that holds it now. */
+export function placeAsked(places: Place[], tab: string | null, sub: string | null): { place: Place; alone: PlacePart | null; at: string | null } {
+  const holds = (part: string | null) => places.find((p) => p.items.some((i) => i.key === part));
+  const byName = places.find((p) => p.key === tab); const place = (sub && !byName?.items.some((i) => i.key === sub) ? holds(sub) : undefined) ?? byName ?? holds(tab) ?? places[0]!;
+  const part = [sub, tab === place.key ? null : tab].find((k) => k && place.items.some((i) => i.key === k)) ?? null;
+  const item = place.items.find((i) => i.key === part) ?? null;
+  return { place, at: part, alone: item && !place.show?.[item.key] && place.items.length > 1 ? item : null };
+}
+/** The address of a place, or of one part of it. The chosen case stays with the person from place to place; everything else of the old address belonged to the place it named. */
+export const placeHref = (path: string, asked: URLSearchParams, place: Place, first: boolean, part?: string) => {
+  const next = new URLSearchParams(); if (!first || part) next.set('tab', place.key); if (part) next.set('sub', part); const kept = asked.get('case'); if (kept) next.set('case', kept); return next.size ? `${path}?${next}` : path;
+};
+
+const Doing = createContext<HTMLElement | null>(null);
+/** The buttons of the place that is open, beside its title: the main one last. A part of the place puts them there from wherever it stands. */
+export function PlaceActions({ children }: { children: ReactNode }) { const slot = useContext(Doing); return slot ? createPortal(children, slot) : null; }
+/** Whether this part stands in a place of a record: its title and its buttons are then drawn by the place. */
+export const useInPlace = () => useContext(Doing) !== null;
+
+const State = ({ s }: { s?: PlaceState }) => (s ? <em className={s.tone ? `is-${s.tone}` : undefined}>{s.words}</em> : null);
+
+function List({ places, at, states, href, onGo, name }: { places: Place[]; at: Place; states: Record<string, PlaceState | undefined>; href: (p: Place) => string; onGo?: () => void; name: string }) {
+  const groups = places.reduce<Array<{ title: string; places: Place[] }>>((all, p) => { const title = p.section ?? ''; const last = all.at(-1); if (last && last.title === title) last.places.push(p); else all.push({ title, places: [p] }); return all; }, []);
+  return (
+    <nav className="plc-list" aria-label={`Places of ${name}`}>
+      {groups.map((g) => (
+        <section key={g.title || 'first'}>
+          {g.title && <h3>{g.title}</h3>}
+          <ul>{g.places.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p.key === at.key ? 'page' : undefined} onClick={onGo}><Icon name={p.icon ?? 'file'} size={16} on={p.key === at.key} /><span>{p.label}</span><State s={states[p.key]} /></Link></li>)}</ul>
+        </section>
+      ))}
+    </nav>
+  );
+}
+
+export function Places({ object, record, places, tab, sub, side, name }: { object: string; record: RecordRow; places: Place[]; tab: string | null; sub: string | null; /** What stands beside the first place. */ side?: ReactNode; /** Whose places they are. */ name: string }) {
+  const useStates = placeStatesOf(object); const states: PlaceStates = useStates(record); const phone = ['phone', 'upright'].includes(useSize());
+  const { pathname, key } = useLocation(); const [params] = useSearchParams(); const how = useNavigationType(); const [open, setOpen] = useState(false); const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const { place, alone, at } = placeAsked(places, tab, sub); const first = place === places[0]; const href = (p: Place, part?: string) => placeHref(pathname, params, p, p === places[0], part);
+  // Going from place to place: the new one begins at its top and a screen reader hears its name. Coming back leaves the page where it was.
+  const title = useRef<HTMLHeadingElement>(null); const shown = useRef(`${place.key}|${alone?.key ?? ''}`); const now = `${place.key}|${alone?.key ?? ''}`; const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (shown.current === now) return; shown.current = now; if (how === 'POP') return;
+    const el = top.current; if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); title.current?.focus({ preventScroll: true });
+  }, [now, how, key]);
+  // A link to one part that stands on the place brings it into view while what stands over it still loads, until the person moves.
+  useEffect(() => {
+    if (!at || alone) return undefined; const id = `part-${at}`; if (place.items[0]?.key === at) return undefined; const go = () => document.getElementById(id)?.scrollIntoView({ block: 'start' }); go();
+    const watch = new ResizeObserver(go); if (top.current) watch.observe(top.current); const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']; const stop = () => { watch.disconnect(); window.clearTimeout(timer); for (const e of events) window.removeEventListener(e, stop); };
+    const timer = window.setTimeout(stop, 3000); for (const e of events) window.addEventListener(e, stop, { passive: true }); return stop;
+  }, [at, alone, place]);
+  const rest = alone ? [] : place.items.filter((i) => !place.show?.[i.key] && place.items.length > 1);
+  const body = alone ? <Shown item={alone} as={place.show?.[alone.key] ?? 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] ?? 'bare'} alone={place.items.length === 1} />);
+  const list = <List places={places} at={place} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1;
+  return (
+    <div className="plc" ref={top}>
+      {phone
+        ? <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={place.icon ?? 'file'} size={20} on /><strong>{place.label}</strong><State s={states[place.key]} /><span>{where} of {places.length}<Icon name="down" size={12} /></span></button>
+        : <aside className="plc-side">{list}</aside>}
+      {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
+      <Doing value={slot}>
+        <div className="plc-main">
+          <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
+            <h2 ref={title} tabIndex={-1}>{alone ? alone.label : place.label}</h2>
+            {!alone && <PlaceHelp object={object} place={place.key} />}
+            <div ref={setSlot} className="plc-do" />
+          </header>
+          {first && !alone && side ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
+          {!body && !rest.length && <Nothing title="Nothing here" />}
+        </div>
+      </Doing>
+    </div>
+  );
+}
+function Shown({ item, as, alone }: { item: PlacePart; as: 'bare' | 'card'; alone?: boolean }) {
+  return <div id={`part-${item.key}`} className="plc-part">{as === 'card' ? <Panel title={alone ? undefined : item.label}>{item.children}</Panel> : item.children}</div>;
+}

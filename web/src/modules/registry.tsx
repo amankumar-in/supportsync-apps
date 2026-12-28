@@ -4,6 +4,7 @@ import type { FormInstance } from 'antd';
 import { Fragment } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 import type { FilterSet, ObjectDef } from '../lib/types';
+import type { IconName } from '../ui/Icon';
 
 export interface ModuleRoute { path: string; element: LazyExoticComponent<ComponentType> | ComponentType }
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; /** Stands in the right column, above the activity. */ side?: ReactNode }
@@ -46,7 +47,8 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
 /** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */
-export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string>; /** Looked at seldom: its parts open from the menu of the head, and it has no tab until one is open. */ menu?: boolean; /** Its first part is the page itself, without a box; the others follow it closed. */ lead?: boolean; /** Parts that stand in full on their tab (platform/TabParts.tsx): `titled` gets the part's name over it, `bare` has a title of its own. The others show in short form, or as a line that opens them. */ open?: Record<string, 'titled' | 'bare'> }
+export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string>; /** Looked at seldom: its parts open from the menu of the head, and it has no tab until one is open. */ menu?: boolean; /** Its first part is the page itself, without a box; the others follow it closed. */ lead?: boolean; /** Parts that stand in full on their tab (platform/TabParts.tsx): `titled` gets the part's name over it, `bare` has a title of its own. The others show in short form, or as a line that opens them. */ open?: Record<string, 'titled' | 'bare'>;
+  /** The group is a place in the list at the left of the record (platform/Places.tsx): its sign, the heading it stands under, and which of its parts stand on it: `bare` draws its own cards, `card` gets one with the part's name. The other parts are rows at its end that open alone. */ icon?: IconName; section?: string; show?: Record<string, 'bare' | 'card'> }
 const recordLayouts = new Map<string, RecordGroup[]>();
 /** Around each general list of related records on a record page: a choice above it and more filters (the member's lists follow the chosen case). */
 export type RelatedScope = (props: { recordId: string; other: ObjectDef; children: (more: { within: FilterSet[]; defaults: Record<string, unknown> }) => ReactNode }) => ReactNode;
@@ -63,6 +65,12 @@ export function registerTabsLeftOut(object: string, keys: string[], useWhen: (re
 const never = () => false;
 export function useTabsLeftOut(object: string, record: import('../lib/types').RecordRow | undefined): string[] { const rule = tabsLeftOut.get(object); const yes = (rule?.useWhen ?? never)(record); return rule && yes ? rule.keys : []; }
 export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
+/** How each place of a record stands, in a word beside its name: "3 of 8", "1 late". The hook asks once for all of them; a place without a word says nothing. */
+export interface PlaceState { words: string; tone?: 'late' | 'warn' | 'new' }
+export type PlaceStates = Record<string, PlaceState | undefined>;
+const placeStates = new Map<string, (record: import('../lib/types').RecordRow) => PlaceStates>(); const noStates = () => ({});
+export const registerPlaceStates = (object: string, use: (record: import('../lib/types').RecordRow) => PlaceStates) => { placeStates.set(object, use); };
+export const placeStatesOf = (object: string) => placeStates.get(object) ?? noStates;
 /** A part of a record's tab in short form: its newest rows, one action and the way to all of it (`all`). */
 export type PartGlance = ComponentType<{ record: import('../lib/types').RecordRow; all: string }>;
 const glances = new Map<string, PartGlance>();

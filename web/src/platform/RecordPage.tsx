@@ -41,6 +41,8 @@ import { isFilled, RecordDetails, Stamps } from './RecordDetails';
 import { RecordForm } from './RecordForm';
 import { OrRestricted } from '../modules/security/RestrictedRecords';
 import { TabParts } from './TabParts';
+import { placeAsked, Places, type Place } from './Places';
+import { memberAddress } from '../lib/member-places';
 
 
 export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
@@ -139,7 +141,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const [searchParams, setSearchParams] = useSearchParams();
   // Without a tab in the address a record opens on its first tab, where the next step stands. Only coming back to the same record opens the tab used last.
   // An old name of a tab, or a place inside one (workflow steps: …#authorization), opens the tab that holds it now.
-  const [kept, keep] = usePreference<string>(`tab:${object}`); const named = tabAsked(object, searchParams.get('tab'), useLocation().hash, searchParams.get('group')); const [lastId, lastTab, lastSub] = named ? [] : (kept ?? '').split('|'); const same = lastId === id;
+  const [kept, keep] = usePreference<string>(`tab:${object}`); const named = tabAsked(object, searchParams.get('tab'), useLocation().hash, searchParams.get('group')); const placedLayout = Boolean(layoutFor(object)?.some((g) => g.icon)); /* A record with places opens on its first one, also when it is opened again: the way up from a place leads there. */ const [lastId, lastTab, lastSub] = named || placedLayout ? [] : (kept ?? '').split('|'); const same = lastId === id;
   const tabKey = named ?? ((same && lastTab) || null); const sub = tabAsked(object, searchParams.get('sub'), '', null) ?? ((same && lastSub) || null);
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
@@ -198,7 +200,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const labels = record._labels as Record<string, string | null> | undefined; const person = object !== 'member' && number && record._name === number ? labels?.member_id : null;
   const layout = layoutFor(object); const leads = Boolean(layout?.some((g) => g.lead));
   // A general record (Folk on desktop, Attio on a phone): its facts in a narrow column that stays, the work around it in the wide part. A page that leads its own first tab (a member) keeps its own order.
-  const whole = !leads;
+  const placed = placedLayout; const whole = !leads && !placed;
   const typeField = whole ? def.fields.find((f) => f.key === 'type' && f.type === 'picklist' && isFilled(record, f)) : undefined; const statusField = whole ? def.fields.find((f) => f.key === 'status' && f.type === 'picklist' && f.key !== def.stageField && isFilled(record, f)) : undefined;
   const inHead = [def.nameField, ...(own ? own.shown ?? [] : [typeField?.key, statusField?.key])].filter((k): k is string => Boolean(k));
   const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
@@ -250,6 +252,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
     { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
   ];
+  if (placed) items.push({ key: 'activity', label: 'Activity and comments', children: <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" /> });
   // A tab of the page's own that lists a kind of record carries its count, like the general ones.
   items.forEach((item, at) => { const kind = Object.keys(OWN_TAB).find((k) => OWN_TAB[k] === item.key); const rel = kind ? def.related?.find((r) => r.object === kind) : undefined; const n = rel ? counts.data?.counts[`${rel.object}.${rel.field}`] : 0; if (n) items[at] = { ...item, label: <span>{item.label}<Count n={n} /></span> }; });
   // Under the name: the ways to reach this person or place that work for it, never a dead one.
@@ -279,11 +282,15 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   ) : null;
   // What is looked at seldom (history, who opened the record) opens from the menu of the head and has no tab until it is open.
   const seldom = (layout ?? []).filter((g) => g.menu).flatMap((g) => g.tabs.filter((k) => items.some((i) => i.key === k)).map((k) => ({ key: `tab-${k}`, icon: <Icon name="list" />, label: g.labels?.[k] ?? items.find((i) => i.key === k)!.label, onClick: () => setTab(g.key, k) })));
+  const places: Place[] = placed ? layout!.map((g) => ({ ...g, items: g.tabs.map((k) => items.find((i) => i.key === k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length) : [];
+  const stands = placed ? placeAsked(places, tabKey, sub) : null; const nameNow = own?.title || String(record._name ?? ''); const listAbove = { to: listPath(def), label: def.plural }; const home = { to: `/o/${object}/${id}`, label: nameNow };
+  // Up from a part to its place, from the place to the overview, from there to the list.
+  const back = !stands ? belongsTo(record, can, object) ?? listAbove : stands.alone ? { to: object === 'member' ? memberAddress(id, stands.place.key as Parameters<typeof memberAddress>[1]) : `/o/${object}/${id}?tab=${stands.place.key}`, label: stands.place.label, above: [listAbove, home] } : stands.place !== places[0] ? { ...home, above: [listAbove] } : { ...listAbove, above: [] };
   return (
-    <div className={`ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
+    <div className={placed ? 'ss-page pg-open pg-cards rc-placed' : `ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
       {inError.dialog}
-      <Head
-        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && !(whole && phone) && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
+      <Head stay={placed}
+        back={back} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && !(whole && phone) && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
         about={own ? <>{own.about}{reach}</> : (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? <>{whose}<span>{`${def.label} ${number}`}</span></> : <>{whose}{whole && phone && statusField && <span><FieldValue field={statusField} record={record} /></span>}{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
         actions={(
           <>
@@ -309,6 +316,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         )}
       />
       {extra.banner && <div className="rc-notices">{extra.banner}</div>}
+      {placed ? <Places object={object} record={record} places={places} tab={tabKey} sub={sub} name={nameNow} side={<>{own?.facts}{extra.side}</>} /> :
       <Columns side={whole ? (phone ? null : <>{facts}{own?.facts}{extra.side}</>) : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}
@@ -319,7 +327,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       )}>
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} note={own?.stageNote} />}
         <GroupedTabs record={record} object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" /> : undefined} />
-      </Columns>
+      </Columns>}
       <Modal title="Record information" open={info} onCancel={() => setInfo(false)} footer={null}><Stamps record={record} /></Modal>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
       <RecordForm object={object} open={editOpen && canEdit} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
