@@ -54,9 +54,8 @@
   .lk .cd-chips { margin-bottom: var(--ss-12); }
   .lk-card .lk-bar { gap: 0; min-height: var(--ss-48); margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16) var(--ss-4); }
   .lk-bar > .lk-search { min-height: var(--ss-touch); }
-  .lk-card .lk-bar:has(> .pg-choose) { flex-wrap: wrap; padding-bottom: var(--ss-12); }
-  .lk-card .lk-bar:has(> .pg-choose) > :is(.lk-search, .pg-choose) { flex: 1 0 100%; }
-  :root:root .lk-bar > .pg-choose { display: flex; margin-inline-end: var(--ss-12); }
+  .lk-card .lk-bar:has(> .pg-choose) { flex-wrap: wrap; padding-inline-end: var(--ss-16); padding-bottom: var(--ss-12); }
+  .lk-card .lk-bar > .pg-choose { flex: 1 0 100%; }
   .lk-bar > .pg-choose > .ant-radio-button-wrapper { flex: 1; text-align: center; }
 
   /* A row is one block: the face, the name with the call at its right, and under it, as wide as the card, what to do next and how the case stands. */

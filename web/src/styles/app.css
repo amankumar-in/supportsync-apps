@@ -289,7 +289,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .fl-picks > div > .ant-select { width: 100%; min-width: 0; }
 :root:root .fl-picks .ss-states { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 2px; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
 :root:root:root .fl-picks .ss-states > .ant-radio-button-wrapper { min-height: 28px; height: 28px; padding: 0 var(--ss-4); border: 0; background: none; line-height: 28px; text-align: center; font-size: var(--ss-text-small); }
-:root:root:root .fl-picks .ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(24, 33, 47, 0.12); }
+:root:root:root .fl-picks .ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: 600; box-shadow: var(--ss-shadow-card); }
 .fl-panel .ss-filter-builder.is-panel { width: 100%; max-width: 100%; gap: var(--ss-12); }
 .fl-picks + .ss-filter-builder.is-panel { padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
 /* One more filter: its field, then how and what, with the bin at the end of the first line. */

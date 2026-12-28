@@ -41,7 +41,7 @@
 /* A choice of two or three about the whole list is one control: a track with the chosen word on it, never a second row of pills. */
 :root:root .pg-cards .pg-choose.ss-states { display: inline-flex; gap: 2px; margin: 0; padding: 3px; border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
 :root:root .pg-cards .pg-choose.ss-states > .ant-radio-button-wrapper { height: 34px; border: 0 !important; background: none; color: var(--ant-color-text-secondary); }
-:root:root .pg-cards .pg-choose.ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: 0 1px 2px rgba(24, 33, 47, 0.12); }
+:root:root .pg-cards .pg-choose.ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-shadow-card); }
 .pg-cards .ss-view-tabs { margin-bottom: var(--ss-8); }
 /* A name is ink in every list of people; the row says that it opens. */
 .pg-cards .lk-words > strong a:not(:hover) { color: var(--ss-ink); }

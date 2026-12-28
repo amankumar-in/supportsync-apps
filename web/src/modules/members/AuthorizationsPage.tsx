@@ -73,6 +73,7 @@ export function AuthorizationsPage() {
       <Panel className="lk-card">
         <div className="ss-list-toolbar lk-bar">
           <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder="Member, payer or number" aria-label="Search authorizations" value={q} onChange={(e) => setQ(e.target.value)} />
+          <span className="ls-sort-slot" />
           {show !== 'file' && <Choose view label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'Everyone’s' }, { value: 'mine', label: 'My members' }]} />}
         </div>
         {work.error && show !== 'file' ? <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void work.refetch()}>Try again</Button>}>{said(work.error)}</Nothing> : show === 'file' ? <PlanFileAuthorizations find={find} /> : show === 'outside' ? (

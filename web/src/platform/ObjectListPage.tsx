@@ -503,7 +503,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
         <span className="ls-sort-slot" />
         {columnsDrop}{inName && more}
       </div>
-      {added.length > 0 && match === 'and' && <div className="ls-set"><LookFilters def={def} filters={added} onOff={(f) => put(filters.filter((x) => x !== f))} />{shownCount > 1 && <Button type="link" onClick={clear}>Clear filters</Button>}</div>}
+      {added.some(filterIsComplete) && match === 'and' && <div className="ls-set"><LookFilters def={def} filters={added.filter(filterIsComplete)} onOff={(f) => put(filters.filter((x) => x !== f))} />{shownCount > 1 && <Button type="link" onClick={clear}>Clear filters</Button>}</div>}
     </>
   );
   const nothing = look?.chips.find((c) => c.view === viewId)?.none;

@@ -53,7 +53,7 @@ export function LookPicks({ picks, filters, onChange, first, last }: { picks: Lo
 export function LookFilters({ def, filters, onOff }: { def: ObjectDef; filters: Filter[]; onOff: (filter: Filter) => void }) {
   const { meta, option } = useMeta(); const field = (key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
   const said = (f: Filter) => {
-    const d = field(f.field); if (!d) return null; const words = f.value === undefined ? [] : [f.value].flat().map((x) => (d.type === 'picklist' ? option(d.picklist, String(x))?.label ?? String(x) : d.type === 'user' ? (x === 'me' ? 'Me' : x === 'my_team' ? 'My team' : meta.people.find((p) => p.id === x)?.name ?? null) : d.type === 'boolean' ? (String(x) === 'true' ? 'Yes' : 'No') : null));
+    const d = field(f.field); if (!d) return null; const words = f.value === undefined ? [] : [f.value].flat().map((x) => (d.type === 'picklist' ? option(d.picklist, String(x))?.label ?? String(x) : d.type === 'user' ? (x === 'me' ? 'Me' : x === 'my_team' ? 'My team' : meta.people.find((p) => p.id === x)?.name ?? null) : d.type === 'boolean' ? (String(x) === 'true' ? 'Yes' : 'No') : d.type === 'text' ? String(x) : null));
     return words.length && words.every(Boolean) && ['in', 'eq', 'contains'].includes(f.op) ? `${d.label}: ${words.join(', ')}` : d.label;
   };
   return <>{filters.map((f, i) => { const words = said(f); return words && <span key={`${f.field}${i}`} className="ls-chip">{words}<Button type="text" size="small" icon={<Icon name="close" size={12} />} aria-label={`Remove filter ${words}`} onClick={() => onOff(f)} /></span>; })}</>;
