@@ -1,7 +1,7 @@
 // Referral inbox (research CM-S03; flow steps a_recv, a_import, a_manual, a_inbox in docs/ehr-flow.md). One shared
 // inbox for every entry route, laid out like Front's shared inboxes: views with their counts on the left, the
 // queue as a table with age, owner and backup, missing elements and duplicate warnings; claim and assign in place.
-import { CopyOutlined, ExclamationCircleOutlined, PlusOutlined, UserAddOutlined } from '@ant-design/icons';
+import { CopyOutlined, ExclamationCircleOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Avatar, Button, Dropdown, Input, Modal, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
@@ -17,7 +17,9 @@ import { filterRows, InboxFilters, useInboxFilters } from './InboxFilters';
 import { StatusWork } from './StatusWork';
 import { act } from '../../lib/act';
 import { EmailInbox, SAVED_RESTRICTED } from './EmailInbox';
-import { Head, Page } from '../../ui/Page';
+import { MoreActions, Page } from '../../ui/Page';
+import { NewButton, ViewHead } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
 import { Icon } from '../../ui/Icon';
 import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
@@ -54,7 +56,7 @@ export const ageText = (hours: number) => (hours < 1 ? 'Just now' : hours < 48 ?
 
 export function InboxPage() {
   const { message } = App.useApp();
-  const { personName, option, can } = useMeta();
+  const { personName, option, can } = useMeta(); const phone = useSize() === 'phone';
   const navigate = useNavigate();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -102,21 +104,22 @@ export function InboxPage() {
     ? <Tooltip title={`${role}: ${personName(id)}`}><span className="ri-person"><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span className="l-cut">{personName(id)}</span></span></Tooltip>
     : <Typography.Text type="secondary">{role === 'Owner' ? 'Unassigned' : 'No backup'}</Typography.Text>);
 
-  const timingButton = can('setup.agency') && inbox.data ? <Button type="text" className="ri-timing l-push" onClick={() => setTiming(true)}>Timing</Button> : null;
+  const show = (key: string) => { setSelected([]); setParams(key === 'open' ? {} : { view: key }); };
   return (
-    <Page cards className="ri-page">
-      <Head title="Referral inbox" actions={can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>} />
+    <Page cards className={phone ? 'ri-page ss-list ls-led' : 'ri-page'}>
+      <ViewHead title="Referral inbox" tabs={false} value={view} onChange={show} views={views.map((v) => ({ key: v.key, name: v.label, count: counts?.[v.key], late: v.key === 'late' }))}
+        actions={<>{can('setup.agency') && inbox.data && <MoreActions items={[{ key: 'timing', label: 'Referral timing', onClick: () => setTiming(true) }]} />}{can('referral.create') && <NewButton words="New referral" onClick={() => setCreating(true)} />}</>} />
       <div className="ri-layout">
-        <nav className="ri-views" aria-label="Referral views">
-          {views.map((v) => (
-            <Tooltip key={v.key} title={v.hint} placement="right">
-              <button type="button" className={`ri-view${view === v.key ? ' is-on' : ''}${v.key === 'late' && counts?.late ? ' is-late' : ''}`} aria-current={view === v.key ? 'page' : undefined}
-                onClick={() => { setSelected([]); setParams(v.key === 'open' ? {} : { view: v.key }); }}>
-                <span>{v.label}</span><span className="ri-count">{counts?.[v.key] ?? ''}</span>
-              </button>
-            </Tooltip>
-          ))}
-        </nav>
+        {!phone && <nav className="ri-views" aria-label="Referral views">
+            {views.map((v) => (
+              <Tooltip key={v.key} title={v.hint} placement="right">
+                <button type="button" className={`ri-view${view === v.key ? ' is-on' : ''}${v.key === 'late' && counts?.late ? ' is-late' : ''}`} aria-current={view === v.key ? 'page' : undefined}
+                  onClick={() => show(v.key)}>
+                  <span>{v.label}</span><span className="ri-count">{counts?.[v.key] ?? ''}</span>
+                </button>
+              </Tooltip>
+            ))}
+          </nav>}
         <section className="ri-main" aria-label={VIEWS.find((v) => v.key === view)?.label}>
           {view === 'email' ? <EmailInbox /> : view === 'restricted' ? <DataTable<RestrictedRow> opens={{ to: (r) => `/referrals/${r.id}` }} rowKey="id" loading={inbox.isLoading} dataSource={closed} cards={['number', 'received_at', 'owner_id']} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No restricted referrals' }} columns={[
             { title: 'Referral', dataIndex: 'number', render: (v: string, r) => <span><strong>{v}</strong> {r.late && <Tag color="red" variant="filled">Late</Tag>}</span> },
@@ -126,18 +129,17 @@ export function InboxPage() {
             { title: 'Decision due', dataIndex: 'decision_due', render: (v: string | null) => (v ? formatDate(v) : 'Not set') },
             { title: 'Status', dataIndex: 'status', render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
           ]} /> : view === 'status' ? <StatusWork /> : <>
+          {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           <InboxFilters rows={inbox.data?.rows ?? []} programs={programs.data?.records ?? []} filters={filters} set={setFilters}
-            bar={<Input.Search allowClear placeholder="Search by name, Medi-Cal ID, or number" onSearch={setQ} className="ri-search" aria-label="Search referrals" />}
+            bar={<Input.Search allowClear placeholder={phone ? "Search referrals" : "Search by name, Medi-Cal ID, or number"} onSearch={setQ} className="ri-search" aria-label="Search referrals" />}
             end={<>{selected.length > 0 && editable && (
               <Space className="l-push">
                 <Typography.Text>{selected.length} selected</Typography.Text>
                 <Button onClick={() => void claim(selected)}>Claim</Button>
                 <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
               </Space>
-            )}
-            {timingButton}</>} />
+            )}<span className="ls-sort-slot" /></>} />
           {timing && inbox.data && <Timing now={inbox.data.settings} onClose={(changed) => { setTiming(false); if (changed) void refresh(); }} />}
-          {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
           <DataTable<InboxRow> opens={{ to: (r) => `/referrals/${r.id}` }}
             rowKey="id" size="middle" cards={['Received']} loading={inbox.isLoading} dataSource={filterRows(inbox.data?.rows ?? [], filters)} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1560 }}

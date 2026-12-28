@@ -48,17 +48,17 @@
 /* Filter, Timing and Sort share one line on a phone: the list's sort button moves up beside them. */
 .ri-filters-closed ~ .ss-sort { margin-top: calc(-1 * (var(--ant-control-height) + var(--ant-margin-sm))); margin-bottom: var(--ant-margin-sm); pointer-events: none; }
 .ri-filters-closed ~ .ss-sort > * { pointer-events: auto; }
-.ri-filters-closed .ri-timing { margin-left: 0; }
 /* The inbox on a phone (after Linear's phone list and our Members list): the bar names the view, one search line with Filter and sort, rows of two lines: who, and under it what the referral lacks; at the right how it stands and how long it waits. */
 .ri-need, .ri-age { display: none; }
 @media (max-width: 900px) { .ri-layout { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
 @media (max-width: 600px) {
   .ri-grid, .ri-match-row { grid-template-columns: var(--ss-cols-one); }
-  .ri-search, .ri-program { width: 100%; }
+  .ri-search { flex: 1 1 0; min-width: 0; }
+  .ri-program { width: 100%; }
   .ri-layout { display: block; }
   .ri-filters { display: grid; }
   .ri-filters .ri-filter { width: 100%; }
-  .ri-main { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  .ri-main { padding: var(--ss-8) var(--ss-pad); margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
   .ri-page .ss-short .ri-small, .ri-page .ss-short tbody > tr > td[data-place='under'] { display: none; }
   .ri-page .ss-short .ri-need { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; font-weight: var(--ss-weight-plain); }
   .ri-page .ss-short .ri-need.is-late { color: var(--ss-bad); }

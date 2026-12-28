@@ -1,6 +1,6 @@
 // The resource directory: community programs found by need, words and distance, as a list beside a map; the lists the agency keeps; what waits for a person who manages it.
 // Precedents: findhelp (need and ZIP code first, filters after), Google Maps (list and map move together).
-import { Button, Checkbox, Drawer, Form, Input, Pagination, Popover, Select, Skeleton, Tabs } from 'antd';
+import { Button, Checkbox, Drawer, Form, Input, Pagination, Popover, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -13,7 +13,8 @@ import { DataTable } from '../../platform/DataTable';
 import { LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Notice, Page, Section, Status, Panel } from '../../ui/Page';
+import { NewButton, ViewHead } from '../../ui/ListBar';
+import { Count, MoreActions, Nothing, Notice, Page, Section, Status, Panel } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { NewReferralDrawer, useNeeds } from '../clinical/referrals/NewReferral';
@@ -29,13 +30,14 @@ export function Favorite({ id, on }: { id: string; on: boolean }) { const [now, 
 
 type Tab = 'find' | 'lists' | 'review'; const list = (v: string | null) => (v ? v.split(',').filter(Boolean) : []);
 export function DirectoryPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const manage = can('resources.manage'); const work = useWork().data; const [ask, setAsk] = useState<'new' | 'import' | 'list' | null>(null); const navigate = useNavigate();
+  const { can } = useMeta(); const phone = useSize() === 'phone'; const [params, setParams] = useSearchParams(); const manage = can('resources.manage'); const work = useWork().data; const [ask, setAsk] = useState<'new' | 'import' | 'list' | null>(null); const navigate = useNavigate();
   const tab: Tab = params.get('tab') === 'lists' ? 'lists' : params.get('tab') === 'review' && manage ? 'review' : 'find'; const waiting = (work?.suggestions ?? 0) + (work?.verify ?? 0);
   const items = [...(manage && can('data.import') && can('resource.import') ? [{ key: 'i', icon: <Icon name="upload" />, label: 'Import', onClick: () => setAsk('import') }] : []), ...(manage ? [{ key: 'n', icon: <Icon name="settings" />, label: 'Need categories', onClick: () => navigate('/admin/referrals') }] : [])];
   return (
-    <Page cards>
-      <Head title="Resource directory" actions={<>{items.length > 0 && <MoreActions items={items} />}{manage && (tab === 'lists' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsk('list')}>New list</Button> : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsk('new')}>New listing</Button>)}</>} />
-      <Tabs activeKey={tab} onChange={(k) => setParams((p) => { const n = new URLSearchParams(p); if (k === 'find') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true })} items={[{ key: 'find', label: 'Find' }, { key: 'lists', label: 'Lists' }, ...(manage ? [{ key: 'review', label: <>To review{waiting ? <Count n={waiting} /> : null}</> }] : [])]} />
+    <Page cards className={phone ? 'ss-list ls-led' : undefined}>
+      <ViewHead title="Resource directory" value={tab} onChange={(k) => setParams((p) => { const n = new URLSearchParams(p); if (k === 'find') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true })}
+        views={[{ key: 'find', name: 'Find' }, { key: 'lists', name: 'Lists' }, ...(manage ? [{ key: 'review', name: 'To review', count: waiting || undefined }] : [])]}
+        actions={<>{items.length > 0 && <MoreActions items={items} />}{manage && (tab === 'lists' ? <NewButton words="New list" onClick={() => setAsk('list')} /> : <NewButton words="New listing" onClick={() => setAsk('new')} />)}</>} />
       {tab === 'find' ? <Find /> : tab === 'lists' ? <Lists manage={manage} /> : <Review />}
       {ask === 'new' && <ListingForm mode="manage" onClose={() => setAsk(null)} onSaved={(id) => navigate(`/directory/${id}`)} />}{ask === 'import' && <StartImport object="resource" onClose={() => setAsk(null)} />}{ask === 'list' && <ListDialog onClose={() => setAsk(null)} />}
     </Page>

@@ -1,7 +1,7 @@
 // County referrals as a work queue: what waits to be verified, what is in use and what is finished, each with its one next step. Precedent: the referral queues of Salesforce
 // Health Cloud and CaseWorthy (state tabs, next step and due date in the row).
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input, Select, Skeleton, Tabs } from 'antd';
+import { Button, Input, Select, Skeleton } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -9,7 +9,8 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Page, Status, Panel } from '../../ui/Page';
+import { MoreActions, Nothing, Page, Status, Panel } from '../../ui/Page';
+import { NewButton, ViewHead } from '../../ui/ListBar';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { CountyReports } from './dialogs';
@@ -22,11 +23,11 @@ export function QueuePage() {
   const put = (next: Record<string, string | null>) => setParams((p) => { const n = new URLSearchParams(p); n.delete('page'); for (const [k, v] of Object.entries(next)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
   useEffect(() => { const t = setTimeout(() => { if (text.trim() !== q) put({ q: text.trim() || null }); }, 300); return () => clearTimeout(t); });
   const list = useQuery({ queryKey: ['county', 'queue', tab, q, service, mine, page], queryFn: () => act<Queue>('list_county_referrals', { tab, q: q || undefined, service, mine, page }), placeholderData: (p) => p }); const d = list.data; const filtered = Boolean(q || service || mine);
-  const label = (t: Tab, name: string) => ({ key: t, label: d ? `${name} (${d.counts[t]})` : name });
+  const label = (t: Tab, name: string) => ({ key: t, name, count: d?.counts[t] });
   return (
-    <Page cards>
-      <Head title="County referrals" tab="County referrals" actions={<><MoreActions items={[...(can('reports.build') ? [{ key: 'reports', icon: <Icon name="reports" />, label: 'Schedule county reports', onClick: () => setReports(true) }] : []), { key: 'all', icon: <Icon name="table" />, label: 'All fields and export', onClick: () => navigate('/o/county_authorization') }]} />{d?.can_add && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New referral</Button>}</>} />
-      <Tabs activeKey={tab} onChange={(t) => put({ tab: t })} items={[label('verify', 'To verify'), label('active', 'Active'), label('closed', 'Closed')]} />
+    <Page cards className={phone ? 'ss-list ls-led' : undefined}>
+      <ViewHead title="County referrals" value={tab} onChange={(t) => put({ tab: t })} views={[label('verify', 'To verify'), label('active', 'Active'), label('closed', 'Closed')]}
+        actions={<><MoreActions items={[...(can('reports.build') ? [{ key: 'reports', icon: <Icon name="reports" />, label: 'Schedule county reports', onClick: () => setReports(true) }] : []), { key: 'all', icon: <Icon name="table" />, label: 'All fields and export', onClick: () => navigate('/o/county_authorization') }]} />{d?.can_add && <NewButton words="New referral" onClick={() => setAdding(true)} />}</>} />
       <Panel>
       <div className="cy-filters l-flex l-wrap l-g8 ss-gap-bottom">
         <Input allowClear prefix={<Icon name="search" />} aria-label="Search county referrals" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
