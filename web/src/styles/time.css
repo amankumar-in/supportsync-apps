@@ -10,7 +10,7 @@
 .tm-choices.ant-radio-group { display: grid; gap: var(--ss-8); }
 .tm-worked { margin-inline-start: var(--ss-8); font-variant-numeric: tabular-nums; }
 .tm-visits { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); color: var(--ant-color-text-secondary); }
-.tm-running.ant-btn { color: var(--ant-color-link); font-variant-numeric: tabular-nums; }
+.tm-running.ant-btn { color: var(--ant-color-link); font-variant-numeric: tabular-nums; } /* own: a running clock reads as a link with steady digits */
 .tm-totals { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-32); margin: 0; }
 .tm-totals dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
 .tm-totals dd { margin: 0; font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
@@ -33,7 +33,7 @@
 .tm-row-name span { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
 .tm-row-name:hover strong { color: var(--ant-color-link); }
 .tm-day-tab { display: grid; line-height: 18px; padding: var(--ss-4) 0; }
-@media (max-width: 767px) { .tm-filter { width: 100%; } .tm-row-name { min-width: 0; } }
+@media (max-width: 600px) { .tm-filter { width: 100%; } .tm-row-name { min-width: 0; } }
 .tm-sep { display: none; font-style: normal; }
 .tm-quiet > td, .tm-quiet strong { color: var(--ant-color-text-tertiary); font-weight: var(--ss-weight-plain); }
-@media (max-width: 767px) { .tm-entries { display: inline; } .tm-sep { display: inline; } }
+@media (max-width: 600px) { .tm-entries { display: inline; } .tm-sep { display: inline; } }

@@ -166,10 +166,6 @@
  "src/styles/support-now.css": {
   "part": 1
  },
- "src/styles/time.css": {
-  "screen": 2,
-  "part": 1
- },
  "src/styles/visit.css": {
   "space": 1,
   "columns": 1
@@ -193,13 +189,6 @@
   "columns": 1,
   "screen": 3,
   "card": 1
- },
- "src/styles/workforce.css": {
-  "space": 3,
-  "width": 1,
-  "columns": 2,
-  "screen": 4,
-  "part": 1
  },
  "src/styles/writing.css": {
   "part": 3
