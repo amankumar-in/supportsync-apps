@@ -70,19 +70,6 @@
   "space": 7,
   "screen": 1
  },
- "src/styles/app.css": {
-  "size": 3,
-  "weight": 2,
-  "corner": 1,
-  "space": 23,
-  "shadow": 2,
-  "motion": 2,
-  "width": 1,
-  "columns": 9,
-  "screen": 5,
-  "part": 9,
-  "card": 1
- },
  "src/styles/assessment.css": {
   "weight": 6,
   "columns": 5,
@@ -234,17 +221,6 @@
  },
  "src/styles/foster.css": {
   "space": 1
- },
- "src/styles/frame.css": {
-  "size": 1,
-  "weight": 2,
-  "corner": 2,
-  "space": 16,
-  "motion": 1,
-  "screen": 4,
-  "name": 7,
-  "part": 22,
-  "card": 1
  },
  "src/styles/guidance.css": {
   "corner": 1,

@@ -111,7 +111,7 @@
   /* Layers, from just above its neighbour (1) to above everything (5000). Ant Design's own dialogs and menus stand between 1000 and 1100. */
   --ss-layer-under-1: -1; --ss-layer-1: 1; --ss-layer-2: 2; --ss-layer-3: 3; --ss-layer-4: 4; --ss-layer-5: 5; --ss-layer-6: 6; --ss-layer-10: 10; --ss-layer-19: 19; --ss-layer-20: 20; --ss-layer-25: 25; --ss-layer-30: 30; --ss-layer-32: 32; --ss-layer-35: 35; --ss-layer-40: 40; --ss-layer-41: 41; --ss-layer-88: 88; --ss-layer-89: 89; --ss-layer-90: 90; --ss-layer-91: 91; --ss-layer-92: 92; --ss-layer-95: 95; --ss-layer-98: 98; --ss-layer-99: 99; --ss-layer-100: 100; --ss-layer-101: 101; --ss-layer-120: 120; --ss-layer-900: 900; --ss-layer-990: 990; --ss-layer-1000: 1000; --ss-layer-1001: 1001; --ss-layer-1060: 1060; --ss-layer-1100: 1100; --ss-layer-2000: 2000; --ss-layer-2050: 2050; --ss-layer-2400: 2400; --ss-layer-4000: 4000; --ss-layer-5000: 5000;
   /* Widths that several screens share */
-  --ss-w-104: 104px; --ss-w-110: 110px; --ss-w-120: 120px; --ss-w-130: 130px; --ss-w-140: 140px; --ss-w-150: 150px; --ss-w-160: 160px; --ss-w-170: 170px; --ss-w-180: 180px; --ss-w-190: 190px; --ss-w-200: 200px; --ss-w-220: 220px; --ss-w-240: 240px; --ss-w-260: 260px; --ss-w-280: 280px; --ss-w-300: 300px; --ss-w-320: 320px; --ss-w-340: 340px; --ss-w-360: 360px; --ss-w-420: 420px; --ss-w-460: 460px; --ss-w-520: 520px; --ss-w-560: 560px; --ss-w-640: 640px; --ss-w-760: 760px; --ss-w-860: 860px; --ss-w-880: 880px; --ss-w-960: 960px;
+  --ss-w-104: 104px; --ss-w-110: 110px; --ss-w-120: 120px; --ss-w-130: 130px; --ss-w-140: 140px; --ss-w-150: 150px; --ss-w-160: 160px; --ss-w-170: 170px; --ss-w-180: 180px; --ss-w-190: 190px; --ss-w-200: 200px; --ss-w-220: 220px; --ss-w-240: 240px; --ss-w-260: 260px; --ss-w-280: 280px; --ss-w-300: 300px; --ss-w-320: 320px; --ss-w-340: 340px; --ss-w-360: 360px; --ss-w-380: 380px; --ss-w-420: 420px; --ss-w-460: 460px; --ss-w-520: 520px; --ss-w-560: 560px; --ss-w-640: 640px; --ss-w-760: 760px; --ss-w-860: 860px; --ss-w-880: 880px; --ss-w-960: 960px;
   /* Columns that several screens share */
   --ss-cols-one: minmax(0, 1fr); --ss-cols-two: repeat(2, minmax(0, 1fr)); --ss-cols-three: repeat(3, minmax(0, 1fr)); --ss-cols-four: repeat(4, minmax(0, 1fr)); --ss-cols-week: repeat(7, minmax(0, 1fr)); --ss-cols-text-end: minmax(0, 1fr) auto; --ss-cols-sign-text: auto minmax(0, 1fr); --ss-cols-sign-text-end: auto minmax(0, 1fr) auto; --ss-cols-sign-text-ends: auto minmax(0, 1fr) auto auto; --ss-cols-text-ends: minmax(0, 1fr) auto auto; --ss-cols-halves: minmax(0, 1fr) minmax(0, 1fr); --ss-cols-halves-end: minmax(0, 1fr) minmax(0, 1fr) auto; --ss-cols-two-three: minmax(0, 2fr) minmax(0, 3fr); --ss-cols-whole: 1fr; --ss-cols-pair: 1fr 1fr; --ss-cols-fill-end: 1fr auto; --ss-cols-list-detail: 280px minmax(0, 1fr); --ss-cols-label-value: 120px minmax(0, 1fr);
   /* Layouts that pages share. A name says what stands in the columns, not where it is used. */
@@ -121,6 +121,7 @@
   --ss-cols-main-side: minmax(0, 1fr) var(--ss-side); --ss-cols-main-aside: minmax(0, 1fr) 220px;
   /* Tasks and the member website */
   --ss-cols-face-text-end: var(--ss-face) minmax(0, 1fr) auto; --ss-cols-sign-face-text-end: auto var(--ss-face) minmax(0, 1fr) auto; --ss-cols-button-text: var(--ss-32) minmax(0, 1fr); --ss-cols-button-text-end: var(--ss-32) minmax(0, 1fr) auto; --ss-cols-rail-list: 180px minmax(0, 1fr); --ss-cols-task-narrow: 20px 24px minmax(0, 1fr) 90px; --ss-cols-two-signs-text-end: auto auto minmax(0, 1fr) auto; --ss-cols-label-field: max-content 140px; --ss-cols-none: none; --ss-cols-lead-aside: minmax(0, 1.5fr) minmax(19rem, 1fr); --ss-cols-main-narrow: minmax(0, 1fr) 20rem; --ss-cols-list-pane: minmax(18rem, 1fr) minmax(0, 1.8fr); --ss-cols-two-fields: repeat(2, minmax(0, 170px)); --ss-cols-board-swipe: repeat(4, 80vw); --ss-cols-board: repeat(4, minmax(220px, 1fr)); --ss-cols-board-five: repeat(5, minmax(220px, 1fr)); --ss-cols-task-tight: var(--ss-32) var(--ss-32) minmax(0, 1fr) 84px; --ss-cols-task-middle: var(--ss-32) var(--ss-32) minmax(160px, 1fr) 92px 120px; --ss-cols-task-wide: var(--ss-32) var(--ss-32) minmax(220px, 1fr) auto 100px minmax(120px, 170px);
+  --ss-cols-address: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); --ss-cols-auth: minmax(400px, 42%) minmax(0, 1fr); --ss-cols-icon-text-end: var(--ss-20) minmax(0, 1fr) auto;
   --ss-cols-main-lead: minmax(0, 1fr) minmax(16rem, 21rem); --ss-cols-main-beside: minmax(0, 1fr) var(--ss-beside); --ss-cols-two-one: minmax(0, 2fr) minmax(0, 1fr);
   --ss-cols-time-face-text-end: 5rem var(--ss-face) minmax(0, 1fr) auto; --ss-cols-time-text-end: 4.5rem minmax(0, 1fr) auto; --ss-cols-work-line: var(--ss-32) minmax(0, 1fr) auto 12px;
   --ss-cols-face-text: var(--ss-face) minmax(0, 1fr); --ss-cols-text-figure: minmax(0, 1fr) 2rem; --ss-cols-sign-two-figure: auto minmax(0, 1fr) minmax(0, 1fr) 2rem; --ss-cols-team: auto 15rem 5rem minmax(0, 1fr);
@@ -174,6 +175,17 @@
 }
 
 /* ==== 2. The parts every page uses ==== */
+
+/* The sign-in pages, lists and other parts that stand on many pages (they were in app.css). */
+.ant-alert-close-icon { min-height: 24px; }
+.ss-auth-lang.ant-btn { padding-inline: var(--ss-8); font-size: var(--ss-text-auth-small); font-weight: var(--ss-weight-medium); min-height: var(--ss-touch); }
+.ss-auth .ant-form-vertical .ant-form-item-label { padding-bottom: var(--ss-8); }
+.ss-auth-form-wrap .ss-auth-other.ant-btn { font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+.ss-auth-form-wrap .ant-btn-lg { font-weight: var(--ss-weight-strong); }
+.ss-user-button.ant-btn { padding-inline: var(--ss-4); }
+.ls-on.ant-btn { background: var(--ss-selected); }
+.ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(:hover, :focus-within, .ant-select-open, .ant-select-borderless) { border-color: var(--ss-edge); }
+.at-all.ant-btn { padding: 0; }
 /* ------------------------------------------------------------------
    The library's parts in our standard. Values in part 1.
    ------------------------------------------------------------------ */
@@ -2260,6 +2272,45 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
 .hm-page .hm-first-part.is-card { border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 .hm-figures { --ss-chart-1: var(--ss-chart-3); --ss-chart-2: var(--ss-coral-fill); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-coral-fill); --ss-chart-step-3: var(--ss-chart-3); }
 .hm-page .hm-figures:has(> .ss-dash) { --ss-chart-1: var(--ss-hero-b); --ss-chart-2: var(--ss-coral-fill); --ss-chart-3: var(--ss-hero-deep); --ss-chart-step-1: var(--ss-coral-soft); --ss-chart-step-2: var(--ss-hero-b); --ss-chart-step-3: var(--ss-coral-fill); }
+
+/* The frame's buttons, search and notices (they were in frame.css). */
+.fr-tool, .fr-tools .ant-btn-text { height: var(--ss-touch); padding: 0 6px; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); } /* own: fitted to the height and icon of its row, between the shared steps */
+.fr-tool:hover, .fr-tools .ant-btn-text:hover { background: var(--ss-selected); color: var(--ss-ink); }
+.fr-tools .ant-btn-text.fr-named { padding: 0 10px; color: var(--ss-nav-text); font-weight: var(--ss-weight-medium); } /* own: fitted to the height and icon of its row, between the shared steps */
+.fr-tools .ant-btn-text.is-active { background: var(--ss-coral-tint); color: var(--ss-coral); }
+.fr-search .ant-select { height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+.fr-search .ant-input-affix-wrapper { height: 36px; border-radius: var(--ss-radius-pill); }
+.fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: var(--ss-line); background: var(--ss-surface); }
+@media (max-width: 1100px) { /* own: the width at which the words or columns here stop fitting */
+  .fr-tools .ant-btn-text.fr-named { padding: 0 6px; } /* own: fitted to the height and icon of its row, between the shared steps */
+}
+@media (min-width: 601px) and (max-width: 800px) { /* own: the width at which the words or columns here stop fitting */
+  .fr-create .ant-btn { padding-inline: var(--ss-8); }
+}
+.fr-more .ant-drawer-body { padding: 0; }
+@media (pointer: coarse) {
+  .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab { min-height: 44px; }
+}
+.fr-top:has(.fr-acts:not(:empty)) .fr-tools .ant-btn-text.fr-named { padding: 0 6px; } /* own: fitted to the height and icon of its row, between the shared steps */
+.fr-ask.ant-btn { height: var(--ss-48); border-color: var(--ss-line); background: var(--ss-surface); box-shadow: var(--ss-shadow); }
+@media (max-width: 600px) {
+  .ss-notices .ant-notification-notice-actions .ant-btn { height: var(--ss-32); padding-inline: var(--ss-8); border: 0; background: none; box-shadow: none; font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+}
+@media (max-width: 600px) {
+  .tk-run-hide.ant-btn { padding: 0; border-color: transparent; background: none; box-shadow: none; }
+}
+@media (max-width: 600px) {
+  .fr-card { border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
+  .fr-card-top .fr-new.ant-btn { border: 0; box-shadow: none; background: none; padding: 0 var(--ss-8); }
+}
+.fr-not-cleared .ant-alert-description { color: var(--ant-color-text-secondary); }
+.fr-not-cleared.ant-alert { background: var(--ss-surface-raised); border-bottom: 1px solid var(--ss-line); }
+.fr-not-cleared.ant-alert { padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.fr-not-cleared .ant-alert-icon { height: var(--ss-face); border-radius: 50%; background: var(--ant-color-warning-bg); font-size: var(--ss-text-section); }
+.fr-not-cleared .ant-alert-title { font-weight: var(--ss-weight-strong); }
+@media (max-width: 600px) {
+  .fr-not-cleared .ant-alert-actions, .fr-not-cleared .ant-alert-action { padding-inline-start: calc(var(--ss-face) + var(--ss-12)); }
+}
 
 /* Tasks (styles/tasks.css): how the shared parts and cards look there. */
 .tk-tag.ant-tag { font-size: var(--ss-text-tag); }

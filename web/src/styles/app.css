@@ -17,7 +17,7 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-duration > * { flex: 1; min-width: 0; }
 /* An address by its parts, a file with its button, and a covered value. */
 .ss-address { display: grid; gap: var(--ss-8); }
-.ss-address > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-8); }
+.ss-address > div { display: grid; grid-template-columns: var(--ss-cols-address); gap: var(--ss-8); }
 .ss-file { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-8); }
 .ss-file > .ant-progress { grid-column: 1 / -1; }
 .ss-covered { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); }
@@ -40,7 +40,7 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-center-screen { min-height: 100vh; display: grid; place-items: center; padding: var(--ss-24); }
 .ss-center-block { display: grid; place-items: center; padding: var(--ss-48); }
 .ss-icon-gap { display: inline-block; width: 14px; }
-.ss-kbd { font: inherit; font-size: var(--ss-text-tag); padding: 0 6px; border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-mark); color: var(--ant-color-text-tertiary); background: var(--ant-color-fill-quaternary); }
+.ss-kbd { font: inherit; font-size: var(--ss-text-tag); padding: 0 6px; border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-mark); color: var(--ant-color-text-tertiary); background: var(--ant-color-fill-quaternary); } /* own: fitted to the height and icon of its row, between the shared steps */
 .ss-skip-link { position: absolute; left: -9999px; top: 8px; z-index: var(--ss-layer-2000); padding: var(--ss-8) var(--ss-16); background: var(--ant-color-primary); color: var(--ss-white); border-radius: var(--ss-radius-tight); }
 .ss-skip-link:focus { left: 8px; }
 :focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
@@ -52,21 +52,20 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ant-table-cell:focus-visible, .ProseMirror:focus-visible { outline: 2px solid var(--ss-focus) !important; outline-offset: -2px; }
 /* A link in a sentence is known by its line, not by its color alone (WCAG 1.4.1). */
 :is(p, .ant-typography-secondary, .ant-alert-title, .ant-alert-description, .pg-notice li span, .ant-form-item-extra) > a:not(.ant-btn), .ant-form-item-extra div > a { text-decoration: underline; text-underline-offset: 2px; }
-.ant-alert-close-icon { min-width: 24px; min-height: 24px; justify-content: center; }
-
+.ant-alert-close-icon { min-width: 24px; justify-content: center; }
 /* Sign-in and every page like it (pages/AuthShell.tsx): the form straight on the page, a photograph beside it. On a phone the photograph
    stands edge to edge between the logo row and the form and takes the height that is left. No card around the form. */
-.ss-auth { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: minmax(400px, 42%) minmax(0, 1fr); grid-template-rows: auto 1fr auto; grid-template-areas: 'top art' 'main art' 'foot art'; background: var(--ant-color-bg-container); }
-.ss-auth-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ss-12); padding: var(--ss-32) 56px 0; }
+.ss-auth { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: var(--ss-cols-auth); grid-template-rows: auto 1fr auto; grid-template-areas: 'top art' 'main art' 'foot art'; background: var(--ant-color-bg-container); }
+.ss-auth-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ss-12); padding: var(--ss-32) var(--ss-56) 0; }
 .ss-auth-tools { display: flex; align-items: center; gap: var(--ss-8); margin-inline-start: auto; }
-.ss-auth-lang.ant-btn { gap: var(--ss-8); padding-inline: var(--ss-8); margin-inline-end: calc(-1 * var(--ss-8)); font-size: var(--ss-text-auth-small); font-weight: var(--ss-weight-medium); min-height: var(--ss-touch); }
+.ss-auth-lang.ant-btn { gap: var(--ss-8); margin-inline-end: calc(-1 * var(--ss-8)); }
 .ss-auth-logo { display: inline-flex; height: 30px; }
 .ss-auth-logo-img { height: 100%; }
 /* An agency's name may take two lines, so that it stays on the row of the language and Sign out. */
 .ss-auth-face { flex: 1 1 0; min-width: 0; min-height: 40px; display: flex; align-items: center; font-size: var(--ss-text-section); line-height: 1.25; color: var(--ss-ink); }
 .ss-auth-face .ss-own-face > strong { white-space: normal; overflow-wrap: anywhere; }
 .ss-auth-face .ss-own-logo img { width: auto; height: 32px; object-fit: contain; }
-.ss-auth-main { grid-area: main; display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; padding: var(--ss-32) 56px; }
+.ss-auth-main { grid-area: main; display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; padding: var(--ss-32) var(--ss-56); }
 .ss-auth-form-wrap { width: 100%; max-width: var(--ss-auth-wide); }
 .ss-auth-agency { margin-bottom: var(--ss-24); font-size: var(--ss-text-section); }
 .ss-auth-agency img { display: block; max-width: 100%; height: 56px; object-fit: contain; object-position: left; }
@@ -75,18 +74,16 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-own-face > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ss-own-logo { display: inline-flex; flex: none; height: 100%; box-sizing: border-box; }
 :root[data-theme='dark'] .ss-own-logo { padding: var(--ss-4) var(--ss-8); border-radius: var(--ant-border-radius); background: var(--ss-ink); }
-.ss-auth-title.ss-auth-title { margin: 0 0 30px; font-weight: var(--ss-weight-strong); font-size: var(--ss-text-auth-title); line-height: 1.1; letter-spacing: -0.028em; color: var(--ss-ink); }
-.ss-auth-lede { margin: -14px 0 var(--ss-24); color: var(--ant-color-text-secondary); font-size: var(--ss-text-section); }
+.ss-auth-title.ss-auth-title { margin: 0 0 30px; font-weight: var(--ss-weight-strong); font-size: var(--ss-text-auth-title); line-height: 1.1; letter-spacing: -0.028em; color: var(--ss-ink); } /* own: the air of the sign-in page, between the shared steps */
+.ss-auth-lede { margin: -14px 0 var(--ss-24); color: var(--ant-color-text-secondary); font-size: var(--ss-text-section); } /* own: the air of the sign-in page, between the shared steps */
 .ss-auth .ant-form-vertical .ant-form-item { margin-bottom: var(--ss-20); }
-.ss-auth .ant-form-vertical .ant-form-item-label { padding-bottom: var(--ss-8); }
 .ss-auth .ant-form-vertical .ant-form-item-label > label { min-height: 0; height: auto; font-weight: var(--ss-weight-strong); font-size: var(--ss-text-auth-small); line-height: 20px; color: var(--ss-ink); }
 /* "Forgot password?" stands on the line of the label and comes after the field for the keyboard. */
 .ss-auth-password { position: relative; }
 .ss-auth-forgot { position: absolute; top: 0; inset-inline-end: 0; font-size: var(--ss-text-auth-small); line-height: 20px; font-weight: var(--ss-weight-medium); }
 .ss-auth-form .ant-btn-primary { margin-top: var(--ss-4); }
-.ss-auth-form-wrap .ss-auth-other.ant-btn { margin-top: var(--ss-12); gap: var(--ss-8); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
-.ss-auth-form-wrap .ant-btn-lg { font-weight: var(--ss-weight-strong); }
-.ss-auth-ways { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-16); margin: 22px 0 0; font-size: var(--ss-text-auth-small); font-weight: var(--ss-weight-medium); }
+.ss-auth-form-wrap .ss-auth-other.ant-btn { margin-top: var(--ss-12); gap: var(--ss-8); }
+.ss-auth-ways { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-16); margin: 22px 0 0; font-size: var(--ss-text-auth-small); font-weight: var(--ss-weight-medium); } /* own: the air of the sign-in page, between the shared steps */
 .ss-auth-ways > a:only-child { margin-inline: auto; }
 .ss-auth-form-wrap > .ant-alert + .ss-auth-note { margin-top: var(--ss-16); }
 .ss-auth-note { margin: var(--ss-24) 0 0; font-size: var(--ss-text-auth-small); color: var(--ant-color-text-secondary); }
@@ -108,47 +105,53 @@ button.ss-door { cursor: pointer; } button.ss-door:hover { background: var(--ss-
 .ss-auth-key { display: flex; align-items: center; gap: var(--ss-8); margin: var(--ss-16) 0 0; color: var(--ss-ink); font-weight: var(--ss-weight-medium); } .ss-auth-key small { margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); } .ss-auth-key .ss-icon { color: var(--ant-color-text-tertiary); }
 .ss-auth-or { display: flex; align-items: center; gap: var(--ss-12); margin: var(--ss-20) 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); } .ss-auth-or::before, .ss-auth-or::after { content: ''; flex: 1; height: 1px; background: var(--ss-line); }
 .ss-auth-elsewhere { margin: var(--ss-16) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); }
-.ss-auth-footer { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-16); padding: 0 56px var(--ss-32); font-size: var(--ss-text-body); color: var(--ant-color-text-secondary); }
+.ss-auth-footer { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-16); padding: 0 var(--ss-56) var(--ss-32); font-size: var(--ss-text-body); color: var(--ant-color-text-secondary); }
 .ss-auth-footer p { margin: 0; }
-.ss-auth-links { display: flex; gap: 22px; }
+.ss-auth-links { display: flex; gap: 22px; } /* own: the air of the sign-in page, between the shared steps */
 .ss-auth-footer a { color: inherit; }
-@media (pointer: coarse), (max-width: 600px) { .ss-auth-footer a, .ss-auth-ways > a { display: inline-flex; align-items: center; min-height: var(--ss-touch, 44px); } }
+@media (pointer: coarse), (max-width: 600px) { .ss-auth-footer a, .ss-auth-ways > a { display: inline-flex; align-items: center; min-height: var(--ss-touch, 44px); } 
+}
 /* The photograph stays in view while a longer page scrolls. */
 .ss-auth-panel { grid-area: art; position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; height: 100dvh; padding: var(--ss-20) var(--ss-20) var(--ss-20) 0; }
-.ss-auth-art { display: block; width: 100%; height: 100%; border-radius: 28px; object-fit: cover; object-position: 62% 50%; user-select: none; }
+.ss-auth-art { display: block; width: 100%; height: 100%; border-radius: 28px; object-fit: cover; object-position: 62% 50%; user-select: none; } /* own: the large corner of the sign-in picture */
 .ss-auth-art[data-own] { object-position: 50% 50%; }
 :root[data-theme='dark'] .ss-auth-art { filter: brightness(0.86); }
-@media (max-width: 1100px) {
+@media (max-width: 1100px) { /* own: the width at which the words or columns here stop fitting */
   .ss-auth-top { padding: var(--ss-32) var(--ss-32) 0; }
   .ss-auth-main { padding: var(--ss-24) var(--ss-32); }
   .ss-auth-footer { padding: 0 var(--ss-32) var(--ss-24); }
+
 }
 /* Phone and upright tablet: one column. Both faces stay in the picture at any height it gets. */
 @media (max-width: 900px) {
   .ss-auth { display: flex; flex-direction: column; }
-  .ss-auth-top { order: 0; padding: 18px var(--ss-24); }
+  .ss-auth-top { order: 0; padding: 18px var(--ss-24); } /* own: the air of the sign-in page, between the shared steps */
   .ss-auth-panel { order: 1; position: relative; flex: 1 0 0; align-self: stretch; height: auto; min-height: min(40vw, 34vh); padding: 0; overflow: hidden; }
   .ss-auth-art { position: absolute; inset: 0; border-radius: 0; object-position: 62% 8%; }
-  .ss-auth-main { order: 2; padding: 26px var(--ss-24) 0; }
-  .ss-auth-footer { order: 3; padding: 22px var(--ss-24) var(--ss-24); }
+  .ss-auth-main { order: 2; padding: 26px var(--ss-24) 0; } /* own: the air of the sign-in page, between the shared steps */
+  .ss-auth-footer { order: 3; padding: 22px var(--ss-24) var(--ss-24); } /* own: the air of the sign-in page, between the shared steps */
   .ss-auth-logo { height: 27px; }
-  .ss-auth-title.ss-auth-title { margin-bottom: 22px; font-size: var(--ss-text-auth-title-small); }
+  .ss-auth-title.ss-auth-title { margin-bottom: 22px; font-size: var(--ss-text-auth-title-small); } /* own: the air of the sign-in page, between the shared steps */
   .ss-auth .ant-form-vertical .ant-form-item { margin-bottom: var(--ss-16); }
+
 }
 @media (min-width: 601px) and (max-width: 900px) {
   .ss-auth-top, .ss-auth-footer, .ss-auth-form-wrap { width: 100%; max-width: var(--ss-auth-stacked); margin-inline: auto; box-sizing: border-box; }
   .ss-auth-top, .ss-auth-footer { padding-inline: 0; }
+
 }
 @media (max-width: 600px) and (max-height: 700px) {
   .ss-auth-main { padding-top: var(--ss-20); }
   .ss-auth-title.ss-auth-title { margin-bottom: var(--ss-16); }
-  .ss-auth-footer { padding: 18px var(--ss-24) var(--ss-16); }
+  .ss-auth-footer { padding: 18px var(--ss-24) var(--ss-16); } /* own: the air of the sign-in page, between the shared steps */
   .ss-auth-ways { margin-top: var(--ss-16); }
+
 }
 /* A tall phone has room to bring the two people closer. */
 @media (max-width: 600px) and (min-height: 760px) {
   .ss-auth-art { left: -19%; width: 124%; object-position: 50% 14%; }
   .ss-auth-art[data-own] { left: 0; width: 100%; object-position: 50% 50%; }
+
 }
 /* A short, narrow phone: the ways to sign in stay in the first view. */
 @media (max-width: 600px) and (max-height: 650px) {
@@ -156,50 +159,44 @@ button.ss-door { cursor: pointer; } button.ss-door:hover { background: var(--ss-
   .ss-auth-panel { min-height: 36vw; }
   .ss-auth-main { padding-top: var(--ss-16); }
   .ss-auth-ways { margin-top: var(--ss-12); }
+
 }
 /* A narrow phone in the member website: the language is the globe alone, so that the agency's name and Sign out have room. */
-@media (max-width: 420px) { .ss-auth-face ~ .ss-auth-tools .ss-auth-lang span { display: none; } }
-
+@media (max-width: 420px) { .ss-auth-face ~ .ss-auth-tools .ss-auth-lang span { display: none; }  /* own: the width at which the words or columns here stop fitting */
+}
 /* Logo that follows light and dark mode */
 .ss-logo-auto { display: inline-flex; height: 100%; }
 .ss-logo-auto img { height: 100%; width: auto; display: block; }
 .ss-logo-on-dark { display: none !important; }
 :root[data-theme='dark'] .ss-logo-on-light { display: none !important; }
 :root[data-theme='dark'] .ss-logo-on-dark { display: block !important; }
-
 /* Public documents (Security) */
 .ss-doc { min-height: 100vh; background: var(--ant-color-bg-container); }
 .ss-doc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); max-width: var(--ss-w-760); margin: 0 auto; padding: var(--ss-24) var(--ss-20); }
 .ss-doc-logo { height: 32px; }
-.ss-doc-body { max-width: var(--ss-w-760); margin: 0 auto; padding: var(--ss-16) var(--ss-20) 64px; color: var(--ant-color-text); line-height: 1.65; }
-.ss-doc-body h1 { margin: 0; font-family: var(--ss-font-display); font-size: 36px; letter-spacing: -0.02em; }
-.ss-doc-body h2 { margin: var(--ss-32) 0 6px; font-family: var(--ss-font-display); font-size: 19px; }
+.ss-doc-body { max-width: var(--ss-w-760); margin: 0 auto; padding: var(--ss-16) var(--ss-20) var(--ss-64); color: var(--ant-color-text); line-height: 1.65; }
+.ss-doc-body h1 { margin: 0; font-family: var(--ss-font-display); font-size: 36px; letter-spacing: -0.02em; } /* own: long reading text on the public pages has its own sizes */
+.ss-doc-body h2 { margin: var(--ss-32) 0 6px; font-family: var(--ss-font-display); font-size: 19px; } /* own: long reading text on the public pages has its own sizes */
 .ss-doc-body p { margin: 0; color: var(--ant-color-text-secondary); }
-.ss-doc-body p + p { margin-top: 10px; }
-.ss-doc-lede.ss-doc-lede { margin-top: 10px; font-size: 17px; }
-
+.ss-doc-body p + p { margin-top: 10px; } /* own: long reading text on the public pages has its own sizes */
+.ss-doc-lede.ss-doc-lede { margin-top: 10px; font-size: 17px; } /* own: long reading text on the public pages has its own sizes */
 /* Public forms */
-.ss-public-card { width: 100%; max-width: var(--ss-w-560); box-shadow: var(--ant-box-shadow-tertiary); }
 .ss-honeypot { position: absolute; left: -9999px; height: 0; overflow: hidden; }
-.ss-check-column.ant-checkbox-group, .ss-check-column.ant-radio-group { display: grid; gap: 6px; }
-
+.ss-check-column.ant-checkbox-group, .ss-check-column.ant-radio-group { display: grid; gap: 6px; } /* own: fitted to the height and icon of its row, between the shared steps */
 /* Shell: the frame itself is styles/frame.css */
 .ss-toolbar-spacer { flex: 1; }
-.ss-user-button.ant-btn { padding-inline: var(--ss-4); }
 .ss-avatar.ant-avatar { background: var(--ss-avatar); color: var(--ss-avatar-text); font-weight: var(--ss-weight-strong); font-size: var(--ss-text-tag); }
 .ss-user-menu-head { display: flex; flex-direction: column; color: var(--ant-color-text); line-height: 1.4; }
 .ss-place-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); min-width: 14rem; } .ss-place-line small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
 .ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
-.ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
-.ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
-.ss-notice { cursor: pointer; }
-
+.ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); } /* own: a ring or a veil drawn as a shadow, no depth */
+.ss-notifications { width: min(var(--ss-w-380), 86vw); max-height: 60vh; overflow-y: auto; }
 /* Pages. The title starts at the same place on every screen and the content ends at the same right edge. This is the only width of a page:
    it fills the window, and stands in the middle once the window is wider than anybody reads. A page sets none of its own; a form or a paragraph in it may. */
 .ss-page { box-sizing: border-box; max-width: var(--ss-page); margin: 0 auto; padding: var(--ss-pad-top) var(--ss-pad) var(--ss-48); }
 .ss-page-head, .ss-record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-16); min-height: 60px; margin-bottom: var(--ss-8); }
 .ss-page-head > :first-child, .ss-record-title { flex: 1 1 340px; min-width: 0; }
-.ss-page-title.ant-typography, h1.ss-page-title, h2.ss-page-title, h3.ss-page-title { margin: 0; font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; letter-spacing: -0.015em; color: var(--ss-ink); }
+.ss-page-title.ant-typography, h1.ss-page-title, h2.ss-page-title, h3.ss-page-title { margin: 0; font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-title); letter-spacing: -0.015em; color: var(--ss-ink); }
 .ss-page-title .ant-tag { margin-inline-start: var(--ss-8); vertical-align: 4px; letter-spacing: 0; }
 .ss-record-title { display: flex; align-items: flex-start; gap: var(--ss-8); }
 .ss-record-kind { display: block; min-height: 24px; line-height: 24px; }
@@ -208,21 +205,12 @@ button.ss-door { cursor: pointer; } button.ss-door:hover { background: var(--ss-
 /* More actions stands first, the main button last. */
 /* The dots close the row of actions, on older heads as on `Head`. */
 .ss-record-actions > .ant-btn[aria-label='More actions'], .ss-page-head .ant-btn[aria-label='More actions'], .ss-page-head .ant-btn[aria-label='List settings'] { order: 99; }
-.ss-breadcrumb { margin-bottom: var(--ss-4); font-size: var(--ss-text-small); }
-.ss-card-link { display: block; }
-.ss-home-card { height: 100%; }
-.ss-breakdown { display: grid; gap: var(--ss-8); }
-.ss-breakdown-row { display: grid; grid-template-columns: minmax(110px, 190px) 1fr 40px; align-items: center; gap: var(--ss-12); }
-.ss-breakdown-row .ant-progress { margin: 0; }
-.ss-breakdown-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ss-breakdown-row .ss-num { text-align: right; }
-
 /* Lists */
 .ss-list-toolbar { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; margin-bottom: var(--ss-8); }
-.ls-on.ant-btn { background: var(--ss-selected); }
 .ls-on b { margin-inline-start: var(--ss-4); font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
 .ls-name, .ls-next { display: grid; line-height: 20px; }
-@media (min-width: 768px) { .ss-cell-primary a { white-space: nowrap; } }
+@media (min-width: 768px) { .ss-cell-primary a { white-space: nowrap; }  /* own: the width at which the words or columns here stop fitting */
+}
 /* A field that the page around the form has answered already (platform/RecordForm.tsx). */
 .rf-settled.ant-col { display: none; }
 .ss-row-reveal { justify-self: start; padding: 0; border: 0; background: none; color: var(--ant-color-link); font-size: var(--ss-text-small); cursor: pointer; }
@@ -254,27 +242,25 @@ th:hover > .ls-edge::after { opacity: 1; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .ls-next.is-today small { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 .ss-quiet { color: var(--ant-color-text-tertiary); }
-.ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(:hover, :focus-within, .ant-select-open, .ant-select-borderless) { border-color: var(--ss-edge); }
 .ss-list-search { width: var(--ss-w-280); max-width: 100%; }
-.ss-row-link { font-weight: 550; }
+.ss-row-link { font-weight: 550; } /* own: a list's first column, a little stronger than its row */
 .ss-cell-text.ant-typography { max-width: var(--ss-w-320); }
 /* What can be done with the chosen rows floats at the bottom of the screen: the list never jumps under the hand between one checkbox and the next. */
 .ss-bulk-bar, .dx-bulk, .tk-bulk { position: fixed; z-index: var(--ss-layer-95); inset-block-end: calc(var(--ss-bottom) + var(--ss-16)); inset-inline: var(--ss-menu) 0; display: flex; align-items: center; justify-content: center; gap: var(--ss-8); flex-wrap: wrap; box-sizing: border-box; width: fit-content; max-width: min(var(--ss-w-960), calc(100vw - var(--ss-menu) - var(--ss-32))); margin: 0 auto; padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ant-border-radius-lg); background: var(--ss-surface); box-shadow: var(--ss-shadow); }
 main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48) + var(--ss-32)); }
-@media (max-width: 600px) { .ss-bulk-bar, .dx-bulk, .tk-bulk { inset-block-end: var(--ss-bottom); width: 100%; max-width: none; justify-content: flex-start; border-radius: 0; } }
+@media (max-width: 600px) { .ss-bulk-bar, .dx-bulk, .tk-bulk { inset-block-end: var(--ss-bottom); width: 100%; max-width: none; justify-content: flex-start; border-radius: 0; } 
+}
 /* On a phone a menu of a list opens as a sheet from the bottom edge. */
 @media (max-width: 600px) {
-  .ant-dropdown.ss-sheet { position: fixed !important; inset: auto 0 0 !important; min-width: 0 !important; width: 100%; box-shadow: 0 0 0 100vmax var(--ss-mask); }
+  .ant-dropdown.ss-sheet { position: fixed !important; inset: auto 0 0 !important; min-width: 0 !important; width: 100%; box-shadow: 0 0 0 100vmax var(--ss-mask); } /* own: a ring or a veil drawn as a shadow, no depth */
   .ant-dropdown.ss-sheet .ant-dropdown-menu { max-height: 70vh; padding-block: var(--ss-12) calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); border-radius: var(--ant-border-radius-lg) var(--ant-border-radius-lg) 0 0; box-shadow: none; }
   .ant-dropdown.ss-sheet .ant-dropdown-menu-item { min-height: 48px; padding-inline: var(--ss-16) !important; }
+
 }
-.ss-person { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ss-person { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* own: fitted to the height and icon of its row, between the shared steps */
 .ss-tags { display: inline-flex; flex-wrap: wrap; gap: var(--ss-4); }
-.ss-yes { color: var(--ant-color-success-text); white-space: nowrap; }
-.ss-no { color: var(--ant-color-text-tertiary); white-space: nowrap; }
 .ss-masked { color: var(--ant-color-text-tertiary); white-space: nowrap; }
 .ss-longtext { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ss-json { margin: 0; font-size: var(--ss-text-tag); max-height: 240px; overflow: auto; background: var(--ant-color-fill-quaternary); padding: var(--ss-8); border-radius: var(--ss-radius-tight); }
 .ss-column-chooser { width: var(--ss-w-300); max-width: 80vw; display: grid; gap: var(--ss-8); }
 .ss-column-list { max-height: 320px; overflow-y: auto; display: grid; gap: var(--ss-2); }
 .ss-column-item { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
@@ -320,6 +306,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
   .fl-panel .ss-filter-actions { padding-top: var(--ss-4); }
   .ant-modal.ss-drop .ant-modal-container > .ant-modal-header { margin-bottom: var(--ss-4); }
   .ant-modal.ss-drop .ant-modal-container > .ant-modal-footer { margin-top: var(--ss-16); }
+
 }
 .ss-filter-match { display: flex; align-items: center; gap: var(--ss-8); }
 .ss-filter-row { display: flex; gap: var(--ss-8); align-items: flex-start; flex-wrap: wrap; }
@@ -332,11 +319,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .ss-filter-set { display: grid; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); }
 .ss-filter-set .ss-filter-match > :last-child { margin-inline-start: auto; }
 .ss-modal-actions { display: flex; justify-content: flex-end; gap: var(--ss-8); margin-top: var(--ss-16); }
-.ss-import-match { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; margin-top: var(--ss-16); }
-.ss-import-match-field { width: var(--ss-w-220); }
-
 /* Board */
-
 /* Record page */
 .ss-details.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
 .ss-details.ant-collapse .ant-collapse-content > .ant-collapse-content-box { padding-inline: 0; }
@@ -344,14 +327,14 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
 .ss-form-drawer .ant-collapse .ant-collapse-content > .ant-collapse-content-box { padding-inline: 0; }
 .ss-drawer-footer { display: flex; justify-content: flex-end; gap: var(--ss-8); }
-
 /* Activity */
 .ss-activity-composer { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-20); }
 .ss-activity-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); }
 .ss-activity-when { flex: 1; max-width: var(--ss-w-240); }
 .ss-activity-actions { margin-inline-start: auto; opacity: 0; transition: opacity var(--ss-motion); }
 .at-list > li:hover .ss-activity-actions, .at-list > li:focus-within .ss-activity-actions, .at-list > li.is-pinned .ss-activity-actions { opacity: 1; }
-@media (hover: none) { .ss-activity-actions { opacity: 1; } }
+@media (hover: none) { .ss-activity-actions { opacity: 1; } 
+}
 .at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
 .at-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
 .ss-activity > .at-start { margin-bottom: var(--ss-12); }
@@ -368,17 +351,16 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .at-planned { margin-bottom: var(--ss-16); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 .at-planned h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
 .at-planned ul { display: grid; gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
-.at-planned li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 var(--ss-12); }
-.at-planned li > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }
+.at-planned li { display: grid; grid-template-columns: var(--ss-cols-icon-text); gap: 0 var(--ss-12); }
+.at-planned li > .ss-icon { margin-top: var(--ss-1); color: var(--ant-color-text-secondary); }
 .at-by.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .at-by a { color: var(--ant-color-link); }
 .at-held { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: var(--ss-4) 0; }
-.at-edit { justify-content: flex-end; margin: var(--ss-8) 0; }
 .at-open:hover { border-color: var(--ant-color-primary); }
 .at-do { display: flex; gap: var(--ss-8); }
 .at-list { display: grid; gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
-.at-list > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 var(--ss-12); align-items: start; }
-.at-list > li > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }
+.at-list > li { display: grid; grid-template-columns: var(--ss-cols-icon-text-end); gap: 0 var(--ss-12); align-items: start; }
+.at-list > li > .ss-icon { margin-top: var(--ss-1); color: var(--ant-color-text-secondary); }
 .at-list > li.is-pinned { padding: var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 .at-what, .at-what a { color: var(--ss-ink); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
 .at-what a:hover { color: var(--ant-color-link); text-decoration: underline; }
@@ -386,32 +368,21 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .at-group:hover { color: var(--ant-color-link); }
 .at-copies { display: grid; gap: var(--ss-4); margin: var(--ss-8) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .at-by { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.at-all.ant-btn { margin-top: var(--ss-12); padding: 0; }
+.at-all.ant-btn { margin-top: var(--ss-12); }
 a.at-all { display: inline-block; margin-top: var(--ss-12); }
-
 /* Setup */
-.ss-setup { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--ss-24); align-items: start; }
-.ss-setup-nav { position: sticky; top: 76px; }
 .ss-perm-grid .ant-table-cell { vertical-align: middle; }
-.ss-option-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 130px 90px 90px 32px; gap: var(--ss-8); align-items: center; margin-bottom: 6px; }
-.ss-layout-section { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: var(--ss-12); margin-bottom: var(--ss-12); background: var(--ant-color-bg-container); }
-.ss-layout-section-head { display: flex; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); flex-wrap: wrap; }
-.ss-layout-fields { display: flex; flex-wrap: wrap; gap: 6px; }
-.ss-inline-form { display: flex; gap: var(--ss-8); flex-wrap: wrap; align-items: flex-end; }
-
-@media (max-width: 991px) {
-  .ss-setup { grid-template-columns: var(--ss-cols-one); }
-  .ss-setup-nav { position: static; }
+@media (max-width: 991px) { /* own: the width at which the words or columns here stop fitting */
   .ss-list-search { flex: 1 1 140px; width: auto; }
-  .ss-option-row { grid-template-columns: 28px minmax(0, 1fr) 90px 32px; }
-  .ss-option-row .ss-hide-mobile { display: none; }
+
 }
-@media (max-width: 575px) {
+@media (max-width: 575px) { /* own: the width at which the words or columns here stop fitting */
   .ss-filter-field, .ss-filter-op { width: 100%; }
-  .ss-breakdown-row { grid-template-columns: minmax(90px, 130px) 1fr 32px; }
+
 }
 /* No movement for people who ask for none. A transition with a short duration is not the same: it moved each menu's place while it was measured, and the menu
    never came into view. The library's own motion is off in theme.ts. */
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; } /* own: the width at which the words or columns here stop fitting */
   /* A notice needs its short transition to leave; a menu must have none, or it is measured on the way and stays outside the screen. */
-  .ant-select-dropdown, .ant-dropdown, .ant-picker-dropdown, .ant-popover, .ant-tooltip, .ant-cascader-dropdown, .ant-tree-select-dropdown { transition: none !important; } }
+  .ant-select-dropdown, .ant-dropdown, .ant-picker-dropdown, .ant-popover, .ant-tooltip, .ant-cascader-dropdown, .ant-tree-select-dropdown { transition: none !important; } 
+}
