@@ -219,6 +219,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   const menu = t ? [
     ...(putOff ? [{ key: 'snooze', icon: <Icon name="clock" />, label: 'Snooze' }, ...(t.due_date && String(t.due_date).slice(0, 10) < agencyToday() ? [{ key: 'extend', icon: <Icon name="calendar" />, label: 'Extend' }] : []), { key: 'backup', icon: <Icon name="swap" />, label: 'Hand to backup' }, ...(t.member_id && can('member.view') ? [{ key: 'signing', icon: <Icon name="signature" />, label: 'Request signature' }] : []), { type: 'divider' as const }] : []),
     ...empties.map(([key, label]) => ({ key: `part:${key}`, icon: key === 'description' ? <EditOutlined /> : <PlusOutlined />, label })), ...(empties.length ? [{ type: 'divider' as const }] : []),
+    ...(work && step.data?.stepId ? [{ key: 'step', icon: <Icon name="tasks" />, label: 'Open step' }] : []),
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
     ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print task' }] : []),
     ...(editable ? [{ key: 'cover', icon: <Icon name="file" />, label: 'Card picture' }] : []),
@@ -230,7 +231,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
 
   const go = (to: string) => { onClose(); void navigate(to); };
   const others = t ? (
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key.startsWith('part:')) begin(key.slice(5)); else if (key === 'snooze' || key === 'extend') setWait(key); else if (key === 'backup') void toBackup(t.id); else if (key === 'signing') setSigning(true); else if (key === 'link') void copyLink(); else if (key === 'print') { if (pane) onOpenTask(t.id); window.setTimeout(() => window.print(), pane ? 300 : 0); } else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key.startsWith('part:')) begin(key.slice(5)); else if (key === 'snooze' || key === 'extend') setWait(key); else if (key === 'backup') void toBackup(t.id); else if (key === 'signing') setSigning(true); else if (key === 'step') setStepOpen(true); else if (key === 'link') void copyLink(); else if (key === 'print') { if (pane) onOpenTask(t.id); window.setTimeout(() => window.print(), pane ? 300 : 0); } else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
   ) : null;
@@ -258,8 +259,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open task</Button> },
             !done && t.status !== 'cancelled' && /^(episode:[0-9a-f-]{36}:(death|left)|member:[0-9a-f-]{36}:left)$/.test(t.source_key ?? '') && can('task.edit') ? { tone: 'warn' as const, title: 'Visits and tasks may still be open', action: <Button size="small" onClick={() => void cancelLeft(t.id)}>Cancel visits and tasks</Button> } : null,
             fromNote ? { tone: 'info' as const, title: 'Next step from a note', action: <Link to={`/notes/${fromNote}`}><Button size="small">Open note</Button></Link> } : null,
-            // The step has its own button in the head, unless the work is on another page or the task is only read.
-            fromWorkflow && step.data?.stepId && (work || !tick) ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
+            // The step opens from the button in the head or from the menu; a task that is only read has neither.
+            fromWorkflow && step.data?.stepId && !tick ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
           ]} />
           {safety && <TaskCrisis taskId={t.id} onChanged={() => void task.refetch()} />}
           {safety && rich && <RichTextView html={rich} />}

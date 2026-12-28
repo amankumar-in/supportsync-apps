@@ -45,11 +45,13 @@ const End = ({ t, mode, day }: { t: TaskRow; mode: 'start' | 'due'; day: string 
 const whole = (words: string) => words.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011');
 
 function Piece({ t, day, today, label, onOpen }: { t: TaskRow; day: string; today: string; label: boolean; onOpen: (id: string) => void }) {
+  const who = (t._labels as Record<string, string | null> | undefined)?.member_id;
   const run = runOf(t)!; const range = run.from !== run.to;
   return (
     <button type="button" draggable onDragStart={startDrag(t, 'move', day)} onClick={() => onOpen(t.id)} title={t.subject} aria-label={t.subject}
       className={`tk-cal-item l-rel${tone(t, today)}${range ? ' is-range' : ''}${day === run.from ? ' is-from' : ''}${day === run.to ? ' is-to' : ''}`}>
       {day === run.from && <End t={t} mode="start" day={day} />}
+      {who && label && <b className="tk-cal-who">{who}</b>}
       <span>{label ? <>{t.due_time && day === run.to ? <strong>{dayjs(`2000-01-01T${t.due_time}`).format('h:mm A')} </strong> : null}{whole(t.subject)}</> : ' '}</span>
       {day === run.to && <End t={t} mode="due" day={day} />}
     </button>
@@ -143,8 +145,8 @@ export function MonthCalendar(props: Props) {
   return useSize() === 'phone' ? <PhoneCalendar {...props} /> : <WideCalendar {...props} />;
 }
 
-/** Four weeks from the first one that has something left to do, so that no blank weeks stand before the work. A week is as tall as its tasks, and a task is written in full. */
-const WEEKS = 4; const MOST = 4;
+/** Four weeks from the first one that has something left to do, so that no blank weeks stand before the work. A week is as tall as its tasks: whose it is, then the work in two lines. */
+const WEEKS = 4; const MOST = 3;
 function WideCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Props) {
   const home = () => { const late = tasks.filter((t) => t.status !== 'done' && t.due_date && t.due_date.slice(0, 10) < today && dayjs(today).diff(dayjs(t.due_date), 'day') < 14).map((t) => t.due_date!.slice(0, 10)).sort()[0]; return dayjs(late ?? today).startOf('week'); };
   const [start, setStart] = useState(home); const drop = useDrop({ tasks, actions });

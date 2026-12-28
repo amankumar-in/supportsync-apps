@@ -4,31 +4,32 @@ import { useShortPanel } from '../../ui/size';
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Input, Skeleton } from 'antd';
+import dayjs from 'dayjs';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { agencyToday } from '../../lib/format';
+import { agencyToday, count } from '../../lib/format';
 import { listRecords } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
-import { useSize } from '../../ui/size';
 import { Count, Nothing } from '../../ui/Page';
 import { parseQuickAdd } from './quickAdd';
 import { TaskDrawer } from './TaskDrawer';
-import { BesideTask, TaskRowView, useTaskActions } from './TaskRowView';
+import { useTaskActions } from './TaskRowView';
 import { compareTasks, type TaskRow } from './taskUtils';
 import '../../styles/tasks.css';
 
-const BESIDE = { on: true, first: () => undefined };
+/** How many of the coming tasks stand there before the rest is asked for. */
+const FIRST = 5;
 
 export function MemberTodos({ memberId, memberName }: { memberId: string; memberName: string }) {
-  const { meta, can } = useMeta();
+  const { meta, can, personName } = useMeta();
   const { message } = App.useApp();
   const panel = useShortPanel(560);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false); const [all, setAll] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const actions = useTaskActions((id) => setTaskId(id));
-  const today = agencyToday(); const size = useSize();
+  const today = agencyToday();
   const list = useQuery({
     queryKey: ['records', 'task', 'member-todos', memberId],
     queryFn: () => listRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 200 }),
@@ -59,17 +60,21 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
           </div>
         )}
         {list.isPending ? <Skeleton active /> : rows.length === 0 ? <Nothing title="No open tasks" /> : (
-          <BesideTask value={BESIDE}>
-            {/* The rows are the narrow ones of the Tasks page: the name in full width, whose it is and by when under it. */}
-            <div className={size === 'phone' ? 'tk-page tk-phone tk-of-member' : 'tk-page tk-of-member'}><div className="tk-beside">
-              {[{ name: 'Late', of: rows.filter(isLate), late: true }, { name: 'Next', of: rows.filter((t) => !isLate(t)), late: false }].filter((g) => g.of.length > 0).map((g) => (
-                <section key={g.name} className={g.late ? 'tk-group is-late' : 'tk-group'}>
-                  <h3 className={g.late ? 'tk-of-member-head is-late' : 'tk-of-member-head'}>{g.name} <span>{g.of.length}</span></h3>
-                  {g.of.map((t) => <TaskRowView key={t.id} task={t} today={today} open={taskId === t.id} onOpen={setTaskId} actions={actions} showAssignee />)}
-                </section>
-              ))}
-            </div></div>
-          </BesideTask>
+          <div className="tk-of-member">
+            {[{ name: 'Late', of: rows.filter(isLate), late: true }, { name: 'Next', of: rows.filter((t) => !isLate(t)), late: false }].filter((g) => g.of.length > 0).map((g) => (
+              <section key={g.name} className={g.late ? 'is-late' : undefined} aria-label={g.name}>
+                <h3>{g.name} <span>{g.of.length}</span></h3>
+                {(g.late || all ? g.of : g.of.slice(0, FIRST)).map((t) => (
+                  <button key={t.id} type="button" onClick={() => setTaskId(t.id)}>
+                    <span className="tk-leaf">{t.due_date ? <><small>{dayjs(t.due_date).format('MMM')}</small><b>{dayjs(t.due_date).date()}</b></> : <Icon name="calendar" size={16} label="No due date" />}</span>
+                    <span className="l-min0"><strong>{t.subject}</strong><small>{g.late && <i>{count(dayjs(today).diff(dayjs(t.due_date), 'day'), 'day')} late</i>}{t.assignee_id ? personName(t.assignee_id) : 'Unassigned'}</small></span>
+                    <Icon name="right" size={12} />
+                  </button>
+                ))}
+                {!g.late && !all && g.of.length > FIRST && <Button type="link" className="tk-link" onClick={() => setAll(true)}>Show {g.of.length - FIRST} more</Button>}
+              </section>
+            ))}
+          </div>
         )}
       </Drawer>
       <TaskDrawer taskId={taskId} onClose={() => setTaskId(null)} onChanged={actions.refresh} onOpenTask={setTaskId} onDeleted={(t) => { actions.refresh(); actions.undoable('Task deleted', () => void actions.restore([t.id])); }} />

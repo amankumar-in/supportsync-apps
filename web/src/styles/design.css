@@ -2083,9 +2083,9 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
 :root .ss-lines .ss-facts :is(.ant-select, .ant-select-selector, .ant-picker, .ant-input, .ant-input-affix-wrapper) { border-color: transparent; background: none; box-shadow: none; }
 :root .ss-lines .ss-facts :is(.ant-select, .ant-picker):is(:focus-within, .ant-select-focused, .ant-picker-focused) { background: var(--ss-surface-raised); border-color: var(--ss-coral-fill); }
 @media (min-width: 601px) { :root .ss-lines .ss-facts .ant-form-item-row { grid-template-columns: var(--ss-cols-label-wide); } }
-:root .ss-form-drawer.ss-lines .ss-ask:has(+ .ss-ask-more:not(.ant-form-item-hidden)) { margin-bottom: var(--ss-12); } :root .ss-form-drawer.ss-lines .ss-ask-more { margin-bottom: var(--ss-20); }
-/* A place to type is white with a line around it and says what goes in it; gray is a card that holds rows. */
-:root .ss-lines textarea.ant-input { padding: var(--ss-12) var(--ss-16); border-color: var(--ant-color-border); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
+/* A place to type is white with a line around it and says what goes in it; gray is a card that holds rows. What it is about and its description share one box (`ss-ask-box`; Todoist). */
+:root .ss-lines .ss-ask-box { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-20); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); } :root .ss-lines .ss-ask-box:focus-within { border-color: var(--ss-coral-fill); }
+:root .ss-form-drawer.ss-lines .ss-ask-box > .ant-form-item { margin: 0; } :root .ss-lines .ss-ask-box textarea.ant-input { padding: 0; border-color: transparent; border-radius: 0; background: none; box-shadow: none; }
 :root .ss-fact-name { display: inline-flex; align-items: center; gap: var(--ss-12); white-space: nowrap; } :root .ss-fact-name > .ss-icon { color: var(--ss-coral-text); }
 
 /* A short panel on a phone (`useShortPanel`): it comes from below, as high as what is in it, and the page stays visible behind it. */

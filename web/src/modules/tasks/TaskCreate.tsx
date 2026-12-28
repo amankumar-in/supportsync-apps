@@ -87,10 +87,12 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         {(templates.data?.records.length ?? 0) > 0 && (
           <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).filter((r) => !others.has(String(r.id))).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>
         )}
+        <div className="ss-ask-box">
         <Form.Item className="ss-ask" label="Subject" name="subject" required rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}>
           <AutoComplete autoFocus options={subjects} filterOption={(input, o) => String(o?.value ?? '').toLowerCase().includes(input.toLowerCase())} placeholder="What has to be done?" />
         </Form.Item>
         <Form.Item className="ss-ask-more" name="description" hidden={!more}><Input.TextArea autoSize={{ minRows: 1, maxRows: 8 }} maxLength={5000} placeholder="Add a description" aria-label="Description" /></Form.Item>
+        </div>
         {/* As in Todoist and Asana: the task in large words, then its facts as lines of one card. */}
         <div className="ss-facts">
           <Form.Item label={sign('person', 'Assigned to')} name="assignee_id"><Select allowClear showSearch={searchBox(people.length)} placeholder={queue ? 'Unassigned' : 'Me'} options={people} /></Form.Item>
