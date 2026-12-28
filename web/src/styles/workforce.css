@@ -104,6 +104,7 @@
 @media (max-width: 600px) { .wf-howto { grid-template-columns: var(--ss-cols-one); } .wf-steps > li > div { padding-inline-start: 0; } }
 .wf-link { padding: 0; border: 0; background: none; font: inherit; color: var(--ant-color-link); text-align: start; cursor: pointer; }
 .wf-lists { margin: var(--ss-16) 0; }
+.wf-lists li > :nth-child(2) { margin-inline-start: auto; }
 .wf-lists li, .wf-round li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
 .wf-optional { display: grid; justify-items: start; gap: var(--ss-4); margin-bottom: var(--ss-16); }
 .wf-optional .ant-btn { padding-inline: 0; height: auto; white-space: normal; text-align: start; } /* own: the words of these offers are long and have to break */
