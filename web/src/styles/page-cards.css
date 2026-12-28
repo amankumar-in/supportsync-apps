@@ -39,9 +39,9 @@
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper-checked { border-color: transparent !important; background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: 600; }
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper::before { content: none; }
 /* A choice of two or three about the whole list is one control: a track with the chosen word on it, never a second row of pills. */
-:root:root .pg-cards .pg-choose.ss-states { display: inline-flex; gap: 2px; margin: 0; padding: 3px; border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
-:root:root .pg-cards .pg-choose.ss-states > .ant-radio-button-wrapper { height: 34px; border: 0 !important; background: none; color: var(--ant-color-text-secondary); }
-:root:root .pg-cards .pg-choose.ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-shadow-card); }
+:root:root :is(.pg-cards, .ss-drop) .pg-choose.ss-states { display: inline-flex; gap: 2px; margin: 0; padding: 3px; border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
+:root:root :is(.pg-cards, .ss-drop) .pg-choose.ss-states > .ant-radio-button-wrapper { height: 34px; border: 0 !important; background: none; color: var(--ant-color-text-secondary); }
+:root:root :is(.pg-cards, .ss-drop) .pg-choose.ss-states > .ant-radio-button-wrapper-checked { background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-shadow-card); }
 .pg-cards .ss-view-tabs { margin-bottom: var(--ss-8); }
 /* A name is ink in every list of people; the row says that it opens. */
 .pg-cards .lk-words > strong a:not(:hover) { color: var(--ss-ink); }
@@ -173,7 +173,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 @media (max-width: 600px) { .cd-menu-groups { grid-template-columns: minmax(0, 1fr); } }
 /* On a phone one short button stays at the end of its row; what does not fit there goes under the words, to the same end. Only a menu of dots never moves. */
 @media (max-width: 600px) {
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; row-gap: 0; }
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex: 1 1 280px; }
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }

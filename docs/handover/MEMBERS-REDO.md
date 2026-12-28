@@ -57,6 +57,14 @@ On a private copy with made-up people, in a real browser: every place of a membe
 
 Not looked at: a real iPhone or Android (sizes were set in the browser), the printed papers on paper, a case that is already closed, and the assessment filled in to its end by eye (a script did that).
 
+## The phone, redone (Dec 28)
+The first look check and the owner refused the phone: lists stood in a card with a margin on both sides, five layers stood over the first person, and Filter took the whole screen. Now, after Quo's contacts, Linktree's filters, Jobber's rows and Shopify's order (Mobbin, phone screens):
+- Lists run from edge to edge without a card. The top bar names the view (`ListViews`, `ViewSwitch`), one line searches, filters and sorts. Two lines a row, the call at its end.
+- Filter is a sheet as high as its lines (`Drop`, `LookPicks plain`, `FilterBuilder lines`, `FilterLines`), in every list of the app. The layout (Table or Board) stands in it.
+- The parts of a member are as wide as the screen with a strip of ground between them. The place's own signs (plus, dots, help) stand in its line.
+- The row of pages under the bar leaves room for "More" (`PlaceTabs` in `ui/Frame.tsx`): the word was cut at the edge.
+- Shared, so other lists of people changed too (leads, contacts): how somebody stands goes under the name.
+
 ## The private copy
 A copy with made-up people ran on its own server and database, in the environment Test of the Render project: `supportsync-test-qa5w` and `supportsync-test-db-qa5w`, Blueprint `supportsync-test`. It costs about $1 a day until it is deleted: delete the Blueprint with its two resources, then the environment. Its files (`test-copy/`) are not part of this version; they stand in the branch's history at `fb567a90f`.
 
