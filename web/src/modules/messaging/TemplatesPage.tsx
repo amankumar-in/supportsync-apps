@@ -56,7 +56,7 @@ export function TemplatesPage() {
           { title: 'Wording', render: (_, m) => { const told = m.filter((a) => a.own || !a.words); return told.length ? told.map((a) => <div key={a.key}>{m.length > 1 && `${channelOf(a)}: `}{a.own ? <>your own wording {standing(worst(a.own), overview.data).label !== 'In use' && status(worst(a.own))}</> : <Status tone="warn">Not written</Status>}</div>) : phone ? null : <span className="l-quiet">Standard</span>; } },
         ]} />
       ) : (
-        <section className="bl-sheet-of">
+        <section className="pg-sheet">
           <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} className="ss-list-search" />{phone && origin[0] && <MoreFilters active={from ? 1 : 0}><Select allowClear placeholder="Origin" aria-label="Origin" value={from} onChange={setFrom} options={origin[0].filters.map((f) => ({ value: f.value, label: f.text }))} /></MoreFilters>}</div>
           <DataTable<TemplateRow> opens={{ to: (t) => `/messages/templates/${t.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Channel', 'Message', 'Languages']} locale={{ emptyText: <Nothing sign={word ? 'search' : tab === 'waiting' ? 'check' : 'inbox'} title={word ? 'No templates found' : tab === 'waiting' ? 'No templates pending approval' : 'No templates'} /> }} columns={[
             { title: 'Name', dataIndex: 'name', render: (name: string, t) => <><strong>{name}</strong>{t.shortcut && <div className="msg-quiet">/{t.shortcut}</div>}</> },

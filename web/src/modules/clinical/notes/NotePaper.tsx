@@ -18,7 +18,7 @@ import { Picks } from './NoteRules';
 import { Chip } from './NoteSlots';
 
 export function timeWords(note: Partial<NoteRow>): string {
-  const [a, b] = [note.start_time, note.end_time].map((t) => (t ? formatTime(String(t).slice(0, 5)) : '')); const same = a && b && a.slice(-2) === b.slice(-2); const span = a && b ? `${same ? a.slice(0, -3) : a} to ${b}` : a ? `From ${a}` : b ? `Until ${b}` : ''; return [span, formatMinutes(note.duration_minutes)].filter(Boolean).join(', ');
+  const [a, b] = [note.start_time, note.end_time].map((t) => (t ? formatTime(String(t).slice(0, 5)) : '')); const same = a && b && a.slice(-2) === b.slice(-2); const span = a && b ? `${same ? a.slice(0, -3) : a} to ${b}` : a ? `From ${a}` : b ? `Until ${b}` : ''; return [span, formatMinutes(note.duration_minutes).replace(/ /g, '\u00a0')].filter(Boolean).join(', ');
 }
 export function NotePaperHead({ view, note, edit, draft, set, needed }: { view: NoteView; note: NoteRow; edit: boolean; /** A draft: its facts stand under the text. */ draft: boolean; set: (patch: Partial<NoteRow>) => void; /** Facts that signing asks for and that are missing. */ needed: Set<string> }) {
   const phone = useSize() === 'phone';

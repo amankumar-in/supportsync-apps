@@ -4,15 +4,6 @@
   "columns": 7,
   "part": 2
  },
- "src/modules/clinical/_styles/careplan.css": {
-  "size": 1,
-  "weight": 4,
-  "space": 26,
-  "width": 1,
-  "columns": 4,
-  "screen": 1,
-  "card": 1
- },
  "src/modules/clinical/_styles/chart.css": {
   "space": 2,
   "columns": 3,
@@ -44,22 +35,6 @@
   "columns": 5,
   "part": 1
  },
- "src/modules/clinical/_styles/notes.css": {
-  "weight": 1,
-  "space": 8,
-  "width": 1,
-  "columns": 2,
-  "screen": 2
- },
- "src/modules/clinical/_styles/supervision.css": {
-  "weight": 4,
-  "space": 32,
-  "width": 3,
-  "columns": 6,
-  "screen": 1,
-  "part": 3,
-  "card": 1
- },
  "src/modules/documents/sign/SignaturePad.tsx": {
   "color": 1
  },
@@ -90,28 +65,9 @@
   "columns": 2,
   "screen": 1
  },
- "src/styles/careplan.css": {
-  "weight": 25,
-  "corner": 3,
-  "space": 3,
-  "shadow": 1,
-  "columns": 24,
-  "screen": 1,
-  "part": 3
- },
  "src/styles/chart.css": {
   "corner": 3,
   "space": 2
- },
- "src/styles/clinical.css": {
-  "size": 6,
-  "weight": 6,
-  "space": 11,
-  "shadow": 2,
-  "columns": 4,
-  "screen": 2,
-  "part": 12,
-  "card": 2
  },
  "src/styles/compliance.css": {
   "space": 1,
@@ -168,12 +124,6 @@
  "src/styles/directory.css": {
   "columns": 5,
   "screen": 2
- },
- "src/styles/document.css": {
-  "space": 3,
-  "shadow": 4,
-  "columns": 2,
-  "part": 2
  },
  "src/styles/documents-files.css": {
   "size": 4,
@@ -287,19 +237,6 @@
  "src/styles/nav.css": {
   "space": 2
  },
- "src/styles/note.css": {
-  "weight": 12,
-  "corner": 2,
-  "space": 2,
-  "shadow": 1,
-  "layer": 2,
-  "columns": 10,
-  "part": 7
- },
- "src/styles/notes.css": {
-  "weight": 1,
-  "columns": 1
- },
  "src/styles/offline.css": {
   "weight": 1,
   "screen": 1,
@@ -356,12 +293,6 @@
   "width": 3,
   "columns": 2,
   "part": 1
- },
- "src/styles/supervision.css": {
-  "space": 2,
-  "columns": 2,
-  "screen": 1,
-  "part": 3
  },
  "src/styles/support-now.css": {
   "part": 1

@@ -20,9 +20,12 @@ const HELD: Record<string, [string, string]> = {
   'No procedure code': ['This billable note has no procedure code', 'Billing chooses one before the charge goes out'], 'No coverage on this date': ['No coverage on this date', 'Charge on hold until coverage is on file'],
   'No contract': ['No contract with the health plan covers this service', 'Charge on hold for billing review'], 'No rate': ['The contract has no rate for this code', 'Charge on hold for billing review'], 'No unit rule': ['The contract does not say how units are counted', 'Charge on hold for billing review'],
 };
+/** What signing asks for, as the act a person does. */
+const ACT: Array<[RegExp, string]> = [[/^A billable service needs start and end times/, 'Add the start and end time'], [/^ECM core service is required/, 'Choose the ECM core service'], [/^Narrative is required/, 'Write the narrative']];
+const actOf = (words: string) => ACT.find(([is]) => is.test(words))?.[1] ?? words;
 export function NoteNext({ view, note, problems, cosigner, warnings, asked, billing, onBilling }: { billing: BillingOutlook | null; onBilling?: () => void; view: NoteView; note: NoteRow; problems: Problem[]; cosigner: string | null; warnings: OverlapWarning[]; /** The person tried to sign: the list is what stands in the way. */ asked: boolean }) {
   const { personName, meta } = useMeta(); const draft = note.status === 'draft'; const late = view.aging && view.aging.hoursLeft < 0; const due = note.sign_due_at ? formatDateTime(note.sign_due_at) : null;
-  const next = draft ? (!view.can.sign ? step(`${personName(note.author_id)} signs this note`, due ? `By ${due}` : undefined) : problems.length ? <>{late && step('Sign this note', `Was due ${due}`, 'late')}{step(problems.length === 1 ? 'Finish 1 thing, then sign' : `Finish ${problems.length} things, then sign`, undefined, asked ? 'warn' : undefined)}<ul className="pl-todo">{problems.map((p) => <li key={p.message}>{p.go ? <button type="button" className="pl-fix" onClick={p.go}>{p.message}</button> : p.message}{p.rule && <Why rule={p.rule} />}</li>)}</ul></>
+  const next = draft ? (!view.can.sign ? step(`${personName(note.author_id)} signs this note`, due ? `By ${due}` : undefined) : problems.length ? <>{late && step('Sign this note', `Was due ${due}`, 'late')}{step(problems.length === 1 ? 'Finish 1 thing, then sign' : `Finish ${problems.length} things, then sign`, undefined, asked ? 'warn' : undefined)}<ul className="pl-todo">{problems.map((p) => <li key={p.message}>{p.go ? <button type="button" className="pl-fix" onClick={p.go}>{actOf(p.message)}</button> : p.message}{p.rule && <Why rule={p.rule} />}</li>)}</ul></>
     : late ? step('Sign this note', `Was due ${due}`, 'late') : step(due ? `Sign by ${due}` : 'Sign the note', cosigner ? `${cosigner} co-signs after you` : undefined))
     : note.status === 'pending_cosign' ? (view.can.cosign ? step('Read the note, then co-sign or return it', `Signed by ${note.signer_name ?? 'the author'} on ${formatDateTime(note.signed_at)}`) : step(note._labels?.cosigner_id || note.cosigner_name ? `${note.cosigner_name ?? note._labels?.cosigner_id} co-signs or returns it` : 'A supervisor co-signs or returns it', 'Not billed and not in reports until then'))
     : null;
@@ -81,7 +84,7 @@ export function NoteHelp({ note, goals, goalsFailed, onGoalsAgain, onReference }
   if (!note.member_id) return null;
   return (
     <>
-      <Side title="Care plan goals" extra={<Link to={memberAddress(String(note.member_id), 'care-plan')} target="_blank">Open</Link>}>
+      <Side title="Care plan goals" extra={<Link to={memberAddress(String(note.member_id), 'care-plan')} target="_blank">Open plan</Link>}>
         {goalsFailed ? <p className="nt-none">The goals could not be loaded. <Button type="link" size="small" onClick={onGoalsAgain}>Try again</Button></p> : goals === undefined ? null : inForce.length ? <ul className="nt-goals">{inForce.map((g) => <li key={g.id}><span>{g.goal}</span><small>{[g.domain && label('care_domain', g.domain), label('goal_status', g.status)].filter(Boolean).join(', ')}</small></li>)}</ul> : <p className="nt-none">No open goals</p>}
       </Side>
       <Side title="Last note" extra={last ? <Button type="link" size="small" onClick={onReference}>Earlier notes</Button> : undefined}>

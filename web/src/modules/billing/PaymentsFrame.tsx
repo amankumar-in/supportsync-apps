@@ -3,14 +3,13 @@
 // Billing stands on the quiet ground of Home and Tasks: the views are the title, the states of a view stand on one tray with their count and their money, and the list lies on one white sheet.
 // Layout after Stripe's invoices (a state is a tile with its count, and choosing it filters the list), Midday's (the money of each state in the same tile) and Airwallex's (filters inside the sheet of the list).
 import { Dropdown } from 'antd';
-import { type MouseEvent, type ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { formatMoney, formatNumber } from '../../lib/format';
+import { PartsFrame } from '../../platform/PartsFrame';
 import { States as Pills, useLeave, useViews, viewPath, type ViewDef } from '../../platform/Views';
 import { Icon } from '../../ui/Icon';
-import { Head, Page, TitleMark } from '../../ui/Page';
-import { useSize } from '../../ui/size';
 
 /** Where the states of a view are drawn: between the title and the sheet, whichever part of the page names them. */
 const TraySlot = createContext<HTMLElement | null>(null);
@@ -34,29 +33,10 @@ export function States<V extends string>({ options, value, onChange, go }: { opt
   return slot ? createPortal(drawn, slot) : drawn;
 }
 
-/** The ground, the title row and the sheet. `views` with one name are a plain title. `bare`: the content brings its own sheets. */
-export function BillFrame<K extends string>({ title, views, status, about, actions, bare, notice, children }: { title: string; views?: Array<ViewDef<K>>; status?: ReactNode; about?: ReactNode; actions?: ReactNode; bare?: boolean; /** What is in the way, over the sheet. */ notice?: ReactNode; children: ReactNode }) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null); const star = useContext(TitleMark); const phone = useSize() === 'phone'; const { pathname } = useLocation(); const navigate = useNavigate(); const leave = useLeave();
-  const { mine, view } = useViews(views ?? []); const first = mine[0]?.key; const to = (key: K) => (key === first ? pathname : `${pathname}?view=${key}`); const now = mine.find((v) => v.key === view);
-  // A view that holds changes asks before it is left.
-  const go = (key: K) => (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); leave(() => void navigate(to(key))); };
-  // As many as fit in one line; the one that is open always stands in it.
-  const entry = (v: ViewDef<K>) => ({ key: v.key, label: <Link to={to(v.key)} onClick={go(v.key)}>{v.label}</Link> }); const line = mine.length > 4 ? mine.slice(0, 3) : mine; const shown = now && !line.includes(now) ? [...line, now] : line; const rest = mine.filter((v) => !shown.includes(v));
-  return (
-    <Page cards parts className="bl-ground">
-      <div className="bl-top">
-        {mine.length < 2 ? <p className="bl-views"><b>{title}</b></p> : phone
-          ? <Dropdown trigger={['click']} menu={{ selectedKeys: view ? [view] : [], items: mine.map(entry) }}><button type="button" className="bl-views"><b>{now?.label ?? title}</b><Icon name="down" size={16} /></button></Dropdown>
-          : <nav className="bl-views" aria-label={title}>{shown.map((v) => <Link key={v.key} to={to(v.key)} onClick={go(v.key)} aria-current={v.key === view ? 'page' : undefined}>{v.label}</Link>)}
-            {rest.length > 0 && <Dropdown trigger={['click']} menu={{ items: rest.map(entry) }}><button type="button">More<Icon name="down" size={16} /></button></Dropdown>}</nav>}
-        {star?.(title)}{status}{about && <span className="bl-about">{about}</span>}
-        <Head title={title} actions={actions} />
-      </div>
-      <div ref={setSlot} className="bl-slot" />
-      {notice}
-      <TraySlot.Provider value={slot}>{bare ? children : <section className="bl-sheet-of">{children}</section>}</TraySlot.Provider>
-    </Page>
-  );
+/** Billing's pages: the shared frame of views and a sheet, with the tray of the states between them. */
+export function BillFrame<K extends string>(props: Omit<Parameters<typeof PartsFrame<K>>[0], 'between'>) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return <TraySlot.Provider value={slot}><PartsFrame {...props} className="bl-ground" between={<div ref={setSlot} className="pg-slot" />} /></TraySlot.Provider>;
 }
 export type PaymentsView = 'remittances' | 'batches' | 'deposits' | 'unapplied' | 'posted' | 'overpayments' | 'rules';
 export const PAYMENT_VIEWS: Array<ViewDef<PaymentsView>> = [

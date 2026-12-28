@@ -56,7 +56,7 @@ export const formatDateTime = (value: unknown) => {
   if (!value) return '';
   const d = new Date(String(value));
   if (Number.isNaN(d.getTime())) return '';
-  return `${dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: clockZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d))} ${timeOfDay().format(d)}`;
+  return `${dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: clockZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d))} ${timeOfDay().format(d).replace(/\s(?=[AP]M)/, '\u00a0')}`;
 };
 /** A moment in the zone of the times on screen (the agency's, or the person's own), for a pattern of its own ("ddd h:mm A") or a comparison of days. Never format a moment with `dayjs(value)` alone: that is the computer's clock. */
 export const zoned = (value?: unknown) => { const d = value === undefined ? dayjs() : dayjs(value as string); return clockZone && d.isValid() ? d.tz(clockZone) : d; };

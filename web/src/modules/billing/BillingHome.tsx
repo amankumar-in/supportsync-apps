@@ -46,8 +46,8 @@ function Overview() {
 /** What the money is waiting for: the sum at the top, what cannot wait beside it, then the queues in the order money moves. */
 function Queues({ all, stake, loading }: { all: Queue[]; stake: number | null; loading: boolean }) {
   const pick = usePickLabel(); const [shown, setShown] = useState(false);
-  if (loading) return <section className="bl-sheet-of"><Skeleton active paragraph={{ rows: 10 }} /></section>;
-  if (!all.length) return <section className="bl-sheet-of"><Nothing sign="check" title="No billing work is waiting" /></section>;
+  if (loading) return <section className="pg-sheet"><Skeleton active paragraph={{ rows: 10 }} /></section>;
+  if (!all.length) return <section className="pg-sheet"><Nothing sign="check" title="No billing work is waiting" /></section>;
   const to = (q: Queue) => QUEUE_LINKS[q.key] ?? paths.home; const due = (q: Queue) => (q.key === 'deadline' && q.count ? <DeadlineTag date={q.oldest} showDate={false} /> : q.overdue ? <span className="bl-tone is-bad">{q.overdue} overdue</span> : q.dueSoon ? <span className="bl-tone is-warn">{q.dueSoon} due soon</span> : null);
   // First what is past its day, then what comes near it. Nothing is called urgent when nothing is.
   const near = (q: Queue) => q.key === 'deadline' && q.count > 0; const urgent = all.filter((q) => q.overdue || near(q) || q.dueSoon).sort((a, b) => (b.overdue ? 1 : 0) - (a.overdue ? 1 : 0) || (near(b) ? 1 : 0) - (near(a) ? 1 : 0) || Number(b.amount ?? 0) - Number(a.amount ?? 0)).slice(0, 3);

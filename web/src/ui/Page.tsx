@@ -46,7 +46,16 @@ export function Head(props: Parameters<typeof WholeHead>[0]) {
 }
 function PaperHead({ title, status, about, actions, reach }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; reach?: ReactNode }) {
   const phone = useSize() === 'phone'; useEffect(() => { if (typeof title === 'string') setPageTitle(w(title)); }, [title]);
-  return <header className="pp-head"><div><h2>{typeof title === 'string' ? w(title) : title}{status && <span className="pg-status">{status}</span>}</h2>{about && <div className="pp-about">{about}</div>}</div>{(actions || (phone && reach)) && <div className="pp-do">{actions}{phone && reach}</div>}</header>;
+  return <header className="pp-head"><div><h2>{typeof title === 'string' ? w(title) : title}{status && <span className="pg-status">{status}</span>}</h2>{about && <div className="pp-about">{pieces(about)}</div>}</div>{(actions || (phone && reach)) && <div className="pp-do">{actions}{phone && reach}</div>}</header>;
+}
+/** The facts under a title: what a page joins with a dot becomes one piece each, which never breaks in its middle, and of "Backup: Marisol Ibarra" the name stands out. */
+function pieces(about: ReactNode): ReactNode {
+  const flat = (n: ReactNode): ReactNode[] => Children.toArray(n).flatMap((c) => (isValidElement<{ children?: ReactNode; className?: string }>(c) && (c.type === Fragment || (c.type === 'span' && !c.props.className)) ? flat(c.props.children) : [c]));
+  const all = flat(about); if (!all.some((c) => typeof c === 'string' && /(^|\s)·(\s|$)/.test(c))) return about;
+  const out: ReactNode[][] = [[]];
+  for (const c of all) { if (typeof c !== 'string') { out.at(-1)!.push(c); continue; } c.split(/(?:^|\s+)·(?:\s+|$)/).forEach((words, i) => { if (i) out.push([]); if (words.trim()) out.at(-1)!.push(words); }); }
+  const said = (words: ReactNode) => { const pair = typeof words === 'string' ? /^([A-Z][^:]{1,24}): (.+)$/.exec(words) : null; return pair ? <>{pair[1]} <b>{pair[2]}</b></> : words; };
+  return out.filter((p) => p.length).map((p, i) => <span key={i} className="pg-piece">{p.length === 1 ? said(p[0]) : p.map((x, k) => <Fragment key={k}>{x}</Fragment>)}</span>);
 }
 function WholeHead({ title: given, status, about, actions, back, photo, tab, reach, stay }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }; photo?: ReactNode; tab?: string; reach?: ReactNode; /** The actions belong to the head itself (a person's: call, message, add) and stand in it at every width. */ stay?: boolean }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
@@ -69,7 +78,7 @@ function WholeHead({ title: given, status, about, actions, back, photo, tab, rea
         {photo}
         <div className="pg-head-words">
           <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}{typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}</div>
-          {about && <div className="pg-about">{about}</div>}
+          {about && <div className="pg-about">{pieces(about)}</div>}
         </div>
       </div>
       {reach && bar.phone && !own && createPortal(<div className="pg-actions is-bar is-reach">{reach}</div>, bar.phone)}

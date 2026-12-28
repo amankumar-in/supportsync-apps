@@ -131,6 +131,9 @@
   --ss-cols-fill-s: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); --ss-cols-fill-m: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); --ss-cols-fill-l: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   /* A list of work: a sign to tick, the face, the work, how pressing, its day, the menu. Narrow leaves out how pressing. */
   --ss-cols-work: var(--ss-control) 36px minmax(0, 1fr) 6rem 7rem 32px; --ss-cols-work-pick: var(--ss-control) var(--ss-cols-work); --ss-cols-work-narrow: var(--ss-control) 36px minmax(0, 1fr) auto 7rem 32px; --ss-cols-work-pick-narrow: var(--ss-control) var(--ss-cols-work-narrow); --ss-cols-name-do: 14rem minmax(0, 1fr) auto; --ss-cols-label-value-small: 6rem minmax(0, 1fr); --ss-cols-list-open: 400px minmax(0, 1fr); --ss-cols-month: repeat(21, minmax(var(--ss-24), 1fr)); --ss-cols-list-days: minmax(300px, 26rem) minmax(0, 1fr); --ss-cols-lab: minmax(0, 1fr) 160px 7rem var(--ss-20); --ss-cols-load: minmax(200px, 1.2fr) minmax(90px, 0.8fr) minmax(0, 3fr); --ss-list-top: 172px; --ss-day-tile: 60px; --ss-pile: 240px;
+  --ss-cols-main-two: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); --ss-cols-five-four: minmax(0, 5fr) minmax(0, 4fr); --ss-cols-five-fours: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr);
+  --ss-cols-mark-text-do: var(--ss-24) minmax(0, 1fr) var(--ss-32); --ss-cols-mark-goal-work: var(--ss-24) minmax(0, 5fr) var(--ss-32) minmax(0, 6fr);
+  --ss-ring-field: 0 0 0 4px var(--ss-surface-sunken); --ss-line-changed: inset 0 -2px 0 var(--ss-coral-soft); --ss-line-comment: inset 0 -2px 0 var(--ss-warn); --ss-line-comment-open: inset 0 -3px 0 var(--ss-warn); --ss-ring-chosen: 0 0 0 1px var(--ant-color-primary); --ss-line-missing: inset 3px 0 0 var(--ant-color-error); --ss-shadow-paper: 0 1px 3px color-mix(in srgb, var(--ss-ink) 8%, transparent);
   --ss-cols-know: minmax(0, 1fr) var(--ss-menu-card); --ss-cols-two-one: minmax(0, 2fr) minmax(0, 1fr); --ss-cols-label-pick: minmax(0, 1fr) 176px; --ss-cols-two-three-sign: minmax(0, 2fr) minmax(0, 3fr) var(--ss-touch); --ss-cols-places: var(--ss-places) minmax(0, 1fr); --ss-cols-beside: minmax(0, 1fr) minmax(0, var(--ss-beside)); --ss-cols-fill: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); --ss-cols-fit: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); --ss-cols-fill-wide: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); --ss-cols-fit-side: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); --ss-cols-fit-panel: repeat(auto-fit, minmax(min(100%, var(--ss-panel)), 1fr));
   /* Colors that do not change with the look: shades and lights over pictures and video, paper that is printed, the hues of file kinds and signers, pens */
   --ss-shade-4: rgba(0, 0, 0, 0.04); --ss-shade-6: rgba(0, 0, 0, 0.06); --ss-shade-8: rgba(0, 0, 0, 0.08); --ss-shade-45: rgba(0, 0, 0, 0.45); --ss-shade-65: rgb(0 0 0 / 65%); --ss-shade-96: rgba(0, 0, 0, 0.96); --ss-light-16: rgba(255, 255, 255, 0.16); --ss-light-35: rgba(255, 255, 255, 0.35); --ss-light-72: rgba(255, 255, 255, 0.72); --ss-light-80: rgba(255, 255, 255, 0.8); --ss-mark-gold: rgba(250, 173, 20, 0.28); --ss-mark-green: rgba(82, 196, 26, 0.1); --ss-paper-ink: #111; --ss-paper-text: #333; --ss-paper-rule: #999; --ss-paper-edge: #bbb; --ss-paper-fill: #eef1f5; --ss-paper-line: #c9d1dc; --ss-paper-quiet: #5b6b80; --ss-paper-marked: #fff7e6; --ss-paper-off: #f5f5f5; --ss-paper-off-line: #e6e6e6; --ss-paper-off-edge: #bfbfbf; --ss-hue-gray-7: #595959; --ss-hue-gray-6: #8c8c8c; --ss-hue-red-7: #cf1322; --ss-hue-magenta-7: #c41d7f; --ss-hue-magenta-8: #9e1068; --ss-hue-magenta-6: #eb2f96; --ss-hue-purple-7: #531dab; --ss-hue-purple-8: #391085; --ss-hue-purple-6: #722ed1; --ss-hue-blue-7: #0958d9; --ss-hue-blue-8: #003eb3; --ss-hue-blue-6: #1677ff; --ss-hue-green-7: #389e0d; --ss-hue-green-8: #237804; --ss-hue-green-6: #52c41a; --ss-hue-volcano-7: #d4380d; --ss-hue-gold-7: #d48806; --ss-hue-gold-9: #613400; --ss-hue-orange-7: #d46b08; --ss-hue-orange-8: #ad4e00; --ss-hue-orange-6: #fa8c16; --ss-hue-cyan-7: #08979c; --ss-hue-cyan-8: #006d75; --ss-hue-cyan-6: #13c2c2; --ss-signature-ink: #0b1a5c; --ss-alarm-red: #b42318; --ss-pen-ink: #1f2937; --ss-pen-blue: #1d4ed8; --ss-pen-red: #b91c1c; --ss-pen-green: #15803d; --ss-pen-amber: #b45309; --ss-pen-purple: #7e22ce;
@@ -416,7 +419,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { position: absolute; margin-inline-start: var(--ss-4); font-size: var(--ss-text-tag); letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
 /* In the last column the arrow stands before the title: behind it, it stuck out of the table, and the table put that column away. */
 .ant-table-wrapper th.ant-table-column-has-sorters:last-child .ant-table-column-sorters { justify-content: flex-end; }
-.ant-table-wrapper th.ant-table-column-has-sorters:last-child .ant-table-column-title { position: relative; flex: none; }
+.ant-table-wrapper th.ant-table-column-has-sorters:last-child .ant-table-column-title { position: relative; flex: 0 1 auto; }
 .ant-table-wrapper th.ant-table-column-has-sorters:last-child .ant-table-column-title::after { right: 100%; margin-inline: 0 var(--ss-4); }
 .ant-table-wrapper th.ant-table-column-has-sorters:hover .ant-table-column-title::after { content: '↕'; }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ss-ink); }
@@ -775,8 +778,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-view > small.is-late, .ls-view-line > small.is-late, .ss-due.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .ss-due.is-today { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 @media (max-width: 600px) { .ss-list-toolbar { flex-wrap: nowrap; } }
+/* A choice in plain words is as wide as its words, and a button in plain words is ink. */
+:root :is(.ss-list-toolbar, .sv-do, .wf-filters) .ant-btn-default:not(.ant-btn-dangerous) { --ant-color-link: var(--ss-ink); color: var(--ss-ink); }
 /* Two boxes to choose from beside the search do not fit one line of a phone: they take the next one, side by side. */
-@media (max-width: 600px) { .ss-list-toolbar:has(> .ant-select ~ .ant-select) { flex-wrap: wrap; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > .ant-select { flex: 1 1 40%; min-width: 0; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > :is(.ss-list-search, .ant-input-affix-wrapper, .ant-input-search) { flex: 1 0 100%; } }
+@media (max-width: 600px) { .ss-list-toolbar:has(> .ant-select:not(.ss-narrow) ~ .ant-select:not(.ss-narrow)) { flex-wrap: wrap; } .ss-list-toolbar:has(> .ant-select:not(.ss-narrow) ~ .ant-select:not(.ss-narrow)) > .ant-select { flex: 1 1 40%; min-width: 0; } .ss-list-toolbar:has(> .ant-select:not(.ss-narrow) ~ .ant-select:not(.ss-narrow)) > :is(.ss-list-search, .ant-input-affix-wrapper, .ant-input-search) { flex: 1 0 100%; } }
 /* On a phone the list inside a page keeps its search readable: New is the plus alone there (the button carries its name). */
 @media (max-width: 600px) { .ss-list-embedded > .ss-list-toolbar > .ls-new > span:not(.ant-btn-icon) { display: none; } }
 /* A choice in plain words at the start of the bar begins where the rows begin. */
@@ -821,6 +826,11 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
 .ss-short tbody > tr > td[data-place='first'] > .ant-table-row-expand-icon-spaced { display: none; }
 .ss-short tbody > tr > td[data-place='first']:has(> .ant-table-row-expand-icon:not(.ant-table-row-expand-icon-spaced)) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
+/* A list whose second line is the whole answer shows all of it. */
+.cls-many.ss-short tbody > tr > td[data-place='under'] { overflow: visible; white-space: normal; text-wrap: pretty; }
+  .cls-many.ss-short tbody > tr.ant-table-row + tr.ant-table-row { border-top: 1px solid var(--ss-line); }
+  .cls-many.ss-short tbody > tr > td[data-place='under'] .cls-wrong { overflow: visible; white-space: normal !important; }
+  .pg-cards .cl-statline { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-8) var(--ss-16); }
 .ss-short tbody > tr.ant-table-row-level-1 > td:is([data-place='first'], [data-place='under']) { padding-inline-start: var(--ss-16) !important; }
 .ss-short tbody > tr > td[data-place='first'] .ss-row-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ss-short:not(.ss-choosing) tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 0; }
@@ -976,6 +986,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-title { display: flex; align-items: center; gap: var(--ss-4); }
 .pg-title > :not(h1) { flex: none; }
 .pg-status { display: inline-block; margin-inline-start: var(--ss-12); vertical-align: 4px; letter-spacing: 0; line-height: 1; }
+.pg-piece > b { color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
 .pg-about, .pg-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-16); min-height: 24px; color: var(--ant-color-text-secondary); }
 .pg-who a { font-weight: var(--ss-weight-strong); }
 .pg-who .is-warn { display: inline-flex; align-items: center; gap: 5px; color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
@@ -1354,6 +1365,13 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold, ul), .pg-notice:not(.rc-notices *):has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul > li:not(:first-child, .is-next, .is-bad), .rc-notices .pg-notice:has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul, .pg-notice:has(> .pg-notice-fold.is-others):not(.is-shown) > ul { display: none; }
   .pg-notice li { flex-wrap: wrap; }
   /* The sign stays beside its words; what to do about it stands under the words, where they begin. */
+  /* The star and the dots are two circles of one size in the line of the title, beside each other at the right edge; what a title says about its state starts at the edge of the title. */
+  .ss-page:not(.rc-whole) > .pg-head { align-items: flex-start; }
+  .ss-page:not(.rc-whole) > .pg-head .pg-title { align-items: flex-start; }
+  .ss-page:not(.rc-whole) > .pg-head .pg-title > h1 { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-8); min-width: min-content; }
+  .ss-page:not(.rc-whole) > .pg-head .pg-title .pg-status { margin-inline-start: 0; }
+  .ss-page:not(.rc-whole) > .pg-head .pg-star.ant-btn, .ss-page:not(.pg-open) > .pg-head > .pg-actions > :is(.pg-more, .ant-btn-icon-only) { margin-block: calc(-1 * var(--ss-8)); }
+  .ss-page > .pg-head :is(.pg-star.ant-btn, .pg-actions > .ant-btn-icon-only, .pg-more > .ant-btn-icon-only) { width: var(--ant-control-height); height: var(--ant-control-height); padding: 0; border-radius: 50%; }
   .pg-notice li { align-items: flex-start; }
   .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
   .pg-notice li > div:first-of-type { flex: 1 1 0; }
@@ -1368,7 +1386,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (max-width: 600px) {
   /* A page that is no record keeps the title's line on a phone: adding is a plain plus, another main button keeps its own width. Only a record's one step spans the screen. */
   .ss-page:not(.pg-open) > .pg-head { flex-wrap: wrap; align-items: center; }
-  .ss-page:not(.pg-open) > .pg-head > .pg-head-main { flex: 1 1 0; min-width: min(100%, 9rem); }
+  .ss-page:not(.pg-open) > .pg-head > .pg-head-main { flex: 1 1 0; min-width: min-content; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions { flex: none; width: auto; margin-inline-start: auto; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions > .ant-btn-primary { flex: none; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions .pg-grow { flex: none; }
@@ -1680,7 +1698,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
 
 /* What is in the way on Home is a card like the others (the other pages take it with their own redesign): a round sign that carries the color, what it is, one line under it, and at the right what to do. */
-:is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
+.pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
 :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
 :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
 :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice, :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
@@ -1926,7 +1944,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions { inset-inline-end: 0; align-items: center; height: var(--ss-sign); margin-top: calc((var(--ss-touch) - var(--ss-sign)) / 2); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   /* The menu floats as a pill above the lower edge, and the page fades out under it. Where you are is coral on its tint. */
   :root[data-finish='soft'] .fr-bottom { inset: auto var(--ss-pad) calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)); height: var(--ss-bar-float); padding: 0 var(--ss-4); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
-  :root[data-finish='soft'] body:has(.fr-ask) .fr-bottom { inset-inline-end: calc(var(--ss-pad) + var(--ss-bar-float) + var(--ss-12)); }
+  :root[data-finish='soft'] body:has(.fr-ask):not(:has(.mt, .is-paper)) .fr-bottom { inset-inline-end: calc(var(--ss-pad) + var(--ss-bar-float) + var(--ss-12)); }
   :root[data-finish='soft'] .fr-bottom > * { align-self: center; height: calc(var(--ss-bar-float) - 10px); gap: 1px; border-radius: var(--ss-radius-pill); color: var(--ss-nav-text); font-size: var(--ss-text-nav); font-weight: var(--ss-weight-strong); letter-spacing: 0; }
   :root[data-finish='soft'] .fr-bottom .is-here { background: var(--ss-coral-tint); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
   :root[data-finish='soft'] .fr-bottom .ss-icon { color: var(--ss-ink); }
@@ -1971,6 +1989,11 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-wrong { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
 /* While somebody may be in danger the visit's button steps back: the call is the one solid button. */
 :root:root .hm-page:has(> .pg-notice .cr-do) .hm-lead .ant-btn-primary { background: var(--ss-surface-sunken); color: var(--ss-ink); }
+/* While somebody is in danger the day steps back: the greeting is a plain line on the ground, without its band and its figures' weight. */
+:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero { align-items: start; padding: var(--ss-8) 0; background: none; color: var(--ss-ink); }
+:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero-words { gap: var(--ss-4); align-content: start; }
+:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero h1 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
+:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero-words > p { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); line-height: inherit; }
 @media (max-width: 600px) {
   :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) { padding: var(--ss-8) var(--ss-16); } :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) li { gap: var(--ss-12); }
   :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .pg-notice-do { flex: 1 0 100%; grid-column: 1 / -1; margin: 0; padding: 0; }
@@ -2377,3 +2400,69 @@ button.tk-card-title { border: 0; background: none; }
 .pt-app:not(.is-earlier) .pt-main .ant-btn-primary:disabled { border-color: transparent; background: var(--ss-coral-soft); color: var(--ss-coral-text); }
 .pt-app:not(.is-earlier) .pt-main .ant-radio-wrapper .ant-radio.ant-radio-checked { border-color: var(--ss-coral-fill); background: var(--ss-coral-fill); }
 :root .pt-app .pt-main .pt-soft.ant-btn { border-color: transparent; background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+
+/* The word at the right of a card's heading (Record contact, Change) is ink like every other quiet button; coral and blue stay out of the heads. */
+:root:root .pg-cards.is-parts :is(.pg-section, .pg-block) > header .ant-btn:is(.ant-btn-link, .ant-btn-default.ant-btn-sm) { padding-inline: var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+:root:root .pg-cards.is-parts .pg-section > header .ant-space { column-gap: var(--ss-8); }
+:root:root .pg-cards.is-parts .nt-person > header > a { color: var(--ss-ink); }
+:root:root .pg-cards.is-parts .cp-side a { color: var(--ss-ink); text-decoration: underline; text-decoration-color: var(--ss-edge); }
+/* A note or a care plan on a phone: its name and state, one line about it, then its one step over the whole width with the dots beside it. */
+@media (max-width: 600px) {
+  :root:root :is(.nt, .pl) > .pp-head:has(.pp-do .ant-btn:not(.ant-btn-icon-only)) > div { flex: 1 0 100%; }
+  :root:root :is(.nt, .pl) > .pp-head > .pp-do > :not(.pg-more, .ant-btn-icon-only) { flex: 1 1 0; }
+  :root:root :is(.nt, .pl) > .pp-head > .pp-do > :is(.pg-more, .ant-btn-icon-only) { order: 1; }
+  :root:root :is(.nt, .pl) > .pp-head .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); }
+  :root:root :is(.nt, .pl) > .pl-lock { border: 0; }
+  :root:root :is(.nt, .pl) > .pp-head { margin-bottom: var(--ss-12); }
+  :root:root:root:root:root:root .plc.is-one :is(.nt, .pl) > .pp-head > .pp-do > .ant-btn-default:not(.ant-btn-icon-only, .ant-btn-primary) { background: var(--ss-surface-raised); }
+}
+
+/* Buttons, fields and boxes inside a note, a care plan and a form (their words stand in note.css, careplan.css and clinical.css). */
+/* A step at the top that waits for something on the page: a gray button. A notice's own step looks like the buttons in the heads of the parts. */
+:root:root:root .pg-actions .pg-later.ant-btn.ant-btn-default:not(.ant-btn-dangerous) { background: var(--ss-surface-raised); color: var(--ss-ink); }
+:root:root:root .pg-cards.is-parts .pg-notice-do .ant-btn:is(.ant-btn-link, .ant-btn-default) { padding-inline: var(--ss-16); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
+:root:root:root:root:root:root .pl-why > .ant-btn.why-open { min-height: 0; padding-inline: 0; background: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); text-decoration: underline; text-underline-offset: 3px; }
+:root:root .is-paper .plc-main .pg-block > header a:not(.ant-btn) { font-weight: var(--ss-weight-strong); text-decoration: none; }
+:root:root:root:root:root:root .nt-details-open > .ant-btn, :root:root .pg-cards.is-parts .cls-rows .ant-btn { height: auto; min-height: var(--ss-32); padding: var(--ss-4) var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); white-space: normal; }
+.pl-lock > .ant-btn { margin-inline-start: auto; color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
+.pl-more.ant-btn { flex: none; width: var(--pl-more); min-width: 0; padding: 0; color: var(--ant-color-text-secondary); }
+.pl-add > .ant-btn-text { color: var(--ant-color-text-secondary); }
+.pl-add > .ant-btn-text:first-child { margin-inline-start: calc(-1 * var(--ss-8)); }
+.pl-signatures .ant-btn { margin-top: var(--ss-8); }
+.gc .pg-panel-body > ul > li > .ant-checkbox-wrapper { align-self: start; margin-top: var(--ss-2); }
+.pl-drop.ant-btn { float: inline-start; }
+.gc-edit.ant-btn { margin-top: calc(var(--ss-4) * -1); }
+.pl-core .ant-checkbox-group { display: grid; gap: var(--ss-8); }
+textarea.nt-what.ant-input, textarea.nt-say.ant-input { padding: 0; background: none; line-height: 24px; }
+textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss-radius-tight); box-shadow: var(--ss-ring-field); background: var(--ss-surface-sunken); }
+.nt-checks.ant-checkbox-group { display: grid; gap: var(--ss-8); max-height: 50vh; overflow-y: auto; }
+.nt-booked.ant-btn { grid-column: 1 / -1; justify-self: start; white-space: normal; height: auto; }
+.nt-grounds.ant-radio-group { display: grid; gap: var(--ss-8); }
+.nt-copied.ant-checkbox-wrapper { display: flex; margin-top: var(--ss-4); }
+.nt-picks .ant-btn { color: var(--ant-color-text-tertiary); }
+.nt-picks .ant-btn.is-mine { color: var(--ss-warn); }
+.nt-sign .ant-checkbox-wrapper { display: flex; margin-top: var(--ss-8); }
+.nt-details-line > .ant-btn { flex: none; padding-inline: 0; }
+.dc-ask.ant-btn { position: sticky; inset-block-end: calc(var(--ss-bottom) + var(--ss-16)); z-index: var(--ss-layer-2); display: flex; margin: var(--ss-16) auto 0; box-shadow: var(--ss-shadow); }
+.dc-why.ant-btn { padding: 0; }
+.cls-list-card { width: 100%; padding: var(--ss-12); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
+.cp-parts.ant-checkbox-group { display: grid; gap: var(--ss-8); }
+.cl-card.ant-card { border-color: var(--ant-color-border-secondary); }
+.cl-card .ant-card-head { min-height: 44px; padding-inline: var(--ss-16); }
+.cl-card .ant-card-body { padding: var(--ss-16); }
+.cl-table-plain .ant-table-wrapper { border: 0; border-radius: 0; }
+.cl-ff-tag.ant-tag { margin-inline-start: var(--ss-8); font-weight: var(--ss-weight-plain); }
+.cl-ff-bad .ant-input, .cl-ff-bad .ss-number, .cl-ff-bad .ant-select-selector, .cl-ff-bad .ant-picker { border-color: var(--ant-color-error) !important; }
+.cl-choices.ant-radio-group { display: flex; }
+.cl-choice.ant-radio-wrapper, .cl-choice.ant-checkbox-wrapper { margin: 0; padding: var(--ss-8) var(--ss-12); min-height: 40px; align-items: center; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); transition: border-color var(--ss-motion), background var(--ss-motion); }
+.cl-choice.ant-radio-wrapper:hover, .cl-choice.ant-checkbox-wrapper:hover { border-color: var(--ant-color-primary-border-hover); }
+.cl-choice.ant-radio-wrapper-checked, .cl-choice.ant-checkbox-wrapper-checked { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+.cl-form-touch .cl-choice.ant-radio-wrapper, .cl-form-touch .cl-choice.ant-checkbox-wrapper { min-height: 48px; padding: var(--ss-12) var(--ss-16); font-size: var(--ss-text-section); }
+.cl-grid-card { display: grid; gap: var(--ss-8); padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
+.cl-scale-buttons.ant-radio-group { display: flex; flex-wrap: wrap; gap: var(--ss-4) 0; }
+.cl-scale-buttons .ant-radio-button-wrapper { min-width: 44px; text-align: center; }
+.cl-row-card { width: 100%; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-fill-quaternary); }
+.cl-print-sheet .ant-tag { margin: 0; padding: 0; border: 0; background: none !important; color: inherit !important; font-size: inherit; line-height: inherit; white-space: normal; }
+.clp-list-card { width: 100%; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-fill-quaternary); }
+.clp-compare-select.ant-select { min-width: var(--ss-w-200); }
+.cln-dx > .ant-select { flex: 1; min-width: 0; }

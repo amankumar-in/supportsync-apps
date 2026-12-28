@@ -116,6 +116,9 @@
   .plc.is-one, .plc-page, .plc.is-one :is(.plc-main, .plc-parts, .plc-stack, .plc-two, .pg-columns, .pg-main, .pg-side) { gap: var(--ss-12); }
   .plc-page > .plc-main > .pp-head { margin-bottom: var(--ss-4); }
   .is-paper .pl > .dc { padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+  /* What to do next is a card of its own over the paper, so that nobody reads it as part of the note or plan. */
+  .is-paper .pl > .dc:not(.has-margin) { display: grid; gap: var(--ss-12); padding: 0; border-radius: 0; background: none; box-shadow: none; }
+  .is-paper .pl > .dc:not(.has-margin) > :is(.dc-first, .dc-cols, .dc-under) { min-width: 0; margin: 0; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
   .is-paper .pg-notice.is-bad { background: var(--ss-surface-raised); }
   .pp-head > div:first-child { flex-basis: calc(var(--ss-places) / 2); }
   .pp-head .pg-tag:not(.is-bad) { background: var(--ss-surface-raised); }

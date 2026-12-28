@@ -4,16 +4,16 @@ import { Icon } from '../../../ui/Icon';
 import { recordPath as pageOfRecord } from '../../../platform/FieldValue';
 import { quoted } from '../../../lib/quote';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Grid, Modal, Segmented, Select, Skeleton, Typography } from 'antd';
+import { App, Button, Checkbox, Grid, Modal, Skeleton, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { UserInput } from '../../../platform/FieldInput';
+import { Narrow } from '../../../platform/Views';
 import { Facts, Fold, MoreActions, Nothing, Notice, Section, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
-import '../../../styles/supervision.css';
 import { cPost, errorText, useClinical, useRefreshClinical, type ResponseView } from '../api';
 import { FormRenderer, ScoreDisplay } from '../FormRenderer';
 import type { FormDefinition } from '../forms-eval';
@@ -47,7 +47,7 @@ function NotePreview({ id }: { id: string }) {
             { label: 'Time', value: note.start_time ? `${formatTime(String(note.start_time).slice(0, 5))}${note.end_time ? ` to ${formatTime(String(note.end_time).slice(0, 5))}` : ''}${note.duration_minutes ? ` (${String(note.duration_minutes)} min)` : ''}` : null },
             { label: 'Contact method', value: label('outreach_method', note.contact_method) },
             { label: 'Place of service', value: label('place_of_service', note.place_of_service) },
-            { label: 'Encounter status', value: <PickTag list="encounter_status" value={note.encounter_status} /> },
+            { label: 'Encounter status', value: label('encounter_status', note.encounter_status) },
             { label: 'Author', value: `${String(note.signer_name ?? note._labels?.author_id ?? '')}${note.signature_credentials ? `, ${String(note.signature_credentials)}` : ''}` },
             { label: 'Signed', value: formatDateTime(note.signed_at) },
             { label: 'ECM core services', value: Array.isArray(note.core_services) && note.core_services.length ? (note.core_services as string[]).map((v) => label('ecm_core_service', v)).join('; ') : null },
@@ -112,6 +112,7 @@ function PlanPreview({ id }: { id: string }) {
 }
 
 function ResponsePreview({ id }: { id: string }) {
+  const label = usePickLabel();
   const query = useClinical<ResponseView>(['response', id], `/responses/${id}`);
   return (
     <Loadable query={query}>
@@ -123,8 +124,8 @@ function ResponsePreview({ id }: { id: string }) {
             <PaperFacts columns={3} items={[
               { label: 'Form', value: `${response.number} ${response.form_name}` },
               { label: 'Date administered', value: formatDate(response.administered_on) },
-              { label: 'Status', value: <PickTag list="form_response_status" value={response.status} /> },
-              { label: 'Completed by', value: <PickTag list="form_fill_source" value={response.fill_source} /> },
+              { label: 'Status', value: label('form_response_status', response.status) },
+              { label: 'Completed by', value: label('form_fill_source', response.fill_source) },
               { label: 'Completed', value: formatDateTime(response.completed_at) },
               { label: 'Signed', value: response.signed_at ? `${response.signer_name ?? ''} ${formatDateTime(response.signed_at)}` : null },
             ]} />
@@ -158,7 +159,9 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
     <article className="sv-item l-min0">
       <header className="sv-head">
         <div><h2>{item.member_name && item.type !== 'other' ? `${item.member_name}’s ${label('review_item_type', item.type).toLowerCase()}` : item.summary || item.number} {!pending && <PickTag list="review_item_status" value={item.status} />}</h2>
-          <p>{item.member_name && item.type !== 'other' ? item.summary || item.number : label('review_item_type', item.type)}{item.member_id && <>, <MemberLink id={item.member_id} name={item.member_name ? `${item.member_name}’s record` : null} /></>}. Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}. Reviewer: {item.reviewer_name ?? 'nobody yet'}{item.due_date ? `. Due ${formatDate(item.due_date)}` : ''}.</p></div>
+          <p>{item.member_name && item.type !== 'other' ? item.summary || item.number : label('review_item_type', item.type)}{item.member_id && <> · <MemberLink id={item.member_id} name={item.member_name ? `${item.member_name}’s record` : null} /></>}</p>
+          <p>Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}</p>
+          {(item.reviewer_id !== meta.user.id || item.due_date) && <p>{[item.reviewer_id !== meta.user.id && `Reviewer: ${item.reviewer_name ?? 'nobody yet'}`, item.due_date && `Due ${formatDate(item.due_date)}`].filter(Boolean).join(' · ')}</p>}</div>
         <div className="sv-do">
           {pending && canDecide && !own && <><Button disabled={busy} onClick={onReturn}>Return</Button><Button type="primary" loading={busy} disabled={left > 0 || !review.data} onClick={onApprove}>{item.type === 'cosign' ? 'Co-sign' : 'Approve'}</Button></>}
           <MoreActions items={[{ key: 'open', label: 'Open record', onClick: () => void navigate(open) }, ...(pending && canDecide ? [{ key: 'swap', label: 'Reassign', disabled: busy, onClick: onReassign }] : [])]} />
@@ -276,34 +279,29 @@ export function ReviewQueue() {
     </div>
   );
 
+  const go = (id: string | null) => setSelectedId(id);
+  const opened = selected && <section className="pg-sheet"><Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} /></section>;
+  // What narrows the queue stands in the head of its list: whose, what kind and how it was decided, each one quiet word.
+  const bar = (
+    <div className="sv-bar">
+      <Narrow<Scope> label="Whose" value={scope} onChange={(v) => { setScope(v); go(null); }} options={[...(supervisor ? [{ value: 'mine' as const, label: 'Assigned to me' }, { value: 'all' as const, label: 'All reviews' }] : []), { value: 'sent' as const, label: 'Submitted by me' }]} />
+      <Narrow label="Review type" value={type ?? ''} onChange={(v) => { setType(v || undefined); go(null); }} options={[{ value: '', label: 'Any type' }, ...typeOptions.map((o) => ({ ...o, label: status === 'pending' && counts[o.value] ? `${o.label} (${counts[o.value]})` : o.label }))]} />
+      <Narrow label="Status" value={status} onChange={(v) => { setStatus(v); go(null); }} options={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'returned', label: 'Returned' }]} />
+    </div>
+  );
   return (
-    <div>
-      <div className={`sv-bar${selected && !wide ? ' is-away' : ''}`}>
-        <Segmented<Scope>
-          value={scope} onChange={(v) => { setScope(v); setSelectedId(null); }} aria-label="Scope"
-          options={[...(supervisor ? [{ value: 'mine' as const, label: 'Assigned to me' }, { value: 'all' as const, label: 'All' }] : []), { value: 'sent' as const, label: 'Submitted by me' }]}
-        />
-        <Select aria-label="Review type" allowClear placeholder="Review type" value={type} onChange={(v) => { setType(v); setSelectedId(null); }} options={typeOptions.map((o) => ({ ...o, label: status === 'pending' && counts[o.value] ? `${o.label} (${counts[o.value]})` : o.label }))} />
-        <Select aria-label="Status" value={status} onChange={(v) => { setStatus(v); setSelectedId(null); }} options={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'returned', label: 'Returned' }]} />
-        {supervisor && wide && status === 'pending' && (
-          <span className="sv-keys" aria-label="Keyboard shortcuts"><kbd className="ss-kbd">J</kbd><kbd className="ss-kbd">K</kbd> move <kbd className="ss-kbd">A</kbd> approve <kbd className="ss-kbd">R</kbd> return <kbd className="ss-kbd">Enter</kbd> open</span>
-        )}
-      </div>
-      {query.error && !query.data ? <LoadError error={query.error} onRetry={() => void query.refetch()} />
-        : query.isLoading ? <Skeleton active />
-          : items.length === 0 ? <Nothing title={status === 'pending' ? 'No pending reviews' : 'No reviews'} />
-            : wide ? (
-              <div className="sv-split">
-                {list}
-                <div>{selected && <Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} />}</div>
-              </div>
-            ) : (
-              <div className="cl-stack">
-                {selected
-                  ? <><Button type="text" className="sv-back" icon={<Icon name="back" />} onClick={() => setSelectedId(null)}>Review queue ({items.length})</Button><Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} /></>
-                  : list}
-              </div>
-            )}
+    <>
+      {selected && !wide ? <><Button type="text" className="sv-back" icon={<Icon name="back" />} onClick={() => go(null)}>Review queue ({items.length})</Button>{opened}</> : (
+        <div className={selected ? 'pg-pair' : 'pg-pair is-one'}>
+          <section className="pg-sheet sv-queue">
+            {bar}
+            {query.error && !query.data ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : query.isLoading ? <Skeleton active />
+              : items.length === 0 ? <Nothing sign="check" title={status === 'pending' ? 'No pending reviews' : 'No reviews'} /> : list}
+            {supervisor && wide && status === 'pending' && items.length > 0 && <p className="sv-keys" aria-label="Keyboard shortcuts"><kbd className="ss-kbd">J</kbd><kbd className="ss-kbd">K</kbd> move <kbd className="ss-kbd">A</kbd> approve <kbd className="ss-kbd">R</kbd> return</p>}
+          </section>
+          {opened}
+        </div>
+      )}
       <Modal
         title="Reassign reviewer" open={Boolean(reassign)} onCancel={() => setReassign(null)} okText="Reassign" confirmLoading={busy} okButtonProps={{ disabled: !reassign?.reviewerId }} onOk={() => void saveReassign()} destroyOnHidden
       >
@@ -313,6 +311,6 @@ export function ReviewQueue() {
           <UserInput reviewers={{ episode: reassign?.item.episode_id }} id="cls-reassign" value={reassign?.reviewerId ?? undefined} onChange={(v) => setReassign((r) => (r ? { ...r, reviewerId: (v as string) ?? null } : r))} />
         </div>
       </Modal>
-    </div>
+    </>
   );
 }

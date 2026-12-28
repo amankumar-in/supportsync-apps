@@ -1,10 +1,12 @@
 // Supervision: what waits for review, the people somebody supervises, their sessions and hours, caseloads, and documentation that is due.
-import { Tabs } from 'antd';
+// The list and what is open in it stand side by side, as in Plane's intake (https://mobbin.com/screens/8fc2f1e4-16c1-414b-9cfd-abe902a74c9d).
+import { Fragment } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
-import { Count } from '../../../ui/Page';
+import { PartsFrame } from '../../../platform/PartsFrame';
+import { States } from '../../../platform/Views';
 import { Loading } from '../../workforce/people/helpers';
-import { StaffPageFrame, useWorkforce } from '../../workforce/people/shared';
+import { useWorkforce } from '../../workforce/people/shared';
 import { Hours } from '../../workforce/supervision/Hours';
 import { Supervisees } from '../../workforce/supervision/Supervisees';
 import type { Overview } from '../../workforce/supervision/shared';
@@ -22,15 +24,15 @@ export function SupervisionPage() {
   const flagged = cards.filter((c) => c.user_id !== meta.user.id && c.flags.length > 0).length;
   const go = (key: string, person?: string) => setParams({ tab: key, ...(person && person !== meta.user.id ? { person } : {}) }, { replace: true });
   const items = [
-    ...(can('review_item.view') ? [{ key: 'queue', label: supervisor ? 'Review queue' : 'Submitted for review', children: <ReviewQueue /> }] : []),
-    ...(others || can('workforce.manage') ? [{ key: 'supervisees', label: <>Supervisees{flagged > 0 && <Count n={flagged} tone="fresh" />}</>, children: <Loading query={overview}>{(d) => <Supervisees overview={d} onHours={(id) => go('hours', id)} />}</Loading> }] : []),
-    { key: 'sessions', label: 'Sessions', children: <Sessions supervises={cards.filter((c) => c.supervisors.some((s) => s.user_id === meta.user.id)).map((c) => c.user_id)} /> },
-    ...(mine || others || can('supervision_hours.view') ? [{ key: 'hours', label: 'Hours', children: <Loading query={overview}>{(d) => <Hours overview={d} />}</Loading> }] : []),
-    ...(can('episode.view') ? [{ key: 'caseload', label: supervisor ? 'Caseloads' : 'My caseload', children: <Caseload /> }] : []),
-    ...(can('note.view') ? [{ key: 'documentation', label: 'Documentation due', children: <Documentation /> }] : []),
+    ...(can('review_item.view') ? [{ value: 'queue', label: supervisor ? 'Review queue' : 'Submitted for review', bare: true, body: () => <ReviewQueue /> }] : []),
+    ...(others || can('workforce.manage') ? [{ value: 'supervisees', label: 'Supervisees', count: flagged, late: flagged > 0, bare: true, body: () => <Loading query={overview}>{(d) => <Supervisees overview={d} onHours={(id) => go('hours', id)} />}</Loading> }] : []),
+    { value: 'sessions', label: 'Sessions', body: () => <Sessions supervises={cards.filter((c) => c.supervisors.some((s) => s.user_id === meta.user.id)).map((c) => c.user_id)} /> },
+    ...(mine || others || can('supervision_hours.view') ? [{ value: 'hours', label: 'Hours', body: () => <Loading query={overview}>{(d) => <Hours overview={d} />}</Loading> }] : []),
+    ...(can('episode.view') ? [{ value: 'caseload', label: supervisor ? 'Caseloads' : 'My caseload', body: () => <Caseload /> }] : []),
+    ...(can('note.view') ? [{ value: 'documentation', label: 'Documentation due', body: () => <Documentation /> }] : []),
   ];
-  const tab = params.get('tab') ?? 'queue'; const at = items.some((i) => i.key === tab) ? tab : items[0]!.key;
-  return <StaffPageFrame title="Supervision"><Tabs activeKey={at} destroyOnHidden onChange={(key) => go(key)} items={items} /></StaffPageFrame>;
+  const at = items.find((i) => i.value === params.get('tab')) ?? items[0]!;
+  return <PartsFrame title="Supervision" bare={at.bare} between={<States value={at.value} options={items} go={(key) => go(key)} />}><Fragment key={at.value}>{at.body()}</Fragment></PartsFrame>;
 }
 
 /** The address of the hours page before the two became one. */

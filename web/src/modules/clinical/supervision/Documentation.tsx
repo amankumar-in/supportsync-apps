@@ -1,16 +1,17 @@
 // Documentation that is due, one list at a time: notes to sign, assessments, care plans, what a health plan asks for, and visits nobody wrote a note for.
 // Precedent: Epic In Basket's chart completion and Credible's overdue documentation list.
-import { Segmented, Select, Skeleton } from 'antd';
+import { Select, Skeleton } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { LeftOut } from '../../../platform/LeftOut';
+import { MoreFilters, Narrow } from '../../../platform/Views';
 import { Status, type Tone } from '../../../ui/Page';
 import { useClinical } from '../api';
 import { StartFormModal } from '../forms/StartForm';
-import { Loadable, MemberLink, NoDueDate, usePickLabel, type UndatedCase } from '../shared';
+import { Loadable, NoDueDate, usePickLabel, type UndatedCase } from '../shared';
 
 const MissingNotes = lazy(() => import('../../calendar/RequestsPage').then((m) => ({ default: m.MissingNotes })));
 
@@ -67,20 +68,23 @@ export function Documentation() {
   const page = { pageSize: 25, hideOnSinglePage: true };
   return (
     <>
-      <div className="clb-filters">
-        <Select<View> className="cls-view" aria-label="Documents" value={view} onChange={show} options={views} />
-        {supervisor && view !== 'visits' && <Segmented<Scope> value={scope} onChange={(v) => { setScope(v); setAuthor(null); if (v === 'mine' && view === 'authors') show('notes'); }} aria-label="Whose documents" options={[{ value: 'all', label: 'Everyone' }, { value: 'team', label: 'My team' }, { value: 'mine', label: 'Mine' }]} />}
-        {view === 'notes' && <Select className="cls-view" allowClear placeholder="Any status" aria-label="Status" value={bucket} onChange={(v) => setBucket(v ?? null)} options={BUCKETS} />}
-        {view === 'notes' && (unsigned.data?.byAuthor.length ?? 0) > 1 && <Select className="cls-view" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any author" aria-label="Author" value={author} onChange={(v) => setAuthor(v ?? null)} options={unsigned.data!.byAuthor.map((a) => ({ value: a.author_id, label: a.author_name ?? 'Unknown' }))} />}
+      <div className="ss-list-toolbar">
+        <Narrow<View> label="Documents" value={view} onChange={show} options={views} />
+        {supervisor && view !== 'visits' && <Narrow<Scope> label="Whose documents" value={scope} onChange={(v) => { setScope(v); setAuthor(null); if (v === 'mine' && view === 'authors') show('notes'); }} options={[{ value: 'all', label: 'Everyone' }, { value: 'team', label: 'My team' }, { value: 'mine', label: 'Mine' }]} />}
+        {view === 'notes' && <span className="ss-toolbar-spacer" />}
+        {view === 'notes' && <MoreFilters active={[bucket, author].filter(Boolean).length}>
+          <Select allowClear placeholder="Any status" aria-label="Status" value={bucket} onChange={(v) => setBucket(v ?? null)} options={BUCKETS} />
+          {(unsigned.data?.byAuthor.length ?? 0) > 1 && <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any author" aria-label="Author" value={author} onChange={(v) => setAuthor(v ?? null)} options={unsigned.data!.byAuthor.map((a) => ({ value: a.author_id, label: a.author_name ?? 'Unknown' }))} />}
+        </MoreFilters>}
       </div>
       {view !== 'visits' && <LeftOut />}
       {view === 'notes' && <Loadable query={unsigned}>{() => (
-        <DataTable<UnsignedNote> opens={{ to: (n) => `/notes/${n.id}` }} rowKey="id" dataSource={notes} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No notes to sign' }} cards={['Signature due', 'Type']} columns={[
+        <DataTable<UnsignedNote> opens={{ to: (n) => `/notes/${n.id}` }} rowKey="id" dataSource={notes} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No notes to sign' }} cards={['Status', 'Date of service']} columns={[
           { title: 'Member', key: 'member', render: (_, n) => <strong>{name(n)}</strong> },
           { title: 'Type', key: 'type', render: (_, n) => <>{label('note_type', n.type)} {n.returned_at && n.status === 'draft' && <Status tone="warn">Returned</Status>}</> },
           { title: 'Date of service', key: 'date', render: (_, n) => <>{formatDate(n.service_date)} {n.late_entry && <Status tone="warn">Late entry</Status>}</> },
           { title: 'Author', key: 'author', render: (_, n) => n.author_name ?? '' },
-          { title: 'Signature due', key: 'due', render: (_, n) => { const s = standing(n); return s && <Status tone={s[0]}>{s[1]}</Status>; } },
+          { title: 'Status', key: 'due', render: (_, n) => { const s = standing(n); return s && <Status tone={s[0]}>{s[1]}</Status>; } },
         ]} />)}</Loadable>}
       {view === 'authors' && <Loadable query={unsigned}>{(d) => (
         <DataTable opens={{ run: (a) => { setAuthor(a.author_id); show('notes'); } }} rowKey="author_id" dataSource={d.byAuthor} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No notes to sign' }} cards={['Not signed', 'Overdue']} columns={[
@@ -99,7 +103,7 @@ export function Documentation() {
         ]} />)}</Loadable>}
       {view === 'plans' && <Loadable query={reviews}>{() => (
         <DataTable opens={{ to: (r) => r.to }} rowKey="key" dataSource={plans} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care plans due' }} cards={['Due', 'Care plan']} columns={[
-          { title: 'Member', key: 'member', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> }, { title: 'Care plan', key: 'what', render: (_, r) => r.what },
+          { title: 'Member', key: 'member', render: (_, r) => <strong>{r.member}</strong> }, { title: 'Care plan', key: 'what', render: (_, r) => r.what },
           { title: 'Due', key: 'due', render: (_, r) => (r.undated ? <NoDueDate item={r.undated} /> : <Due on={r.due!} late={r.overdue} />) },
         ]} />)}</Loadable>}
       {view === 'rules' && <DataTable<Owed> opens={{ run: open }} rowKey="id" loading={owed.isLoading} dataSource={rules} pagination={page} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No documents due' }} cards={['Due', 'Document']} columns={[

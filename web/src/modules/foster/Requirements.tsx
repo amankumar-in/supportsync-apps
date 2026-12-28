@@ -38,10 +38,11 @@ export function Requirements({ rows, canEdit, manages, people }: { rows: Require
     <>
       <DataTable<Requirement> rowKey="id" size="small" dataSource={rows} opens={{ run: open, when: opens }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requirements' }} columns={[
         { title: 'Requirement', dataIndex: 'name', render: (v: string, r) => <div className="fc-name"><Tooltip title={r.basis}><strong>{v}</strong></Tooltip></div> },
-        ...(people ? [{ title: 'Person', render: (_: unknown, r: Requirement) => <span className="ss-nowrap">{r.person || 'Home'}</span> }] : []),
+        ...(people && rows.some((r) => r.person) ? [{ title: 'Person', render: (_: unknown, r: Requirement) => <span className="ss-nowrap">{r.person || 'Home'}</span> }] : []),
         { title: 'Status', dataIndex: 'status', render: (v: string, r) => <><StatusTag list="foster_requirement_status" value={v} />{v === 'needed' && r.due_on && r.due_on < today && <Tag color="red">Overdue</Tag>}</> },
-        { title: 'Due date', dataIndex: 'due_on', render: (v: string | null, r) => (r.status === 'needed' ? formatDate(v) : '') }, { title: 'Completed date', dataIndex: 'done_on', render: (v: string | null) => formatDate(v) }, { title: 'Expiration date', dataIndex: 'expires_on', render: (v: string | null) => formatDate(v) },
-        { title: 'Verified by', dataIndex: 'verified_by_name' }, { title: 'Note', render: (_, r) => (r.reference || r.note ? <div className="fc-note">{[r.reference, r.note].filter(Boolean).join('. ')}</div> : null) },
+        // A column that nobody has anything in says nothing.
+        ...(rows.some((r) => r.status === 'needed' && r.due_on) ? [{ title: 'Due date', dataIndex: 'due_on', render: (v: string | null, r: Requirement) => (r.status === 'needed' ? formatDate(v) : '') }] : []), ...(rows.some((r) => r.done_on) ? [{ title: 'Completed date', dataIndex: 'done_on', render: (v: string | null) => formatDate(v) }] : []), ...(rows.some((r) => r.expires_on) ? [{ title: 'Expiration date', dataIndex: 'expires_on', render: (v: string | null) => formatDate(v) }] : []),
+        ...(rows.some((r) => r.verified_by_name) ? [{ title: 'Verified by', dataIndex: 'verified_by_name' }] : []), ...(rows.some((r) => r.reference || r.note) ? [{ title: 'Note', render: (_: unknown, r: Requirement) => (r.reference || r.note ? <div className="fc-note">{[r.reference, r.note].filter(Boolean).join('. ')}</div> : null) }] : []),
       ]} />
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
       {training && <RecordForm object="foster_training" open defaults={{ home_id: home, person_id: training.person_id, kind: training.rule.replace('_training', '') }} onClose={() => setTraining(null)} onSaved={() => setTraining(null)} />}
