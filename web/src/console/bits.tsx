@@ -42,12 +42,14 @@ export function ListName({ name, count }: { name: string; count?: number }) {
 /** A list of the console on its white card, after the lists of members (styles/member-list.css): one line with the search and what narrows it, then the rows.
  *  `narrow` are the choices, each with its name: on a phone they stand behind Filter. */
 export function ListCard({ children, search, narrow = [], extra }: { children: ReactNode; search?: { what: string; value: string; onChange: (text: string) => void }; narrow?: Array<{ label: string; set: boolean; children: ReactNode }>; extra?: ReactNode }) {
-  const phone = useSize() === 'phone'; const bar = search || narrow.length > 0 || extra;
+  const phone = useSize() === 'phone'; const name = useContext(NameSlot); const filter = narrow.length > 0 && (phone ? <FilterLines set={narrow.filter((n) => n.set).length} lines={narrow} /> : narrow.map((n) => <span key={n.label}>{n.children}</span>));
+  const up = Boolean(phone && name && !search && !extra); const bar = search || (filter && !up) || extra; // A filter alone goes up beside the name of the list, so the first row stands high.
   return (
     <Panel className="lk-card">
+      {up && filter && createPortal(filter, name!)}
       {bar && <div className="ss-list-toolbar lk-bar">
         {search && <Input className="lk-search" allowClear prefix={<Icon name="search" />} placeholder={search.what} aria-label={`Search: ${search.what}`} value={search.value} onChange={(e) => search.onChange(e.target.value)} />}
-        {narrow.length > 0 && (phone ? <FilterLines set={narrow.filter((n) => n.set).length} lines={narrow} /> : narrow.map((n) => <span key={n.label}>{n.children}</span>))}
+        {filter}
         {extra}
       </div>}
       {children}
