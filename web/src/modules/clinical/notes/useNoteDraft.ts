@@ -41,7 +41,7 @@ export function useNoteDraft({ view, tab, on }: { view: NoteView; tab: string; o
   };
   const letGo = async (saved: boolean) => { const e = entry.current; if (!e) return; entry.current = null; if (saved) await takeBack(e.id); e.free(); if (!saved) void sendKept(); };
   const save = useCallback(async (keepVersion = false, extra?: Partial<NoteRow>): Promise<boolean> => {
-    window.clearTimeout(timer.current); if (flight.current) await flight.current; Object.assign(pending.current, extra); if (!waiting() && !keepVersion) return true;
+    window.clearTimeout(timer.current); while (flight.current) await flight.current; Object.assign(pending.current, extra); if (!waiting() && !keepVersion) return true;
     const { patch, parts } = body(); const taken = new Map(parts.map((p) => [p.field, JSON.stringify(p.doc)])); const was = pending.current; pending.current = {}; dirty.current = new Set(); setSaving((s) => ({ ...s, state: 'saving', error: null }));
     const run = (async () => {
       try {

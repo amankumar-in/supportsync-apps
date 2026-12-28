@@ -102,7 +102,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const redo = useCallback(() => setFuture((f) => { if (!f.length) return f; const next = f[0]!; setPast((p) => [...p, defRef.current]); defRef.current = next; setDef(next); lastEdit.current = 0; return f.slice(1); }), []);
 
   const save = useCallback(async (): Promise<boolean> => {
-    if (saving.current) await saving.current;
+    while (saving.current) await saving.current;
     const current = defRef.current;
     if (sameDef(current, saved.current)) { setState('saved'); return true; }
     if (checkDefinition(current).length) { setState('blocked'); return false; }

@@ -9,6 +9,7 @@ import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, ConfigProvider, Dropdown, Form, Input, Popover, Skeleton } from 'antd';
+import { OneSave } from '../../../lib/one-save';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { memberAddress, memberWay } from '../../../lib/member-places';
@@ -115,46 +116,39 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null, { def, saved: asSaved, lang }), [local, view.evaluation, answers, r.status, r.scores, def, asSaved, lang]);
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
   const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.restricted || x.value !== null);
-  const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);
   const title = tr(def.title, lang) || r.form_name;
 
   // ----- Autosave -----
-  const pending = useRef<Answers | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const flush = useCallback(async () => {
-    const next = pending.current;
-    if (!next) return;
-    pending.current = null;
-    setSaveState('saving');
-    try {
-      const saved = await cPatch<ResponseView>(`/responses/${r.id}`, { answers: next, version: versionRef.current });
-      versionRef.current = saved.response.updated_at as string | undefined;
+  const [saver] = useState(() => new OneSave<Answers>(r.updated_at as string | undefined, {
+    send: async (next, version) => {
+      const saved = await cPatch<ResponseView>(`/responses/${r.id}`, { answers: next, version });
       // A save answers with the form alone: what came with the page, such as the contact tiers of the plan, stays.
       setView((old) => ({ ...saved, tier: saved.tier ?? old.tier, definition: old.definition }));
-      setSaveState(pending.current ? 'unsaved' : 'saved');
-    } catch (e) {
-      setSaveState('failed');
-      void message.error(errorText(e, 'Could not save your answers. Retry.'));
-      pending.current = next;
-    }
-  }, [r.id, message]);
+      return saved.response.updated_at as string | undefined;
+    },
+    tell: (state, e) => {
+      setSaveState(state); const key = `unsaved-${r.id}`;
+      if (state === 'failed') void message.error({ key, content: errorText(e, 'Could not save your answers. Retry.') }); else if (state === 'saved') message.destroy(key);
+    },
+  }));
+  const flush = useCallback(() => { window.clearTimeout(timer.current); return saver.flush(); }, [saver]);
   const onChange = (next: Answers) => {
     setAnswers(next);
     // A correction is saved as one step, with its reason.
     if (correcting) return;
-    pending.current = next;
-    setSaveState('unsaved');
+    saver.give(next);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void flush(), 900);
   };
-  useEffect(() => () => { window.clearTimeout(timer.current); void flush(); }, [flush]);
+  useEffect(() => () => { void flush(); }, [flush]);
   // Answers typed without a connection stay on the page and are saved when it returns.
   useEffect(() => { const back = () => void flush(); window.addEventListener('online', back); return () => window.removeEventListener('online', back); }, [flush]);
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (pending.current) e.preventDefault(); };
+    const warn = (e: BeforeUnloadEvent) => { if (saver.open) e.preventDefault(); };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, []);
+  }, [saver]);
 
   const asksSignature = Boolean(def.settings?.requireSignature);
   /** To a question, wherever it stands, with the keyboard in it. */
@@ -167,13 +161,13 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
       window.setTimeout(() => (el.matches('input') ? el : el.querySelector<HTMLElement>('input, textarea, select, [tabindex], button'))?.focus({ preventScroll: true }), 250);
     }, 60);
   };
-  const act = async (name: string, work: () => Promise<ResponseView | void>, done?: string) => {
+  const act = async (name: string, work: (version: string | undefined) => Promise<ResponseView | void>, done?: string) => {
     setBusy(name);
     try {
-      window.clearTimeout(timer.current); await flush();
-      const next = await work();
-      // Only a read of the response says whether it may be corrected; the answer to a step does not.
-      if (next) { setView((old) => ({ correctable: (old as unknown as { correctable?: boolean }).correctable, tier: old.tier, ...next, definition: next.definition ?? old.definition })); setAnswers(next.response.answers ?? answers); versionRef.current = next.response.updated_at as string | undefined; }
+      window.clearTimeout(timer.current); const step = await saver.during(work, (v) => v?.response.updated_at as string | undefined); if (!step) return undefined;
+      const next = step.done;
+      // Only a read of the response says whether it may be corrected; the answer to a step does not. What was answered while the step ran stays, and is saved next.
+      if (next) { setView((old) => ({ correctable: (old as unknown as { correctable?: boolean }).correctable, tier: old.tier, ...next, definition: next.definition ?? old.definition })); if (!saver.changed) setAnswers(next.response.answers ?? answers); }
       if (done) void message.success(done);
       refresh();
       return next;
@@ -212,7 +206,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     // A “No” about a need beside an answer that shows one is asked about once, before the assessment is completed.
     if (r.category === 'assessment') {
       try {
-        await flush(); const { against } = await runAction<{ against: Array<{ field: string; area: string; shows: string | null }> }>('check_need_answers', { response_id: r.id });
+        if (!(await flush())) return; const { against } = await runAction<{ against: Array<{ field: string; area: string; shows: string | null }> }>('check_need_answers', { response_id: r.id });
         if (against.length && !(await new Promise<boolean>((yes) => { modal.confirm({ title: 'No need in these areas?', width: 560, okText: 'Finish', cancelText: 'Check answers', content: <><p>The need is answered No, but another answer shows one:</p><ul>{against.map((a) => <li key={a.field + String(a.shows)}><strong>{a.area}</strong>: {a.shows ?? 'an answer you cannot see'}</li>)}</ul></>, onOk: () => yes(true), onCancel: () => yes(false) }); }))) { setListing(false); goTo(against[0]!.field); return; }
       } catch (e) { void message.error(errorText(e)); return; }
     }
@@ -258,13 +252,13 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); handOver(x.url); }
     catch (e) { void message.error(errorText(e)); }
   };
-  const giveSource = (answerSource: string) => void act('source', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, answerSource, version: versionRef.current }));
+  const giveSource = (answerSource: string) => void act('source', (version) => cPatch<ResponseView>(`/responses/${r.id}`, { answers, answerSource, version }));
   /** A carried answer keeps its mark until a person confirms or changes it. */
   const [toConfirm, confirm] = useState<string[]>([]);
   useEffect(() => {
     if (!toConfirm.length) return;
     confirm([]);
-    void act('confirm', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, confirmed: toConfirm, version: versionRef.current }));
+    void act('confirm', (version) => cPatch<ResponseView>(`/responses/${r.id}`, { answers, confirmed: toConfirm, version }));
     // Runs once for each press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toConfirm]);
@@ -446,8 +440,8 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
         {asking}
         <Head title={narrow ? 'Assessment' : headTitle} tab={title} back={back} about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName ? `${memberName}’s record` : undefined} />{!narrow && <MemberFacts id={r.member_id} />}</span>} actions={<MoreActions items={menu}>{drafting && <Button onClick={() => void navigate(back.to)}>Stop for today</Button>}</MoreActions>} />
         <Notice of={[readsOnly, proposedSituation(written.size), ...general.map((e): Situation => ({ tone: 'bad', title: e.message })), r.review_status === 'returned' && { tone: 'warn', title: 'Sent back for changes', why: r.review_comment ? String(r.review_comment) : undefined }]} />{sensitive.dialog}
-        <Interview view={view} def={def} answers={answers} evaluation={evaluation} ctx={ctx} carried={extra.carried ?? null} memberName={memberName ?? 'The member'} reading={!drafting} signs={can('notes.sign') ? null : signers} onChange={onChange} confirm={confirm} save={async () => { window.clearTimeout(timer.current); await flush(); }}
-          reload={async () => { const next = await cGet<ResponseView>(`/responses/${r.id}`); versionRef.current = next.response.updated_at as string | undefined; setView(next); setAnswers(next.response.answers ?? {}); }}
+        <Interview view={view} def={def} answers={answers} evaluation={evaluation} ctx={ctx} carried={extra.carried ?? null} memberName={memberName ?? 'The member'} reading={!drafting} signs={can('notes.sign') ? null : signers} onChange={onChange} confirm={confirm} save={async () => { await flush(); }}
+          reload={async () => { const next = await cGet<ResponseView>(`/responses/${r.id}`); saver.adopt(next.response.updated_at as string | undefined); setView(next); setAnswers(next.response.answers ?? {}); }}
           showErrors={showErrors} marks={marks} saved={drafting ? saveWords : null} busy={busy === 'complete' || busy === 'sign'} goTo={asked} onStop={() => void navigate(back.to)} onFinish={() => void complete()}
           safety={crisis || others.length ? <>{crisisButton}{others.map((a, i) => <p key={i}><Icon name="harm" /><span>{a.message}</span>{openFollowUp && <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link>}</p>)}</> : null} />
       </Page>

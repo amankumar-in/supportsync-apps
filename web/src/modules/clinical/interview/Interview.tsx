@@ -46,7 +46,9 @@ export function Interview(p: Props) {
   const go = (key: string, field?: string) => {
     if (typed.current.size && key !== step.key) { void message.warning('Save the medicine you started, or clear it.'); setList(false); return; }
     setList(false); setParams((q) => { q.set('part', key); return q; }, { replace: true });
-    window.setTimeout(() => { if (field) { const el = document.querySelector<HTMLElement>(`.iv [data-field="${CSS.escape(field)}"]`); el?.scrollIntoView({ block: 'center' }); el?.querySelector<HTMLElement>('input, textarea, button')?.focus({ preventScroll: true }); } else { window.scrollTo({ top: 0 }); top.current?.focus({ preventScroll: true }); } }, 80);
+    // A window that led here gives the keyboard back to where it was opened from as it closes, so the question takes it once more afterwards.
+    const focus = () => { const el = field ? document.querySelector<HTMLElement>(`.iv [data-field="${CSS.escape(field)}"]`) : null; if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>('input, textarea, button')?.focus({ preventScroll: true }); return el; };
+    window.setTimeout(() => { if (field) { focus()?.scrollIntoView({ block: 'center' }); window.setTimeout(focus, 300); } else { window.scrollTo({ top: 0 }); top.current?.focus({ preventScroll: true }); } }, 80);
   };
   const toField = (field: string) => { const s = steps.find((x) => x.fields.some((f) => f.key === field)); if (s) { if (p.carried?.sources?.[field]) setChanging((c) => new Set(c).add(field)); go(s.key, field); } };
   // Somebody asked for a question from outside: a required one that is missing, or one of the open questions.
@@ -153,7 +155,7 @@ const shortly = (words: string[]) => (words.length > 3 ? `${words.slice(0, 2).jo
 function Heard({ def, answers, findings }: { def: FormDefinition; answers: Answers; findings: FormEvaluation['findings'] }) {
   const areas = [...new Set((findings ?? []).map((f) => f.area))];
   return (
-    <section className="iv-heard"><h2>Needs heard so far</h2>{!areas.length && <p>None yet</p>}<ul>{areas.map((a) => { const help = HELP.find(([v]) => v === answers[`${a}_help`]); return (
+    <section className="iv-heard"><h2>Needs help with</h2>{!areas.length && <p>None yet</p>}<ul>{areas.map((a) => { const help = HELP.find(([v]) => v === answers[`${a}_help`]); return (
       <li key={a}><b>{tr(def.areas?.[a], 'en') || a}</b>{help && <em className={`is-${help[0]}`}>{help[1]}</em>}<span>{shortly(findings!.filter((f) => f.area === a).map((f) => f.words))}</span></li>); })}</ul></section>
   );
 }

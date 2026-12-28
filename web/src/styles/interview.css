@@ -94,7 +94,7 @@
 .iv-next > small { color: var(--ant-color-text-secondary); }
 .iv-next > .iv-steps, .iv-next > .ant-input, .iv-next > textarea { width: 100%; }
 /* The member's medicines, between two questions. */
-.iv-card .cl-form + .iv-meds, .iv-meds + .cl-form { margin-top: var(--ss-24); }
+.iv-card .cl-form + .iv-meds, .iv-meds + .cl-form, .iv-card .cl-form + .cl-form { margin-top: var(--ss-24); }
 .iv-meds p { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
 .iv-meds > ul { margin: 0 0 var(--ss-24); padding: 0; list-style: none; }
 .iv-meds li { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }

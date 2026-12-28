@@ -48,7 +48,7 @@ function useGroupDraft(view: View, reload: () => void) {
   const [local, setLocal] = useState<Draft>({ people: {} }); const pending = useRef<Draft>({ people: {} }); const version = useRef(view.version); const [state, setState] = useState<'idle' | 'dirty' | 'saving' | 'error'>('idle'); const [at, setAt] = useState<string>(view.version); const [error, setError] = useState<string | null>(null); const timer = useRef<number | undefined>(undefined); const flight = useRef<Promise<boolean> | null>(null);
   const waiting = () => Object.keys(pending.current).length > 1 || Object.keys(pending.current.people).length > 0;
   const save = useCallback(async (): Promise<boolean> => {
-    window.clearTimeout(timer.current); if (flight.current) await flight.current; if (!waiting()) return true; const { people, ...rest } = pending.current; pending.current = { people: {} }; setState('saving');
+    window.clearTimeout(timer.current); while (flight.current) await flight.current; if (!waiting()) return true; const { people, ...rest } = pending.current; pending.current = { people: {} }; setState('saving');
     const run = (async () => {
       try { const r = await act<{ version: string }>('save_group_notes', { id: view.id, version: version.current, ...rest, ...(Object.keys(people).length ? { people: Object.entries(people).map(([member_id, p]) => ({ member_id, ...p })) } : {}) }); version.current = r.version; setAt(r.version); setError(null); setState(waiting() ? 'dirty' : 'idle'); return true; }
       catch (e) { pending.current = { ...rest, ...pending.current, people: { ...people, ...pending.current.people } }; setError(errorText(e)); setState('error'); return false; } finally { flight.current = null; }
