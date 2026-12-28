@@ -1,7 +1,7 @@
 // The test copy (README.md): starts the server, fills the empty database once with made-up people, and serves the pages and the server under one address.
 // It holds no key of an outside service, so no email, text, AI or eligibility request can leave it.
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -28,6 +28,25 @@ const consoleOnce = async (db) => { if ((await db.query(`select 1 from pc_flag w
 })().catch((e) => console.error('test copy: not filled', e));
 
 const WAS = '/tmp/was/web/dist';
+// Looking without a sign-in: the pages of the branch claude/joshua-copy with recorded answers (look/), and no server behind them. /look/refresh fetches that branch of this repository again.
+const LOOK = '/tmp/look'; let looks = { sha: 'first', dist, at: path.join(root, 'test-copy/look') }; let last = 0; let state = 'ready';
+async function refresh() {
+  if (Date.now() - last < 60_000 || state === 'building') return state; last = Date.now(); state = 'building';
+  const sh = (cmd) => new Promise((done) => { spawn('sh', ['-c', cmd], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: '/tmp', NODE_ENV: 'production', NODE_OPTIONS: '--max-old-space-size=1100' } }).on('exit', (code) => done(code === 0)); }); const to = `${LOOK}/${last}`;
+  const ok = await sh(`mkdir -p ${to} && curl -fsSL https://codeload.github.com/amankumar-in/supportsync-apps/tar.gz/refs/heads/claude/joshua-copy | tar xz --strip-components=1 -C ${to} && ln -s ${root}/web/node_modules ${to}/web/node_modules && cd ${to}/web && node node_modules/vite/bin/vite.js build --logLevel warn`);
+  if (ok) looks = { sha: String(last), dist: `${to}/web/dist`, at: `${to}/test-copy/look` }; state = ok ? `ready ${last}` : 'failed'; console.log(`test copy: look ${state}`); return state;
+}
+function look(req, res) {
+  const to = new URL(req.url, here); const send = (code, type, body) => { res.writeHead(code, { ...QUIET, 'content-type': type, 'cache-control': 'no-store' }); res.end(body); }; const asked = to.pathname;
+  if (asked === '/look/refresh') { void refresh(); return send(200, 'text/plain', state); }
+  if (asked === '/look/phone') return send(200, TYPES['.html'], `<!doctype html><title>Phone</title><body style="margin:0;background:#888"><iframe title="Phone" src="${encodeURI(to.searchParams.get('to') ?? '/console/today').replace(/["<>]/g, '')}" style="width:390px;height:844px;border:0;background:#fff"></iframe>`);
+  if (asked === '/look/on' || asked === '/look/off') { res.writeHead(302, { ...QUIET, location: '/console/today', 'set-cookie': `look=${asked === '/look/on' ? 1 : 0}; Path=/; HttpOnly; Secure; SameSite=Lax` }); return res.end(); }
+  if (asked === '/look/answers.json') return send(200, 'application/json', readFileSync(path.join(looks.at, 'answers.json')));
+  if (asked === '/look/stub.js') return send(200, 'text/javascript', readFileSync(path.join(looks.at, 'stub.js')));
+  const file = path.join(looks.dist, path.normalize(decodeURIComponent(asked))); if (file.startsWith(looks.dist + path.sep) && existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { ...QUIET, 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }); return createReadStream(file).pipe(res); }
+  if (asked.startsWith('/assets/')) return send(404, 'text/plain', '');
+  return send(200, TYPES['.html'], readFileSync(path.join(looks.dist, 'index.html'), 'utf8').replace(/<head>/i, '<head><script src="/look/stub.js"></script>'));
+}
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json' };
 /** Search engines are told to stay away on every answer. */
@@ -58,6 +77,7 @@ http.createServer((req, res) => {
   // The copy that is online stays until the server behind the new one answers.
   if (pathname === '/up') { up().then((ok) => { res.writeHead(ok ? 200 : 503, QUIET); res.end(!ok ? 'starting' : filled ? 'ready' : 'filling'); }); return; }
   if (pathname === '/robots.txt') { res.writeHead(200, { ...QUIET, 'content-type': 'text/plain' }); res.end('User-agent: *\nDisallow: /\n'); return; }
+  if (pathname.startsWith('/look/') || (/(?:^|;\s*)look=1/.test(req.headers.cookie ?? '') && !pathname.startsWith('/api/'))) { try { look(req, res); } catch (e) { console.error('look', e); res.writeHead(500, QUIET); res.end(); } return; }
   if (pathname.startsWith('/test/as/') && req.method === 'GET') { as(req, res, pathname.slice(9)).catch(() => { res.writeHead(502, QUIET); res.end(); }); return; }
   if (pathname.startsWith('/api/')) forward(req, res); else page(req, res);
 }).on('upgrade', (req, socket, head) => {
