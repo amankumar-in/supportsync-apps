@@ -2028,7 +2028,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 :root .tk-pane { position: relative; padding: var(--ss-32); }
 :root .tk-paper .tk-part { padding: 0; border-radius: 0; background: none; box-shadow: none; }
 :root .tk-paper .tk-part.tk-work { padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
-:root .tk-paper .tk-part.tk-work .ant-btn.ant-btn-default { height: var(--ss-control-touch); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-medium); box-shadow: none; }
+:root .tk-paper .tk-part.tk-work .ant-btn.ant-btn-default, :root .tk-paper .tk-part.tk-work .ant-btn.ant-btn-default:hover { height: var(--ss-control-touch); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-medium); box-shadow: none; }
 :root .tk-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(var(--ss-day-tile), 1fr); gap: var(--ss-8); margin-block: var(--ss-4) var(--ss-16); overflow-x: auto; }
 :root .tk-days > button { display: grid; justify-items: center; gap: var(--ss-2); padding: var(--ss-12) var(--ss-2); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ant-color-text-secondary); font-family: var(--ss-font); font-size: var(--ss-text-tag); white-space: nowrap; cursor: pointer; }
 :root .tk-days > button > b { font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
@@ -2091,3 +2091,12 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
 /* A short panel on a phone (`useShortPanel`): it comes from below, as high as what is in it, and the page stays visible behind it. */
 :root .ss-from-below .ant-drawer-content-wrapper { height: auto !important; max-height: 88dvh; box-shadow: none; } :root .ss-from-below .ant-drawer-section { max-height: 88dvh; border-start-start-radius: var(--ss-radius-tray); border-start-end-radius: var(--ss-radius-tray); }
 :root .ss-from-below .ant-drawer-body { padding-bottom: var(--ss-8); } :root .ss-from-below .ant-drawer-header { padding-block: var(--ss-20) var(--ss-12); } :root .ss-from-below .ant-drawer-footer { padding-bottom: calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); }
+
+/* An open task on a phone: the page's gray ground, and on it one white card with what to do and with whom, one with the facts. */
+@media (max-width: 600px) {
+  :root .tk-drawer.tk-paper :is(.ant-drawer-header, .ant-drawer-body) { background: var(--ss-surface-sunken); } :root .tk-drawer .ant-drawer-footer { background: var(--ss-surface-raised); }
+  :root .tk-drawer .tk-detail :is(.tk-told, .pg-folds), :root .tk-drawer.tk-paper .tk-detail .tk-part.tk-work { padding: var(--ss-16); border: 0; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+  :root .tk-drawer .tk-detail .tk-told:has(+ .tk-work) { margin-bottom: calc(-1 * var(--ss-24)); border-end-start-radius: 0; border-end-end-radius: 0; } :root .tk-drawer.tk-paper .tk-detail .tk-told + .tk-part.tk-work { border-top: 1px solid var(--ss-line); border-start-start-radius: 0; border-start-end-radius: 0; }
+  :root .tk-drawer .tk-detail .pg-folds { padding-block: var(--ss-4); } :root .tk-drawer .pg-folds > .pg-fold:last-child { border-bottom: 0; } :root .tk-drawer .tk-detail .pg-fold > .tk-part { padding-inline: 0; }
+  :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default, :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default:hover { background: var(--ss-surface-sunken); color: var(--ss-ink); }
+}

@@ -18,6 +18,14 @@ function causes(html: string): { groups: Cause[]; rest: string } | null {
   return lines >= 2 && by.size <= lines / 2 ? { groups: [...by.values()], rest: page.body.innerHTML } : null;
 }
 
+/** How the question of a workflow step is answered ("Answered from …", "Answer on the workflow: …"). The button of the task does just that, so the line stands under Details and the text says only what the work is. */
+const ANSWERED = /(^|\? )(Answered from |Answer on the workflow: |Select an outcome on the workflow: )/;
+export function howAnswered(html: string): { rest: string; how: string | null } {
+  // What the app writes stands in paragraphs parted by an empty line; what a person wrote in the editor has its own marks and is left alone.
+  const parts = html.split('<br><br>'); const how = parts.filter((x) => ANSWERED.test(x) && !x.includes('<'));
+  return how.length && how.length < parts.length ? { rest: parts.filter((x) => !how.includes(x)).join('<br><br>'), how: new DOMParser().parseFromString(how.join(' '), 'text/html').body.textContent } : { rest: html, how: null };
+}
+
 export function Told({ html, onEdit }: { html: string; /** Selecting the text opens it for writing. */ onEdit?: () => void }) {
   const found = useMemo(() => causes(html), [html]);
   return (

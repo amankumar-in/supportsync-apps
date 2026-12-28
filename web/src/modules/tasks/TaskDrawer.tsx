@@ -40,7 +40,7 @@ import { Icon } from '../../ui/Icon';
 import { Face } from '../../ui/Face';
 import { useSize } from '../../ui/size';
 import { Fold, Folds, Notice } from '../../ui/Page';
-import { Told } from './Told';
+import { howAnswered, Told } from './Told';
 import { MAY_BE_DELETED, useAskAdmin } from '../../platform/denied';
 import { searchBox } from '../../ui/Choose';
 import { RecordFiles } from '../documents/files/RecordFiles';
@@ -203,7 +203,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   const [wait, setWait] = useState<Wait | null>(null); const [signing, setSigning] = useState(false);
   const toBackup = useHandToBackup(() => { void task.refetch(); onChanged(); });
   const labels = (t?._labels ?? {}) as Record<string, string | null>;
-  const fromWorkflow = t?.source === 'workflow'; const safety = Boolean(t && isSafety(t));
+  const fromWorkflow = t?.source === 'workflow'; const said = fromWorkflow ? howAnswered(rich) : { rest: rich, how: null }; const safety = Boolean(t && isSafety(t));
   const done = t?.status === 'done';
   // A step that only its record finishes opens the page of that record.
   const work = fromWorkflow && !done && step.data?.here === false ? step.data.open ?? null : null;
@@ -266,7 +266,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           {safety && rich && <RichTextView html={rich} />}
           </section>
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
-          {!safety && isWritten(rich) && !has('description') && <Told html={rich} onEdit={editable ? () => begin('description') : undefined} />}
+          {!safety && isWritten(rich) && !has('description') && <Told html={said.rest} onEdit={editable ? () => begin('description') : undefined} />}
           {t.member_id && can('member.view') && <MemberWork task={t} />}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
@@ -344,6 +344,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
               { label: 'Member', set: Boolean(t.member_id), node: <div><dt>Member</dt><dd><LookupSelect object="member" value={t.member_id} label={labels.member_id} placeholder="No member" disabled={!editable || fromWorkflow} onChange={(v) => void save({ member_id: v })} ariaLabel="Member" link /></dd></div> },
               { label: 'Episode', set: Boolean(t.episode_id), when: Boolean(t.episode_id || t.member_id), node: <div><dt>Episode</dt><dd><LookupSelect object="episode" value={t.episode_id} label={labels.episode_id} placeholder="No episode" disabled={!editable || fromWorkflow} onChange={(v) => void save({ episode_id: v })} ariaLabel="Episode" filter={t.member_id ? { field: 'member_id', value: t.member_id } : undefined} link /></dd></div> },
               { label: 'Waiting on', set: Boolean(t.blocked_by_id), node: <div><dt>Waiting on</dt><dd><LookupSelect object="task" value={t.blocked_by_id} label={labels.blocked_by_id} placeholder="None" disabled={!editable} onChange={(v) => void save({ blocked_by_id: v })} ariaLabel="Waiting on task" onOpen={onOpenTask} /></dd></div> },
+              { label: 'How it is answered', set: Boolean(said.how), when: Boolean(said.how), node: <div className="is-wide"><dt>How it is answered</dt><dd>{said.how}</dd></div> },
               { label: 'Rule version', set: Boolean(t.rule_version), when: Boolean(t.rule_version), node: <div><dt>Rule version</dt><dd>{String(t.rule_version)}</dd></div> },
               { label: 'Blocks', set: false, node: <div><dt>Blocks</dt><dd><LookupSelect object="task" value={null} placeholder="Choose a task that waits on this one" disabled={!editable} onChange={(v) => void blocks(v)} ariaLabel="Blocks" /></dd></div> },
               // The agency's own fields, those for this type of task among them (TASK-007).
