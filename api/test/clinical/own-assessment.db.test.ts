@@ -315,6 +315,21 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
     await flag(false); expect(await mine(cm)).toBeUndefined(); await flag(true);
   });
 
+  it('fills the plan’s form from the signed assessment, leaves what staff entered, and says when the assessment changed', async () => {
+    const { id, episode, member } = await start(); await finish(id, { hospital_last_30: 'yes', hospital_reason: 'ZZTEST fall', falls_afraid: 'no', falls_last_month: 'no', home_living: 'homeless', acuity_tier: 'high', acuity_override_reason: 'ZZTEST' });
+    const own = await import('../../src/modules/planforms/own-fill.js'); const { builtInSets } = await import('../../src/modules/planforms/maps.js'); const { loadSubject } = await import('../../src/modules/planforms/facts.js'); const { sha256 } = await import('../../src/modules/planforms/own-to-form-c.js');
+    const form = builtInSets().flatMap((x) => x.forms).find((f) => f.sha256 === sha256)!; const subject = await loadSubject(cm, { memberId: member.id, episodeId: episode.id }); const empty = { text: {}, checks: {}, attested: {} } as any;
+    // Before the clinician signed there is nothing to copy.
+    expect((await own.assessmentBehind(cm, form, subject, empty, true)).ready).toBeNull(); await expect(own.fillFromOwn(cm, form, subject, empty, {})).rejects.toThrow(/no signed assessment/);
+    await forms.reviewResponse(supervisor, id, 'approved'); expect((await own.assessmentBehind(cm, form, subject, empty, true)).ready!.id).toBe(id);
+    const first = await own.fillFromOwn(cm, form, subject, { ...empty, text: { Text636: 'ZZTEST by hand' } }, {}); expect(first.filled).toBeGreaterThan(5); expect(first.next.text.Text636).toBe('ZZTEST by hand'); expect(first.kept).toContain('Text636'); expect(first.next.checks['Check Box614']).toBeUndefined();
+    // Yes and No for each line: open until every line has its answer. Boxes to check: answered with the first. Left empty on purpose: gone.
+    const line = { key: 'zz', boxes: ['A|1', 'A|2', 'B|1', 'B|2'], ask: 'x', said: null, why: null }; const box = { ...line, key: 'yy', boxes: ['C|1', 'D|1'] }; const e = { ...empty, assessment: { ...first.next.assessment!, open: [line, box], aside: [] as string[] } }; const left = (checks: Record<string, string>, aside: string[] = []) => own.openBoxes({ ...e, checks, assessment: { ...e.assessment, aside } }).map((o) => o.key);
+    expect(left({})).toEqual(['zz', 'yy']); expect(left({ A: '1' })).toEqual(['zz', 'yy']); expect(left({ A: '1', B: '2', C: '1' })).toEqual([]); expect(left({}, ['zz'])).toEqual(['yy']);
+    // Offered, not entered; and a changed assessment changes no form by itself.
+    const offer = own.ownOffers(form, first.next).find((x) => x.label === 'Homeless')!; expect(offer).toMatchObject({ from: 'the assessment', check: true }); expect(first.next.checks.Group600).toBeUndefined(); expect(own.ownOffers(form, own.setAside(first.next, 'Group600')).some((x) => x.label === 'Homeless')).toBe(false);
+    expect((await own.assessmentBehind(cm, form, subject, first.next, true)).behind).toMatchObject({ id, changed: false }); await db.query(`update o_form_response set content_hash = 'zz' where id = $1`, [id]); expect((await own.assessmentBehind(cm, form, subject, first.next, true)).behind!.changed).toBe(true);
+  });
   it('keeps what a young person said in private off every copy, and marks its goal', async () => {
     const { id, episode, def } = await start({ date_of_birth: '2011-05-01' }); await license(clinician, 'lmft');
     await finish(id, { visit_version: 'under_21', use_any: 'yes', use_which: 'ZZTEST secret words', pregnancy_now: 'no', conditions_new: 'yes', acuity_why: 'ZZTEST Seen every week at school' }); await forms.reviewResponse(supervisor, id, 'approved');

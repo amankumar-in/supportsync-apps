@@ -348,14 +348,6 @@
  "src/styles/partners.css": {
   "columns": 1
  },
- "src/styles/planforms.css": {
-  "size": 3,
-  "corner": 2,
-  "space": 2,
-  "shadow": 3,
-  "columns": 1,
-  "part": 2
- },
  "src/styles/portal-staff.css": {
   "space": 4,
   "columns": 1,

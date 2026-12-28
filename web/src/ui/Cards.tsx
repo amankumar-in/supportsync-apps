@@ -14,7 +14,7 @@ export function Ring({ done, total, label, on }: { done: number; total: number; 
   return (
     <span className={on ? 'cd-ring is-band' : 'cd-ring'} role="img" aria-label={`${label}: ${done} of ${total}`}>
       <svg viewBox="0 0 56 56" aria-hidden><circle cx="28" cy="28" r={r} />{part > 0 && <circle className="is-done" cx="28" cy="28" r={r} strokeDasharray={`${part * round} ${round}`} transform="rotate(-90 28 28)" />}</svg>
-      <b aria-hidden>{done}/{total}</b>
+      <b aria-hidden>{total > 9 && done > 9 ? `${Math.floor(part * 100)}%` : `${done}/${total}`}</b>
     </span>
   );
 }

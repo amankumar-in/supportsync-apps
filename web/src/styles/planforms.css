@@ -4,50 +4,70 @@
 .pf-scroll .pf-pages { align-items: flex-start; margin: 0 auto; }
 .pf-scroll .pf-pages.ss-pdf-zoom-150, .pf-scroll .pf-pages.ss-pdf-zoom-200 { max-width: none; margin: 0; }
 .pf-pages .ss-pdf-overlay { touch-action: auto; }
-.pf-pages .ss-pdf-page-number { pointer-events: none; }
-.pf-draft { position: sticky; top: var(--ss-8); left: var(--ss-8); z-index: var(--ss-layer-2); display: inline-block; padding: 0 var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: var(--ss-weight-strong); pointer-events: none; }
+.pf-pages .ss-pdf-page { margin-bottom: var(--ss-24); }
+.pf-pages .ss-pdf-page-number { inset: 100% 0 auto; padding: var(--ss-2) 0; background: none; color: var(--ant-color-text-secondary); text-align: center; } /* own: the form prints its own page number in the corner */
 
-.pf-box { box-sizing: border-box; display: block; width: 100%; height: 100%; margin: 0; padding: 0 var(--ss-2); border: 0.6px solid transparent; border-radius: 1px; font: 400 9px/1.25 Helvetica, Arial, sans-serif; color: var(--ss-paper-ink); overflow: hidden; }
+.pf-box { box-sizing: border-box; display: block; width: 100%; height: 100%; margin: 0; padding: 0 var(--ss-2); border: 0.6px solid transparent; border-radius: 1px; font: 400 9px/1.25 Helvetica, Arial, sans-serif; color: var(--ss-paper-ink); overflow: hidden; } /* own: drawn on the plan’s paper, in the measure of its page */
 .pf-input { background: var(--ss-white); border-color: var(--ant-color-primary-border); outline: none; resize: none; }
 input.pf-input { white-space: nowrap; }
 .pf-input:hover { border-color: var(--ant-color-primary); }
-.pf-input[aria-invalid] { border-color: var(--ant-color-error); box-shadow: 0 0 0 1.5px var(--ant-color-error); }
-.pf-input:focus { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1.5px var(--ant-color-primary-bg-hover); }
+.pf-input[aria-invalid] { border-color: var(--ant-color-error); box-shadow: 0 0 0 1.5px var(--ant-color-error); } /* own: drawn on the plan’s paper, in the measure of its page */
+.pf-input:focus { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1.5px var(--ant-color-primary-bg-hover); } /* own: drawn on the plan’s paper, in the measure of its page */
 .pf-locked { display: flex; align-items: center; background: var(--ss-paper-fill); border-color: var(--ss-paper-line); white-space: nowrap; text-overflow: ellipsis; cursor: default; }
 .pf-locked.is-multi { align-items: flex-start; white-space: pre-wrap; }
 .pf-locked.is-missing { background: var(--ss-paper-marked); border-color: var(--ss-hue-gold-7); border-style: dashed; }
-.pf-check { display: flex; align-items: center; justify-content: center; padding: 0; background: var(--ss-white); border: 0.9px solid var(--ant-color-primary); border-radius: 1.5px; font-size: 8.5px; font-weight: var(--ss-weight-bold); line-height: 1; cursor: pointer; }
+.pf-check { display: flex; align-items: center; justify-content: center; padding: 0; background: var(--ss-white); border: 0.9px solid var(--ant-color-primary); border-radius: 1.5px; font-size: 8.5px; font-weight: var(--ss-weight-bold); line-height: 1; cursor: pointer; } /* own: drawn on the plan’s paper, in the measure of its page */
 .pf-check:hover { border-color: var(--ant-color-primary); }
 .pf-check:focus-visible { outline: 1.2px solid var(--ant-color-primary); outline-offset: 0.6px; }
 .pf-check.is-on { background: var(--ant-color-primary); border-color: var(--ant-color-primary); color: var(--ss-white); }
 .pf-check.is-locked { background: var(--ss-paper-fill); border-color: var(--ss-paper-line); cursor: default; }
 .pf-check.is-locked.is-on { background: var(--ss-paper-quiet); border-color: var(--ss-paper-quiet); color: var(--ss-white); }
-.pf-never { display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(135deg, var(--ss-paper-off) 0 3px, var(--ss-paper-off-line) 3px 6px); border-color: var(--ss-paper-off-edge); color: var(--ss-hue-gray-7); font-size: 7px; cursor: default; }
-.pf-box.is-focus { box-shadow: 0 0 0 2px var(--ss-hue-orange-6); }
+.pf-never { display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(135deg, var(--ss-paper-off) 0 3px, var(--ss-paper-off-line) 3px 6px); border-color: var(--ss-paper-off-edge); color: var(--ss-hue-gray-7); font-size: 7px; cursor: default; } /* own: drawn on the plan’s paper, in the measure of its page */
+.pf-box.is-focus { box-shadow: 0 0 0 2px var(--ss-hue-orange-6); } /* own: drawn on the plan’s paper, in the measure of its page */
 
 .pf-box.is-assistant { border: 1.4px dotted var(--ant-color-warning); }
 
+.pf-page > :is(.pg-notice, .pg-panel) { margin-bottom: var(--ss-16); } /* own: the status stands over both columns */
 /* The form is long: the next step stays beside it. */
-@media (min-width: 901px) { .pf-page .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow: auto; } }
+@media (min-width: 901px) { .pf-page .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow: auto; margin: calc(-1 * var(--ss-24)); padding: var(--ss-24); box-sizing: border-box; } } /* own: the shadows of the cards stand inside what scrolls */
 /* The same boxes as a list. */
 .pf-list { display: grid; gap: var(--ss-24); }
 .pf-list h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .pf-part + .pf-part { margin-top: var(--ss-16); }
+.pf-list h4 > small { display: block; font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .pf-list h4 { margin: 0 0 var(--ss-4); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
-.pf-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: var(--ss-4) var(--ss-16); align-items: start; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
+.pf-row { display: grid; grid-template-columns: var(--ss-cols-two-three); gap: var(--ss-4) var(--ss-16); align-items: start; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
 .pf-row > .ant-checkbox-wrapper { grid-column: 1 / -1; }
-.pf-row > label { padding-top: var(--ss-4); }
+.pf-row:not(.is-read) > label { padding-top: var(--ss-4); }
+.pf-row.is-read > label { color: var(--ant-color-text-secondary); }
+.pf-entry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); min-width: 0; }
+.pf-row:has(> .pf-entry > .ant-checkbox-wrapper) > .pf-entry { grid-column: 1 / -1; }
+.pf-entry > :is(textarea, .ant-select, .ant-input-textarea-affix-wrapper, div:not(.ant-radio-group)) { flex: 1 1 100%; min-width: 0; }
+.pf-entry > .pf-radios { flex: 1 1 100%; }
+.pf-entry > .pf-clear { padding: 0; }
+.pf-blank { margin: 0; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
+.pf-blank b { font-weight: var(--ss-weight-medium); }
 .pf-row.is-focus { background: var(--ss-warn-bg); }
 .pf-row.is-assistant { border-inline-start: 2px dotted var(--ss-coral); padding-inline-start: var(--ss-8); }
-.pf-value { min-width: 0; white-space: pre-wrap; padding-top: var(--ss-4); }
+.pf-value { min-width: 0; white-space: pre-wrap; }
+.pf-value .why-open { height: auto; margin-inline-start: var(--ss-8); padding: 0; font-size: inherit; }
 .pf-radios .ant-radio-wrapper { align-items: flex-start; }
-.pf-radios .ant-radio { align-self: flex-start; margin-top: 3px; }
+.pf-radios .ant-radio { align-self: flex-start; margin-top: var(--ss-2); }
 .pf-asked { padding-top: var(--ss-4); }
-.pf-by { grid-column: 2 / -1; color: var(--ant-color-text-secondary); }
+.pf-by { flex: 1 1 100%; color: var(--ant-color-text-secondary); }
 /* What another record says or the assistant offers: beside the box, never in it. */
 .pf-suggest { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: space-between; padding: var(--ss-8); border: 1px dashed var(--ss-coral); border-radius: var(--ss-8); }
 .pf-suggest small { color: var(--ant-color-text-secondary); }
 .pf-odd { display: block; margin-top: var(--ss-4); color: var(--ant-color-text-secondary); }
+.pf-page .pg-stages { display: flex; margin: 0; }
+.pf-page .pg-stages li { flex: 1; }
+.pf-page .pg-stages li:last-child { flex: none; }
+.pf-page .pg-stages li:last-child > :is(div, button) { padding: 0; }
+.pf-how > span { color: var(--ant-color-text-secondary); }
+.pf-how > p { margin: 0 0 var(--ss-8); color: var(--ss-ink); }
+.pf-all { display: flex; align-items: flex-start; gap: var(--ss-8); margin: 0 0 var(--ss-12); }
+.pf-all .ss-icon { flex: none; color: var(--ss-good); }
+.pf-all b { font-weight: var(--ss-weight-strong); }
 .pf-value small { display: block; color: var(--ant-color-text-secondary); white-space: normal; }
 
 .pf-next { margin: 0 0 var(--ss-8); font-weight: var(--ss-weight-strong); }
@@ -58,10 +78,53 @@ input.pf-input { white-space: nowrap; }
 .pf-todo small { color: var(--ant-color-text-secondary); }
 
 @media (max-width: 600px) {
-  .pf-row { grid-template-columns: var(--ss-cols-text-end); }
+  .pf-row { grid-template-columns: var(--ss-cols-one); }
+  .pf-row.is-read { gap: 0; }
   .pf-row > label { grid-column: 1 / -1; }
-  .pf-todo button, .pf-row > .ant-checkbox-wrapper { min-height: 44px; }
+  .pf-todo button { min-height: var(--ss-touch); }
+  .pf-row > .ant-checkbox-wrapper { min-height: var(--ss-touch); } /* own: a line for a thumb */
   .pf-row > .ant-checkbox-wrapper { align-items: center; }
-  .pf-radios .ant-radio-wrapper { padding: 10px 0; }
+  .pf-radios .ant-radio-wrapper { padding: var(--ss-8) 0; } /* own: a line for a thumb */
+}
+/* What is left on a form filled in from the assessment: the words at the left, what to press at the right, the boxes under both. */
+.pf-finish { display: grid; gap: var(--ss-32); }
+.pf-finish h3 { margin: 0; padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+.pf-left-from { margin: 0; color: var(--ant-color-text-secondary); }
+.pf-left { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ss-12) var(--ss-24); padding: var(--ss-16) 0; border-bottom: 1px solid var(--ss-line); }
+.pf-left-words { flex: 1; min-width: min(100%, var(--ss-w-170)); }
+.pf-left-words > b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.pf-left-words p { display: grid; gap: var(--ss-2); margin: var(--ss-2) 0 0; }
+.pf-left-words small { color: var(--ant-color-text-secondary); }
+.pf-left small, .pf-left-from { font-size: var(--ss-text-small); }
+.pf-left-page { padding: 0; border: 0; background: none; font: inherit; color: var(--ant-color-link); cursor: pointer; }
+.pf-left-page:hover { text-decoration: underline; }
+.pf-left:last-child { border-bottom: 0; }
+.pf-left-do { display: flex; flex: none; align-items: center; gap: var(--ss-8); margin-block-start: calc(-1 * var(--ss-8)); margin-inline-end: calc(-1 * var(--ss-8)); }
+.pf-left-state { display: inline-flex; align-items: center; gap: var(--ss-4); padding: var(--ss-8); color: var(--ss-good); font-weight: var(--ss-weight-medium); }
+.pf-left-boxes { display: grid; gap: var(--ss-16); width: 100%; }
+.pf-left-checks { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-12) var(--ss-24); }
+.pf-left-checks .ant-checkbox-wrapper { align-items: flex-start; }
+.pf-left-checks .ant-checkbox { align-self: flex-start; margin-top: var(--ss-2); }
+.pf-left-checks.is-one { grid-template-columns: var(--ss-cols-one); }
+.pf-left-checks small { display: block; color: var(--ant-color-text-secondary); }
+.pf-left-lines.is-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-32); }
+.pf-left-lines > div { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: var(--ss-8) var(--ss-24); min-height: var(--ss-touch); padding: var(--ss-4) 0; }
+.pf-left-lines > div + div { border-top: 1px solid var(--ss-line); }
+.pf-left-lines.is-two > div:nth-child(2) { border-top: 0; }
+.pf-left-lines > div > div { display: flex; gap: var(--ss-24); }
+.pf-left-closed { display: grid; gap: var(--ss-24); padding: var(--ss-16); }
+.pf-left-each { display: grid; gap: var(--ss-8); }
+.pf-left-each > span { font-weight: var(--ss-weight-medium); }
+.pf-box.is-offered { border: 1px dashed var(--ss-coral); }
+@media (max-width: 600px) {
+  .pf-left-checks { grid-template-columns: var(--ss-cols-one); }
+  .pf-left-checks .ant-checkbox-wrapper { padding-block: var(--ss-8); } /* own: each answer is a line of its own for a thumb */
+  .pf-left-checks { gap: 0; }
+  .pf-left-lines.is-two { grid-template-columns: var(--ss-cols-one); }
+  .pf-left-lines.is-two > div:nth-child(2) { border-top: 1px solid var(--ss-line); }
+  .pf-left-do { order: 1; width: 100%; margin-inline: calc(-1 * var(--ss-8)) 0; }
+  .pf-left-do:empty { display: none; }
+  .pf-left-do .ant-btn { min-height: var(--ss-touch); } /* own: words without a frame that a thumb has to hit */
+  .pf-page > :is(.pg-notice, .pg-panel) { margin-bottom: var(--ss-8); }
 }
 ul.pf-guide-list.pf-guide-list { margin: var(--ss-4) 0 var(--ss-12); padding-inline-start: var(--ss-16); list-style: disc; }

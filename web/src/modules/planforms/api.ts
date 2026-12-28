@@ -7,7 +7,7 @@ export interface ControlState {
   key: string; name: string; on?: string; page: number; type: 'text' | 'check' | 'signature'; x: number; y: number; w: number; h: number; label: string; asks?: string; /** The heading it stands under on the form. */ section?: string; /** A box for one date, and how the form writes it. */ date?: 'MM/DD/YYYY' | 'MM/DD/YY' | 'DD/MM/YY'; /** That day has already been. */ past?: true; /** The question that several separate boxes answer together: only one may be ticked. */ one?: string;
   mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; options?: string[]; required: boolean; /** Added by the plan to the state's standard. */ extra?: true; attests?: string; why?: string; fix?: Fix; from?: string;
 }
-export interface FormSuggestion { id: string; control: string; page: number; label: string; value: string; now: string | null; from: string; take: boolean; fix?: Fix }
+export interface FormSuggestion { id: string; control: string; page: number; label: string; value: string; now: string | null; from: string; take: boolean; fix?: Fix; /** What in the assessment gave it, where that says more than the value. */ why?: string; /** A box to tick, not words. */ check?: boolean }
 export interface Todo { control: string; page: number; label: string; message: string; fix?: Fix; kind: 'conflict' | 'record' | 'entry' | 'print'; fact?: string }
 export interface VersionRow { id: string; number: string; formId: string; title: string; version: number; status: string; finalizedAt: string | null; sentAt: string | null; acknowledgeBy: string | null; acknowledgedAt: string | null; finalKind?: 'signed' | 'attested' | null }
 export interface PlanFormView {
@@ -33,7 +33,9 @@ export interface PlanFormView {
   /** Where each filled box stood on when the form was finished. */ basis: Array<{ box: string; page: number; label: string; type: 'payer' | 'checked' | 'person' | 'record'; source: string; by: string | null; on: string | null }> | null;
   signing: { requestId: string; status: string; documentId: string | null; documentName: string | null; signers: string | null; signedOn: string | null; current: boolean } | null;
   memberLanguage: string | null;
+  /** The signed assessment that the form was filled from, with what still waits for a person's answer. */ behind: { id: string; on: string | null; by: string | null; filled: number; /** It changed after that. */ changed: boolean; open: OpenBox[] } | null; /** A signed assessment that this draft was not filled from yet. */ ready: { id: string; on: string | null } | null;
 }
+export interface OpenBox { key: string; boxes: string[]; ask: string; /** What the assessment says. */ said: string | null; why: string | null; control: string; page: number }
 export interface FormOption {
   plan: string; statewide: boolean; set: string; url: string; blankKept: boolean; id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
   hash: string; mapVersion: number; requirement: 'required' | 'optional' | 'conditional' | null; requirementSource: string | null; rule: string | null; ruleProposed: boolean; ruleNote: string | null; due: string | null; dueWords: string | null; refusal: string | null; edition: 'current' | 'changed'; versions: VersionRow[];
@@ -56,6 +58,7 @@ export const getStatement = () => api<{ statement: string }>('/api/plan-forms/st
 export interface ConsentInput { signedOn: string; signers: string[]; signerName: string; signerRelationship?: string | null; legalRepAuthority?: boolean; byHand?: Record<string, string> }
 export const finalizeForm = (id: string, body: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; signerName?: string | null; signerCredential?: string | null; signedOn?: string | null; acceptMissing?: boolean; consent?: ConsentInput | null }) => api<PlanFormView>(`/api/plan-forms/${id}/finalize`, { json: body });
 export const startSigning = (id: string) => api<{ requestId: string }>(`/api/plan-forms/${id}/signing`, { json: {} });
+export const fillFromAssessment = (id: string) => act<{ filled: number; changed: number; kept: number; form: PlanFormView }>('fill_plan_form_from_assessment', { form_id: id });
 export const bringInCarePlan = (id: string) => api<{ placed: number; kept: number; left: Array<{ goal: string; why: string }>; plan: { id: string; number: string } | null; form: PlanFormView }>(`/api/plan-forms/${id}/bring-in-care-plan`, { json: {} });
 export const requestFormReview = (id: string, reviewerId?: string | null, unansweredReason?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/request`, { json: { reviewerId: reviewerId ?? null, unansweredReason: unansweredReason ?? null } });
 export const withdrawFormReview = (id: string) => api<PlanFormView>(`/api/plan-forms/${id}/review/withdraw`, { json: {} });

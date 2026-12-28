@@ -24,6 +24,8 @@ import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
 import { ab133Criteria, checksCin, formProgram, loadSubject, noAgreement, refusal, transform, type Fix, type Subject } from './facts.js';
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
+import type { FromAssessment } from './from-own-assessment.js';
+import { assertFillable, assessmentBehind, fillFromOwn, ownOffers, setAside } from './own-fill.js';
 import { blankTasks } from '../clinical/assessment-tasks.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
 import { choicesOf, ONE_OF, syncChoices } from './choice.js';
@@ -47,7 +49,7 @@ import { afterAnswer, afterSend, ledger, readBackProblem, whoSigns } from './ste
 import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } from './pdf.js';
 
 /** What staff put on the form. `by`: who gave each answer last, and when. `suggested`: answers the assistant offers; they are on no form until a person takes them. */
-export interface Entries { /** A single box prints only a Yes; No and Not sure stay on record here. */ answers?: Record<string, 'no' | 'unsure'>; by?: Record<string, { name: string; at: string }>; suggested?: Record<string, { value: string; kind: 'text' | 'check'; at: string }>; text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
+export interface Entries { /** A single box prints only a Yes; No and Not sure stay on record here. */ answers?: Record<string, 'no' | 'unsure'>; by?: Record<string, { name: string; at: string }>; suggested?: Record<string, { value: string; kind: 'text' | 'check'; at: string }>; /** Our own signed assessment, when the form was filled in from it (own-fill.ts). */ assessment?: FromAssessment; text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
 export interface ControlState {
   key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; date?: Control['date']; past?: true; one?: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
   /** record: prefilled and locked. entry: a person fills it. never: left for a person's signature. */
@@ -421,7 +423,7 @@ export async function view(ctx: Ctx, id: string) {
     rules, newer: draft || record.status === 'finalized' ? newerThan(record, form) : null, path, esign: esignOk(ctx, form, subject) && !(await ruleRefusesEsign(ctx, form, subject)), practice: practice(ctx), route: subject.payer ? await routeOf(ctx, String(subject.payer.id)) : null, conditions: subject.payer?.form_copy === 'conditions' ? subject.payer.form_copy_note ?? null : null, portal: subject.payer?.provider_portal_url ?? null,
     map: { version: Number(record.form_map_version ?? 1), hash: String(record.blank_sha256 ?? form.sha256) }, exception: record.route_exception ?? null, editionReason: record.edition_reason ?? null,
     answer: record.answer ? { value: record.answer, on: record.answered_on, reference: record.answer_reference, note: record.answer_note } : null, answerBy: record.answer_by ?? null, answerLate: record.status === 'acknowledged' && !record.answer && Boolean(record.answer_by) && String(record.answer_by instanceof Date ? record.answer_by.toISOString() : record.answer_by).slice(0, 10) < today,
-    named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), enteredBy: entriesOf(record).by ?? {}, suggestions: draft ? [...(await closingOffers(ctx, form, subject, entriesOf(record))), ...populationOffers(form, subject, entriesOf(record)), ...suggestionsOf(form, subject, entriesOf(record), shown.controls) ] : [], attested: entriesOf(record).attested,
+    named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), enteredBy: entriesOf(record).by ?? {}, ...(await assessmentBehind(ctx, form, subject, entriesOf(record), draft)), suggestions: draft ? [...ownOffers(form, entriesOf(record)), ...(await closingOffers(ctx, form, subject, entriesOf(record))), ...populationOffers(form, subject, entriesOf(record)), ...suggestionsOf(form, subject, entriesOf(record), shown.controls) ] : [], attested: entriesOf(record).attested,
     basis: draft ? null : (record.record_values as { basis?: BoxBasis[] } | null)?.basis ?? null, said: entriesOf(record).answers ?? {},
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation, kind: record.final_kind ?? null, signer: record.signer_name ?? null, credential: record.signer_credential ?? null, signedAt: record.signed_at ?? null } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
@@ -435,7 +437,7 @@ export async function view(ctx: Ctx, id: string) {
   };
 }
 
-export interface FormSuggestion { id: string; control: string; page: number; label: string; value: string; now: string | null; from: string; take: boolean; fix?: Fix }
+export interface FormSuggestion { id: string; control: string; page: number; label: string; value: string; now: string | null; from: string; take: boolean; fix?: Fix; /** What it was worked out from. */ why?: string; /** A box to check. */ check?: boolean }
 /** What other records say differently, and what the assistant offers. None of it holds the form up, and none of it is on the form. */
 function suggestionsOf(form: FormDef, subject: Subject, entries: Entries, controls: ControlState[]): FormSuggestion[] {
   const out: FormSuggestion[] = [];
@@ -467,7 +469,7 @@ async function closingOffers(ctx: Ctx, form: FormDef, subject: Subject, entries:
 }
 
 /** A person takes a suggestion over, or sets it aside. A contact detail goes into the member's own record under their name, and the form follows it. */
-export async function answerSuggestion(ctx: Ctx, id: string, suggestion: string, take: boolean) {
+export async function answerSuggestion(ctx: Ctx, id: string, suggestion: string, take: boolean, /** More offers of the same question. */ also: string[] = []) {
   need(ctx, 'edit'); if (assistantScope()) throw badRequest('A person decides about a suggestion, on the form itself.');
   const { record, form, subject } = await load(ctx, id); if (record.status !== 'draft') throw conflict('This form is final. Make a correction to change it.');
   const entries = entriesOf(record);
@@ -475,6 +477,12 @@ export async function answerSuggestion(ctx: Ctx, id: string, suggestion: string,
     const name = suggestion.slice('assistant:'.length); const s = entries.suggested?.[name]; if (!s) return view(ctx, id);
     if (take) return save(ctx, id, s.kind === 'text' ? { text: { [name]: s.value } } : { checks: { [name]: s.value } });
     const { [name]: _gone, ...rest } = entries.suggested!; await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...entries, suggested: rest } })); return view(ctx, id);
+  }
+  if (suggestion.startsWith('own:') || suggestion.startsWith('open:')) {
+    const names = [suggestion, ...also].filter((x) => x.startsWith('own:') || x.startsWith('open:')).map((x) => x.slice(x.indexOf(':') + 1)); const offers = (entries.assessment?.offers ?? []).filter((x) => suggestion.startsWith('own:') && names.includes(x.name));
+    if (take) { const of = (kind: 'text' | 'check') => Object.fromEntries(offers.filter((o) => o.kind === kind).map((o) => [o.name, o.value])); return offers.length ? save(ctx, id, { text: of('text'), checks: of('check') }) : view(ctx, id); }
+    if (record.review_status === 'pending') throw conflict('This form is with its reviewer and cannot be changed until they approve or return it.');
+    await updateRecord(ctx, 'plan_form', id, internal({ entries: names.reduce(setAside, entries) })); return view(ctx, id);
   }
   if (suggestion.startsWith('population:')) { const offer = populationOffers(form, subject, entries).find((x) => x.id === suggestion); const box = offer && form.controls.find((c) => keyOf(c) === offer.control); return box && take ? save(ctx, id, { checks: { [box.name]: box.on! } }) : view(ctx, id); }
   if (suggestion.startsWith('closing:')) { const offer = (await closingOffers(ctx, form, subject, entries)).find((x) => x.id === suggestion); return offer && take ? save(ctx, id, { text: { [suggestion.split(':')[1]!]: offer.value } }) : view(ctx, id); }
@@ -528,7 +536,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   const entry = new Map(state.controls.filter((c) => c.mode === 'entry').map((c) => [c.key, c]));
   const names = new Set([...entry.values()].map((c) => c.name));
   const max = await limits(set, form);
-  const next: Entries = { text: { ...before.text }, checks: { ...before.checks }, attested: { ...before.attested }, by: { ...before.by }, suggested: { ...before.suggested }, answers: { ...before.answers } };
+  const next: Entries = { text: { ...before.text }, checks: { ...before.checks }, attested: { ...before.attested }, by: { ...before.by }, suggested: { ...before.suggested }, answers: { ...before.answers }, ...(before.assessment ? { assessment: before.assessment } : {}) };
   const at = now().toISOString(); const offered = Boolean(assistantScope());
   for (const [name, raw] of Object.entries(input.text ?? {})) {
     if (!entry.has(name) || entry.get(name)!.type !== 'text') continue;
@@ -594,6 +602,19 @@ export async function bringInCarePlan(ctx: Ctx, id: string) {
   if (!brought.plan) throw badRequest('The member has no care plan to import. Create goals with the member first.');
   if (brought.placed) await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...before, text: { ...before.text, ...brought.text }, checks: { ...before.checks, ...brought.checks } }, ...ties(subject, record) }), { reason: `Goals imported from care plan ${brought.plan.number}` });
   return { placed: brought.placed, kept: brought.kept, left: brought.left, plan: brought.plan, form: await view(ctx, id) };
+}
+
+/** Fills the plan's assessment form from our own signed assessment, or brings what nobody touched up to date after the assessment changed. What staff entered stays. */
+export async function bringInAssessment(ctx: Ctx, id: string) {
+  need(ctx, 'edit'); if (!ctx.can('form_response.view')) throw forbidden('Your role cannot see assessments.');
+  const { record, set, form, subject } = await load(ctx, id); if (record.status !== 'draft') throw conflict('This form is final. Make a correction to change it.');
+  if (record.review_status === 'pending') throw conflict('This form is with its reviewer and cannot be changed until they approve or return it.'); assertFillable(form);
+  const before = entriesOf(record); const { next, filled, changed, kept } = await fillFromOwn(ctx, form, subject, before, await limits(set, form));
+  // An approval covers what the reviewer read.
+  const review = changed && record.review_status === 'approved' ? { review_status: null, reviewed_by: null, reviewed_at: null, review_comment: null } : {};
+  await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), { reason: `${before.assessment ? 'Brought up to date with' : 'Filled in from'} the signed assessment` });
+  await syncHolds(ctx, record, form, subject, reasonsNow(form, subject, next)); await blankTasks(ctx, record, form.title, blankRequired(compute(form, subject, next)), form.pages, false); await followUps(ctx, record, form, subject, next);
+  return { filled, changed, kept: kept.length, form: await view(ctx, id) };
 }
 
 /** The plan's assessment form is the member's assessment, so a second person reviews it before it is signed. */
