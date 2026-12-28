@@ -18,6 +18,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 | Requirements by area | `docs/requirements/` |
 | Database accounts, what the server needs to start, going back | `docs/setup/database-accounts.md` |
 | Faults set aside until the modules are built | `docs/parked-after-build.md` |
+| Signing in, the choice of a place, the passkey step and the lock | `docs/handover/SIGN-IN.md` |
 | How a change gets online, and who says that a page looks good | `look/README.md` |
 
 ## How a module is built

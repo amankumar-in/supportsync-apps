@@ -120,6 +120,9 @@ The research already specifies the most important screens, and the live app does
 | Reports: Quality measures | New | athenaOne Quality Management; Azara DRVS | Rate, target, last year and gaps per measure; members behind each; record what closes a gap | `web/src/modules/quality/` |
 | Members: Groups | New | Salesforce list views and campaign members | Picked or by rules; tasks, letters, message, export for the whole group | `web/src/modules/members/GroupsPage.tsx` |
 | Members: Emergency access | New | Epic Break-the-Glass | Find the exact person, reason, record opens under a banner for 24 hours, supervisor review under Compliance | `web/src/modules/security/EmergencyAccess.tsx` |
+| Sign-in: Where to? | New | Hex “Choose your workspace”, Attio “Where to?”, Steep (who is signed in, and Log out) | Every place by name, what it asks for, the one of last time marked | `web/src/pages/ChoosePage.tsx` |
+| Sign-in: the passkey step | Rebuilt | Wise “Approve this action with your passkey” | Use it here, another place, help without it, sign out | `web/src/pages/SignInConfirmPage.tsx` |
+| The lock | Rebuilt | WhatsApp Web app lock | Whose it is, why it locked, what opens it | `web/src/shell/ScreenLock.tsx` |
 | Admin: Security policy | Rebuilt | Okta password policy; Salesforce login hours | Sign-in and passwords; access hours by day with a reason or no access | `web/src/modules/setup/SecurityPolicy.tsx` |
 | Billing: Month close | New | athenaCollector close checklist; QuickBooks "close the books" | Months on the left; open items with a link to where each is worked; Close and Reopen | `web/src/modules/billing/MonthClose.tsx` |
 | Remittances: Payment batches | New | athenaCollector and Kareo payment batches | Control total against entries, claims per check, deposit slip, Post batch | `web/src/modules/billing/PaymentBatches.tsx` |
