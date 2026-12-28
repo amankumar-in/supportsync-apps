@@ -343,16 +343,6 @@
  "src/styles/integrations.css": {
   "screen": 1
  },
- "src/styles/interview.css": {
-  "weight": 21,
-  "space": 8,
-  "layer": 2,
-  "columns": 23,
-  "screen": 3,
-  "name": 2,
-  "part": 9,
-  "card": 2
- },
  "src/styles/lock.css": {
   "weight": 1
  },

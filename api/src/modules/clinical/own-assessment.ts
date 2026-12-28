@@ -72,7 +72,7 @@ const parent = (label: string, help?: string): Extra => ({ wordings: [{ when: YO
 const yn = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'single_choice', options: [...YN, ...unsure(key), ...declines(key)], ...x });
 const one = (key: string, label: string, options: FormOption[] | Array<string | [string, string]>, x: Extra = {}): FormField => ({ key, label, type: 'single_choice', options: [...(typeof options[0] === 'object' && !Array.isArray(options[0]) ? options : opts(options as string[])) as FormOption[], ...unsure(key), ...declines(key)], ...x });
 const many = (key: string, label: string, options: FormOption[] | Array<string | [string, string]>, x: Extra = {}): FormField => { const f = one(key, label, options, x); return { ...f, type: 'multi_choice', options: f.options!.map((o) => (o.value === 'declined' ? { ...o, exclusive: true } : o)) }; };
-const each = (key: string, label: string, rows: Array<string | { key?: string; label: string; showIf?: Condition }>, x: Extra = {}): FormField => ({ key, label, type: 'matrix', options: EACH, rows: rows.map((r) => (typeof r === 'string' ? { key: id(r), label: r } : { key: id(r.label), ...r })), ...x });
+const each = (key: string, label: string, rows: Array<string | { key?: string; label: string; group?: string; showIf?: Condition }>, x: Extra = {}): FormField => ({ key, label, type: 'matrix', options: EACH, rows: rows.map((r) => (typeof r === 'string' ? { key: id(r), label: r } : { key: id(r.label), ...r })), ...x });
 const words = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'long_text', ...x });
 const text = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'short_text', ...x });
 const when = (key: string, label: string, x: Extra = {}): FormField => ({ key, label, type: 'date', about: true, validation: { notFuture: true }, ...x });
@@ -109,6 +109,15 @@ const STANDS_FOR: Record<string, string> = {
   'D-SNP': 'Dual Eligible Special Needs Plan', 'FIDE-SNP': 'Fully Integrated Dual Eligible Special Needs Plan', PACE: 'Program of All-Inclusive Care for the Elderly', MSSP: 'Multipurpose Senior Services Program', 'HCBA Waiver': 'Home and Community-Based Alternatives',
   IHSS: 'In-Home Supportive Services', VA: 'Veterans Affairs', CCS: 'California Children’s Services', CBAS: 'Community-Based Adult Services', WIC: 'Women, Infants, and Children',
 };
+/** Long lists stand under headings, so that a person finds their line without reading all of them. The headings are only drawn: the words of the choices stay as they are. */
+const SERVICE_GROUPS: Array<[group: string, services: string[]]> = [
+  ['Health plans', ['D-SNP', 'FIDE-SNP', 'PACE']],
+  ['Care at home and waivers', ['Hospice', 'Palliative care', 'MSSP', 'Self-Determination Program', 'Assisted Living Waiver', 'California Community Transitions', 'HCBA Waiver', 'Medi-Cal Waiver Program', 'Respite', 'IHSS', 'CBAS']],
+  ['Health and therapy', ['VA', 'CCS', 'County specialty mental health', 'Treatment or counseling', 'Regional Center', 'School district special education']],
+  ['Food', ['Meals on Wheels', 'CalFresh', 'WIC', 'Food bank']],
+  ['Home, rides and bills', ['CalAIM Community Supports', 'Non-medical rides', 'Subsidized housing', 'Independent Living Resource Center', 'Energy help', 'Free government phone']],
+];
+const grouped = (options: FormOption[], groups: Array<[group: string, labels: string[]]>): FormOption[] => options.map((o) => { const group = groups.find(([, labels]) => labels.includes(String(o.label)))?.[0]; return group ? { ...o, group } : o; });
 const spelledOut = (options: FormOption[]): FormOption[] => options.map((o) => { const hint = typeof o.label === 'string' ? STANDS_FOR[o.label] : undefined; return hint ? { ...o, hint } : o; });
 const known: FormPage = {
   key: 'known', title: 'Check their details', picture: 'known',
@@ -149,7 +158,7 @@ const known: FormPage = {
       yn('family_sharing_limits', 'Are there court orders or safety reasons not to share information with someone?'), detail('family_sharing_limits_who', 'With whom, and why?', 'family_sharing_limits'),
     ], YOUNG),
     section('services', 'Services they have now', [
-      many('services_connected', 'Which programs or services do you have now?', spelledOut(split([...SERVICES, 'Other'], [...SERVICES, 'WIC', 'Food bank', 'Treatment or counseling', 'School district special education', 'Palliative care', 'Other'])), parent('Which programs or services does your child or family have now?')),
+      many('services_connected', 'Which programs or services do you have now?', grouped(spelledOut(split([...SERVICES, 'Other'], [...SERVICES, 'WIC', 'Food bank', 'Treatment or counseling', 'School district special education', 'Palliative care', 'Other'])), SERVICE_GROUPS), parent('Which programs or services does your child or family have now?')),
       ...named('services_connected', 'services_who', [['regional_center', 'Who is your Regional Center coordinator?', 'Social worker', 'Who is your child’s Regional Center coordinator?'], ['cbas', 'Which adult day program do you go to?', 'Other'], ['respite', 'Who gives your caregiver a break?', 'Other', 'Who gives you a break?']]),
       many('eligibility_populations', 'Which ECM populations of focus fit this member?', split(
         [['homeless_adult', 'Adults and families experiencing homelessness'], ['avoidable_utilization', 'At risk for avoidable hospital or ED use'], ['smi_sud_adult', 'Adults with serious mental health or substance use needs'], ['justice_adult', 'Adults transitioning from incarceration'], ['ltc_risk', 'Adults at risk of long-term care institutionalization'], ['nf_transition', 'Nursing facility residents transitioning to the community'], ['birth_equity', 'Birth equity: pregnant and postpartum people']],
@@ -342,6 +351,9 @@ const money: FormPage = {
 // ---------- 5. Physical health and daily living ----------
 const BOTH_AGES = new Set(['Getting Dressed', 'Taking a Bath or Shower', 'Using a Toilet', 'Brushing Teeth, Brushing Hair, Shaving', 'Eating', 'Walking', 'Going Up Stairs', 'Getting out of Bed or a Chair']);
 const ACTIVITIES = ['Taking a Bath or Shower', 'Using a Toilet', 'Getting Dressed', 'Brushing Teeth, Brushing Hair, Shaving', 'Walking', 'Getting out of Bed or a Chair', 'Going Up Stairs', 'Eating', 'Making Meals or Cooking', 'Shopping and Getting Food', 'Writing Checks or Keeping Track of Money', 'Keeping Track of Appointments', 'Using the Phone', 'Doing Housework or Yard Work', 'Washing Dishes or Laundry', 'Going out to Visit Family or Friends', 'Getting a Ride to the Doctor or to See your Friends'];
+const ACTIVITY_GROUPS: Array<[group: string, last: string]> = [['Taking care of yourself', 'Brushing Teeth, Brushing Hair, Shaving'], ['Getting around', 'Going Up Stairs'], ['Food', 'Shopping and Getting Food'], ['Money, appointments and phone', 'Using the Phone'], ['Home', 'Washing Dishes or Laundry'], ['Going out', 'Getting a Ride to the Doctor or to See your Friends']];
+/** The heading an activity stands under: the first group that ends with it or later. */
+const activityGroup = (label: string): string => ACTIVITY_GROUPS.find(([, last]) => ACTIVITIES.indexOf(label) <= ACTIVITIES.indexOf(last))![0];
 const anyActivity = any(...ACTIVITIES.map((a) => yes(`daily_activities.${id(a)}`)));
 const ever = (kind: string) => `Has a doctor ever told you that you have any of these? (${kind})`;
 const CONDITIONS: Array<[key: string, kind: string, list: string[]]> = [
@@ -418,7 +430,7 @@ const health: FormPage = {
       one('understand_reading', 'How often is it hard to understand what your doctor’s office gives you in writing?', ['Always', 'Often', 'Sometimes', 'Occasionally', 'Never']),
     ]),
     section('daily', 'Daily living', [
-      each('daily_activities', 'Do you need help with any of these actions?', ACTIVITIES.map((label) => (BOTH_AGES.has(label) ? label : { label, showIf: ADULT })), { ...STATE('1'), ...parent('Walk me through a normal day. Does your child need help with any of these because of a health condition, not because of their age?') }),
+      each('daily_activities', 'Do you need help with any of these actions?', ACTIVITIES.map((label) => ({ label, group: activityGroup(label), ...(BOTH_AGES.has(label) ? {} : { showIf: ADULT }) })), { ...STATE('1'), ...parent('Walk me through a normal day. Does your child need help with any of these because of a health condition, not because of their age?') }),
       text('daily_other', 'Anything else you need help with?'),
       yn('daily_enough_help', 'If yes, are you getting all the help you need with these actions?', { ...STATE('1'), showIf: anyActivity, ...parent('Is your child getting all the help they need?') }),
       yn('daily_family_can_help', 'Do you have family members or others willing and able to help you when you need it?', { ...STATE('4'), ...parent('Is there family, or someone else, who can help your child when needed?') }),

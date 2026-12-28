@@ -49,7 +49,7 @@ export type Condition =
   | { any: Condition[] }
   | { not: Condition };
 
-export interface FormOption { value: string | number; label: LText; /** The goals of the care plan that this choice belongs to, the first that the answers also ask for. */ goal?: string[]; /** Small words under the choice, such as what an abbreviation stands for. */ hint?: LText; score?: number; /** Choosing this clears the other choices (for "None of the above"). */ exclusive?: boolean; /** "Other, please specify": the words typed are kept in <field>__other. */ other?: boolean; /** Offered only while this is true. */ showIf?: Condition; /** What this choice says for the care plan (planNotes). */ plan?: PlanWords }
+export interface FormOption { value: string | number; label: LText; /** The goals of the care plan that this choice belongs to, the first that the answers also ask for. */ goal?: string[]; /** Small words under the choice, such as what an abbreviation stands for. */ hint?: LText; /** A long list is drawn under headings: the one this choice stands under. */ group?: LText; score?: number; /** Choosing this clears the other choices (for "None of the above"). */ exclusive?: boolean; /** "Other, please specify": the words typed are kept in <field>__other. */ other?: boolean; /** Offered only while this is true. */ showIf?: Condition; /** What this choice says for the care plan (planNotes). */ plan?: PlanWords }
 /** What an answer says for the care plan: a strength, a small step the member can take, what staff can do for it, what gets in the way, what to respect in their care, or something to come back to in the conversation. */
 export interface PlanWords { strength?: LText; step?: LText; staff?: LText; barrier?: LText; culture?: LText; follow?: LText }
 
@@ -100,7 +100,7 @@ export interface FormField {
   /** scale: lowest and highest value and their captions. */
   scale?: { min: number; max: number; step?: number; minLabel?: LText; maxLabel?: LText };
   /** matrix: one row per statement, all answered with the same options. */
-  rows?: Array<{ key: string; label: LText; number?: string; /** Asked only while this is true. */ showIf?: Condition }>;
+  rows?: Array<{ key: string; label: LText; number?: string; /** The heading it stands under in a long list. */ group?: LText; /** Asked only while this is true. */ showIf?: Condition }>;
   /** table (repeating group): the columns of each row. */
   columns?: FormField[];
   /** calculated: expression over other answers, e.g. "round(weight_lb / (height_in * height_in) * 703, 1)". */

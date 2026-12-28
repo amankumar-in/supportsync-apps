@@ -444,7 +444,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
         <Interview view={view} def={def} answers={answers} evaluation={evaluation} ctx={ctx} carried={extra.carried ?? null} memberName={memberName ?? 'The member'} reading={!drafting} signs={can('notes.sign') ? null : signers} onChange={onChange} confirm={confirm} save={async () => { await flush(); }}
           reload={async () => { const next = await cGet<ResponseView>(`/responses/${r.id}`); saver.adopt(next.response.updated_at as string | undefined); setView(next); setAnswers(next.response.answers ?? {}); }}
           showErrors={showErrors} marks={marks} saved={drafting ? saveWords : null} busy={busy === 'complete' || busy === 'sign'} goTo={asked} onStop={() => void navigate(back.to)} onFinish={() => void complete()}
-          safety={crisis || others.length ? <>{crisisButton}{others.map((a, i) => <p key={i}><Icon name="harm" /><span>{a.message}</span>{openFollowUp && <Link to={`/o/task/${openFollowUp.id}`}>Open the follow-up task</Link>}</p>)}</> : null} />
+          crisis={crisisButton} safety={others.map((a) => { const [title, ...more] = a.message.split(/(?<=\.) /); return { key: a.key, tone: 'bad' as const, title: title!.replace(/\.$/, ''), why: more.length > 0 ? <Calls>{more.join(' ')}</Calls> : undefined, action: openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}><Button>Open the follow-up task</Button></Link> : undefined }; })} />
       </Page>
     );
   }

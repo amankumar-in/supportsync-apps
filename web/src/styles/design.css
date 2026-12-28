@@ -1979,13 +1979,37 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 .iv-else .ant-btn { height: auto; min-height: var(--ss-touch, 0); padding: 0; white-space: normal; text-align: start; }
 .ma-all.ant-btn { padding-inline: 0; }
 .mpn-more.ant-btn { justify-self: start; margin-top: var(--ss-8); padding-inline: 0; }
+/* The answers of an interview (modules/clinical/interview). One answer of a few is a row of tiles, several answers are one box with a list; the chosen one is dark and bold, never red (Kraken, Calm, Hers). */
+:is(.iv, .iv-tool) .cl-choice:is(.ant-radio-wrapper, .ant-checkbox-wrapper) { display: flex; min-width: 0; min-height: var(--ss-44); margin: 0; padding: var(--ss-8) var(--ss-12); border-color: var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface-raised); color: var(--ss-ink); line-height: 1.35; }
+:is(.iv, .iv-tool) .cl-choice:is(.ant-radio-wrapper-checked, .ant-checkbox-wrapper-checked) { border-color: var(--ss-ink); background: var(--ss-selected); font-weight: var(--ss-weight-strong); }
+:is(.iv, .iv-tool) .cl-choice > :is(.ant-radio-label, .ant-checkbox-label) { flex: 1; min-width: 0; padding-inline: var(--ss-8) 0; }
+.cl-checks .cl-choice.ant-checkbox-wrapper { align-items: flex-start; min-height: 0; padding: var(--ss-8); border-color: transparent; background: none; }
+.cl-checks .cl-choice > .ant-checkbox { align-self: flex-start; margin-top: var(--ss-2); }
+.cl-checks .cl-choice.ant-checkbox-wrapper:hover { background: var(--ss-hover); }
+.cl-checks .cl-choice.ant-checkbox-wrapper-checked { border-color: transparent; background: var(--ss-selected); }
+.iv .iv-tiers .cl-choice.ant-radio-wrapper { align-items: flex-start; padding: var(--ss-16); }
+.iv .iv-tiers .cl-choice > .ant-radio { align-self: flex-start; margin-top: var(--ss-2); }
+:is(.iv, .iv-tool) .cl-line .cl-choice.ant-radio-wrapper { min-height: var(--ss-40); }
+.iv .is-staff .cl-choice:not(.ant-radio-wrapper-checked, .ant-checkbox-wrapper-checked) { background: var(--ss-surface); }
+@media (max-width: 900px) { .cl-checks .cl-choice.ant-checkbox-wrapper { padding-block: var(--ss-12); } }
+.iv-uses.ant-radio-group { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-12); }
+.iv-uses .ant-radio-wrapper { position: relative; display: flex; justify-content: center; margin: 0; padding: var(--ss-24) var(--ss-16) var(--ss-16); text-align: center; border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); }
+.iv-uses .ant-radio-wrapper-checked { border-color: var(--ss-coral-fill); background: var(--ss-coral-tint); }
+.iv-uses .ant-radio { position: absolute; top: var(--ss-16); inset-inline-end: var(--ss-16); }
+.iv-signers.ant-checkbox-group { display: grid; grid-template-columns: var(--ss-cols-fill-l); gap: 0 var(--ss-24); }
+.iv-signers .ant-checkbox-wrapper { align-items: center; min-height: var(--ss-40); margin: 0; }
+@media (max-width: 600px) {
+  .iv-uses.ant-radio-group { grid-template-columns: var(--ss-cols-one); }
+  .iv-uses .ant-radio-wrapper { justify-content: flex-start; align-items: center; padding: var(--ss-12) var(--ss-16); text-align: start; }
+  .iv-uses .ant-radio { top: calc(50% - 8px); }
+  .iv-uses .ant-radio-wrapper > span:last-child { display: flex; align-items: center; gap: var(--ss-12); }
+}
+:is(.iv, .iv-tool) textarea.ant-input { padding: var(--ss-12) var(--ss-16); }
+:is(.iv, .iv-tool) .cl-form input.ant-input:not(.ant-select-input) { min-height: var(--ss-44); }
 /* Answers as buttons */
-:root:root:root :is(.iv, .iv-tool) :is(.cl-tools, .cl-lines, .iv-known, .iv-say, .iv-meds, .iv-write, .iv-left-open) .ant-btn.ant-btn-default, :root:root:root .iv-plans .ant-btn.ant-btn-default { border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: none; color: var(--ss-ink); }
+:root:root:root :is(.iv, .iv-tool) :is(.cl-tools, .cl-lines, .iv-known, .iv-needs, .iv-meds, .iv-write, .iv-left-open) .ant-btn.ant-btn-default, :root:root:root .iv-plans .ant-btn.ant-btn-default { border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: none; color: var(--ss-ink); }
 .iv-left-open li .ant-btn { height: auto; text-align: start; white-space: normal; }
 :root:root:root .tk-suggest .ant-btn.ant-btn-default { height: auto; min-height: 32px; padding: var(--ss-4) var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); text-align: start; white-space: normal; }
-@media (max-width: 900px) {
-  .iv .iv-meds .cl-choice.ant-radio-wrapper { padding: var(--ss-8) var(--ss-4); }
-}
 @media (max-width: 600px) {
   /* A page of cards on a phone has a smaller margin: its parts go from edge to edge. */
   .pg-cards { --cd-pad: var(--ss-16); --ss-pad: var(--ss-16); }
