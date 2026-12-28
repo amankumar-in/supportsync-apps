@@ -47,6 +47,9 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - **The look is defined in one file, `web/src/styles/design.css`**: colors, fonts, eight type sizes, spaces, corners, shadows, columns, cards, the parts
   every page uses and their states. Ant Design's theme (`theme.ts`) reads its values from there. A page uses these names and shared parts; a value that
   is missing is added there, for everybody. A style file of an area holds only what no shared part or word can say about where things stand on its screen.
+  Columns that pages share have a name there (`--ss-cols-…`: label beside value, list beside detail, page beside its side column, as many boxes as fit), and a
+  card, panel or sheet takes the class `ss-box`; a style file repeats neither.
+  Shared values are the normal case. Where one makes a screen worse, or a screen truly needs its own, the screen gets its own style, with the reason on the same line (`/* own: … */`), which the check lets through.
   `npm run lint` in `web` refuses new values anywhere else; what was there before is counted in `scripts/style-baseline.json`, and the counts only go down.
 - Layout words (`styles/design.css`): how a box arranges what is in it is said in its class list (`l-flex l-mid l-g8`, `l-grid l-g12`, `l-list`, `l-quiet`, `l-small`, with `ss-gap-top`, `ss-gap-bottom`, `ss-full`). An area's style file never holds a new rule there that a word or a shared part says. Two words that set the same thing never stand on one element. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
