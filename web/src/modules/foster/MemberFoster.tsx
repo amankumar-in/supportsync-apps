@@ -1,16 +1,17 @@
 // Foster care on the member record: where the child lives and has lived, and requests for a home.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Skeleton, Tag, Typography } from 'antd';
+import { Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
-import { DataTable } from '../../platform/DataTable';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { RecordForm } from '../../platform/RecordForm';
-import { Notice } from '../../ui/Page';
+import { Rows } from '../../ui/Cards';
+import { Nothing, Notice, Panel, Status } from '../../ui/Page';
+import '../../styles/member-papers.css';
 import { StatusTag } from './CaseFrame';
 import { PlacementHistory } from './PlacementPage';
 import { PATHS, type PlacementRow } from './types';
@@ -38,11 +39,13 @@ export function MemberActions({ member }: { member: RecordRow }) {
 export function MemberTab({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const q = useFoster(member.id); if (!q.data) return <Skeleton active />; const by = { fixedFilters: [{ field: 'member_id', op: 'eq' as const, value: member.id }], defaults: { member_id: member.id }, defaultLabels: { member_id: String(member._name ?? '') } };
   return (
-    <>
-      <section className="cp-part"><Typography.Title level={5}>Placements</Typography.Title><PlacementHistory rows={q.data.placements} /></section>
-      <section className="cp-part"><div className="cp-bar"><Typography.Title level={5}>Placement requests</Typography.Title><MemberActions member={member} /></div><DataTable rowKey="id" size="small" dataSource={q.data.requests} opens={{ to: (r) => `${PATHS.foster_request}/${r.id}` }} pagination={false} locale={{ emptyText: 'No placement requests' }} columns={[{ title: 'Number', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusTag list="foster_request_status" value={v} /> }, { title: 'Needed by', dataIndex: 'needed_by', render: (v: string, r) => <>{formatDate(v)} {['open', 'accepted'].includes(r.status) && v < agencyToday() && <Tag color="red">Overdue</Tag>}</> }]} /></section>
-      {can('foster_sibling.view') && <section className="cp-part"><Typography.Title level={5}>Siblings</Typography.Title><ObjectListPage object="foster_sibling" embedded {...by} /></section>}
-      {can('foster_hearing.view') && <section className="cp-part"><Typography.Title level={5}>Hearings</Typography.Title><ObjectListPage object="foster_hearing" embedded {...by} /></section>}
-    </>
+    <div className="mpp-cards plc-stack">
+      <Panel title="Placements" count={q.data.placements.length || undefined}><PlacementHistory rows={q.data.placements} /></Panel>
+      <Panel title="Requests for a home" count={q.data.requests.length || undefined} extra={<MemberActions member={member} />}>
+        {q.data.requests.length ? <Rows items={q.data.requests.map((r) => { const late = ['open', 'accepted'].includes(r.status) && r.needed_by < agencyToday(); return { key: r.id, day: r.needed_by, past: !['open', 'accepted'].includes(r.status), title: `Request ${r.number}`, note: `Needed by ${formatDate(r.needed_by)}`, end: <span className="mpp-acts">{late && <Status tone="bad">Overdue</Status>}<StatusTag list="foster_request_status" value={r.status} /></span>, to: `${PATHS.foster_request}/${r.id}` }; })} /> : <Nothing title="No home was asked for yet." />}
+      </Panel>
+      {can('foster_sibling.view') && <Panel title="Siblings"><ObjectListPage object="foster_sibling" embedded {...by} /></Panel>}
+      {can('foster_hearing.view') && <Panel title="Hearings"><ObjectListPage object="foster_hearing" embedded {...by} /></Panel>}
+    </div>
   );
 }

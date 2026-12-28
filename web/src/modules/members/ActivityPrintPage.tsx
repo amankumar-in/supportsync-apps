@@ -5,7 +5,12 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
+import { memberWay } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
+import { useWayBack } from '../../lib/way-back';
+import { Icon } from '../../ui/Icon';
+import { Back, Page, Panel } from '../../ui/Page';
+import '../../styles/member-papers.css';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
 import { LoadError, PrintPage } from '../clinical/shared';
@@ -24,7 +29,7 @@ export function ActivityPrintPage() {
   const [kinds, setKinds] = useState(['note', 'call', 'email', 'sms', 'meeting']); const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null);
   const record = useQuery({ queryKey: ['record', object, id, 'print'], queryFn: () => api<RecordRow>(`/api/o/${object}/${id}`) });
   const { data, error, refetch } = useQuery({ queryKey: ['activity', object, id, 'print'], queryFn: () => api<{ entries: Entry[] }>(`/api/o/${object}/${id}/activity`) });
-  useChartPrint(object, id, 'activity');
+  useChartPrint(object, id, 'activity'); const called = String(record.data?._name ?? defOf(object)?.label ?? 'Record'); const back = useWayBack(object === 'member' ? memberWay(String(id), called, 'story') : { to: `/o/${object}/${id}`, label: called });
   if (error || record.error) return <LoadError page error={error ?? record.error} onRetry={() => void refetch()} />;
   if (!data || !record.data) return <div className="ss-page" aria-busy="true" />;
   const text = (e: Entry) => [e.meta?.outcome ? option('outreach_outcome', e.meta.outcome)?.label ?? String(e.meta.outcome) : '', e.subject, e.type === 'related' ? [e.meta.verb, e.meta.text].filter(Boolean).join(' ') : '', e.body].filter(Boolean).join('\n');
@@ -37,15 +42,15 @@ export function ActivityPrintPage() {
   };
   return (
     <>
-      <div className="ss-page cl-no-print ap-choose">
-        <Form layout="inline">
+      <Back {...back} />
+      <Page cards className="cl-no-print ap-choose"><Panel title="What goes on the paper" extra={<Button icon={<Icon name="download" />} onClick={save} disabled={!shown.length}>Export CSV</Button>}>
+        <Form layout="vertical" className="mpp-paper">
           <Form.Item label="Include"><Checkbox.Group value={kinds} onChange={(v) => setKinds(v)} options={KINDS.map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Form.Item label="From"><DateInput value={from ?? undefined} onChange={(v) => setFrom((v as string | null) ?? null)} /></Form.Item>
           <Form.Item label="To"><DateInput value={to ?? undefined} onChange={(v) => setTo((v as string | null) ?? null)} /></Form.Item>
-          <Button onClick={save} disabled={!shown.length}>Export CSV</Button>
         </Form>
-      </div>
-      <PrintPage title="Activity" back={`/o/${object}/${id}`} sub={<><span>{String(record.data._name ?? defOf(object)?.label ?? '')}</span>{Boolean(record.data.number) && <span>{String(record.data.number)}</span>}</>}>
+      </Panel></Page>
+      <PrintPage title="Activity" sub={<><span>{String(record.data._name ?? defOf(object)?.label ?? '')}</span>{Boolean(record.data.number) && <span>{String(record.data.number)}</span>}</>}>
         {shown.length ? <table className="fs-table ap-table"><thead><tr><th scope="col">Date and time</th><th scope="col">Type</th><th scope="col">Staff</th><th scope="col">Text</th></tr></thead>
           <tbody>{shown.map((e) => <tr key={e.id}><td>{formatDateTime(e.occurred_at)}</td><td>{ONE[e.type] ?? e.type}</td><td>{e.user_name}</td><td className="l-any l-preline">{text(e)}</td></tr>)}</tbody></table> : <p>No activity</p>}
       </PrintPage>

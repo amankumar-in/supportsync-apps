@@ -1,43 +1,31 @@
-// "Can we share this?": asks the server's sharing check and shows a plain yes or no for each kind of information.
-import { CheckCircleFilled, CloseCircleFilled, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Form, Input, Radio, Typography } from 'antd';
+// "May we share this?": asks the server's sharing check and shows a plain yes or no for each kind of information, with what to do about a no.
+import { Button, Checkbox, Form, Input } from 'antd';
 import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, LookupInput, PicklistInput } from '../../../platform/FieldInput';
+import { Rows } from '../../../ui/Cards';
+import { Choose } from '../../../ui/Choose';
+import { Notice, Status } from '../../../ui/Page';
 import { errorText, useToday } from '../api';
 import { usePickLabel } from '../shared';
 import { BASIS_LABEL, checkSharing, NEXT_LABEL, type ShareCheck } from './data';
 
 /** The answer for each kind of information, with the reason, the basis and what to do next. */
-export function ShareDecisions({ check, compact }: { check: ShareCheck; compact?: boolean }) {
-  const label = usePickLabel();
+export function ShareDecisions({ check }: { check: ShareCheck }) {
+  const label = usePickLabel(); const some = check.decisions.some((d) => d.allowed);
   return (
-    <div className="clc-decisions" role="status" aria-live="polite">
-      {!compact && check.decisions.length > 1 && (
-        <div className={`clc-verdict ${check.allowed ? 'clc-verdict-yes' : 'clc-verdict-no'}`}>
-          {check.allowed ? <CheckCircleFilled aria-hidden /> : <CloseCircleFilled aria-hidden />}
-          <span>{check.allowed ? 'Disclosure allowed' : check.decisions.some((d) => d.allowed) ? 'Partially allowed' : 'Disclosure not allowed'}</span>
-        </div>
-      )}
-      <ul className="clc-decision-list">
-        {check.decisions.map((d) => (
-          <li key={d.category} className={`clc-decision ${d.allowed ? 'clc-decision-yes' : 'clc-decision-no'}`}>
-            <span className="clc-decision-icon" aria-hidden>{d.allowed ? <CheckCircleFilled /> : <CloseCircleFilled />}</span>
-            <div className="clc-decision-body">
-              <div className="clc-decision-title"><strong>{label('disclosure_category', d.category)}</strong><span className="clc-decision-answer">{d.allowed ? 'Allowed' : 'Not allowed'}</span></div>
-              <div>{d.reason}</div>
-              {d.allowed && d.basis !== 'none' && <div className="l-faint l-tiny">Basis: {BASIS_LABEL[d.basis] ?? d.basis}</div>}
-              {!d.allowed && d.next && <div className="clc-decision-next">Next step: {NEXT_LABEL[d.next] ?? d.next}</div>}
-            </div>
-          </li>
-        ))}
-      </ul>
+    <div role="status" aria-live="polite">
+      {check.decisions.length > 1 && <p className="mpp-says"><strong>{check.allowed ? 'All of it may be shared.' : some ? 'Only part of it may be shared.' : 'None of it may be shared.'}</strong></p>}
+      <Rows items={check.decisions.map((d) => ({
+        key: d.category, icon: d.allowed ? 'ok' : 'failed', tone: d.allowed ? 'good' : 'warn', title: label('disclosure_category', d.category), end: <Status tone={d.allowed ? 'good' : 'bad'}>{d.allowed ? 'Allowed' : 'Not allowed'}</Status>,
+        note: <>{d.reason}{d.allowed && d.basis !== 'none' && ` Basis: ${BASIS_LABEL[d.basis] ?? d.basis}.`}{!d.allowed && d.next && ` ${NEXT_LABEL[d.next] ?? d.next}`}</>,
+      }))} />
     </div>
   );
 }
 
-export function ShareCheckTool({ memberId, onLog }: { memberId: string; onLog?: (question: { recipientName: string; recipientOrganizationId: string | null; categories: string[]; purpose: string; outOfState: boolean }) => void }) {
+export function ShareCheckTool({ memberId, onLog, onAsk }: { memberId: string; /** Asks the member for the consent that is missing. */ onAsk?: () => void; onLog?: (question: { recipientName: string; recipientOrganizationId: string | null; categories: string[]; purpose: string; outOfState: boolean }) => void }) {
   const { picklist, can } = useMeta();
   const today = useToday();
   const [recipientName, setRecipientName] = useState('');
@@ -64,9 +52,9 @@ export function ShareCheckTool({ memberId, onLog }: { memberId: string; onLog?: 
   };
 
   return (
-    <Card className="cl-card" title={<span><SafetyCertificateOutlined /> Disclosure check</span>}>
-      <Form layout="vertical" onFinish={() => void run()} className="clc-check-form">
-        <div className="clc-form-grid">
+    <div className="mpp-stack">
+      <Form layout="vertical" onFinish={() => void run()}>
+        <div className="mpp-two">
           <Form.Item label="Recipient" htmlFor="clc-check-recipient">
             <Input id="clc-check-recipient" maxLength={250} value={recipientName} onChange={(e) => { setRecipientName(e.target.value); clear(); }} />
           </Form.Item>
@@ -81,25 +69,24 @@ export function ShareCheckTool({ memberId, onLog }: { memberId: string; onLog?: 
           </Form.Item>
         </div>
         <Form.Item label="Information categories" required>
-          <Checkbox.Group className="clc-category-grid" value={categories} onChange={(v) => { setCategories(v as string[]); clear(); }} options={options.map((o) => ({ value: o.value, label: o.label }))} />
+          <Checkbox.Group className="mpp-ticks" value={categories} onChange={(v) => { setCategories(v as string[]); clear(); }} options={options.map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>
         <Form.Item required label="Recipient location">
-          <Radio.Group value={outOfState} onChange={(e) => { setOutOfState(e.target.value); clear(); }} options={[{ value: false, label: 'In California' }, { value: true, label: 'Outside California' }]} />
+          <Choose label="Recipient location" value={outOfState ? 'out' : 'in'} onChange={(v) => { setOutOfState(v === 'out'); clear(); }} options={[{ value: 'in', label: 'In California' }, { value: 'out', label: 'Outside California' }]} />
         </Form.Item>
-        <Button type="primary" htmlType="submit" loading={busy} icon={<SafetyCertificateOutlined />}>Check</Button>
+        <Button type={result ? 'default' : 'primary'} htmlType="submit" loading={busy}>Check</Button>
       </Form>
-      {error && <Alert className="ss-gap-top" type="error" showIcon title={error} />}
+      <Notice of={[error && { tone: 'bad', title: error }]} />
       {result && (
-        <div className="ss-gap-top">
-          <Typography.Text type="secondary">Recipient: {asked}</Typography.Text>
+        <div>
+          <p className="l-quiet">For {asked}</p>
           <ShareDecisions check={result} />
-          {onLog && can('disclosure.create') && result.decisions.some((d) => d.allowed) && (
-            <Button className="ss-gap-top" onClick={() => onLog({ recipientName: recipientName.trim(), recipientOrganizationId: organizationId, categories: result.decisions.filter((d) => d.allowed).map((d) => d.category), purpose, outOfState })}>
-              Log disclosure
-            </Button>
-          )}
+          <div className="mpp-acts ss-gap-top">
+            {onLog && can('disclosure.create') && result.decisions.some((d) => d.allowed) && <Button type="primary" onClick={() => onLog({ recipientName: recipientName.trim(), recipientOrganizationId: organizationId, categories: result.decisions.filter((d) => d.allowed).map((d) => d.category), purpose, outOfState })}>Log a disclosure</Button>}
+            {onAsk && result.decisions.some((d) => !d.allowed && d.next === 'offer_consent') && <Button onClick={onAsk}>Ask for a consent</Button>}
+          </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

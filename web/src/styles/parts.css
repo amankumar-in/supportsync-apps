@@ -355,7 +355,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* On a phone the head is short: the date of birth leaves the line with the age and stands among the facts that slide (finish.css). */
 .mh-born-apart { display: none; }
 .mh p.mh-marks:empty { display: none; }
-.cs-case-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 /* Even steps down a record: nothing empty takes room, and the parts of the facts column stand one line apart. */
 .ss-record.pg-open > .pg-head { margin-bottom: 0; }
 .ss-record.pg-open > .rc-notices > :empty { display: none; }

@@ -1,8 +1,7 @@
 // Emergency access to one member outside the caseload. Precedent: Epic Break-the-Glass: find the exact person, say why,
 // open the record under a banner, and a supervisor reviews it.
-import { UnlockOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, Modal, Radio, Segmented, Select, Tag } from 'antd';
+import { App, Button, Form, Input, Modal, Radio, Segmented, Select, Tag } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -10,6 +9,8 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
+import { Icon } from '../../ui/Icon';
+import { Notice } from '../../ui/Page';
 import { act } from '../cards/data';
 import '../../styles/security.css';
 
@@ -25,7 +26,7 @@ export function EmergencyAccessButton() {
   const { can, meta } = useMeta();
   const [open, setOpen] = useState(false);
   if (!can('phi.break_glass') || meta.role.record_access === 'all') return null;
-  return <><Button icon={<UnlockOutlined />} onClick={() => setOpen(true)}>Emergency access</Button>{open && <EmergencyDialog onClose={() => setOpen(false)} />}</>;
+  return <><Button icon={<Icon name="unlock" />} onClick={() => setOpen(true)}>Emergency access</Button>{open && <EmergencyDialog onClose={() => setOpen(false)} />}</>;
 }
 
 function EmergencyDialog({ onClose }: { onClose: () => void }) {
@@ -48,7 +49,7 @@ function EmergencyDialog({ onClose }: { onClose: () => void }) {
   const footer = member?.already_open ? { okText: 'Member’s record', onOk: () => open(member.id) } : member ? { okText: 'Open record', onOk: () => void start() } : { okText: 'Find member', onOk: () => void find() };
   return (
     <Modal open title="Emergency access" {...footer} okButtonProps={{ loading: busy }} onCancel={onClose} width={520} destroyOnHidden>
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      <Notice of={[error && { tone: 'bad', title: error }]} />
       <Form form={form} layout="vertical" requiredMark={false}>
         {!member && <>
           <Form.Item><Segmented block value={by} onChange={(v) => { setBy(v as 'name' | 'number'); setFound(null); }} options={[{ value: 'name', label: 'Name and date of birth' }, { value: 'number', label: 'Medi-Cal or member number' }]} /></Form.Item>
@@ -56,14 +57,14 @@ function EmergencyDialog({ onClose }: { onClose: () => void }) {
             <Form.Item name="last_name" label="Last name" rules={[{ required: true, whitespace: true, message: 'Last name is required.' }]}><Input autoFocus /></Form.Item>
             <Form.Item name="date_of_birth" label="Date of birth" rules={[{ required: true, message: 'Date of birth is required.' }]}><DateInput /></Form.Item>
           </>}
-          {found?.length === 0 && <Alert type="warning" showIcon title="No member matches exactly" />}
+          {found?.length === 0 && <Notice of={[{ tone: 'warn', title: 'No member matches exactly' }]} />}
           {found && found.length > 1 && <Form.Item label="Member"><Radio.Group className="l-grid l-g8" onChange={(e) => setMember(found.find((m) => m.id === e.target.value) ?? null)} options={found.map((m) => ({ value: m.id, label: `${m.name}, ${formatDate(m.date_of_birth)}, ${m.number}` }))} /></Form.Item>}
         </>}
-        {member && <div className="sec-member"><span><strong>{member.name}</strong><br />{formatDate(member.date_of_birth)} · {member.number}</span><Button size="small" onClick={() => { setMember(null); setFound(null); }}>Change</Button></div>}
+        {member && <div className="sec-member"><span><strong>{member.name}</strong><br />{formatDate(member.date_of_birth)}, {member.number}</span><Button size="small" onClick={() => { setMember(null); setFound(null); }}>Change</Button></div>}
         {member && !member.already_open && <>
           <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select options={(picklist('emergency_access_reason')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item name="details" label="What is happening" rules={[{ required: true, min: 10, message: 'Describe the need in at least 10 characters.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
-          <Alert type="warning" showIcon title="Your supervisor and the privacy officer are notified now. The record stays open to you for 24 hours." />
+          <Notice of={[{ tone: 'warn', title: 'Your supervisor and the privacy officer are notified now. The record stays open to you for 24 hours.' }]} />
         </>}
       </Form>
     </Modal>
@@ -78,7 +79,7 @@ export function EmergencyBanner({ memberId }: { memberId: string }) {
   const mine = data?.uses.find((u) => u.user_id === meta.user.id);
   if (!mine) return null;
   const end = async () => { try { await act('end_emergency_access', { access_id: mine.id }); void message.success('Emergency access ended'); go('/o/member'); void client.invalidateQueries(); } catch (e) { void message.error(text(e, 'Couldn’t end emergency access.')); } };
-  return <Alert type="warning" showIcon className="ss-gap-bottom" title={`Emergency access until ${formatDateTime(mine.expires_at)}`} action={<Button size="small" onClick={() => void end()}>End access</Button>} />;
+  return <Notice of={[{ tone: 'warn', title: `Emergency access until ${formatDateTime(mine.expires_at)}`, why: 'Your supervisor reviews it afterwards. End it as soon as you are done.', action: <Button size="small" onClick={() => void end()}>End access</Button> }]} />;
 }
 
 const OUTCOME: Record<string, [string, string | undefined]> = { appropriate: ['Appropriate', 'green'], add_to_team: ['Added to care team', 'green'], not_appropriate: ['Not appropriate', 'red'] };
@@ -108,7 +109,7 @@ export function EmergencyAccessTab() {
         { title: 'Review', render: (_, u) => { const o = u.outcome ? OUTCOME[u.outcome] : null; return o ? <Tag color={o[1]}>{o[0]}</Tag> : <>Due {formatDate(u.review_due)}</>; } },
       ]} />
       {picked && <Modal open title="Emergency access" okText={mayDecide ? 'Save review' : 'Close'} okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={close} width={560} destroyOnHidden cancelButtonProps={{ hidden: !mayDecide }}>
-        {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+        <Notice of={[error && { tone: 'bad', title: error }]} />
         <dl className="sec-facts">
           <dt>Staff</dt><dd>{picked.user_name}</dd><dt>Member</dt><dd>{picked.member_name}</dd><dt>Reason</dt><dd>{reasonOf(picked)}</dd><dt>What is happening</dt><dd>{picked.details}</dd>
           <dt>Access</dt><dd>{formatDateTime(picked.started_at)} to {formatDateTime(picked.ended_at ?? picked.expires_at)}</dd><dt>Record opened</dt><dd>{picked.opened} {picked.opened === 1 ? 'time' : 'times'}</dd>

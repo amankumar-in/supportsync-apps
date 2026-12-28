@@ -1,19 +1,24 @@
 // Record a consent in guided steps: which form applies, explain it, capture the choices, who signed, review.
 // Nothing is pre-selected and no name is prefilled. The ASCMI permission wording comes from the server.
-import { UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Spin, Steps, Typography, Upload } from 'antd';
+import { Button, Checkbox, Drawer, Form, Input, Select, Spin, Upload } from 'antd';
+import { Finished, Picks } from '../../../ui/Cards';
+import { Choose } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Facts, Notice, Stages } from '../../../ui/Page';
 import { uploadFile as uploadDocument } from '../../documents/api';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { listRecords } from '../../../lib/records';
 import { formatDate, formatPhone } from '../../../lib/format';
+import { memberAddress } from '../../../lib/member-places';
 import { useMeta } from '../../../lib/meta';
 import { useConsentOptions } from '../../consents/data';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
-import { Facts, usePickLabel } from '../shared';
+import { usePickLabel } from '../shared';
 import { AB133_QUESTIONS, isAscmiType, loadAscmiForm, PERMISSION_LABEL, type AscmiForm, type ConsentPanel } from './data';
+import { useConsentName } from './words';
 
 type Criteria = Partial<Record<'managed_care' | 'bh_services' | 'ji_prerelease', boolean>>;
 interface Draft {
@@ -28,11 +33,11 @@ const blank = (today: string, type?: string | null): Draft => ({
   child_treatment: null, signers: [], signer_name: '', signer_relationship: null, signer_contact_id: null, determined_by: null, method: null, signed_on: today, received_on: null,
   document_ref: '', witness: '', recording_ref: '', recording_agreed: false, notes: '', episode_id: null, signature_request_id: null, document_id: null,
 });
-const STEPS = ['Form', 'Review with signer', 'Choices', 'Signature', 'Review'];
+const STEPS = ['Which form', 'Read it together', 'Choices', 'Signature', 'Check and save'];
+const YES_NO = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]; const said = (v: boolean | null | undefined) => (v === true ? 'yes' : v === false ? 'no' : null);
 
-export function ConsentWizard({ open, onClose, panel, presetType }: { open: boolean; onClose: () => void; panel: ConsentPanel; presetType?: string | null }) {
+export function ConsentWizard({ open, onClose, panel, presetType, next: missing = [], onNext, onOpen }: { open: boolean; onClose: () => void; panel: ConsentPanel; presetType?: string | null; /** Papers that are still missing: the first one is offered when this one is saved. */ next?: string[]; onNext?: (type: string) => void; onOpen?: (id: string) => void }) {
   const { picklist, personName, meta } = useMeta(); /** Whoever records the consent is not its witness. */ const witnesses = meta.people.filter((p) => p.id !== meta.user.id).map((p) => p.id);
-  const { message } = App.useApp();
   const label = usePickLabel();
   const today = useToday();
   const refresh = useRefreshClinical();
@@ -43,12 +48,13 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
   const [formBusy, setFormBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState<{ id: string | null; declined: boolean; type: string } | null>(null); const nameOf = useConsentName();
   const [declining, setDeclining] = useState(false);
   const [declineNote, setDeclineNote] = useState('');
   const set = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch })); setProblems([]); };
 
   useEffect(() => {
-    if (open) { setStep(0); setDraft(blank(today, presetType)); setForm(null); setProblems([]); setDeclining(false); setDeclineNote(''); }
+    if (open) { setStep(0); setDraft(blank(today, presetType)); setForm(null); setProblems([]); setDeclining(false); setDeclineNote(''); setDone(null); }
   }, [open, presetType, today]);
 
   // Answers already given for the member's open episode (in the workflow) start the questions, so nobody asks twice.
@@ -139,7 +145,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     if (found.length) { setProblems(found); return; }
     setSaving(true);
     try {
-      await cPost('/consents', {
+      const made = await cPost<{ id?: string; consent?: { id: string } }>('/consents', {
         ...base(),
         ...(ascmi ? { choices: draft.choices, contact_choice: draft.contact_choice, contact_phone: draft.contact_choice === 'No' ? null : draft.contact_phone.trim() } : {}),
         ...(release ? { categories: draft.categories, recipient_name: draft.recipient_name.trim() || null, recipient_organization_id: draft.recipient_organization_id, purpose: draft.purpose.trim() || null } : {}),
@@ -149,8 +155,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null,
         recording_agreed: draft.method === 'verbal' && Boolean(draft.recording_ref.trim()) && draft.recording_agreed, notes: draft.notes.trim() || null,
       });
-      message.success('Consent recorded');
-      refresh(); onClose();
+      refresh(); setDone({ id: made.consent?.id ?? made.id ?? null, declined: false, type: draft.type! });
     } catch (e) { setProblems([errorText(e)]); }
     finally { setSaving(false); }
   };
@@ -158,8 +163,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     setSaving(true);
     try {
       await cPost('/consents', { ...base(), declined: true, declined_on: today, notes: declineNote.trim() || null });
-      message.success('Declined consent recorded');
-      refresh(); onClose();
+      refresh(); setDone({ id: null, declined: true, type: draft.type! });
     } catch (e) { setProblems([errorText(e)]); }
     finally { setSaving(false); }
   };
@@ -183,9 +187,20 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     draft.document_ref ? { label: 'Signed copy', value: draft.document_ref } : null,
   ], [typeLabel, ascmi, form, release, draft, label, personName]);
 
+  if (done) {
+    const then = missing.find((t) => t !== done.type && !(isAscmiType(t) && isAscmiType(done.type)));
+    return (
+      <Drawer title={done.declined ? 'Consent declined' : 'Consent recorded'} open={open} onClose={onClose} size={640} rootClassName="clc-drawer" destroyOnHidden>
+        <Finished title={done.declined ? `${nameOf(done.type)}: declined` : `${nameOf(done.type)} is on file`} next={then && onNext ? <Button type="primary" size="large" onClick={() => onNext(then)}>Next: {nameOf(then)}</Button> : <Button type="primary" size="large" onClick={onClose}>Back to Documents</Button>}
+          others={done.id && onOpen ? [{ key: 'read', icon: 'signature', title: 'Read what was saved', onClick: () => onOpen(done.id!) }] : []} back={then && onNext ? <Button type="link" onClick={onClose}>Back to Documents</Button> : undefined}>
+          {done.declined ? 'Information that needs this consent is not shared.' : then ? 'One more paper is still missing.' : 'No other paper is missing.'}
+        </Finished>
+      </Drawer>
+    );
+  }
   return (
     <Drawer
-      title={declining ? 'Consent declined' : 'Record consent'} open={open} onClose={onClose} size="large" rootClassName="clc-drawer" destroyOnHidden
+      title={declining ? 'Consent declined' : 'Record consent'} open={open} onClose={onClose} size={640} rootClassName="clc-drawer" destroyOnHidden
       footer={declining ? (
         <div className="clc-drawer-foot"><Button onClick={() => setDeclining(false)}>Back</Button><Button type="primary" loading={saving} onClick={() => void saveDeclined()}>Record declined</Button></div>
       ) : (
@@ -198,35 +213,33 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
       )}
     >
       {declining ? (
-        <div className="cl-stack">
-          <Alert type="info" showIcon title={`${typeLabel}: declined`} description="Information that requires this consent will not be shared." />
+        <div className="mpp-stack">
+          <p><strong>{typeLabel}.</strong> Information that needs this consent is not shared.</p>
           <Form layout="vertical">
-            <Form.Item required label="Date"><Typography.Text>{formatDate(today)}</Typography.Text></Form.Item>
+            <Form.Item required label="Date">{formatDate(today)}</Form.Item>
             <Form.Item label="Comments" htmlFor="clc-decline-note"><Input.TextArea id="clc-decline-note" rows={3} maxLength={2000} value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} /></Form.Item>
           </Form>
-          {problems.length > 0 && <Alert type="error" showIcon title="Not saved" description={<ul className="clc-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}
+          <Notice of={[problems.length > 0 && { tone: 'bad', title: 'Not saved', why: problems.join(' ') }]} />
         </div>
       ) : (
-        <div className="cl-stack">
-          <Steps size="small" current={step} onChange={goTo} responsive={false} className="clc-steps" items={STEPS.map((title) => ({ title }))} />
-          <Form layout="vertical" className="clc-wizard-form">
+        <div className="mpp-stack">
+          <Stages label="Steps" at={step} items={STEPS.map((label, i) => ({ key: label, label, onPick: () => goTo(i) }))} />
+          <h3 className="mpp-step">Step {step + 1} of {STEPS.length}: {STEPS[step]}</h3>
+          <Form layout="vertical">
             {step === 0 && (
               <>
                 <Form.Item label="Consent kind" required>
-                  <Radio.Group className="clc-radio-cards" value={draft.kind} onChange={(e) => set({ kind: e.target.value, type: null })}>
-                    <Radio value="ascmi" className="clc-radio-card"><strong>ASCMI data-sharing consent</strong><span className="clc-radio-sub">DHCS 0303 or DHCS 0309</span></Radio>
-                    <Radio value="other" className="clc-radio-card"><strong>Other consent, release, or notice</strong></Radio>
-                  </Radio.Group>
+                  <Picks label="Consent kind" value={draft.kind} onChange={(kind) => set({ kind, type: null })} options={[{ value: 'ascmi', icon: 'referrals', label: 'Data-sharing consent (ASCMI)', note: 'The state’s form, DHCS 0303 or DHCS 0309' }, { value: 'other', icon: 'signature', label: 'Another paper', note: 'A release, a consent or a notice' }]} />
                 </Form.Item>
                 {ascmi && (
                   <>
                     {AB133_QUESTIONS.map((q) => (
                       <Form.Item key={q.key} label={q.label} required>
-                        <Radio.Group aria-label={q.label} value={draft.criteria[q.key]} onChange={(e) => set({ criteria: { ...draft.criteria, [q.key]: e.target.value } })} options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
+                        <Choose label={q.label} value={said(draft.criteria[q.key])} onChange={(v) => set({ criteria: { ...draft.criteria, [q.key]: v === 'yes' } })} options={YES_NO} />
                       </Form.Item>
                     ))}
                     {formBusy && <Spin size="small" />}
-                    {form && <Alert type="success" showIcon title={`Use form ${form.formNumber} (${form.type === 'ascmi_ab133' ? 'AB 133 form' : 'Non-AB 133 form'})`} description={`Edition ${form.edition} · ${form.permissions.length} ${form.permissions.length === 1 ? 'permission' : 'permissions'}`} />}
+                    {form && <Notice of={[{ tone: 'info', title: `Use form ${form.formNumber}, the ${form.type === 'ascmi_ab133' ? 'AB 133 form' : 'Non-AB 133 form'}`, why: `Edition ${form.edition}, ${form.permissions.length} ${form.permissions.length === 1 ? 'permission' : 'permissions'}.` }]} />}
                   </>
                 )}
                 {draft.kind === 'other' && (
@@ -246,12 +259,11 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
             )}
             {step === 1 && (
               <>
-                <Typography.Title level={5}>Review the form with the signer</Typography.Title>
-                <ul className="clc-notes">
+                <ul className="mpp-notes">
                   {(ascmi && form ? form.notes : ['Review the form with the member in their language.', 'Signing is voluntary.', 'Record each answer as the member gave it.']).map((n) => <li key={n}>{n}</li>)}
                 </ul>
-                {panel.member.minor && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Member is under ${panel.member.adult_age}`} description="Staff decide who signs and record who decided." />}
-                {ascmi && form && <Typography.Paragraph type="secondary">Form {form.formNumber} · Edition {form.edition} · Revocation form {form.revocationForm.number}</Typography.Paragraph>}
+                {panel.member.minor && <Notice of={[{ tone: 'warn', title: `Member is under ${panel.member.adult_age}`, why: 'Staff decide who signs and record who decided.' }]} />}
+                {ascmi && form && <p className="l-quiet">Form {form.formNumber}, edition {form.edition}. To take it back later: form {form.revocationForm.number}.</p>}
                 <Checkbox checked={draft.explained} onChange={(e) => set({ explained: e.target.checked })}>I reviewed this form with the signer and answered their questions.</Checkbox>
               </>
             )}
@@ -260,26 +272,26 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 {ascmi && form && (
                   <>
                     {form.permissions.map((p) => (
-                      <fieldset key={p.key} className="clc-permission">
-                        <legend className="clc-permission-name">{PERMISSION_LABEL[p.key] ?? p.key}</legend>
-                        <blockquote className="clc-permission-text">{p.text}</blockquote>
-                        <Radio.Group aria-label={PERMISSION_LABEL[p.key] ?? p.key} className="clc-answer-group" value={draft.choices[p.key]} onChange={(e) => set({ choices: { ...draft.choices, [p.key]: e.target.value } })} options={p.answers.map((a) => ({ value: a, label: a }))} />
+                      <fieldset key={p.key} className="mpp-ask">
+                        <legend>{PERMISSION_LABEL[p.key] ?? p.key}</legend>
+                        <p>{p.text}</p>
+                        <Choose label={PERMISSION_LABEL[p.key] ?? p.key} value={draft.choices[p.key]} onChange={(v) => set({ choices: { ...draft.choices, [p.key]: v } })} options={p.answers.map((a) => ({ value: a, label: a }))} />
                       </fieldset>
                     ))}
                     <Form.Item label="Text or phone contact" required>
-                      <Radio.Group aria-label="Text or phone contact" className="clc-answer-group" value={draft.contact_choice} onChange={(e) => set({ contact_choice: e.target.value })} options={form.contactChoices.map((a) => ({ value: a, label: a }))} />
+                      <Choose label="Text or phone contact" value={draft.contact_choice} onChange={(v) => set({ contact_choice: v })} options={form.contactChoices.map((a) => ({ value: a, label: a }))} />
                     </Form.Item>
                     {draft.contact_choice && draft.contact_choice !== 'No' && (
-                      <Form.Item label="Contact phone" required htmlFor="clc-consent-phone"><Input id="clc-consent-phone" type="tel" inputMode="tel" autoComplete="off" className="clc-short" value={draft.contact_phone} onChange={(e) => set({ contact_phone: e.target.value })} /></Form.Item>
+                      <Form.Item label="Contact phone" required htmlFor="clc-consent-phone"><Input id="clc-consent-phone" type="tel" inputMode="tel" autoComplete="off" value={draft.contact_phone} onChange={(e) => set({ contact_phone: e.target.value })} /></Form.Item>
                     )}
                   </>
                 )}
                 {release && (
                   <>
                     <Form.Item label="Information covered" required>
-                      <Checkbox.Group className="clc-category-grid" value={draft.categories} onChange={(v) => set({ categories: v as string[] })} options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+                      <Checkbox.Group className="mpp-ticks" value={draft.categories} onChange={(v) => set({ categories: v as string[] })} options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
                     </Form.Item>
-                    <div className="clc-form-grid">
+                    <div className="mpp-two">
                       <Form.Item label="Recipient" required htmlFor="clc-release-recipient"><Input id="clc-release-recipient" maxLength={250} value={draft.recipient_name} onChange={(e) => set({ recipient_name: e.target.value })} /></Form.Item>
                       <Form.Item label="Organization" htmlFor="clc-release-org"><LookupInput id="clc-release-org" object="organization" value={draft.recipient_organization_id ?? undefined} onChange={(v) => set({ recipient_organization_id: v })} /></Form.Item>
                     </div>
@@ -287,22 +299,22 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                   </>
                 )}
                 {!ascmi && (
-                  <div className="clc-form-grid">
+                  <div className="mpp-two">
                     <Form.Item label={'Expiration date'} required={draft.type === 'release_of_information' && !draft.expiry_event?.trim()} htmlFor="clc-consent-expires"><DateInput id="clc-consent-expires" value={draft.expires_on ?? undefined} onChange={(v) => set({ expires_on: v })} /></Form.Item>
                     <Form.Item label="Expiration event" htmlFor="clc-consent-event"><Input id="clc-consent-event" maxLength={200} value={draft.expiry_event} onChange={(e) => set({ expiry_event: e.target.value })} /></Form.Item>
                   </div>
                 )}
-                {ascmi && <Alert type="info" showIcon title="Expires one year after signing, or at age 18 or a guardianship change." />}
+                {ascmi && <p className="l-quiet">Ends one year after signing, or at age 18 or a guardianship change.</p>}
               </>
             )}
             {step === 3 && (
               <>
-                {panel.member.minor && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Member is under ${panel.member.adult_age}`} description={panel.member.under_own_age
+                {panel.member.minor && <Notice of={[{ tone: 'warn', title: `Member is under ${panel.member.adult_age}`, why: panel.member.under_own_age
                   ? `For a child under ${panel.member.own_age}, the parent or guardian signs. The child signs too only when in substance use treatment that is to be shared.`
-                  : `From age ${panel.member.own_age}, only the member can permit sharing substance use information.`} />}
+                  : `From age ${panel.member.own_age}, only the member can permit sharing substance use information.` }]} />}
                 {ascmi && panel.member.under_own_age && (
                   <Form.Item label="Does this child get substance use treatment?" required>
-                    <Radio.Group aria-label="Does this child get substance use treatment?" value={draft.child_treatment} onChange={(e) => set({ child_treatment: e.target.value })} options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
+                    <Choose label="Does this child get substance use treatment?" value={said(draft.child_treatment)} onChange={(v) => set({ child_treatment: v === 'yes' })} options={YES_NO} />
                   </Form.Item>
                 )}
                 <Form.Item label={'Signed by'} required>
@@ -310,19 +322,19 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 </Form.Item>
                 {forAdult ? (people.some((s) => !s.blocked)
                   ? <Form.Item label="Signed for the member by" required htmlFor="clc-signer-contact"><Select id="clc-signer-contact" value={draft.signer_contact_id ?? undefined} onChange={(v) => { const s = people.find((x) => x.contact_id === v); set({ signer_contact_id: v, signer_name: s?.name ?? '', signer_relationship: s?.relationship ?? null }); }} options={people.map((s) => ({ value: s.contact_id!, disabled: Boolean(s.blocked), label: `${s.name}${s.blocked ? `: ${s.blocked}` : ''}` }))} /></Form.Item>
-                  : <Alert className="ss-gap-bottom" type="warning" showIcon title="Nobody on file may sign for this member" description={people.length ? people.map((s) => `${s.name}: ${s.blocked}`).join(' ') : 'Add the person under Family and helpers, with the document that gives them authority, and have it checked.'} />)
-                : <div className="clc-form-grid">
+                  : <Notice of={[{ tone: 'warn', title: 'Nobody on file may sign for this member', why: people.length ? people.map((s) => `${s.name}: ${s.blocked}`).join(' ') : 'Add the person under Details and family, with the document that gives them authority, and have it checked.', action: <Link to={`${memberAddress(panel.member.id, 'person')}&add=person`}><Button size="small">Add person</Button></Link> }]} />)
+                : <div className="mpp-two">
                   <Form.Item label={'Signer name'} required htmlFor="clc-signer-name"><Input id="clc-signer-name" autoComplete="off" maxLength={200} value={draft.signer_name} onChange={(e) => set({ signer_name: e.target.value })} /></Form.Item>
                   {draft.signers.includes('representative') && (
                     <Form.Item label="Relationship to member" required htmlFor="clc-signer-rel"><PicklistInput id="clc-signer-rel" picklist="relationship" value={draft.signer_relationship ?? undefined} onChange={(v) => set({ signer_relationship: v as string | null })} /></Form.Item>
                   )}
                 </div>}
-                <div className="clc-form-grid">
+                <div className="mpp-two">
                   <Form.Item label="Signer based on" required={ascmi} htmlFor="clc-determined-by"><UserInput id="clc-determined-by" value={draft.determined_by ?? undefined} onChange={(v) => set({ determined_by: v as string | null })} /></Form.Item>
                   <Form.Item label="Date signed" required htmlFor="clc-signed-on"><DateInput id="clc-signed-on" value={draft.signed_on ?? undefined} onChange={(v) => set({ signed_on: v })} /></Form.Item>
                 </div>
                 <Form.Item label="Signature method" required extra={!verbalAllowed ? (ascmi && draft.choices.SUD_PART2 === 'Yes' ? '42 CFR Part 2 consent must be written.' : panel.verbal?.why ?? undefined) : undefined}>
-                  <Radio.Group aria-label="Signature method" className="clc-answer-group" value={draft.method} onChange={(e) => set({ method: e.target.value })} options={(picklist('consent_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label, disabled: o.value === 'verbal' && !verbalAllowed }))} />
+                  <Choose label="Signature method" value={draft.method} onChange={(v) => set({ method: v })} options={(picklist('consent_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label, disabled: o.value === 'verbal' && !verbalAllowed }))} />
                 </Form.Item>
                 {draft.method === 'electronic' && (
                   <Form.Item label="Completed signature request" required htmlFor="clc-sig-request"
@@ -342,11 +354,11 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                         set({ document_id: doc.id, document_ref: doc.name }); onSuccess?.(doc);
                       }).catch((e: unknown) => { setProblems([errorText(e)]); onError?.(e as Error); });
                     }}>
-                      <Button icon={<UploadOutlined />}>{draft.document_id ? `Uploaded: ${draft.document_ref}` : 'Upload scan'}</Button>
+                      <Button icon={<Icon name="upload" />}>{draft.document_id ? `Uploaded: ${draft.document_ref}` : 'Upload scan'}</Button>
                     </Upload>
                   </Form.Item>
                 )}
-                <div className="clc-form-grid">
+                <div className="mpp-two">
                   <Form.Item label="Date received" htmlFor="clc-received-on"><DateInput id="clc-received-on" value={draft.received_on ?? undefined} onChange={(v) => set({ received_on: v })} /></Form.Item>
                   <Form.Item label="Witness" htmlFor="clc-witness">{draft.method === 'verbal' ? <UserInput id="clc-witness" only={witnesses} placeholder="Search staff" value={meta.people.find((p) => p.name === draft.witness)?.id} onChange={(v) => set({ witness: v ? personName(String(v)) : '' })} /> : <Input id="clc-witness" autoComplete="off" maxLength={200} value={draft.witness} onChange={(e) => set({ witness: e.target.value })} />}</Form.Item>
                   {draft.method === 'verbal' && <Form.Item label="Recording reference" htmlFor="clc-recording"><Input id="clc-recording" maxLength={250} value={draft.recording_ref} onChange={(e) => set({ recording_ref: e.target.value })} /></Form.Item>}
@@ -357,13 +369,12 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
             )}
             {step === 4 && (
               <>
-                <Typography.Title level={5}>Review against the signed form</Typography.Title>
-                <Facts columns={2} items={review} />
-                <Alert className="ss-gap-top" type="warning" showIcon title="A saved consent cannot be edited. Record a new consent or a revocation." />
+                <p>Compare this with the signed form. A saved consent cannot be edited: a change needs a new consent or a revocation.</p>
+                <Facts items={review.filter((r) => r !== null).map((r) => [r.label, r.value || 'Not given'])} />
               </>
             )}
           </Form>
-          {problems.length > 0 && <Alert type="error" showIcon title={step === 4 ? 'Not saved' : 'Resolve before continuing'} description={<ul className="clc-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}
+          <Notice of={[problems.length > 0 && { tone: 'bad', title: step === 4 ? 'Not saved' : 'Something is missing', why: <ul className="mpp-notes">{problems.map((p) => <li key={p}>{p}</li>)}</ul> }]} />
         </div>
       )}
     </Drawer>

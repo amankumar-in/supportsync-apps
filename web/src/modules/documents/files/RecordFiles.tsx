@@ -3,10 +3,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button } from 'antd';
 import { useState, type ReactNode } from 'react';
+import { useAsked } from '../../../lib/asked';
 import { useMeta } from '../../../lib/meta';
+import { PlaceActions, useInPlace } from '../../../platform/Places';
 import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
 import { Fold, Nothing, Status } from '../../../ui/Page';
+import { Chips } from '../../../ui/Cards';
 import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
@@ -29,6 +32,8 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
   const asked = useQuery({ queryKey: ['member-app', id, 'asked'], queryFn: () => api<{ todos: Array<{ id: string; kind: string; title: string; due_on: string | null; status: string }> }>(`/api/members/${id}/portal`), enabled: object === 'member' && can('document.view') && can('member.view'), retry: false });
   const requests = (asked.data?.todos ?? []).filter((t) => t.kind === 'upload' && ['open', 'returned', 'call_requested', 'reported'].includes(t.status));
   const [asking, setAsking] = useState<string | null>(null);
+  // On the member's place of papers the page has the Upload button, and what is missing stands on top of it with the consents (clinical/consents/MissingPapers.tsx).
+  const placed = useInPlace() && object === 'member'; const [adding, stopAdding, startAdding] = useAsked('file'); const covered = placed && can('consent.view');
   const [folder, setFolder] = useState<string | null>(null);
   if (!can('document.view')) return <Nothing title="Your role can’t open documents" />;
   const mayAsk = object === 'member' && can('document.create');
@@ -36,7 +41,8 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
   const wanted = checklist.data?.filter((c) => c.state !== 'present') ?? [];
   return (
     <UploadProvider>
-      {object === 'member' && (checklist.data?.length ?? 0) > 0 && (
+      {placed && !can('consent.view') && mayAsk && <PlaceActions><Button type="primary" icon={<Icon name="upload" />} onClick={startAdding}>Upload</Button></PlaceActions>}
+      {object === 'member' && !covered && (checklist.data?.length ?? 0) > 0 && (
         <Fold title="Required documents" open={wanted.length > 0} summary={wanted.length ? `${wanted.length} missing or expiring` : 'All on file'}>
           <ul className="dx-checklist">
             {checklist.data!.map((item) => (
@@ -50,7 +56,7 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
           </ul>
         </Fold>
       )}
-      {requests.length > 0 && (
+      {!covered && requests.length > 0 && (
         <Fold title="Requested from the member" open summary={`${requests.length} open`}>
           <ul className="dx-checklist">
             {requests.map((r) => (
@@ -63,13 +69,14 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
           </ul>
         </Fold>
       )}
-      {(chart.data?.folders.length ?? 0) > 1 && (
-        <div className="dx-folders" role="group" aria-label="Folders">
+      {(chart.data?.folders.length ?? 0) > 1 && (placed
+        ? <Chips label="Folders" items={[{ key: 'all', label: 'All files', on: !open, onPick: () => setFolder(null) }, ...chart.data!.folders.map((f) => ({ key: f.name, label: f.name, count: f.count, on: folder === f.name, onPick: () => setFolder(f.name) }))]} />
+        : <div className="dx-folders" role="group" aria-label="Folders">
           <button type="button" aria-pressed={!open} onClick={() => setFolder(null)}>All</button>
           {chart.data!.folders.map((f) => <button key={f.name} type="button" aria-pressed={folder === f.name} onClick={() => setFolder(f.name)}><Icon name="documents" />{f.name} <small>{f.count}</small></button>)}
         </div>
       )}
-      <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact emptyText={emptyText} toolbarExtra={mayAsk ? <Button onClick={() => setAsking('')}>Request a document</Button> : undefined} />
+      <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact emptyText={emptyText ?? (placed ? 'No files yet. Press Upload to add the first.' : undefined)} adding={placed ? { open: adding, onClose: stopAdding, about: label.split(', ').reverse().join(' '), ask: mayAsk ? () => setAsking('') : undefined } : undefined} toolbarExtra={mayAsk && !placed ? <Button onClick={() => setAsking('')}>Request a document</Button> : undefined} />
       <RemovedFiles object={object} id={id} />
       {asking !== null && <AskMember member={id} wanted={asking || undefined} onClose={() => setAsking(null)} />}
     </UploadProvider>

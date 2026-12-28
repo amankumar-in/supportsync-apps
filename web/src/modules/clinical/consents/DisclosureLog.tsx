@@ -1,16 +1,15 @@
 // The disclosure log: writing an entry, and one member's entries. Entries are never changed; a correction is a new entry (modules/compliance/DisclosureEntry.tsx).
 // Precedent: Epic Release of Information (accounting of disclosures) and MRO.
-import { App, Button, Checkbox, Drawer, Form, Input } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, Skeleton } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ApiError } from '../../../lib/api';
 import { agencyToday, formatDate, formatDateTime, zoned } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { DataTable } from '../../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput } from '../../../platform/FieldInput';
 import { RecordForm } from '../../../platform/RecordForm';
-import { Icon } from '../../../ui/Icon';
-import { Nothing, Section, Status } from '../../../ui/Page';
+import { Rows } from '../../../ui/Cards';
+import { MoreActions, Nothing, Panel, Status } from '../../../ui/Page';
 import { cPost, errorText, useMemberEpisodes, useRefreshClinical } from '../api';
 import { LoadError, usePickLabel } from '../shared';
 import { checkSharing, useDisclosures, type DisclosureRow, type ShareCheck } from './data';
@@ -96,35 +95,29 @@ function EntryTag({ row }: { row: DisclosureRow }) {
   if (row.suspended_until && row.suspended_until >= agencyToday()) return <Status tone="warn">Not shown to the member until {formatDate(row.suspended_until)}</Status>;
   return null;
 }
-/** Entries as a table: on the member, and under the consent that allowed them. */
-export function DisclosureTable({ rows, loading, empty }: { rows: DisclosureRow[]; loading?: boolean; empty: string }) {
+/** Entries as rows: on the member, and under the consent that allowed them. The day, to whom, why and what. */
+export function DisclosureRows({ rows }: { rows: DisclosureRow[] }) {
   const label = usePickLabel();
-  return (
-    <DataTable<DisclosureRow> opens={{ to: (row) => `/o/disclosure/${row.id}` }} cards={['recipient', 'purpose', 'kinds']} rowKey="id" loading={loading} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: empty }}
-      columns={[
-        { title: 'Date and time', dataIndex: 'disclosed_at', render: (v: string, row) => <><strong>{formatDateTime(v)}</strong> <EntryTag row={row} /></> },
-        { title: 'Recipient', key: 'recipient', dataIndex: 'recipient_name' },
-        { title: 'Purpose', key: 'purpose', dataIndex: 'purpose', render: (v: string) => label('disclosure_purpose', v) },
-        { title: 'Information categories', key: 'kinds', className: 'cp-wrap', render: (_, row) => (row.categories ?? []).map((c) => label('disclosure_category', c)).join(', ') },
-        ...(rows.some((r) => r.delivery) ? [{ title: 'Delivery', key: 'delivery', render: (_: unknown, r: DisclosureRow) => r.delivery && <Status tone={r.delivery === 'received' ? 'good' : r.delivery === 'failed' ? 'bad' : 'warn'}>{label('disclosure_delivery', r.delivery)}{r.delivery_on ? ` ${formatDate(r.delivery_on)}` : ''}</Status> }] : []),
-        { title: 'Legal basis', dataIndex: 'legal_basis', render: (v: string) => label('disclosure_basis', v) },
-        { title: 'Disclosed by', dataIndex: 'disclosed_by_name', render: (v: string | null) => v ?? 'SupportSync' },
-      ]} />
-  );
+  return <Rows label="Disclosures" items={rows.map((r) => ({
+    key: r.id, day: zoned(r.disclosed_at).format('YYYY-MM-DD'), past: true, to: `/o/disclosure/${r.id}`, title: r.recipient_name,
+    note: `${label('disclosure_purpose', r.purpose)}: ${(r.categories ?? []).map((c) => label('disclosure_category', c)).join(', ')}. ${label('disclosure_basis', r.legal_basis)}. ${formatDateTime(r.disclosed_at)}, ${r.disclosed_by_name ?? 'SupportSync'}`,
+    end: (r.voided || r.corrected_by || (r.suspended_until && r.suspended_until >= agencyToday()) || r.delivery) ? <><EntryTag row={r} />{r.delivery && <Status tone={r.delivery === 'received' ? 'good' : r.delivery === 'failed' ? 'bad' : 'warn'}>{label('disclosure_delivery', r.delivery)}{r.delivery_on ? ` ${formatDate(r.delivery_on)}` : ''}</Status>}</> : undefined,
+  }))} />;
 }
 
+const FEW = 5;
+/** Everything that left the agency about this member, newest first; the days narrow it once there is more than a glance. */
 export function DisclosureLog({ memberId, memberName, onNew }: { memberId: string; memberName: string; onNew: () => void }) {
-  const { can } = useMeta(); const navigate = useNavigate(); const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null); const [asking, setAsking] = useState(false);
-  const query = useDisclosures(memberId, from, to); const rows = query.data?.disclosures ?? [];
+  const { can } = useMeta(); const navigate = useNavigate(); const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null); const [asking, setAsking] = useState(false); const [all, setAll] = useState(false);
+  const query = useDisclosures(memberId, from, to); const rows = query.data?.disclosures ?? []; const dated = Boolean(from || to); const shown = all ? rows : rows.slice(0, FEW);
   if (!can('disclosure.view')) return null;
+  const add = can('disclosure.create'); const account = can('records_request.create');
   return (
-    <Section title="Disclosures" count={query.data ? rows.length : undefined} extra={<div className="cp-inline">
-      {can('records_request.create') && <Button onClick={() => setAsking(true)}>Request accounting</Button>}
-      {can('disclosure.create') && <Button icon={<Icon name="plus" />} onClick={onNew}>Log disclosure</Button>}
-    </div>}>
-      <div className="cp-bar cp-dates"><DateInput id="cp-log-from" placeholder="From" value={from ?? undefined} onChange={setFrom} /><DateInput id="cp-log-to" placeholder="To" value={to ?? undefined} onChange={setTo} />{(from || to) && <Button type="link" onClick={() => { setFrom(null); setTo(null); }}>All dates</Button>}</div>
-      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : !query.isLoading && !rows.length ? <Nothing title="No disclosures" /> : <DisclosureTable rows={rows} loading={query.isLoading} empty="No disclosures" />}
+    <Panel title="What was shared, and with whom" count={rows.length || undefined} extra={<span className="mpp-acts">{add && rows.length > 0 && <Button type="link" onClick={onNew}>Log a disclosure</Button>}{account && <MoreActions label="More about disclosures" items={[{ key: 'account', label: 'Request an accounting of disclosures', onClick: () => setAsking(true) }]} />}</span>}>
+      {(all || dated) && <div className="mpp-dates"><DateInput id="cp-log-from" placeholder="From" value={from ?? undefined} onChange={setFrom} /><DateInput id="cp-log-to" placeholder="To" value={to ?? undefined} onChange={setTo} />{dated && <Button type="link" onClick={() => { setFrom(null); setTo(null); }}>All dates</Button>}</div>}
+      {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : query.isLoading ? <Skeleton active paragraph={{ rows: 2 }} /> : !rows.length ? <Nothing title={dated ? 'Nothing was shared in these days.' : 'Nothing was shared outside the agency yet.'} action={add && !dated ? <Button onClick={onNew}>Log a disclosure</Button> : undefined} /> : <DisclosureRows rows={shown} />}
+      {rows.length > FEW && <Button type="link" className="mpp-all" onClick={() => setAll(!all)}>{all ? 'Show the latest only' : `Show all ${rows.length}`}</Button>}
       <RecordForm object="records_request" open={asking} defaults={{ member_id: memberId, kind: 'accounting', requester: 'member', received_on: agencyToday() }} defaultLabels={{ member_id: memberName }} title="Request accounting of disclosures" onClose={() => setAsking(false)} onSaved={(saved) => navigate(`/compliance/records/${saved.id}`)} />
-    </Section>
+    </Panel>
   );
 }
