@@ -143,7 +143,7 @@ export function ContactDialog({ memberId, method, correct, onClose }: { memberId
   // The entry a person came to correct is filled in as it was logged.
   const fix = (a: Attempt) => { setCorrecting(a.id); setHappened(true); setWide(true); form.setFieldsValue({ method: a.method, outcome: a.outcome_own ?? a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined, placeOfService: a.place_of_service ?? undefined, consentException: a.consent_exception ?? undefined }); top.current?.scrollIntoView({ block: 'start' }); };
   const asked = useRef<string | null>(null); const was = useRecord('outreach_attempt', correct).data as unknown as Attempt | undefined;
-  useEffect(() => { if (correct && was && d?.canLog && asked.current !== correct) { asked.current = correct; fix(was); } }); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (correct && was && d?.canLog && asked.current !== correct) { asked.current = correct; fix(was); } });
   useEffect(() => { if (problem || after) top.current?.scrollIntoView({ block: 'start' }); }, [problem, after]);
 
   // A way of reaching the member that their answers rule out cannot be chosen, and the reason is said once under the choices (MEMB-187).
@@ -166,7 +166,7 @@ export function ContactDialog({ memberId, method, correct, onClose }: { memberId
   const may = all.filter((o) => o.active !== false || o.value === picked).map((o) => ({ value: o.value, label: o.label, as: o.counts_as ?? o.value })).filter((o) => !(enrolled && !correcting && o.as === 'declined') && !(o.as === 'left_message' && noVoicemail && !happened));
   const rank = (as: string, list: string[]) => list.indexOf(as); const inOrder = (list: string[]) => may.filter((o) => list.includes(o.as)).sort((x, y) => rank(x.as, list) - rank(y.as, list) || Number(x.value !== x.as) - Number(y.value !== y.as));
   const usual = inOrder(fits.usual); const seldom = inOrder(fits.more); const shown = wide || seldom.some((o) => o.value === picked) ? [...usual, ...seldom] : usual;
-  useEffect(() => { if (picked && !correcting && ![...usual, ...seldom].some((o) => o.value === picked)) form.setFieldValue('outcome', undefined); }); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (picked && !correcting && ![...usual, ...seldom].some((o) => o.value === picked)) form.setFieldValue('outcome', undefined); });
 
   const numbers = d ? [
     ...(d.member.safe_phone ? [{ value: formatPhone(d.member.safe_phone), label: `${formatPhone(d.member.safe_phone)}, safe number` }] : []),

@@ -36,10 +36,10 @@ const TONE: Record<string, Tone> = { requested: 'warn', confirmed: 'good', check
 const gone = (e: CalEvent) => CANCELLED_STATUSES.includes(e.status) || e.status === 'rescheduled';
 
 /** What can be done with a visit: one button in words and the rest behind the dots. */
-function Acts({ get, event, label, solid, after }: { get: ReturnType<typeof useEventActions>; event: CalEvent; label: string; /** The one step of the place. */ solid?: boolean; /** Its day is over: what is missing is how it went, not its start. */ after?: boolean }) {
+function Acts({ get, event, label, solid, after, before }: { get: ReturnType<typeof useEventActions>; event: CalEvent; label: string; /** The one step of the place. */ solid?: boolean; /** Its day is over: what is missing is how it went, not its start. */ after?: boolean; /** Before its day it is confirmed or moved, not opened to be held. */ before?: boolean }) {
   const { primary, more } = get(event); const say = (a: RowAction) => (a.key === 'note' && !event.note_id ? 'Write the note' : after && a.key === 'complete' ? 'It took place' : a.label); if (!primary && !more.length) return null;
   // Confirming and moving are what people come for before the day: they stand open when there is no step of the day.
-  const each = primary ? [primary, ...more] : more; const open = (after && each.find((a) => a.key === 'complete')) || primary || more.find((a) => a.key === 'confirm') || null; const rest = each.filter((a) => a !== open); const last = rest.filter((a) => a.danger); const first = rest.filter((a) => !a.danger);
+  const each = primary ? [primary, ...more] : more; const open = (after && each.find((a) => a.key === 'complete')) || (before && primary?.key === 'visit' ? null : primary) || more.find((a) => a.key === 'confirm') || null; const rest = each.filter((a) => a !== open); const last = rest.filter((a) => a.danger); const first = rest.filter((a) => !a.danger);
   return (
     <>
       {open && <Button type={solid ? 'primary' : 'default'} size={solid ? undefined : 'small'} onClick={open.onClick}>{say(open)}</Button>}
@@ -74,7 +74,7 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
   const time = (e: CalEvent) => (e.all_day ? 'All day' : timeRange(e.start_at, e.end_at, tz, format));
   const line = (e: CalEvent): ReactNode => <><span>{[time(e), staff(e), where(e).replaceAll(' · ', ', ')].filter(Boolean).join(', ')}</span>{(e.interpreter_needed || e.transportation_needed || e.is_recurring) && <span>{[e.interpreter_needed && `Interpreter${e.language ? `: ${option('language', e.language)?.label ?? e.language}` : ''}`, e.transportation_needed && 'Needs a ride', e.is_recurring && 'Repeats'].filter(Boolean).join(', ')}</span>}</>;
   const title = (e: CalEvent) => <>{kind(e)}, {shortDate(day(e), day(e).slice(0, 4) !== today.slice(0, 4))}</>;
-  const row = (e: CalEvent): RowItem => ({ key: e.instance_id, day: day(e), title: title(e), note: line(e), end: e.status === 'scheduled' ? undefined : state(e), onClick: () => host.showEvent(e), actions: <Acts get={get} event={e} label={kind(e)} /> });
+  const row = (e: CalEvent): RowItem => ({ key: e.instance_id, day: day(e), title: title(e), note: line(e), end: e.status === 'scheduled' ? undefined : state(e), onClick: () => host.showEvent(e), actions: <Acts get={get} event={e} label={kind(e)} before={day(e) > today} /> });
   const old = (e: CalEvent): RowItem => {
     const open = LIVE.includes(e.status); const why = e.cancel_reason ? option('appointment_cancel_reason', e.cancel_reason)?.label : e.no_show_reason ? option('appointment_no_show_reason', e.no_show_reason)?.label : null;
     return { key: e.instance_id, day: day(e), past: true, title: title(e), note: <><span>{[time(e), staff(e), where(e).replaceAll(' · ', ', ')].filter(Boolean).join(', ')}</span>{(why || e.late_cancel) && <span>{[why, e.late_cancel && 'late'].filter(Boolean).join(', ')}</span>}</>, onClick: () => host.showEvent(e),
@@ -86,7 +86,7 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
   if (q.isPending) body = <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   else if (q.error) body = <Panel><Nothing title="The visits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel>;
   else body = <>
-    {next && step ? <Band mark={<Leaf day={day(next)} />} title={`${kind(next)} ${GOING.includes(next.status) ? 'has started' : 'today'}`} actions={<Acts get={get} event={next} label={kind(next)} solid />}>{line(next)}<button type="button" className="mc-inline is-on-band" onClick={() => host.showEvent(next)}>Open the visit</button></Band>
+    {next && step ? <Band mark={<Leaf day={day(next)} />} title={`${kind(next)} ${GOING.includes(next.status) ? 'has started' : 'today'}`} actions={<Acts get={get} event={next} label={kind(next)} solid />}>{line(next)}<button type="button" className="mc-inline is-on-band" onClick={() => host.showEvent(next)}>See everything about it</button></Band>
       : next ? <Panel title={planned ? 'Today' : 'Next visit'}><Rows items={[{ ...row(next), next: true, end: state(next) }]} /></Panel>
         : <Panel><Nothing title="No visit is planned" action={mayBook && <Button onClick={() => book()}>{past.length ? 'Book the next one' : 'Book the first one'}</Button>}>{past.length ? null : `Home visits, office visits, video and phone appointments with ${name} stand here.`}</Nothing></Panel>}
     {rest.length > 0 && <Panel title="After that" count={rest.length}><Rows items={rest.map(row)} /></Panel>}

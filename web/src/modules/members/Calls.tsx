@@ -72,20 +72,21 @@ function Entry({ id, note, corrected, episode, memberId, onClose, onCorrect }: {
 interface Line { key: string; at: string; day: string; reached: boolean; missed: boolean; by: string | null; note: boolean; row: RowItem }
 export function MemberCalls({ member }: { member: RecordRow }) {
   const id = String(member.id); const { can, option, personName, meta } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const [, , openLog] = useAsked('contact'); const chosen = useListCase(id); const d = useCase(id).data; const write = useNoteFrom(id);
-  const [kind, setKind] = useState<Kind>('all'); const [who, setWho] = useState<string | null>(null); const [all, setAll] = useState(false); const [correct, setCorrect] = useState<string | null>(null); const opened = params.get('contact-entry');
+  const [kind, setKind] = useState<Kind>('all'); const [who, setWho] = useState<string | null>(null); const [all, setAll] = useState(false); const [correct, setCorrect] = useState<string | null>(null); const ctx = useContactContext(id, isOutreach(d?.episode?.stage)).data; const opened = params.get('contact-entry');
   const show = (entry: string | null) => setParams((was) => { const next = new URLSearchParams(was); if (entry) next.set('contact-entry', entry); else next.delete('contact-entry'); return next; }, { replace: true });
   const within = caseWithin(chosen); const mine = { field: 'member_id', op: 'eq' as const, value: id };
   const attempts = useRecords('outreach_attempt', { filters: [mine], within, sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 200 }, can('outreach_attempt.view'));
   const notes = useRecords('note', { filters: [mine, { field: 'status', op: 'in', value: ['draft', 'signed', 'amended', 'pending_cosign'] }, { field: 'type', op: 'not_in', value: NOT_A_CONTACT }], within, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 200 }, can('note.view'));
   const tried = useMemo(() => (attempts.data?.records ?? []) as unknown as Attempt[], [attempts.data]); const written = useMemo(() => notes.data?.records ?? [], [notes.data]);
-  const pairs = useMemo(() => pairNotes(tried, written), [tried, written]); const fixed = useMemo(() => new Set(tried.map((a) => a.corrects_id).filter(Boolean)), [tried]);
+  // An entry that a later one put right stays in view and counts for nothing.
+  const fixed = useMemo(() => new Set(tried.map((a) => a.corrects_id).filter(Boolean)), [tried]); const pairs = useMemo(() => pairNotes(tried.filter((a) => !fixed.has(a.id)), written), [tried, written, fixed]);
   const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : ''); const log = can('outreach_attempt.create'); const mayWrite = can('note.create');
   if (!can('outreach_attempt.view') && !can('note.view')) return <Nothing title="Your role does not see contacts">An administrator can change that.</Nothing>;
 
   const lines: Line[] = [
     ...tried.map((a): Line => {
       const at = zoned(a.attempted_at); const note = pairs.get(a.id); const reached = REACHED.includes(a.outcome); const off = fixed.has(a.id); const wants = reached && !note && !off && mayWrite; const words = a.comment?.trim();
-      return { key: a.id, at: a.attempted_at, day: at.format('YYYY-MM-DD'), reached, missed: NOT_REACHED.includes(a.outcome) || a.outcome === 'wrong_number', by: a.staff_id, note: Boolean(note), row: {
+      return { key: a.id, at: a.attempted_at, day: at.format('YYYY-MM-DD'), reached: reached && !off, missed: !off && (NOT_REACHED.includes(a.outcome) || a.outcome === 'wrong_number'), by: a.staff_id, note: Boolean(note), row: {
         key: a.id, icon: WAY_ICON[a.method] ?? 'phone', tone: off ? 'none' : reached ? 'good' : ['declined', 'refused_contact', 'do_not_call'].includes(a.outcome) ? 'warn' : 'none', title: <span className={off ? 'mc-off' : undefined}>{label('outreach_method', a.method)}, {label('outreach_outcome', a.outcome_own ?? a.outcome).toLowerCase()}</span>,
         note: <><span>{at.format('ddd, MMM D')}, {formatClock(a.attempted_at)}{a.duration_minutes ? `, ${a.duration_minutes} min` : ''}{a.staff_id ? `, ${a.staff_id === meta.user.id ? 'you' : personName(a.staff_id)}` : ''}{off ? ', corrected by a later entry' : a.corrects_id ? ', correction' : ''}</span>{words && <span className="mc-said">{words}</span>}</>,
         onClick: () => show(a.id), end: note ? <Status tone={note.status === 'draft' ? 'warn' : 'good'}>{note.status === 'draft' ? 'Note is a draft' : 'Has a note'}</Status> : undefined,
@@ -109,7 +110,7 @@ export function MemberCalls({ member }: { member: RecordRow }) {
   const fits = of(kind); const shown = all ? fits : fits.slice(0, FIRST); const months = shown.reduce<Array<{ month: string; rows: Line[] }>>((list, l) => { const m = l.day.slice(0, 7); const last = list.at(-1); if (last?.month === m) last.rows.push(l); else list.push({ month: m, rows: [l] }); return list; }, []);
   const thisMonth = d?.today.slice(0, 7); const withoutNote = lines.filter((l) => l.reached && !l.note && l.day.slice(0, 7) === thisMonth).length; const ep = d?.episode; const due = ep && !isOutreach(ep.stage) ? ep.next_contact_due : null;
   // One solid button in view: the band has it when a contact is due now or every try is made.
-  const ctx = useContactContext(id, isOutreach(ep?.stage)).data; const bandLeads = Boolean(d && ((due && due <= d.today && ep?.stage === 'enrolled') || (isOutreach(ep?.stage) && ((ctx?.nextAttemptOn && ctx.nextAttemptOn <= d.today) || ctx?.unableToReach.eligible) && ctx?.unableToReach.review?.status !== 'pending')));
+  const bandLeads = Boolean(d && ((due && due <= d.today && ep?.stage === 'enrolled') || (isOutreach(ep?.stage) && ((ctx?.nextAttemptOn && ctx.nextAttemptOn <= d.today) || ctx?.unableToReach.eligible) && ctx?.unableToReach.review?.status !== 'pending')));
   const failed = attempts.error ?? notes.error; const chips: Array<{ key: Kind; label: string }> = [{ key: 'all', label: 'All' }, { key: 'reached', label: 'Reached' }, { key: 'missed', label: 'Not reached' }, { key: 'notes', label: 'Without a note' }];
   let body: ReactNode;
   if (attempts.isLoading || notes.isLoading) body = <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
