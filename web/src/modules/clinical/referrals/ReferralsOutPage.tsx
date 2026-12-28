@@ -1,6 +1,6 @@
 // Outgoing referrals for the whole agency: a work queue split by state, with a board by status.
 import { FilterFold } from '../../../platform/Views';
-import { EnteredInError } from '../../../platform/EnteredInError';
+import { useEnteredInError } from '../../../platform/EnteredInError';
 import { Input, Select } from 'antd';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
@@ -20,6 +20,7 @@ import { ReferralBoard, ReferralTable } from './ReferralViews';
 const VIEWS = ['open', 'overdue', 'stale', 'draft', 'board', 'closed'] as const; type View = (typeof VIEWS)[number]; type Path = 'own' | 'plan';
 const EMPTY: Record<View, string> = { open: 'No open referrals', overdue: 'No overdue follow-ups', stale: 'No referrals awaiting updates', draft: 'No drafts', board: '', closed: 'No closed referrals' };
 export function ReferralsOutPage() {
+  const inError = useEnteredInError('referral_out');
   const { can, picklist } = useMeta(); const phone = useSize() === 'phone'; const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const view = (VIEWS as readonly string[]).includes(params.get('tab') ?? '') ? params.get('tab') as View : 'open';
   // Links elsewhere start one for a member (?new=1&member=&episode=). Older links opened one here (?open=).
   const creating = params.get('new') === '1'; const forMember = params.get('member'); const member = useRecord('member', creating && forMember ? forMember : undefined); const set = (k: string, v: string | null) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }); };
@@ -32,7 +33,8 @@ export function ReferralsOutPage() {
   return (
     <Page cards className={phone ? 'ss-list ls-led' : undefined}>
       <ViewHead title="Outgoing referrals" value={view} onChange={(k) => set('tab', k === 'open' ? null : k)} views={[{ ...tab('open', 'Open', c?.open), title: 'Open referrals' }, tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), { ...tab('closed', 'Closed'), title: 'Closed cases' }]}
-        actions={<><MoreActions items={[]}><EnteredInError object="referral_out" /></MoreActions>{can('referral_out.create') && <NewButton words="New referral" onClick={() => set('new', '1')} />}</>} />
+        actions={<>{inError.items.length > 0 && <MoreActions items={inError.items} />}{can('referral_out.create') && <NewButton words="New referral" onClick={() => set('new', '1')} />}</>} />
+      {inError.modal}
       <Panel>
       <div className="ss-list-toolbar">
         <Input className="cr-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />

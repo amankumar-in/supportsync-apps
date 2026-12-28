@@ -50,10 +50,10 @@ registerListLook('opportunity', {
   search: 'Opportunity name', useViews: noViews, usePicks: noPicks, columns: columnsOf('opportunity'), own: NEXT, useOwn: useNextOf(useDealNext),
   chips: [{ view: 'open', label: 'In progress', none: 'No open opportunities' }, { view: 'overdue', label: 'Past close date', late: true, none: 'Nothing is past its close date' }, { view: 'closing', label: 'Closing this month', none: 'Nothing closes this month' }, { view: 'all', label: 'All opportunities' }],
   first: () => 'open',
-  under: (r, own) => <Under stands={<Picked object="opportunity" field="stage" value={r.stage} />} line={own('next')} />,
+  under: (r, own) => <><Under line={own('next')} /><Under line={<Picked object="opportunity" field="stage" value={r.stage} />} /></>,
 });
 registerListLook('campaign', {
   search: 'Campaign name', useViews: noViews, usePicks: noPicks, columns: columnsOf('campaign'), own: [], useOwn: noOwn,
   chips: [{ view: 'all', label: 'All campaigns', none: 'No campaigns yet' }, { view: 'mine', label: 'Mine', none: 'No campaign of yours' }],
-  under: (r) => <Under stands={<Picked object="campaign" field="status" value={r.status} />} line={<Picked object="campaign" field="type" value={r.type} />} />,
+  under: (r) => <Under stands={<Picked object="campaign" field="status" value={r.status} />} line={r.type ? <Picked object="campaign" field="type" value={r.type} /> : 'Type not set'} />,
 });

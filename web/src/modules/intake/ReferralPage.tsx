@@ -6,7 +6,8 @@ import { awayItem, useAiAway } from '../ai/AiButton';
 import { useAiButtons, WriteWithAi } from '../ai/WriteWithAi';
 import { ReadText } from './ReadText';
 import { RecordBack } from '../../platform/RecordBack';
-import { Columns, Fold, Head, MoreActions, Notice, Page, Panel } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { Columns, Facts, Fold, Head, MoreActions, Notice, Page, Panel } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
 import { LinkOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -84,6 +85,7 @@ export function ReferralPage() {
   const q = useQuery({ queryKey: ['intake', 'referral', id], queryFn: () => api<Detail>(`/api/intake/referrals/${id}`) });
   const [form] = Form.useForm(); const programs = useProgramNames(); const chosen = Form.useWatch('program_id', form) as string | undefined; const services = programs.data?.programs.find((p) => p.id === (chosen ?? q.data?.referral.program_id))?.services ?? [];
   const [dirty, setDirty] = useState(false); const aiOn = useAiButtons(); const aiAway = useAiAway(); const [reading, setReading] = useState(false);
+  const phone = useSize() === 'phone';
   const [params, setParams] = useSearchParams();
   const step = params.has('step') ? Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step')) || 0)) : null;
   const goStep = (n: number | null) => setParams(n === null ? {} : { step: String(n) }, { replace: true });
@@ -142,10 +144,10 @@ export function ReferralPage() {
         : { why: 'No member is linked yet', then: 'Record the first name, last name and date of birth. The member is created from them.', label: 'Link member', run: link };
   // The plan's answer comes first once the referral is decided; while it is being worked, what was referred comes first.
   const told = r.direction !== 'out' && step === null && <Panel><StatusHistory referralId={id} memberId={d.member?.id ?? null} /></Panel>;
-  const facts = [`${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
+  const facts = [r.status === 'declined' && r.decline_reason ? `Why not taken on: ${String(r.decline_reason).replace(/\.\s*$/, '')}` : '', `${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
     `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'no one'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'no one'}`,
     r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
-    r.status === 'declined' && r.decline_reason ? `Decline reason: ${String(r.decline_reason)}` : ''].filter(Boolean).join(' · ');
+  ].filter(Boolean).join(' · ');
   const items = editable ? [
     !r.acknowledged_at && r.owner_id === meta?.user.id && ['new', 'in_review'].includes(String(r.status)) && { key: 'claim', label: 'Acknowledge', onClick: () => void act('Acknowledged', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
@@ -165,12 +167,12 @@ export function ReferralPage() {
     <Page cards className="ri-detail">
       <RecordBack object="referral" record={r} to="/referrals" label="Referral inbox" />
       <Head title={(() => { const who = [r.person_first_name, r.person_last_name].filter(Boolean).join(' '); return who ? `Referral for ${who}` : 'Referral, name not provided'; })()} tab="Referral"
-        status={<><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}</>}
+        status={<><Tag color={status?.color ?? 'default'} variant="filled">{r.status === 'converted' ? 'Accepted by us' : r.status === 'declined' ? 'Not taken on by us' : status?.label ?? String(r.status)}</Tag>{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}</>}
         about={<>{facts}{r.status === 'duplicate' && r.duplicate_of_id ? <> · <Link to={`/referrals/${String(r.duplicate_of_id)}`}>Earlier referral</Link></> : null}</>}
         actions={<>
           {!editable && items.length > 0 && <MoreActions items={items} />}
           {editable && <MoreActions items={items}><Button onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button></MoreActions>}
-          {editable && before && <Button type={dirty ? 'default' : 'primary'} disabled={dirty} loading={busy} onClick={before.run}>{before.label}</Button>}
+          {editable && before && !phone && <Button type={dirty ? 'default' : 'primary'} disabled={dirty} loading={busy} onClick={before.run}>{before.label}</Button>}
           {editable && !before && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
           <SendReferrerStatus referralId={id} updated={r.updated_at} />
           {['declined', 'waitlisted', 'accepted'].includes(String(r.status)) && d.member && can('document.create') && <Button onClick={() => setLetter(true)}>Notice letter</Button>}
@@ -183,7 +185,7 @@ export function ReferralPage() {
       {onward && d.member && <NewReferralDrawer open member={d.member} from={{ referralId: id, reason: r.reason ? String(r.reason) : null }} onClose={() => setOnward(false)} />}
       <Notice of={[
         editable && d.missing.length > 0 && { tone: 'warn', title: `${d.missing.length} required ${d.missing.length === 1 ? 'item is' : 'items are'} missing`, why: 'Each one is marked on its field.' },
-        before && { tone: 'info', title: before.why, why: before.then },
+        before && { tone: 'info', title: before.why, why: before.then, action: phone && <Button type={dirty ? 'default' : 'primary'} disabled={dirty} loading={busy} onClick={before.run}>{before.label}</Button> },
       ]} />
 
       <Columns side={<div className="ri-side">
@@ -212,7 +214,8 @@ export function ReferralPage() {
             </Panel>
           )}
           <Panel title="Deadlines">
-            <Descriptions size="small" column={1} items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => ({ key: k, label: field('referral', k)!.label, children: r[k] ? <><FieldValue field={field('referral', k)!} record={r} />{k === 'acknowledge_by' && d.ackSource && <Typography.Text type="secondary" className="ri-small"> {d.ackSource}</Typography.Text>}</> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text> }))} />
+            <Facts items={['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'opened_at', 'escalated_at'].filter((k) => field('referral', k)).map((k) => [k === 'decision_due' ? 'Our decision due' : k === 'decided_at' ? 'We decided' : field('referral', k)!.label,
+              r[k] ? <><FieldValue field={field('referral', k)!} record={r} />{k === 'acknowledge_by' && d.ackSource && <Typography.Text type="secondary" className="ri-small"> {d.ackSource}</Typography.Text>}</> : <Typography.Text type="secondary">{k === 'acknowledge_by' ? 'No deadline set on the payer' : k === 'decision_due' ? 'Not set' : '—'}</Typography.Text>])} />
             {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
           </Panel>
           <Panel title="As received">

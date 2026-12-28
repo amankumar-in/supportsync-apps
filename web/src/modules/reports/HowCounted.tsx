@@ -10,7 +10,7 @@ import type { ReportDefinition } from './api';
 
 interface Part { label: string; only: string[] }
 /** A count under another name than the records it is made from says both, or "1 Member" beside "Counts: Episodes" reads like two things. */
-const counted = (m: { label: string; what: string }) => (m.label !== m.what && m.label.toLowerCase().startsWith('member') ? `${m.label}. A member with more than one ${m.what.toLowerCase().replace(/s$/, '')} is counted once for each.` : m.what);
+const counted = (m: { label: string; what: string }) => (m.label !== m.what && m.label.toLowerCase().startsWith('member') ? `Each member’s ${m.what.toLowerCase()}. A member with two of them counts twice.` : m.what);
 
 export interface Counted { id: string; label: string; what: string; only: string[]; top?: Part; out_of?: Part; metric?: { key: string; name: string; version: number; basis: string; basis_label: string; source: string | null; means: string; newer: boolean } }
 export interface HowCountedAnswer { records: string; only: string[]; logic: string | null; measures: Counted[]; period: string | null; left_out: string[]; readers: string }
@@ -19,7 +19,7 @@ const list = (items: string[]) => (items.length === 1 ? items[0] : <ul className
 const part = (p: Part) => <>{p.label}{p.only.length > 0 && <small className="l-quiet l-block l-small">Only {p.only.join('; ')}</small>}</>;
 
 /** A heading over plain lines: a column of labels beside values reads like a query and squeezes the words. */
-const Said = ({ head, children }: { head: string; children: ReactNode }) => <div className="ss-gap-bottom"><b className="l-block">{head}</b>{children}</div>;
+const Said = ({ head, children }: { head: string; children: ReactNode }) => <div className="l-grid l-g8 ss-gap-bottom"><b>{head}</b><div>{children}</div></div>;
 
 /** The body, also on the page of a released copy. */
 export function HowCountedBody({ how, said }: { how: HowCountedAnswer; /** What it counts stands above already, in words. */ said?: boolean }) {
@@ -28,7 +28,7 @@ export function HowCountedBody({ how, said }: { how: HowCountedAnswer; /** What 
   return (
     <>
       {one ? (!said && <Said head="What is counted">{counted(one)}</Said>) : <Said head="Looks at">{how.records}</Said>}
-      {only.length > 0 && <Said head="Only records where">{list(only)}</Said>}
+      {only.length > (said ? 1 : 0) && <Said head="Only records where">{list(only)}</Said>}
       {how.logic && <p>{how.logic === 'any' ? 'A record needs to match one of these.' : `These are combined as ${how.logic}.`}</p>}
       {how.period && <Said head="Period">By {how.period.toLowerCase()}</Said>}
       {how.left_out.length > 0 && <Said head="Not counted">{list(how.left_out)}</Said>}
@@ -41,7 +41,8 @@ export function HowCountedBody({ how, said }: { how: HowCountedAnswer; /** What 
           {m.metric && <p className="l-quiet l-small">{m.metric.source ? `Source: ${m.metric.source}. ` : ''}Version {m.metric.version}{m.metric.newer ? ', a newer one exists' : ''}.</p>}
         </Section>
       ))}
-      <p className="l-quiet l-small">{how.readers}. {metric?.source && `Source: ${metric.source}. `}{by}</p>
+      {(metric?.source || by) && <p className="l-quiet l-small">{metric?.source && `Source: ${metric.source}. `}{by}</p>}
+      <p className="l-quiet l-small">{how.readers}.</p>
     </>
   );
 }

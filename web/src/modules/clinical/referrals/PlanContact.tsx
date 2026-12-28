@@ -19,10 +19,10 @@ const methodOf = (v: string | null) => METHODS.find((m) => m.value === v)?.label
 export type PlanAsk = 'answer' | 'inquiry' | 'notice' | { inquiry: PlanLine };
 const DUTY: Record<PlanDuty['state'], [Tone, string]> = { done: ['good', 'Received'], waiting: ['none', 'Expected'], overdue: ['warn', 'Overdue at the plan'], later: ['none', 'After closing'] };
 
-export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'Health plan' }: { duties: PlanDuty[]; lines: PlanLine[]; confirmed: boolean; notice?: { how: string | null; confirmed: boolean } | null; onAsk?: (ask: PlanAsk) => void; title?: string }) {
+export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'Health plan’s decision' }: { duties: PlanDuty[]; lines: PlanLine[]; confirmed: boolean; notice?: { how: string | null; confirmed: boolean } | null; onAsk?: (ask: PlanAsk) => void; title?: string }) {
   const label = usePickLabel(); const source = duties[0]?.source;
   return (
-    <Section title={title} extra={onAsk && <span className="bl-row"><MoreActions label="Record contact with the plan" items={[{ key: 'n', label: 'Record notice', onClick: () => onAsk('notice') }]}><Button data-saves onClick={() => onAsk('inquiry')}>Record inquiry</Button><Button data-saves onClick={() => onAsk('answer')}>Record decision</Button></MoreActions></span>}>
+    <Section title={title} extra={onAsk && <span className="bl-row"><MoreActions label="Record contact with the plan" items={[{ key: 'i', label: 'Record inquiry', onClick: () => onAsk('inquiry') }, { key: 'n', label: 'Record notice', onClick: () => onAsk('notice') }]}><Button data-saves onClick={() => onAsk('answer')}>Record plan’s decision</Button></MoreActions></span>}>
       {duties.length > 0 && <ul className="cr-lines">{duties.map((d) => <li key={d.key}><div><b>{d.label}</b><small>{d.note}</small></div><span className="cr-when">{d.due && d.state !== 'done' && `Expected from the plan by ${formatDate(d.due)}`}</span><Status tone={DUTY[d.state][0]}>{DUTY[d.state][1]}</Status></li>)}</ul>}
       {lines.length > 0 && <ul className="cr-lines">{lines.map((l) => (
         <li key={l.id}>

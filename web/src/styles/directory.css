@@ -5,6 +5,7 @@
 .rd-zip { flex: 0 0 9rem; }
 .rd-miles { flex: 0 0 10rem; }
 .rd-member { flex: 1 1 12rem; max-width: 16rem; }
+:root:root .rd-toolbar span.ant-input-affix-wrapper { border: 1px solid var(--ant-color-border); background: var(--ss-surface-raised); } /* own: search, ZIP code and the lists of one bar look alike */
 .rd-chips { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-12); }
 .rd-filters { width: min(22rem, 80vw); }
 .rd-ticks { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-12); }
@@ -30,6 +31,7 @@
 .rd-names text { fill: var(--ant-color-text-tertiary); pointer-events: none; user-select: none; }
 .rd-mark circle { fill: var(--ss-ink); stroke: var(--ss-surface); }
 .rd-mark text { fill: var(--ss-surface); font-weight: var(--ss-weight-strong); pointer-events: none; user-select: none; }
+.rd-mark text.rd-place { fill: var(--ss-ink); }
 .rd-mark[role="button"] { cursor: pointer; outline: none; }
 .rd-mark.is-on circle, .rd-mark[role="button"]:hover circle, .rd-mark:focus-visible circle { fill: var(--ss-coral); }
 .rd-here circle { fill: var(--ant-color-primary); }

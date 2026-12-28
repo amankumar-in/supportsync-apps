@@ -71,4 +71,6 @@
 .ri-detail .pg-panel:has(> .pg-panel-body:empty) { display: none; }
 .ri-detail .ri-warn > header h2 { color: var(--ss-warn); }
 .ri-detail .ri-side { display: contents; }
+.ri-detail.ri-detail > .pg-notice { margin-bottom: var(--ss-16); }
+.ri-detail .pg-panel .pg-section + .pg-section { margin-top: var(--ss-32); }
 .ri-detail :is(.ri-left, .ri-form) { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-24); align-content: start; }

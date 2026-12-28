@@ -12,6 +12,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Facts, Nothing, Section, Status } from '../../ui/Page';
 import type { ReportDefinition } from './api';
+import { useSize } from '../../ui/size';
 import { HowCountedBody, type HowCountedAnswer } from './HowCounted';
 
 export interface MetricRow { key: string; name: string; area: string; object: string; means: string; version: number; basis: 'law' | 'plan' | 'product' | 'agency'; basis_label: string; source: string | null; how: HowCountedAnswer; definition: ReportDefinition; may_open: boolean; sees_all: boolean }
@@ -22,9 +23,11 @@ function MetricPanel({ metric, onClose }: { metric: MetricRow | null; onClose: (
   const { message, modal } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const { can } = useMeta(); const own = metric?.key.startsWith('agency_') ?? false;
   const versions = useQuery({ queryKey: ['reports', 'metric-versions', metric?.key], queryFn: () => act<{ versions: Array<{ version: number; note: string | null; saved_by_name: string | null; saved_at: string }> }>('show_metric_versions', { key: metric!.key }), enabled: own });
   const retire = () => void modal.confirm({ title: `Retire “${metric!.name}”?`, content: 'Reports that use it keep their numbers. It can’t be chosen for new reports.', okText: 'Retire metric', onOk: async () => { try { await act('retire_metric', { key: metric!.key, retired: true }); void message.success('Metric retired'); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); } catch (error) { void message.error((error as Error).message); } } });
+  const phone = useSize() === 'phone';
+  const use = metric?.may_open && can('reports.build') && <Button type="primary" onClick={() => navigate(`/reports/new?metric=${metric.key}`)}>Use in a new report</Button>;
   return (
-    <Drawer open={Boolean(metric)} onClose={onClose} size={480} title={metric?.name} destroyOnHidden extra={metric?.may_open && can('reports.build') && <Button type="primary" onClick={() => navigate(`/reports/new?metric=${metric.key}`)}>Use in a new report</Button>} footer={own && can('setup.customize') ? <Button danger type="text" onClick={retire}>Retire metric</Button> : undefined}>
-      {metric && <><p className="rp-means">{metric.means}</p><HowCountedBody how={metric.how} said /></>}
+    <Drawer open={Boolean(metric)} onClose={onClose} size={480} title={metric?.name} destroyOnHidden extra={!phone && use} footer={own && can('setup.customize') ? <Button danger type="text" onClick={retire}>Retire metric</Button> : undefined}>
+      {metric && <><p className="rp-means">{metric.means}</p><HowCountedBody how={metric.how} said />{phone && use}</>}
       {own && (versions.data?.versions.length ?? 0) > 1 && <Section title="Versions"><Facts items={versions.data!.versions.map((v) => [`Version ${v.version}`, `${v.saved_by_name ?? ''}, ${formatDateTime(v.saved_at)}${v.note ? `. ${v.note}` : ''}`])} /></Section>}
     </Drawer>
   );
