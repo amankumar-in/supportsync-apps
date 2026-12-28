@@ -15,11 +15,11 @@ import type { FieldDef, RecordRow } from '../../lib/types';
 import { FieldInput, UserInput } from '../../platform/FieldInput';
 import { editableFields, formatRules, isNeeded, RecordForm, startValues } from '../../platform/RecordForm';
 import { Picks } from '../../ui/Cards';
-import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Notice } from '../../ui/Page';
 import { ScanCardButton } from '../cards/ScanCardButton';
 import { usePlans } from './list-look';
+import { ProgramPicks } from './OpenCase';
 
 const FIRST = ['first_name', 'last_name', 'date_of_birth', 'phone']; const MATCHED = ['first_name', 'last_name', 'date_of_birth', 'cin', 'phone'];
 type Next = 'case' | 'only'; interface Match { id: string; name: string; reasons: string[] }
@@ -71,7 +71,7 @@ export function NewMember({ open, onClose }: { open: boolean; onClose: () => voi
   const close = () => { if (made) { onClose(); void navigate(memberAddress(made.member.id)); } else if (dirty) setLeaving(true); else onClose(); };
 
   const field = (f: FieldDef) => <Form.Item key={f.key} name={f.key} label={f.key === 'cin' ? 'Medi-Cal ID' : f.key === 'phone' ? 'Phone' : f.label} rules={[...(isNeeded(f, values, null) ? [{ required: true, message: isRequired(f.label) }] : []), ...formatRules(f)]} validateDebounce={formatRules(f).length ? 700 : undefined}><FieldInput field={f} /></Form.Item>;
-  const programName = (p: RecordRow) => String(p._name ?? ''); const program = programs.length <= 4 ? <Choose options={programs.map((p) => ({ value: p.id, label: programName(p) }))} /> : <FieldInput field={{ key: '_program', label: 'Program', type: 'lookup', ref: 'program' }} />;
+ 
   const footer = leaving ? (
     <div className="ss-drawer-footer is-leaving" role="alertdialog" aria-label="Unsaved changes">
       <b>Unsaved changes</b><Button danger onClick={() => { draft.drop(); setDirty(false); onClose(); }}>Discard</Button><Button data-saves onClick={() => { void draft.flush(); void message.success('Kept for later'); onClose(); }}>Save for later</Button><Button type="primary" autoFocus onClick={() => setLeaving(false)}>Keep editing</Button>
@@ -103,7 +103,7 @@ export function NewMember({ open, onClose }: { open: boolean; onClose: () => voi
             <h3 id="mn-next">What comes next?</h3>
             <Form.Item name="_next" noStyle><NextPicks /></Form.Item>
             {next === 'case' && <div className="mn-two">
-              <Form.Item name="_program" label="Program" className="mn-whole" rules={[{ required: true, message: isRequired('Program') }]}>{program}</Form.Item>
+              <Form.Item name="_program" label="Program" className="mn-whole" rules={[{ required: true, message: isRequired('Program') }]}><ProgramPicks programs={programs} /></Form.Item>
               <Form.Item name="_manager" label="Care manager"><UserInput members /></Form.Item>
             </div>}
           </section>}
