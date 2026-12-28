@@ -11,7 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { LookupInput } from '../../../platform/FieldInput';
 import { FilterLines, ListHead, ListSearch, ListViews } from '../../../ui/ListBar';
-import { MoreActions, Nothing, Page, Status } from '../../../ui/Page';
+import { MoreActions, Notice, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
 import { SigningReport } from './ReportsPage';
@@ -106,7 +106,7 @@ export function SigningInboxPage() {
         </>}
       </ListHead>
       {error ? <Nothing title="Signature requests could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : report ? <SigningReport /> : match(rows[tab]).length ? (
-        <div className="dx-sheet">{one && tab !== 'mine' && (tab === 'waiting' || tab === 'all') && <p className="dt-none">{one.nothing_went ? <span>{tab === 'all' ? 'No message was sent for any request below.' : 'No message was sent for any of these.'}</span> : <><RequestStatus value={one.status} /> {tab === 'all' ? 'Every request below' : 'All of these'}</>}</p>}<DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} /></div>
+        <div className="dx-sheet">{one && tab !== 'mine' && (tab === 'waiting' || tab === 'all') && (one.nothing_went ? <Notice of={[{ tone: 'warn', title: tab === 'all' ? 'No signer below has been notified' : 'These signers have not been notified', why: 'Open a request to sign in person, on paper or on the member website.' }]} /> : <p className="dt-none"><RequestStatus value={one.status} /> {tab === 'all' ? 'Every request below' : 'All of these'}</p>)}<DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} /></div>
       ) : <Nothing title={q || member || basis ? 'No results' : empty[tab]} />}
       {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}
       <SignDrawer url={signing?.url ?? null} title={signing?.title ?? ''} onClose={() => { setSigning(null); void refetch(); }} />

@@ -61,9 +61,7 @@ export function TemplatesPage() {
   // The list says a status only where it is not the usual one.
   const statusOf = (r: Row) => { const consent = forms.data?.forms.find((f) => f.key === r.id); if (consent?.active && !consent.ready) return <Status tone="warn">Not ready</Status>; return r.status === 'active' ? null : <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>; };
   const lacks = (r: Row) => r.status !== 'retired' && (r.kind === 'signable' ? !r.lawyer_approval : approvalOf(r)?.tone === 'warn');
-  // Where most are not approved, the list says so once and marks the few that are.
-  const lacking = rows.filter(lacks).length; const most = rows.length > 1 && lacking * 2 > rows.length;
-  const needs = (r: Row) => (r.status === 'retired' ? null : most ? (lacks(r) || !approvalOf(r) ? null : <Status tone="good">Approved</Status>) : lacks(r) ? <Status tone="warn">Not approved</Status> : null);
+  const needs = (r: Row) => (r.status === 'retired' || !approvalOf(r) ? null : lacks(r) ? <Status tone="none">Not approved</Status> : <Status tone="good">Approved</Status>);
   const marked = rows.some((r) => statusOf(r) || needs(r));
   return (
     <Page cards className="ss-list ls-led dt-inbox">
@@ -75,13 +73,13 @@ export function TemplatesPage() {
       {q.isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : q.error ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />
         : !q.data!.length ? <Nothing title="No templates" action={can('setup.customize') ? <Button onClick={() => void starter()}>Add example templates</Button> : undefined} />
         : !rows.length ? <Nothing title="No results" /> : (
-          <div className="dx-sheet">{most && <p className="dt-none">{lacking === rows.length ? 'No template here is approved for real members yet.' : `${lacking} of ${rows.length} are not approved for real members yet.`}</p>}<DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={phone ? [
+          <div className="dx-sheet"><DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={phone ? [
             { title: 'Template', render: (_, r) => <div className="sg-name"><b>{r.name}</b><span className="sg-line"><small>{[KINDS.find((k) => k.value === r.kind)?.label, r.folder].filter(Boolean).join(' · ')}</small>{statusOf(r)}{needs(r)}</span></div> },
           ] : [
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             ...(folders.length ? [{ title: 'Folder', render: (_: unknown, r: Row) => r.folder }] : []),
             ...(kind ? [] : [{ title: 'Type', render: (_: unknown, r: Row) => KINDS.find((k) => k.value === r.kind)?.label }]),
-            ...(marked ? [{ title: 'Status', render: (_: unknown, r: Row) => <span className="sg-line">{statusOf(r)}{needs(r)}</span> }] : []),
+            ...(marked ? [{ title: 'Approval', render: (_: unknown, r: Row) => <span className="sg-line">{statusOf(r)}{needs(r)}</span> }] : []),
             ...(rows.some((r) => sharedWith(r) !== 'Everyone') ? [{ title: 'Shared with', render: (_: unknown, r: Row) => sharedWith(r) }] : []),
             { title: 'Times used', align: 'right', render: (_, r) => r.times_used ?? 0 },
             { title: 'Changed', render: (_, r) => formatDate(r.updated_at) },

@@ -129,7 +129,7 @@ export function TemplatePage() {
 
   return (
     <Page cards parts>
-      <Head back={{ to: '/documents/templates', label: 'Templates' }} title={t.name} status={<><Status tone={status.tone}>{status.label}</Status>{approval && !unapproved && ' '}{approval && !unapproved && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${count(t.placed_fields.length, 'field')} placed` : ''}`}
+      <Head back={{ to: '/documents/templates', label: 'Templates' }} title={t.name} status={<>{!(unapproved && t.status === 'active') && <Status tone={status.tone}>{status.label}</Status>}{approval && !unapproved && ' '}{approval && !unapproved && <Status tone={approval.tone}>{approval.label}</Status>}</>} about={`${KINDS.find((k) => k.value === t.kind)?.label} · Version ${t.version}${t.placed_fields?.length ? ` · ${count(t.placed_fields.length, 'field')} placed` : ''}`}
         actions={editable ? (
           <>
             <Dropdown trigger={['click']} menu={{ items: [
@@ -143,7 +143,7 @@ export function TemplatePage() {
             {beside && next && !dirty ? <Button type="primary" onClick={() => setPublishing(true)}>Publish</Button> : t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : dirty && <Button type="primary" loading={busy} onClick={() => void save(draft, beside ? 'Draft saved' : 'Template saved')}>{beside ? 'Save draft' : 'Save template'}</Button>}
           </>
         ) : <MoreActions items={[historyItem('document_template', id!)]} />} />
-      <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }, unapproved && { tone: 'warn', title: next ? 'This draft is not approved for real members' : 'Not approved for real members', action: can('setup.customize') ? <Button data-saves onClick={() => setApproving(true)}>Approve</Button> : undefined }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }, unapproved && { tone: 'warn', title: next ? 'This draft is not approved for real members' : 'Not approved for real members', action: can('setup.customize') ? <Button data-saves type={t.status === 'active' && !next ? 'primary' : 'default'} onClick={() => setApproving(true)}>Approve</Button> : undefined }]} />
       {approving && <ApproveTemplate template={{ template_id: t.id, name: t.name, language: t.language ?? 'English', can_approve: true }} draft={Boolean(next)} onClose={(done) => { setApproving(false); if (done) void refreshAll(); }} />}
       {t.kind === 'pdf_form' ? <Mapping template={t} groups={fields.data ?? []} editable={editable} onBlank={(blank) => void save({ blank_document_id: blank }, 'Form chosen')} onChange={(mapping) => set({ mapping })} /> : (
         <Columns side={(

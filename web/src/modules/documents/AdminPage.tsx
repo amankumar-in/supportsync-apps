@@ -32,8 +32,8 @@ const CHARTS = [{ key: 'member', label: 'Folder for members' }, { key: 'organiza
 const COLORS = ['blue', 'green', 'gold', 'orange', 'red', 'purple', 'cyan'].map((v) => ({ value: v, label: v === 'cyan' ? 'Teal' : v === 'gold' ? 'Yellow' : v.charAt(0).toUpperCase() + v.slice(1) }));
 
 /** A setting that is on or off: its words and the switch on one line. */
-const Toggle = ({ name, label }: { name: string; label: string }) => (
-  <div className="dx-toggle"><span>{label}</span><Form.Item name={name} valuePropName="checked" noStyle><Switch aria-label={label} /></Form.Item></div>
+const Toggle = ({ name, label, note }: { name: string; label: string; note?: string }) => (
+  <div className="dx-toggle"><span>{label}{note && <small className="dx-note">{note}</small>}</span><Form.Item name={name} valuePropName="checked" noStyle><Switch aria-label={label} /></Form.Item></div>
 );
 
 export function DocumentAdminPage() {
@@ -67,10 +67,10 @@ export function DocumentAdminPage() {
             await act('update_library_settings', v);
           }, 'Settings saved')}>
             <Section title="Sharing">
-              <Toggle name="public_links" label="Public links (never for member documents)" />
-              <Toggle name="guest_links" label="Email invitations to outside people (never for member documents)" />
-              <Form.Item name="share_domains" label="Allowed email domains" extra="With a domain here, links for anyone stop working." rules={[{ validator: (_, v: string[] | undefined) => ((v ?? []).every((x) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(x.trim())) ? Promise.resolve() : Promise.reject(new Error('Type a domain such as partner.example.org.'))) }]}><Select mode="tags" tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Any domain" /></Form.Item>
+              <Toggle name="public_links" label="Public links" note="Never for member documents" />
+              <Toggle name="guest_links" label="Email invitations to outside people" note="Never for member documents" />
               <Toggle name="upload_links" label="Upload links for outside people" />
+              <Form.Item name="share_domains" label="Allowed email domains" extra="With a domain here, links for anyone stop working." rules={[{ validator: (_, v: string[] | undefined) => ((v ?? []).every((x) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(x.trim())) ? Promise.resolve() : Promise.reject(new Error('Type a domain such as partner.example.org.'))) }]}><Select mode="tags" tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Any domain" /></Form.Item>
             </Section>
             <Section title="Retention">
               <Form.Item name="trash_days" label="Days in Trash before permanent delete" rules={[{ required: true, message: 'Days in Trash is required.' }]}><InputNumber min={1} max={3650} /></Form.Item>
@@ -90,9 +90,9 @@ export function DocumentAdminPage() {
               {d.categories.map((c) => <li key={c.value}><button type="button" onClick={() => setEditing(c)}><span>{c.label}{note(c) && <small>{note(c)}</small>}</span><Icon name="right" size={16} /></button></li>)}
             </ul>
             <Section title="Tag colors">
-              <Form layout="inline" className="dx-admin-row" onFinish={(v: { tag: string; color: string }) => void run(() => act('set_document_tag_color', v), 'Tag color saved')}>
+              <Form layout="vertical" className="dx-admin-row dx-tag-form" onFinish={(v: { tag: string; color: string }) => void run(() => act('set_document_tag_color', v), 'Tag color saved')}>
                 <Form.Item name="tag" label="Tag" rules={[{ required: true, whitespace: true, message: 'Tag is required.' }]}><Input maxLength={40} /></Form.Item>
-                <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select className="dx-level-pick" options={COLORS} /></Form.Item>
+                <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select className="dx-level-pick" options={COLORS} placeholder="Choose" /></Form.Item>
                 <Button htmlType="submit" loading={busy}>Save color</Button>
               </Form>
               <ul className="dx-people l-list l-grid l-g4">

@@ -161,7 +161,7 @@
 .dx-mk-stamp { font-size: var(--ss-text-document); font-weight: var(--ss-weight-bold); fill: firebrick; }
 /* A dialog's title stands clear of its first field, and the close sign on its line. */
 .dx-dialog .ant-modal-header { margin-bottom: var(--ss-20); }
-.dx-dialog .ant-modal-close { inset-block-start: var(--ss-20); }
+@media (min-width: 601px) { .dx-dialog .ant-modal-close { inset-block-start: var(--ss-20); } }
 .dx-inline.ant-btn { vertical-align: baseline; }
 .dx-actions.dx-start { justify-content: flex-start; }
 .dx-toggle { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-16); max-width: var(--ss-w-560); padding-block: var(--ss-8); }
@@ -275,3 +275,13 @@
 .dx-worth button > span { display: grid; min-width: 0; }
 .dx-worth small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .dx-member-pick .ant-select { width: 100%; }
+
+.dx-admin { max-width: var(--ss-w-560); }
+.dx-note { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dx-tag-form { align-items: end; margin-top: var(--ss-12); }
+.dx-tag-form > .ant-form-item { margin-bottom: 0; }
+.dx-tag-form > button { margin: 0; }
+@media (max-width: 600px) {
+  .dx-sheet > .pg-sums { padding-inline: 0; }
+  .dx-sheet > .pg-sums > dl { grid-template-columns: var(--ss-cols-two); }
+}

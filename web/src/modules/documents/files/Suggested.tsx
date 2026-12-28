@@ -24,7 +24,6 @@ export function Suggested() {
           </li>
         ))}
       </ul>
-      <h2 className="dx-part">Recent</h2>
       {open !== null && <Preview docs={worth} index={open} onIndex={setOpen} onClose={() => setOpen(null)} onDetails={(d) => { setOpen(null); setDetails(d.id); }} />}
       {details && <Details key={details} id={details} folders={[]} onClose={() => setDetails(null)} />}
     </>

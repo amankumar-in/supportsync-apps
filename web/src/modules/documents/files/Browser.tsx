@@ -1,7 +1,7 @@
 // The file browser, modelled on Google Drive: folders first, then files, as a list or a grid with thumbnails, with search
 // and filters, one menu for each row (also on right-click), drag onto folders, and multi-select. The same browser shows
 // the Documents workspace and the files of one record (a member, a referral, a case).
-import { App, Button, Checkbox, Dropdown, Form, Input, Modal, Popover, Segmented, Select, Tag, TreeSelect, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Grid, Input, Modal, Popover, Segmented, Select, Tag, TreeSelect, type MenuProps } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
@@ -288,6 +288,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
 
   const sorted = (key: string) => ({ key, sorter: true, sortOrder: sort.key === key ? (sort.dir === 'asc' ? 'ascend' as const : 'descend' as const) : null });
   const file = (draw: (d: FileItem) => ReactNode) => (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? draw(row) : null);
+  const wide = Grid.useBreakpoint().xxl;
   const columns: ColumnsType<BrowserRow> = [
     { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
     ...(compact ? [
@@ -298,10 +299,11 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(compact ? [{ title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }] : [
       { title: 'Member', key: 'member', width: 180, render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
       { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
-      { title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d) => personName(d.owner_id ?? d.created_by)) },
+      // Owner, type and size stand only where they fit; the details of a file have them.
+      ...(wide ? [{ title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d: FileItem) => personName(d.owner_id ?? d.created_by)) }] : []),
     ]),
-    ...(compact ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, render: file((d) => fileTypeLabel(d)) }]),
-    { title: 'Size', ...sorted('size'), width: 90, responsive: ['xxl'], render: file((d) => formatBytes(d.size)) },
+    ...(compact || !wide ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, render: file((d) => fileTypeLabel(d)) }]),
+    ...(wide ? [{ title: 'Size', ...sorted('size'), width: 90, render: file((d: FileItem) => formatBytes(d.size)) }] : []),
     { title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 48, align: 'right', render: (_, row) => more(row) },
   ];
 

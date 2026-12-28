@@ -96,7 +96,7 @@ export function DocumentsPage() {
             {usage && (
               <div className="dx-usage">
                 <small>{formatBytes(usage.bytes)} used · {count(usage.documents, 'document')}</small>
-                {overview.data && !overview.data.limits.scanner.connected && <Status tone="warn">No virus scanner</Status>}
+                {can('setup.customize') && overview.data && !overview.data.limits.scanner.connected && <Status tone="warn">No virus scanner</Status>}
               </div>
             )}
           </nav>

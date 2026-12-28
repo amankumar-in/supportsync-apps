@@ -187,7 +187,9 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
                   <span className={`ss-sig-dot ss-sig-c${index % 6}`} aria-hidden />
                   <span className="sg-name">
                     <b>{s.name}</b>
-                    <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email].filter(Boolean).join(' · ')}{s.phone ? <> · <span className="ss-keep">{formatPhone(s.phone)}</span></> : null}</small>
+                    <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship].filter(Boolean).join(' · ')}</small>
+                    {s.email && <small>{s.email}</small>}
+                    {s.phone && <small>{formatPhone(s.phone)}</small>}
                     {s.typed_other && <small><Status tone="warn">Another name typed</Status> {s.typed_other}</small>}
                     {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.visit ? ', during a video visit' : s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}{s.proof ? ` · ${s.proof}` : ''}</small>}
                     {!s.signed_at && s.viewed_at && <small>Opened {formatDateTime(s.viewed_at)}</small>}
@@ -227,7 +229,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             <Button data-saves className="ss-gap-top" disabled={!save.length} loading={busy === 'offers'} onClick={() => void run('offers', async () => { await post('/offers', { field_ids: save }); setSave([]); done('Saved to the record'); })}>Save to record</Button>
           </Section>
         )}
-        <Fold title="History" summary={last ? `${last.label} · ${formatDateTime(last.at)}` : 'Nothing yet'}>
+        <Fold title="History" summary={last ? `${last.label} · ${formatDate(last.at)}` : 'Nothing yet'}>
           <ol className="sg-history">
             {detail.events.map((e) => <li key={e.hash}><b>{e.label}</b> · {e.who}{e.detail ? <small>{e.detail}</small> : null}<small>{formatDateTime(e.at)} · <span className="ss-sig-hash">{e.hash.slice(0, 12)}</span></small></li>)}
           </ol>

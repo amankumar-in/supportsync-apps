@@ -275,7 +275,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   return (
     <Page cards parts className="sg-page">
       <Head title={correcting ? 'Correct fields' : request.title} tab="Signature request" back={correcting ? { label: 'Request', onBack: onClose } : { to: '/documents/signing', label: 'Signature requests' }}
-        status={correcting ? undefined : <Status tone="none">Draft</Status>} about={[request.number, correcting ? request.title : detail.document?.name].filter(Boolean).join(' · ')}
+        status={correcting ? undefined : <Status tone="none">Draft</Status>} about={[request.number, correcting ? request.title : detail.document?.name.startsWith(request.title) ? null : detail.document?.name].filter(Boolean).join(' · ')}
         actions={preview ? <Button type="primary" onClick={() => setPreview(null)}>Close preview</Button> : correcting ? (
           <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save fields</Button></>
         ) : (
@@ -328,7 +328,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
             {/* A phone holds one way to choose a box; a wider screen shows the usual ones, to press or drag. */}
             {!phone && FIRST.map((t) => <Button key={t} draggable onDragStart={(e) => e.dataTransfer.setData('text/field', t)} aria-pressed={tool === t} className={tool === t ? 'is-on' : undefined} onClick={() => setTool(tool === t ? null : t)}>{FIELD_LABEL[t]}</Button>)}
             <Dropdown menu={{ items: paletteMore }} trigger={['click']}><Button className={tool && (phone || !FIRST.includes(tool)) ? 'is-on' : undefined}>{tool && (phone || !FIRST.includes(tool)) ? FIELD_LABEL[tool] : phone ? 'Add field' : 'More fields'} <Icon name="down" size={12} /></Button></Dropdown>
-            <Button onClick={signatureAtEnd}>Signature and date at the end</Button>
+            <Button className={phone ? 'dx-inline' : undefined} onClick={signatureAtEnd}>Signature and date at the end</Button>
             {!correcting && ai && <AiButton loading={suggesting} onClick={() => void suggest()}>Suggest fields</AiButton>}
           </div>
         )}
