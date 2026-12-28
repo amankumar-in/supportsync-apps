@@ -6,8 +6,8 @@
 .ob-stage > .ant-card-body, .ob-flush > .ant-card-body { padding: 0; }
 .ob-stage .ant-table-tbody > tr:last-child > td { border-bottom: 0; }
 .ob-title.is-closed { color: var(--ant-color-text-secondary); }
-.ob-auto-done { color: var(--ant-color-success); font-size: 16px; }
-.ob-open { color: var(--ant-color-text-quaternary); font-size: 16px; }
+.ob-auto-done { color: var(--ant-color-success); font-size: var(--ss-text-section); }
+.ob-open { color: var(--ant-color-text-quaternary); font-size: var(--ss-text-section); }
 .ob-comments { display: grid; gap: 12px; max-width: 760px; }
 .ob-comment { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .ob-list { margin: 0; padding-inline-start: 18px; }

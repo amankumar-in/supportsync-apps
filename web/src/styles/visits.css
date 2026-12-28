@@ -272,7 +272,7 @@ p.vv-late { margin: 0; }
 .vv-board-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ss-ink); }
 .vv-board-pens, .vv-board-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); }
 .vv-board-set { display: flex; align-items: center; gap: var(--ss-4); }
-.vv-board-canvas { width: 100%; max-height: 100%; aspect-ratio: 16 / 9; background: #ffffff; border-radius: var(--ss-radius); touch-action: none; justify-self: center; }
+.vv-board-canvas { width: 100%; max-height: 100%; aspect-ratio: 16 / 9; background: var(--ss-white); border-radius: var(--ss-radius); touch-action: none; justify-self: center; }
 .vv-board-canvas.is-draw { cursor: crosshair; }
 .vv-board-color, .vv-board-width { display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); padding: 0; border: 2px solid transparent; border-radius: var(--ss-radius); background: none; cursor: pointer; }
 .vv-board-color.is-on, .vv-board-width.is-on { border-color: var(--ant-color-primary); }

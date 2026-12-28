@@ -18,12 +18,12 @@
 /* Compare versions */
 .clp-diff-group { display: grid; gap: 8px; }
 .clp-diff-group h5.ant-typography { margin: 8px 0 0; }
-.clp-diff-count { font-weight: 400; font-size: 13px; margin-inline-start: 8px; }
+.clp-diff-count { font-weight: 400; font-size: var(--ss-text-small); margin-inline-start: 8px; }
 .clp-diff-item { padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .clp-diff-removed > .cl-pre { text-decoration: line-through; }
 .clp-diff-rows { display: grid; gap: 6px; margin-top: 6px; }
 .clp-diff-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 8px; }
-.clp-diff-field { font-weight: 550; font-size: 13px; padding-top: 4px; }
+.clp-diff-field { font-weight: 550; font-size: var(--ss-text-small); padding-top: 4px; }
 
 /* Member's printed copy */
 .clp-print-h.ant-typography { margin: 20px 0 8px; }
@@ -35,7 +35,7 @@
 .clp-print-table th, .clp-print-table td { text-align: start; padding: 4px 8px; border-bottom: 1px solid var(--ant-color-border-secondary); overflow-wrap: anywhere; }
 .clp-sign-lines { display: grid; gap: 36px; margin-top: 36px; }
 .clp-sign-line { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; }
-.clp-sign-line span { border-top: 1px solid var(--ant-color-text); padding-top: 4px; font-size: 12px; }
+.clp-sign-line span { border-top: 1px solid var(--ant-color-text); padding-top: 4px; font-size: var(--ss-text-tag); }
 
 @media (max-width: 767px) {
   .clp-form-grid { grid-template-columns: minmax(0, 1fr); }

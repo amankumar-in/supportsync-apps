@@ -24,7 +24,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 ## How a module is built
 1. Read the research workflow and the leading product for it. Name the precedent in a comment at the top of the file.
 2. Put record types in `api/src/objects/<area>.ts`, rules in `api/src/modules/<area>/`, routes in `api/src/routes/<area>.ts`,
-   screens in `web/src/modules/<area>/`, styles in one `web/src/styles/<area>.css`.
+   screens in `web/src/modules/<area>/`.
 3. Connect it (see "One record leads to the next"). A module that only stands beside the others is not finished.
 4. Test the rules with fictional data, walk every screen in a browser at desktop and phone width, then ship.
 
@@ -44,7 +44,11 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - Tabs under the title split one list by state, with the count in the tab. Keep the tab in the address (`?tab=`).
 - Under the tabs stands at most one row of pills: the states of the view (`States` in `platform/Views.tsx`). A second choice about the same list is `Narrow` there, a quiet word that opens, or a filter in the list's bar. Never a second row of pills.
   On a phone a list shows its search and at most one line of filter boxes: three or more filters stand in `FilterFold` there (the one word Filter, with how many are set). A search field has its sign inside, whichever way it is built. Two filter boxes stand side by side there, and a filter beside tabs (`tabBarExtraContent`) takes its own line under them, both by themselves (`styles/app.css`). A history's or log's phone row ends with its time by itself (`stacked` in `platform/DataTable.tsx`).
-- Layout words (`styles/layout.css`): how a box arranges what is in it is said in its class list (`l-flex l-mid l-g8`, `l-grid l-g12`, `l-list`, `l-quiet`, `l-small`, with `ss-gap-top`, `ss-gap-bottom`, `ss-full`). An area's style file holds only what is special to its screen: never a new rule there that a word or a shared part says. Two words that set the same thing never stand on one element. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
+- **The look is defined in one file, `web/src/styles/design.css`**: colors, fonts, eight type sizes, spaces, corners, shadows, columns, cards, the parts
+  every page uses and their states. Ant Design's theme (`theme.ts`) reads its values from there. A page uses these names and shared parts; a value that
+  is missing is added there, for everybody. A style file of an area holds only what no shared part or word can say about where things stand on its screen.
+  `npm run lint` in `web` refuses new values anywhere else; what was there before is counted in `scripts/style-baseline.json`, and the counts only go down.
+- Layout words (`styles/design.css`): how a box arranges what is in it is said in its class list (`l-flex l-mid l-g8`, `l-grid l-g12`, `l-list`, `l-quiet`, `l-small`, with `ss-gap-top`, `ss-gap-bottom`, `ss-full`). An area's style file never holds a new rule there that a word or a shared part says. Two words that set the same thing never stand on one element. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
 - A page that is closed, missing, not loaded or without a connection is `platform/Stopped.tsx` (`StoppedPage` outside an agency), never Ant's `Result` with words of its own. A crash shows an error number that support finds in System health. Whether a record is really not there is `isMissing(error)` (`lib/api.ts`), never a bare 404: a stored file that is gone answers 404 too, and its page shows the server's sentence.
@@ -58,7 +62,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   `/accessibility` is the public statement with the form for reports, answered in the console. `e2e/quality.mjs` checks every page (axe, widths, targets, focus). What stands at the bottom of a page stands at `var(--ss-bottom)`, or the phone's menu covers it.
 - **Home** (`pages/WorkHome.tsx`): the coral band says the day once (a figure beside it is not repeated in its sentence), then every part is a card. On a computer all rows keep the same two columns (the wide one and `--ss-side`), and two cards side by side end at one height:
   what stands beside the list takes its length from `useWaitingLines`. A figure of the agency there is drawn in `pages/AgencyGlance.tsx` (`Board`, `Split`, `Fact`); a board of Reports shows only when a person pinned it.
-- **How wide a page is stands in one place** (`.ss-page` in `styles/app.css`, `--ss-page` in `styles/tokens.css`): it fills the window and stands in the middle once the window is wider than that. No page sets a width of its own; a form or a paragraph inside it may. The column beside a list is `--ss-beside`.
+- **How wide a page is stands in one place** (`.ss-page` in `styles/app.css`, `--ss-page` in `styles/design.css`): it fills the window and stands in the middle once the window is wider than that. No page sets a width of its own; a form or a paragraph inside it may. The column beside a list is `--ss-beside`.
 - **What is in the way** is `Notice` (`ui/Page.tsx`): on a redesigned page a white card under its head, with a round sign in its color, what it is, one line why, and at the right what to do. A line about somebody in danger is never folded away.
 
 ## Tables and lists

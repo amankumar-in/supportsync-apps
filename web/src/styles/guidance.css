@@ -5,7 +5,7 @@
 .gd-hits { list-style: none; margin: 0; padding: 0; max-width: 860px; display: grid; gap: 18px; }
 .gd-hits p { margin: 6px 0 0; white-space: pre-line; }
 .gd-hit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
-.gd-small { font-size: 12px; margin-right: 8px; }
+.gd-small { font-size: var(--ss-text-tag); margin-right: 8px; }
 .gd-hits mark { background: var(--ant-color-warning-bg); color: inherit; padding: 0 1px; border-radius: 2px; }
 .gd-title { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 520px; white-space: normal; }
 .gd-caution.ant-tag { margin-left: 8px; }

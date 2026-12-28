@@ -49,7 +49,7 @@
 :is(.iv, .iv-tool) .cl-form-grid { gap: var(--ss-32) var(--ss-16); }
 :is(.iv, .iv-tool) .cl-ff-label { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; line-height: 1.4; }
 :is(.iv, .iv-tool) .cl-ff-label :is(.cl-ff-req, .ant-tag.cl-ff-tag) { display: none; }
-/* Wins over the app's quiet buttons (styles/finish.css): here a button is an answer or a step. */
+/* Wins over the app's quiet buttons (styles/design.css): here a button is an answer or a step. */
 :root:root:root :is(.iv, .iv-tool) :is(.cl-tools, .cl-lines, .iv-known, .iv-say, .iv-meds, .iv-write, .iv-left-open) .ant-btn.ant-btn-default, :root:root:root .iv-plans .ant-btn.ant-btn-default { border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: none; color: var(--ss-ink); }
 :is(.iv, .iv-tool) .cl-ff-mark { padding: 0; border: 0; background: none; }
 :is(.iv, .iv-tool) .cl-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); gap: var(--ss-8); width: 100%; }

@@ -8,7 +8,7 @@
 .pf-draft { position: sticky; top: var(--ss-8); left: var(--ss-8); z-index: 2; display: inline-block; padding: 0 var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; pointer-events: none; }
 
 .pf-box { box-sizing: border-box; display: block; width: 100%; height: 100%; margin: 0; padding: 0 2px; border: 0.6px solid transparent; border-radius: 1px; font: 400 9px/1.25 Helvetica, Arial, sans-serif; color: #111; overflow: hidden; }
-.pf-input { background: #fff; border-color: var(--ant-color-primary-border); outline: none; resize: none; }
+.pf-input { background: var(--ss-white); border-color: var(--ant-color-primary-border); outline: none; resize: none; }
 input.pf-input { white-space: nowrap; }
 .pf-input:hover { border-color: var(--ant-color-primary); }
 .pf-input[aria-invalid] { border-color: var(--ant-color-error); box-shadow: 0 0 0 1.5px var(--ant-color-error); }
@@ -16,12 +16,12 @@ input.pf-input { white-space: nowrap; }
 .pf-locked { display: flex; align-items: center; background: #eef1f5; border-color: #c9d1dc; white-space: nowrap; text-overflow: ellipsis; cursor: default; }
 .pf-locked.is-multi { align-items: flex-start; white-space: pre-wrap; }
 .pf-locked.is-missing { background: #fff7e6; border-color: #d48806; border-style: dashed; }
-.pf-check { display: flex; align-items: center; justify-content: center; padding: 0; background: #fff; border: 0.9px solid var(--ant-color-primary); border-radius: 1.5px; font-size: 8.5px; font-weight: 700; line-height: 1; cursor: pointer; }
+.pf-check { display: flex; align-items: center; justify-content: center; padding: 0; background: var(--ss-white); border: 0.9px solid var(--ant-color-primary); border-radius: 1.5px; font-size: 8.5px; font-weight: 700; line-height: 1; cursor: pointer; }
 .pf-check:hover { border-color: var(--ant-color-primary); }
 .pf-check:focus-visible { outline: 1.2px solid var(--ant-color-primary); outline-offset: 0.6px; }
-.pf-check.is-on { background: var(--ant-color-primary); border-color: var(--ant-color-primary); color: #fff; }
+.pf-check.is-on { background: var(--ant-color-primary); border-color: var(--ant-color-primary); color: var(--ss-white); }
 .pf-check.is-locked { background: #eef1f5; border-color: #c9d1dc; cursor: default; }
-.pf-check.is-locked.is-on { background: #5b6b80; border-color: #5b6b80; color: #fff; }
+.pf-check.is-locked.is-on { background: #5b6b80; border-color: #5b6b80; color: var(--ss-white); }
 .pf-never { display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(135deg, #f5f5f5 0 3px, #e6e6e6 3px 6px); border-color: #bfbfbf; color: #595959; font-size: 7px; cursor: default; }
 .pf-box.is-focus { box-shadow: 0 0 0 2px #fa8c16; }
 

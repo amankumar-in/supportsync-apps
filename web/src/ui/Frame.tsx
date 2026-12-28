@@ -1,5 +1,5 @@
 /* The page frame every signed-in screen stands in: the menu on the left, the bar on top, the page. The title starts at the same
-   place on every screen (styles/tokens.css, "The page frame"). A tablet held upright gets a rail of icons, a phone a bar at the
+   place on every screen (styles/design.css, "The page frame"). A tablet held upright gets a rail of icons, a phone a bar at the
    bottom with everything else under More. The agency app and the console both use it. */
 import { useSize } from './size';
 import { Drawer, Dropdown } from 'antd';

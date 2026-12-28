@@ -1,5 +1,5 @@
 /* Consent forms: the library, the side-by-side translation, sending and paper signatures. */
-.cn-sub { display: block; font-size: 12px; }
+.cn-sub { display: block; font-size: var(--ss-text-tag); }
 .cn-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .cn-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 16px; }
 .cn-question { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: 8px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }

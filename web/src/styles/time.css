@@ -12,7 +12,7 @@
 .tm-visits { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); color: var(--ant-color-text-secondary); }
 .tm-running.ant-btn { color: var(--ant-color-link); font-variant-numeric: tabular-nums; }
 .tm-totals { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
-.tm-totals dt { color: var(--ant-color-text-secondary); font-size: 12px; }
+.tm-totals dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
 .tm-totals dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tm-entries { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
 .tm-today > td { background: var(--ant-color-fill-quaternary); }
@@ -22,7 +22,7 @@
 .tm-grid th, .tm-grid td { padding: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); text-align: right; font-weight: 400; }
 .tm-grid tbody th, .tm-grid tfoot th, .tm-grid thead th:first-child { text-align: left; }
 .tm-grid thead th { background: var(--ant-color-fill-quaternary); font-weight: 600; white-space: nowrap; }
-.tm-grid thead th span { display: block; font-size: 12px; font-weight: 400; color: var(--ant-color-text-secondary); }
+.tm-grid thead th span { display: block; font-size: var(--ss-text-tag); font-weight: 400; color: var(--ant-color-text-secondary); }
 .tm-grid thead th.tm-now { color: var(--ant-color-link); }
 .tm-grid tfoot tr:last-child > * { border-bottom: 0; }
 .tm-grid tfoot th, .tm-sum { font-weight: 600; }
@@ -30,7 +30,7 @@
 .tm-grid .tm-clocked .tm-off { color: var(--ant-color-warning-text); font-weight: 600; }
 .tm-hours.ant-input { width: 76px; text-align: right; }
 .tm-row-name { display: grid; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 160px; }
-.tm-row-name span { font-size: 12px; color: var(--ant-color-text-secondary); }
+.tm-row-name span { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
 .tm-row-name:hover strong { color: var(--ant-color-link); }
 .tm-day-tab { display: grid; line-height: 18px; padding: 4px 0; }
 @media (max-width: 767px) { .tm-filter { width: 100%; } .tm-row-name { min-width: 0; } }

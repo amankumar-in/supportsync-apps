@@ -7,7 +7,7 @@
 .cln-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cln-field-wide { grid-column: 1 / -1; }
 .cln-field-label { font-weight: 550; }
-.cln-field-hint { font-size: 12px; color: var(--ant-color-text-tertiary); }
+.cln-field-hint { font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
 .cln-switch-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 .cln-icd { display: inline-flex; gap: 6px; align-items: baseline; white-space: normal; }
 .cln-plain-list { margin: 4px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; }

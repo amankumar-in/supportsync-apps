@@ -9,7 +9,7 @@
 .elig-kind-group.ant-radio-group { display: grid; gap: 8px; }
 
 .elig-raw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-.elig-raw-text { margin: 0; padding: 8px 10px; max-height: 280px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ant-color-fill-quaternary); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); color: var(--ant-color-text); }
+.elig-raw-text { margin: 0; padding: 8px 10px; max-height: 280px; overflow: auto; font-size: var(--ss-text-tag); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ant-color-fill-quaternary); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); color: var(--ant-color-text); }
 
 /* The question: fields in a row, the button at their end */
 .elig-ask { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); align-items: start; padding-bottom: var(--ss-8); margin-bottom: var(--ss-24); border-bottom: 1px solid var(--ss-line); }
@@ -46,7 +46,7 @@
 .elig-batch-progress.ant-progress { min-width: 140px; margin: 0; }
 
 /* Paste and read */
-.elig-paste.ant-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.elig-paste.ant-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--ss-text-tag); }
 .elig-paste-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
 /* Member page */
@@ -74,7 +74,7 @@
 .elig-print-root { display: none; }
 @media print {
   body:has(.elig-print-root) > *:not(.elig-print-root) { display: none !important; }
-  .elig-print-root { display: block; color: #000; background: #fff; font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.4; padding: 0; }
+  .elig-print-root { display: block; color: var(--ss-black); background: var(--ss-white); font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.4; padding: 0; }
   .elig-print-root h1 { font-size: 22pt; margin: 8pt 0 4pt; }
   .elig-print-root h2 { font-size: 12pt; margin: 14pt 0 4pt; }
   .elig-print-root p { margin: 0 0 6pt; }

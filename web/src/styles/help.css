@@ -1,6 +1,6 @@
 /* Help panel. Tokens only. */
 .hp-article { margin-top: 12px; line-height: 1.55; }
-.hp-article h5, .hp-area { margin: 20px 0 6px; font-size: 14px; }
+.hp-article h5, .hp-area { margin: 20px 0 6px; font-size: var(--ss-text-body); }
 .hp-article ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
 .hp-article p { margin: 10px 0 0; }
 .hp-all.ant-btn { padding: 0; margin-bottom: 4px; }

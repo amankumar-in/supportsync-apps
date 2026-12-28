@@ -1,24 +1,59 @@
-// Stops new hand-typed sizes, colors and widths. Sizes and colors have names in src/styles/tokens.css and theme.ts; a screen uses
-// those. What was typed before this rule is counted per file in style-baseline.json: a count may only go down, and a new file starts
-// at zero. After moving a screen run `npm run style:lower`, which writes the lower counts and never a higher one.
+// One file says what the look is made of: src/styles/design.css (colors, fonts, eight type sizes, spaces, corners, shadows, layers, movement, columns,
+// cards and the parts every page uses). This check refuses any of these written anywhere else. What was typed before the rule is counted per file in
+// style-baseline.json: a count may only go down, and a new file starts at zero. After moving a screen run `npm run style:lower`, which writes the lower
+// counts and never a higher one.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = fileURLToPath(new URL('..', import.meta.url)); const file = path.join(root, 'scripts/style-baseline.json');
-const NAMED = new Set(['src/styles/tokens.css', 'src/theme.ts']);
+const DESIGN = 'src/styles/design.css';
+const SIZES = [12, 13, 14, 16, 20, 26, 30, 44]; // tag, small, body, section, lead, title, greeting, hero
+const BREAKS = [600, 601, 900, 901, 1220, 1221]; // phone, tablet upright, tablet sideways
+const PART = /\.ant-(btn|input|input-number|select|picker|table|tabs|tag|modal|drawer|alert|empty|card|pagination|form-item|segmented|switch|checkbox|radio)(?![\w])[-\w]*(:[-\w]+(\([^()]*\))?|\.[-\w]+|\[[^\]]*\])*$/;
+const LOOK = /^(color|background(-color)?|border(-[a-z]+)?|font-size|font-weight|box-shadow|(min-|max-)?height|padding(-[a-z-]+)?)$/;
+const CSS = /\.css$/;
+const match = (find) => ({ in: CSS, count: (text) => (text.match(find) ?? []).length });
+/** Every `selector { declarations }` of a style sheet. */
+const rules = (text) => [...text.replace(/@(media|supports|keyframes|container)[^{]*\{/g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+  subjects: selector.trim().split(/,(?![^()]*\))/).map((x) => x.trim()),
+  declared: body.split(';').map((d) => d.slice(0, d.indexOf(':')).trim()).filter(Boolean),
+}));
+/** Declarations of a property whose value is typed: it has a number of its own, not only names. */
+const typed = (property, number) => ({ in: CSS, count: (text) => [...text.matchAll(new RegExp(`(?<![-\\w])(?:${property})\\s*:([^;{}]+)`, 'g'))].filter(([, value]) => number.test(value.replace(/var\([^()]*\)/g, ''))).length });
+
+// `own`: design.css is where this is defined, so it is not counted there.
 const RULES = {
-  size: { in: /\.css$/, find: /font(?:-size)?:[^;{}]*?\b\d*\.?\d+(?:px|rem|pt)\b/g, use: 'var(--ss-text-title, -lead, -section, -body, -small or -tag)' },
-  color: { in: /\.(css|tsx?)$/, find: /#[0-9a-fA-F]{3,8}\b(?=[\s;,)'"`]|$)|\brgba?\(\s*\d/g, use: 'var(--ss-…) from tokens.css or var(--ant-color-…)' },
-  width: { in: /\.css$/, find: /(?<![-\w])(?:min-|max-)?width:\s*(?:min\(|max\()?\d{3,}px/g, use: 'the page frame (ui/Page.tsx) or a width from tokens.css' },
-  capitals: { in: /\.css$/, find: /text-transform:\s*uppercase/g, use: 'sentence case' },
+  color: { in: /\.(css|tsx?)$/, count: (text) => (text.match(/#[0-9a-fA-F]{3,8}\b(?=[\s;,)'"`]|$)|\brgba?\(\s*\d/g) ?? []).length, use: 'a color name from styles/design.css: var(--ss-…) or var(--ant-color-…)' },
+  size: { ...match(/(?<![-\w])font(?:-size)?:[^;{}]*?\b\d*\.?\d+(?:px|rem|pt)\b/g), use: 'var(--ss-text-tag, -small, -body, -section, -lead, -title, -greeting or -hero)' },
+  typeScale: { in: CSS, only: DESIGN, count: (text) => [...text.matchAll(/--ss-text-[\w-]+\s*:\s*(\d*\.?\d+)px/g)].filter(([, n]) => !SIZES.includes(Number(n))).length, use: `one of the eight type sizes (${SIZES.join(', ')} px)` },
+  family: { in: /\.(css|tsx?)$/, count: (text) => (text.match(/(?<![-\w])font-family\s*:(?!\s*(?:var\(|inherit))|\bfontFamily\s*:\s*['"`]/g) ?? []).length, use: 'var(--ss-font)' },
+  weight: { ...typed('font-weight', /\d/), use: 'the weight of a shared part or a layout word (l-strong, l-medium, l-plain)' },
+  corner: { ...typed('border(?:-[a-z]+){0,2}-radius', /[1-9]\d*(px|rem)/), use: 'var(--ss-radius, -radius-card, -radius-pill, -radius-mark, -radius-small or -radius-large)' },
+  space: { ...typed('(?:row-|column-)?gap|padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?', /[1-9]\d*(px|rem)/), use: 'var(--ss-4, -8, -12, -16, -20, -24, -32 or -48)' },
+  shadow: { ...typed('box-shadow', /\d(px)?\s+-?\d/), use: 'var(--ss-shadow, -shadow-card or -shadow-lift)' },
+  layer: { ...typed('z-index', /\d/), use: 'a shared part that already stands in its layer' },
+  motion: { ...typed('transition(?:-duration)?|animation(?:-duration)?', /\d(ms|s)\b/), use: 'var(--ss-motion or --ss-motion-slow)' },
+  width: { ...match(/(?<![-\w])(?:min-|max-)?width:\s*(?:min\(|max\()?\d{3,}px/g), own: true, use: 'the page frame (ui/Page.tsx) or a width from styles/design.css' },
+  columns: { ...match(/(?<![-\w])grid-template-columns\s*:/g), own: true, use: 'a layout word (l-one, l-two) or a shared layout of styles/design.css' },
+  screen: { in: CSS, raw: true, count: (text) => [...text.matchAll(/@media[^{]*/g)].flatMap(([q]) => [...q.matchAll(/(?:min|max)-width:\s*(\d+)px/g)]).filter(([, n]) => !BREAKS.includes(Number(n))).length, use: 'the screen sizes 600, 900 and 1220 px' },
+  name: { in: CSS, own: true, count: (text) => (text.match(/--ss-[\w-]+\s*:/g) ?? []).length, use: 'styles/design.css, where names are given their values' },
+  part: { in: CSS, own: true, count: (text) => rules(text).filter((r) => r.subjects.some((x) => PART.test(x)) && r.declared.some((d) => LOOK.test(d))).length, use: 'the shared part as it is; a change of its look belongs in styles/design.css' },
+  card: { in: CSS, own: true, count: (text) => rules(text).filter((r) => r.subjects.some((x) => /\.[-\w]*card[-\w]*(?![^\s>+~]*[\s>+~])/.test(x)) && r.declared.some((d) => /^(border(-radius)?|box-shadow|background)$/.test(d))).length, use: 'a card of styles/design.css' },
+  capitals: { ...match(/text-transform:\s*uppercase/g), use: 'sentence case' },
 };
 const files = (dir) => readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
 const now = {};
 for (const name of files('src')) {
-  if (NAMED.has(name) || !/\.(css|tsx?)$/.test(name)) continue;
-  const text = readFileSync(path.join(root, name), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').replace(/@media[^{]*\{/g, '{');
-  for (const [rule, r] of Object.entries(RULES)) { const n = r.in.test(name) ? (text.match(r.find) ?? []).length : 0; if (n) (now[name] ??= {})[rule] = n; }
+  if (!/\.(css|tsx?)$/.test(name)) continue;
+  const raw = readFileSync(path.join(root, name), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  let text = raw.replace(/@media[^{]*\{/g, '@media{');
+  for (const [rule, r] of Object.entries(RULES)) {
+    if (!r.in.test(name) || (r.only && r.only !== name) || (r.own && name === DESIGN)) continue;
+    // In design.css the lines that give a name its value are the definitions themselves.
+    const look = name === DESIGN && rule !== 'typeScale' ? text.replace(/--ss-[\w-]+\s*:\s*(?:url\("[^"]*"\)|[^;{}])+;?/g, '') : text;
+    const n = r.count(r.raw ? raw : look); if (n) (now[name] ??= {})[rule] = n;
+  }
 }
 const before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
 if (process.argv.includes('--lower') || !before) {
@@ -34,6 +69,6 @@ for (const [name, counts] of Object.entries(now)) for (const [rule, n] of Object
 // A name that nobody defined drops the color or size without a word, in dark mode too.
 const whole = files('src').filter((n) => /\.(css|tsx?)$/.test(n)).map((n) => [n, readFileSync(path.join(root, n), 'utf8')]);
 const made = new Set(whole.flatMap(([, text]) => [...text.matchAll(/(--ss-[\w-]+)['"]?\s*[:,]/g)].filter((m) => !/var\(\s*$/.test(text.slice(0, m.index).slice(-6))).map((m) => m[1])));
-for (const [name, text] of whole) for (const [, used] of text.matchAll(/var\(\s*(--ss-[\w]+(?:-[\w]+)*)\s*[,)]/g)) if (!made.has(used)) { bad += 1; console.error(`${name}: ${used} is defined nowhere. The names are in src/styles/tokens.css.`); }
+for (const [name, text] of whole) for (const [, used] of text.matchAll(/var\(\s*(--ss-[\w]+(?:-[\w]+)*)\s*[,)]/g)) if (!made.has(used)) { bad += 1; console.error(`${name}: ${used} is defined nowhere. The names are in src/styles/design.css.`); }
 if (bad) process.exit(1);
 console.log(`Style check passed. Still typed by hand: ${Object.entries(sum).map(([k, n]) => `${k} ${n}`).join(', ')}.`);
