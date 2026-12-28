@@ -56,7 +56,7 @@ describe('the doors', () => {
   };
   const CHECKS = /\b(assertClean|keepUpload|keepBlob|whyLeftOut|scanBytes)\(/; const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${d}/${e.name}`) : e.name.endsWith('.ts') ? [`${d}/${e.name}`] : []));
   it('all lead past the check', () => {
-    const doors = files('src').filter((f) => /request\.(file|files|parts)\(|saveRequestFiles|\w\.(data|file), 'base64'\)/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(4)); expect(doors.length).toBeGreaterThan(15);
+    const doors = files('src').filter((f) => /request\.(file|files|parts)\(|saveRequestFiles|incomingFile\(|\w\.(data|file), 'base64'\)/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(4)); expect(doors.length).toBeGreaterThan(15);
     expect(doors.filter((f) => !CHECKS.test(readFileSync(`src/${HANDS_ON[f] ?? f}`, 'utf8')))).toEqual([]); expect(Object.keys(HANDS_ON).filter((f) => !doors.includes(f))).toEqual([]);
   });
 });
