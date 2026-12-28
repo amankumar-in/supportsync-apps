@@ -1,10 +1,9 @@
-// What stands in the way on a member, in one box under the head and nowhere else: coverage first by its own weight, what holds the case back
+// What stands in the way on a member, in one card of the overview and nowhere else: coverage first by its own weight, what holds the case back
 // (each with the page that solves it), then records that may be the same person.
 import type { ObjectDef, RecordRow } from '../../lib/types';
-import { Notice, Panel, type Situation } from '../../ui/Page';
+import { Panel, type Situation } from '../../ui/Page';
 import { Rows, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
-import { useSize } from '../../ui/size';
 import { useDuplicateSituation } from '../crm/Duplicates';
 import { useCoverageSituations } from '../eligibility/MemberCoverage';
 import { useState } from 'react';
@@ -17,11 +16,8 @@ import { useLookAt } from './Head';
 import { useOnOverview } from './places';
 import { taskHere } from '../../lib/member-places';
 
-/** On a wide screen it stands under the head. On a phone the next step comes first and this is a row under it (`inPage`), so that nothing stands between the person and what to do. */
-export function MemberNotice(props: { def: ObjectDef; member: RecordRow; inPage?: boolean }) {
-  return ['phone', 'upright'].includes(useSize()) === Boolean(props.inPage) ? <InTheWay {...props} /> : null;
-}
-function InTheWay({ def, member, inPage }: { def: ObjectDef; member: RecordRow; inPage?: boolean }) {
+/** A row of a card under the next step: the step comes first, so that nothing stands between the person and what to do. A person in danger is above everything (modules/crisis/CrisisMark.tsx). */
+export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRow }) {
   const coverage = useCoverageSituations(member); const duplicates = useDuplicateSituation(def, member);
   // A seat of the care team that is empty is said in the care team, where it is filled.
   // A hold whose task is already the next step of the page is said there, with its button and its day: compared by the task, never by the words.
@@ -36,7 +32,7 @@ function InTheWay({ def, member, inPage }: { def: ObjectDef; member: RecordRow; 
   const look = useLookAt(member); const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   if (!here) return <>{coverage.window}{duplicates.window}</>;
   const of = [...coverage.of, ...holds, ...look, duplicates.situation];
-  return <>{inPage ? <InRows of={of} others={danger} /> : <Notice of={of} others={danger} line />}{coverage.window}{duplicates.window}</>;
+  return <><InRows of={of} others={danger} />{coverage.window}{duplicates.window}</>;
 }
 /** As rows of a card: one notice with what to do about it, several as one row that opens them. What is late is never folded away, but for a person in danger everything else waits. */
 function InRows({ of, others }: { of: Array<Situation | null | false | undefined | ''>; others: boolean }) {

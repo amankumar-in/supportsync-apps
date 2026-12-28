@@ -32,8 +32,8 @@ function inStep(path: PathStep[], lead: Overview['lead']): PathStep[] {
 }
 
 /** A member without a case still has a next step when work waits (a referral to decide, a task): the same one the members list shows. */
-/** What is in the way, on a phone: under the next step. */
-function Waits({ member }: { member: RecordRow }) { const def = useMeta().object('member'); return def ? <MemberNotice def={def} member={member} inPage /> : null; }
+/** What is in the way, under the next step. */
+function Waits({ member }: { member: RecordRow }) { const def = useMeta().object('member'); return def ? <MemberNotice def={def} member={member} /> : null; }
 function NoCase({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const id = String(member.id);
   const q = useQuery({ queryKey: ['records', 'task', 'next-step', [id]], queryFn: () => act<{ today: string; steps: Record<string, { title: string; tone: string; link: string | null; due: string | null } | null> }>('list_next_steps', { member_ids: [id] }) });

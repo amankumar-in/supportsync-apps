@@ -1911,7 +1911,11 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 /* The head of a record with its own places, its notices and the words that lead on (styles/member.css) */
 .rc-placed > .pg-head .pg-title > .ant-btn { width: var(--ss-32); min-width: var(--ss-32); height: var(--ss-32); min-height: var(--ss-32); }
 .rc-placed > .pg-head .mh-id .hp-ask.ant-btn { width: var(--ss-24); min-width: var(--ss-24); height: var(--ss-20); min-height: var(--ss-20); margin-inline-start: var(--ss-4); }
-:root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: var(--ant-control-height); height: var(--ant-control-height); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: var(--ss-shadow-lift); }
+:root:root .rc-placed > .pg-head > .pg-actions .ant-btn:not(.ant-btn-icon-only) { min-height: var(--ss-32); height: var(--ss-32); padding-inline: var(--ss-12); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-medium); box-shadow: none; }
+/* What can be done about a person in danger: pills of one size, the first in red. While it stands, the next step has a quiet button: one thing leads. */
+:root:root .rc-placed > .rc-notices .pg-notice-do :is(.ant-btn, a:not(.ant-btn)) { display: inline-flex; align-items: center; height: var(--ss-32); min-height: var(--ss-32); box-sizing: border-box; padding: 0 var(--ss-12); gap: var(--ss-control-step); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); box-shadow: none; }
+:root:root:root .rc-placed:has(> .rc-notices li.is-bad) .mb-stack .cd-band .cd-band-do .ant-btn.ant-btn-primary { border-color: transparent; background: var(--ss-selected); color: var(--ss-ink); box-shadow: none; }
+:root:root .rc-placed > .rc-notices li.is-bad .pg-notice-do .ant-btn.ant-btn-primary { background: var(--ss-bad-fill); color: var(--ss-white); }
 .rc-placed :is(.pg-about, .pg-panel > header, .pg-panel-body, .pg-notice) a:not(.ant-btn, .cd-row, .cd-chip, .cd-pick, :has(> .ant-btn)), .rc-placed :is(.mb-links a, .mb-all) { color: var(--ss-ink); }
 :root:root:root:root .rc-placed .ant-btn:is(.ant-btn-default, .ant-btn-link):not(.ant-btn-primary, .ant-btn-dangerous, .ant-btn-icon-only, :disabled, .cd-band:not(.is-calm) *, .pg-actions *) { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 /* The bar over a list, and its rows on a phone (styles/member-list.css) */
@@ -1953,10 +1957,6 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
   .mpn-filters > .ss-list-search.ant-input-affix-wrapper { border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); padding-inline: var(--ss-12); }
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
   :root:root .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs .ant-btn { width: var(--ss-touch); min-width: var(--ss-touch); height: var(--ss-touch); min-height: var(--ss-touch); padding: 0; border-color: transparent; border-radius: 50%; background: none; box-shadow: none; color: var(--ss-ink); }
-  /* What can be done about a person in danger: white pills of one size on the ground of the notice, the call in red. */
-  :root:root .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-space-item > :is(.ant-btn, a) { display: inline-flex; align-items: center; height: var(--ss-32); min-height: var(--ss-32); box-sizing: border-box; padding: 0 var(--ss-8); gap: var(--ss-4); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); box-shadow: none; }
-  :root:root .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-space-item > .ant-btn.ant-btn-primary { background: var(--ss-bad-fill); color: var(--ss-white); }
-  :root:root .rc-placed .pg-notice.is-line .pg-notice-do .ant-btn.ant-btn-default { padding-inline: var(--ss-4); }
   /* Small pills on the quiet ground; a finger has more room than the eye sees. */
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn { position: relative; width: auto; min-width: var(--ss-32); height: var(--ss-32); min-height: var(--ss-32); padding: 0 var(--ss-12); gap: var(--ss-control-step); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); box-shadow: none; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn-icon-only { width: var(--ss-32); padding: 0; }
@@ -1965,7 +1965,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn::after { content: ''; position: absolute; inset: -6px 0; }
   :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-do .ant-btn.ant-btn, :root:root:root .rc-placed .cd-row-acts .ant-btn-primary { width: auto; min-height: var(--ss-face); height: var(--ss-face); padding-inline: var(--ss-16); border-color: transparent; border-radius: var(--ss-radius-pill); font-size: var(--ss-text-body); font-weight: var(--ss-weight-medium); text-decoration: none; }
   :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-do .ant-btn.ant-btn-primary { background: var(--ss-ink); color: var(--ss-surface); }
-  :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-do .ant-btn:not(.ant-btn-primary) { background: var(--ss-selected); color: var(--ss-ink); }
+  :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-do .ant-btn:not(.ant-btn-primary), :root:root:root:root .rc-placed:has(> .rc-notices li.is-bad) .mb-stack .cd-band .cd-band-do .ant-btn.ant-btn-primary { background: var(--ss-selected); color: var(--ss-ink); }
   :root:root:root:root .pg-cards .cd-band.cd-band .cd-band-words .why-open.ant-btn { color: var(--ss-ink); }
   .pg-cards.lk .pg-panel.lk-card, .pg-cards.lk .pg-panel.lk-card.is-rows { padding: 0 var(--ss-pad) var(--ss-8); background: none; }
   :root:root .lk-bar :is(.ant-btn-icon-only, .ant-btn:has(> .ls-word)) { flex: none; width: var(--ss-touch); min-width: 0; padding: 0; }

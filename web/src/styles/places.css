@@ -14,9 +14,8 @@
 .plc-list a[aria-current] { background: var(--ss-selected); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .plc-list a[aria-current] > .ss-icon { color: var(--ss-ink); }
 .plc em { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-style: normal; font-weight: var(--ss-weight-medium); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Only what is late has a color: a list of places in four colors says nothing. */
 :is(.plc, .plc-sheet) em.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
-:is(.plc, .plc-sheet) em.is-warn { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
-:is(.plc, .plc-sheet) em.is-new { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .plc-sheet em { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-style: normal; font-weight: var(--ss-weight-medium); }
 .plc-sheet .plc-list a { min-height: var(--ss-48); }
 
