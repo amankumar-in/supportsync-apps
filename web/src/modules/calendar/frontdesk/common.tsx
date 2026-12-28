@@ -1,10 +1,11 @@
 // Shared by the front-desk screens: the day sheet, waitlist, requests, a member's appointments and
 // the group roster. One set of row actions and one "move to another time" dialog for all of them.
+import { useSize } from '../../../ui/size';
 import {
   CalendarOutlined, CheckCircleOutlined, CheckOutlined, CloseCircleOutlined, EditOutlined, EyeOutlined, FileTextOutlined, LoginOutlined, MoreOutlined,
   PlayCircleOutlined, RollbackOutlined, StopOutlined, UserDeleteOutlined,
 } from '@ant-design/icons';
-import { App, Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography, Segmented } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Modal, Select, Typography, Segmented } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRowOpens, type RowOpens } from '../../../platform/DataTable';
@@ -30,8 +31,7 @@ export function useNow(everyMs = 30_000): number {
 
 /** True on phones and small tablets, where tables become cards. */
 export function usePhone(): boolean {
-  const screens = Grid.useBreakpoint();
-  return screens.md === false;
+  return useSize() === 'phone';
 }
 
 export const OPEN_STATUSES = ['requested', 'scheduled', 'confirmed'];
@@ -240,7 +240,7 @@ export function EventCard({ event, tz, format, get, withDate, extra, staffName, 
   const quiet = event.kind !== 'appointment' || event.access === 'busy';
   const place = where(event);
   return (
-    <div {...row} className={[quiet ? 'calf-card calf-quiet' : 'calf-card', row.className].filter(Boolean).join(' ')}>
+    <div {...row} className={[quiet ? 'calf-card ss-box calf-quiet' : 'calf-card ss-box', row.className].filter(Boolean).join(' ')}>
       <div className="calf-card-top l-mid l-flex l-g8 l-between">
         <EventTime event={event} tz={tz} format={format} withDate={withDate} />
         {extra}

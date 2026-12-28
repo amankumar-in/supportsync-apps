@@ -1,6 +1,7 @@
 // The full editor for a calendar entry, with a "Find a time" tab. Everything typed in the quick box
 // is carried over. Closing with unsaved changes asks first; a failed save keeps the editor open with
 // everything still filled in. Ctrl+S (Cmd+S on a Mac) saves.
+import { useSize } from '../../ui/size';
 import { AddAuthorization } from '../members/AddAuthorization';
 import { BellOutlined, DeleteOutlined, PaperClipOutlined, UploadOutlined, DollarOutlined, CalendarOutlined, ClockCircleOutlined, EnvironmentOutlined, ExclamationCircleOutlined, FileTextOutlined, GlobalOutlined, LockOutlined, PlusOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, CloseOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -92,6 +93,7 @@ function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | nu
 export function EventEditor({ target, onClose }: { target: EditorTarget; onClose: () => void }) {
   const { boot, tz } = useCalContext();
   const screens = Grid.useBreakpoint();
+  const phone = useSize() === 'phone';
   const isEdit = 'eventId' in target && !target.duplicate;
   const [loaded, setLoaded] = useState<{ event: CalEvent | null; series: { rrule: string; description: string } | null } | null>('draft' in target ? { event: null, series: null } : null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -113,7 +115,7 @@ export function EventEditor({ target, onClose }: { target: EditorTarget; onClose
     <EditorForm initial={initial} event={isEdit ? loaded?.event ?? null : null} duplicateOf={'duplicate' in target && target.duplicate ? loaded?.event ?? null : null} noTime={'draft' in target && !(target.draft as Record<string, unknown>).start_at && !(target.draft as Record<string, unknown>).all_day} startTab={'draft' in target && ((target.draft as Record<string, unknown>)._tab === 'find' || target.tab === 'find') ? 'find' : 'details'} memberLabel={'draft' in target ? (target.draft as Record<string, unknown>)._memberName as string | undefined : undefined} onClose={onClose} />
   );
   return (
-    <Drawer open placement="right" size={screens.lg ? 640 : screens.md ? '90%' : '100%'} closable={false} onClose={() => document.dispatchEvent(new CustomEvent('cal-editor-close'))} destroyOnHidden className="cal-editor-drawer" title={null}>
+    <Drawer open placement="right" size={screens.lg ? 640 : phone ? '100%' : '90%'} closable={false} onClose={() => document.dispatchEvent(new CustomEvent('cal-editor-close'))} destroyOnHidden className="cal-editor-drawer" title={null}>
       {body}
     </Drawer>
   );
@@ -125,7 +127,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
   const actions = useCalActions();
   const { modal } = App.useApp();
   const fields = useEditorFields();
-  const screens = Grid.useBreakpoint();
+  const phone = useSize() === 'phone';
   // An end that a person chose stays when the kind of appointment is chosen after it.
   const endTyped = useRef(false);
   const [v, setV] = useState<Values>(initial);
@@ -566,7 +568,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
           ? <Typography.Title level={4} className="cal-editor-name">{event && !duplicateOf ? 'Visit' : 'New visit'}</Typography.Title>
           : <Input ref={titleRef as never} variant="underlined" size="large" className="cal-editor-title" placeholder={isAppt ? `Title${type ? ` (defaults to ${type.name})` : ' (optional)'}` : 'Title'} value={v.title} onChange={(e) => set('title', e.target.value)} maxLength={200} aria-label="Title" />}
         {event && event.can_edit && !event.external_source && (boot?.permissions.calendar_event.delete || event.organizer_id === boot?.me.id) && <Tooltip title="Delete"><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={isLocked(event)} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
-        {screens.md && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button>}
+        {!phone && <Button type="primary" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button>}
       </div>
       <div className="cal-editor-kinds">
         {event && event.kind === 'appointment'
@@ -597,7 +599,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, noTime, memberLabel
         </div>
       )}
       {customOpen && <CustomRepeat day={v.start_day} value={v.rrule} onClose={() => setCustomOpen(false)} onSave={(rule) => { set('rrule', rule); setCustomOpen(false); }} />}
-      {!screens.md && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button></div>}
+      {phone && <div className="cal-editor-mobile-save"><Button block type="primary" size="large" onClick={() => void save()} loading={saving} disabled={backwards}>{saveWord}</Button></div>}
       <Typography.Text className="ss-sr-only">Times are in {shownTz}. {longDate(v.start_day)}.</Typography.Text>
     </div>
   );

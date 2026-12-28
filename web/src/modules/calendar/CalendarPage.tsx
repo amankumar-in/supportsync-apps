@@ -78,7 +78,7 @@ function Calendar() {
   const navigate = useNavigate();
   const [search] = useSearchParams();
   const screens = Grid.useBreakpoint();
-  const phone = !screens.md;
+  const phone = useSize() === 'phone';
   // On a tablet the week needs the whole width: calendars and filters open over it, as on a phone.
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
   const settings = boot!.settings;

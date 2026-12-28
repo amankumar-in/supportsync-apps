@@ -1,6 +1,7 @@
 // Calendar preferences, laid out like Google Calendar's settings. They live in each person's Settings
 // (Settings › Calendar, Language and region, Connected accounts); the agency's scheduling rules live in
 // Admin › Scheduling rules. Every change saves as it is made.
+import { PALETTE } from './dyncss';
 import { MailLogging } from '../messaging/MailLogging';
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -337,14 +338,14 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
   };
   const subscribe = async () => {
     const v = await sub.validateFields();
-    const r = await track(cal<{ calendar: CalendarInfo }>('/api/calendar/calendars', { json: { name: v.name, external_url: v.url, type: 'external', color: v.color ?? '#616161' } }), 'Subscribed');
+    const r = await track(cal<{ calendar: CalendarInfo }>('/api/calendar/calendars', { json: { name: v.name, external_url: v.url, type: 'external', color: v.color ?? PALETTE[PALETTE.length - 1]!.value } }), 'Subscribed');
     if (r?.calendar) { await reload(); onCreated(r.calendar.id); }
   };
   return (
     <>
       {boot!.permissions.calendar.create && (
         <Section title="Create a calendar">
-          <Form form={form} layout="vertical" className="cals-form" initialValues={{ type: 'team', color: '#039be5' }} requiredMark="optional">
+          <Form form={form} layout="vertical" className="cals-form" initialValues={{ type: 'team', color: PALETTE[3]!.value }} requiredMark="optional">
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
             <Form.Item name="type" required label="Type"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" buttonStyle="solid" /></Form.Item>
             <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>

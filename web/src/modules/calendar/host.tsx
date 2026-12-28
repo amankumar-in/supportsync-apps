@@ -1,6 +1,7 @@
 // What every calendar screen shares: the actions (move, cancel, undo, conflict dialog), the full
 // editor and the details panel. Wrap a screen in <CalHost> and use useCalHost() to open them.
-import { Drawer, Grid, Modal, Spin } from 'antd';
+import { useSize } from '../../ui/size';
+import { Drawer, Modal, Spin } from 'antd';
 import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { CalActionsProvider } from './actions';
 import type { CalEvent, Draft } from './types';
@@ -29,7 +30,6 @@ export function useCalHost(): CalHostApi {
 }
 
 function Inner({ children }: { children: ReactNode }) {
-  const screens = Grid.useBreakpoint();
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [details, setDetails] = useState<CalEvent | null>(null);
   const newEntry = useCallback((draft: Partial<Draft> = {}) => { setDetails(null); setEditor({ draft }); }, []);
@@ -38,7 +38,7 @@ function Inner({ children }: { children: ReactNode }) {
   const closeDetails = useCallback(() => setDetails(null), []);
   // On a desk the entry opens as a card over the calendar, which keeps its full width behind (Google Calendar's event card);
   // on a phone it is a sheet.
-  const phone = !screens.md;
+  const phone = useSize() === 'phone';
   const value = useMemo<CalHostApi>(() => ({ newEntry, editEvent, duplicateInEditor, showEvent: setDetails, closeDetails, editorOpen: Boolean(editor) }), [newEntry, editEvent, duplicateInEditor, closeDetails, editor]);
   const body = details ? <Suspense fallback={<div className="ss-center-block"><Spin /></div>}><EventDetails event={details} onClose={closeDetails} /></Suspense> : null;
   return (
