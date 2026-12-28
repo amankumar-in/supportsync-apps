@@ -38,6 +38,9 @@ export function PlaceActions({ children }: { children: ReactNode }) { const slot
 /** Whether this part stands in a place of a record: its title and its buttons are then drawn by the place. */
 export const useInPlace = () => useContext(Doing) !== null;
 
+/** What the button on a phone is called that opens all places of a record, and the list that it opens. Said here and nowhere else. */
+export const MENU = 'Action menu';
+
 const OpenPlaces = createContext<() => void>(() => undefined);
 /** Opens the list of all places, for a line on a phone that leads to several of them. */
 export const useOpenPlaces = () => useContext(OpenPlaces);
@@ -45,6 +48,17 @@ export const useOpenPlaces = () => useContext(OpenPlaces);
 /** What other parts of the app add beside the first place of a record with a line of its own (`side` of its extras). The first place draws it under its own facts. */
 const Beside = createContext<ReactNode>(null);
 export const useBeside = () => useContext(Beside);
+
+/** A list that goes on under the edge of its sheet shows half of a row there, so that nobody takes the edge for its end. */
+function HalfRow({ children }: { children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = el.current?.closest<HTMLElement>('.ant-drawer-body'); const sheet = body?.closest<HTMLElement>('.ant-drawer-content-wrapper'); if (!body || !sheet || !el.current) return;
+    if (body.scrollHeight <= body.clientHeight + 8) return; const edge = body.getBoundingClientRect().top + body.clientHeight; const middles = [...el.current.querySelectorAll('li')].map((li) => { const r = li.getBoundingClientRect(); return r.top + r.height / 2; }).filter((m) => m <= edge);
+    const last = middles.at(-1); if (last) sheet.style.height = `${sheet.offsetHeight - Math.round(edge - last)}px`;
+  }, []);
+  return <div ref={el}>{children}</div>;
+}
 
 const State = ({ s }: { s?: PlaceState }) => (s ? <em className={s.tone ? `is-${s.tone}` : undefined}>{s.words}</em> : null);
 
@@ -111,9 +125,8 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
       </div>
     </Doing>
   );
-  const drawer = phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>
-    {ownTop && <button type="button" className="plc-who" onClick={() => setSheet('who')}><b>About {name}</b><small>Phone, language, allergies and what else can be done</small><Icon name="right" size={16} /></button>}
-    {list}
+  const drawer = phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={ownTop && small ? MENU : name} open={open} onClose={() => setOpen(false)}>
+    <HalfRow>{list}</HalfRow>
     {ownTop && small && !shut && <PlaceHelp object={object} place={place.key} row />}
   </Drawer>;
   // With a first line of its own, the record is two white panels: its places, and beside them the person with the place that is open (docs/design-rules.md, section 15).

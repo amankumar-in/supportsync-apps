@@ -70,9 +70,9 @@ function NoCase({ member }: { member: RecordRow }) {
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
   const step = crisis ? null : q.data?.steps[id]; const late = Boolean(step && (step.tone === 'bad' || (step.due && step.due < q.data!.today)));
   return (
-    <Layout member={member} crisis={crisis} lead={step && <Band over={step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Next, due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : 'Next'} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined} />}>
+    <Layout member={member} crisis={crisis} lead={step && <Band over={step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Next, due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : 'Next'} title={step.title.replace(/ on referral REF-\d+$/, '')} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">{/task/.test(step.link) ? 'Open the task' : /referral/.test(step.link) ? 'Open the referral' : 'Go to it'}</Button></Link> : undefined} />}>
       <AlsoToDo member={member} />
-      <Panel title="No open case"><Rows items={[{ key: 'case', icon: 'briefcase', title: 'Open a case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}`, actions: can('referral.view') || can('episode.create') ? <OpenCase member={member} second /> : undefined }]} /></Panel>
+      <Panel title="No open case"><p className="mb-none">A case opens when a referral is accepted.</p>{(can('referral.view') || can('episode.create')) && <div className="mb-acts"><OpenCase member={member} second /></div>}</Panel>
       {!crisis && <Coming member={member} today={agencyToday()} led={step?.title} />}
     </Layout>
   );

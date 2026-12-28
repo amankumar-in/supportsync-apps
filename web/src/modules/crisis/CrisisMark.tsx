@@ -17,7 +17,7 @@ import { Band } from '../../ui/Cards';
 import { Notice, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 
-export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; care_on_it: boolean; may_close: boolean; on_me: boolean; people: string[]; /** The reason in the person's own words, where whoever asks may read them. */ why?: string | null; /** How it came: "Text", "Answer on a form". */ from?: string | null; call: string | null }
+export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; care_on_it: boolean; may_close: boolean; on_me: boolean; people: string[]; /** The reason in the person's own words, where whoever asks may read them. */ why?: string | null; /** How it came: "Text", "Answer on a form". */ from?: string | null; /** The reason stands in a restricted answer; `read_at` where this person may read it. */ closed_reason?: boolean; read_at?: string | null; call: string | null }
 export interface MyCrisis extends OpenCrisis { subject: string; who: string | null; person?: string; first_name: string | null; last_name: string | null }
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 const REASONS = ['A figure of speech', 'About something in the past', 'Nobody is in danger, I checked with them'];
@@ -40,7 +40,7 @@ function CrisisActions({ crisis, onChanged, inTask, record, name, slim }: { cris
   const small = useSize() === 'phone';
   if (record) {
     // The number itself where a computer may not call; on a phone the name. In a slim line on a phone only the first of them has room.
-    const call = phone && <Button key="call" href={`tel:${crisis.call}`} type="primary" danger={!crisis.on_it || mine} icon={<Icon name="phone" />} onClick={() => { if (!mine && can('task.edit')) void take(); }}>{small && name ? `Call ${name}` : `Call ${phone}`}</Button>;
+    const call = phone && <Button key="call" href={`tel:${crisis.call}`} type="primary" danger={!crisis.on_it || mine} icon={<Icon name="phone" />} onClick={() => { if (!mine && can('task.edit')) void take(); }}>{small && slim ? 'Call' : small && name ? `Call ${name}` : `Call ${phone}`}</Button>;
     const on_it = !mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button key="on" type={phone ? 'default' : 'primary'} danger={!phone} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>;
     const done = ends && crisis.on_it && can('task.complete') && <Button key="done" type={mine && !phone ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>;
     const all = [on_it, done, call].filter(Boolean); return <>{slim && small ? all.slice(-1) : all}</>;
@@ -73,10 +73,10 @@ export function MemberCrisis({ memberId, name, slim, hold }: { memberId: string;
   const q = useOpenCrisis(memberId); const c = q.data?.crisis; const small = useSize() === 'phone'; if (!c) return null;
   const at = (dayIn(c.since) === agencyToday() ? `today ${formatClock(c.since)}` : formatDateTime(c.since)).replace(`, ${agencyToday().slice(0, 4)}`, ','); const nobody = <span className="is-late">Nobody is on it yet</span>; const who = c.on_it ? <span>{c.on_me ? 'You are on it' : `${c.on_it} is on it`}</span> : nobody;
   // Words that this person may not read are not hinted at: the line says how it came, and the title opens the task.
-  const why = c.why ?? null; const where = c.from ? `${c.from}, ${at}` : `Since ${at}`; const task = taskHere(memberId, `/tasks?task=${c.task_id}`); const actions = <CrisisActions crisis={c} onChanged={() => void q.refetch()} record name={name} slim={slim} />;
+  const why = c.why ?? null; const from = c.from?.replace(/^\w+ assessment$/i, 'Assessment'); const where = from ? `${from}, ${at}` : `Since ${at}`; const task = taskHere(memberId, `/tasks?task=${c.task_id}`); const actions = <CrisisActions crisis={c} onChanged={() => void q.refetch()} record name={name} slim={slim} />;
   const harm = hold && <b className="is-late">Safety hold: {hold}.</b>;
-  if (slim) return <Band slim title={c.mark} to={task} actions={actions}><span className="cd-now-why">{why ?? c.from ?? `Since ${at}`}</span> {who}</Band>;
-  return <Band title={c.mark} to={task} actions={actions} foot={<>{harm} {who}{c.on_it ? '.' : <>. {c.call && 'Calling puts your name on it.'}</>}</>}>{why && <span className="cd-now-why">{why}</span>}{why && !small ? ` (${where.charAt(0).toLowerCase()}${where.slice(1)})` : <span className="cd-now-where">{where}</span>}</Band>;
+  if (slim) return <Band slim title={c.mark} to={task} actions={actions}><span className="cd-now-why">{why ?? (c.closed_reason ? 'The reason is private' : null) ?? from ?? `Since ${at}`}</span> {who}</Band>;
+  return <Band title={c.mark} to={task} actions={actions} foot={<>{harm} {who}{c.on_it ? '.' : <>. {c.call && 'Calling puts your name on it.'}</>}</>}>{why && <span className="cd-now-why">{why}</span>}{!why && c.closed_reason && <span className="cd-now-why">The reason is private. {c.read_at ? <Link to={c.read_at}>Read the answer</Link> : 'Only staff who may open restricted records can read it.'} </span>}{why && !small ? ` (${where.charAt(0).toLowerCase()}${where.slice(1)})` : <span className="cd-now-where">{where}</span>}</Band>;
 }
 
 /** In the task itself, above why it was made. */

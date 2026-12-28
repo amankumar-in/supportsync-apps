@@ -15,6 +15,7 @@ import { useRecord } from '../../lib/records';
 import { named } from '../../lib/trail';
 import type { RecordRow } from '../../lib/types';
 import { Dial } from '../../platform/Dial';
+import { MENU } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
 import { Drop } from '../../ui/Drop';
 import { BackSign } from '../../ui/Frame';
@@ -137,19 +138,18 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
   const warn = warnings.length > 0 && <button type="button" className="mt-warn" onClick={() => at.onSheet('who')}><Icon name="warning" />{warnings.slice(0, 2).join('. ')}{warnings.length > 2 ? ` and ${count(warnings.length - 2, 'more warning', 'more warnings')}` : ''}</button>;
   return (
     <>
-      <header className={at.first || !phone ? 'mt' : 'mt is-place'}>
+      <header className="mt">
         {phone ? <span className="mt-back"><BackSign to={at.back.to} label={at.back.label} /></span> : <><Back {...at.back} /><KeptMember member={member} /></>}
-        {(at.first || !phone) && <MemberPhoto member={member} canEdit={!phone && can('member.edit')} />}
+        <MemberPhoto member={member} canEdit={!phone && can('member.edit')} />
         <div className="mt-who">
-          <h1>{name}{phone && !at.first && years ? `, ${years}` : ''}</h1>
-          {phone ? (at.first ? <button type="button" className="mt-line" aria-haspopup="dialog" aria-expanded={who} onClick={() => at.onSheet('who')}>{line}<Icon name="down" size={12} /></button>
-            : <button type="button" className="mt-line is-place" aria-haspopup="dialog" aria-expanded={at.sheet === 'list'} onClick={() => at.onSheet('list')}><span>{at.place}</span><Icon name="down" size={12} /></button>)
+          <h1>{name}</h1>
+          {phone ? <button type="button" className="mt-line" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`} onClick={() => at.onSheet('who')}>{line}<Icon name="info" size={16} /></button>
             : <Popover trigger="click" placement="bottomLeft" open={who} onOpenChange={(on) => at.onSheet(on ? 'who' : null)} content={sheet}>{words}</Popover>}
         </div>
         {!phone && (standing || warn) && <div className="mt-says">{standing && <span>{standing}</span>}{warn}</div>}
-        <div className="mt-do"><Reach member={member} name={first} />{(!phone || !at.first) && adds(phone)}</div>
+        <div className="mt-do"><Reach member={member} name={first} />{adds(phone)}</div>
       </header>
-      {phone && at.first && <div className="mt-at"><button type="button" aria-haspopup="dialog" aria-expanded={at.sheet === 'list'} onClick={() => at.onSheet('list')}>{at.place}<Icon name="down" size={16} /></button>{adds()}</div>}
+      {phone && <div className="mt-at"><button type="button" aria-haspopup="dialog" aria-expanded={at.sheet === 'list'} onClick={() => at.onSheet('list')}><Icon name="grid" size={20} />{MENU}</button></div>}
       {phone && (standing || warn) && <div className="mt-says">{standing && <span>{standing}</span>}{warn}</div>}
       {phone && <Drawer placement="bottom" size="large" className="mt-drawer" title={<>{name}<small>{line}</small></>} open={who} onClose={() => at.onSheet(null)}>{sheet}</Drawer>}
       {find !== null && <ChartSearchDrawer id={member.id} first={find === '1' ? '' : find} onClose={() => drop('find')} />}

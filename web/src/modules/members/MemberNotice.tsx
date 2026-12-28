@@ -7,6 +7,7 @@ import { useDuplicateSituation } from '../crm/Duplicates';
 import { useCoverageSituations } from '../eligibility/MemberCoverage';
 import { useState } from 'react';
 import { Button } from 'antd';
+import type { IconName } from '../../ui/Icon';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useCase, useHolds } from './case';
 import { useLookAt } from './Head';
@@ -32,13 +33,16 @@ export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRo
   return <><InRows of={[...coverage.of.filter((x) => !(asked && x && /^Eligibility check due/.test(String(x.title)))), ...holds, ...look, duplicates.situation]} />{coverage.window}{duplicates.window}</>;
 }
 const FEW = 3;
+/** The sign of a row is the sign of the place that it opens, so that it never looks like a box to tick. */
+const SIGNS: Array<[RegExp, IconName]> = [[/^\/forms\/|tab=assessments/, 'assessment'], [/care-plan/, 'target'], [/^\/notes|tab=notes/, 'note'], [/tab=calls/, 'phone'], [/task/, 'tasks'], [/tab=visits|^\/calendar/, 'calendar'], [/tab=(health|medicines|orders)/, 'heart'], [/tab=(coverage|eligibility)/, 'shield'], [/authorization|case-forms|^\/plan-forms/, 'seal'], [/tab=documents/, 'documents']];
+const signOf = (x: Situation): IconName => (x.to ? SIGNS.find(([is]) => is.test(x.to!))?.[1] ?? 'person' : /eligib|coverage|plan/i.test(String(x.title)) ? 'shield' : 'info');
 /** What else waits, in rows: the late ones first, three in view and the others one press away. */
 function InRows({ of }: { of: Array<Situation | null | false | undefined | ''> }) {
   const [open, setOpen] = useState(false); const weight = { bad: 0, warn: 1, info: 2 }; const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => weight[a.tone] - weight[b.tone]); if (!all.length) return null;
   const late = all.filter((x) => x.tone === 'bad').length; const shown = open ? all : all.slice(0, Math.max(FEW, late));
   return (
     <Panel title="Also to do" className="mb-notices" extra={all.length > Math.max(FEW, late) && <Button type="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : `See all ${all.length}`}</Button>}>
-      <Rows label="Also to do" items={shown.map((x, i): RowItem => ({ key: `${x.tone}-${i}`, icon: x.tone === 'bad' ? 'late' : 'todo', title: x.title, note: x.why, late: x.tone === 'bad', to: x.to, actions: x.to ? undefined : x.action }))} />
+      <Rows label="Also to do" items={shown.map((x, i): RowItem => ({ key: `${x.tone}-${i}`, icon: signOf(x), title: x.title, note: x.why, late: x.tone === 'bad', to: x.to, actions: x.to ? undefined : x.action }))} />
     </Panel>
   );
 }

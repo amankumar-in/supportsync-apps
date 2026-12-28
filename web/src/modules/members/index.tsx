@@ -87,7 +87,7 @@ registerMovedTabs('member', {
 const place = (key: MemberPlace, icon: IconName, tabs: string[], show: NonNullable<RecordGroup['show']>, labels: Record<string, string> = {}, section?: string): RecordGroup => ({ key, label: MEMBER_PLACES[key], icon, tabs, show, labels, section });
 const CARE = 'Care'; const HEALTH = 'Health'; const MONEY = 'Coverage and money'; const PAPERS = 'Person and papers';
 registerRecordLayout('member', [
-  place('overview', 'home', ['case', 'case-workflow'], { case: 'bare' }, { 'case-workflow': 'Steps of the workflow' }),
+  place('overview', 'home', ['case'], { case: 'bare' }),
   place('assessments', 'assessment', ['chart-assessments'], { 'chart-assessments': 'bare' }, {}, CARE),
   place('care-plan', 'target', ['chart-care-plan', 'care-gaps'], { 'chart-care-plan': 'bare', 'care-gaps': 'bare' }, { 'care-gaps': 'Care gaps' }, CARE),
   place('notes', 'note', ['chart-notes'], { 'chart-notes': 'bare' }, {}, CARE),
@@ -104,5 +104,5 @@ registerRecordLayout('member', [
   place('charges', 'billing', ['billing'], { billing: 'bare' }, {}, MONEY),
   place('documents', 'documents', ['chart-consents', 'rel-document-member_id', 'prior-records'], { 'chart-consents': 'bare', 'rel-document-member_id': 'card' }, { 'rel-document-member_id': 'Files' }, PAPERS),
   place('person', 'person', ['relationships', 'care-team', 'member-app', 'details'], { relationships: 'bare', 'care-team': 'bare', details: 'bare', 'member-app': 'bare' }, {}, PAPERS),
-  place('story', 'briefcase', ['case-program', 'case-details', 'timeline', 'activity', 'rel-episode-member_id', 'foster', 'rel-referral-member_id', 'history', 'openings', 'compliance'], { 'case-program': 'bare', 'case-details': 'own', foster: 'own', compliance: 'own' }, { 'case-program': 'The program’s work', 'case-details': 'Dates and details of the case', timeline: 'Timeline of all records', 'rel-episode-member_id': 'All cases', 'rel-referral-member_id': 'Incoming referrals', history: 'Changes to this record', openings: 'Who opened this record', compliance: 'Records requests, complaints and incidents' }, PAPERS),
+  place('story', 'briefcase', ['case-program', 'case-details', 'case-workflow', 'timeline', 'activity', 'rel-episode-member_id', 'foster', 'rel-referral-member_id', 'history', 'openings', 'compliance'], { 'case-program': 'bare', 'case-details': 'own', foster: 'own', compliance: 'own' }, { 'case-program': 'The program’s work', 'case-details': 'Dates and details of the case', 'case-workflow': 'Stages of the case', timeline: 'Timeline of all records', 'rel-episode-member_id': 'All cases', 'rel-referral-member_id': 'Incoming referrals', history: 'Changes to this record', openings: 'Who opened this record', compliance: 'Records requests, complaints and incidents' }, PAPERS),
 ]);

@@ -14,6 +14,7 @@ import { cPost, useToday } from '../api';
 import { CallCareTeam } from '../CareTeamContact';
 import { SignatureLines } from '../MemberSignature';
 import { usePickLabel } from '../shared';
+import { useSize } from '../../../ui/size';
 import { useTopics } from '../../members/NextBand';
 import type { AssessmentState } from './assessment-state';
 import { ActionDrawer } from './Editors';
@@ -56,27 +57,29 @@ function Standing({ view, name, acts, page, today, over, dots }: { view: PlanVie
 }
 
 /** What one line of the server asks for, as the act a person does: "Choose a core service", for the goal it belongs to. */
-const ACT: Array<[RegExp, string]> = [[/at least one ECM core service/i, 'Choose a core service'], [/add at least one action/i, 'Add a first action'], [/choose the area of need/i, 'Choose the area of need'], [/target date is before/i, 'Set a target date after the start'], [/^Add at least one goal/i, 'Add the first goal'], [/^Member participation/i, 'Say whether the member took part']];
+const ACT: Array<[RegExp, string]> = [[/at least one ECM core service/i, 'Choose a core service'], [/add at least one action/i, 'Add a first action'], [/choose the area of need/i, 'Choose the area of need'], [/target date is before/i, 'Set a target date after the start'], [/^Add at least one goal/i, 'Add the first goal'], [/^Member participation/i, 'Say whether the member helped make the plan']];
 const actOf = (words: string) => ACT.find(([is]) => is.test(words))?.[1] ?? `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/\.$/, '')}`;
 /** A draft is what is left of it: each thing is a row that opens where it is done, and only what somebody has to do elsewhere first has a button (the assessment, assessment-state.ts). */
-function Left({ list, assessment, page, over, dots }: { list: string[]; assessment: AssessmentState; page: string; over: ReactNode; dots: ReactNode }) {
-  const mine = list.filter((w) => !/assessment/i.test(w)); const waits = mine.length < list.length; const [all, setAll] = useState(false); const m = assessment.missing; const topics = useTopics(m?.to);
+function Left({ list, assessment, page, over, dots, goals, state }: { goals: number; /** How it stands, where the name stands over it. */ state: ReactNode; list: string[]; assessment: AssessmentState; page: string; over: ReactNode; dots: ReactNode }) {
+  const mine = list.filter((w) => !/assessment/i.test(w)); const waits = mine.length < list.length; const [all, setAll] = useState(false); const m = assessment.missing; const topics = useTopics(m?.to); const phone = useSize() === 'phone';
   const rows: RowItem[] = [
     ...(waits && m ? [{ key: 'assessment', title: 'Assessment', note: topics?.done ? `${topics.done} of ${topics.total} parts done` : m.short ?? m.title, actions: m.to ? <Link to={m.to}><Button type="primary">{m.act ?? m.action}</Button></Link> : undefined }] : waits ? [{ key: 'assessment', title: list.find((w) => /assessment/i.test(w))! }] : []),
     ...gathered(mine).map(({ words: w }, i): RowItem => {
       const areas = /^For each area,.*?: (.+?)\.?$/s.exec(w)?.[1]?.split(', ');
       if (areas) return { key: `${i}`, title: areas.length === 1 ? 'Go through the last area of need' : `Go through ${areas.length} more areas of need`, note: areas.length > 3 ? `${areas.slice(0, 3).join(', ')} and others` : areas.join(', '), to: page };
-      const named = /^(?:“(.*)”|(\d+ goals)): (.+)$/s.exec(w); return { key: `${i}`, title: actOf(named?.[3] ?? w), note: named?.[1] ? `For the goal “${named[1]}”` : named?.[2] ? `For ${named[2]}` : undefined, to: page };
+      const named = /^(?:“(.*)”|(\d+ goals)): (.+)$/s.exec(w); return { key: `${i}`, title: actOf(named?.[3] ?? w), note: named?.[1] ? (goals > 1 ? `For the goal “${few(named[1])}”` : undefined) : named?.[2] ? `For ${named[2]}` : undefined, to: page };
     }),
   ];
-  const few = 6; const shown = all ? rows : rows.slice(0, few);
+  const max = 6; const shown = all ? rows : rows.slice(0, max); const left = rows.length === 1 ? '1 thing left to do' : `${rows.length} things left to do`;
   return (
     <section className="mpn-left" aria-label="What is left to do on the care plan">
-      <header><div><small>{over}</small><h2>{rows.length === 1 ? '1 thing left to do' : `${rows.length} things left to do`}</h2></div>{dots}</header>
-      <Rows label="Left to do" items={shown} />{rows.length > few && <Button type="link" className="mpn-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
+      <header>{phone ? <div><h2>Care plan</h2><p>{state}. {left}</p></div> : <div><small>{over}</small><h2>{left}</h2></div>}{dots}</header>
+      <Rows label="Left to do" items={shown} />{rows.length > max && <Button type="link" className="mpn-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button>}
     </section>
   );
 }
+/** The first words of a goal, enough to tell it from the others. */
+const few = (goal: string) => { const w = goal.replace(/[….]+$/, '').split(' '); return w.length > 6 ? `${w.slice(0, 5).join(' ')}…` : w.join(' '); };
 /** The goals of a draft in short: what each wants and how it stands. The words are written on the plan's own page. */
 function ShortGoals({ view, page }: { view: PlanView; page: string }) {
   const label = usePickLabel(); const add = view.can.edit && <Link to={page}>Add goal</Link>;
@@ -163,7 +166,7 @@ export function PlanPlace({ view, name, assessment, reload, current }: { view: P
     view.versions.length > 1 && { key: 'compare', icon: 'swap', tone: 'none', title: 'Compare versions', onClick: () => acts.open('compare') },
   ];
   const [aside, setAside] = useState(false); const standing = plan.status === 'active' && plan.start_date && String(plan.start_date).slice(0, 10) > today ? `Approved, starts ${formatDate(plan.start_date)}` : label('care_plan_status', plan.status);
-  const due = view.head.due && plan.status !== 'active' ? dueWords(view.head.due, today) : null; const over = <>Care plan, {standing.charAt(0).toLowerCase()}{standing.slice(1)}{plan.version > 1 ? `, version ${plan.version}` : ''}{due && !old && (due.look === 'is-late' ? <span className="is-late">, {due.words.toLowerCase()}</span> : `, due ${due.words === 'Today' ? 'today' : due.words}`)}</>;
+  const due = view.head.due && plan.status !== 'active' ? dueWords(view.head.due, today) : null; const until = <>{plan.version > 1 ? `, version ${plan.version}` : ''}{due && !old && (due.look === 'is-late' ? <span className="is-late">, {due.words.toLowerCase()}</span> : `, due ${due.words === 'Today' ? 'today' : due.words}`)}</>; const state = <>{standing}{until}</>; const over = <>Care plan, {standing.charAt(0).toLowerCase()}{standing.slice(1)}{until}</>;
   const dots = <MoreActions items={[
     ...(view.can.edit || view.can.approve ? [{ key: 'open', label: <Link to={page}>Open the plan</Link> }] : []), ...(may.version ? [{ key: 'version', label: 'Create new version', onClick: () => void acts.newVersion() }] : []), ...(may.review ? [{ key: 'review', label: 'Record review', onClick: () => void acts.recordReview() }] : []),
     ...(can('feature.print') ? [{ key: 'print', label: <Link to={`${page}/print`}>Print member copy</Link> }] : []), filesItem('care_plan', plan.id), historyItem('care_plan', plan.id),
@@ -172,7 +175,7 @@ export function PlanPlace({ view, name, assessment, reload, current }: { view: P
   return (
     <div className="plc-stack plc-says">
       {(!left || plan.status === 'returned') && (old ? <Band over={over} calm mark={<Icon name="history" size={24} />} title={plan.status === 'closed' ? 'This plan is closed' : 'A newer version is in effect'} actions={<>{dots}{current && current !== plan.id && <Link to={`/care-plans/${current}`}><Button>Open the current version</Button></Link>}</>}>{plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}.` : 'It stays here to read.'}</Band> : <Standing view={view} name={name} acts={acts} page={page} today={today} over={over} dots={dots} />)}
-      {writing ? <div className="mo-two"><div className="mo-work">{left && <Left list={acts.missing} assessment={assessment} page={page} over={over} dots={plan.status === 'returned' ? null : dots} />}{!left && <Goals view={view} acts={acts} reload={reload} today={today} page={page} />}</div>{left && <aside aria-label="Goals"><ShortGoals view={view} page={page} /></aside>}</div>
+      {writing ? <div className="mo-two"><div className="mo-work">{left && <Left list={acts.missing} assessment={assessment} page={page} over={over} state={state} goals={view.goals.length} dots={plan.status === 'returned' ? null : dots} />}{!left && <Goals view={view} acts={acts} reload={reload} today={today} page={page} />}</div>{left && <aside aria-label="Goals"><ShortGoals view={view} page={page} /></aside>}</div>
         : <Goals view={view} acts={acts} reload={reload} today={today} page={page} />}
       {/* Who agreed, where it was given, who works on it, what it paid and its earlier versions: for the day somebody asks. */}
       <button type="button" className="mpn-aside" aria-expanded={aside} onClick={() => setAside(!aside)}><b>More about this plan</b><span>Who agreed, copies given, the care team{view.versions.length > 1 ? ', versions' : ''}</span><Icon name={aside ? 'up' : 'down'} size={16} /></button>
