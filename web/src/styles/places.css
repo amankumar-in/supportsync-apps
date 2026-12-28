@@ -3,6 +3,8 @@
 /* As high as the window leaves room under where it stands (--plc-room, set by Places.tsx), so every place is within reach before the page moves. */
 .plc-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: var(--plc-room, calc(100dvh - var(--ss-top) - var(--ss-32))); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .plc-side.is-more { mask-image: linear-gradient(to bottom, var(--ss-ink) calc(100% - var(--ss-48)), transparent); }
+.plc-side.is-less { mask-image: linear-gradient(to bottom, transparent, var(--ss-ink) var(--ss-48)); }
+.plc-side.is-less.is-more { mask-image: linear-gradient(to bottom, transparent, var(--ss-ink) var(--ss-48), var(--ss-ink) calc(100% - var(--ss-48)), transparent); }
 .plc-list { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
 .plc-list h3 { margin: 0; padding: 0 var(--ss-12) var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
 .plc-list ul { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-2); margin: 0; padding: 0; list-style: none; }

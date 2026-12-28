@@ -78,8 +78,8 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
   const aside = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = aside.current; if (!el || phone) return undefined;
-    const fit = () => { el.style.setProperty('--plc-room', `${Math.max(240, Math.round(window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16))}px`); el.classList.toggle('is-more', el.scrollHeight - el.scrollTop - el.clientHeight > 8); };
-    const see = () => { const on = el.querySelector<HTMLElement>('[aria-current]'); if (!on) return; const top = on.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop; if (top < el.scrollTop || top + on.offsetHeight > el.scrollTop + el.clientHeight - 48) el.scrollTop = Math.max(0, top - el.clientHeight / 2); };
+    const fit = () => { el.style.setProperty('--plc-room', `${Math.max(240, Math.round(window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16))}px`); el.classList.toggle('is-more', el.scrollHeight - el.scrollTop - el.clientHeight > 8); el.classList.toggle('is-less', el.scrollTop > 8); };
+    const see = () => { const on = el.querySelector<HTMLElement>('[aria-current]'); if (!on) return; const top = on.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop; if (top < el.scrollTop + 48 || top + on.offsetHeight > el.scrollTop + el.clientHeight - 48) el.scrollTop = Math.max(0, top - el.clientHeight / 2); };
     fit(); see(); fit(); const watch = new ResizeObserver(() => fit()); watch.observe(document.body); if (el.firstElementChild) watch.observe(el.firstElementChild);
     window.addEventListener('scroll', fit, { passive: true }); window.addEventListener('resize', fit); el.addEventListener('scroll', fit, { passive: true });
     return () => { watch.disconnect(); window.removeEventListener('scroll', fit); window.removeEventListener('resize', fit); el.removeEventListener('scroll', fit); };

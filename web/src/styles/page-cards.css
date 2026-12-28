@@ -42,6 +42,7 @@
 
 /* One amber or red card for what is in the way, as wide as the page's cards (after Home's own line about clearance). */
 .pg-cards .pg-notice { margin: 0; padding: var(--ss-12) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-warn-bg); }
+.pg-cards .pg-panel-body > .pg-notice:not(:last-child) { margin-bottom: var(--ss-12); }
 .pg-cards .pg-notice.is-bad { background: var(--ss-bad-bg); }
 .pg-cards .pg-notice.is-info { background: var(--ss-info-bg); }
 

@@ -37,6 +37,8 @@ interface Use {
 interface Step { step: string; on: string | null; at: string | null; by: string | null; detail: string | null }
 export const useAuthorization = (id: string) => useQuery({ queryKey: ['authorizations', 'use', id], queryFn: () => api<Use>(`/api/authorizations/${id}/use`) });
 
+/** A date that never breaks in the middle. */
+const whole = (date: string) => date.replaceAll(' ', '\u00a0');
 /** How much of the approved units is used, booked and left, as one line with its words under it. */
 function Units({ u }: { u: Use }) {
   const { approved, used, booked, left } = u.units; if (approved === null) return <p className="mm-line">{n(used, 'unit')} used. The plan stated no number of units.</p>;
@@ -54,7 +56,7 @@ export function AuthorizationFacts({ a, called }: { a: RecordRow; called: string
   const code = [a.service_code, a.modifiers].filter(Boolean).map(String).join(' ');
   const figures: Array<Figure | false> = [
     { key: 'state', label: 'State', value: u ? <StateTag state={u.state} /> : <Status tone="none">{option('auth_status', status)?.label ?? status}</Status>, note: u?.days_left !== null && u?.days_left !== undefined && u.days_left >= 0 && given ? `${n(u.days_left, 'day')} left` : undefined },
-    given && { key: 'period', label: 'Approved period', value: `${d('start_date') || 'No start date'} to ${d('end_date') || 'no end date'}`, note: a.decision_on ? `Decided ${d('decision_on')}` : undefined },
+    given && { key: 'period', label: 'Approved period', value: `${whole(d('start_date')) || 'No start date'} to ${whole(d('end_date')) || 'no end date'}`, note: a.decision_on ? `Decided ${d('decision_on')}` : undefined },
     ['submitted', 'pended'].includes(status) && { key: 'sent', label: 'Submitted', value: d('requested_on') || 'No date', note: [routeWords(a.submitted_via as string | null), a.expedited && 'Expedited'].filter(Boolean).join(', ') || undefined },
     status === 'submitted' && Boolean(a.decision_due) && { key: 'due', label: 'Answer due', value: d('decision_due'), note: 'By state law' },
     status === 'pended' && Boolean(a.info_due) && { key: 'reply', label: 'Reply due', value: d('info_due') },
