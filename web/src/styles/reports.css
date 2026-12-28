@@ -58,12 +58,14 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: var(--ss-8); }
 .ss-hl-blue { background: var(--ant-color-info-bg); color: var(--ant-color-info-text); }
 .ss-rt td.ss-hl-green, .ss-rt td.ss-hl-gold, .ss-rt td.ss-hl-red, .ss-rt td.ss-hl-blue { font-weight: var(--ss-weight-strong); }
 
-/* Heat map: five steps of the primary colour, numbers always shown so colour is never the only signal */
-.ss-rt-heat td.ss-heat-1 { background: color-mix(in srgb, var(--ant-color-primary) 10%, transparent); }
-.ss-rt-heat td.ss-heat-2 { background: color-mix(in srgb, var(--ant-color-primary) 24%, transparent); }
-.ss-rt-heat td.ss-heat-3 { background: color-mix(in srgb, var(--ant-color-primary) 40%, transparent); }
-.ss-rt-heat td.ss-heat-4 { background: color-mix(in srgb, var(--ant-color-primary) 58%, transparent); }
-.ss-rt-heat td.ss-heat-5 { background: color-mix(in srgb, var(--ant-color-primary) 78%, transparent); color: var(--ant-color-text-light-solid); }
+/* Heat map: five steps of the primary colour, numbers always shown so colour is never the only signal.
+   The darkest step stays light enough for the ink, and a filled cell writes everything in it, links too. */
+.ss-rt-heat td.ss-heat-1 { background: color-mix(in srgb, var(--ant-color-primary) 5%, transparent); }
+.ss-rt-heat td.ss-heat-2 { background: color-mix(in srgb, var(--ant-color-primary) 9%, transparent); }
+.ss-rt-heat td.ss-heat-3 { background: color-mix(in srgb, var(--ant-color-primary) 13%, transparent); }
+.ss-rt-heat td.ss-heat-4 { background: color-mix(in srgb, var(--ant-color-primary) 17%, transparent); }
+.ss-rt-heat td.ss-heat-5 { background: color-mix(in srgb, var(--ant-color-primary) 22%, transparent); }
+.ss-rt td:is([class*='ss-heat-'], [class*='ss-hl-']) :is(.ss-rt-drill, small) { color: inherit; }
 .ss-rt-heat td { border-inline-start: 1px solid var(--ant-color-bg-container); text-align: center; }
 
 /* ----- Single number, gauge, chart ----- */
