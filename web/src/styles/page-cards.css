@@ -50,6 +50,7 @@
 .cd-mark.is-good { background: var(--ss-good-bg); color: var(--ss-good); }
 .cd-mark.is-info { background: var(--ss-info-bg); color: var(--ss-info); }
 .cd-mark.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); }
+.cd-mark.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); }
 .cd-mark.is-none { background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
 
 .cd-rows, .cd-path { list-style: none; margin: 0; padding: 0; }

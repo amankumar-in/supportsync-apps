@@ -17,6 +17,7 @@ import { VisitPrepared } from '../ai/Drafts';
 import { act } from '../cards/data';
 import { useCase, type Overview } from './case';
 import { CaseChoice } from './CaseChoice';
+import { MemberNotice } from './MemberNotice';
 import { useMoneyFacts } from './money-facts';
 import { NextBand } from './NextBand';
 import { OpenCase } from './OpenCase';
@@ -31,6 +32,8 @@ function inStep(path: PathStep[], lead: Overview['lead']): PathStep[] {
 }
 
 /** A member without a case still has a next step when work waits (a referral to decide, a task): the same one the members list shows. */
+/** What is in the way, on a phone: under the next step. */
+function Waits({ member }: { member: RecordRow }) { const def = useMeta().object('member'); return def ? <MemberNotice def={def} member={member} inPage /> : null; }
 function NoCase({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const id = String(member.id);
   const q = useQuery({ queryKey: ['records', 'task', 'next-step', [id]], queryFn: () => act<{ today: string; steps: Record<string, { title: string; tone: string; link: string | null; due: string | null } | null> }>('list_next_steps', { member_ids: [id] }) });
@@ -40,6 +43,7 @@ function NoCase({ member }: { member: RecordRow }) {
   return (
     <div className="mb-stack">
       {step && <Band calm mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
+      <Waits member={member} />
       <Coming member={member} today={agencyToday()} led={step?.title} before={[{ key: 'case', icon: 'flag', title: 'No open case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}.`, action: can('referral.view') || can('episode.create') ? <OpenCase member={member} second={Boolean(step)} /> : undefined }]} />
     </div>
   );
@@ -84,6 +88,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     <div className="mb-stack">
       <CaseChoice cases={d.cases} value={ep.id} />
       {d.lead ? <NextBand calm d={d} step={d.lead} /> : ep.stage !== 'closed' && <Band calm mark={<Icon name="ok" size={24} />} title="Nothing is waiting for you here" actions={can('note.create') ? <Link to={`/notes/new?member=${id}&episode=${ep.id}`}><Button>Write note</Button></Link> : undefined}>{ep.next_contact_due ? `Next contact by ${day(ep.next_contact_due)}.` : 'The case is up to date.'}</Band>}
+      <Waits member={member} />
       <VisitPrepared memberId={d.member.id} short />
       {path.length > 0 && <Panel title="The way through the program" extra={<Status tone="none">{done} of {path.length} done</Status>}><Path label="Steps of the program" items={steps} /></Panel>}
       <Coming member={member} d={d} today={d.today} />

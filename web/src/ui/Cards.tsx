@@ -40,7 +40,7 @@ export function Leaf({ day, past }: { day: string; past?: boolean }) {
 export interface RowItem {
   key: string; title: ReactNode; /** One small line under the title. */ note?: ReactNode;
   /** What stands before it: a sign, a person's initials, or a day. */ icon?: IconName; face?: string; day?: string;
-  /** The color of the sign's ground. Coral is the usual one. */ tone?: 'coral' | 'good' | 'info' | 'warn' | 'none'; past?: boolean;
+  /** The color of the sign's ground. Coral is the usual one. */ tone?: 'coral' | 'good' | 'info' | 'warn' | 'bad' | 'none'; past?: boolean;
   /** At its end: a state, a date, an amount. `late` prints words in red. */ end?: ReactNode; late?: boolean;
   /** The whole row opens this. */ to?: string; onClick?: () => void; state?: unknown;
   /** Buttons and a menu of its own, beside what opens the row. */ actions?: ReactNode; /** The next one: on the pale tint. */ next?: boolean;

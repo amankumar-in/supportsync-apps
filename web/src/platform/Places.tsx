@@ -2,7 +2,7 @@
 // other, and the list never leaves while a place is open. On a phone the place stands as one line over the page, and a press on it opens the whole list from the bottom.
 // Drawn after the topics of the comprehensive assessment (modules/clinical/interview/Interview.tsx) and, for the counts beside the names, a contact in Zoho CRM.
 import { Drawer } from 'antd';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import type { RecordRow } from '../lib/types';
@@ -37,10 +37,6 @@ const Doing = createContext<HTMLElement | null>(null);
 export function PlaceActions({ children }: { children: ReactNode }) { const slot = useContext(Doing); return slot ? createPortal(children, slot) : null; }
 /** Whether this part stands in a place of a record: its title and its buttons are then drawn by the place. */
 export const useInPlace = () => useContext(Doing) !== null;
-
-let beside: HTMLElement | null = null; const told = new Set<() => void>(); const setBeside = (el: HTMLElement | null) => { beside = el; told.forEach((f) => f()); }; const hear = (f: () => void) => { told.add(f); return () => { told.delete(f); }; };
-/** On a phone the line of the place has room at its end: what a page says there takes no line of its own. */
-export function BesidePlace({ children }: { children: ReactNode }) { const slot = useSyncExternalStore(hear, () => beside); return slot ? createPortal(children, slot) : null; }
 
 const State = ({ s }: { s?: PlaceState }) => (s ? <em className={s.tone ? `is-${s.tone}` : undefined}>{s.words}</em> : null);
 
@@ -94,7 +90,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name }: {
   return (
     <div className="plc" ref={top}>
       {phone
-        ? <div className="plc-line"><button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} on /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span><small>{shut ? 'All places' : `${where} of ${places.length}`}</small><Icon name="down" size={12} /></span></button><div ref={setBeside} className="plc-beside" />{first && !alone && <PlaceHelp object={object} place={place.key} />}</div>
+        ? <div className="plc-line"><button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}><Icon name={seen.icon ?? 'file'} size={20} /><strong>{seen.label}</strong>{!shut && <State s={states[place.key]} />}<span><small>{shut ? 'All places' : `${where} of ${places.length}`}</small><Icon name="down" size={12} /></span></button>{first && !alone && <PlaceHelp object={object} place={place.key} />}</div>
         : <aside className="plc-side" ref={aside}>{list}</aside>}
       {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={name} open={open} onClose={() => setOpen(false)}>{list}</Drawer>}
       <Doing value={slot}>

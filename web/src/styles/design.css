@@ -1953,11 +1953,15 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
   .mpn-filters > .ss-list-search.ant-input-affix-wrapper { border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); padding-inline: var(--ss-12); }
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
   :root:root .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs .ant-btn { width: var(--ss-touch); min-width: var(--ss-touch); height: var(--ss-touch); min-height: var(--ss-touch); padding: 0; border-color: transparent; border-radius: 50%; background: none; box-shadow: none; color: var(--ss-ink); }
-  :root:root .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-btn.ant-btn-default { padding-inline: 0; }
+  /* What can be done about a person in danger: white pills of one size on the ground of the notice, the call in red. */
+  :root:root .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-space-item > :is(.ant-btn, a) { display: inline-flex; align-items: center; height: var(--ss-32); min-height: var(--ss-32); box-sizing: border-box; padding: 0 var(--ss-8); gap: var(--ss-4); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); box-shadow: none; }
+  :root:root .rc-placed > .rc-notices .pg-notice:not(.is-line) .pg-notice-do .ant-space-item > .ant-btn.ant-btn-primary { background: var(--ss-bad-fill); color: var(--ss-white); }
   :root:root .rc-placed .pg-notice.is-line .pg-notice-do .ant-btn.ant-btn-default { padding-inline: var(--ss-4); }
   /* Small pills on the quiet ground; a finger has more room than the eye sees. */
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn { position: relative; width: auto; min-width: var(--ss-32); height: var(--ss-32); min-height: var(--ss-32); padding: 0 var(--ss-12); gap: var(--ss-control-step); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); box-shadow: none; }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn.ant-btn-icon-only { width: var(--ss-32); padding: 0; }
+  /* The same small pill under the words of a row. */
+  :root:root:root:root:root .rc-placed .cd-row-acts .ant-btn:not(.ant-btn-primary, .ant-btn-icon-only, .ant-btn-dangerous) { height: var(--ss-32); min-height: var(--ss-32); padding: 0 var(--ss-12); border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-selected); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
   :root:root .rc-placed > .pg-head > .pg-actions .ant-btn::after { content: ''; position: absolute; inset: -6px 0; }
   :root:root:root .rc-placed .mb-stack .cd-band.is-calm .cd-band-do .ant-btn, :root:root:root .rc-placed .cd-row-acts .ant-btn-primary { width: auto; min-height: var(--ss-face); height: var(--ss-face); padding-inline: var(--ss-20); }
   .pg-cards.lk .pg-panel.lk-card, .pg-cards.lk .pg-panel.lk-card.is-rows { padding: 0 var(--ss-pad) var(--ss-8); background: none; }

@@ -36,17 +36,12 @@
 .plc-stack { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-24); }
 .plc-two { display: grid; grid-template-columns: var(--ss-cols-beside); gap: var(--ss-24); align-items: start; }
 
-/* The line of the place: its name, which opens the list, and at the end what the page says there (.plc-beside) and the help. What opens from it stands under it, in full width. */
-.plc-line { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-8); padding-inline: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-.plc-line > .hp-ask { flex: none; order: 2; margin-inline-end: calc(var(--ss-8) * -1); }
-.plc-beside, .rc-placed .plc-beside > .pg-notice.is-beside { display: contents; }
-.rc-placed .plc-beside .is-beside > .pg-notice-rest { order: 1; flex: 0 1 auto; min-width: 0; margin-inline-start: auto; font-size: var(--ss-text-small); }
-.plc-beside .pg-notice-rest > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.plc-beside .pg-notice-rest > .ss-icon { flex: none; }
-.plc-beside .is-beside > ul { order: 3; flex: 1 1 100%; margin: 0; padding: 0 0 var(--ss-8); list-style: none; }
+/* The line of the place: its name, which opens the list, and at the end the help. */
+.plc-line { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--ss-8); padding-inline: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.plc-line > .hp-ask { flex: none; margin-inline-end: calc(var(--ss-8) * -1); }
 .plc-now { flex: 0 0 auto; display: flex; align-items: center; gap: var(--ss-12); min-height: var(--ss-48); max-width: 100%; box-sizing: border-box; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
-.plc-now > .ss-icon { flex: none; color: var(--ss-coral); }
-.plc-now > strong { font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
+.plc-now > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
+.plc-now > strong { font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .plc-now > span { display: flex; align-items: center; gap: var(--ss-4); margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 /* What stands beside the main cards goes under them when the place itself is narrow: a small laptop, or a panel open beside the page. */
 .plc-main { container: place / inline-size; }
@@ -71,7 +66,7 @@
   /* The arrow stands behind the name, and the place's own signs at the end of the same line: a plus, the dots, help. Only a button that says more than "add" has a line of its own. */
   .plc-line { border-radius: 0; background: none; box-shadow: none; }
   .plc-now { gap: var(--ss-12); min-height: var(--ss-touch); }
-  .plc-now:only-child, .plc-now:has(+ .plc-beside:empty:last-child) { flex: 1; padding-inline-end: calc(var(--ss-touch) * 2 + var(--ss-8)); }
+  .plc-now:only-child { flex: 1; padding-inline-end: calc(var(--ss-touch) * 2 + var(--ss-8)); }
   .plc-now > span { margin-inline-start: calc(var(--ss-4) * -1); }
   .plc-now > span > small { display: none; }
   .plc-now > :is(strong, em) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
