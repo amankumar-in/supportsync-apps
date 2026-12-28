@@ -177,6 +177,8 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex: 1 1 280px; }
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
+  /* Under words that end in a tag, the button shares the line of the tag. */
+  .cd-rows > li.has-acts:has(> .cd-row .cd-row-end > .pg-tag):has(> .cd-row-acts > :only-child):not(:has(> .cd-row-acts .ant-btn-icon-only)) > .cd-row-acts { align-self: flex-end; margin-top: calc(var(--ss-touch) * -1); }
 }
 /* A head whose buttons stand in the bar is as high as its title. */
 @media (min-width: 601px) { .pg-cards:not(.rc-placed) > .pg-head:not(:has(> .pg-actions > *)) { min-height: 0; margin-bottom: var(--ss-20); } }
