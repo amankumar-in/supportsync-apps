@@ -40,12 +40,12 @@ export function PrivacySignals() {
     <>
       <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_review', label: 'To review' }, { value: 'all', label: 'All' }]} /></div>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title="The signals could not be loaded. Try again." />}
-      {q.data?.country_known === false && <Alert type="warning" showIcon className="ss-gap-bottom" title="Country not available" description="SupportSync doesn’t receive the sign-in country, so sign-ins from a new country aren’t flagged." />}
       <DataTable<Signal> rowKey="id" loading={q.isLoading} dataSource={q.data?.signals ?? []} cards={['title', 'user']} opens={{ run: (s) => setPicked(s) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No signals. Unusual openings of records and sign-ins appear here for review.' }} columns={[
         { title: 'Signal', key: 'title', render: (_, s) => <strong>{s.title}</strong> }, { title: 'Staff', key: 'user', render: (_, s) => s.user_name },
-        { title: 'Activity', key: 'facts', render: (_, s) => s.facts.map((f) => `${f.name}: ${f.value}`).join('. ') }, { title: 'Last detected', key: 'last', render: (_, s) => formatDateTime(s.last_at) },
+        { title: 'Activity', key: 'facts', render: (_, s) => <span className="cp-stack">{s.facts.map((f) => `${f.name}: ${f.value}`).join('. ')}<small>Last detected {formatDateTime(s.last_at)}</small></span> },
         { title: 'Review', key: 'review', render: (_, s) => { const o = s.outcome ? OUTCOME[s.outcome] : null; return o ? <Tag color={o[1]}>{o[0]}</Tag> : 'To review'; } },
       ]} />
+      {q.data?.country_known === false && <p className="l-quiet l-small ss-gap-top">Sign-ins from a new country aren’t flagged: SupportSync doesn’t receive the sign-in country.</p>}
       {picked && <Modal open title={picked.title} okText={open ? 'Save review' : 'Close'} okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={close} width={560} destroyOnHidden cancelButtonProps={{ hidden: !open }}>
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
         <dl className="sec-facts">

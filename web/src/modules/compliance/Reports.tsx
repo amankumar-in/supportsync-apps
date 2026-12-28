@@ -25,7 +25,7 @@ export function Reports() {
     const read = (r: Row, [, key, list]: Column) => (list ? option(list, r[key])?.label ?? r[key] : key.endsWith('_on') || key.endsWith('_notice') ? formatDate(r[key]) : r[key]) as string | number | null;
     return (
       <Section title={title} extra={<span className="l-flex l-mid l-g4">{extra}{save && <MoreActions items={[{ key: 'export', label: 'Export this table', disabled: !rows?.length, onClick: () => save(title, columns.map((c) => c[0]), [...(rows ?? []).map((r) => columns.map((c) => ((r.not_shown as string[] | undefined)?.includes(c[1]) ? 'Not shown' : read(r, c)))), ...(rows?.some((r) => (r.not_shown as string[] | undefined)?.length) ? [[q.data?.note ?? '']] : [])]) }]} />}</span>}>
-        <DataTable<Row> rowKey={(r) => JSON.stringify(r)} loading={loading} pagination={{ pageSize: 25, hideOnSinglePage: true }} dataSource={rows ?? []} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: `No ${title.toLowerCase()}` }} columns={columns.map((c, i) => ({ title: c[0], render: (_: unknown, r: Row) => (i === 0 ? <strong>{read(r, c)}</strong> : read(r, c)) }))} />
+        <DataTable<Row> rowKey={(r) => JSON.stringify(r)} loading={loading} pagination={{ pageSize: 25, hideOnSinglePage: true }} dataSource={rows ?? []} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: `No ${title.toLowerCase()}` }} columns={columns.map((c, i) => ({ title: c[0], align: i && typeof rows?.[0]?.[c[1]] === 'number' ? 'right' as const : undefined, render: (_: unknown, r: Row) => (i === 0 ? <strong>{read(r, c)}</strong> : read(r, c) ?? '—') }))} />
       </Section>
     );
   };

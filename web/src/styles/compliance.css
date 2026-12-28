@@ -97,3 +97,8 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-group + .cp-group { margin-top: var(--ss-8); }
 .cp-group > .ri-view { padding-block: var(--ss-4); }
 .cp-group > b { padding: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
+
+.cp-page .ri-views { position: static; }
+.cp-page .pg-notice + * { margin-top: var(--ss-16); }
+.cp-page .pg-section + .pg-section { margin-top: var(--ss-24); }
+@media (max-width: 600px) { .cp-range { display: grid; grid-template-columns: var(--ss-cols-two); } .cp-range .cp-inline { display: grid; } .cp-range .ant-picker { width: 100%; } }

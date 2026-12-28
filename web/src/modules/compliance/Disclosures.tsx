@@ -1,7 +1,6 @@
 // The agency's disclosure log and the tries the sharing check stopped, and what the page of one entry adds.
 // Precedent: Epic Release of Information (disclosure tracking) and MRO: one log, corrections as new entries.
-import { States, ViewTabs } from '../../platform/Views';
-import { COMPLIANCE_VIEWS } from './views';
+import { States } from '../../platform/Views';
 import { App, Button } from 'antd';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -12,27 +11,26 @@ import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { ObjectListPage } from '../../platform/ObjectListPage';
-import { Icon } from '../../ui/Icon';
-import { Head, Notice, Page, Status } from '../../ui/Page';
+import { NewButton } from '../../ui/ListBar';
+import { MoreActions, Notice, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { ComplianceFrame } from './Parts';
 import { NewDisclosureDrawer } from '../clinical/consents/DisclosureLog';
-import { TestData } from './CaseFacts';
 import { useReload } from './ProgramActions';
 import { StepDialog, type Dialog } from './StepDialog';
 import type { Ask } from './types';
 
-import '../../styles/intake.css';
-
 export function DisclosuresPage() {
-  const { can } = useMeta(); const navigate = useNavigate(); const [params] = useSearchParams(); const [adding, setAdding] = useState(false);
+  const { can } = useMeta(); const phone = useSize() === 'phone'; const navigate = useNavigate(); const [params] = useSearchParams(); const [adding, setAdding] = useState(false);
   const refused = can('compliance.manage') && can('disclosure_refusal.view'); const tab = refused && params.get('tab') === 'refused' ? 'refused' : 'log';
   return (
-    <Page cards>
-      <Head title="Compliance" tab="Disclosure log" status={<TestData />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/tasks?view=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
-      <ViewTabs views={COMPLIANCE_VIEWS} />
-      {refused && <States value={tab} options={[{ value: 'log', label: 'Disclosures' }, { value: 'refused', label: 'Refused' }]} />}
-      <section className="ri-main" aria-label={tab === 'log' ? 'Disclosures' : 'Refused'}>{tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate onPhone={['member_id', 'recipient_name', 'disclosed_at']} /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate onPhone={['member_id', 'recipient_name', 'tried_at', 'reason']} />}</section>
+    <>
+      <ComplianceFrame at="disclosures" actions={<>{can('report_release.view') && (phone ? <MoreActions items={[{ key: 'releases', label: 'Report releases', onClick: () => void navigate('/tasks?view=releases') }]} /> : <Button onClick={() => navigate('/tasks?view=releases')}>Report releases</Button>)}{can('disclosure.create') && <NewButton words="Log disclosure" onClick={() => setAdding(true)} />}</>}>
+        {refused && <States value={tab} options={[{ value: 'log', label: 'Disclosures' }, { value: 'refused', label: 'Refused' }]} />}
+        {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate onPhone={['member_id', 'recipient_name', 'disclosed_at']} /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate onPhone={['member_id', 'recipient_name', 'tried_at', 'reason']} />}
+      </ComplianceFrame>
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
-    </Page>
+    </>
   );
 }
 
