@@ -376,6 +376,7 @@ a.at-all { display: inline-block; margin-top: var(--ss-12); }
 .ss-perm-grid .ant-table-cell { vertical-align: middle; }
 @media (max-width: 991px) { /* own: the width at which the words or columns here stop fitting */
   .ss-list-search { flex: 1 1 140px; width: auto; }
+  .ss-list-search ~ .ss-toolbar-spacer { display: none; }
 
 }
 @media (max-width: 575px) { /* own: the width at which the words or columns here stop fitting */

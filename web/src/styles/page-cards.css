@@ -48,6 +48,13 @@
 .pg-sums dd { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: var(--ss-line-greeting); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); font-variant-numeric: tabular-nums; }
 .pg-sums dd * { font: inherit; } .pg-sums .is-main dd { color: var(--ss-coral-text); } .pg-sums .is-bad dd { color: var(--ss-bad); }
 .pg-sums > dl + * { margin: var(--ss-24) 0 0; }
+/* The states of a list are the head of its sheet on a computer, as plain words with a line under the open one (after Stripe's invoices and Mercury's transactions): under the views on their tray no second kind of pill. Over parts of a page they stand on the ground with the same line. */
+@media (min-width: 601px) {
+  :root:root :is(.pg-cards.is-parts > .ss-states, .pg-cards.is-parts > .pg-slot > .ss-states:only-child) { border-bottom: 1px solid var(--ss-line); }
+  .pg-cards.is-parts :is(.ss-states:not(.pg-slot > *), .pg-slot:has(> .ss-states:only-child)):has(+ :is(.pg-sheet, .ant-table-wrapper)) { position: relative; box-sizing: border-box; margin: 0 !important; padding: var(--ss-8) var(--cd-pad) 0; border-radius: var(--ss-radius-card) var(--ss-radius-card) 0 0; border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-raised); }
+  .pg-cards.is-parts .pg-slot:has(> .ss-states:only-child):has(+ :is(.pg-sheet, .ant-table-wrapper)) > .ss-states.ss-states.ss-states { margin: 0; border-bottom: 0; }
+  .pg-cards.is-parts :is(.ss-states, .pg-slot:has(> .ss-states:only-child)) + :is(.pg-sheet, .ant-table-wrapper) { border-start-start-radius: 0; border-start-end-radius: 0; }
+}
 :root:root .pg-cards .ss-states { gap: var(--ss-8); margin-bottom: var(--ss-16); }
 :root:root .pg-cards .ss-list-toolbar > .ss-states { margin-bottom: var(--ss-8); }
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper::before { content: none; }
@@ -197,8 +204,6 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards.is-parts .ss-short tbody > tr > td:is([data-place='first'], [data-place='right']) { align-self: start; }
   /* A figure with lines of its own under it stands beside the whole row and pushes nothing apart; the dots stand on its first line. */
   .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='right'] { grid-row: 1 / 3; } .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='under'] { grid-column: 1 / 2; }
-  .pg-cards.is-parts .ss-short tbody > tr.ant-table-row.ant-table-row > td[data-place='act']:has(.ant-btn-icon-only):not(:has(.ant-btn:not(.ant-btn-icon-only))) { align-self: start; margin-block-start: calc(-1 * var(--ss-12)); }
-  .pg-cards.is-parts.is-parts .ss-short tbody > tr.ant-table-row.ant-table-row:has(> .ss-has-card-title) > td[data-place='act']:has(.ant-btn-icon-only) { margin-block-start: calc(-1 * var(--ss-4)) !important; }
   .pg-cards.is-parts > .pg-sheet:has(> .dt-empty) { min-height: 70dvh; }
   .pg-cards.is-parts > .pg-notice > .pg-notice-fold:not(.is-others) { padding-inline-start: calc(var(--ss-face) + var(--ss-12)); }
   .pg-sums > dl { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-12); } .pg-sums dd { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
