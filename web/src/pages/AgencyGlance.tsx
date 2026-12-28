@@ -71,15 +71,17 @@ function Curve({ points }: { points: Array<{ label: string; value: number }> }) 
   );
 }
 
+/** Where each part of a bar begins: the sum of those before it. */
+const starts = (widths: number[]) => widths.map((_, i) => widths.slice(0, i).reduce((sum, w) => sum + w, 0));
 /** What a total is made of: one bar in parts, and each part named with its figure under it. */
 export function Split({ parts, name }: { parts: Array<{ label: string; value: number; shown: string }>; name: string }) {
-  const all = parts.reduce((s, p) => s + p.value, 0) || 1; let x = 0;
+  const all = parts.reduce((s, p) => s + p.value, 0) || 1; const widths = parts.map((p) => (p.value / all) * 100); const from = starts(widths);
   // One part compares nothing: it is said in words, without a bar.
   if (parts.length === 1) return <p className="ag-one"><b className="ss-num">{parts[0]!.shown}</b> {parts[0]!.label}</p>;
   return (
     <div className="ag-split">
       <svg className="ag-split-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label={`${name}: ${parts.map((p) => `${p.label} ${p.shown}`).join(', ')}`}>
-        {parts.map((p, i) => { const w = (p.value / all) * 100; const from = x; x += w; return <rect key={p.label} className={`ag-c${(i % 4) + 1}`} x={from + (i ? 0.6 : 0)} y="0" width={Math.max(w - (i ? 0.6 : 0), 0.6)} height="10" />; })}
+        {parts.map((p, i) => <rect key={p.label} className={`ag-c${(i % 4) + 1}`} x={from[i]! + (i ? 0.6 : 0)} y="0" width={Math.max(widths[i]! - (i ? 0.6 : 0), 0.6)} height="10" />)}
       </svg>
       <ul className="ag-key l-list">{parts.map((p, i) => <li key={p.label}><i className={`ag-c${(i % 4) + 1}`} aria-hidden /><span>{p.label}</span><b className="ss-num">{p.shown}</b></li>)}</ul>
     </div>
@@ -87,8 +89,8 @@ export function Split({ parts, name }: { parts: Array<{ label: string; value: nu
 }
 /** One thin bar of a list, in up to two parts, against the longest of the list. */
 export function Thin({ values, of }: { values: number[]; of: number }) {
-  let x = 0;
-  return <svg className="ag-thin" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden>{values.map((v, i) => { const w = (v / (of || 1)) * 100; const from = x; x += w; return <rect key={i} className={`ag-c${i + 1}`} x={from} y="0" width={w} height="6" />; })}</svg>;
+  const widths = values.map((v) => (v / (of || 1)) * 100); const from = starts(widths);
+  return <svg className="ag-thin" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden>{widths.map((w, i) => <rect key={i} className={`ag-c${i + 1}`} x={from[i]} y="0" width={w} height="6" />)}</svg>;
 }
 
 export function Card({ title, to, lead, children }: { title: string; to: string | null; lead?: boolean; children: ReactNode }) {

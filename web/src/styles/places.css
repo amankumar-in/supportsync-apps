@@ -34,7 +34,7 @@
 .plc-part:empty { display: none; }
 /* Several cards of one part stand as far apart as the parts. */
 .plc-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
-.plc-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--ss-side)); gap: var(--ss-24); align-items: start; }
+.plc-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--ss-beside)); gap: var(--ss-24); align-items: start; }
 
 .plc-now { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-48); box-sizing: border-box; padding: 0 var(--ss-16); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; text-align: start; box-shadow: var(--ss-shadow-lift); cursor: pointer; }
 .plc-now > .ss-icon { flex: none; color: var(--ss-coral); }

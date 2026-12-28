@@ -58,6 +58,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   `/accessibility` is the public statement with the form for reports, answered in the console. `e2e/quality.mjs` checks every page (axe, widths, targets, focus). What stands at the bottom of a page stands at `var(--ss-bottom)`, or the phone's menu covers it.
 - **Home** (`pages/WorkHome.tsx`): the coral band says the day once (a figure beside it is not repeated in its sentence), then every part is a card. On a computer all rows keep the same two columns (the wide one and `--ss-side`), and two cards side by side end at one height:
   what stands beside the list takes its length from `useWaitingLines`. A figure of the agency there is drawn in `pages/AgencyGlance.tsx` (`Board`, `Split`, `Fact`); a board of Reports shows only when a person pinned it.
+- **How wide a page is stands in one place** (`.ss-page` in `styles/app.css`, `--ss-page` in `styles/tokens.css`): it fills the window and stands in the middle once the window is wider than that. No page sets a width of its own; a form or a paragraph inside it may. The column beside a list is `--ss-beside`.
+- **What is in the way** is `Notice` (`ui/Page.tsx`): on a redesigned page a white card under its head, with a round sign in its color, what it is, one line why, and at the right what to do. A line about somebody in danger is never folded away.
 
 ## Tables and lists
 - Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record
@@ -605,11 +607,12 @@ The public website books through `/api/public/booking/…` and posts its forms t
 Someone who booked online and is no member is emailed when staff move or cancel their time (`emailBooker` in `scheduling/notify.ts`).
 
 ## Checking and shipping
-- `npm run typecheck` and `npm test` in `api`; `npm run typecheck` and `npm run lint` in `web` (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).
-- Reuse the running local servers. Look at each new screen at 1440 and 390 pixels, light and dark.
+- **Nothing runs before `node look/check.mjs`**: whoever writes a change runs one type check at the end of the area, in the background, only in the part that changed (`npm run typecheck` in `api` or `web`). Whoever runs the look check runs no type check, lint or tests first.
+- `npm test` in `api` and `npm run lint` in `web` are for what was touched (tests need `TEST_DATABASE_URL` and `TEST_REPORTS_DATABASE_URL`).
+- Reuse the running local servers. Look once at what changed, at 1440, 1730 and 390 pixels, with a full and an empty case.
 - While you work, run the tests of what you touched. The full run happens once, on the joined version, before the daily release (`api/scripts/test-parts.mjs`). Only the main builder brings changes to `main` and releases.
 - **Nothing is pushed before it was looked at.** Commit on your branch and run `node look/check.mjs` (`look/README.md`). It photographs every changed page on this computer, shows them to somebody who does not know the project beside real apps, and when they look good it pushes and puts the change on main by itself; a change nobody can see goes at once. No pull request. What is on main is live a few minutes later. A refused page is made better and stays here: the check, its question and its lock are changed only by the owner.
-  Before that `npm run typecheck` has to pass in `api` and in `web`: the server only translates the code (`api/scripts/build.mjs`) and does not check types, so nothing else stops a mistake.
+  The one type check at the end of the area has to pass: the server only translates the code (`api/scripts/build.mjs`) and does not check types, so nothing else stops a mistake.
 - `site/` is the public website (`site/README.md`). It goes online the same way, when something in `site/` changes. Its settings stand in Coolify only.
 - With a tested backup first: `python3 server/release.py release`. `… back` is the way back. Then open the live screens.
 - Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.

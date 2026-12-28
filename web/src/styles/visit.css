@@ -30,7 +30,7 @@
 .vs-date.is-late, .vs-bad { color: var(--ss-bad); font-weight: 600; }
 .vs-warn { color: var(--ss-warn); font-weight: 600; }
 .vs-none, .vs-from { margin: 0 0 var(--ss-8); color: var(--ant-color-text-secondary); }
-.vs-said { max-width: var(--ss-page-read); margin: 0 0 var(--ss-8); color: var(--ss-ink); }
+.vs-said { margin: 0 0 var(--ss-8); color: var(--ss-ink); }
 .vs-theirs li { padding-inline-start: var(--ss-16); color: var(--ant-color-text-secondary); }
 .vs-theirs li::before { content: '·'; display: inline-block; width: var(--ss-16); margin-inline-start: calc(var(--ss-16) * -1); text-align: center; }
 @media (min-width: 601px) {

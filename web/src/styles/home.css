@@ -436,7 +436,7 @@ a.ag-start { grid-template-columns: auto minmax(0, 1fr) auto; align-items: cente
 .hm-hero-words > p { text-wrap: balance; }
 /* On a computer every row of Home keeps the same two columns, and two cards side by side end at one height. */
 @media (min-width: 1101px) {
-  .hm-page .ag-board:not(.is-single) { grid-template-columns: minmax(0, 1fr) var(--ss-side); }
+  .hm-page .ag-board:not(.is-single) { grid-template-columns: minmax(0, 1fr) var(--ss-beside); }
   .hm-page :is(.ag-board, .ag-stack, .ag-pair) { gap: var(--ss-24); }
   .hm-page .pg-columns:has(.hm-setup) { align-items: stretch; }
   .hm-page .pg-columns:has(.hm-setup) > .pg-main { grid-template-rows: 1fr; }
@@ -451,3 +451,17 @@ a.ag-start { grid-template-columns: auto minmax(0, 1fr) auto; align-items: cente
 }
 /* A day of meetings only has no faces: their column goes, so that time and name stand together. */
 .hm-page ol:not(:has(.ss-face)) .hm-visit { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ss-16); } .hm-page ol:not(:has(.ss-face)) .hm-visit-none { display: none; }
+
+/* A day without visits needs no tall band: the greeting and its sentence, and what is late as one quiet word beside them. */
+.hm-hero.is-calm { gap: var(--ss-16) var(--ss-24); padding-block: var(--ss-24); }
+.hm-hero.is-calm h1 { font-size: var(--ss-text-greeting); }
+.hm-hero.is-calm > .hm-hero-words { gap: var(--ss-4); }
+.hm-hero.is-calm:not(.has-lead) > .hm-chips a { flex-direction: row; align-items: baseline; min-width: 0; padding: var(--ss-12) var(--ss-20); border-radius: var(--ss-radius-pill); line-height: 1.2; }
+.hm-hero.is-calm:not(.has-lead) > .hm-chips b { font-size: var(--ss-text-section); line-height: 1.2; }
+/* A line that is open is one piece with what it says and offers, in the colors of the page. */
+.hm-page .mw-item.is-open { border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.hm-page .mw-item.is-open > :is(button, .mw-details) { background: none; }
+.hm-page .mw-details { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); }
+.hm-page .mw-details :is(a, .ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); }
+.hm-page .mw-item.is-open { margin-inline: calc(-1 * var(--ss-12)); padding-inline: var(--ss-12); }
+@media (max-width: 600px) { .hm-page .mw-do { gap: var(--ss-4) var(--ss-16); } .hm-page .mw-do .ant-btn { flex: 0 0 auto; padding-inline: 0; } }

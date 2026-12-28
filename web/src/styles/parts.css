@@ -35,7 +35,7 @@
 /* The dots close the row: what a person reads first is the step, the rare tools stand after it at the edge. */
 .pg-actions .ant-btn[aria-label='More actions'] { order: 99; }
 
-.pg-columns { display: grid; grid-template-columns: minmax(0, 1fr) var(--ss-side); gap: var(--ss-32) var(--ss-col); align-items: start; }
+.pg-columns { display: grid; grid-template-columns: minmax(0, 1fr) var(--ss-beside); gap: var(--ss-32) var(--ss-col); align-items: start; }
 .pg-columns.is-document { column-gap: var(--ss-32); }
 .pg-main { min-width: 0; }
 .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); min-width: 0; }
@@ -295,8 +295,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* A page of sections (ui/Page.tsx, Page open and Panel), after Stripe's customer page and Attio's record page: one white sheet, each section a heading with its
    quiet link and its lines, a hairline between sections. No box in the sheet, except the one tinted block that says what to do now. */
-.ss-page.pg-open { --ss-sheet: 0px; max-width: var(--ss-page-read); }
-.ss-page.pg-open.pg-cards { max-width: var(--ss-page); }
+.ss-page.pg-open { --ss-sheet: 0px; }
 .pg-open .pg-columns { gap: var(--ss-32); }
 .pg-open .pg-main, .pg-open .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-content: start; }
 .pg-panel { min-width: 0; padding-block: var(--ss-16) var(--ss-8); border-top: 1px solid var(--ss-line); }
@@ -373,7 +372,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice-fold > span { flex: none; white-space: nowrap; }
   .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
   .pg-notice.is-bad .pg-notice-fold > .ss-icon:first-child { color: var(--ss-bad); }
-  .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold, ul), .pg-notice:not(.rc-notices *):has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul > li:not(:first-child, .is-next), .rc-notices .pg-notice:has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul, .pg-notice:has(> .pg-notice-fold.is-others):not(.is-shown) > ul { display: none; }
+  .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold, ul), .pg-notice:not(.rc-notices *):has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul > li:not(:first-child, .is-next, .is-bad), .rc-notices .pg-notice:has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul, .pg-notice:has(> .pg-notice-fold.is-others):not(.is-shown) > ul { display: none; }
   .pg-notice li { flex-wrap: wrap; }
   /* The sign stays beside its words; what to do about it stands under the words, where they begin. */
   .pg-notice li { align-items: flex-start; }
@@ -696,3 +695,19 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
    steps back to a word with its sign, in the head and in the top bar alike. */
 body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled) { border-color: transparent; background: none; color: var(--ss-ink); box-shadow: none; }
 body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
+
+/* What is in the way on Home is a card like the others (the other pages take it with their own redesign): a round sign that carries the color, what it is, one line under it, and at the right what to do. */
+.hm-page > .pg-notice :is(b, .pg-notice-why) { display: block; margin: 0; }
+.hm-page > .pg-notice .pg-notice-do .ant-btn:not(.ant-btn-primary), .hm-page > .pg-notice .pg-notice-do a:not(.ant-btn) { --ant-color-link: var(--ss-coral-text); --ant-color-link-hover: var(--ss-coral-text); color: var(--ss-coral-text); font-weight: 600; }
+.hm-page > .pg-notice.is-bad { padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-radius-card); }
+.hm-page > .pg-notice, .hm-page > .pg-notice.is-bad { margin-bottom: var(--ss-24); padding: var(--ss-8) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.hm-page > .pg-notice li { gap: var(--ss-16); padding-block: var(--ss-12); }
+.hm-page > .pg-notice li + li { border-top: 1px solid var(--ss-line); }
+.hm-page > .pg-notice li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); margin: 0; padding: var(--ss-8); border-radius: 50%; background: var(--ss-info-bg); }
+.hm-page > .pg-notice li.is-warn > .ss-icon { background: var(--ss-warn-bg); }
+.hm-page > .pg-notice li.is-bad > .ss-icon { background: var(--ss-bad-bg); }
+.hm-page > .pg-notice li > div:first-of-type { flex: 1 1 0; }
+.hm-page > .pg-notice b { font-size: var(--ss-text-section); }
+.hm-page > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
+@media (max-width: 1100px) { .hm-page > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } .hm-page > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } .hm-page > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
+@media (max-width: 600px) { .hm-page > .pg-notice, .hm-page > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } .hm-page > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } .hm-page > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }

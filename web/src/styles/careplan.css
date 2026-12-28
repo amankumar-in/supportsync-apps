@@ -235,5 +235,5 @@
   .pl-funds li, .pl-levels { grid-template-columns: minmax(0, 1fr); }
 }
 .pl-slide .ant-slider { margin-inline: var(--ss-12); }
-.pl-set-form { max-width: var(--ss-page-read); margin-bottom: var(--ss-16); }
+.pl-set-form { margin-bottom: var(--ss-16); }
 .pl-set-form .ant-form-item:last-child { margin-bottom: 0; }
