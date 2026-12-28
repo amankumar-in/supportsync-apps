@@ -394,7 +394,7 @@ function Calendar() {
 
   const viewName = (v: ViewKey) => (v === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[v]);
   // The lists of a day are views too: they open at the day the calendar shows. One switch holds them all.
-  const views = [...VIEW_KEYS.filter((v) => !phone || ['day', 'custom', 'month', 'schedule'].includes(v.view)).filter((v) => v.view !== 'rooms' || (boot!.resources ?? []).length > 0).map((v) => ({ key: v.view as string, name: viewName(v.view) })), ...SIDE_VIEWS.map((v) => ({ key: v.key as string, name: v.label }))];
+  const views = [...VIEW_KEYS.filter((v) => !phone || v.view === shown || ['day', 'custom', 'month', 'schedule'].includes(v.view)).filter((v) => v.view !== 'rooms' || (boot!.resources ?? []).length > 0).map((v) => ({ key: v.view as string, name: viewName(v.view) })), ...SIDE_VIEWS.map((v) => ({ key: v.key as string, name: v.label }))];
   const viewSwitch = <ViewSwitch label="View" views={views} value={side ? side : shown === 'custom' && !phone ? 'custom' : shown} onChange={(key) => (isSideView(key) ? go(key, date) : pickView(key as ViewKey))} />;
   const unit = view === 'month' ? 'month' : view === 'year' ? 'year' : view === 'day' || view === 'staff' || view === 'rooms' ? 'day' : 'period';
   const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
