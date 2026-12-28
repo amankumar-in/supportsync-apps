@@ -57,8 +57,8 @@ export function PlanProfilePage() {
           </>}>
             {d.programs.map((p) => <Section key={p.value} title={p.label}>
               <DataTable<Value> rowKey="key" pagination={false} scroll={{ x: 'max-content' }} cards={['Value', 'Set by']} dataSource={d.values.filter((v) => v.program === p.value)} opens={{ run: (v) => setRule({ program: v.program, key: v.key }) }} locale={{ emptyText: 'No rules' }} columns={[
-                { title: 'Rule', render: (_, v) => <strong>{v.label}</strong> },
-                { title: 'Value', className: 'ls-keep', render: (_, v) => (v.value === null ? <span className="pc-quiet">Not known</span> : <>{v.text}<div>{v.waits ? <Status tone="info">Waiting for approval</Status> : v.confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>}</div>{v.looser && <div><Status tone="bad">Looser than the state: {v.state?.text}</Status></div>}</>) },
+                { title: 'Rule', render: (_, v) => <div className="pc-wrap"><strong>{v.label}</strong></div> },
+                { title: 'Value', className: 'ls-keep', render: (_, v) => (v.value === null ? <span className="pc-quiet">Not known</span> : <div className="pc-wrap">{v.text}<div>{v.waits ? <Status tone="info">Waiting for approval</Status> : v.confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>}</div>{v.looser && <div><Status tone="bad">Looser than the state: {v.state?.text}</Status></div>}</div>) },
                 { title: 'Set by', render: (_, v) => (v.layer ? LAYER[v.layer] : '') },
                 { title: 'Source', render: (_, v) => (v.value === null ? '' : <Source text={v.source} link={v.link} />) },
               ]} />
