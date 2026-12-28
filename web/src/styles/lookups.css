@@ -1,0 +1,9 @@
+/* Staff › Credentials › Licenses and certifications: checking one credential, and its saved pages. */
+.lk-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 var(--ss-12); width: 100%; }
+.lk-drop { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-12); width: 100%; }
+.lk-drop p, .lk-drop .pg-notice { margin: 0; }
+.lk-answers { width: 100%; }
+.lk-pages { display: grid; gap: var(--ss-8); }
+.lk-pages .ant-btn { max-width: 100%; height: auto; min-height: var(--ss-touch); padding-inline: 0; text-align: start; white-space: normal; }
+.lk-page { max-height: 70dvh; margin-top: var(--ss-8); overflow: auto; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); }
+.lk-page img { display: block; width: 100%; }

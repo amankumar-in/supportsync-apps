@@ -10,3 +10,4 @@ route('GET /api/package', 'get_package', 'Get the agency’s package', 'read', '
 route('POST /api/package/ask', 'ask_about_package', 'Ask SupportSync about the package', 'final', 'Sends a request for a module or a change to SupportSync. Nothing changes until SupportSync acts on it.', { fields: { text: 'what the agency needs' } });
 route('GET /api/status', 'get_service_status', 'Check whether SupportSync works', 'read', 'The public status of the service: which parts work, and open incidents.');
 skip('by_itself', 'POST /api/release-notes/seen');
+skip('by_itself', 'POST /api/announcements/:id/read');

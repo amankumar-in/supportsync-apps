@@ -21,7 +21,11 @@ import { PackageTab, type Entitlements } from './AgencyPackage';
 import { UsageTab } from './AgencyUsage';
 import { AdminRecovery } from './AdminRecovery';
 import { ClosingTab, SetupTab } from './AgencyLife';
+import { SetupClock } from './SetupClock';
+import { SetupPractice } from './SetupPractice';
+import { SetupReceipt } from './SetupReceipt';
 import { HealthTab } from './HealthPage';
+import { AgencySignals } from './SignalsPage';
 import { SendingTab } from './AgencySending';
 import { DayInput } from '../DayInput';
 import { Nothing, Page, Section, Status as Tag } from '../../ui/Page';
@@ -60,8 +64,8 @@ export function AgencyPage() {
               { key: 'package', label: 'Package', children: <PackageTab id={d.agency.id} held={d.entitlements} manage={keys.includes('entitlements.edit')} /> },
               { key: 'usage', label: 'Usage and order', children: <UsageTab id={id} manage={keys.includes('entitlements.edit')} /> },
               { key: 'sending', label: 'Sending', children: <SendingTab id={id} manage={keys.includes('production.switch')} /> },
-              { key: 'health', label: 'Health', children: <HealthTab id={id} /> },
-              ...(keys.includes('packs.manage') && keys.includes('tenants.manage') ? [{ key: 'setup', label: 'Setup', children: <SetupTab id={id} name={d.agency.name} agencies={all} /> }] : []),
+              { key: 'health', label: 'Health', children: <><AgencySignals id={id} may={keys.includes('tenants.manage') || keys.includes('operations.manage')} /><HealthTab id={id} /></> },
+              { key: 'setup', label: 'Setup', children: <><SetupReceipt id={id} /><SetupPractice id={id} />{keys.includes('packs.manage') && keys.includes('tenants.manage') && <SetupTab id={id} name={d.agency.name} agencies={all} />}</> },
               ...(keys.includes('tenants.manage') ? [{ key: 'closing', label: 'Closing', children: <ClosingTab id={id} name={d.agency.name} status={d.agency.status} /> }] : []),
               ...(keys.includes('audit.view') ? [{ key: 'history', label: 'History', children: <AuditTable agencyId={id} /> }] : []),
             ]} />
@@ -205,6 +209,7 @@ function Onboarding({ id, manage, onQuestionnaire }: { id: string; manage: boole
                 {!dialog && <Problem error={problem} />}
                 {p.status === 'on_hold' && <Alert type="warning" showIcon className="ss-gap-bottom" title={`On hold${p.hold_reason ? `: ${p.hold_reason}` : ''}`} />}
                 <PlanSummary view={data as ProjectView} />
+                <SetupClock id={id} />
                 {(data as ProjectView).handover && <Card size="small" title="From sales" className="ss-gap-bottom"><Descriptions size="small" column={1} items={(data as ProjectView).handover!.items.map(([label, said]) => ({ key: label, label, children: said }))} /></Card>}
                 {(data as ProjectView).link && <Card size="small" className="ss-gap-bottom"><CopyLink label="Onboarding link for the client" url={(data as ProjectView).link!} />{manage && <Button type="link" size="small" onClick={() => void save(base, 'PATCH', { new_link: true }, 'New link created')}>Replace link</Button>}</Card>}
                 <PlanBoard view={data as ProjectView} side="supportsync" onQuestionnaire={onQuestionnaire} actions={{ changeTask: (task, patch) => direct(`/tasks/${task}`, 'PATCH', patch), addNote: (n) => direct('/notes', 'POST', n), ...(manage ? { addTask: (t) => direct('/tasks', 'POST', t), removeTask: (t) => direct(`/tasks/${t}`, 'DELETE') } : {}) }} />

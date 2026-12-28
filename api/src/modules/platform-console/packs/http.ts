@@ -9,7 +9,7 @@ import { NOT_IN_PACK, SECTION_KEYS } from './safety.js';
 import { agencyChoices, agencySections, ensureStarterPacks, exportFromAgency, installIntoMany, listInstalls, listPacks, packDetail, packFile, previewInstall, rollbackInstall, rollbackPreview, updatePack, uploadPack } from './store.js';
 
 type P = { Params: Record<string, string>; Querystring: Record<string, string | undefined> };
-const sections = z.array(z.enum(SECTION_KEYS)).max(20); const words = (n: number) => z.string().trim().max(n);
+const sections = z.array(z.enum(SECTION_KEYS)).max(SECTION_KEYS.length); const words = (n: number) => z.string().trim().max(n);
 
 export async function packsRoutes(app: FastifyInstance) {
   const op = (request: FastifyRequest) => requireOperator(request, 'packs.manage');

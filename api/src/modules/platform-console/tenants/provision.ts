@@ -65,6 +65,8 @@ export interface ProvisionInput {
   endsOn?: string | null; demoRecords?: boolean; onboarding?: boolean; targetOn?: string | null; requestId?: string | null;
   /** A pack of configuration put in before anybody signs in: a template, or the setup of another agency. */
   setupPackId?: string | null; copyOf?: string | null;
+  /** Told the moment the agency exists, before anything else is done, so that a guided setup finds it again after the server stopped (work/setup-run.ts). */
+  onMade?: (id: string) => Promise<void>;
 }
 export interface Provisioned { id: string; name: string; slug: string; inviteUrl: string | null; /** Read to the administrator by phone; it is not in the email. */ inviteCode: string | null; questionnaireUrl: string | null; onboardingUrl: string | null; setup: { applied: number; skipped: Array<{ section: string; label: string; reason: string }> } | null }
 
@@ -99,6 +101,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
   const made = await createAgency({ name: input.name.trim(), slug: input.slug, ...(input.timezone ? { timezone: input.timezone } : {}), ...(input.legalName?.trim() ? { legalName: input.legalName.trim() } : {}), ...(input.npi ? { npi: input.npi } : {}) });
   const id = made.id;
   try {
+    await input.onMade?.(id);
     // Its own data key before anyone can sign in; files folder and audit chain are its own by their names (CONS-016).
     await inAgency(id, () => agencyKey(id));
     await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString(), agreements: { ...NO_AGREEMENTS, baaSignedOn: input.baaSignedOn || null } } : {}) });

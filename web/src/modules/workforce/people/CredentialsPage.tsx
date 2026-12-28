@@ -13,6 +13,8 @@ import { useMeta } from '../../../lib/meta';
 import { RecordForm } from '../../../platform/RecordForm';
 import { LogContact, Rosters } from './Enrollment';
 import { usePick } from './helpers';
+import { ExclusionChecks } from './ExclusionChecks';
+import { LookupsTab } from './Lookups';
 import { count, CREDENTIAL_STATE, CredentialTag, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DateInput, PicklistInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
@@ -44,14 +46,15 @@ const fail = (message: { error: (text: string) => unknown }, e: unknown) => void
 export function CredentialsPage() {
   const [params, setParams] = useSearchParams();
   const { can } = useMeta();
-  const tab = params.get('tab') ?? 'credentials';
+  // The guided lookups and the checks with saved proof stand in the place of the two lists before them, once the agency has them.
+  const guided = can('release.hiring_checks'); const asked = params.get('tab') ?? 'credentials'; const tab = asked === 'lookups' ? 'credentials' : asked;
   const manage = can('credentialing.manage');
   const [adding, setAdding] = useState(false);
   return (
-    <StaffPageFrame title="Credentials" actions={tab === 'credentials' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>}>
+    <StaffPageFrame title="Credentials" actions={tab === 'credentials' && (manage || !guided) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>}>
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'credentials' ? {} : { tab: key }, { replace: true })} items={[
-        { key: 'credentials', label: 'Licenses and certifications', children: <CredentialList manage={manage} adding={adding} setAdding={setAdding} /> },
-        { key: 'screening', label: 'Exclusion checks', children: <ScreeningTab manage={manage} /> },
+        { key: 'credentials', label: 'Licenses and certifications', children: guided ? <LookupsTab adding={adding} setAdding={setAdding} /> : <CredentialList manage={manage} adding={adding} setAdding={setAdding} /> },
+        { key: 'screening', label: 'Exclusion checks', children: guided ? <ExclusionChecks /> : <ScreeningTab manage={manage} /> },
         { key: 'enrollment', label: 'Payer enrollment', children: <EnrollmentTab manage={manage} /> },
         ...(manage || can('workforce.manage') ? [{ key: 'rosters', label: 'Provider rosters', children: <Rosters /> }] : []),
       ]} />

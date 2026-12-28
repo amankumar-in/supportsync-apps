@@ -18,14 +18,16 @@ import { dayOf, evaluateCredentialGate, evaluateTrainingGate, readableDay, type 
 import { loadWorkforceSettings, todayIn } from './settings.js';
 import { planScopes } from './training-scope.js';
 import { clearanceFor, notClearedWords } from './clearance.js';
+import { HELD_SQL } from './lookups/held.js';
 
 export async function credentialGate(agencyId: string, userId: string, action: 'schedule' | 'sign', onDate?: string): Promise<GateResult> {
   const settings = await loadWorkforceSettings(agencyId);
   const rows = await query<Record<string, unknown>>(
-    `select id, type, name, expiry_date, essential from o_staff_credential where agency_id = $1 and user_id = $2 and deleted_at is null and essential is true and expiry_date is not null`,
+    `select id, type, name, expiry_date, essential, ${HELD_SQL} as held from o_staff_credential c where agency_id = $1 and user_id = $2 and deleted_at is null and essential is true`,
     [agencyId, userId],
   );
   const creds: CredentialLike[] = rows.map((r) => ({ id: String(r.id), type: r.type as string | null, name: r.name as string | null, expiry_date: dayOf(r.expiry_date), essential: true }));
+  const held = rows.filter((r) => r.held); if (held.length) return { allowed: false, blocks: [], warnings: [], message: `This person cannot ${action === 'schedule' ? 'be scheduled' : 'sign'}: ${held.map((r) => `${String(r.name)} ${r.held === 'no' ? 'was not cleared by HR' : 'is on hold for HR'}`).join('; ')}.` };
   return evaluateCredentialGate(creds, settings.credentialRules, action, onDate?.slice(0, 10) ?? todayIn(settings.timezone));
 }
 

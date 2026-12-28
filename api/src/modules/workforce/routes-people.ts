@@ -22,12 +22,14 @@ import { LICENSE_TYPES, SCOPE_LEVELS } from './license.js';
 import * as supervision from './supervision.js';
 import { CONFIRMABLE, loadWorkforceSettings, REQUIRABLE, SUPERVISOR_SEES } from './settings.js';
 import { assignable, staffWork } from './work.js';
+import { hiringCheckRoutes } from './exclusions/routes.js';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
 const userParam = z.object({ userId: z.string().min(1).max(80) });
 const idParam = z.object({ id: z.string().uuid() });
 
 export async function peopleRoutes(app: FastifyInstance) {
+  await app.register(hiringCheckRoutes);
   app.get('/api/workforce/home', async (request) => people.workforceHome(await requireMember(request)));
   app.get('/api/workforce/directory', async (request) => people.directory(await requireMember(request)));
   app.get('/api/workforce/org-chart', async (request) => people.orgChart(await requireMember(request)));

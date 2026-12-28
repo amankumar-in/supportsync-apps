@@ -175,9 +175,10 @@ const shown = (r: Row & { agency_name?: string; program_name?: string | null }) 
 /** Before an Operator changes anything of an agency with real records: the training and agreements on record, and which written request of the agency it follows (PLAT-172, PLAT-197). */
 export async function askReference(request: FastifyRequest): Promise<void> {
   const route = request.routeOptions.url ?? ''; if (['GET', 'HEAD'].includes(request.method) || route.endsWith('/support-access') || route.endsWith('/preview')) return;
-  if (!/^\/api\/console\/(agencies\/:id|cells\/:cell|packs\/:id\/install$|packs\/installs)/.test(route)) return;
+  const { namesNoAgency, touchedBy } = await import('./work/touched.js'); const elsewhere = namesNoAgency(route);
+  if (!elsewhere && !/^\/api\/console\/(agencies\/:id|cells\/:cell|packs\/:id\/install$|packs\/installs)/.test(route)) return;
   const o = await requireOperator(request); const p = request.params as Record<string, string>; const given = route.endsWith('/install') ? (request.body as { agencyIds?: unknown } | null)?.agencyIds : null;
-  const about = route.includes('/cells/') ? await query<{ id: string }>(`select agency_id::text as id from pc_cell where id::text = $1`, [p.cell]) : route.includes('/installs/') ? await query<{ id: string }>(`select agency_id::text as id from pc_pack_install where id::text = $1`, [p.id]) : (Array.isArray(given) ? given : [p.id]).map((id) => ({ id: String(id) }));
+  const about = (elsewhere ? await touchedBy(route, p, request.body) : null) ?? (route.includes('/cells/') ? await query<{ id: string }>(`select agency_id::text as id from pc_cell where id::text = $1`, [p.cell]) : route.includes('/installs/') ? await query<{ id: string }>(`select agency_id::text as id from pc_pack_install where id::text = $1`, [p.id]) : (Array.isArray(given) ? given : [p.id]).map((id) => ({ id: String(id) })));
   if (!(await query(`select 1 from agency where id::text = any($1::text[]) and settings->'platform'->>'kind' = 'production' limit 1`, [about.map((a) => a.id)])).length) return;
   await assertPapers(o.user.id); if (!o.reference) throw new HttpError(403, 'reference_needed', 'Enter the agency’s written request or order that this change follows.');
 }

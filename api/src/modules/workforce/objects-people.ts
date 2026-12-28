@@ -381,6 +381,8 @@ defineObject({
       }
       if (existing && next.expiry_date !== undefined && String(next.expiry_date ?? '') !== String(dayText(existing.expiry_date) ?? '')) next.reminders_sent = [];
     },
+    // A hold for discipline ends with a decision, not with the record.
+    beforeDelete: async (ctx, existing) => { const { HELD_SQL } = await import('./lookups/held.js'); const [c] = await ctx.query<{ held: string | null }>(`select ${HELD_SQL} as held from o_staff_credential c where agency_id = $1 and id = $2`, [ctx.agencyId, existing.id]); if (c?.held) throw badRequest('This credential is on hold for HR and can’t be deleted.'); },
   },
 });
 function dayText(value: unknown): unknown { return value instanceof Date ? value.toISOString().slice(0, 10) : value; }
@@ -401,8 +403,10 @@ defineObject({
   listColumns: ['number', 'checked_on', 'user_id', 'list', 'result', 'checked_by', 'evidence'],
   defaultSort: { field: 'checked_on', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
       const own = takeInternal(next);
+      // With the hiring checks a result comes from a check with proof or from a decision, never from the form of the record.
+      if (existing && !own && next.result !== undefined && next.result !== existing.result && ((await ctx.query(`select 1 from exclusion_check where agency_id = $1 and screening_id = $2`, [ctx.agencyId, existing.id])).length || await (await import('./exclusions/flag.js')).hiringChecksOn(ctx.agencyId))) throw badRequest('Open the person under Exclusion checks to decide this.');
       if (existing && !own) {
         const locked = ['user_id', 'list', 'checked_on', 'checked_by'].filter((k) => next[k] !== undefined && String(next[k] ?? '') !== String(dayText(existing[k]) ?? ''));
         if (locked.length) throw badRequest('A screening entry keeps who was checked, the list and the date as first recorded. Add a new entry instead.');

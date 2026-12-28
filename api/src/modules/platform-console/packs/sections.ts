@@ -47,6 +47,8 @@ export interface Env {
   payers: Array<{ id: string; name: string }>;
   roleKeys: Set<string>; listKeys: Set<string>; customFields: Map<string, Set<string>>;
   forms: Map<string, { id: string; standard: boolean; published: boolean }>;
+  /** The published service codes of this agency, noted when its codes are read. */
+  standardCodes?: Set<string>;
 }
 
 export async function loadEnv(agency: AgencyRecord, operator: Pick<Operator, 'user' | 'ip'>): Promise<Env> {
@@ -77,6 +79,8 @@ export interface Handler {
   standard?(env: Env): Promise<Set<string>>;
   check(item: PackItem, existing: PackItem | null, env: Env, pack: PackContent): ItemCheck;
   apply(env: Env, item: PackItem): Promise<void>;
+  /** The key of an item by its content, where the key follows the content. */
+  keyOf?(data: Row): string;
   /** Puts back what was there before (or removes the item when there was nothing). */
   restore(env: Env, key: string, before: PackItem | null): Promise<void>;
 }
@@ -503,7 +507,7 @@ function recordSection(options: { key: SectionKey; about: string; object: string
   };
   const rows = (agencyId: string) => query<Row>(`select * from o_${options.object} where agency_id = $1 and deleted_at is null${options.only ? ` and ${options.only}` : ''} order by created_at`, [agencyId]);
   const handler: Handler = {
-    key: options.key, about: options.about,
+    key: options.key, about: options.about, keyOf: options.keyOf,
     ...(options.standard ? { async standard(env: Env) { return new Set((await query<Row>(`select * from o_${options.object} where agency_id = $1 and deleted_at is null and ${options.standard}`, [env.agencyId])).map((r) => options.keyOf(r))); } } : {}),
     async read(env) {
       await options.before?.(env); if (!def()) return { items: [], leftOut: [] };
@@ -621,10 +625,95 @@ const programRules: Handler = {
 const ruleItemKey = (refs: Record<string, PackRef>, rule: string) => [refs.program!.type ?? 'other', slug(String(refs.program!.code || refs.program!.name)), refs.payer ? slug(refs.payer.name) : 'every_plan', rule].join(':');
 const ruleAt = async (env: Env, programId: string, payerId: string | null, rule: string) => (await query<RuleRow>(`select * from o_program_rule where agency_id = $1 and program_id = $2 and payer_id is not distinct from $3::uuid and rule_key = $4 and deleted_at is null and (effective_to is null or effective_to >= agency_day(agency_id, $5)) order by effective_from desc nulls last limit 1`, [env.agencyId, programId, payerId, rule, now()]))[0];
 
+// ---------- Service codes, note rules, courses, needs and what an expired credential does ----------
+
+/** The codes the agency added itself. The published ones are the same everywhere and are read-only; a rate is part of a contract and is never copied. */
+const ownCodes = recordSection({ key: 'service_codes', object: 'service_code', about: 'Procedure codes the agency added, without any rate. Published codes are already in every agency.', standard: 'standard',
+  fields: ['code', 'revenue_code', 'modifier_1', 'modifier_2', 'name', 'description', 'member_name', 'member_name_es', 'program_type', 'service_key', 'family_work', 'unit_basis', 'unit_rule', 'staff_classification', 'telehealth', 'outreach', 'amount_required', 'auto_select', 'source', 'effective_from', 'effective_to', 'status', 'notes'],
+  keyOf: (r) => ['code', 'modifier_1', 'modifier_2', 'program_type'].map((k) => text(r[k]).trim().toLowerCase()).join(':'), dropped: { variation_payer_id: 'the health plan it applies to' }, note: 'Check the code against the agency’s own contract before it is billed.' });
+const serviceCodes: Handler = { ...ownCodes,
+  check(item, existing, env, pack) { const out = ownCodes.check(item, existing, env, pack); if (!text(item.data.code)) out.problems.push('It has no procedure code.'); if (existing && env.standardCodes?.has(item.key)) out.problems.push('This agency has it as a published code, which stays as it is.'); return out; },
+  async read(env) { env.standardCodes = await ownCodes.standard!(env); return ownCodes.read(env); },
+};
+
+const NOTE_RULE_FIELDS = ['note_type', 'service_code', 'modifiers', 'billable', 'require_times', 'plan_check', 'required', 'active'] as const;
+const noteRuleKey = (d: Row, refs: Record<string, PackRef> | undefined) => [text(d.note_type) || 'any', refs?.program ? slug(String(refs.program.code || refs.program.name)) : 'every_program', refs?.payer ? slug(refs.payer.name) : 'every_plan'].join(':');
+interface NoteRule { id: string; item: PackItem }
+async function noteRuleRows(env: Env): Promise<{ rules: NoteRule[]; leftOut: LeftOut[] }> {
+  const rules: NoteRule[] = []; const leftOut: LeftOut[] = []; const forms_ = new Map([...env.forms].map(([key, f]) => [f.id, key]));
+  for (const r of await query<Row & { id: string; program_id: string | null; payer_id: string | null; template_form_id: string | null }>(`select * from o_note_type_rule where agency_id = $1 and deleted_at is null order by created_at, id`, [env.agencyId])) {
+    const refs = refsOf(env, r.program_id, r.payer_id); const type = getPicklist('note_type')?.options.find((x) => x.value === r.note_type)?.label ?? 'Every note'; const label = [type, refs?.program?.name, refs?.payer?.name].filter(Boolean).join(', '); const key = noteRuleKey(r, refs);
+    if ((r.program_id && !refs?.program) || (r.payer_id && !refs?.payer)) { leftOut.push({ section: 'note_rules', label, reason: 'Its program or health plan is no longer in the agency.' }); continue; }
+    if (rules.some((x) => x.item.key === key)) { leftOut.push({ section: 'note_rules', label, reason: 'There is another rule for the same note, program and plan. Only the first one is copied.' }); continue; }
+    const form = r.template_form_id ? forms_.get(r.template_form_id) : null; const data = Object.fromEntries(NOTE_RULE_FIELDS.filter((k) => r[k] !== null && r[k] !== undefined && r[k] !== '' && !(Array.isArray(r[k]) && !(r[k] as unknown[]).length)).map((k) => [k, r[k]]));
+    rules.push({ id: r.id, item: { key, label, data: { ...data, ...(form ? { template_form: form } : {}) }, ...(refs ? { refs } : {}) } });
+  }
+  return { rules, leftOut };
+}
+const noteRules: Handler = {
+  key: 'note_rules', about: 'What a kind of note needs before it is signed: times, a care plan, other parts, its template and usual code.',
+  async read(env) { const r = await noteRuleRows(env); return sift('note_rules', r.rules.map((x) => x.item), r.leftOut); },
+  check(item, _existing, env, pack) {
+    const out = ok(); const extra = Object.keys(item.data).filter((k) => k !== 'template_form' && !(NOTE_RULE_FIELDS as readonly string[]).includes(k)); if (extra.length) out.problems.push(`It contains ${extra.length === 1 ? 'a part' : 'parts'} that a pack can’t include (${extra.slice(0, 5).join(', ')}).`);
+    if (text(item.data.note_type) && !getPicklist('note_type')?.options.some((x) => x.value === item.data.note_type) && !env.listKeys.has('note_type')) out.problems.push('This version of SupportSync does not have this kind of note.');
+    const form = text(item.data.template_form); if (form && !env.forms.has(form) && !(pack.sections.forms ?? []).some((f) => f.key === form)) out.problems.push('Its note template is not in this agency and not in this pack. Include “Own forms and note templates”.');
+    checkRefs(item, env, out, pack); if (text(item.data.service_code)) out.warnings.push('Check the usual code against the agency’s own contract.'); return out;
+  },
+  async apply(env, item) {
+    const programId = refId(item, 'program', env); const payerId = refId(item, 'payer', env); if ((item.refs?.program && !programId) || (item.refs?.payer && !payerId)) throw badRequest('The program or the health plan of this rule is not at this agency.');
+    const key = text(item.data.template_form); const form = key ? env.forms.get(key)?.id ?? (await currentForm(env, key))?.id : null; if (key && !form) throw badRequest('The note template of this rule is not at this agency.');
+    const values = { ...Object.fromEntries(NOTE_RULE_FIELDS.map((k) => [k, item.data[k] ?? null])), template_form_id: form ?? null, program_id: programId, payer_id: payerId }; const old = (await noteRuleRows(env)).rules.find((r) => r.item.key === item.key);
+    if (old) await updateRecord(env.ctx, 'note_type_rule', old.id, values, { system: true }); else await createRecord(env.ctx, 'note_type_rule', { ...values, owner_id: null }, { system: true });
+  },
+  async restore(env, key, before) { if (before) return noteRules.apply(env, before); const old = (await noteRuleRows(env)).rules.find((r) => r.item.key === key); if (old) await deleteRecord(env.ctx, 'note_type_rule', old.id, { system: true }); },
+};
+const courses = recordSection({ key: 'courses', object: 'training_course', about: 'Courses of the training catalog, with their link and length. Files, quizzes, assignments and who completed them are not copied.', only: `coalesce(status, 'active') <> 'retired'`,
+  fields: ['title', 'issuer', 'owner_type', 'category', 'counts_for', 'format', 'link', 'language', 'hours', 'credit_hours', 'recurrence_months', 'version', 'status', 'description', 'note', 'attestation_text'], keyOf: (r) => slug(String(r.title)), dropped: { document_id: 'course file', quiz_form_id: 'quiz' }, note: 'Who must take the course is set in the agency.' });
+const needs = recordSection({ key: 'need_categories', object: 'need_category', about: 'The needs that the resource directory is sorted by. Listings with their phone numbers and addresses are not copied.', before: async (env) => { const { ensureNeeds } = await import('../../resources/needs.js'); await ensureNeeds(env.agencyId); }, standard: 'code is not null and updated_at = created_at',
+  fields: ['name', 'name_es', 'code', 'services', 'position', 'status'], keyOf: (r) => (r.code ? String(r.code) : `own:${slug(String(r.name))}`), dropped: { answers: 'the screening answers that show it', required_fields: 'the fields a referral needs' } });
+
+/** The words of the choices of the staff settings page. */
+export const EXPIRED: Record<string, string> = { warn: 'Show a warning', block_schedule: 'No scheduling', block_sign: 'No signing', block_both: 'No scheduling and no signing' };
+const saveExpired = async (env: Env, change: (rules: Record<string, string>) => void) => {
+  const { loadWorkforceSettings, saveWorkforceSettings } = await import('../../workforce/settings.js'); const s = await loadWorkforceSettings(env.agencyId); const rules: Record<string, string> = { ...s.credentialRules }; change(rules);
+  // Who confirmed the rules before did not confirm these.
+  const { credentialRules: _gone, ...confirmations } = s.confirmations; await saveWorkforceSettings(env.agencyId, { credentialRules: rules as typeof s.credentialRules, confirmations });
+};
+const credentialRules: Handler = {
+  key: 'credential_rules', about: 'What happens when a license or certificate of a staff member expires. Arrives as not confirmed.',
+  async read(env) {
+    const { loadWorkforceSettings } = await import('../../workforce/settings.js'); const rules = (await loadWorkforceSettings(env.agencyId)).credentialRules; const types = getPicklist('wf_credential_type')?.options ?? [];
+    return sift('credential_rules', Object.entries(rules).map(([type, rule]) => ({ key: type, label: types.find((t) => t.value === type)?.label ?? type, data: { when_expired: rule } })));
+  },
+  check(item) { const out = ok(); if (!getPicklist('wf_credential_type')?.options.some((t) => t.value === item.key)) out.problems.push('This version of SupportSync does not have this kind of credential.'); if (!EXPIRED[text(item.data.when_expired)]) out.problems.push('It does not say what happens when the credential expires.'); if (item.data.when_expired !== 'warn') out.warnings.push('Staff whose credential has already expired are stopped at once.'); return out; },
+  async apply(env, item) { await saveExpired(env, (r) => { r[item.key] = text(item.data.when_expired); }); },
+  async restore(env, key, before) { await saveExpired(env, (r) => { if (before) r[key] = text(before.data.when_expired); else delete r[key]; }); },
+};
+
+/** The key under which an agency will hold an item, from its content: a new or renamed item of a pack must be found again by the same name. */
+export function keyFor(section: SectionKey, data: Row, refs?: Record<string, PackRef>): string | null {
+  if (section === 'note_rules') return noteRuleKey(data, refs); if (section === 'program_rules') return refs?.program ? ruleItemKey(refs, text(data.rule_key)) : null;
+  if (section === 'saved_views') return `${text(data.object)}:${slug(text(data.name))}`;
+  return HANDLERS[section].keyOf?.(data) ?? null;
+}
+
+/** The pack as this agency would hold it: its own program of that type and its own name for a health plan, and the keys that follow from them. Without this an agency that calls its program
+ *  something else would get every rule a second time. `was` leads from the key here back to the key in the pack. */
+export function localize(env: Env, content: PackContent): { content: PackContent; was: Map<string, string> } {
+  const was = new Map<string, string>(); const sections: PackContent['sections'] = {};
+  for (const [section, items] of Object.entries(content.sections) as Array<[SectionKey, PackItem[]]>) sections[section] = items.map((item) => {
+    if (!item.refs) return item;
+    const refs = Object.fromEntries(Object.entries(item.refs).map(([k, ref]): [string, PackRef] => { const { id } = resolveRef(ref, env); if (!id) return [k, ref]; if (ref.kind === 'payer') return [k, { kind: 'payer', name: env.payers.find((p) => p.id === id)!.name }]; const p = env.programs.find((x) => x.id === id)!; return [k, { kind: 'program', name: p.name, code: p.code, type: p.type }]; }));
+    const key = section === 'program_rules' || section === 'note_rules' ? keyFor(section, item.data, refs) ?? item.key : item.key; if (key !== item.key) was.set(`${section}:${key}`, `${section}:${item.key}`); return { ...item, key, refs };
+  });
+  return { content: { ...content, sections }, was };
+}
+
 export const HANDLERS: Record<SectionKey, Handler> = {
   programs, program_rules: programRules, approvals, care_goals: careGoals, care_plans: carePlans, appointment_types: appointmentTypes, task_templates: taskTemplates, holidays,
   picklists, custom_fields: customFields, record_types: recordTypes, saved_views: savedViews, roles, workflows, automation_rules: automationRules, forms, reports,
   document_templates: documentTemplates, message_templates: messageTemplates,
+  service_codes: serviceCodes, note_rules: noteRules, courses, need_categories: needs, credential_rules: credentialRules,
 };
 
 /** Applying in this order means a later section can rely on an earlier one (a field needs its list, a layout needs its fields). */
