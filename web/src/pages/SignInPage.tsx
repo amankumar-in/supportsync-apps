@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../lib/api';
-import { passkeysWork, signInWithPasskey } from '../lib/passkey';
+import { passkeyBefore, passkeysWork, signInWithPasskey, useKeyHome } from '../lib/passkey';
 import { enter, signIn } from '../lib/sign-in';
 import { hasTyped } from '../lib/typed';
 import { forgetSso, goToSso, lastSso } from '../lib/sso';
@@ -21,7 +21,7 @@ export function SignInPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Why the person was sent back here; the codes come from the server's automatic sign-out (auth/sessions.ts).
-  const notice = params.get('reason') === 'session_idle' ? w.idle : params.get('reason') === 'session_expired' ? w.ended : params.get('reason') === 'passkey' ? w.usePasskey : params.get('reason') === 'sso' ? w.ssoNeeded : params.get('reason') === 'agency' ? w.ssoElsewhere : null;
+  const notice = params.get('reason') === 'out' ? w.signedOut : params.get('reason') === 'session_idle' ? w.idle : params.get('reason') === 'session_expired' ? w.ended : params.get('reason') === 'sso' ? w.ssoNeeded : params.get('reason') === 'agency' ? w.ssoElsewhere : null;
   // The work account this browser used last has a button of its own; everybody else finds theirs by email.
   const [work] = useState(lastSso); const next = params.get('next'); const ssoPage = `/sign-in/sso${next ? `?next=${encodeURIComponent(next)}` : ''}`;
   const withWork = async () => { if (!work) return; setBusy(true); setError(null); try { await goToSso(work, 'sign_in', { next }); } catch (e) { setBusy(false); if (e instanceof ApiError && e.code === 'SSO_OFF') { forgetSso(); navigate(ssoPage); } else say(e); } };
@@ -44,11 +44,16 @@ export function SignInPage() {
     finally { setBusy(false); }
   };
 
+  // A browser that signed in with a passkey before is offered it first; the email stays under it (Shop and Gemini offer both ways on one page).
+  const home = useKeyHome(); const [before] = useState(passkeyBefore); const works = passkeysWork() && !home; const first = works && before;
+  const key = works && <Button size="large" block type={first ? 'primary' : 'default'} className={first ? undefined : 'ss-auth-other'} icon={<Icon name="face" size={20} />} disabled={busy} onClick={() => void withPasskey()}>{w.signInPasskey}</Button>;
+
   return (
     <AuthLayout title={w.signIn}>
       <h1 className="ss-auth-title">{w.signIn}</h1>
       {(notice || kept) && !error && <Alert type="info" showIcon title={[notice, kept].filter(Boolean).join(' ')} className="ss-gap-bottom" />}
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
+      {first && <>{key}<p className="ss-auth-or">{w.or}</p></>}
       <Form layout="vertical" size="large" onFinish={submit} initialValues={{ email: known }} requiredMark={false} autoComplete="on" className="ss-auth-form">
         <Form.Item label={w.email} name="email" rules={[{ required: true, message: w.emailNeeded }, { type: 'email', message: w.emailBad }]}>
           <Input autoComplete="username" inputMode="email" autoFocus />
@@ -59,9 +64,10 @@ export function SignInPage() {
           </Form.Item>
           <Link to="/forgot-password" className="ss-auth-forgot">{w.forgot}</Link>
         </div>
-        <Button type="primary" htmlType="submit" block loading={busy}>{w.signIn}</Button>
+        <Button type={first ? 'default' : 'primary'} htmlType="submit" block loading={busy}>{w.signIn}</Button>
       </Form>
-      {passkeysWork() && <Button size="large" block className="ss-auth-other" icon={<Icon name="face" size={20} />} disabled={busy} onClick={() => void withPasskey()}>{w.passkey}</Button>}
+      {!first && key}
+      {home && <p className="ss-auth-elsewhere">{w.passkeyElsewhere(new URL(home).host)} <a href={`${home}/sign-in${next ? `?next=${encodeURIComponent(next)}` : ''}`}>{w.openThere}</a></p>}
       {work && <Button size="large" block className="ss-auth-other" disabled={busy} onClick={() => void withWork()}>{w.signInWith(work.name)}</Button>}
       <div className="ss-auth-ways">
         {!work && <Link to={ssoPage}>{w.sso}</Link>}

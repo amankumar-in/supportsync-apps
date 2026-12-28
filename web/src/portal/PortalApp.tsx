@@ -2,7 +2,7 @@
 // large type, English or Spanish, nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (neutral messages) follow domestic-violence service sites.
-import { choosePlace, HOME, usePlaces } from '../lib/sign-in';
+import { HOME, usePlaces } from '../lib/sign-in';
 import { SupportNow } from '../ui/SupportNow';
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
@@ -58,7 +58,7 @@ function Elsewhere({ children }: { children: ReactNode }) {
   return (
     <Frame title={t.staffHere}>
       <p className="ss-auth-lede">{t.staffHereWhy}</p>
-      <Button type="primary" size="large" block onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>
+      <Button type="primary" size="large" block onClick={() => navigate(HOME[other])}>{t.staffSide}</Button>
       <Button size="large" block className="pt-gate-alt" onClick={() => void asMember()}>{t.asMember}</Button>
     </Frame>
   );
@@ -112,7 +112,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
   const language = <Select value={wanted} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
   // Somebody who also works here, or runs SupportSync, goes back to that side from the same place as signing out.
   const other = mine.find((p) => p !== 'member');
-  const out = <>{other && <Button icon={<Icon name="swap" />} onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></>;
+  const out = <>{other && <Button icon={<Icon name="swap" />} onClick={() => navigate(HOME[other])}>{t.staffSide}</Button>}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></>;
   const page = (tab: Tab, size: 20 | 24, sign = true) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{sign && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}{Boolean(tab.count) && <b className="pt-count">{tab.count}</b>}</span></>}</NavLink>;
   // Whose account is open stands on every page: the face and name of the person, and whether it is their own or they help (Rover and Remote greet by name on every screen).
   const whose = <div className="pt-whose l-flex l-mid l-g12"><Face name={person?.name ?? me.name} /><span><small>{person && !person.self ? t.youHelp : phone ? me.agency?.name ?? t.yourAccount : t.yourAccount}</small><strong>{person?.name ?? me.name}</strong></span></div>;

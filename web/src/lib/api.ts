@@ -89,15 +89,13 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in') && !(path === '/api/accessibility' && location.pathname.startsWith('/accessibility'))) {
       window.dispatchEvent(new Event('supportsync:ended')); const to = signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined); void keepTyped().finally(() => location.assign(to));
     }
-    // The agency requires two-step verification and this person has not set it up: send them to set it up.
-    if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');
     if (response.status === 403 && body?.code === 'password_expired' && location.pathname !== '/settings/security') location.assign('/settings/security?expired=1');
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
     // The screen locked: the request waits for the person and then goes again.
     if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return send<T>(path, init, key); }
-    // Single sign-on without a second step at the provider: the person's passkey is asked for on a page of its own.
-    if (response.status === 403 && body?.code === 'sso_confirm' && !location.pathname.startsWith('/sign-in')) location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
-    const wrongWay = response.status === 403 ? { passkey_needed: 'passkey', sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
+    // This place asks for more than the sign-in so far, such as the person's passkey: asked on a page of its own, which then comes back here (pages/SignInConfirmPage.tsx).
+    if (response.status === 403 && ['passkey_needed', 'two_step_required', 'sso_confirm'].includes(body?.code) && !location.pathname.startsWith('/sign-in') && location.pathname !== '/settings/security') location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
+    const wrongWay = response.status === 403 ? { sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
     if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     // A member who goes back in the browser comes to their form again, never to a page of staff (lib/handed.ts).

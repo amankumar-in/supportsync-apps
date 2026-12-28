@@ -90,8 +90,24 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-auth-ways > a:only-child { margin-inline: auto; }
 .ss-auth-form-wrap > .ant-alert + .ss-auth-note { margin-top: var(--ss-16); }
 .ss-auth-note { margin: var(--ss-24) 0 0; font-size: var(--ss-text-auth-small); color: var(--ant-color-text-secondary); }
-.ss-auth-place.ant-btn { display: flex; flex-direction: column; align-items: flex-start; height: auto; margin-bottom: var(--ss-12); padding: var(--ss-12) var(--ss-16); text-align: start; white-space: normal; }
-.ss-auth-place span span, .ss-auth-place > span + span { color: var(--ant-color-text-secondary); }
+/* The places an account opens (pages/auth-parts.tsx): each row a round mark, its name, a line under it and an arrow, with a hairline between, as on the new pages. */
+.ss-doors { list-style: none; margin: 0; padding: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.ss-doors > li + li { border-top: 1px solid var(--ss-line); }
+.ss-door { display: flex; align-items: center; gap: var(--ss-12); width: 100%; box-sizing: border-box; min-height: 72px; padding: var(--ss-12) var(--ss-16); border: 0; border-radius: var(--ss-radius-card); background: none; color: var(--ant-color-text); font: inherit; text-align: start; }
+button.ss-door { cursor: pointer; } button.ss-door:hover { background: var(--ss-hover); } button.ss-door:focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
+.ss-door > .ss-icon { flex: none; color: var(--ant-color-text-tertiary); }
+.ss-door-mark, .ss-auth-sign { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-coral-text); }
+.ss-door-words { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ss-door-words > strong { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.ss-door-words > span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); }
+.ss-door-last { flex: none; padding: 2px var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-tag); font-style: normal; font-weight: 600; white-space: nowrap; }
+.ss-auth-form-wrap > .ss-doors { margin-top: var(--ss-24); } .ss-auth-form-wrap > .ss-auth-title + .ss-doors { margin-top: 0; }
+.ss-signed { display: flex; align-items: center; gap: var(--ss-12); margin-top: var(--ss-24); }
+.ss-signed > span:not(.ss-face) { display: grid; flex: 1; min-width: 0; line-height: 1.35; } .ss-signed strong { color: var(--ss-ink); font-weight: 600; } .ss-signed small { overflow: hidden; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.ss-auth-sign { width: 56px; height: 56px; margin-bottom: var(--ss-16); }
+.ss-auth-key { display: flex; align-items: center; gap: var(--ss-8); margin: var(--ss-16) 0 0; color: var(--ss-ink); font-weight: 500; } .ss-auth-key small { margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; } .ss-auth-key .ss-icon { color: var(--ant-color-text-tertiary); }
+.ss-auth-or { display: flex; align-items: center; gap: var(--ss-12); margin: var(--ss-20) 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); } .ss-auth-or::before, .ss-auth-or::after { content: ''; flex: 1; height: 1px; background: var(--ss-line); }
+.ss-auth-elsewhere { margin: var(--ss-16) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); }
 .ss-auth-footer { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-16); padding: 0 56px var(--ss-32); font-size: var(--ss-text-body); color: var(--ant-color-text-secondary); }
 .ss-auth-footer p { margin: 0; }
 .ss-auth-links { display: flex; gap: 22px; }
@@ -172,6 +188,7 @@ html { scroll-padding-block: calc(var(--ss-bar) + var(--ss-notices, 0px) + 8px) 
 .ss-user-button.ant-btn { padding-inline: 4px; }
 .ss-avatar.ant-avatar { background: var(--ss-avatar); color: var(--ss-avatar-text); font-weight: 600; font-size: var(--ss-text-tag); }
 .ss-user-menu-head { display: flex; flex-direction: column; color: var(--ant-color-text); line-height: 1.4; }
+.ss-place-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); min-width: 14rem; } .ss-place-line small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
 .ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }

@@ -1,7 +1,7 @@
 import { recordPath } from '../platform/FieldValue';
 import { emptyHere } from '../lib/device-drafts';
 import { Stopped } from '../platform/Stopped';
-import { choosePlace, usePlaces } from '../lib/sign-in';
+import { usePlacesMenu } from './places-menu';
 import { useUnsavedNotice } from '../lib/unsaved';
 import { dropTyped } from '../lib/typed';
 import { lockScreen } from '../lib/lock';
@@ -173,7 +173,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     await emptyHere();
     activeAgency.clear();
     client.clear();
-    navigate('/sign-in', { replace: true });
+    navigate('/sign-in?reason=out', { replace: true });
   };
   const switchAgency = (id: string) => { activeAgency.set(id); client.clear(); navigate('/'); window.location.reload(); };
   const brandName = meta.agency.branding.appName || 'SupportSync';
@@ -185,27 +185,24 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const createMenu = quickCreate.length > 0 && !ownNew && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button className="fr-new" icon={<Icon name="plus" />} aria-label="New" title="New task, member, referral and more"><span className="fr-tool-word">New</span><Icon name="down" size={12} /></Button></Dropdown>
   );
-  const mine = usePlaces();
+  const placesMenu = usePlacesMenu(meta.agency.id, (to) => { client.clear(); window.location.assign(to); });
   const [privacy, setPrivacy] = usePrivacy();
   const accountMenu = {
     items: [
       { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span></div> },
-      { type: 'divider' as const },
+      { type: 'divider' as const }, ...placesMenu,
       { key: 'appearance', icon: <Icon name="dark" />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
       { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
       // For a screen that others can see: one setting for Home and the lists of members, kept in this browser.
       ...(can('member.view') ? [{ key: 'privacy', icon: privacy ? <Icon name="check" /> : <span className="ss-icon-gap" />, label: 'Names as initials', onClick: () => setPrivacy(!privacy) }] : []),
-      ...(agencies ? [{ key: 'agency', icon: <Icon name="swap" />, label: 'Switch agency', children: agencies }] : []),
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
-      ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
-      ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
       { key: 'accessibility', icon: <Icon name="person" />, label: <a href={`/accessibility?from=${encodeURIComponent(location.pathname)}`} target="_blank" rel="noreferrer">Accessibility</a> },
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
       ...(can('offline.use') || kept.store !== 'off' || kept.toCheck ? [{ key: 'offline', icon: <Icon name="offline" />, label: <Link to="/offline">Offline work</Link> }] : []),
-      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock SupportSync', onClick: () => lockScreen() },
+      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock SupportSync', onClick: () => lockScreen(true, true) },
       { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => { const n = kept.waiting.length; if (n) modal.confirm({ title: 'Sign out?', content: `${n === 1 ? '1 entry is' : `${n} entries are`} not sent yet. They stay on this device and are sent after you sign in here again.`, okText: 'Sign out', onOk: signOut }); else void signOut(); } },
     ],
   };
