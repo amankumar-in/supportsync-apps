@@ -59,10 +59,17 @@ export function TemplatesPage() {
   const inFolder = all.filter((r) => !folder || (folder === NO_FOLDER ? !r.folder : r.folder === folder));
   const views = [{ key: 'all', label: phone ? 'All templates' : 'All', count: inFolder.length }, ...KINDS.map((k) => ({ key: k.value, label: VIEW_NAMES[k.value]!, count: inFolder.filter((r) => r.kind === k.value).length })).filter((v) => v.count)];
   // The list says a status only where it is not the usual one.
-  const statusOf = (r: Row) => { const consent = forms.data?.forms.find((f) => f.key === r.id); if (consent?.active && !consent.ready) return <Status tone="warn">Not ready</Status>; return r.status === 'active' ? null : <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>; };
-  const lacks = (r: Row) => r.status !== 'retired' && (r.kind === 'signable' ? !r.lawyer_approval : approvalOf(r)?.tone === 'warn');
-  const needs = (r: Row) => (r.status === 'retired' || !approvalOf(r) ? null : lacks(r) ? <Status tone="none">Not approved</Status> : <Status tone="good">Approved</Status>);
-  const marked = rows.some((r) => statusOf(r) || needs(r));
+  // One status to a row, in words that say what is missing.
+  const consentOf = (r: Row) => forms.data?.forms.find((f) => f.key === r.id);
+  const lacking = <Status tone="none">Not approved</Status>; const approved = <Status tone="good">Approved</Status>;
+  const statusOf = (r: Row) => {
+    if (r.status !== 'active') return <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>;
+    const consent = consentOf(r);
+    if (consent?.active) { if (!consent.ready && consent.wording.english.blanks.length) return <Status tone="warn">Blanks to fill</Status>; return consent.ready && consent.wording.english.status === 'approved' ? approved : lacking; }
+    if (r.kind === 'signable') return r.lawyer_approval ? approved : lacking;
+    const approval = approvalOf(r); return approval ? (approval.tone === 'warn' ? lacking : approved) : null;
+  };
+  const marked = rows.some(statusOf);
   return (
     <Page cards className="ss-list ls-led dt-inbox">
       <ListHead title="Document templates" view={<ListViews label="Type" items={views.map((v) => ({ ...v, on: (kind ?? 'all') === v.key, onPick: () => put('type', v.key === 'all' ? undefined : v.key) }))} />}
@@ -74,12 +81,12 @@ export function TemplatesPage() {
         : !q.data!.length ? <Nothing title="No templates" action={can('setup.customize') ? <Button onClick={() => void starter()}>Add example templates</Button> : undefined} />
         : !rows.length ? <Nothing title="No results" /> : (
           <div className="dx-sheet"><DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50 } : false} columns={phone ? [
-            { title: 'Template', render: (_, r) => <div className="sg-name"><b>{r.name}</b><span className="sg-line"><small>{[KINDS.find((k) => k.value === r.kind)?.label, r.folder].filter(Boolean).join(' · ')}</small>{statusOf(r)}{needs(r)}</span></div> },
+            { title: 'Template', render: (_, r) => <div className="sg-name"><b>{r.name}</b><span className="sg-line"><small>{[KINDS.find((k) => k.value === r.kind)?.label, r.folder].filter(Boolean).join(' · ')}</small>{statusOf(r)}</span></div> },
           ] : [
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             ...(folders.length ? [{ title: 'Folder', render: (_: unknown, r: Row) => r.folder }] : []),
             ...(kind ? [] : [{ title: 'Type', render: (_: unknown, r: Row) => KINDS.find((k) => k.value === r.kind)?.label }]),
-            ...(marked ? [{ title: 'Approval', render: (_: unknown, r: Row) => <span className="sg-line">{statusOf(r)}{needs(r)}</span> }] : []),
+            ...(marked ? [{ title: 'Approval', render: (_: unknown, r: Row) => <span className="sg-line">{statusOf(r)}</span> }] : []),
             ...(rows.some((r) => sharedWith(r) !== 'Everyone') ? [{ title: 'Shared with', render: (_: unknown, r: Row) => sharedWith(r) }] : []),
             { title: 'Times used', align: 'right', render: (_, r) => r.times_used ?? 0 },
             { title: 'Changed', render: (_, r) => formatDate(r.updated_at) },

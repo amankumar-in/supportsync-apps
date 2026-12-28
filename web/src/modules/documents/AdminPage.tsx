@@ -87,13 +87,13 @@ export function DocumentAdminPage() {
             {/* A column that says the same on every row is left out, and what it said stands once above the list. */}
             {!d.categories.some((c) => c.access.length) && <p className="dx-quiet">Everyone who can open documents can open every category.</p>}
             <ul className="dx-cats">
-              {d.categories.map((c) => <li key={c.value}><button type="button" onClick={() => setEditing(c)}><span>{c.label}{note(c) && <small>{note(c)}</small>}</span><Icon name="right" size={16} /></button></li>)}
+              {[...d.categories].sort((a, b) => Number(a.label.startsWith('Other')) - Number(b.label.startsWith('Other')) || a.label.localeCompare(b.label)).map((c) => <li key={c.value}><button type="button" onClick={() => setEditing(c)}><span>{c.label}{note(c) && <small>{note(c)}</small>}</span><Icon name="right" size={16} /></button></li>)}
             </ul>
             <Section title="Tag colors">
               <Form layout="vertical" className="dx-admin-row dx-tag-form" onFinish={(v: { tag: string; color: string }) => void run(() => act('set_document_tag_color', v), 'Tag color saved')}>
-                <Form.Item name="tag" label="Tag" rules={[{ required: true, whitespace: true, message: 'Tag is required.' }]}><Input maxLength={40} /></Form.Item>
+                <Form.Item name="tag" label="Tag" rules={[{ required: true, whitespace: true, message: 'Tag is required.' }]}><Input maxLength={40} placeholder="Tag name" /></Form.Item>
                 <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select className="dx-level-pick" options={COLORS} placeholder="Choose" /></Form.Item>
-                <Button htmlType="submit" loading={busy}>Save color</Button>
+                <Button type="primary" htmlType="submit" loading={busy}>Save color</Button>
               </Form>
               <ul className="dx-people l-list l-grid l-g4">
                 {d.tags.map((t) => <li key={t.tag}><span><b>{t.tag}</b></span><span className="l-quiet">{COLORS.find((c) => c.value === t.color)?.label}</span><Button onClick={() => void run(() => act('set_document_tag_color', { tag: t.tag, color: null }), 'Tag color removed')}>Remove</Button></li>)}

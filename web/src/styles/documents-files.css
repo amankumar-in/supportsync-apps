@@ -277,11 +277,15 @@
 .dx-member-pick .ant-select { width: 100%; }
 
 .dx-admin { max-width: var(--ss-w-560); }
-.dx-note { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dx-admin .dx-toggle > span { font-weight: var(--ss-weight-strong); }
+.dx-admin .dx-toggle + .ant-form-item { margin-top: var(--ss-16); }
+.dx-cats + .pg-section { margin-top: var(--ss-48); }
+.dx-sheet > .pg-notice:first-child { margin-top: var(--ss-16); }
+.dx-sheet > .pg-sums { padding-inline: 0; }
+.dx-note { display: block; font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .dx-tag-form { align-items: end; margin-top: var(--ss-12); }
 .dx-tag-form > .ant-form-item { margin-bottom: 0; }
 .dx-tag-form > button { margin: 0; }
 @media (max-width: 600px) {
-  .dx-sheet > .pg-sums { padding-inline: 0; }
   .dx-sheet > .pg-sums > dl { grid-template-columns: var(--ss-cols-two); }
 }
