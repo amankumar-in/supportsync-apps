@@ -5,7 +5,7 @@ import { App, Button, Dropdown, Input, Modal, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDateTime, formatPhone } from '../../lib/format';
+import { formatDateTime, formatPhone, fromNow } from '../../lib/format';
 import { hideName, usePrivacy } from '../../lib/privacy';
 import { useMeta } from '../../lib/meta';
 import { useSaidHere } from '../../lib/said-here';
@@ -30,14 +30,15 @@ function CrisisActions({ crisis, onChanged, inTask }: { crisis: OpenCrisis; onCh
   // Whoever has no task for it gets one of their own, so that nobody loses theirs.
   const take = async () => { setBusy('on'); try { await act('start_on_crisis', { task_id: crisis.task_id }); void message.success('The others see that you are on it'); onChanged(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Not saved. Try again.'); } finally { setBusy(null); } };
   const wrong = (reason: string) => void put('wrong', { status: 'cancelled', cancel_reason: reason }, 'Closed as a false alarm');
+  const size = inTask ? 'middle' : 'small';
   return (
-    <Space wrap size={8}>
+    <Space wrap size={8} className={inTask ? 'tk-danger-do' : undefined}>
       {/* First the call. It also tells the others who is on it; after that, writing down what was done is the next step. */}
-      {!mine && phone && <Button size="small" href={`tel:${crisis.call}`} type={crisis.on_it ? 'default' : 'primary'} icon={<Icon name="phone" />} onClick={() => { if (can('task.edit')) void take(); }}>Call {phone}</Button>}
-      {!mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button size="small" type={phone ? 'default' : 'primary'} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>}
-      {ends && crisis.on_it && can('task.complete') && <Button size="small" type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
-      {mine && phone && <Button size="small" href={`tel:${crisis.call}`} icon={<Icon name="phone" />}>Call {phone}</Button>}
-      {ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: [...REASONS, 'Other reason'].map((label) => ({ key: label, label })), onClick: ({ key }) => setOther(key === 'Other reason' ? '' : key) }}><Button size="small" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
+      {!mine && phone && <Button size={size} href={`tel:${crisis.call}`} type={crisis.on_it ? 'default' : 'primary'} icon={<Icon name="phone" />} onClick={() => { if (can('task.edit')) void take(); }}>Call {phone}</Button>}
+      {!mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button size={size} type={phone ? 'default' : 'primary'} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>}
+      {ends && crisis.on_it && can('task.complete') && <Button size={size} type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
+      {mine && phone && <Button size={size} href={`tel:${crisis.call}`} icon={<Icon name="phone" />}>Call {phone}</Button>}
+      {ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: [...REASONS, 'Other reason'].map((label) => ({ key: label, label })), onClick: ({ key }) => setOther(key === 'Other reason' ? '' : key) }}><Button size={size} loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
       {!inTask && <Link to={`/tasks?task=${crisis.task_id}`}>Open task</Link>}
       <Modal open={other !== null} title="False alarm" okText="Close mark" okButtonProps={{ disabled: !other?.trim() }} confirmLoading={busy === 'wrong'} onOk={() => wrong(other!.trim())} onCancel={() => setOther(null)} width={480}>
         <Input.TextArea aria-label="Reason" placeholder="Reason" value={other ?? ''} onChange={(e) => setOther(e.target.value)} maxLength={250} autoSize={{ minRows: 2, maxRows: 5 }} />
@@ -61,10 +62,14 @@ export function MemberCrisis({ memberId, hold }: { memberId: string; hold?: bool
   return <Notice of={[line && hold ? { ...line, why: <><b className="pg-notice-harm">Safety hold.</b>{line.why}</> } : line]} />;
 }
 
-/** In the task itself, above why it was made. */
-export function TaskCrisis({ taskId, onChanged }: { taskId: string; onChanged: () => void }) {
-  const q = useQuery({ queryKey: ['crisis', 'task', taskId], queryFn: () => act<{ crisis: OpenCrisis | null }>('get_crisis_of_task', { task_id: taskId }), refetchInterval: 60_000 });
-  return <Notice of={[crisisLine(q.data?.crisis, () => { void q.refetch(); onChanged(); }, true)]} />;
+/** The mark of one task. The drawer asks it too: while the mark stands, closing the task is written down in the notice and not ticked off. */
+export const useTaskCrisis = (taskId: string | null, on: boolean) => useQuery({ queryKey: ['crisis', 'task', taskId], queryFn: () => act<{ crisis: OpenCrisis | null }>('get_crisis_of_task', { task_id: taskId! }), refetchInterval: 60_000, enabled: Boolean(taskId) && on });
+/** In the task itself, above why it was made. `speaks`: the member's language, which has to be known before the call starts. */
+export function TaskCrisis({ taskId, speaks, hold, onChanged }: { taskId: string; speaks?: string; /** Why there is no number to press. */ hold?: boolean; onChanged: () => void }) {
+  const q = useTaskCrisis(taskId, true); const c = q.data?.crisis; const line = crisisLine(c, () => { void q.refetch(); onChanged(); }, true);
+  // Whoever is on it stands in the title and is not named again.
+  const told = c ? c.people.filter((name) => name !== c.on_it) : [];
+  return <Notice of={[c && line && { ...line, why: <><span>Raised {fromNow(c.since)}, {formatDateTime(c.since)}.{told.length ? ` ${list(told)} ${told.length === 1 ? 'has' : 'have'} an urgent task.` : ''}</span>{hold && <strong className="tk-danger-speaks"><Icon name="shield" />Safety hold</strong>}{speaks && <strong className="tk-danger-speaks"><Icon name="translate" />{speaks}</strong>}</> }]} />;
 }
 
 /** The people this person has an urgent task for. */

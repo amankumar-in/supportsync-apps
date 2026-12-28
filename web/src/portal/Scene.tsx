@@ -21,6 +21,21 @@ export function HomeScene() {
   );
 }
 
+/** What a page with one thing on it shows beside its words: a paper, or a heart with its line.
+ *  Decoration only, drawn with the page's own colors (`.pt-picture`). Precedent: the drawn "nothing booked" card of Zocdoc. */
+export type PictureKind = 'paper' | 'health';
+export function Picture({ kind }: { kind: PictureKind }) {
+  return (
+    <svg className="pt-picture" viewBox="0 0 200 150" aria-hidden focusable="false">
+      <path className="is-ground" d="M30 96C14 62 42 20 88 18s96 14 98 56-30 62-78 62-66-14-78-40z" />
+      <circle className="is-dot" cx="172" cy="28" r="7" /><circle className="is-dot" cx="22" cy="120" r="5" />
+      {kind === 'paper' && <g><rect className="is-back" x="70" y="26" width="72" height="92" rx="10" transform="rotate(7 106 72)" /><rect className="is-sheet" x="60" y="28" width="74" height="94" rx="10" /></g>}
+      {kind === 'paper' && <g><rect className="is-main" x="72" y="42" width="30" height="8" rx="4" />{[60, 74, 88, 102].map((y, i) => <rect key={y} className="is-line" x="72" y={y} width={i === 3 ? 30 : 50} height="6" rx="3" />)}</g>}
+      {kind === 'health' && <g><rect className="is-back" x="112" y="34" width="34" height="74" rx="17" transform="rotate(24 129 71)" /><path className="is-main" d="M92 118C64 99 48 84 48 65c0-14 10-24 23-24 9 0 16 5 21 13 5-8 12-13 21-13 13 0 23 10 23 24 0 19-16 34-44 53z" /><path className="is-cut" d="M58 78h17l8-15 13 28 9-13h21" /></g>}
+    </svg>
+  );
+}
+
 /** The picture beside the member sign-in: the same house, seen from further away, in a whole morning landscape that fills its side to the edges
  *  (on a phone its lower part is the band above the form). Decoration only, in the page's own colors (`.pt-vista` in `styles/portal.css`). */
 export function WelcomeScene() {

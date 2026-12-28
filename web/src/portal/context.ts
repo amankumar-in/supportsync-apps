@@ -21,6 +21,11 @@ export function longDate(value: string | null | undefined, lang: Lang, timeZone?
   const words = date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: near ? 'long' : undefined, month: 'long', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', ...(!plain ? { timeZone: timeZone ?? displayTimeZone() } : {}) });
   return lang === 'es' ? dayInSpanish(words) : words;
 }
+/** A day in few letters ("Jan 4") for a line with several facts; the year stands only when it is not the next one or this one. */
+export function shortDate(value: string, lang: Lang): string {
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value); const near = Math.abs(date.getTime() - new Date().getTime()) < 300 * 86_400_000;
+  return date.toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: near ? undefined : 'numeric' });
+}
 export function clockTime(value: string, lang: Lang, timeZone?: string): string {
   return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(/Z$|[+-]\d\d:?\d\d$/.test(value) ? { timeZone: timeZone ?? displayTimeZone() } : {}) });
 }

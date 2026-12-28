@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
 import { papi } from './api';
 import { usePortal } from './context';
+import { Picture, type PictureKind } from './Scene';
 import { say } from './say';
 
 export function Card({ title, icon, children, tone, mark, small, none }: { title?: ReactNode; icon?: ReactNode; children: ReactNode; tone?: 'plain' | 'do'; mark?: IconName; small?: boolean; none?: boolean }) {
@@ -16,6 +17,16 @@ export function Nones({ items }: { items: Array<{ mark: IconName; title: string;
   const list = items.filter((x): x is { mark: IconName; title: string; text: string } => Boolean(x));
   if (!list.length) return null;
   return <section className="pt-card pt-nones"><ul className="l-list">{list.map((x) => <li key={x.title}><span className="pt-row-icon"><Icon name={x.mark} size={20} /></span><span className="pt-row-words"><strong>{x.title}</strong><span>{x.text}</span></span></li>)}</ul></section>;
+}
+
+/** Two columns on a computer, one on a phone: what the page is about, and beside it the short parts. */
+export function Split({ children, side }: { children: ReactNode; side: ReactNode }) {
+  return <div className="pt-split"><div className="pt-page">{children}</div><aside className="pt-page">{side}</aside></div>;
+}
+
+/** A page with nothing on it yet: a drawing, what is not there, and when it comes. */
+export function Drawn({ art, title, text }: { art: PictureKind; title: ReactNode; text?: ReactNode }) {
+  return <section className="pt-card pt-drawn"><Picture kind={art} /><div><h2>{title}</h2>{text && <p>{text}</p>}</div></section>;
 }
 
 /** The one way back on every page: an arrow and where it goes. A step inside a page gives `onClick` instead of `to`. */

@@ -286,12 +286,22 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-detail .tk-part .pg-notice li:has(> .pg-notice-do) { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; }
 .tk-detail .tk-part .pg-notice li > .ss-icon { margin-top: 0; }
 .tk-detail .tk-part .pg-notice li > .pg-notice-do { margin: 0; }
-/* Somebody may be in danger: the words take the whole width and the ways to act stand under them, on every screen. */
-.tk-detail .tk-part .pg-notice.is-bad { padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-card); }
-.tk-detail .tk-part .pg-notice li.is-bad:has(> .pg-notice-do) { display: grid; grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-12); align-items: start; }
+/* Somebody may be in danger: the words take the whole width and the ways to act stand under them, the call first, on every screen. */
+.tk-detail .tk-part .pg-notice.is-bad { padding: var(--ss-16); border-radius: var(--ss-radius-card); }
+.tk-detail .tk-part .pg-notice li.is-bad:has(> .pg-notice-do) { display: grid; grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-16) var(--ss-12); align-items: start; padding: 0; }
 .tk-detail .tk-part .pg-notice li.is-bad > .ss-icon { margin-top: var(--ss-4); }
-.tk-detail .tk-part .pg-notice li.is-bad b { display: block; margin: 0; }
-.tk-detail .tk-part .pg-notice li.is-bad > .pg-notice-do { grid-column: 2; justify-content: flex-start; }
+.tk-detail .tk-part .pg-notice li.is-bad b { display: block; margin: 0 0 var(--ss-2); font-size: var(--ss-text-section); }
+.tk-detail .tk-part .pg-notice li.is-bad .pg-notice-why { display: grid; gap: var(--ss-8); }
+.tk-danger-speaks { display: flex; align-items: center; gap: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.tk-detail .tk-part .pg-notice li.is-bad > .pg-notice-do { grid-column: 2; }
+.tk-danger-said { margin-top: var(--ss-16); }
+@media (max-width: 600px) {
+  .tk-detail .tk-part .pg-notice li.is-bad > .pg-notice-do { display: block; grid-column: 1 / -1; }
+  .tk-danger-do.ant-space { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
+  .tk-danger-do > .ant-space-item { flex: 1 1 40%; } .tk-danger-do > .ant-space-item:is(:first-child, :has(> a)) { flex-basis: 100%; } .tk-danger-do > .ant-space-item > .ant-btn { width: 100%; }
+  :root .tk-danger-do > .ant-space-item:not(:first-child) > .ant-btn { background: var(--ss-surface-raised); } /* own: a button on red needs a ground of its own */
+  .tk-detail .tk-part .pg-notice li.is-bad .pg-notice-why { line-height: 1.45; }
+}
 .tk-detail .tk-part.is-first .pg-notice { margin: var(--ss-12) 0 0; }
 /* Somebody who may not edit reads values, not locked boxes. */
 .tk-fields.is-readonly :is(.ant-select-disabled, .ant-picker-disabled, .ant-input-number-disabled), .tk-fields.is-readonly .ant-select-disabled .ant-select-selector { background: transparent; border-color: transparent; color: var(--ant-color-text); cursor: default; }
