@@ -209,7 +209,7 @@ export function useWaitingLines(): number {
   return (work.data ? bundle(waitingOf(work.data, gaps.data?.gaps ?? [], privacy).all).length : 0) + lines.length + (drafts.data?.drafts.length ?? 0);
 }
 
-export function MyWork() {
+export function MyWork({ room = 5 }: { /** How many lines Home names: more of them beside a tall card. */ room?: number } = {}) {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const [privacy] = usePrivacy(); const drafts = useDrafts().data?.drafts ?? [];
@@ -242,7 +242,6 @@ export function MyWork() {
   const caseLink = (i: Item) => (i.section === 'acknowledge' ? `/o/referral/${String(i.row.id)}` : memberOf(i) ? `/o/member/${memberOf(i)}` : i.row.episode_id ? `/o/episode/${String(i.row.episode_id)}` : null);
   const shown = all.filter((i) => kind === 'all' || KIND[i.section] === kind); const kinds = KINDS.filter((k) => k.key === 'all' || all.some((i) => KIND[i.section] === k.key) || (k.key === 'other' && lines.length > 0));
   const FIRST: Record<When, number> = { late: 8, today: 8, week: 5, later: 3 };
-  const MOST = 5;
   const details = (i: Item) => (
     <div className="mw-details">
       {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null, reach(i.row)].filter(Boolean).join(' · ')}</span>}
@@ -280,8 +279,8 @@ export function MyWork() {
     const ready = g.key === 'today' && (!everything || kind === 'all' || kind === 'other') ? drafts : [];
     return { g, rows, own, ready, grouped: bundle(rows) };
   });
-  const { sections, most } = pick(parts, everything ? null : MOST, (p) => (more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
-  const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
+  const { sections, most } = pick(parts, everything ? null : room, (p) => (more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
+  const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > room;
   // Nothing to say is said once, under the greeting.
   if (total === 0 && !failed && !unread.loading) return null;
   return (
@@ -317,7 +316,8 @@ export function MyWork() {
                 </div>
               );
             })}
-            {seen < n && <Link to={`/?waiting=all#waiting-${g.key}`} className={g.key === 'late' ? 'mw-rest is-late' : 'mw-rest'}>{n - seen} more{g.key === 'late' ? ' late' : ''}</Link>}
+            {/* The last group's rest is what the link at the end of the card opens. */}
+            {seen < n && g.key !== sections[sections.length - 1]!.g.key && <Link to={`/?waiting=all#waiting-${g.key}`} className={g.key === 'late' ? 'mw-rest is-late' : 'mw-rest'}>{n - seen} more{g.key === 'late' ? ' late' : ''}</Link>}
             {everything && few.length < grouped.length && <button type="button" className="mw-more" onClick={() => setMore([...more, g.key])}>Show {grouped.length - few.length} more</button>}
           </section>
         );

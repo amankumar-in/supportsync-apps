@@ -166,7 +166,7 @@ export function WorkHome({ below, side }: { below?: ReactNode; /** What a role r
       )}>
         <AgencyTotals />
         {!beside && setupCard}{!beside && today}
-        {!first && <MyWork />}
+        {!first && <MyWork room={beside && !short ? 8 : undefined} />}
         {beside && short && today}
         {/* A page with nothing on it still offers what is worth setting up once. */}
         {idle && !idleBand && <FirstDays title="Worth setting up" hours={schedule} />}
