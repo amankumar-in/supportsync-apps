@@ -46,9 +46,9 @@ function Next({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; busy: 
   const { can } = useMeta(); const s = d.lead; const topics = useTopics(s?.link); if (!s) return null;
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link && s.action && <>{s.also && <Link to={s.also.link}><Button>{s.also.action}</Button></Link>}<Link to={s.link.startsWith('#') ? partOf(d.member.id, s.link) : taskHere(d.member.id, s.link)}><Button type="primary">{topics && topics.done > 0 ? 'Continue' : s.action}</Button></Link></>;
   const said = (() => {
-    const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.detail ?? ''); const words = s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const dated = /\b\d{4}\b/.test(s.detail ?? '');
-    if (!m && (!s.due || dated || words?.startsWith('Due'))) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, d.today); const rest = m ? s.detail!.slice(m[0].length).replace(/^, [^.]*overdue/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : '.';
-    return w.look === 'is-late' ? <><span className="is-late">{w.words}</span>{rest}</> : `Due ${w.words === 'Today' ? 'today' : w.words}${rest}`;
+    const lead = /^Urgent\. (?=Due )/.exec(s.detail ?? '')?.[0] ?? ''; const all = (s.detail ?? '').slice(lead.length); const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(all); const words = s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const dated = /\b\d{4}\b/.test(s.detail ?? '');
+    if (!m && (!s.due || dated || words?.startsWith('Due'))) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, d.today); const rest = m ? all.slice(m[0].length).replace(/^, [^.]*overdue/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : '.';
+    return w.look === 'is-late' ? <>{lead}<span className="is-late">{w.words}</span>{rest}</> : `${lead}Due ${w.words === 'Today' ? 'today' : w.words}${rest}`;
   })();
   return <Band mark={topics ? <Ring on="band" done={topics.done} total={topics.total} label="Topics done" /> : <Icon name={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} size={24} />} title={s.title} actions={button}>{topics?.next ? `Next topic: ${topics.next}. ` : null}{said}{s.rule && <Why rule={s.rule} />}</Band>;
 }

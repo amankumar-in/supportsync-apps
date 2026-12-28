@@ -96,6 +96,16 @@ describe.skipIf(!url)('the next step of a case', () => {
     await db.query(`update o_task set due_date = $2 where id = $1`, [task.id, '2020-01-02']); expect((await lead()).lead).toMatchObject({ key: 'assessment_none', due: '2020-01-02', tone: 'bad' });
     const all = await compareDays(ctx); expect(all.differences).toEqual([]); expect(all.seen).toBeGreaterThan(5);
   });
+  it('says beside each place of the member how it stands, and which step of the program is next', async () => {
+    const { memberPlaces } = await import('../../src/modules/casework/places.js'); const look = () => memberPlaces(ctx, String(member.id)); const now = (r: Awaited<ReturnType<typeof look>>) => r.path.filter((x) => x.state === 'now').map((x) => x.key);
+    await fresh('outreach'); let r = await look(); expect(r.places).toMatchObject({ coverage: { words: 'Not checked', tone: 'warn' }, health: { words: 'To fill in' } }); expect(r.places.assessments).toBeUndefined(); expect(now(r)).toEqual(['reached']); expect(r.path).toHaveLength(6);
+    await fresh('enrolled', { enrolled_on: '2026-12-01', assessment_due: '2020-01-02' }); r = await look(); expect(r.places).toMatchObject({ assessments: { words: 'Not started', tone: 'late' }, 'care-plan': { words: 'Not started' } });
+    const a = await assessment('draft', null); await engine.createRecord(ctx, 'task', { subject: 'ZZTEST late', member_id: member.id, status: 'open', due_date: '2020-01-02' }, SYS); r = await look(); expect(r.places).toMatchObject({ assessments: { words: 'In progress' }, tasks: { words: '1 late', tone: 'late' } });
+    await db.query(`update o_form_response set status = 'signed', review_status = 'approved' where id = $1`, [a.id]); await plan('active'); r = await look(); expect(r.places).toMatchObject({ assessments: { words: 'Done' }, 'care-plan': { words: 'Active' } }); expect(r.path.filter((x) => x.state === 'done').map((x) => x.key)).toEqual(expect.arrayContaining(['reached', 'enrolled', 'assessed', 'planned']));
+    // What a person may not open has no word, and nothing says that there is something.
+    const less: Ctx = { ...ctx, can: (p: string) => ctx.can(p) && !/^(task|care_plan|form_response|coverage)\./.test(p) }; const { places } = await memberPlaces(less, String(member.id)); for (const k of ['tasks', 'care-plan', 'assessments', 'coverage']) expect(places[k], k).toBeUndefined();
+    await fresh('closed'); expect((await look()).path).toEqual([]);
+  });
   it('finishes a closing, and says nothing about a closed case', async () => {
     await fresh('closing'); expect((await lead()).lead).toMatchObject({ key: 'closing', link: `/closing/${episode.id}` });
     await fresh('closed'); expect((await lead()).lead).toBeNull();

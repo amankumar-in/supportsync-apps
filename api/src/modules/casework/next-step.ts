@@ -122,7 +122,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
   }
   if (rules.planClocks && p.state !== 'done' && seesPlans) {
     const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };
-    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: p.state === 'review' && p.reviewer ? `Care plan with ${p.reviewer} for approval` : words[0], detail: by(episode.care_plan_due), due: day(episode.care_plan_due), link: p.link ?? `/o/member/${member}?tab=care-plan`, action: words[1] };
+    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: p.state === 'review' && p.reviewer ? `Care plan with ${p.reviewer} for approval` : words[0], detail: by(episode.care_plan_due), due: day(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
   }
   if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', due: day(episode.next_contact_due), detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
   return null;

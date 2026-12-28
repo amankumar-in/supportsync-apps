@@ -84,7 +84,7 @@ export function Shown({ member }: { member: { id: string; name: string; called: 
   return (
     <Panel className="ma-list" title="What they show" extra={add.length > 0 && <MoreActions items={add} label="Measures and changes" />}>
       {measures.length > 0 && <LeftOut />}
-      {rows.length ? <Rows label="What the forms show" items={rows} /> : <p className="mb-none">Nothing yet. Scores, needs and the risk level appear here once a form is answered.</p>}
+      {rows.length ? <Rows label="What the forms show" items={rows} /> : <p className="mb-none">Nothing yet. Scores, needs and the risk level appear here when an answered form gives them.</p>}
       {dropped.length > 0 && <Button type="link" className="ma-all" onClick={() => setOld(!old)}>{old ? 'Hide dismissed needs' : `Dismissed needs (${dropped.length})`}</Button>}
 
       <Modal open={open?.kind === 'risk'} title={current ? `Risk level: ${current.level}` : ''} footer={<Button onClick={close}>Close</Button>} onCancel={close} destroyOnHidden>{current && <><Facts items={[...current.inputs.map((i): [ReactNode, ReactNode] => [`${i.label}: ${i.value}`, points(i.points)]), ['Together', points(current.total)]]} /><p className="l-quiet">{current.formula}</p>{(risk?.history.length ?? 0) > 1 && <><h3 className="ma-sub">Before</h3><Facts items={risk!.history.slice(0, 8).map((h) => [shortDay(h.computed_on), `${h.level}, ${points(h.total)}`])} /></>}</>}</Modal>
