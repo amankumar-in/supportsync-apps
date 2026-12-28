@@ -2,7 +2,7 @@
 import { App, Button, Drawer, Skeleton } from 'antd';
 import { useState } from 'react';
 import { ApiError, isMissing } from '../../lib/api';
-import { Fold, Folds, Nothing } from '../../ui/Page';
+import { Nothing, Panel } from '../../ui/Page';
 import { recheck, useCheck, useEligibilityRefresh } from './data';
 import { ManualCheckForm } from './ManualCheckForm';
 import { MemberTimeline } from './MemberTimeline';
@@ -16,7 +16,7 @@ export function CheckDrawer({ checkId, onClose, onOpenCheck }: { checkId: string
   return (
     <><Drawer open={Boolean(checkId) && !fixing} onClose={onClose} size={960} title={data?.check.number ? `Eligibility check ${data.check.number}` : 'Eligibility check'} destroyOnHidden>
       {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !data ? <Nothing title={status === 403 ? 'Your role cannot see this check' : isMissing(error) ? 'This check was not found' : 'This check could not be loaded'} action={status === 403 || isMissing(error) ? undefined : <Button onClick={() => void refetch()}>Try again</Button>}>{status === 403 ? <AskAdmin /> : isMissing(error) ? null : errorText(error, '')}</Nothing>
-        : <><ResultCard named data={data} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} onCorrect={() => setFixing(true)} /><Folds><Fold title="Other checks"><MemberTimeline memberId={data.check.member_id} without={data.check.id} onOpen={onOpenCheck} /></Fold></Folds></>}
+        : <div className="mm-stack"><ResultCard named onLeave={onClose} data={data} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} onCorrect={() => setFixing(true)} /><Panel title="Other checks"><MemberTimeline memberId={data.check.member_id} without={data.check.id} onOpen={onOpenCheck} limit={5} /></Panel></div>}
     </Drawer>
       {data && <ManualCheckForm open={fixing} onClose={() => setFixing(false)} memberId={data.check.member_id} coverageId={data.check.coverage_id} corrects={data.check} onSaved={(r) => onOpenCheck(r.check.id)} />}</>
   );

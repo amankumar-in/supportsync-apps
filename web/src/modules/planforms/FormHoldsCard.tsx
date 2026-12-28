@@ -1,15 +1,15 @@
-// A case's forms on hold: which, why, who has it and how long. A hold stops one form only, never notes, tasks, outreach or other forms. Shown only when the case has any.
+// A case's forms on hold: which, why, what clears it, who has it and since when. A hold stops one form only, never notes, tasks, outreach or other forms. Shown only when the case has any.
 import { useQuery } from '@tanstack/react-query';
 import { formatDate } from '../../lib/format';
-import { DataTable } from '../../platform/DataTable';
-import { Fold, Folds, Section } from '../../ui/Page';
+import { Rows, type RowItem } from '../../ui/Cards';
+import { Fold, Panel } from '../../ui/Page';
 import { getCaseHolds, type CaseHold } from './api';
 
-const days = (n: number) => (n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`);
+const since = (days: number) => (days === 0 ? 'Since today' : days === 1 ? 'Since yesterday' : `For ${days} days`); const sentence = (t: string) => t.replace(/[.\s]*$/, '.');
 export function FormHoldsCard({ episodeId }: { episodeId: string }) {
-  const q = useQuery({ queryKey: ['form-holds', episodeId], queryFn: () => getCaseHolds(episodeId) }); const holds = q.data?.holds ?? []; if (!holds.length) return null; const open = holds.filter((h) => !h.cleared); const cleared = holds.filter((h) => h.cleared);
-  const table = (list: CaseHold[], past: boolean) => <DataTable<CaseHold> rowKey="id" size="middle" pagination={false} opens={{ to: (h) => `/plan-forms/${h.formId}` }} dataSource={list} cards={['Reason', past ? 'Cleared' : 'Hold reason']} columns={[
-    { title: 'Form', render: (_, h) => <strong>{h.formTitle}</strong> }, { title: 'Reason', dataIndex: 'reason' }, ...(past ? [{ title: 'Cleared', render: (_: unknown, h: CaseHold) => <>{formatDate(h.cleared!.at)}{h.cleared!.by && `, ${h.cleared!.by}`}<div><small>{h.cleared!.how}</small></div></> }] : [{ title: 'Cleared when', dataIndex: 'clearsWhen' }, { title: 'Owner', dataIndex: 'owner' }, { title: 'Hold reason', render: (_: unknown, h: CaseHold) => days(h.days) }]),
-  ]} />;
-  return <Section title="Forms on hold" count={open.length}>{open.length > 0 && table(open, false)}{cleared.length > 0 && <Folds><Fold title="Cleared" summary={`${cleared.length}`}>{table(cleared, true)}</Fold></Folds>}</Section>;
+  const q = useQuery({ queryKey: ['form-holds', episodeId], queryFn: () => getCaseHolds(episodeId) }); const holds = q.data?.holds ?? []; if (!holds.length) return null; const open = holds.filter((h) => !h.cleared).sort((a, b) => b.days - a.days); const cleared = holds.filter((h) => h.cleared);
+  const row = (h: CaseHold): RowItem => ({ key: h.id, to: `/plan-forms/${h.formId}`, title: h.formTitle, ...(h.cleared
+    ? { icon: 'check', tone: 'good', note: [h.reason, h.cleared.how].filter(Boolean).map((x) => sentence(x!)).join(' '), end: `${formatDate(h.cleared.at)}${h.cleared.by ? `, ${h.cleared.by}` : ''}` }
+    : { icon: 'pause', tone: 'warn', note: `${sentence(h.reason)}${h.clearsWhen ? ` It goes on when: ${sentence(`${h.clearsWhen.charAt(0).toLowerCase()}${h.clearsWhen.slice(1)}`)}` : ''}${h.owner ? ` ${h.owner} has it.` : ''}`, end: since(h.days), late: h.days > 7 }) });
+  return <Panel title="Forms on hold" count={open.length || undefined}>{open.length > 0 ? <Rows label="Forms on hold" items={open.map(row)} /> : <p className="mm-line">Nothing is on hold now.</p>}{cleared.length > 0 && <Fold title="Cleared" summary={cleared.map((h) => h.formTitle).join(', ')}><Rows label="Cleared" items={cleared.map(row)} /></Fold>}</Panel>;
 }

@@ -1,6 +1,5 @@
-// What billing adds to other record pages: a Billing tab on a member, the charge status on a note,
+// What billing adds to other record pages: the charges and payments of a member (MemberMoney), the charge status on a note,
 // units and charges on an authorization, and contracts and rates on a payer.
-import { caseWithin, ListCase, useListCase } from '../members/ListCase';
 import { App, Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -11,57 +10,16 @@ import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { Facts, Nothing, Notice, Section, Status, type Situation } from '../../ui/Page';
 import { blocking, findingSituation, warningsOf } from './chargeShared';
-import { billingPost, useAll, useBilling, useBillingRefresh } from './data';
-import { RecordsCard } from './RecordsCard';
+import { billingPost, useAll, useBillingRefresh } from './data';
 import { Service } from './Service';
-import { count, errorText, label, LoadError, Money, money, NotConfirmedTag, paths, ClaimStatus, PickTag, usePickLabel, type Coded } from './shared';
-import type { Charge, Claim } from './types';
+import { count, errorText, label, LoadError, Money, NotConfirmedTag, paths, PickTag, usePickLabel, type Coded } from './shared';
+import type { Charge } from './types';
 import { AskAdmin } from '../../platform/denied';
-import { MemberAccount } from './MemberAccountPage';
+
+export { MemberBillingTab } from './MemberMoney';
 
 const NoRole = ({ what }: { what: string }) => <Notice of={[{ tone: 'info', title: `Your role can’t see ${what}`, why: <AskAdmin /> }]} />;
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
-
-// ----- Member: Billing tab -----
-interface Balance { member_billing: boolean; balance: number; owed: number; unapplied: number; not_billable: number; payer: { billed: number; paid: number; owes: number } | null }
-interface LedgerLine { id: string; kind: 'charge' | 'entry'; date: string; number: string | null; chargeNumber: string | null; claimId: string | null; type: string; description: string; amount: number; change: number; balance: number; by: string | null }
-interface MemberLedger { balance: number; accountBalance: number; lines: LedgerLine[] }
-
-/** Charges, claims and entries of one member. What the member owes is worked on the account; coverage has its own tab. */
-export function MemberBillingTab({ member }: { member: RecordRow }) {
-  const { can } = useMeta(); const pick = usePickLabel(); const seeCharges = can('service_line.view'); const seeClaims = can('claim.view'); const showMoney = can('rate.view'); const seeLedger = showMoney && can('billing_transaction.view'); const mine = [{ field: 'member_id', op: 'eq' as const, value: member.id }];
-  const chosen = useListCase(member.id); const charges = useRecords('service_line', { filters: mine, within: caseWithin(chosen), sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges); const claims = useRecords('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }], pageSize: 100 }, seeClaims);
-  const balance = useBilling<Balance>(['member-balance', member.id], `/members/${member.id}/balance`, { enabled: seeCharges }).data; const ledger = useBilling<MemberLedger>(['member-ledger', member.id], `/members/${member.id}/ledger`, { enabled: seeLedger });
-  if (!seeCharges && !seeClaims) return can('billing.post') ? <MemberAccount id={member.id} inTab /> : <NoRole what="billing" />;
-  const p = balance?.payer; const amounts = (key: 'charge' | 'paid' | 'balance', title: string) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r[key]} strong={key === 'balance'} /> });
-  return (
-    <div className="bl-tab">
-      {balance && <div className="bl-totals ss-gap-bottom"><Facts items={[p && ['Billed to payers', money(p.billed)], p && ['Paid by payers', money(p.paid)], p && ['Payers owe', <b key="p">{money(p.owes)}</b>]]} /></div>}
-      <MemberAccount id={member.id} inTab />
-      {seeCharges && <ListCase memberId={member.id} />}
-      {seeCharges && <Section title="Charges" count={charges.data?.total} extra={<Link to={`${paths.charges}?member=${member.id}`}>All charges</Link>}>
-        {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charges" /> : <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }} rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No charges yet" /> }} columns={[
-          { title: 'Charge', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Service', key: 's', render: (_, r) => <><span className="ss-keep">{formatDate(r.service_date)}</span><span className="bl-under"><Service row={r} short /></span></> }, { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' },
-          { title: 'Status', key: 't', render: (_, r) => <><PickTag list="line_status" value={r.status} />{r.status === 'held' && r.hold_reason && <span className="bl-under">{pick('hold_reason', r.hold_reason)}</span>}</> }, { title: 'Claim', key: 'c', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Claim')}</Link> : 'None') }, ...(showMoney ? [amounts('charge', 'Amount'), amounts('paid', 'Paid'), amounts('balance', 'Balance')] : []),
-        ]} />}
-      </Section>}
-      {seeClaims && <Section title="Claims" count={claims.data?.total} extra={<Link to={`${paths.claims}?member=${member.id}`}>All claims</Link>}>
-        {claims.error ? <LoadError error={claims.error} onRetry={() => void claims.refetch()} title="Could not load claims" /> : <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }} rowKey="id" loading={claims.isLoading} dataSource={(claims.data?.records ?? []) as Claim[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No claims yet" /> }} columns={[
-          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</span> }, { title: 'Status', key: 't', render: (_, r) => <ClaimStatus claim={r} /> }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
-          ...(showMoney ? [{ title: 'Billed', key: 'b', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', key: 'a', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'l', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> }] : []),
-        ]} />}
-      </Section>}
-      {seeLedger && <Section title="Entries" count={ledger.data?.lines.length}>
-        {ledger.error ? <LoadError error={ledger.error} onRetry={() => void ledger.refetch()} title="Could not load entries" /> : <DataTable<LedgerLine> opens={null} rowKey="id" loading={ledger.isLoading} dataSource={ledger.data?.lines ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Type', 'Amount', 'Balance']} locale={{ emptyText: <Nothing title="No entries yet" /> }} columns={[
-          { title: 'Date', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.date)}</b> }, { title: 'Charge or claim', key: 'e', render: (_, r) => (r.kind === 'charge' ? <Link to={`${paths.charges}?tab=all&charge=${r.id}`}>{r.number}</Link> : <>{r.claimId ? <Link to={paths.claim(r.claimId)}>{r.number ?? 'Claim'}</Link> : r.number}<span className="bl-under">{r.chargeNumber}</span></>) },
-          { title: 'Type', key: 't', render: (_, r) => <span className="bl-needs">{r.kind === 'charge' ? 'Charge' : pick('billing_tx_type', r.type)}{r.description && <span className="bl-under">{r.description}</span>}{r.by && <span className="bl-under">{r.by}</span>}</span> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }, { title: 'Balance', key: 'b', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
-        ]} />}
-      </Section>}
-      <RecordsCard object="monthly_service_setup" title="CHI and PIN initiations" addText="Add initiation" empty="No initiations" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'family', 'practitioner_id', 'initiating_visit_on', 'consent_on', 'consent_form', 'end_date']} />
-      <RecordsCard object="abn_notice" title="Advance Beneficiary Notices" addText="Add notice" empty="No notices" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until']} />
-    </div>
-  );
-}
 
 // ----- Note: charge status -----
 const CHARGE_WORDS: Record<string, string> = { ready: 'Ready to bill', encounter_only: 'Ready to report', on_claim: 'On a claim', paid: 'Paid', held: 'On hold', denied: 'Denied', non_billable: 'Not billable', written_off: 'Written off' };

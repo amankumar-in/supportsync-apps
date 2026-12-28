@@ -1,6 +1,7 @@
 // Words, colors and small pieces shared by the eligibility screens.
 import { CheckCircleFilled, ClockCircleFilled, CloseCircleFilled, ExclamationCircleFilled, QuestionCircleFilled } from '@ant-design/icons';
 import { formatNumber } from '../../lib/format';
+import { memberAddress } from '../../lib/member-places';
 import type { ReactNode } from 'react';
 import { Status } from '../../ui/Page';
 import { toneOf } from '../../ui/tone';
@@ -102,6 +103,12 @@ export const errorText = (error: unknown, fallback: string) => (error instanceof
 /** Is this coverage in force on the date (active, started, not ended)? */
 export const coverageIsCurrent = (coverage: CoverageRow, date: string) =>
   (coverage.status ?? 'active') === 'active' && (!coverage.end_date || !date || coverage.end_date.slice(0, 10) >= date) && (!coverage.effective_date || !date || coverage.effective_date.slice(0, 10) <= date);
+/** The server sends people who need an eligibility answer to the Eligibility page. A member's own check stands on their Coverage place, one press from the answer. */
+export const checkAddress = (path: string) => { const id = /^\/eligibility\?member=([0-9a-f-]{36})$/.exec(path)?.[1]; return id ? `${memberAddress(id, 'coverage')}&add=check` : path; };
+/** Who pays when, in words. */
+export const paysWords = (rank: number | string | null | undefined) => ({ 1: 'Pays first', 2: 'Pays second', 3: 'Pays third' } as Record<number, string>)[Number(rank)] ?? 'Order of payment not set';
+/** How a coverage is called: its payer, else its plan. */
+export const coverageName = (coverage: Pick<CoverageRow, 'payer_name' | 'plan_name'>) => coverage.payer_name ?? coverage.plan_name ?? 'this payer';
 export const resultIsActive = (text: string | null | undefined) => /^active/i.test(text ?? '');
 
 /** A number with its noun, right for 1: "1 day", "3 days". */

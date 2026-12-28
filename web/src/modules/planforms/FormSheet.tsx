@@ -10,6 +10,7 @@ import { DatePicker } from '../../platform/pickers';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Nothing } from '../../ui/Page';
+import { checkAddress } from '../eligibility/shared';
 import { errorText } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import type { ControlState, FormSuggestion, PlanFormView } from './api';
@@ -41,7 +42,7 @@ const isAssistant = (w: Writing, c: ControlState) => w.assistant.has(c.name) && 
 export function SuggestionLine({ s, w, named }: { s: FormSuggestion; w: Pick<Writing, 'editable' | 'answer'>; named?: boolean }) {
   return (
     <div className="pf-suggest"><span>{named && <strong>{s.label}: </strong>}“{s.value}” <small>{s.from === 'the assistant' ? 'Suggested by AI' : `On ${s.from}${s.now ? `; the member’s record says “${s.now}”` : ''}`}</small></span>
-      {w.editable && <span className="l-iflex l-g4">{s.take ? <Button size="small" onClick={() => w.answer(s, true)}>{s.from === 'the assistant' ? 'Use' : 'Update record'}</Button> : s.fix && <Link to={s.fix.path}><Button size="small">{s.fix.label}</Button></Link>}{s.from === 'the assistant' && <Button size="small" type="text" onClick={() => w.answer(s, false)}>Dismiss</Button>}</span>}
+      {w.editable && <span className="l-iflex l-g4">{s.take ? <Button size="small" onClick={() => w.answer(s, true)}>{s.from === 'the assistant' ? 'Use' : 'Update record'}</Button> : s.fix && <Link to={checkAddress(s.fix.path)}><Button size="small">{s.fix.label}</Button></Link>}{s.from === 'the assistant' && <Button size="small" type="text" onClick={() => w.answer(s, false)}>Dismiss</Button>}</span>}
     </div>
   );
 }
@@ -95,7 +96,7 @@ export function FormList({ v, w, only }: { v: PlanFormView; w: Writing; /** Only
         return (
           <div key={c.key} data-control={c.key} className={`pf-row${w.focus && g.some((x) => x.key === w.focus) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
             {!(free && c.type === 'check' && g.length === 1) && <label htmlFor={free ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
-            {!free ? <div className="pf-value">{(c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text) || <span className="ss-empty">Blank</span>}{c.mode === 'record' && <small>{c.fix && why(g) && why(g) !== v.identity.why ? <>{why(g)} <Link to={c.fix.path}>{c.fix.label}</Link></> : why(g) === v.identity.why ? 'Waiting for the coverage check' : why(g) ?? `From ${c.from ?? 'a record'}`}{why(g) && <Why rule={why(g) === v.identity.why ? 'form.identity' : 'form.record'} />}</small>}{c.mode === 'never' && <Why rule="form.signer" />}</div>
+            {!free ? <div className="pf-value">{(c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text) || <span className="ss-empty">Blank</span>}{c.mode === 'record' && <small>{c.fix && why(g) && why(g) !== v.identity.why ? <>{why(g)} <Link to={checkAddress(c.fix.path)}>{c.fix.label}</Link></> : why(g) === v.identity.why ? 'Waiting for the coverage check' : why(g) ?? `From ${c.from ?? 'a record'}`}{why(g) && <Why rule={why(g) === v.identity.why ? 'form.identity' : 'form.record'} />}</small>}{c.mode === 'never' && <Why rule="form.signer" />}</div>
               : c.type === 'check' ? (g.length === 1 && single(v, c) ? <><span className="pf-asked" id={id}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</span><Choose label={label} value={w.checks[c.name] === c.on ? 'yes' : w.said[c.name] ?? null} onChange={(x) => w.say(c.name, c.on ?? '', (x ?? '') as 'yes')} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'Not sure' }]} /></>
                 : g.length === 1 ? <Checkbox id={id} checked={w.checks[c.name] === c.on} onChange={(e) => choose(v.controls, w, c, e.target.checked ? c.on ?? '' : '')}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</Checkbox>
                 : inOneLine(g) ? <Choose id={id} label={label} value={now?.key ?? null} onChange={pick} options={g.map((x) => ({ value: x.key, label: answer(x, g) }))} />

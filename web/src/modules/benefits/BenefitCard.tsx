@@ -1,13 +1,17 @@
-// Community health worker, doula and asthma services on the member's case: how much of each limit is used, and the recommendations and plans of
-// care behind them. Precedent: units used against units approved on an authorization (the panel above it on the same tab).
+// Community health worker, doula and asthma services of a member, on the Authorization place: how much of each limit is used, and the recommendations and plans of
+// care behind them. Precedent: units used against units approved on an authorization (the card above it on the same place).
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Progress, Radio, Space, Typography } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Radio } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { formatDate, formatMoney } from '../../lib/format';
+import { memberAddress } from '../../lib/member-places';
 import { DateInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
-import { MoreActions, Notice, Nothing, Section, Status } from '../../ui/Page';
+import { Rows } from '../../ui/Cards';
+import { MoreActions, Notice, Nothing, Panel, Status } from '../../ui/Page';
 import '../../styles/benefits.css';
+import '../../styles/member-money.css';
 
 type Key = 'chw' | 'doula' | 'asthma'; type Kind = 'recommendation' | 'chw_plan' | 'doula_additional' | 'asthma_exception';
 interface Meter { key: string; label: string; used: number; limit: number | null; money?: boolean; note?: string }
@@ -26,25 +30,25 @@ export function BenefitCard({ memberId }: { memberId: string }) {
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm(); const [priorForm] = Form.useForm(); const [endForm] = Form.useForm(); const basis = Form.useWatch('basis', form);
   const run = async (name: string, input: Record<string, unknown>, done: string) => { setBusy(true); setProblem(null); try { await act(name, input); void message.success(done); setAdding(null); setPrior(null); setEnding(null); await q.refetch(); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   const add = (benefit: Key, kind: Kind) => { form.resetFields(); setProblem(null); setAdding({ benefit, kind }); };
-  if (!q.data?.benefits.length) return q.error ? <Nothing title="Benefit limits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : null;
+  if (!q.data?.benefits.length) return q.error ? <Panel><Nothing title="Benefit limits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Panel> : null;
   const edit = q.data.can_edit;
   return (
     <>
       {q.data.benefits.map((b) => (
-        <Section key={b.benefit} className="bf" title={b.label} extra={edit && <MoreActions label={`Actions for ${b.label}`} items={[
+        <Panel key={b.benefit} title={b.label} extra={edit && <MoreActions label={`Actions for ${b.label}`} items={[
           { key: 'recommendation', label: 'Add recommendation', onClick: () => add(b.benefit, 'recommendation') }, { key: 'extra', label: `Add ${lower(KIND[EXTRA[b.benefit]])}`, onClick: () => add(b.benefit, EXTRA[b.benefit]) },
           { key: 'prior', label: 'Record earlier use', onClick: () => { priorForm.setFieldsValue({ amount: b.prior || undefined, source: undefined }); setProblem(null); setPrior(b); } }]} />}>
-          <Notice of={[!b.recommended && { tone: 'warn', title: 'No recommendation from a licensed provider', action: edit ? <Button size="small" onClick={() => add(b.benefit, 'recommendation')}>Add recommendation</Button> : undefined }, b.pregnancy_missing && { tone: 'warn', title: 'No pregnancy on file', why: 'Doula visits count for one pregnancy.' }]} />
-          <ul className="bf-meters">{b.meters.map((m) => (
-            <li key={m.key}><span>{dates(m.label)}</span><strong className={m.limit !== null && m.used > m.limit ? 'bf-over' : ''}>{m.money ? `${formatMoney(m.used)} of ${formatMoney(m.limit ?? 0)}` : m.limit === null ? m.used : `${m.used} of ${m.limit}`}</strong>
-              {m.limit !== null && <Progress percent={Math.min(100, Math.round((m.used / m.limit) * 100))} showInfo={false} size="small" status={m.used > m.limit ? 'exception' : 'normal'} aria-label={m.label} />}{m.note && <Typography.Text type="secondary">{m.note}</Typography.Text>}</li>
-          ))}</ul>
-          {b.prior > 0 && <Typography.Text type="secondary">Includes earlier use: {b.benefit === 'asthma' ? formatMoney(b.prior) : b.prior}</Typography.Text>}
-          {b.evidence.length > 0 && <ul className="bf-proof l-list">{b.evidence.map((e) => (
-            <li key={e.id}><div><strong>{KIND[e.kind]}</strong>{e.ended && <> <Status tone="none">Ended</Status></>}<br /><Typography.Text type="secondary">{e.basis === 'standing' ? 'Statewide standing recommendation' : `${e.provider}${e.license ? `, ${e.license}` : ''}`} · {e.to ? `${formatDate(e.from)} to ${formatDate(e.to)}` : `from ${formatDate(e.from)}`}{e.ended_reason ? ` · ${e.ended_reason}` : ''}</Typography.Text></div>
-              <Space>{e.kind === 'chw_plan' && <Button size="small" onClick={() => setShown(e)}>Read plan</Button>}{edit && !e.ended && <Button size="small" onClick={() => { endForm.resetFields(); setProblem(null); setEnding(e); }}>End</Button>}</Space></li>
-          ))}</ul>}
-        </Section>
+          <Notice of={[!b.recommended && { tone: 'warn', title: 'No recommendation from a licensed provider', why: 'The plan pays for these services only with one.', action: edit ? <Button size="small" onClick={() => add(b.benefit, 'recommendation')}>Add recommendation</Button> : undefined }, b.pregnancy_missing && { tone: 'warn', title: 'No pregnancy on file', why: 'Doula visits count for one pregnancy.', action: <Link to={memberAddress(memberId, 'health')}><Button size="small">Open the health record</Button></Link> }]} />
+          <ul className="bf-meters">{b.meters.map((m) => { const over = m.limit !== null && m.used > m.limit; const part = m.limit ? Math.min(100, (m.used / m.limit) * 100) : 0; return (
+            <li key={m.key} className="mm-units">
+              {m.limit !== null && <svg viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label={`${dates(m.label)}: ${m.used} of ${m.limit}`}><rect width="100" height="4" /><rect className={over ? 'is-used is-late' : 'is-used'} width={part} height="4" /></svg>}
+              <p>{dates(m.label)}<span className={over ? 'is-late' : undefined}>{m.money ? `${formatMoney(m.used)} of ${formatMoney(m.limit ?? 0)}` : m.limit === null ? m.used : `${m.used} of ${m.limit}`}</span></p>{m.note && <small>{m.note}</small>}
+            </li>
+          ); })}</ul>
+          {b.prior > 0 && <p className="mm-line">Includes earlier use: {b.benefit === 'asthma' ? formatMoney(b.prior) : b.prior}</p>}
+          {b.evidence.length > 0 && <Rows label="Recommendations and plans of care" items={b.evidence.map((e) => ({ key: e.id, icon: e.kind === 'chw_plan' ? 'target' : 'signature', tone: 'none', title: KIND[e.kind], note: [e.basis === 'standing' ? 'Statewide standing recommendation' : `${e.provider}${e.license ? `, ${e.license}` : ''}`, e.to ? `${formatDate(e.from)} to ${formatDate(e.to)}` : `From ${formatDate(e.from)}`, e.ended_reason].filter(Boolean).join(' · '),
+            end: e.ended ? <Status tone="none">Ended</Status> : undefined, ...(e.kind === 'chw_plan' ? { onClick: () => setShown(e) } : {}), actions: edit && !e.ended ? <Button size="small" type="text" onClick={() => { endForm.resetFields(); setProblem(null); setEnding(e); }}>End</Button> : undefined }))} />}
+        </Panel>
       ))}
       <Drawer open={Boolean(adding)} title={adding ? `Add ${lower(KIND[adding.kind])}` : ''} size={640} className="ss-form-drawer" onClose={() => setAdding(null)} destroyOnHidden
         footer={<div className="ss-drawer-footer"><Button onClick={() => setAdding(null)}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></div>}>

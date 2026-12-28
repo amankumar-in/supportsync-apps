@@ -1,130 +1,80 @@
-// What a renewal adds to the authorization card (flow phase 12): whether the period has lapsed, the question "does the
-// member still need the service?" answered by a person beside the goals, and the supervisor's approval of the packet
-// before anything goes to the plan. Nothing here contacts the plan.
-import { App, Button, Form, Input, InputNumber, Modal, Progress, Select, Typography } from 'antd';
+// What a renewal adds to the Authorization place (flow phase 12): its steps in their order, the question "does the member still need the service?" answered by a person beside the goals, and the
+// supervisor's approval of the packet before anything goes to the plan. The next of these steps is the band of the place. Nothing here contacts the plan.
+import { App, Button, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
+import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { UserInput } from '../../platform/FieldInput';
-import { Notice, Status, type Tone } from '../../ui/Page';
+import { Band, Path, Ring, Rows } from '../../ui/Cards';
+import { Icon, type IconName } from '../../ui/Icon';
+import { Notice, Panel, Status, type Tone } from '../../ui/Page';
+import type { AuthPanel, NeedItem, Renewal } from './authorization-data';
 
 const GOAL: Record<string, Tone> = { met: 'good', partially_met: 'warn', in_progress: 'info', not_met: 'bad' };
+type Ask = null | 'continue' | 'step_down' | 'review' | 'return'; type Run = (work: () => Promise<unknown>, done: string) => Promise<void>;
+export interface Renewing { on: boolean; problem: string | null; open: (ask: Ask) => void; windows: ReactNode; /** The next step as the band of the place; undefined when no renewal is under way. */ band: (x: { called: string; plan: string; lapsed: string; onAsk: () => void; portal: ReactNode; fix: NeedItem | undefined; fixOf: (i: NeedItem, solid?: boolean) => ReactNode; todo: (i: NeedItem) => string; busy: boolean }) => ReactNode | undefined }
 
-export interface Renewal {
-  due: boolean; ends_on: string | null; alert_days: number[]; unit_percent?: number; draft_id: string | null;
-  continue: { decision: string; on: string | null; note: string | null } | null;
-  review: { status: string | null; comment: string | null; reviewed_at: string | null; yours: boolean } | null;
-  canReview: boolean;
-  goals: { total: number; met: number; list: Array<{ id: string; goal: string; status: string; progress_pct: number | null; target_date: string | null }> };
-  lapse: { since: string; with_plan: boolean; notes_after: number; charges_held: number } | null;
-}
-type Dialog = null | 'continue' | 'step_down' | 'review' | 'return' | 'days';
-
-export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistReady, onChanged }: { memberId: string; episodeId: string; renewal: Renewal; canEdit: boolean; checklistReady: boolean; onChanged: () => void }) {
-  const { message } = App.useApp();
-  const { can, option } = useMeta();
-  const client = useQueryClient();
-  const [dialog, setDialog] = useState<Dialog>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [note, setNote] = useState('');
-  const [reviewer, setReviewer] = useState<string | null>(null);
-  const open = (next: Dialog) => { setProblem(null); setNote(''); setDialog(next); };
-  const run = async (work: () => Promise<unknown>, done: string) => {
-    setBusy(true); setProblem(null);
-    try { await work(); void message.success(done); setDialog(null); await Promise.all([client.invalidateQueries({ queryKey: ['member-authorization', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] })]); onChanged(); }
-    catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); }
-    finally { setBusy(false); }
+/** The renewal of the open case, once its end is near: what comes next and the windows for it. */
+export function useRenewal(d: AuthPanel | undefined, memberId: string, refresh: () => Promise<void>): Renewing {
+  const { message } = App.useApp(); const { can } = useMeta(); const [ask, setAsk] = useState<Ask>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [note, setNote] = useState(''); const [reviewer, setReviewer] = useState<string | null>(null);
+  const r = d?.renewal ?? null; const out = d?.current && ['submitted', 'pended'].includes(d.current.status); const on = Boolean(d?.kind === 'reauthorization' && r && !out && d.checklist); const base = `/api/members/${memberId}/authorization/renewal`;
+  const open = (next: Ask) => { setProblem(null); setNote(''); setAsk(next); };
+  const run: Run = async (work, done) => { setBusy(true); setProblem(null); try { await work(); void message.success(done); setAsk(null); await refresh(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This was not saved.'); } finally { setBusy(false); } };
+  const decide = (decision: 'approved' | 'returned', comment?: string) => run(() => api(`/api/authorizations/${r!.draft_id}/packet-review`, { json: { decision, ...(comment ? { comment } : {}) } }), decision === 'approved' ? 'Packet approved' : 'Packet returned');
+  const band: Renewing['band'] = ({ called, plan, lapsed, onAsk, portal, fix, fixOf, todo, busy: other }) => {
+    if (!on || !r || !d) return undefined; const mark = (name: IconName) => <Icon name={name} size={24} />; const edit = d.canEdit; const review = r.review?.status; const ends = r.ends_on ? formatDate(r.ends_on) : null; const items = d.checklist!.items.filter((i) => i.done || !i.optional);
+    if (!r.draft_id) return <Band mark={mark(r.lapse ? 'late' : 'repeat')} title={r.lapse ? 'The authorization has ended' : `Renew it before ${ends}`} actions={edit && <Button type="primary" loading={busy || other} onClick={() => void run(() => api(base, { json: {} }), 'Renewal started')}>Start the renewal</Button>}>{lapsed || `Without a new one, services after ${ends} are not paid.`}</Band>;
+    if (review === 'pending' && r.canReview && !r.review?.yours) return <Band mark={mark('assessment')} title="The renewal packet waits for you" actions={<><Button onClick={() => open('return')}>Return it</Button><Button type="primary" loading={busy} onClick={() => void decide('approved')}>Approve</Button></>}>Read the goals and the list below. After you approve it, it goes to {plan}.</Band>;
+    if (review === 'pending') return <Band calm mark={mark('clock')} title="A supervisor has the packet">{lapsed}{r.review?.yours ? 'You sent it. ' : ''}When it is approved, it goes to {plan}.</Band>;
+    if (review === 'approved') return <Band mark={mark('send')} title={`Send the renewal to ${plan}`} actions={edit && <>{portal}<Button type="primary" onClick={onAsk}>Record the request</Button></>}>{lapsed}The packet is approved. Send it to the plan, then record it here.</Band>;
+    if (r.continue?.decision === 'step_down') return <Band calm mark={mark('flag')} title={`ECM ends for ${called}`} actions={d.episode && can('episode.edit') && <Link to={`/closing/${d.episode.id}`}><Button type="primary">Prepare the closing</Button></Link>}>The renewal is not sent. Decided {formatDate(r.continue.on)}. {r.continue.note}</Band>;
+    if (!r.continue) return <Band mark={mark('target')} title={`Does ${called} still need ECM?`} actions={edit && <><Button onClick={() => open('step_down')}>Step down</Button><Button type="primary" onClick={() => open('continue')}>Continue ECM</Button></>}>{lapsed}{r.goals.total ? `${r.goals.met} of ${r.goals.total} goals of the care plan are met.` : 'The care plan has no approved goals yet.'}</Band>;
+    if (fix) return <Band mark={<Ring on="band" done={items.filter((i) => i.done).length} total={items.length} label="Ready for the renewal" />} title="Get the renewal ready" actions={fixOf(fix, true)}>{lapsed}{review === 'returned' && r.review?.comment ? `Returned: ${r.review.comment} ` : ''}{todo(fix)}.</Band>;
+    return <Band mark={mark('send')} title={review === 'returned' ? 'The packet came back' : 'Ask a supervisor to approve the packet'} actions={edit && <Button type="primary" onClick={() => open('review')}>{review === 'returned' ? 'Send it again' : 'Send for review'}</Button>}>{lapsed}{review === 'returned' ? r.review?.comment : `Then it goes to ${plan}.`}</Band>;
   };
-  const base = `/api/members/${memberId}/authorization/renewal`;
-  const r = renewal.review;
-  const decided = renewal.continue?.decision === 'continue';
+  const windows = (
+    <>
+      <Modal open={ask === 'continue' || ask === 'step_down'} title={ask === 'step_down' ? 'Step down from ECM' : 'Continue ECM'} okText={ask === 'step_down' ? 'Step down' : 'Continue ECM'} confirmLoading={busy} okButtonProps={{ disabled: note.trim().length < 10 }} onCancel={() => setAsk(null)} destroyOnHidden
+        onOk={() => void run(() => api(`${base}/continue`, { json: { decision: ask === 'step_down' ? 'step_down' : 'continue', note } }), ask === 'step_down' ? 'Recorded. A closing task is on the care manager’s list.' : 'Recorded')}>
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        {ask === 'step_down' && <p>The renewal is not sent. A closing task is created. The discontinuation form goes to the plan separately.</p>}
+        <Form layout="vertical"><Form.Item label="Reason" required extra={note.trim().length < 10 ? 'A short sentence, at least 10 letters.' : undefined}><Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
+      </Modal>
+      <Modal open={ask === 'review'} title="Send for review" okText="Send for review" confirmLoading={busy} onCancel={() => setAsk(null)} destroyOnHidden onOk={() => void run(() => api(`${base}/review`, { json: { reviewerId: reviewer } }), 'Sent for review')}>
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        <Form layout="vertical"><Form.Item label="Reviewer" extra="If blank, it’s sent to your supervisor."><UserInput reviewers={{ episode: d?.episode?.id }} value={reviewer ?? undefined} onChange={(v) => setReviewer(typeof v === 'string' ? v : null)} /></Form.Item></Form>
+      </Modal>
+      <Modal open={ask === 'return'} title="Return the packet" okText="Return packet" confirmLoading={busy} okButtonProps={{ disabled: !note.trim() }} onCancel={() => setAsk(null)} destroyOnHidden onOk={() => void decide('returned', note)}>
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        <Form layout="vertical"><Form.Item label="What needs to change" required><Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
+      </Modal>
+    </>
+  );
+  return { on, problem: ask ? null : problem, open, windows, band };
+}
 
+/** The renewal from its start to the plan, with the step that is next on the tint. */
+export function RenewalPath({ r, ready }: { r: Renewal; /** Everything the plan needs is there. */ ready: boolean }) {
+  if (r.continue?.decision === 'step_down') return null; const review = r.review?.status; const steps = [
+    { key: 'start', title: 'Start the renewal', done: Boolean(r.draft_id), note: r.ends_on ? `The authorization ends ${formatDate(r.ends_on)}` : undefined }, { key: 'need', title: 'Decide whether the service goes on', done: Boolean(r.continue), note: r.continue ? `Continue, ${formatDate(r.continue.on)}` : undefined },
+    { key: 'list', title: 'Get everything the plan needs', done: Boolean(r.draft_id) && ready }, { key: 'review', title: 'A supervisor approves the packet', done: review === 'approved', note: review === 'pending' ? 'Waiting for the supervisor' : review === 'returned' ? 'Returned' : undefined }, { key: 'send', title: 'Send it to the plan and record it', done: false },
+  ]; const at = steps.findIndex((s) => !s.done);
+  return <Panel title="The way to a new period" extra={<Status tone="none">{steps.filter((s) => s.done).length} of {steps.length} done</Status>}><Path label="Steps of the renewal" items={steps.map((s, i) => ({ key: s.key, title: s.title, note: s.note, state: s.done ? 'done' : i === at ? 'now' : 'todo' }))} /></Panel>;
+}
+
+/** Whether the member still needs the service: how the goals stand, and what was decided. */
+export function RenewalNeed({ called, memberId, r, canEdit, renewing }: { called: string; memberId: string; r: Renewal; canEdit: boolean; renewing: Renewing }) {
+  const { option } = useMeta(); if (!r.draft_id) return null; const decided = r.continue;
   return (
-    <div className="cs-renew">
-      <Notice of={[problem && !dialog && { tone: 'bad', title: problem }, r?.status === 'returned' && { tone: 'warn', title: 'Packet returned', why: r.comment ?? undefined }]} />
-      {renewal.ends_on && !renewal.lapse && (
-        <p className="l-m0">
-          Ends <strong>{formatDate(renewal.ends_on)}</strong>. Reminders: {renewal.alert_days.join(', ')} days before.
-          {can('setup.agency') && <> <Button type="link" size="small" onClick={() => { open('days'); }}>Change</Button></>}
-        </p>
-      )}
-
-      <section aria-label="ECM need">
-        <Typography.Text strong>ECM need</Typography.Text>
-        {renewal.goals.total === 0
-          ? <Typography.Paragraph type="secondary">No approved care plan goals. <Link to={`/o/episode/${episodeId}`}>Open the case</Link></Typography.Paragraph>
-          : (
-            <>
-              <Typography.Paragraph className="cs-auth-detail">{renewal.goals.met} of {renewal.goals.total} {renewal.goals.total === 1 ? 'goal' : 'goals'} met</Typography.Paragraph>
-              <ul className="cs-renew-goals l-list l-grid l-g6">
-                {renewal.goals.list.map((g) => (
-                  <li key={g.id}>
-                    <span className="cs-renew-goal l-cut l-min0">{g.goal}</span>
-                    <Status tone={GOAL[g.status] ?? 'none'}>{option('goal_status', g.status)?.label ?? g.status}</Status>
-                    <Progress className="l-m0" percent={Math.round(g.progress_pct ?? 0)} size="small" status={g.status === 'met' ? 'success' : 'normal'} aria-label={`Progress ${Math.round(g.progress_pct ?? 0)} percent`} />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        {renewal.continue
-          ? <p className="l-m0"><Status tone={decided ? 'good' : 'none'}>{decided ? 'Continue ECM' : 'Step down'}</Status> Recorded {formatDate(renewal.continue.on)}. {renewal.continue.note}{canEdit && r?.status !== 'pending' && <> <Button type="link" size="small" onClick={() => open('continue')}>Change</Button></>}</p>
-          : canEdit && (
-            <div className="l-mid l-flex l-wrap l-g8">
-              <Button onClick={() => open('continue')}>Continue ECM</Button>
-              <Button onClick={() => open('step_down')}>Step down</Button>
-            </div>
-          )}
-      </section>
-
-      {decided && (
-        <section aria-label="Packet review">
-          <Typography.Text strong>Packet review</Typography.Text>
-          {r?.status === 'pending' && <p className="l-m0"><Status tone="info">Pending review</Status>{r.yours ? ' Sent by you.' : ''}</p>}
-          {r?.status === 'approved' && <p className="l-m0"><Status tone="good">Approved</Status></p>}
-          <div className="l-mid l-flex l-wrap l-g8">
-            {canEdit && (!r?.status || r.status === 'returned') && <><Button disabled={!checklistReady} onClick={() => open('review')}>{r?.status === 'returned' ? 'Resend for review' : 'Send for review'}</Button>{!checklistReady && <Typography.Text type="secondary">Complete the checklist first.</Typography.Text>}</>}
-            {r?.status === 'pending' && renewal.canReview && !r.yours && renewal.draft_id && (
-              <>
-                <Button data-saves loading={busy} onClick={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'approved' } }), 'Packet approved')}>Approve</Button>
-                <Button onClick={() => open('return')}>Return</Button>
-              </>
-            )}
-          </div>
-        </section>
-      )}
-
-      <Modal open={dialog === 'continue' || dialog === 'step_down'} title={dialog === 'step_down' ? 'Step down from ECM' : 'Continue ECM'} okText="Record" confirmLoading={busy} okButtonProps={{ disabled: note.trim().length < 10 }} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api(`${base}/continue`, { json: { decision: dialog === 'step_down' ? 'step_down' : 'continue', note } }), dialog === 'step_down' ? 'Recorded. A closing task is on the care manager’s list.' : 'Recorded')}>
-        <Notice of={[problem && { tone: 'bad', title: problem }]} />
-        {dialog === 'step_down' && <p>The renewal is not sent. A closing task is created. The discontinuation form goes to the plan separately.</p>}
-        <Form layout="vertical">
-          <Form.Item label="Reason" required>
-            <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal open={dialog === 'review'} title="Send for review" okText="Send" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api(`${base}/review`, { json: { reviewerId: reviewer } }), 'Sent for review')}>
-        <Notice of={[problem && { tone: 'bad', title: problem }]} />
-        <Form layout="vertical">
-          <Form.Item label="Reviewer" extra="If blank, it’s sent to your supervisor."><UserInput reviewers={{ episode: episodeId }} value={reviewer ?? undefined} onChange={(v) => setReviewer(typeof v === 'string' ? v : null)} /></Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal open={dialog === 'return'} title="Return packet" okText="Return" confirmLoading={busy} okButtonProps={{ disabled: !note.trim() }} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'returned', comment: note } }), 'Returned')}>
-        <Notice of={[problem && { tone: 'bad', title: problem }]} />
-        <Form layout="vertical"><Form.Item label="Comments" required><Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item></Form>
-      </Modal>
-
-      {dialog === 'days' && <AuthorizationReminders days={renewal.alert_days} percent={renewal.unit_percent ?? 80} onClose={() => { setDialog(null); onChanged(); }} />}
-    </div>
+    <Panel title={`Does ${called} still need ECM?`} extra={decided ? <Status tone={decided.decision === 'continue' ? 'good' : 'none'}>{decided.decision === 'continue' ? 'Continue ECM' : 'Step down'}</Status> : undefined}>
+      {r.goals.total === 0 ? <p className="mm-line">No approved care plan goals. <Link to={memberAddress(memberId, 'care-plan')}>Go to the care plan</Link></p>
+        : <Rows label="Goals" items={r.goals.list.map((g) => ({ key: g.id, icon: 'target', tone: g.status === 'met' ? 'good' : 'none', title: g.goal, note: [`${Math.round(g.progress_pct ?? 0)}% reached`, g.target_date && `Target ${formatDate(g.target_date)}`].filter(Boolean).join(' · '), end: <Status tone={GOAL[g.status] ?? 'none'}>{option('goal_status', g.status)?.label ?? g.status}</Status> }))} />}
+      {decided && <p className="mm-line mm-after">Decided {formatDate(decided.on)}. {decided.note}{canEdit && r.review?.status !== 'pending' && <> <button type="button" className="mm-link" onClick={() => renewing.open(decided.decision === 'continue' ? 'step_down' : 'continue')}>Change to {decided.decision === 'continue' ? 'step down' : 'continue'}</button></>}</p>}
+    </Panel>
   );
 }
 

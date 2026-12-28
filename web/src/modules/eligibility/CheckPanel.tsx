@@ -47,7 +47,7 @@ export function CheckPanel({ initialMemberId, initialDate, onOpenCheck }: { init
 
   if (options.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (options.error) return <Nothing title="Eligibility could not be loaded" action={<Button onClick={() => void options.refetch()}>Try again</Button>}>{errorText(options.error, '')}</Nothing>;
-  const earlier = (history.data?.checks ?? []).filter((c) => c.id !== shown?.check.id).length; const linked = Boolean(initialMemberId) && memberId === initialMemberId; const none = Boolean(memberId && history.data && !coverages.length); const label = payer?.manual ? 'Record manual check' : 'Check eligibility';
+  const earlier = (history.data?.checks ?? []).filter((c) => c.id !== shown?.check.id).length; const linked = Boolean(initialMemberId) && memberId === initialMemberId; const none = Boolean(memberId && history.data && !coverages.length); const label = payer?.manual ? 'Record a check' : 'Check now';
 
   return (
     <Columns side={memberId && can('eligibility_check.view') ? <><Side title="Covered on a day"><CoveredOn key={memberId} memberId={memberId} onOpen={onOpenCheck} /></Side>{earlier > 0 && <Side title="Earlier checks"><MemberTimeline memberId={memberId} without={shown?.check.id} onOpen={onOpenCheck} limit={8} />{earlier > 8 && <Link to={`/eligibility?tab=history&member=${memberId}`}>All checks of this member</Link>}</Side>}</> : null}>
@@ -72,7 +72,7 @@ export function CheckPanel({ initialMemberId, initialDate, onOpenCheck }: { init
         {!payer?.manual && <Form.Item label="Through" htmlFor="elig-through" extra="Only to ask about a range of dates."><DateInput id="elig-through" value={through || undefined} onChange={(next) => { setThrough(next); setResult(null); }} /></Form.Item>}
         {!payer?.manual && <Form.Item label="Service type" htmlFor="elig-types"><Select id="elig-types" mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" value={types} onChange={(next) => { setServiceTypes(next); setResult(null); }} options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>}
         {/* While the answer to this question stands below, asking again is the answer's own button. */}
-        {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button>{!payer?.manual && memberId && (chosen || payerId) && can('eligibility.evidence') && <Button type="text" disabled={busy} onClick={() => { setRefusal(null); setManualOpen(true); }}>Record manual check</Button>}</Form.Item>}
+        {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button>{!payer?.manual && memberId && (chosen || payerId) && can('eligibility.evidence') && <Button type="text" disabled={busy} onClick={() => { setRefusal(null); setManualOpen(true); }}>Record a check made by hand</Button>}</Form.Item>}
       </Form>
       <div ref={resultRef}>{shown ? <ResultCard data={shown} justAsked={result?.duplicate} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} /> : busy ? <Skeleton active paragraph={{ rows: 6 }} /> : null}</div>
       {options.data?.simulator && !payer?.manual && !shown && (

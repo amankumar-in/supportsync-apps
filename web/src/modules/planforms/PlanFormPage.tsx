@@ -1,20 +1,25 @@
-// A plan form, completed on the plan's own PDF or in a list of its boxes. Under the title what is in the way, once; the form on the left; on the right the next step with what is missing, then how it
-// goes to the plan. The solid button is always the next step. Precedent: DocuSign's prepared document with its list of what is left, and CoverMyMeds for the way to the plan's answer.
+// A plan form, completed on the plan's own PDF or in a list of its boxes, on a page of cards. Under the title what is in the way, once; the form on the left; on the right the next step with what is
+// missing, then how it goes to the plan. The solid button is always the next step, and after a step that ends something the page says what usually comes next. It goes back to Authorization of its member. Precedent: DocuSign's prepared document with its list of what is left, and CoverMyMeds for the way to the plan's answer.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Progress, Segmented, Skeleton, Timeline, Tooltip } from 'antd';
+import { App, Button, Segmented, Skeleton, Tooltip } from 'antd';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import '../../styles/documents.css';
 import '../../styles/planforms.css';
+import '../../styles/member-money.css';
 import { DocumentPage, penReason, useDocumentPen } from '../../ui/document/pen';
+import { memberAddress, memberWay } from '../../lib/member-places';
+import { useWayBack } from '../../lib/way-back';
+import { Band, Finished, Ring, Rows } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Side, Stages, Status, type Situation } from '../../ui/Page';
+import { Columns, Facts, Fold, Head, MoreActions, Nothing, Notice, Page, Panel, Stages, Status, type Situation } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { proposedSituation, useAssistantAnswers } from '../assistant/filled';
 import { act } from '../cards/data';
 import { errorText, fetchBytes, saveBytes } from '../documents/api';
+import { checkAddress } from '../eligibility/shared';
 import { MemberFacts } from '../members/Head';
 import { bringInCarePlan, decideFormReview, getForm, KIND, ROUTES, saveEntries, startSigning, STATUS, statusOf, withdrawFormReview, type FormSuggestion, type PlanFormView, type Todo } from './api';
 import { FormDialog, type Ask } from './FormDialogs';
@@ -25,6 +30,8 @@ const none = (): Changes => ({ text: {}, checks: {}, answers: {} }); const any =
 const AT: Record<string, number> = { draft: 0, finalized: 1, sent: 2, acknowledged: 3, rejected: 3, superseded: 1, cancelled: 0 };
 const way = (via: string) => ROUTES.find((r) => r.value === via)?.label ?? via; const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** A step that ended something: the page then says what comes next instead of showing the same form again. */
+type Ended = 'finalize' | 'send' | 'review' | 'accepted';
 /** The one solid button. While the step cannot be taken it is off and says why. */
 function Step({ off, busy, onClick, children }: { off?: string | null; busy: boolean; onClick: () => void; children: string }) { return <Tooltip title={off ?? undefined}><Button type="primary" loading={busy} disabled={Boolean(off)} onClick={onClick}>{children}</Button></Tooltip>; }
 
@@ -36,7 +43,7 @@ export function PlanFormPage() {
 
   // What was typed or ticked since the last save. Typing does not redraw the pages.
   const [checks, setChecks] = useState<Record<string, string>>({}); const [said, setSaid] = useState<Record<string, 'no' | 'unsure'>>({}); const pending = useRef<Changes>(none()); const timer = useRef<number | null>(null); const [saved, setSaved] = useState<'saved' | 'unsaved' | 'saving' | 'failed'>('saved');
-  const [show, setShow] = useState<'pages' | 'list' | null>(null); const mode = show ?? (phone ? 'list' : 'pages'); const [zoom, setZoom] = useState(1); const [only, setOnly] = useState(false); const [ask, setAsk] = useState<Ask | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [focus, setFocus] = useState<string | null>(null); const [version, setVersion] = useState(0);
+  const [show, setShow] = useState<'pages' | 'list' | null>(null); const mode = show ?? (phone ? 'list' : 'pages'); const [zoom, setZoom] = useState(1); const [only, setOnly] = useState(false); const [ask, setAsk] = useState<Ask | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [focus, setFocus] = useState<string | null>(null); const [version, setVersion] = useState(0); const [ended, setEnded] = useState<Ended | null>(null);
   useEffect(() => { if (!v) return; const next: Record<string, string> = {}; for (const c of v.controls) if (c.type === 'check' && c.checked && c.on && c.mode === 'entry') next[c.name] = c.on; setChecks((now) => ({ ...next, ...Object.fromEntries(Object.entries(now).filter(([name]) => name in pending.current.checks)) })); setSaid((now) => ({ ...v.said, ...Object.fromEntries(Object.entries(now).filter(([name]) => name in pending.current.answers)) })); }, [v]);
   const flush = useCallback(async () => {
     if (timer.current) { window.clearTimeout(timer.current); timer.current = null; } const body = pending.current; if (!any(body)) return true; pending.current = none(); setSaved('saving');
@@ -58,10 +65,11 @@ export function PlanFormPage() {
   const reviewed = useRef(false); const [search] = useSearchParams(); const asked = search.get('review') === '1' && toCheck.length > 0 && Boolean(blank.data);
   useEffect(() => { if (!asked || reviewed.current) return undefined; reviewed.current = true; const t = setTimeout(() => goTo(toCheck[0]!), 900); return () => clearTimeout(t); }); // Once, when the pages are drawn.
 
-  if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 14 }} /></Page>;
-  if (!v) return <Page><Nothing title="The form did not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Page>;
+  const back = useWayBack(v?.referral && v.form.kind === 'referral' ? { to: `/referrals/${v.referral.id}`, label: `Referral ${v.referral.number}` } : v?.member ? memberWay(v.member.id, v.member.name, 'authorization') : { to: '/o/plan_form', label: 'Plan forms' });
+  if (q.isLoading) return <Page cards><Panel><Skeleton active paragraph={{ rows: 14 }} /></Panel></Page>;
+  if (!v) return <Page cards><Head title="Plan form" back={back} /><Panel><Nothing title="The form did not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel></Page>;
 
-  const draft = v.status === 'draft'; const onFile = v.form.kind === 'consent'; const back = v.referral && v.form.kind === 'referral' ? { to: `/referrals/${v.referral.id}`, label: `Referral ${v.referral.number}` } : v.member ? { to: `/o/member/${v.member.id}`, label: v.member.name } : { to: '/o/plan_form', label: 'Plan forms' };
+  const draft = v.status === 'draft'; const onFile = v.form.kind === 'consent';
   const set = (next: PlanFormView) => client.setQueryData(key, next); const run = async (work: () => Promise<PlanFormView>, words: string) => { setBusy(true); setProblem(null); try { set(await work()); void message.success(words); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); } };
   const open = async (next: Ask) => { if (await flush()) { setProblem(null); setAsk(next); } };
   const file = async (path: string, save: boolean) => { if (!(await flush())) return; try { const f = await fetchBytes(`/api/plan-forms/${id}/${path}`); if (save) saveBytes(f.data, f.type, f.name); else window.open(URL.createObjectURL(new Blob([f.data], { type: 'application/pdf' })), '_blank', 'noopener'); } catch (e) { setProblem(errorText(e)); } };
@@ -80,8 +88,8 @@ export function PlanFormPage() {
     draft && proposedSituation(assistant.size),
     problem && !ask && { tone: 'bad', title: problem, action: <Button size="small" onClick={() => setProblem(null)}>Dismiss</Button> },
     draft && v.refusal && { tone: 'bad', title: 'This form no longer fits the case', why: v.refusal },
-    ...(draft ? conflicts.map((t): Situation => ({ tone: 'bad', title: `${t.label}: two records disagree`, why: t.message, action: t.fact && v.can.resolve ? <Button size="small" onClick={() => void open({ conflict: t.fact! })}>Decide</Button> : t.fix && <Link to={t.fix.path}><Button size="small">{t.fix.label}</Button></Link> })) : []),
-    draft && !v.identity.ok && !conflicts.length && { tone: 'warn', title: `Coverage with ${v.plan.name} is not verified`, why: `${v.identity.why}${unverified ? `${unverified === 1 ? 'One box is' : `${unverified} boxes are`} will be filled in once it is.` : ''}`, action: v.identity.fix && <Link to={v.identity.fix.path}><Button size="small">{v.identity.fix.label}</Button></Link> },
+    ...(draft ? conflicts.map((t): Situation => ({ tone: 'bad', title: `${t.label}: two records disagree`, why: t.message, action: t.fact && v.can.resolve ? <Button size="small" onClick={() => void open({ conflict: t.fact! })}>Decide</Button> : t.fix && <Link to={checkAddress(t.fix.path)}><Button size="small">{t.fix.label}</Button></Link> })) : []),
+    draft && !v.identity.ok && !conflicts.length && { tone: 'warn', title: `Coverage with ${v.plan.name} is not verified`, why: `${v.identity.why}${unverified ? `${unverified === 1 ? 'One box is' : `${unverified} boxes are`} will be filled in once it is.` : ''}`, action: v.identity.fix && <Link to={checkAddress(v.identity.fix.path)}><Button size="small">{v.identity.fix.label}</Button></Link> },
     ...(draft ? v.rules.map((r): Situation => ({ tone: r.level === 'hold' ? 'bad' : 'warn', title: r.message, action: <Button size="small" onClick={() => goTo(v.controls.find((c) => c.name === r.box)?.key ?? r.box)}>Show</Button> })) : []),
     ...(draft ? v.holds.filter((h) => !there[h.code]).map((h): Situation => ({ tone: 'warn', title: 'On hold until someone confirms that this is resolved', why: h.reason, action: v.can.act && <Button size="small" onClick={() => void open({ hold: h.id })}>Clear hold</Button> })) : []),
     draft && v.review?.status === 'returned' && { tone: 'warn', title: `Returned${v.review.by ? ` by ${v.review.by}` : ''}`, why: v.review.comment },
@@ -112,33 +120,51 @@ export function PlanFormPage() {
   // Blank for the same reason with the same fix: one line.
   const groups: Array<{ why: string; fix?: Todo['fix']; items: Todo[] }> = []; for (const t of missing) { if (!v.identity.ok && t.message === v.identity.why) continue; const same = groups.find((g) => g.why === t.message && g.fix?.path === t.fix?.path); if (same) same.items.push(t); else groups.push({ why: t.message, fix: t.fix, items: [t] }); }
   const attested = Object.entries(v.attested);
+  const place = v.member ? memberAddress(v.member.id, 'authorization') : back.to; const placeName = v.member ? 'Authorization' : back.label;
+  if (ended) {
+    // What usually comes next: after the last signature the plan, after the referral form the request itself, else the member's place.
+    const go = <Link to={place}><Button type="primary">Go to {placeName}</Button></Link>; const asks = ended === 'send' && ['referral', 'authorization'].includes(v.form.kind) && v.member && can('authorization.edit');
+    const said: Record<Ended, [string, ReactNode]> = {
+      finalize: [onFile ? 'The form is final and on file' : 'The form is final', v.status === 'finalized' && v.can.send && !onFile ? <Band mark={<Icon name="send" size={24} />} title={`Send it to ${v.plan.name}`} actions={<>{v.portal && <Button href={v.portal} target="_blank" rel="noreferrer">Open the plan’s website</Button>}<Button type="primary" onClick={() => { setEnded(null); setProblem(null); setAsk('send'); }}>Record submission</Button></>}>SupportSync does not send this form. Send it{v.route ? ` by ${v.route.label.toLowerCase()}` : ''}, then record how it went.</Band> : <Band calm mark={<Icon name="ok" size={24} />} title={onFile ? 'The consent is recorded too' : 'Nothing more to do now'} actions={go} />],
+      send: ['Submission recorded', asks ? <Band mark={<Icon name="seal" size={24} />} title="Record the authorization request" actions={<Link to={`${place}&add=authorization`}><Button type="primary">Record the request</Button></Link>}>This form carried it. Its day, way and number are filled in.</Band> : <Band calm mark={<Icon name="clock" size={24} />} title="Next: the plan’s receipt" actions={go}>{v.sent?.acknowledgeBy ? `Due ${formatDate(v.sent.acknowledgeBy)}.` : 'Record it when the plan confirms that the form came.'}</Band>],
+      review: ['Submitted for review', <Band key="b" calm mark={<Icon name="clock" size={24} />} title="Next: the review" actions={go}>The reviewer gets it on their list. After the approval it is {v.form.hasSignature ? 'signed' : 'finalized'}.</Band>],
+      accepted: [`${v.plan.name} accepted the form`, <Band key="b" calm mark={<Icon name="seal" size={24} />} title="Next: the authorization" actions={go}>Record the plan’s decision there when it comes.</Band>],
+    };
+    return (
+      <Page cards><Head tab={`Plan form ${v.number}`} back={back} title={v.form.title} status={<Status tone={status.tone}>{status.label}</Status>} />
+        <Finished title={said[ended][0]} next={said[ended][1]} others={v.final ? [{ key: 'copy', icon: 'file', title: 'Open the final copy', onClick: () => void file('pdf', false) }] : []} back={<Button type="link" onClick={() => setEnded(null)}>Back to the form</Button>} />
+      </Page>
+    );
+  }
   return (
     <DocumentPage pen={pen} me={meta.user.id}>
-      <Page className="pf-page">
+      <Page cards className="pf-page">
         <Head tab={`Plan form ${v.number}`} back={back} title={v.form.title} status={<Status tone={status.tone}>{status.label}</Status>}
-          about={<>{[v.number, `Version ${v.version}`, v.plan.name, v.member?.name].filter(Boolean).join(' · ')}{v.member && <MemberFacts id={v.member.id} />}</>}
+          about={<span className="pg-who"><span>{[v.number, `Version ${v.version}`, v.plan.name].filter(Boolean).join(' · ')}</span>{v.member && <Link to={place}>{v.member.name}</Link>}{v.member && <MemberFacts id={v.member.id} />}</span>}
           actions={<><MoreActions items={items}>{second}</MoreActions>{step}</>} />
         <Notice of={situations} />
-        {v.status !== 'cancelled' && v.status !== 'superseded' && <div className="ss-gap-top"><Stages label="Form status" items={stages} at={at} /></div>}
+        {v.status !== 'cancelled' && v.status !== 'superseded' && <Panel><Stages label="Form status" items={stages} at={at} /></Panel>}
         <Columns document side={<>
-          {draft && (missing.length > unverified || questions > 0) && <Side title="Next step">
-            {questions > 0 && <><p className="pf-next">{answered} of {questions} questions answered</p><Progress percent={Math.floor((answered / questions) * 100)} showInfo={false} size="small" aria-label="Questions answered" />{answered < questions && <ul className="pf-todo">{v.progress.filter((p) => p.answered < p.questions).slice(0, 6).map((p) => <li key={p.page}><button type="button" onClick={() => p.first && goTo(p.first)}>Page {p.page}</button><small>{p.questions - p.answered} open</small></li>)}</ul>}</>}
-            {missing.length > unverified && <><p className="pf-next">{plural(missing.length - unverified, 'item')} missing {v.can.edit && <Button type="link" size="small" loading={busy} onClick={() => void share()}>Assign</Button>}</p><ul className="pf-todo">{groups.map((g) => <li key={g.items[0]!.control}>{g.items.slice(0, 8).map((t) => <button key={t.control} type="button" onClick={() => goTo(t.control)}>{clean(t.label)}</button>)}{g.items.length > 8 && <small>and {g.items.length - 8} more</small>}<small>{g.why}{g.fix && <> <Link to={g.fix.path}>{g.fix.label}</Link></>}</small></li>)}</ul></>}
-          </Side>}
-          {draft && v.suggestions.length > 0 && <Side title="Suggestions">{v.suggestions.slice(0, 8).map((s) => <div key={s.id} className="l-mb8"><SuggestionLine s={s} w={w} named /><Button type="link" size="small" onClick={() => goTo(s.control)}>Page {s.page}</Button></div>)}{v.suggestions.length > 8 && <small>and {v.suggestions.length - 8} more</small>}</Side>}
-          {!onFile && !['cancelled', 'superseded'].includes(v.status) && <Side title={`Sending to ${v.plan.name}`}><Facts items={[
+          {draft && (missing.length > unverified || questions > 0) && <Panel title={questions > 0 && answered < questions ? 'Questions' : 'Still missing'} extra={missing.length > unverified && v.can.edit ? <Button type="link" size="small" loading={busy} onClick={() => void share()}>Assign what is missing</Button> : undefined}>
+            {questions > 0 && <div className="mm-count"><Ring done={answered} total={questions} label="Questions answered" /><p>{answered} of {questions} questions answered</p></div>}
+            {questions > 0 && answered < questions && <Rows label="Pages with open questions" items={v.progress.filter((p) => p.answered < p.questions).slice(0, 6).map((p, i) => ({ key: String(p.page), title: `Page ${p.page}`, end: `${p.questions - p.answered} open`, next: i === 0, ...(p.first ? { onClick: () => goTo(p.first!) } : {}) }))} />}
+            {missing.length > unverified && <><p className="pf-next">{plural(missing.length - unverified, 'item')} missing</p><ul className="pf-todo">{groups.map((g) => <li key={g.items[0]!.control}>{g.items.slice(0, 8).map((t) => <button key={t.control} type="button" onClick={() => goTo(t.control)}>{clean(t.label)}</button>)}{g.items.length > 8 && <small>and {g.items.length - 8} more</small>}<small>{g.why}{g.fix && <> <Link to={checkAddress(g.fix.path)}>{g.fix.label}</Link></>}</small></li>)}</ul></>}
+          </Panel>}
+          {draft && v.suggestions.length > 0 && <Panel title="Suggestions">{v.suggestions.slice(0, 8).map((s) => <div key={s.id} className="l-mb8"><SuggestionLine s={s} w={w} named /><Button type="link" size="small" onClick={() => goTo(s.control)}>Page {s.page}</Button></div>)}{v.suggestions.length > 8 && <small>and {v.suggestions.length - 8} more</small>}</Panel>}
+          {!onFile && !['cancelled', 'superseded'].includes(v.status) && <Panel title={`Sending to ${v.plan.name}`}><Facts items={[
             v.named && ['Also named', v.named.name ?? <>No one<br /><small>{v.named.why}</small></>],
             v.sent ? ['Sent', `${formatDateTime(v.sent.at)}, ${way(v.sent.via)}${v.sent.by ? `, ${v.sent.by}` : ''}`] : v.route ? ['Send by', v.route.label] : ['How to send it', v.form.channel || 'Not known'], !v.sent && v.route?.destination && ['To', v.route.destination], !v.sent && v.route && v.route.users.length > 0 && ['Portal users', v.route.users.join(', ')], v.sent?.reference && ['Confirmation', v.sent.reference],
             v.acknowledged ? ['Received', `${formatDateTime(v.acknowledged.at)}${v.acknowledged.reference ? `, ${v.acknowledged.reference}` : ''}`] : v.sent && !v.sent.late && ['Receipt due', v.sent.acknowledgeBy ? formatDate(v.sent.acknowledgeBy) : 'No response time set for this plan'], v.answer ? ['Answer', `${v.answer.value === 'accepted' ? 'Accepted' : 'Rejected'} ${formatDate(v.answer.on)}${v.answer.reference ? `, ${v.answer.reference}` : ''}`] : v.acknowledged && !v.answerLate && ['Answer due', v.answerBy ? formatDate(v.answerBy) : 'No response time set for this plan'],
             !v.sent && !v.practice && ['Completed copy', v.path === 'file' ? 'Accepted by the plan' : 'Not accepted: use the plan’s own form'], v.conditions && ['Conditions', v.conditions],
-          ]} /></Side>}
-          {v.billing && <Side title="Assessment status"><Facts items={[
+          ]} /></Panel>}
+          {v.billing && <Panel title="Assessment status"><Facts items={[
             ['Clinical approval', v.review?.status === 'approved' ? `Approved${v.review.by ? `, ${v.review.by}` : ''}` : v.review?.status === 'pending' ? 'In review' : v.review?.status === 'returned' ? 'Returned' : 'Not submitted'],
             ['Billing readiness', <>{v.billing.status ? `${v.billing.status === 'ready' ? 'Ready' : 'Not ready'}${v.billing.by ? `, ${v.billing.by}` : ''}` : 'Not recorded'}{v.billing.note && <><br /><small>{v.billing.note}</small></>}</>],
             [v.plan.name, v.answer ? (v.answer.value === 'accepted' ? 'Accepted' : 'Rejected') : v.acknowledged ? 'Received' : v.sent ? 'Sent' : 'Not sent'],
-          ]} /></Side>}
-          {v.final && <Side title="Final copy"><Facts items={[v.final.kind === 'signed' && v.final.signer ? ['Signed by', `${v.final.signer}${v.final.credential ? `, ${v.final.credential}` : ''}`] : ['Finished as', v.final.kind === 'attested' ? 'Attested complete' : v.final.signedHow], v.final.kind === 'signed' && v.final.signedAt && ['Date signed', formatDate(v.final.signedAt)], v.final.kind === 'signed' && ['How', v.final.signedHow], ['Finalized', `${formatDateTime(v.final.at)}${v.final.by ? `, ${v.final.by}` : ''}`], v.editionReason && ['Earlier edition', v.editionReason]]} /></Side>}
+          ]} /></Panel>}
+          {v.final && <Panel title="Final copy"><Facts items={[v.final.kind === 'signed' && v.final.signer ? ['Signed by', `${v.final.signer}${v.final.credential ? `, ${v.final.credential}` : ''}`] : ['Finished as', v.final.kind === 'attested' ? 'Attested complete' : v.final.signedHow], v.final.kind === 'signed' && v.final.signedAt && ['Date signed', formatDate(v.final.signedAt)], v.final.kind === 'signed' && ['How', v.final.signedHow], ['Finalized', `${formatDateTime(v.final.at)}${v.final.by ? `, ${v.final.by}` : ''}`], v.editionReason && ['Earlier edition', v.editionReason]]} /></Panel>}
         </>}>
+          <Panel className="pf-sheet">
           <div className="pf-tools">
             <Segmented<'pages' | 'list'> value={mode} onChange={setShow} options={[{ label: 'Pages', value: 'pages' }, { label: 'List', value: 'list' }]} aria-label="Show as" />
             {mode === 'pages' ? <Segmented value={zoom} onChange={(x) => setZoom(Number(x))} options={[{ label: '100%', value: 1 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" /> : draft && missing.length > 0 && <Segmented value={only} onChange={(x) => setOnly(Boolean(x))} options={[{ label: 'All', value: false }, { label: 'Missing', value: true }]} aria-label="Boxes shown" />}
@@ -146,15 +172,16 @@ export function PlanFormPage() {
             {draft && v.can.edit && <span className={`pf-saved l-quiet l-push${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
           </div>
           {mode === 'pages' ? <FormPages v={v} data={blank.data ?? null} error={blank.error} zoom={zoom} w={w} /> : <FormList v={v} w={w} only={only && draft} />}
-          <Folds>
-            <Fold title="About this form" summary={[KIND[v.form.kind], v.form.number, v.memberLanguage ? `${v.form.language}; member’s language: ${v.memberLanguage}` : v.form.language].filter(Boolean).join(', ')}><Facts items={[['Type', KIND[v.form.kind] ?? v.form.kind], v.form.number && ['Edition', v.form.number], ['Language', v.memberLanguage ? `${v.form.language}. Member’s language: ${v.memberLanguage}.` : v.form.language], v.form.purpose && ['Used for', v.form.purpose], ['Map', `Version ${v.map.version}`], ['Blank', <code key="b">{v.map.hash.slice(0, 16)}</code>], v.final && ['Final copy', <code key="f">{v.final.sha256.slice(0, 16)}</code>], v.form.url && ['Source', <a key="s" href={v.form.url} target="_blank" rel="noreferrer">{new URL(v.form.url).host}</a>]]} /></Fold>
+          </Panel>
+          <Panel title="About this form">
+            <Fold title="Details" summary={[KIND[v.form.kind], v.form.number, v.memberLanguage ? `${v.form.language}; member’s language: ${v.memberLanguage}` : v.form.language].filter(Boolean).join(', ')}><Facts items={[['Type', KIND[v.form.kind] ?? v.form.kind], v.form.number && ['Edition', v.form.number], ['Language', v.memberLanguage ? `${v.form.language}. Member’s language: ${v.memberLanguage}.` : v.form.language], v.form.purpose && ['Used for', v.form.purpose], ['Map', `Version ${v.map.version}`], ['Blank', <code key="b">{v.map.hash.slice(0, 16)}</code>], v.final && ['Final copy', <code key="f">{v.final.sha256.slice(0, 16)}</code>], v.form.url && ['Source', <a key="s" href={v.form.url} target="_blank" rel="noreferrer">{new URL(v.form.url).host}</a>]]} /></Fold>
             {v.basis && v.basis.length > 0 && <Fold title="Sources" summary={plural(v.basis.length, 'box', 'boxes')}><Facts items={v.basis.map((b): [ReactNode, ReactNode] => [clean(b.label), <Fragment key={b.box}>{[{ payer: 'Verified by the payer', checked: 'Confirmed by staff', person: b.source, record: `From ${b.source}` }[b.type], b.by].filter(Boolean).join(', ')}{b.on && <><br /><small>{b.on.length > 10 ? formatDateTime(b.on) : formatDate(b.on)}</small></>}</Fragment>])} /></Fold>}
             {attested.length > 0 && <Fold title="Checked by a reviewer" summary={plural(attested.length, 'box', 'boxes')}><Facts items={attested.map(([name, a]): [ReactNode, ReactNode] => [clean(v.controls.find((c) => c.name === name)?.label ?? name), `${a.name}, ${formatDateTime(a.at)}`])} /></Fold>}
-            {v.versions.length > 1 && <Fold title="Versions" summary={plural(v.versions.length, 'version')}><Facts items={v.versions.map((x): [ReactNode, ReactNode] => [x.id === v.id ? `Version ${x.version}` : <Link key={x.id} to={`/plan-forms/${x.id}`}>Version {x.version}</Link>, STATUS[x.status]?.label ?? x.status])} />{v.correction && <p>Version {v.version} corrects the one before: {v.correction.reason}</p>}</Fold>}
-            <Fold title="History" summary={v.history[0] ? `${v.history[0].summary}, ${formatDateTime(v.history[0].at)}` : 'None'}><Timeline items={v.history.slice(0, 40).map((h) => ({ key: h.id, color: 'gray', content: <>{h.summary ?? h.action}<div><small>{[h.user_name ?? 'System', formatDateTime(h.at), h.reason].filter(Boolean).join(' · ')}</small></div></> }))} /></Fold>
-          </Folds>
+            {v.versions.length > 1 && <Fold title="Versions" summary={plural(v.versions.length, 'version')}><Rows items={v.versions.map((x) => ({ key: x.id, title: `Version ${x.version}`, end: STATUS[x.status]?.label ?? x.status, next: x.id === v.id, ...(x.id === v.id ? {} : { to: `/plan-forms/${x.id}` }) }))} />{v.correction && <p className="mm-line">Version {v.version} corrects the one before: {v.correction.reason}</p>}</Fold>}
+            <Fold title="History" summary={v.history[0] ? `${v.history[0].summary}, ${formatDateTime(v.history[0].at)}` : 'None'}><Rows label="History" items={v.history.slice(0, 40).map((h) => ({ key: String(h.id), title: h.summary ?? h.action, note: [h.user_name ?? 'System', formatDateTime(h.at), h.reason].filter(Boolean).join(' · ') }))} /></Fold>
+          </Panel>
         </Columns>
-        {ask && <FormDialog v={v} ask={ask} unanswered={questions - answered} onClose={() => setAsk(null)} onDone={(next, words, to) => { setAsk(null); void message.success(words); if (next) set(next); else void q.refetch(); if (to) navigate(to === 'back' ? back.to : to); }} />}
+        {ask && <FormDialog v={v} ask={ask} unanswered={questions - answered} onClose={() => setAsk(null)} onDone={(next, words, to) => { const was = ask; setAsk(null); const now: Ended | null = next && (was === 'finalize' || was === 'send' || was === 'review') ? was : next && was === 'answer' && next.answer?.value === 'accepted' ? 'accepted' : null; if (now) setEnded(now); else void message.success(words); if (next) set(next); else void q.refetch(); if (to) navigate(to === 'back' ? back.to : to); }} />}
       </Page>
     </DocumentPage>
   );
