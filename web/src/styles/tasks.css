@@ -502,12 +502,11 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
 
 /* Timeline on a phone: the days with something due, down one line. */
 .tk-stops { display: grid; margin-top: var(--ss-8); }
-.tk-stop { position: relative; display: grid; grid-template-columns: var(--ss-cols-day-work); gap: var(--ss-12); padding-bottom: var(--ss-16); }
-.tk-stop:not(:last-child)::before { content: ''; position: absolute; inset: var(--ss-48) auto calc(-1 * var(--ss-4)) calc(var(--ss-day-tile) / 2); border-inline-start: 2px solid var(--ss-coral-soft); }
-.tk-stop-day { position: relative; align-self: start; display: grid; justify-items: center; gap: var(--ss-1); padding: var(--ss-8) var(--ss-2); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); white-space: nowrap; }
-.tk-stop-day > small { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); } .tk-stop-day > b { font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
-.tk-stop.is-late > .tk-stop-day { background: var(--ss-coral-fill); } .tk-stop.is-late > .tk-stop-day > * { color: var(--ant-color-white); } .tk-stop.is-late > .tk-stop-day > b { font-size: var(--ss-text-lead); }
-.tk-stop.is-today > .tk-stop-day { background: var(--ss-coral-soft); }
+.tk-stop { position: relative; padding: 0 0 var(--ss-20) var(--ss-20); }
+.tk-stop:not(:last-child)::before { content: ''; position: absolute; inset: var(--ss-12) auto calc(-1 * var(--ss-12)) var(--ss-4); border-inline-start: 2px solid var(--ss-coral-soft); }
+.tk-stop > h3 { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); } .tk-stop > h3 > small { margin-inline-start: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
+.tk-stop > h3::before { content: ''; position: absolute; inset: var(--ss-4) auto auto 0; box-sizing: border-box; width: var(--ss-12); height: var(--ss-12); border: 2px solid var(--ss-coral-fill); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+.tk-stop.is-late > h3, .tk-stop.is-late > h3 > small { color: var(--ss-bad); } .tk-stop:is(.is-late, .is-today) > h3::before { background: var(--ss-coral-fill); }
 .tk-stop-card { min-width: 0; padding: var(--ss-4) var(--ss-12); } .tk-page .tk-stop-card > .tk-row { border-radius: 0; } .tk-page .tk-stop-card > .tk-row + .tk-row { border-top: 1px solid var(--ss-line); }
 .tk-page .tk-stop:not(.is-late) .tk-when, .tk-page .tk-agenda-day .tk-when { display: none; } .tk-page :is(.tk-stop:not(.is-late), .tk-agenda-day) .tk-when + *::before { content: none; }
 

@@ -120,23 +120,23 @@ function PhoneCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Props) {
   );
 }
 
-/** A phone's timeline: the days with something due, down one line, what is late first. */
+/** A phone's timeline: the days with something due, down one thin line, what is late first. The day stands over its card, so that the list keeps the width. */
 function PhoneTimeline({ tasks, today, onOpen, actions }: Props) {
   const due = tasks.filter((t) => t.due_date).sort((a, b) => a.due_date!.localeCompare(b.due_date!));
   const late = due.filter((t) => t.due_date!.slice(0, 10) < today && t.status !== 'done');
   const stops = new Map<string, TaskRow[]>(); for (const t of due) { if (late.includes(t)) continue; const d = t.due_date!.slice(0, 10); stops.set(d, [...(stops.get(d) ?? []), t]); }
   const none = tasks.filter((t) => !t.due_date);
-  const stop = (key: string, look: string, top: string, big: string, list: TaskRow[]) => (
+  const stop = (key: string, look: string, name: string, more: string, list: TaskRow[]) => (
     <li key={key} className={`tk-stop${look}`}>
-      <span className="tk-stop-day"><small>{top}</small><b>{big}</b></span>
+      <h3>{name} {more && <small>{more}</small>}</h3>
       <div className="tk-stop-card">{list.map((t) => <TaskRowView key={t.id} task={t} today={today} open={false} onOpen={onOpen} actions={actions} />)}</div>
     </li>
   );
   return (
     <ol className="tk-stops l-list">
       {late.length > 0 && stop('late', ' is-late', 'Late', String(late.length), late)}
-      {[...stops].map(([d, list]) => stop(d, d === today ? ' is-today' : '', d === today ? 'Today' : dayjs(d).format('ddd'), dayjs(d).format('MMM D'), list))}
-      {none.length > 0 && stop('none', '', 'No', 'date', none)}
+      {[...stops].map(([d, list]) => stop(d, d === today ? ' is-today' : '', dayName(d, today), dayjs(d).format('MMM D'), list))}
+      {none.length > 0 && stop('none', '', 'No date', '', none)}
     </ol>
   );
 }
