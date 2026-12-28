@@ -65,9 +65,9 @@
   .rc-placed .plc-now { border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
   .rc-placed .plc-main:not(.is-alone) > .plc-head > .plc-do:not(.is-signs, :empty) { margin-top: 0; padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); background: none; }
   .rc-placed :is(.plc-main, .plc-stack, .plc-parts, .plc-two, .pg-columns, .pg-main, .pg-side) { gap: 0; }
-  .rc-placed .pg-panel { padding: var(--ss-20) var(--ss-pad); border-bottom: 1px solid var(--ss-line); border-radius: 0; background: none; box-shadow: none; }
-  .rc-placed .pg-panel .pg-panel { padding: 0; border: 0; }
-  .rc-placed .pg-side .pg-panel:last-child { border-bottom: 0; }
+  .rc-placed.pg-cards .pg-panel { padding: var(--ss-20) var(--ss-pad); border-bottom: 1px solid var(--ss-line); border-radius: 0; background: none; box-shadow: none; }
+  .rc-placed.pg-cards .pg-panel .pg-panel { padding: 0; border: 0; }
+  .rc-placed.pg-cards .pg-side .pg-panel:last-child { border-bottom: 0; }
   .rc-placed .mb-stack .cd-band.is-calm { border-bottom: 1px solid var(--ss-line); background: none; box-shadow: none; }
   .rc-placed :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { padding: var(--ss-20) var(--ss-pad); border-radius: 0; background: none; box-shadow: none; }
   .rc-placed :is(.cd-band:not(.is-calm), .cd-chips, .mpn-tools) { margin-block: var(--ss-12); }

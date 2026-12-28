@@ -40,12 +40,12 @@ function CaseWindow({ member, onClose }: { member: RecordRow; onClose: () => voi
   );
 }
 
-export function OpenCase({ member }: { member: RecordRow }) {
+export function OpenCase({ member, second }: { member: RecordRow; /** Another step leads the page: this button is not the solid one. */ second?: boolean }) {
   const { can } = useMeta(); const [open, setOpen] = useState(false);
   return (
     <>
       {can('referral.view') && <Link to="/referrals"><Button>Referral inbox</Button></Link>}
-      {can('episode.create') && <Button type="primary" onClick={() => setOpen(true)}>Open a case</Button>}
+      {can('episode.create') && <Button type={second ? 'default' : 'primary'} onClick={() => setOpen(true)}>Open a case</Button>}
       {open && <CaseWindow member={member} onClose={() => setOpen(false)} />}
     </>
   );

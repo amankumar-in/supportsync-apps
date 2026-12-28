@@ -38,7 +38,7 @@ function NoCase({ member }: { member: RecordRow }) {
   return (
     <div className="mb-stack">
       {step && <Band calm mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
-      <Coming member={member} today={agencyToday()} led={step?.title} before={[{ key: 'case', icon: 'flag', title: 'No open case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}.`, action: can('referral.view') || can('episode.create') ? <OpenCase member={member} /> : undefined }]} />
+      <Coming member={member} today={agencyToday()} led={step?.title} before={[{ key: 'case', icon: 'flag', title: 'No open case', note: `A case opens when a referral for this member is accepted${can('episode.create') ? ', or you open one here' : ''}.`, action: can('referral.view') || can('episode.create') ? <OpenCase member={member} second={Boolean(step)} /> : undefined }]} />
     </div>
   );
 }
@@ -57,7 +57,7 @@ function Coming({ member, d, today, led, before }: { member: RecordRow; d?: Over
     ...tasks.map((t) => { const now = t.now ?? t.source === 'Safety check'; return { key: t.id, on: now ? '0' : t.due_date ?? '9', first: now ? 0 : 2, icon: 'tasks' as const, title: t.subject, note: who(t.assignee_id), to: taskHere(id, `/tasks?task=${t.id}`), ...(now ? { end: 'Now', late: true } : ends(t.due_date, today)) }; }),
   ].sort((x, y) => x.on.localeCompare(y.on) || x.first - y.first);
   const none = d?.lead || led ? 'Nothing else is planned' : 'Nothing is planned'; const book = can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>{items.length ? 'Book visit' : <Button>Book visit</Button>}</Link>; const add = can('task.create') && <Link to="?add=task">{items.length ? 'Add task' : <Button>Add task</Button>}</Link>;
-  if (!items.length && !total) return open.isLoading ? null : <Nones items={[...(before ?? []), { key: 'coming', icon: 'calendar', title: none, note: 'Visits and tasks stand here by day.', action: book || add ? <>{book}{add}</> : undefined }]} />;
+  if (!items.length && total <= (d?.lead || led ? 1 : 0)) return open.isLoading ? null : <Nones items={[...(before ?? []), { key: 'coming', icon: 'calendar', title: none, note: 'Visits and tasks stand here by day.', action: book || add ? <>{book}{add}</> : undefined }]} />;
   return (
     <>
     {before && <Nones items={before} />}

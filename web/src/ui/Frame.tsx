@@ -180,7 +180,7 @@ function PlaceTabs({ menu }: { menu: Menu }) {
       const gap = parseFloat(getComputedStyle(ul).columnGap) || 0; const more = ul.querySelector<HTMLElement>('li[data-more]')?.offsetWidth ?? 88;
       const all = [...ul.querySelectorAll<HTMLElement>('li[data-tab]')].map((li) => li.dataset.tab!); const known = names.split(',').filter((k) => wide.current[k] !== undefined);
       const room = ul.clientWidth; const sum = (keys: string[]) => keys.reduce((n, k) => n + wide.current[k]! + gap, 0);
-      const behind = menu.area === 'members' && names.split(',').length > known.length; // In Members some pages always stand under More, so its own width counts.
+      const behind = menu.area === 'members' && menu.page !== 'exchange' && names.split(',').length > known.length; // In Members some pages always stand under More, so its own width counts.
       if (known.length > all.length || sum(known) + (behind ? more : -gap) > room) { let n = known.length; while (n > 1 && sum(known.slice(0, n)) + more > room) n -= 1; setFit(n); } else setFit(99);
     };
     measure(); const watch = new ResizeObserver(measure); watch.observe(ul); return () => watch.disconnect();

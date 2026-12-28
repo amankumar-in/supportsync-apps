@@ -18,7 +18,7 @@ confirmations, the empty page, the long page, the page that could not load. On w
 
 Never cards inside cards, a grid of cards where a table belongs, a row of number tiles over a list that shows the same counts in its tabs, or a dashboard on a record.
 
-On a phone, content sits straight on the page: no card or box around it, and nothing gives away the width that lists and tables need. A list runs from edge to edge of the screen with a small inset for its words. Where a page has several parts (section 14), each part is as wide as the screen and a strip of ground sets it apart from the next: no margin at its sides, no round corners.
+On a phone, content sits straight on the page: no card or box around it, and nothing gives away the width that lists and tables need. A list runs from edge to edge of the screen with a small inset for its words. Where a page has several parts (section 14), each part is as wide as the screen and a strip of ground sets it apart from the next: no margin at its sides, no round corners. A person's page has many short parts: there everything stands on one white and a hairline parts them.
 
 ## 2. The frame
 1. The way back (`Head back`) is in the top bar and follows section 16. The title never moves.
@@ -125,7 +125,8 @@ The newest look, first drawn for Home, the comprehensive assessment, the care pl
 
 ## 15. A person
 A member has eighteen places (`lib/member-places.ts`): Overview; Assessments, Care plan, Notes, Calls and contacts, Tasks, Referrals out, Visits, Messages; Health record, Medicines, Orders and results; Coverage, Authorization, Charges and payments; Documents, Details and family, Case and history.
-- They stand in a list at the left, always in view, on a phone behind one line that names the place that is open. Each says in a word how it stands ("In progress", "1 late", "Until Jun 3"); a place without news says nothing. The words come from the server in one answer (`casework/places.ts`), and only what the person may see has one.
+- They stand in a list at the left, always in view, on a phone behind one line that names the place that is open. Two lists of words side by side are two menus, so on a record with places the app's own menu stands as its rail of icons (`Frame rest`, as HubSpot does); the button in the top bar brings it back whole and is remembered for such pages.
+- **Coral is for one thing**: the step that waits. The open place, links, buttons in words and the signs of rows are ink and gray, and a notice is one line without a ground (`Notice line`). Only a person in danger has a colored band. Each says in a word how it stands ("In progress", "1 late", "Until Jun 3"); a place without news says nothing. The words come from the server in one answer (`casework/places.ts`), and only what the person may see has one.
 - **A place is one page**: its title, the round help button, and its own main button at the right (`PlaceActions`). What people come for stands on it; what is looked at seldom is a row at its end that opens alone.
 - **From any place to any work in one press**: the head keeps Log a call, Message and Add (everything that can be added, with a search) on every place. A window that adds something has an address (`?add=allergy`, `lib/asked.ts`), so a menu, a task or an email can open it.
 - What can harm somebody (allergies, a safety hold, danger) is in the head on every place. What is in the way of the case is one notice on the Overview.

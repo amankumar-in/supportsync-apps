@@ -5,7 +5,7 @@ Started from main `82e67a494`. Pull request 20 (the assessment by JahshuaSamuel)
 Other open branches, `claude/member-messages` (Home and member Messages) above all, have to join main before they go on.
 
 ## What changed for people
-- A member's page has eighteen places in a list at the left, each with a word that says how it stands, in place of tabs in tabs. On a phone the list opens from one line.
+- A member's page has eighteen places in a list at the left, each with a word that says how it stands, in place of tabs in tabs. On a phone the list opens from one line. The app's own menu folds to its icons beside it.
 - The Overview says the one thing to do now, the way through the program, what is coming and the last contacts.
 - Add, Log a call and Message are on every place. Everything that can be added is in Add, with a search.
 - After signing, finishing or sending, a page says what comes next and leads there.
@@ -51,7 +51,7 @@ On a private copy with made-up people, in a real browser: every place of a membe
 - Every page stopped at 1200 px. A page now fills the window up to `--ss-page` (1680 px); text, forms and the assessment keep their own reading width. This is the shared rule, so other pages gain it too.
 - Cards beside the main ones squeezed them on a small laptop or with a panel open. A place now asks how wide it is itself (`@container place` in `styles/places.css`).
 - On a phone: a long status pushed the star off the head, a tag at the end of a row squeezed its words to one letter a line, the name and the place stood twice, the filters of the notes took three lines, a short topic of the assessment left its bar in the middle of the screen.
-- Health plan files, Compliance and the pages of a record about a member stood on the old white ground: they use `Page cards sheet`.
+- Health plan files, Compliance and other pages outside a member look as they do on main; only pages of Members were redrawn.
 - A member without a case had no way to open one: `OpenCase`.
 - "Contacts by month" counted signed notes only and seemed to contradict the overview: it says so now.
 
