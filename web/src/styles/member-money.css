@@ -1,13 +1,12 @@
 /* Coverage, Authorization, and Charges and payments of a member, and the plan forms that open from there. Cards, rows and bands are in page-cards.css; here is only what those three places add. */
-.mm-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); }
+.mm-stack { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-24); }
 .mm-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .mm-ways { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-16); margin: 0; }
-.mm-ways .ant-btn-link { padding-inline: 0; }
 .mm-line { margin: 0; color: var(--ant-color-text-secondary); }
 .mm-line + .mm-line { margin-top: var(--ss-8); }
 .mm-plain { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .cd-band .mm-plain, .mm-from .mm-plain { text-decoration: underline; text-underline-offset: 3px; }
-.mm-from { display: block; color: var(--ant-color-text-secondary); font-weight: 400; }
+.mm-from { display: block; color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
 /* A fold is the last line of its card. */
 .pg-cards .pg-panel-body > .pg-fold:last-child { border-bottom: 0; }
 .pg-cards .pg-panel-body > .pg-fold:last-child > button { min-height: var(--ss-48); }
@@ -16,7 +15,7 @@
 .mm-cover .cd-rows { margin-top: var(--ss-12); }
 @media (max-width: 900px) { .mm-stack { gap: var(--ss-16); } }
 /* The answer of a payer: one sentence with its next step, and the dots beside it. */
-.mm-verdict { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); align-items: start; }
+.mm-verdict { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-8); align-items: start; }
 .mm-verdict > :last-child:not(.cd-band) { margin-top: var(--ss-4); }
 .mm-about { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); margin-top: var(--ss-4); font-size: var(--ss-text-small); }
 .mm-answer .pg-panel { padding-bottom: 0; }
@@ -31,8 +30,8 @@
 .mm-units .is-used { fill: var(--ss-coral-fill); }
 .mm-units .is-used.is-late { fill: var(--ss-bad); }
 .mm-units p { display: flex; flex-wrap: wrap; gap: var(--ss-4); margin: 0; }
-.mm-units p > span:last-child { margin-inline-start: auto; font-weight: 600; }
+.mm-units p > span:last-child { margin-inline-start: auto; font-weight: var(--ss-weight-strong); }
 .mm-units .is-late { color: var(--ss-bad); }
 /* A plan form: how many questions are answered, over the pages that have open ones. */
 .mm-count { display: flex; align-items: center; gap: var(--ss-12); padding-block: var(--ss-8); }
-.mm-count p { margin: 0; font-weight: 600; }
+.mm-count p { margin: 0; font-weight: var(--ss-weight-strong); }

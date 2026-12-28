@@ -9,26 +9,26 @@
 .vs-know { display: grid; margin: 0; padding: 0; list-style: none; }
 .vs-know > li { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--ss-4) var(--ss-16); padding: 10px 0; border-top: 1px solid var(--ss-line); }
 .vs-know > li > span { color: var(--ant-color-text-secondary); }
-.vs-know > li > div { display: grid; gap: 2px; min-width: 0; color: var(--ss-ink); overflow-wrap: anywhere; }
-.vs-know > li.is-warn > span { color: var(--ss-warn); font-weight: 600; }
-.vs-know > li.is-bad > span { color: var(--ss-bad); font-weight: 600; }
-.vs-call { display: flex; align-items: center; gap: var(--ss-8); margin: var(--ss-12) 0 0; font-weight: 600; }
+.vs-know > li > div { display: grid; gap: var(--ss-2); min-width: 0; color: var(--ss-ink); overflow-wrap: anywhere; }
+.vs-know > li.is-warn > span { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
+.vs-know > li.is-bad > span { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.vs-call { display: flex; align-items: center; gap: var(--ss-8); margin: var(--ss-12) 0 0; font-weight: var(--ss-weight-strong); }
 .vs-member { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; color: var(--ant-color-text-secondary); }
-.vs-member .is-bad { color: var(--ss-bad); font-weight: 600; }
+.vs-member .is-bad { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 @media (max-width: 600px) {
-  .vs-know > li { grid-template-columns: minmax(0, 1fr); }
+  .vs-know > li { grid-template-columns: var(--ss-cols-one); }
 }
 
 /* The lines of a visit read like the lines of work on Home: what, then where it comes from, and its day at the end. */
 .vs-rows, .vs-theirs { margin: 0; padding: 0; list-style: none; }
 .vs-rows li { display: flex; align-items: baseline; gap: var(--ss-16); min-height: 40px; box-sizing: border-box; padding-block: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .vs-rows li:first-child { border-top: 0; }
-.vs-what { display: grid; flex: 1; min-width: 0; gap: 2px; }
-.vs-what > :first-child { color: var(--ss-ink); font-weight: 500; overflow-wrap: anywhere; }
+.vs-what { display: grid; flex: 1; min-width: 0; gap: var(--ss-2); }
+.vs-what > :first-child { color: var(--ss-ink); font-weight: var(--ss-weight-medium); overflow-wrap: anywhere; }
 .vs-what small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .vs-date { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }
-.vs-date.is-late, .vs-bad { color: var(--ss-bad); font-weight: 600; }
-.vs-warn { color: var(--ss-warn); font-weight: 600; }
+.vs-date.is-late, .vs-bad { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.vs-warn { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 .vs-none, .vs-from { margin: 0 0 var(--ss-8); color: var(--ant-color-text-secondary); }
 .vs-said { margin: 0 0 var(--ss-8); color: var(--ss-ink); }
 .vs-theirs li { padding-inline-start: var(--ss-16); color: var(--ant-color-text-secondary); }

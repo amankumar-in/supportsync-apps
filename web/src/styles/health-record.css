@@ -15,7 +15,7 @@
 .hr-material div > span { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 .hr-rec { margin-bottom: var(--ss-12); border-top: 1px solid var(--ss-line); }
-.hr-rec li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-8) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.hr-rec li { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: var(--ss-8) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
 .hr-rec li > .ant-btn { justify-self: end; }
 .hr-rec-what span { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .hr-rec-more { grid-column: 1 / -1; display: flex; gap: var(--ss-8); }

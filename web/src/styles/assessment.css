@@ -3,7 +3,7 @@
 .rs-top:not(:has(> *)) { display: none; }
 .rs .cl-lang { min-width: 0; }
 .rs-lang { display: flex; justify-content: flex-end; }
-.rs-bar { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); min-height: var(--ss-row); box-sizing: border-box; padding: var(--ss-8) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.rs-bar { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); z-index: var(--ss-layer-20); display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); min-height: var(--ss-row); box-sizing: border-box; padding: var(--ss-8) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 /* What scrolls by does not show between the bar and the page's head. */
 .rs-bar::before { content: ''; position: absolute; inset: calc(var(--ss-8) * -1) 0 100%; background: var(--ss-surface-sunken); }
 :root[data-theme='dark'] .rs-bar::before { background: var(--ss-surface); }
@@ -21,11 +21,11 @@
 .rs-quiet { color: var(--ant-color-text-secondary); }
 
 /* The pages of the form: its headings are the headings of the cards. */
-.rs-paper { --cl-grid-top: calc(var(--ss-top) + var(--ss-8) + var(--ss-row)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-24); min-width: 0; }
+.rs-paper { --cl-grid-top: calc(var(--ss-top) + var(--ss-8) + var(--ss-row)); display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-24); min-width: 0; }
 .rs-paper > .pg-panel { padding-block: var(--ss-20) var(--ss-24); }
 .rs-paper .cl-form-page, .rs-paper .cl-form-section { scroll-margin-top: calc(var(--ss-top) + var(--ss-row) + var(--ss-32)); }
 .rs-paper h4.cl-form-page-title.ant-typography { margin: 0 0 var(--ss-16); color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-lead); font-weight: 650; line-height: var(--ss-line-lead); }
-.rs-paper h5.cl-form-section-title.ant-typography { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.rs-paper h5.cl-form-section-title.ant-typography { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
 .rs-paper .cl-form-section { margin-bottom: var(--ss-24); }
 .rs-paper .cl-form-section:last-child { margin-bottom: 0; }
 .rs-paper .cl-form-grid { gap: var(--ss-24) var(--ss-16); }
@@ -50,7 +50,7 @@
 
 /* Beside the form. */
 .rs .pg-side .pg-panel p { margin: 0 0 var(--ss-8); }
-.rs-about dd small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.rs-about dd small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .rs-sections, .rs-alerts { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; }
 .rs-sections button { display: flex; align-items: center; gap: var(--ss-8); width: calc(100% + var(--ss-16)); min-height: var(--ss-touch); margin-inline: calc(var(--ss-8) * -1); padding: var(--ss-4) var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .rs-sections button:hover { background: var(--ss-hover); }

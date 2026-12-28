@@ -15,9 +15,9 @@
 .fm-list { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto; }
 .fm-list button { display: grid; width: 100%; gap: var(--ss-4); padding: var(--ss-8) 0; border: 0; border-bottom: 1px solid var(--ss-line); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .fm-list button:hover b { text-decoration: underline; }
-.fm-list b { font-weight: 600; overflow-wrap: anywhere; }
+.fm-list b { font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
 .fm-list small { color: var(--ant-color-text-secondary); }
-.fm-panel h3 { margin: 0; font-size: var(--ss-text-body); font-weight: 600; overflow-wrap: anywhere; }
+.fm-panel h3 { margin: 0; font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
 .fm-panel p { margin: 0; }
 .fm-guess { display: grid; gap: var(--ss-8); justify-items: start; padding: var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 @media (max-width: 600px) { .fm-list button { min-height: 44px; } }

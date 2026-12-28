@@ -1,22 +1,22 @@
 /* The places "Documents", "Details and family" and "Case and history" of a member, and what opens from them. Cards, rows and the band are in page-cards.css; here stands only what these places
    have of their own. */
-.mpp-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-16); }
+.mpp-stack { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
 .mpp-stack p { margin: 0; }
 .mpp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .mpp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-16); }
 .mpp-line { display: block; }
 .mpp-says { font-size: var(--ss-text-section); line-height: 1.45; }
-.mpp-warn { color: var(--ss-warn); font-weight: 600; }
+.mpp-warn { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 .mpp-intro { margin: 0; padding-bottom: var(--ss-4); color: var(--ant-color-text-secondary); max-width: var(--ss-read); }
 .mpp-all { padding-inline: 0; margin-top: var(--ss-4); }
 .mpp-dates { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); padding-block: var(--ss-4) var(--ss-8); }
 .mpp-dates > .ant-picker { width: calc(var(--ss-card) / 2); }
-.mpp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
-.mpp-ticks.ant-checkbox-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-8) var(--ss-16); }
+.mpp-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
+.mpp-ticks.ant-checkbox-group { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-8) var(--ss-16); }
 .mpp-notes { display: grid; gap: var(--ss-8); margin: 0 0 var(--ss-16); padding-inline-start: var(--ss-20); }
-.mpp-step { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); font-weight: 650; }
+.mpp-step { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-title); }
 .mpp-ask { display: grid; gap: var(--ss-8); min-width: 0; margin: 0 0 var(--ss-16); padding: var(--ss-16); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
-.mpp-ask > legend { float: left; width: 100%; margin: 0; border: 0; color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
+.mpp-ask > legend { float: left; width: 100%; margin: 0; border: 0; color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .mpp-ask > p { margin: 0; color: var(--ant-color-text-secondary); }
 
 /* The ways to add a file: a place to drop it, and the other ways under it. */
@@ -26,7 +26,7 @@
 .mpp-drop > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 @media (max-width: 600px) {
-  .mpp-two, .mpp-ticks.ant-checkbox-group { grid-template-columns: minmax(0, 1fr); }
+  .mpp-two, .mpp-ticks.ant-checkbox-group { grid-template-columns: var(--ss-cols-one); }
   .mpp-dates > .ant-picker { flex: 1; width: auto; }
   /* A row with a button of its own: the words keep the whole width, the button stands under them. */
 }
@@ -34,48 +34,48 @@
 /* The fields of a record inside a card: groups with a small title, the name over the value, two or three beside each other. A press on a value changes it. */
 .rd-groups { display: grid; gap: var(--ss-16); padding-block: var(--ss-4); }
 .rd-groups > section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); }
-.rd-groups h3 { margin: 0; padding-bottom: var(--ss-4); color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
+.rd-groups h3 { margin: 0; padding-bottom: var(--ss-4); color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .rd-groups > section + section { padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
-.rd-groups dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--ss-12) var(--ss-24); margin: 0; }
+.rd-groups dl { display: grid; grid-template-columns: var(--ss-cols-fill); gap: var(--ss-12) var(--ss-24); margin: 0; }
 .rd-groups dl > .is-wide, .rd-groups dl > div:has(.rd-edit) { grid-column: 1 / -1; }
 .rd-groups dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.rd-groups dd { margin: 0; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.rd-groups dd { margin: 0; min-width: 0; font-weight: var(--ss-weight-medium); overflow-wrap: anywhere; }
 .rd-groups dd .rd-value { cursor: pointer; border-radius: var(--ss-radius); }
 .rd-groups dd .rd-value:hover { color: var(--ss-coral-text); }
 .rd-groups .rd-add { height: auto; padding: 0; }
-@media (max-width: 600px) { .rd-groups dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-12) var(--ss-16); } .rd-groups .rd-add { min-height: var(--ss-touch); } .rd-groups .rd-pencil { display: none; } }
+@media (max-width: 600px) { .rd-groups dl { grid-template-columns: var(--ss-cols-two); gap: var(--ss-12) var(--ss-16); } .rd-groups .rd-add { min-height: var(--ss-touch); } .rd-groups .rd-pencil { display: none; } }
 
 /* Family and helpers. */
-.mpp-kin { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-weight: 400; }
+.mpp-kin { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
 .mpp-part + .mpp-part, .cd-rows + .mpp-part { margin-top: var(--ss-12); }
-.mpp-part > h3 { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
+.mpp-part > h3 { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
 .mpp-told { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); margin: 0; color: var(--ant-color-text-secondary); }
-.mpp-line.is-stop, .mpp-told.is-stop { color: var(--ss-bad); font-weight: 600; }
+.mpp-line.is-stop, .mpp-told.is-stop { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .mpp-part > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); min-height: var(--ss-32); }
-.mpp-part > header > h3 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
+.mpp-part > header > h3 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 section.mpp-part + section.mpp-part { margin-top: var(--ss-16); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
 .mpp-part > p { margin: var(--ss-4) 0; }
-.mpp-answer { color: var(--ss-ink); font-weight: 500; }
+.mpp-answer { color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
 /* A link or a code that was just made and is shown once. */
 .mpp-made { display: grid; gap: var(--ss-8); justify-items: start; margin-block: var(--ss-8); padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-coral-tint); }
 .mpp-made > header { display: flex; align-items: center; justify-content: space-between; width: 100%; }
 .mpp-made > p { margin: 0; }
 
 /* Case and history. A part that opens alone is wrapped in one card (platform/Places.tsx); a part that is itself a page of cards takes that card away and stands on the ground. */
-.mpp-why { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.mpp-why { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .mpp-find { display: flex; align-items: center; gap: var(--ss-8); }
 .mpp-find > .ant-input-search { flex: 1; max-width: var(--ss-panel); }
-.mpp-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: var(--ss-8); }
+.mpp-filters { display: grid; grid-template-columns: var(--ss-cols-fill); gap: var(--ss-8); }
 .mpp-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-16); }
 /* What happened, by day: the day stands once at the left, its rows beside it. */
 .mpp-days { display: grid; gap: var(--ss-8); margin: var(--ss-4) 0 0; padding: 0; list-style: none; }
-.mpp-days > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--ss-20); align-items: start; padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
+.mpp-days > li { display: grid; grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-20); align-items: start; padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .mpp-days > li:first-child { border-top: 0; }
-@media (max-width: 600px) { .mpp-days .cd-mark { display: none; } .mpp-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .mpp-days .cd-mark { display: none; } .mpp-filters { grid-template-columns: var(--ss-cols-two); } }
 .mpp-paper { display: flex; flex-wrap: wrap; gap: 0 var(--ss-24); }
 .mpp-paper > .ant-form-item { min-width: calc(var(--ss-card) / 2); }
-@media (max-width: 600px) { .mpp-paper { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-12); } .mpp-paper > .ant-form-item { min-width: 0; } }
+@media (max-width: 600px) { .mpp-paper { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-12); } .mpp-paper > .ant-form-item { min-width: 0; } }
 .mpp-hit { color: var(--ss-ink); }
-.mpp-hit mark { padding: 0; background: var(--ss-coral-soft); color: inherit; font-weight: 600; }
+.mpp-hit mark { padding: 0; background: var(--ss-coral-soft); color: inherit; font-weight: var(--ss-weight-strong); }
 .mpp-now { margin-bottom: var(--ss-24); }
 @media (max-width: 600px) { .mpp-now { margin-bottom: var(--ss-16); } }

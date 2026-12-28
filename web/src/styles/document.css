@@ -1,10 +1,10 @@
 /* The document editor (ui/document/Editor.tsx) and every place that shows a document. */
-.dc-bar { position: sticky; top: max(var(--ss-top), var(--dc-pan, 0px)); z-index: 20; display: flex; align-items: center; gap: 2px; min-height: 44px; margin-bottom: var(--ss-16); border-block: 1px solid var(--ss-line); background: var(--ss-surface); overflow-x: auto; scrollbar-width: none; }
-.dc-tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--ss-8); flex: none; min-width: 32px; height: 32px; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.dc-bar { position: sticky; top: max(var(--ss-top), var(--dc-pan, 0px)); z-index: var(--ss-layer-20); display: flex; align-items: center; gap: var(--ss-2); min-height: 44px; margin-bottom: var(--ss-16); border-block: 1px solid var(--ss-line); background: var(--ss-surface); overflow-x: auto; scrollbar-width: none; }
+.dc-tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--ss-8); flex: none; min-width: 32px; height: 32px; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text); font: inherit; font-weight: var(--ss-weight-medium); white-space: nowrap; cursor: pointer; }
 .dc-tool:hover { background: var(--ss-surface-sunken); }
 .dc-tool:disabled { color: var(--ant-color-text-disabled); cursor: default; background: none; }
 .dc-tool[aria-pressed='true'] { background: var(--ss-selected); color: var(--ss-ink); }
-.dc-letter.is-italic { font-style: italic; font-weight: 500; }
+.dc-letter.is-italic { font-style: italic; font-weight: var(--ss-weight-medium); }
 .dc-state { margin-inline-start: auto; padding-inline-start: var(--ss-16); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }
 .dc-count, .dc-notice, .dc-draft { display: flex; align-items: center; gap: var(--ss-8); margin: 0 0 var(--ss-12); padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-coral-tint); }
 .dc-count > .ss-icon, .dc-margin header .ss-icon, .dc-sheet header .ss-icon { color: var(--ss-coral); }
@@ -12,23 +12,23 @@
 .dc-notice { background: var(--ss-warn-bg); color: var(--ss-warn); }
 .dc-draft { display: grid; background: var(--ss-surface-sunken); }
 /* A new comment stays in view beside the words it is about: under the toolbar, or over the keyboard on a small screen. */
-.dc-draft:not(.dc-sheet) { position: sticky; top: calc(var(--ss-top) + 52px); z-index: 19; }
+.dc-draft:not(.dc-sheet) { position: sticky; top: calc(var(--ss-top) + 52px); z-index: var(--ss-layer-19); }
 .dc-do { display: flex; gap: var(--ss-4); }
 .dc-count .dc-do { margin-inline-start: auto; }
-.dc-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-32); }
+.dc-cols { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-32); }
 .dc.has-margin .dc-cols { grid-template-columns: minmax(0, 1fr) var(--ss-side); }
 .dc-paper { min-width: 0; padding: 56px 64px; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: 0 1px 3px color-mix(in srgb, var(--ss-ink) 8%, transparent); }
 .dc-words { outline: none; min-height: 40vh; color: var(--ant-color-text); font-size: var(--ss-text-section); line-height: 1.7; overflow-wrap: anywhere; }
 .dc-words > * + * { margin-top: var(--ss-12); }
 .dc-words :is(p, h2, h3, ul, ol, table, blockquote) { margin-bottom: 0; }
-.dc-words h2 { margin-top: var(--ss-32); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 1.35; }
-.dc-words h3 { margin-top: var(--ss-24); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; line-height: 1.4; }
+.dc-words h2 { margin-top: var(--ss-32); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); line-height: 1.35; }
+.dc-words h3 { margin-top: var(--ss-24); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); line-height: 1.4; }
 .dc-words > :first-child { margin-top: 0; }
 .dc-words :is(ul, ol) { padding-inline-start: 22px; }
 .dc-words blockquote { margin-inline: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); line-height: 1.5; }
 .dc-words table { width: 100%; border-collapse: collapse; font-size: var(--ss-text-body); line-height: 1.5; }
 .dc-words :is(th, td) { min-width: 64px; padding: var(--ss-8) var(--ss-12) var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); text-align: start; vertical-align: top; }
-.dc-words th { color: var(--ant-color-text-secondary); font-weight: 500; }
+.dc-words th { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-medium); }
 .dc-words :is(th, td) p { margin: 0; }
 .dc-words a { color: var(--ant-color-link); }
 /* Suggested and taken out differ by line and not by color alone. */
@@ -39,13 +39,13 @@
 .dc-insertion.is-open { background: var(--ss-coral-soft); }
 .dc-comment.is-open { box-shadow: inset 0 -3px 0 var(--ss-warn); }
 .dc-margin { position: relative; }
-.dc-about { grid-template-columns: minmax(0, 1fr); }
+.dc-about { grid-template-columns: var(--ss-cols-one); }
 .dc-under { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); margin-top: var(--ss-32); }
-.dc-first { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--ss-24); }
-.dc-ask.ant-btn { position: sticky; inset-block-end: calc(var(--ss-bottom) + var(--ss-16)); z-index: 2; display: flex; margin: var(--ss-16) auto 0; box-shadow: var(--ss-shadow); }
+.dc-first { grid-template-columns: var(--ss-cols-one); margin-bottom: var(--ss-24); }
+.dc-ask.ant-btn { position: sticky; inset-block-end: calc(var(--ss-bottom) + var(--ss-16)); z-index: var(--ss-layer-2); display: flex; margin: var(--ss-16) auto 0; box-shadow: var(--ss-shadow); }
 .dc-spacer { display: block; }
-.dc-margin > article { position: absolute; inset: var(--dc-top, 0) 0 auto; padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface); font-size: var(--ss-text-small); line-height: 1.5; cursor: pointer; transition: inset .15s; }
-.dc-margin > article.is-open { z-index: 1; border-color: var(--ss-coral); box-shadow: var(--ss-shadow); inset-inline-start: calc(-1 * var(--ss-12)); }
+.dc-margin > article { position: absolute; inset: var(--dc-top, 0) 0 auto; padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface); font-size: var(--ss-text-small); line-height: 1.5; cursor: pointer; transition: inset var(--ss-motion); }
+.dc-margin > article.is-open { z-index: var(--ss-layer-1); border-color: var(--ss-coral); box-shadow: var(--ss-shadow); inset-inline-start: calc(-1 * var(--ss-12)); }
 :is(.dc-margin > article, .dc-sheet):focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
 .dc-margin header, .dc-sheet header { display: flex; align-items: center; gap: var(--ss-8); }
 .dc-margin header > span, .dc-sheet header > span { margin-inline-start: auto; color: var(--ant-color-text-secondary); }
@@ -55,18 +55,18 @@
 .dc-why.ant-btn { padding: 0; }
 .dc-reply { margin-top: var(--ss-8); padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .dc-reply span { color: var(--ant-color-text-secondary); }
-.dc-sheet { position: fixed; inset: auto var(--ss-12) calc(max(var(--ss-bottom), var(--dc-lift, 0px)) + var(--ss-12)); z-index: 95; max-height: 45dvh; overflow-y: auto; padding: var(--ss-16); border: 1px solid var(--ss-coral); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
+.dc-sheet { position: fixed; inset: auto var(--ss-12) calc(max(var(--ss-bottom), var(--dc-lift, 0px)) + var(--ss-12)); z-index: var(--ss-layer-95); max-height: 45dvh; overflow-y: auto; padding: var(--ss-16); border: 1px solid var(--ss-coral); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
 .dc-draft.dc-sheet { gap: var(--ss-8); margin: 0; background: var(--ss-surface); }
 .dc-shut { float: inline-end; padding: var(--ss-4); border: 0; background: none; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .dc-margin > article { transition: none; } }
 @media (max-width: 1220px) { .dc-paper { padding: 40px; } }
-@media (min-width: 601px) { .is-narrow .dc-paper { padding: 32px; } }
+@media (min-width: 601px) { .is-narrow .dc-paper { padding: var(--ss-32); } }
 @media (max-width: 600px) { .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; } .dc-tool { min-width: 44px; height: 44px; } .dc-words table { display: block; overflow-x: auto; } }
 @media print { .dc-bar, .dc-count, .dc-margin, .dc-sheet { display: none; } }
 
 /* The tools of a document with room: nothing over the words. A plus beside an empty line, and a small row over marked words. On a phone they stay one row (.dc-bar). */
-.dc-menu { z-index: 30; }
-.dc-menu > div { display: flex; align-items: center; gap: 2px; padding: var(--ss-4); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
+.dc-menu { z-index: var(--ss-layer-30); }
+.dc-menu > div { display: flex; align-items: center; gap: var(--ss-2); padding: var(--ss-4); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
 .dc-menu.is-plus > div { padding: 0; background: none; box-shadow: none; opacity: .72; }
 .dc-menu.is-plus > div:is(:hover, :focus-within) { opacity: 1; }
 .dc-state.is-line { margin: 0 0 var(--ss-8); padding: 0; text-align: end; }

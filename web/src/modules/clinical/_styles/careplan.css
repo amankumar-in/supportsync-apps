@@ -38,6 +38,6 @@
 .clp-sign-line span { border-top: 1px solid var(--ant-color-text); padding-top: 4px; font-size: var(--ss-text-tag); }
 
 @media (max-width: 767px) {
-  .clp-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .clp-form-grid { grid-template-columns: var(--ss-cols-one); }
   .clp-diff-row { grid-template-columns: minmax(0, 1fr); }
 }

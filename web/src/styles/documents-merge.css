@@ -1,13 +1,13 @@
 /* The text of a template: lines, and the fields of the record as chips. */
-.dm .dc-paper { padding: 32px 40px; }
+.dm .dc-paper { padding: var(--ss-32) 40px; }
 .dm-words > p { margin: 0; min-height: 1.7em; }
-.dm-words > p[data-kind='h1'] { margin-top: var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; }
-.dm-words > p[data-kind='h2'] { margin-top: var(--ss-8); color: var(--ss-ink); font-weight: 600; }
-.dm-words > p[data-kind='strong'] { font-weight: 600; }
+.dm-words > p[data-kind='h1'] { margin-top: var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); }
+.dm-words > p[data-kind='h2'] { margin-top: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.dm-words > p[data-kind='strong'] { font-weight: var(--ss-weight-strong); }
 .dm-words > p[data-kind='bullet'] { position: relative; padding-inline-start: 22px; }
 .dm-words > p[data-kind='bullet']::before { content: '•'; position: absolute; inset-inline-start: 6px; }
 .dm-words > p[data-kind='break'] { min-height: 0; height: 0; margin: var(--ss-16) 0; border-top: 1px dashed var(--ss-line); }
-.dm-chip { display: inline; padding: 1px 6px; border-radius: 4px; background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-body); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.dm-chip { display: inline; padding: 1px 6px; border-radius: var(--ss-radius-mark); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-body); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .dm-chip.is-part { background: var(--ss-warn-bg); }
 /* A field that does not exist: the letter would print a hole there. */
 .dm-chip.is-wrong { background: var(--ss-bad-bg); color: var(--ss-bad); text-decoration: underline wavy; }
@@ -27,4 +27,4 @@
 .dm-put.ant-select { flex: 0 0 auto; min-width: 7em; }
 @media (max-width: 600px) { .dm.is-plain { flex-direction: column; align-items: stretch; } .dm-put.ant-select { width: auto; } }
 .dm-columns { display: grid; gap: var(--ss-8); justify-items: start; }
-.dm-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--ss-8); width: 100%; }
+.dm-column { display: grid; grid-template-columns: var(--ss-cols-halves-end); gap: var(--ss-8); width: 100%; }

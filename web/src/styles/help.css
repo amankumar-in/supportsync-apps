@@ -1,22 +1,20 @@
 /* Help panel. Tokens only. */
-.hp-article { margin-top: 12px; line-height: 1.55; }
-.hp-article h5, .hp-area { margin: 20px 0 6px; font-size: var(--ss-text-body); }
-.hp-article ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.hp-article { margin-top: var(--ss-12); line-height: 1.55; }
+.hp-article h5, .hp-area { margin: var(--ss-20) 0 6px; font-size: var(--ss-text-body); }
+.hp-article ol { margin: 0; padding-left: var(--ss-20); display: grid; gap: var(--ss-8); }
 .hp-article p { margin: 10px 0 0; }
-.hp-all.ant-btn { padding: 0; margin-bottom: 4px; }
+.hp-all.ant-btn { padding: 0; margin-bottom: var(--ss-4); }
 .hp-list { list-style: none; margin: 0; padding: 0; }
-.hp-list button { width: 100%; padding: 8px; border: 0; border-radius: 6px; background: none; font: inherit; color: var(--ant-color-text); text-align: left; cursor: pointer; }
+.hp-list button { width: 100%; padding: var(--ss-8); border: 0; border-radius: var(--ss-radius-tight); background: none; font: inherit; color: var(--ant-color-text); text-align: left; cursor: pointer; }
 .hp-list button:hover, .hp-list button:focus-visible { background: var(--ant-color-fill-tertiary); }
-.hp-none { margin-top: 16px; color: var(--ant-color-text-secondary); }
+.hp-none { margin-top: var(--ss-16); color: var(--ant-color-text-secondary); }
 /* Settings is also in the account menu; on a phone the search box needs the room. */
 @media (max-width: 480px) { .ss-header-settings { display: none; } }
 @media print { .hp-drawer { display: none; } }
 /* The short help of a place, beside its title. */
-.hp-ask.ant-btn { color: var(--ant-color-text-secondary); }
 .hp-place { display: grid; gap: var(--ss-12); max-width: 22rem; line-height: 1.5; }
 .hp-place p { margin: 0; }
 .hp-place ol { display: grid; gap: var(--ss-8); margin: 0; padding-inline-start: var(--ss-20); }
 .hp-place dl { display: grid; gap: var(--ss-8); margin: 0; padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
-.hp-place dt { color: var(--ss-ink); font-weight: 600; }
+.hp-place dt { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .hp-place dd { margin: 0; }
-.hp-place > .ant-btn { justify-self: start; padding: 0; }

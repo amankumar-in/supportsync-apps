@@ -5,7 +5,7 @@
 .rd-pencil { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-block: -1px; padding: 0; border: 0; border-radius: var(--ant-border-radius-sm); background: none; color: var(--ant-color-text-tertiary); cursor: pointer; opacity: 0; }
 .rd-value:hover .rd-pencil, .rd-pencil:focus-visible { opacity: 1; }
 .rd-pencil:hover { color: var(--ant-color-primary); background: var(--ant-color-fill-tertiary); }
-.rd-edit { display: grid; gap: var(--ss-8); width: 100%; max-width: 40em; font-weight: 400; }
+.rd-edit { display: grid; gap: var(--ss-8); width: 100%; max-width: 40em; font-weight: var(--ss-weight-plain); }
 .rd-edit > div:last-child { display: flex; gap: var(--ss-8); }
 .rd-along { display: grid; gap: var(--ss-4); }
 .rd-error { margin: 0; color: var(--ant-color-error); }
@@ -16,7 +16,7 @@
 .ss-details .ant-collapse-body { padding-top: var(--ss-4); }
 .ss-page .rd-empty { padding-inline: 0; }
 .rd-empty.ant-btn:hover { background: none; color: var(--ant-color-primary); }
-@media (max-width: 600px) { .rd-pencil { opacity: 1; width: 44px; height: 44px; margin-block: -12px; } .rd-value { justify-content: space-between; } .rd-edit .ant-btn { min-height: 44px; } .rd-work .ant-checkbox-wrapper { min-height: 44px; align-items: center; } }
+@media (max-width: 600px) { .rd-pencil { opacity: 1; width: 44px; height: 44px; margin-block: calc(var(--ss-12) * -1); } .rd-value { justify-content: space-between; } .rd-edit .ant-btn { min-height: 44px; } .rd-work .ant-checkbox-wrapper { min-height: 44px; align-items: center; } }
 /* Every section of a second row of tabs is in sight. */
 .ss-subtabs > .ant-tabs-nav .ant-tabs-nav-list { flex-wrap: wrap; row-gap: var(--ss-4); transform: none !important; }
 .ss-subtabs > .ant-tabs-nav .ant-tabs-nav-operations { display: none; }
@@ -25,5 +25,5 @@
 .fr-recent > span { overflow: hidden; text-overflow: ellipsis; }
 .fr-recent small { color: var(--ant-color-text-secondary); }
 /* The parts of a tab of a record, under each other: the name of each is a line, the open one shows its content under it. */
-.rd-parts > .ant-collapse-item > .ant-collapse-header { padding: var(--ss-8) 0; font-weight: 600; border-bottom: 1px solid var(--ss-edge); }
+.rd-parts > .ant-collapse-item > .ant-collapse-header { padding: var(--ss-8) 0; font-weight: var(--ss-weight-strong); border-bottom: 1px solid var(--ss-edge); }
 .rd-parts > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body, .rd-parts > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box { padding: var(--ss-16) 0; }

@@ -1,5 +1,5 @@
 /* A person's initials (ui/Face.tsx). */
-.ss-face { display: inline-grid; place-items: center; flex: none; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; font-size: var(--ss-text-small); font-weight: 600; letter-spacing: 0; line-height: 1; user-select: none; }
+.ss-face { display: inline-grid; place-items: center; flex: none; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); letter-spacing: 0; line-height: 1; user-select: none; }
 .ss-face.is-small { width: var(--ss-24); height: var(--ss-24); font-size: var(--ss-text-tag); }
 .ss-face.is-head { width: var(--ss-face-large); height: var(--ss-face-large); font-size: var(--ss-text-section); }
 .ss-face.is-c1 { background: var(--ss-face-1); color: var(--ss-face-1-text); }

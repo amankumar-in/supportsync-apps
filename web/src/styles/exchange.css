@@ -1,20 +1,20 @@
-.exch-problems li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ss-8); align-items: start; }
+.exch-problems li { display: grid; grid-template-columns: var(--ss-cols-sign-text-end); gap: var(--ss-8); align-items: start; }
 .exch-problems li > div { display: grid; }
 .exch-problems li.is-error > .ss-icon, .exch-problems li.is-error > svg { color: var(--ant-color-error); }
 .exch-problems li.is-warning > .ss-icon, .exch-problems li.is-warning > svg { color: var(--ant-color-warning); }
-.exch-values { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-12) var(--ss-16); }
+.exch-values { margin: 0; display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-12) var(--ss-16); }
 .exch-values dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .exch-values dd { margin: 0; overflow-wrap: anywhere; }
 .exch-compare { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.exch-compare th, .exch-compare td { padding: var(--ss-8); border-bottom: 1px solid var(--ant-color-border-secondary); text-align: start; vertical-align: top; overflow-wrap: anywhere; font-weight: 400; }
-.exch-compare thead th { font-weight: 600; }
+.exch-compare th, .exch-compare td { padding: var(--ss-8); border-bottom: 1px solid var(--ant-color-border-secondary); text-align: start; vertical-align: top; overflow-wrap: anywhere; font-weight: var(--ss-weight-plain); }
+.exch-compare thead th { font-weight: var(--ss-weight-strong); }
 .exch-compare tbody th { color: var(--ant-color-text-secondary); }
-.exch-compare td.is-other { font-weight: 600; color: var(--ant-color-error); }
+.exch-compare td.is-other { font-weight: var(--ss-weight-strong); color: var(--ant-color-error); }
 .exch-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-12); }
 .exch-lines li { display: grid; gap: var(--ss-4); justify-items: start; }
 .exch-from { color: var(--ant-color-text-secondary); text-decoration: line-through; }
 @media (max-width: 600px) {
-  .exch-values { grid-template-columns: minmax(0, 1fr); }
-  .exch-problems li { grid-template-columns: auto minmax(0, 1fr); }
+  .exch-values { grid-template-columns: var(--ss-cols-one); }
+  .exch-problems li { grid-template-columns: var(--ss-cols-sign-text); }
   .exch-problems li > :nth-child(3) { grid-column: 2; justify-self: start; }
 } .exch-add > :first-child { flex: 1; }

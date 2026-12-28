@@ -16,7 +16,7 @@
   .cln-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 575px) {
-  .cln-grid { grid-template-columns: minmax(0, 1fr); }
+  .cln-grid { grid-template-columns: var(--ss-cols-one); }
   .cln-filter { width: 100%; }
 }
 

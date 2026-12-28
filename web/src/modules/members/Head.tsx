@@ -71,7 +71,7 @@ const Dangers = ({ flags }: { flags: Array<{ flag?: string; key?: string; label?
 const recorded = (at?: { by: string | null; on: string }) => (at ? `Recorded ${formatDate(at.on)}${at.by ? ` by ${at.by}` : ''}` : null);
 
 function About({ member }: { member: RecordRow }) {
-  const { option, can } = useMeta(); const onOverview = useOnOverview(); const phone = useSize() === 'phone';
+  const { option, can } = useMeta(); const onOverview = useOnOverview(); const size = useSize(); const phone = size === 'phone';
   const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
@@ -98,26 +98,8 @@ function About({ member }: { member: RecordRow }) {
     member.discreet_notices === true && !member.safety_hold ? 'Discreet notices' : null,
     allergies && allergies.list.length > 0 ? `Allergies: ${allergyWords(allergies.list)}` : null,
   ].filter((x): x is string => Boolean(x));
-  const rules = reachRules(member);
-  return (
-    <div className="mh" role="group" aria-label="Member summary">
-      <KeptMember member={member} />
-      {/* On a phone the state stands here, so that it shares a line with the mark of danger when the name leaves it no room. */}
-      {phone && <span className="mh-state"><Standing member={member} /></span>}
-      <p className="mh-id">
-        {member.date_of_birth ? <span>{age !== null ? <>{phone && age >= 6 ? age : ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}{onOverview && <PlaceHelp object="member" place="overview" />}</span> : <span>No date of birth{onOverview && <PlaceHelp object="member" place="overview" />}</span>}
-        {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
-        {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
-        {primary && <span className="mh-dx">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
-        {!member.phone && !member.safe_phone && !member._masked?.includes('phone') && can('member.edit') ? <span><Link to={`/o/member/${String(member.id)}?edit=1&field=phone`}>Add a phone number</Link></span> : <Dial of={member} id={String(member.id)} />}
-        {speaks && <span>{speaks}</span>}
-        {talk.filter((t) => !(member.interpreter_needed && t.startsWith('interpreter'))).map((t) => <span key={t}>{t}</span>)}
-        {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span className="mh-more">Reads {label('language', member.written_language)}</span>}
-        {Boolean(member.preferred_contact || member.best_time) && <span>Best reached {[member.preferred_contact ? `by ${label('contact_method', member.preferred_contact)?.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
-        {allergies && allergies.list.length === 0 && <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
-        {Boolean(member.date_of_birth) && age !== null && <span className="mh-born-apart">Born {formatDate(member.date_of_birth)}</span>}
-      </p>
-      {harm.length > 0 && (
+  const rules = reachRules(member); /* On a narrow screen the help stands on the line that names the place. */ const help = onOverview && !['phone', 'upright'].includes(size) && <PlaceHelp object="member" place="overview" />;
+  const harmful = harm.length > 0 && (
         <Popover trigger="click" placement="bottomLeft" content={
           <div className="mh-harm">
             <ul>
@@ -132,7 +114,27 @@ function About({ member }: { member: RecordRow }) {
         }>
           <button type="button" className="mh-danger" aria-label={`Safety: ${harm.join(', ')}. Show details`}><Icon name="warning" />{harm.map((h) => <span key={h}>{h}</span>)}</button>
         </Popover>
-      )}
+      );
+  return (
+    <div className="mh" role="group" aria-label="Member summary">
+      <KeptMember member={member} />
+      {/* On a phone the state stands after the name, and what can harm somebody is the first of the facts. */}
+      {phone && <span className="mh-state"><Standing member={member} /></span>}
+      <p className="mh-id">
+        {phone && harmful}
+        {member.date_of_birth ? <span>{age !== null ? <>{phone && age >= 6 ? age : ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}{help}</span> : <span>No date of birth{help}</span>}
+        {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
+        {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
+        {primary && <span className="mh-dx">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
+        {!member.phone && !member.safe_phone && !member._masked?.includes('phone') && can('member.edit') ? <span><Link to={`/o/member/${String(member.id)}?edit=1&field=phone`}>Add a phone number</Link></span> : <Dial of={member} id={String(member.id)} />}
+        {speaks && <span>{speaks}</span>}
+        {talk.filter((t) => !(member.interpreter_needed && t.startsWith('interpreter'))).map((t) => <span key={t}>{t}</span>)}
+        {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span className="mh-more">Reads {label('language', member.written_language)}</span>}
+        {Boolean(member.preferred_contact || member.best_time) && <span>Best reached {[member.preferred_contact ? `by ${label('contact_method', member.preferred_contact)?.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
+        {allergies && allergies.list.length === 0 && <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
+        {Boolean(member.date_of_birth) && age !== null && <span className="mh-born-apart">Born {formatDate(member.date_of_birth)}</span>}
+      </p>
+      {!phone && harmful}
     </div>
   );
 }

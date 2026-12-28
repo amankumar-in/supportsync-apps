@@ -23,7 +23,7 @@
 .mb-photo-big { display: block; width: 100%; border-radius: 8px; }
 .mb-stickies { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .mb-sticky { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 6px; background: var(--ant-color-warning-bg); color: var(--ant-color-text); }
-.mb-sticky > .ss-icon { flex: none; margin-top: 4px; color: var(--ant-color-warning-text); }
+.mb-sticky > .ss-icon { flex: none; margin-top: var(--ss-4); color: var(--ant-color-warning-text); }
 .mb-sticky-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .mb-sticky-text small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
 .mb-sticky-edit { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; white-space: pre-line; }

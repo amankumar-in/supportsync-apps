@@ -16,9 +16,9 @@
 .ch-base { stroke: var(--ss-chart-base); }
 .ch-tick { fill: var(--ant-color-text-secondary); }
 /* A category's name stands over the grid lines: the surface shows around the letters, so that no line runs through them. */
-.ch-cat { paint-order: stroke; stroke: var(--ss-surface); stroke-width: 5px; stroke-linejoin: round; fill: var(--ant-color-text); font-size: var(--ss-text-small); font-weight: 500; }
-.ch-value { fill: var(--ss-ink); font-weight: 600; }
-.ch-total { fill: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; }
+.ch-cat { paint-order: stroke; stroke: var(--ss-surface); stroke-width: 5px; stroke-linejoin: round; fill: var(--ant-color-text); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
+.ch-value { fill: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.ch-total { fill: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); }
 .ch-mark { fill: var(--c); }
 .ch-slice { stroke: var(--ss-surface); stroke-width: 2; }
 .ch-whole { fill: none; stroke: var(--c); }
@@ -34,7 +34,7 @@
 .can-open:hover .ch-mark { filter: brightness(0.92); }
 .can-open:focus-visible :is(.ch-mark, .ch-ring, .ch-whole) { stroke: var(--ss-focus); stroke-width: 2; }
 .ch-tip-at { overflow: visible; pointer-events: none; }
-.ch-tip { display: grid; gap: 2px; padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); color: var(--ant-color-text); font-size: var(--ss-text-small); line-height: 18px; }
+.ch-tip { display: grid; gap: var(--ss-2); padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); color: var(--ant-color-text); font-size: var(--ss-text-small); line-height: 18px; }
 .ch-tip b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ss-ink); }
 .ch-tip span { display: flex; align-items: center; gap: 6px; }
 .ch-tip em { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; color: var(--ant-color-text-secondary); }
@@ -43,8 +43,8 @@
 .ch-range { fill: var(--ss-good-bg); }
 .ch-event { stroke: var(--ant-color-text-tertiary); stroke-dasharray: 3 3; }
 .ch-event-at { fill: var(--ss-none-bg); }
-.ch-event-no { fill: var(--ant-color-text); font-size: var(--ss-text-tag); font-weight: 600; }
+.ch-event-no { fill: var(--ant-color-text); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); }
 .ch-events { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); margin: var(--ss-8) 0 0; padding: 0; list-style: none; font-size: var(--ss-text-small); }
 .ch-events li { display: inline-flex; align-items: center; gap: var(--ss-4); }
-.ch-events b { min-width: 16px; border-radius: 8px; background: var(--ss-none-bg); font-size: var(--ss-text-tag); font-weight: 600; text-align: center; }
+.ch-events b { min-width: 16px; border-radius: var(--ss-radius-box); background: var(--ss-none-bg); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); text-align: center; }
 .ch-events span { color: var(--ant-color-text-secondary); }
