@@ -3,14 +3,7 @@
 // What the app works out or drafts stands in CONFIRM, NOTHING and the drafts: it is offered, and is on no form until a person takes it.
 // It belongs to one edition of the file (`sha256`). A new edition is read again before anything is filled in.
 
-/** A box: its name, and for a tick box the choice on it (`Group599|Choice1`). */
-type Box = string;
-export type Fills = { q: string; /** The boxes for each answer. An answer that is not here has no box on the form. */ boxes?: Record<string, Box[]>; /** The line for the words of an answer. */ text?: string; /** The box “this was asked”: ticked only with a real answer. */ asked?: Box; /** Choices without a box whose words go on the line. */ words?: string[]; /** A second question of ours that the same box asks. */ also?: string };
-
-const yn = (q: string, name: string, yes: string, no: string, asked?: Box): Fills => ({ q, boxes: { yes: [`${name}|${yes}`], no: [`${name}|${no}`] }, ...(asked ? { asked } : {}) });
-const pick = (q: string, boxes: Record<string, Box | null>, text?: string, asked?: Box): Fills => ({ q, boxes: Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b ? [b] : []])), ...(text ? { text } : {}), ...(asked ? { asked } : {}) });
-const said = (q: string, text: string, asked?: Box): Fills => ({ q, text, ...(asked ? { asked } : {}) });
-const useOrNeed = (q: string, use: Box, need: Box): Fills => ({ q, boxes: { use: [use], need: [need], both: [use, need], neither: [] } });
+import { pick, said, useOrNeed, yn, type Draft, type Fills, type Nothing, type Open, type Population, type Table } from './own-table.js';
 
 export const sha256 = '62098d88bedf6b94e368d6ba127ef0a8ed137cb1fa34d79116b32f08fa2fdb15';
 
@@ -145,12 +138,11 @@ export const COPY: Fills[] = [
   said('goals_one_thing', 'Text855'), said('goals_work_together', 'Text856'),
 ];
 /** Asked for more reasons than the form has: copied only when one of these was the reason. We ask about talking to someone also because of tobacco, and what gets in the way also when medicines are hard to get. */
-export const ONLY_IF: Record<string, Array<[question: string, answer: string]>> = { use_wants_to_talk: [['use_any', 'yes'], ['use_harm', 'yes'], ['use_stopped_before', 'yes'], ['use_cut_down', 'yes']], medicine_why: [['medicine_missed', 'yes']] };
+export const ONLY_IF: Table['ONLY_IF'] = { use_wants_to_talk: [['use_any', 'yes'], ['use_harm', 'yes'], ['use_stopped_before', 'yes'], ['use_cut_down', 'yes']], medicine_why: [['medicine_missed', 'yes']] };
 /** Answers that need no box: nothing is missing when one of them was given. */
 export const NO_BOX = ['none_of_these', 'neither', 'nothing_now', 'none'];
 
 /** “No Concerns Noted”: only when every question of the part that applies was answered, with one of these answers, and nothing in `found` (an area or a finding) speaks against it. */
-export interface Nothing { box: Box; asked: Array<[question: string, fine: string[]]>; found?: string[]; /** Must be empty. */ blank?: string[]; /** Or this alone is enough. */ or?: Array<[question: string, answer: string]>; /** Part of it means something else on the form: a person confirms. */ confirm?: true }
 const NONE = ['none_of_these'];
 export const NOTHING: Nothing[] = [
   { box: 'Check Box646|Yes', asked: [['conditions_brain_nerves', NONE]] }, { box: 'Check Box658|Yes', asked: [['conditions_heart_lungs', NONE]] }, { box: 'Check Box665|Yes', asked: [['equipment_breathing', NONE]] }, { box: 'Check Box673|Yes', asked: [['conditions_hormones', NONE]] },
@@ -166,7 +158,7 @@ export const NOTHING: Nothing[] = [
   { box: 'Check Box737|Yes', asked: [['house_move_safely', ['yes']]], found: ['home_unsafe', 'home_problems'], or: [['home_living', 'homeless'], ['home_staying_at', 'unsheltered']] },
   { box: 'Check Box739|Yes', asked: [['falls_afraid', ['no']], ['falls_last_month', ['no']]], found: ['falls', 'falls_often'] },
   { box: 'Check Box741|Yes', asked: [['equipment_everyday', ['neither']]], blank: ['equipment_other'] },
-  { box: 'Check Box771|Yes', asked: [['home_living', ['alone', 'with_others']], ['home_eviction_risk', ['no']], ['home_waitlist', ['no']]], found: ['housing'], confirm: true },
+  { box: 'Check Box771|Yes', asked: [['home_living', ['alone', 'with_others']], ['home_eviction_risk', ['no']], ['home_waitlist', ['no']]], found: ['housing'], confirm: { about: 'Housing', why: 'No housing need was found.' } },
   { box: 'Check Box787|Yes', asked: [['money_runs_out', ['no']]], found: ['income'] },
   { box: 'Check Box795|Yes', asked: [['food_skipped', ['no']], ['food_hungry', ['never']], ['food_ate_less', ['no']]], found: ['food'] },
   { box: 'Check Box797|Yes', asked: [['connect_lonely', ['none']]], found: ['social'] },
@@ -194,20 +186,19 @@ export const GOALS = { q: 'goals_top', rows: ['Text857', 'Text858', 'Text859'] }
 export const ASSESSOR = 'Text875';
 
 /** Printed questions that mean something else than ours: staff answer them, with our answer beside them. `unless`: our answer that does mean the same, and is copied. */
-export const OPEN: Array<{ q: string; boxes: Box[]; why: string; only?: string[]; unless?: string[] }> = [
-  { q: 'home_eviction_risk', boxes: ['Group672|Choice2', 'Group672|Choice1'], why: 'The form asks whether the member is at risk for eviction. We ask whether they are worried about it.' },
+export const OPEN: Open[] = [
+  { q: 'home_eviction_risk', boxes: ['Group672|Choice2', 'Group672|Choice1'], why: 'This was the answer to “worried about eviction”. The form asks about the risk.' },
   { q: 'home_eviction_why', boxes: ['Text785'], why: 'The form asks why the member is at risk for eviction.' },
-  { q: 'conditions_wheelchair_bed', boxes: ['Group623|Choice3', 'Check Box696|Yes'], unless: ['no'], why: 'The form asks whether the member is wheelchair or bedbound. We ask whether they use a wheelchair or spend most of the time in bed.' },
+  { q: 'conditions_wheelchair_bed', boxes: ['Group623|Choice3', 'Check Box696|Yes'], unless: ['no'], why: 'This was the answer to “uses a wheelchair or spends most of the time in bed”.' },
   { q: 'conditions_brain_nerves', boxes: ['Check Box652|Yes'], only: ['muscular_dystrophy_or_ms'], why: 'The form prints “Muscular Dystrophy (MS)”, which are two illnesses. Check which one is meant.' },
 ];
 /** The populations of focus: only a person ticks these. The answers that speak for one stand beside it (findings of the assessment). */
-export const POPULATIONS: Array<{ box: Box; found: string[]; picked: string[] }> = [
+export const POPULATIONS: Population[] = [
   { box: 'Check Box614|Yes', found: ['homeless', 'may_be_homeless'], picked: ['homeless_adult'] }, { box: 'Check Box615|Yes', found: ['hospital_30', 'hospital_6'], picked: ['avoidable_utilization'] }, { box: 'Check Box616|Yes', found: ['mind_conditions', 'mind_hospital', 'mind_crisis', 'substances', 'overdose', 'detox'], picked: ['smi_sud_adult'] },
   { box: 'Check Box617|Yes', found: ['reentry'], picked: ['justice_adult'] }, { box: 'Check Box618|Yes', found: ['activities', 'more_help'], picked: ['ltc_risk'] }, { box: 'Check Box619|Yes', found: ['facility'], picked: ['nf_transition'] }, { box: 'Check Box620|Yes', found: ['pregnant', 'after_pregnancy'], picked: ['birth_equity'] },
 ];
 
 /** “Coordination of Care Needs and Referrals”: the next steps that were agreed. `areas` take all of an area; `found` only the steps that belong to these findings; `rest`, what is left of an area that several boxes share. */
-export interface Draft { box: string; about: string; areas?: string[]; found?: string[]; rest?: string }
 export const DRAFTS: Draft[] = [
   { box: 'Text634', about: 'Health literacy', found: ['forms'] }, { box: 'Text643', about: 'Preventive care', found: ['checkup', 'no_doctor', 'vaccines', 'vaccine_help', 'health_poor', 'hospital_30', 'hospital_6', 'new_condition'] }, { box: 'Text645', about: 'Eyes, ears and mouth', found: ['senses'], areas: ['oral'] },
   { box: 'Text678', about: 'Physical health', rest: 'physical' }, { box: 'Text705', about: 'Other conditions', found: ['conditions_more'], areas: ['pregnancy'] }, { box: 'Text712', about: 'Medicines and palliative care', areas: ['medications', 'palliative'] }, { box: 'Text725', about: 'Behavioral health', areas: ['behavioral'] }, { box: 'Text728', about: 'Substance use', areas: ['substance'] }, { box: 'Text730', about: 'Memory', areas: ['cognitive'] },

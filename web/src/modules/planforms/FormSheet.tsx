@@ -1,6 +1,6 @@
 // The plan's form with its boxes laid over the pages, or the same boxes as a list. What comes from a record is locked and says where to change it; signature lines stay empty; the rest is
 // typed or ticked here. Precedent: Adobe Acrobat's Fill and Sign, and its list of fields on a phone.
-import { Button, Checkbox, Input, Radio, Select, Tooltip } from 'antd';
+import { Button, Checkbox, Input, Radio, Select, Space, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -43,8 +43,8 @@ const isAssistant = (w: Writing, c: ControlState) => w.assistant.has(c.name) && 
 /** What another record says or the assistant offers for a box. It is on no form until a person uses it. */
 export function SuggestionLine({ s, w, named }: { s: FormSuggestion; w: Pick<Writing, 'editable' | 'answer'>; named?: boolean }) {
   return (
-    <div className="pf-suggest"><span>{named && <strong>{s.label}: </strong>}“{s.value}” <small>{s.from === 'the assessment' ? 'From the assessment, to confirm' : s.from === 'the assistant' ? 'Suggested by AI' : `On ${s.from}${s.now ? `; the member’s record says “${s.now}”` : ''}`}</small></span>
-      {w.editable && <span className="l-iflex l-g4">{s.take ? <Button size="small" onClick={() => w.answer(s, true)}>{s.from === 'the assessment' ? 'Confirm' : s.from === 'the assistant' ? 'Use' : 'Update record'}</Button> : s.fix && <Link to={checkAddress(s.fix.path)}><Button size="small">{s.fix.label}</Button></Link>}{['the assistant', 'the assessment'].includes(s.from) && <Button size="small" type="text" onClick={() => w.answer(s, false)}>Dismiss</Button>}</span>}
+    <div className="pf-suggest"><span>{named && <strong>{s.label}: </strong>}{s.from === 'the assessment' ? s.value : `“${s.value}”`} <small>{s.from === 'the assessment' ? 'From the assessment, to confirm' : s.from === 'the assistant' ? 'Suggested by AI' : `On ${s.from}${s.now ? `; the member’s record says “${s.now}”` : ''}`}</small></span>
+      {w.editable && <Space.Compact>{s.take ? <Button size="small" onClick={() => w.answer(s, true)}>{s.from === 'the assessment' ? 'Confirm' : s.from === 'the assistant' ? 'Use' : 'Update record'}</Button> : s.fix && <Link to={checkAddress(s.fix.path)}><Button size="small">{s.fix.label}</Button></Link>}{['the assistant', 'the assessment'].includes(s.from) && <Button size="small" onClick={() => w.answer(s, false)}>Dismiss</Button>}</Space.Compact>}
     </div>
   );
 }
@@ -130,7 +130,7 @@ export function FormList({ v, w, only, from: signed }: { v: PlanFormView; w: Wri
   const nobody = v.controls.some((c) => c.type === 'check' && /^has an authorized representative/i.test(clean(c.asks ?? '')) && /^no$/i.test(answer(c, [c])) && ticked(c));
   /** What is not on record, together: one reason and one way to add it for all of them. */
   const lacking = (under: ControlState[][]) => { const out = new Map<string, { why: string; fix: ControlState['fix']; rule: string; of: ControlState[][] }>(); for (const g of under) { const c = g[0]!; const said = why(g); const plan = said === v.identity.why; const text = !said ? 'Not recorded' : plan ? 'Waiting for the coverage check' : said.replace(/\.$/, ''); const key = text === 'Not recorded' ? text : `${text} ${c.fix?.path ?? ''}`; const was = out.get(key); if (was) { was.of.push(g); was.fix ??= plan ? undefined : c.fix; } else out.set(key, { why: text, fix: plan ? undefined : c.fix, rule: plan ? 'form.identity' : 'form.record', of: [g] }); } return [...out.values()]; };
-  const Names = ({ of }: { of: ControlState[][] }) => { const names = [...new Map(of.map((g) => [population(named(g)), g])).entries()]; const each = names.map(([n, g]) => <span key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}>{n}</span>); return names.length > 1 ? <ul>{each.map((x) => <li key={x.key}>{x}</li>)}</ul> : <span className="pf-names">{each}</span>; };
+  const Names = ({ of }: { of: ControlState[][] }) => { const all = [...new Map(of.map((g) => [population(named(g)), g])).entries()]; /* “Name, Phone (authorized representative)”: what every name ends with is said once. */ const end = all.length > 1 ? / \([^)]+\)$/.exec(all[0]![0])?.[0] : undefined; const names = end && all.every(([n]) => n.endsWith(end)) ? all.map(([n, g], i) => [i < all.length - 1 ? n.slice(0, -end.length) : n, g] as const) : all; const each = names.map(([n, g]) => <span key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}>{n}</span>); return <span className="pf-names">{each}</span>; };
   return (
     <div className="pf-list">
       {signed && <p className="pf-left-from">Answers are from the assessment signed {formatDate(signed)}, unless another source is shown.</p>}
@@ -141,21 +141,21 @@ export function FormList({ v, w, only, from: signed }: { v: PlanFormView; w: Wri
           <header><h3>{section || `Page ${page}`}</h3>{section && i === 0 && <span>Page {page}</span>}</header>
           {from && <p className="pf-from">{from}</p>}
           {facts.length > 0 && <dl className="pf-facts">{facts.map((g) => <div key={g[0]!.key} data-control={g[0]!.key} className={at(g) ? 'is-focus' : undefined}><dt>{named(g)}</dt><dd>{atSign(words(g))}{says(g)}{offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}</dd></div>)}</dl>}
-          {none.map((n) => <div key={n.why + (n.fix?.path ?? '')} className="pf-none">{n.of.length === 1 && n.why !== 'Not recorded' ? <><b data-control={n.of[0]![0]!.key}>{named(n.of[0]!)}</b><span>{n.why}.</span></> : <><b>{n.why}</b><Names of={n.of} /></>}{(n.fix || n.of.some(why)) && <div>{n.fix && <Link to={checkAddress(n.fix.path)}>{n.fix.label}</Link>}<Why rule={n.rule} /></div>}</div>)}
+          {none.map((n) => <div key={n.why + (n.fix?.path ?? '')} className="pf-none"><Names of={n.of} /><div><span>{n.why}</span>{(n.fix || n.of.some(why)) && <>{n.fix && <Link to={checkAddress(n.fix.path)}>{n.fix.label}</Link>}<Why rule={n.rule} /></>}</div></div>)}
           {rest.filter((g) => !idle.includes(g)).map((g) => {
-            const c = g[0]!; const label = named(g); const id = `box-${c.key.replace(/\W+/g, '-')}`; const box = c.type === 'check' && g.length === 1; const open = free(g) && (box || at(g) || g.some((x) => opened.has(x.key))); const now = g.find((x) => x.on && w.checks[x.name] === x.on);
+            const c = g[0]!; const label = named(g); const id = `box-${c.key.replace(/\W+/g, '-')}`; const box = c.type === 'check' && g.length === 1; const waits = free(g) && !has(g) && offers(g).some((s) => s.from === 'the assessment'); const open = free(g) && !waits && (box || at(g) || g.some((x) => opened.has(x.key))); const now = g.find((x) => x.on && w.checks[x.name] === x.on);
             const change = () => { setOpened(new Set([...opened, ...g.map((x) => x.key)])); window.setTimeout(() => (document.getElementById(id)?.querySelector<HTMLElement>('input:checked, button[aria-checked="true"], input, button') ?? document.getElementById(id))?.focus(), 30); };
             return (
               <div key={c.key} data-control={c.key} className={`pf-row${open ? '' : ' is-read'}${at(g) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
                 {!(open && box) && <label htmlFor={open ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
-                {open ? <div className="pf-entry"><BoxInput v={v} w={w} g={g} id={id} label={label} />{c.type === 'check' && g.length > 1 && now && <Button className="pf-clear" type="link" size="small" aria-label={`Clear ${label}`} onClick={() => w.tick(now.name, '')}>Clear</Button>}{before(g).length > 0 && <div className="pf-ticks">{before(g).map((x) => <span key={x.key} data-control={x.key}><Checkbox checked={ticked(x)} onChange={(e) => w.tick(x.name, e.target.checked ? x.on ?? '' : '')}>{ofTick(x)}</Checkbox></span>)}</div>}{says(g)}</div>
+                {waits ? <div className="pf-value">{offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}</div> : open ? <div className="pf-entry"><BoxInput v={v} w={w} g={g} id={id} label={label} />{c.type === 'check' && g.length > 1 && now && <Button className="pf-clear" type="link" size="small" aria-label={`Clear ${label}`} onClick={() => w.tick(now.name, '')}>Clear</Button>}{before(g).length > 0 && <div className="pf-ticks">{before(g).map((x) => <span key={x.key} data-control={x.key}><Checkbox checked={ticked(x)} onChange={(e) => w.tick(x.name, e.target.checked ? x.on ?? '' : '')}>{ofTick(x)}</Checkbox></span>)}</div>}{says(g)}</div>
                   : <div className="pf-value">{atSign(words(g)) || <span className="ss-empty">{before(g).some(ticked) ? 'Asked, no answer' : 'No answer'}</span>}{has(g) && before(g).some((x) => !ticked(x)) && <small>Not checked on the form: {before(g).filter((x) => !ticked(x)).map(ofTick).join(', ')}</small>}{says(g)}</div>}
-                {!open && free(g) && <Button className="pf-change" type="text" aria-label={`Change ${label}`} icon={<Icon name="edit" size={16} />} onClick={change} />}
-                {offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}
+                {!open && !waits && free(g) && <Button className="pf-change" type="text" aria-label={`Change ${label}`} icon={<Icon name="edit" size={16} />} onClick={change} />}
+                {!waits && offers(g).map((s) => <SuggestionLine key={s.id} s={s} w={w} />)}
               </div>
             );
           })}
-          {([['Not checked', idle.filter(lone)], ['No answer', idle.filter((g) => !lone(g))]] as const).map(([title, of]) => of.length > 0 && <div key={title} className="pf-none"><b>{title}</b><Names of={of} /></div>)}
+          {([['Not checked', idle.filter(lone)], ['No answer', idle.filter((g) => !lone(g))]] as const).map(([title, of]) => of.length > 0 && <div key={title} className="pf-none"><Names of={of} /><div><span>{title}</span></div></div>)}
         </section>;
       }))}
     </div>

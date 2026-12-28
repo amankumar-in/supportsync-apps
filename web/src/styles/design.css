@@ -1059,6 +1059,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-facts { display: grid; margin: 0; }
 .pg-facts > div { display: grid; grid-template-columns: var(--ss-cols-two-three); gap: var(--ss-12); padding: 5px 0; }
 .pg-facts dt { color: var(--ant-color-text-tertiary); }
+.pg-facts dd small { display: block; font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 .pg-facts dd :is(.ant-tag, .ant-typography) { max-width: 100%; white-space: normal; }
 .pg-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: var(--ss-weight-medium); }
 .pg-nothing { padding: var(--ss-32) 0; }

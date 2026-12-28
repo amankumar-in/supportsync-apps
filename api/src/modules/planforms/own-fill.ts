@@ -8,6 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { formContext } from '../clinical/common.js';
+import { ageOn, toDay } from '../clinical/rules.js';
 import { allFields, evaluateForm, type Answers, type FormDefinition } from '../clinical/forms-eval.js';
 import { finalOwnSql } from './assessment.js';
 import { ownAssessmentOn } from './assessment-choice.js';
@@ -38,7 +39,7 @@ export async function fillFromOwn(ctx: Ctx, form: FormDef, subject: Subject, bef
   const letters = new Set([...JSON.stringify(own.answers)].filter((ch) => ch.charCodeAt(0) > 126)); const cannot = letters.size ? await printable([...letters].join('')) : [];
   const got = fromOwnAssessment(form, new Map(allFields(def).map((f) => [f.key, f])), answers, e, {
     fits: (name, text) => { const max = limits[name]?.maxLength; if (max !== undefined && text.length > max) return `Too long for the form, which allows ${count(max, 'character')}.`; const bad = [...new Set([...text])].filter((ch) => cannot.includes(ch)); return bad.length ? `The form cannot print ${bad.map((b) => `“${b}”`).join(', ')}.` : null; },
-    day: (name, day) => writeDay(day, boxes.get(name)?.date ?? 'MM/DD/YYYY'), assessor: [own.signer_name, own.signer_credentials].filter(Boolean).join(', ') || null, label: (c: Control) => cleanLabel(c.asks && c.name.startsWith('Group') ? c.asks : boxName(c)) || inWords(c),
+    day: (name, day) => writeDay(day, boxes.get(name)?.date ?? 'MM/DD/YYYY'), assessor: [own.signer_name, own.signer_credentials].filter(Boolean).join(', ') || null, age: ageOn(toDay(subject.member!.date_of_birth)!, asked.slice(0, 10)), label: (c: Control) => cleanLabel(c.asks && c.name.startsWith('Group') ? c.asks : boxName(c)) || inWords(c),
   });
   const last = before.assessment; const next: Entries = { ...before, text: { ...before.text }, checks: { ...before.checks }, by: { ...before.by } }; const at = (own.signed_at ? new Date(own.signed_at) : now()).toISOString(); const kept: string[] = []; let filled = 0; let changed = 0;
   const people = new Set(form.controls.filter((c) => c.fill === 'record' || c.fill === 'never').map((c) => c.name));
@@ -57,7 +58,7 @@ export async function fillFromOwn(ctx: Ctx, form: FormDef, subject: Subject, bef
   // An offer that a person took and that has changed since is offered again; the one on the form stays until they decide.
   const offers = got.offers.filter((o) => !people.has(o.name) && (!taken.has(o.name) || (last && !same(o) && next[o.kind === 'text' ? 'text' : 'checks'][o.name] !== o.value)));
   const aside = (last?.aside ?? []).filter((k) => got.open.some((o) => o.key === k && last?.open.some((x) => x.key === k && x.said === o.said)) || got.offers.some((o) => o.name === k && same(o)));
-  next.assessment = { id: own.id, on: own.signed_at ? agencyDay(ctx, own.signed_at) : null, by: own.clinician_name ?? own.signer_name, mark: own.mark, at: now().toISOString(), filled: { text: got.text, checks: got.checks }, offers, open: got.open, aside };
+  next.assessment = { id: own.id, on: own.signed_at ? agencyDay(ctx, own.signed_at) : null, by: own.clinician_name ?? own.signer_name, mark: own.mark, at: now().toISOString(), filled: { text: got.text, checks: got.checks }, offers, open: got.open, alone: got.alone, aside };
   return { next, filled, changed, kept, id: own.id, on: next.assessment.on };
 }
 
@@ -65,6 +66,7 @@ const given = (entries: Entries, box: string) => { const name = box.split('|')[0
 /** What still waits for a person's answer. A question that prints Yes and No waits until each of its lines has one; one that only has boxes to check is answered with the first, and gone when somebody leaves it empty. */
 export const openBoxes = (entries: Entries): OpenBox[] => (entries.assessment?.open ?? []).filter((o) => {
   if (entries.assessment!.aside.includes(o.key)) return false; const names = o.boxes.map((b) => b.split('|')[0]!); const lines = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+  if (o.any) return !o.boxes.some((b) => given(entries, b));
   return lines.length ? lines.some((n) => !given(entries, n)) : !o.boxes.some((b) => given(entries, b));
 });
 /** What the app worked out or drafted, beside its box, until a person takes it or sets it aside. */

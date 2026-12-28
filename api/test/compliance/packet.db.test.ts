@@ -118,6 +118,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     await expect(f.steps(f.officer, 'records_request', b.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' })).rejects.toThrow(/consents to their own care/);
   });
 
+  it('keeps a plan form with what a member of 12 to 17 said in private from a parent: in the packet and on the website', async () => {
+    const { createDocumentFromBuffer } = await import('../../src/modules/documents/files.js'); const { textToPdf } = await import('../../src/modules/documents/pdf.js'); const { shareDocument } = await import('../../src/modules/portal/sharing.js'); const { listDocuments } = await import('../../src/modules/portal/wired.js');
+    const { sha256 } = await import('../../src/modules/planforms/own-to-form-h.js'); const { internal } = await import('../../src/modules/planforms/internal.js');
+    const paper = async (m: string, name: string) => createDocumentFromBuffer(f.officer, await textToPdf({ title: 'ZZTEST', body: 'ZZTEST', agencyName: 'ZZTEST' }), { name, mime: 'application/pdf', memberId: m } as never);
+    const make_ = async (born: string) => {
+      const m = await person({ date_of_birth: born }); const parent = await make('member_contact', { member_id: m, first_name: 'Zztest', last_name: 'Parent', relationship: 'parent', is_guardian: true, may_sign: true, authority_basis: 'Parent of a minor', email: 'zztest.parent@example.com' });
+      const said = await paper(m, 'ZZTEST said in private.pdf'); const plain = await paper(m, 'ZZTEST nothing private.pdf');
+      const form = (id: string, checks: Record<string, string>) => make('plan_form', internal({ member_id: m, form_id: 'zztest', form_title: 'ZZTEST form', form_kind: 'assessment', blank_sha256: sha256, entries: { text: {}, checks }, final_document_id: id }));
+      const a = await form(String(said.id), { Group24: 'Choice2' }); const b = await form(String(plain.id), { 'Check Box1220': 'Yes' }); expect([a.private_answers, b.private_answers]).toEqual([true, false]);
+      const r = await ask(m, { requester: 'representative', requester_name: 'Zztest Parent', contact_id: parent.id }); const items = await gathered(r.id);
+      for (const d of [said, plain]) await shareDocument(f.officer, m, String(d.id));
+      const contact = { id: parent.id, member_id: m, is_guardian: true, may_discuss: true, may_schedule: true, may_receive_messages: true, may_sign: true, valid_from: null, valid_until: null, revoked_on: null, deleted: false }; const grant = { id: 'g', member_id: m, contact_id: parent.id, account_id: 'a', scopes: ['documents'], basis: 'guardian', starts_on: null, expires_on: null, revoked_at: null };
+      const see = async (viewer: object, self: boolean) => (await listDocuments({ agency: f.officer.agency, member: { id: m, date_of_birth: born, is_minor_consent: false, safety_hold: false }, viewer, self, account: null, today: '2026-12-22', preview: true } as never)).documents.map((d) => String(d.name)).sort();
+      return { m, parent, said, plain, packet: [said, plain].map((d) => items.find((i) => i.record_id === d.id)?.state), parentSees: await see({ kind: 'helper', accountId: 'a', grant, contact }, false), memberSees: await see({ kind: 'member', memberId: m }, true) };
+    };
+    const teen = await make_('2012-05-01'); expect(teen.packet).toEqual(['hidden', 'included']); expect(teen.parentSees).toEqual(['ZZTEST nothing private.pdf']); expect(teen.memberSees).toHaveLength(2);
+    // A parent answers for a small child, so nothing is said without them.
+    const small = await make_('2020-05-01'); expect(small.packet).toEqual(['included', 'included']); expect(small.parentSees).toHaveLength(2);
+  });
+
   it('lists for a third party only the disclosures its release covers', async () => {
     const m = await person(); const release = await consent({ member_id: m, type: 'release_of_information', recipient_name: 'ZZTEST Office', categories: ['general_medical'], purpose: 'ZZTEST', signers: ['member'], signed_on: '2026-12-01', expires_on: '2027-11-30', method: 'written' });
     const { writeDisclosure } = await import('../../src/modules/compliance/disclosures.js');

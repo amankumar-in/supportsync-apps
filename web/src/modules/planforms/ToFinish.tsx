@@ -1,7 +1,7 @@
 // What is left on a form that the signed assessment filled in: what a person has to confirm, and what they still have to answer, on one page. Nothing here is on the form before somebody
 // confirms or answers it. An answered question keeps its place until the page is left, so that nothing jumps away under the hand. Precedent: Monarch's prep sheet for a tax form, where what
 // could not be placed stands on top with the choice beside it, and the form itself is another view.
-import { Button, Checkbox } from 'antd';
+import { Button, Checkbox, Space } from 'antd';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -10,7 +10,7 @@ import { Icon } from '../../ui/Icon';
 import type { ControlState, FormSuggestion, OpenBox, PlanFormView } from './api';
 import { BoxInput, clean, population, type Writing } from './FormSheet';
 
-interface Asked { key: string; kind: 'confirm' | 'ask' | 'focus' | 'restricted'; title: string; offers: FormSuggestion[]; open: OpenBox[] }
+interface Asked { key: string; kind: 'confirm' | 'ask' | 'who' | 'focus' | 'restricted'; title: string; offers: FormSuggestion[]; open: OpenBox[] }
 const boxOf = (v: PlanFormView, box: string) => v.controls.find((c) => (c.on ? `${c.name}|${c.on}` : c.name) === box);
 /** The boxes of one question: a line prints Yes and No, or a few boxes to check, under one name. */
 function linesOf(v: PlanFormView, o: OpenBox): ControlState[][] { const out = new Map<string, ControlState[]>(); for (const b of o.boxes) { const c = boxOf(v, b); if (c) out.set(c.one ?? c.name, [...(out.get(c.one ?? c.name) ?? []), c]); } return [...out.values()]; }
@@ -20,14 +20,18 @@ const titleOf = (v: PlanFormView, o: OpenBox) => { const lines = linesOf(v, o); 
 /** Everything that waits for a person, one entry for each thing to decide. */
 export function leftToFinish(v: PlanFormView): Asked[] {
   const own = v.suggestions.filter((s) => s.from === 'the assessment'); const labels = [...new Set(own.map((s) => s.label))]; const open = v.behind?.open ?? []; const focus = open.filter((o) => o.key.startsWith('population:')); const confirmed = v.suggestions.filter((s) => s.id.startsWith('population:'));
-  const closed = open.filter((o) => o.said === 'Restricted' && !focus.includes(o)); const rest = open.filter((o) => !focus.includes(o) && !closed.includes(o));
+  const closed = open.filter((o) => o.said === 'Restricted' && !focus.includes(o)); const who = open.filter((o) => o.lines && !closed.includes(o)); const rest = open.filter((o) => !focus.includes(o) && !closed.includes(o) && !who.includes(o));
   return [
     ...labels.map((label): Asked => ({ key: `confirm:${label}`, kind: 'confirm', title: label, offers: own.filter((s) => s.label === label), open: [] })),
     ...(focus.length || confirmed.length ? [{ key: 'focus', kind: 'focus' as const, title: 'Populations of focus', offers: confirmed, open: focus }] : []),
+    ...who.map((o): Asked => ({ key: `who:${o.key}`, kind: 'who', title: clean(o.ask), offers: [], open: [o] })),
     ...rest.map((o): Asked => ({ key: o.key, kind: 'ask', title: titleOf(v, o), offers: [], open: [o] })),
-    ...(closed.length ? [{ key: 'restricted', kind: 'restricted' as const, title: closed.length === 1 ? '1 restricted question' : `${closed.length} restricted questions`, offers: [], open: closed }] : []),
+    ...(closed.length ? [{ key: 'restricted', kind: 'restricted' as const, title: 'Restricted questions', offers: [], open: closed }] : []),
   ];
 }
+
+/** How many questions these are: restricted ones share an entry, and each counts. */
+export const questionsIn = (of: Asked[]) => of.reduce((n, a) => n + (a.kind === 'restricted' ? a.open.length : 1), 0);
 
 /** The lines of a question with their boxes. */
 function Inputs({ v, w, o }: { v: PlanFormView; w: Writing; o: OpenBox }) {
@@ -42,26 +46,27 @@ function Inputs({ v, w, o }: { v: PlanFormView; w: Writing; o: OpenBox }) {
       : <BoxInput key={g[0]!.key} v={v} w={w} g={g} id={`left-${g[0]!.key.replace(/\W+/g, '-')}`} label={name} />))}</div></div>)}</div>;
 }
 
-function Line({ title, said, state, act, children }: { title: string; said?: ReactNode; state?: string | null; act?: ReactNode; children?: ReactNode }) {
-  return <li className={state ? 'pf-left is-done' : 'pf-left'}><div className="pf-left-words"><b>{title}</b>{said && <p>{said}</p>}</div><div className="pf-left-do">{state && <span className="pf-left-state"><Icon name="check" size={16} />{state}</span>}{act}</div>{children && <div className="pf-left-boxes">{children}</div>}</li>;
+/** The question at the left; what is known, what to press and the way to leave it, in this order, at the right. Only a long list of boxes takes the whole width under both. */
+function Line({ title, at, said, state, input, act, children }: { title: string; /** Where it stands on the form. */ at?: ReactNode; said?: ReactNode; state?: string | null; input?: ReactNode; act?: ReactNode; children?: ReactNode }) {
+  return <li className="pf-left"><div className="pf-left-words"><b>{title}</b>{at}</div><div className="pf-left-answer">{said && <p>{said}</p>}{input}{(state || act) && <div className="pf-left-do">{state && <span className="pf-left-state"><Icon name="check" size={16} />{state}</span>}{act}</div>}</div>{children && <div className="pf-left-boxes">{children}</div>}</li>;
 }
 
 /** What was there keeps its place, what is new stands after it. */
 const merge = <T,>(was: T[], now: T[], key: (x: T) => string) => [...was.map((x) => now.find((y) => key(y) === key(x)) ?? x), ...now.filter((x) => !was.some((y) => key(y) === key(x)))];
 
 /** Nothing waits any more. */
-export const All = ({ n, see }: { n: number; /** Opens the list with only those. */ see: () => void }) => n > 0 ? <p className="pf-all is-open"><Icon name="info" size={20} /><span><b>{n === 1 ? '1 question has no answer.' : `${n} questions have no answer.`}</b> All answers from the assessment are confirmed. <button type="button" className="pf-left-page" onClick={see}>See {n === 1 ? 'it' : 'them'}</button></span></p>
+export const All = ({ n, see }: { n: number; /** Opens the list with only those. */ see: () => void }) => n > 0 ? <p className="pf-all is-open"><Icon name="info" size={20} /><span><b>The answers from the assessment are in.</b> {n === 1 ? '1 question is' : `${n} questions are`} still blank. <button type="button" className="pf-left-page" onClick={see}>See {n === 1 ? 'it' : 'them'}</button></span></p>
   : <p className="pf-all"><Icon name="ok" size={20} /><span><b>Every question has an answer.</b></span></p>;
 
 export function ToFinish({ v, w, goTo, answered: done, questions, see }: { see: () => void; v: PlanFormView; w: Writing; goTo: (control: string) => void; answered: number; questions: number }) {
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({}); const seen = useRef(new Map<string, Asked>()); const now = leftToFinish(v); const b = v.behind!;
   // A question that was asked here stays, also after its answer.
   for (const a of now) if (a.kind !== 'confirm') { const was = seen.current.get(a.key); seen.current.set(a.key, was ? { ...a, offers: merge(was.offers, a.offers, (s) => s.id), open: merge(was.open, a.open, (o) => o.key) } : a); }
-  const confirm = now.filter((a) => a.kind === 'confirm'); const order = ['focus', 'ask', 'restricted']; const ask = [...seen.current.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind));
+  const confirm = now.filter((a) => a.kind === 'confirm'); const order = ['who', 'focus', 'ask', 'restricted']; const every = [...seen.current.values()].sort((x, y) => order.indexOf(x.kind) - order.indexOf(y.kind)); const who = every.filter((a) => a.kind === 'who'); const ask = every.filter((a) => a.kind !== 'who' && a.kind !== 'restricted'); const closed = every.find((a) => a.kind === 'restricted');
   const waiting = (key: string) => b.open.some((o) => o.key === key); const answered = (o: OpenBox) => o.boxes.some((x) => { const c = boxOf(v, x); return c && (c.type === 'check' ? w.checks[c.name] : c.text); });
-  const page = (control: string, n: number) => <button type="button" className="pf-left-page" onClick={() => goTo(control)}>Page {n}</button>; const toAnswer = now.length - confirm.length;
+  const page = (control: string, n: number) => <button type="button" className="pf-left-page" onClick={() => goTo(control)}>Page {n}</button>; const whoLeft = now.filter((a) => a.kind === 'who').length; const toAnswer = now.filter((a) => a.kind === 'ask' || a.kind === 'focus').length; const still = (closed?.open ?? []).filter((o) => waiting(o.key)); const enter = Boolean(unfolded.restricted);
   const from = <p className="pf-left-from">Filled in from the <Link to={`/forms/responses/${b.id}`}>assessment{b.on ? ` signed ${formatDate(b.on)}` : ''}</Link>{b.by ? ` by ${b.by}` : ''}.</p>;
-  if (!confirm.length && !ask.length) return <div className="pf-finish">{from}<All n={questions - done} see={see} /></div>;
+  if (!confirm.length && !every.length) return <div className="pf-finish">{from}<All n={questions - done} see={see} /></div>;
   const leave = (open: OpenBox[]) => { const [first, ...others] = open.filter((o) => waiting(o.key)); if (first) w.answer({ id: `open:${first.key}` }, false, others.map((o) => `open:${o.key}`)); };
   return (
     <div className="pf-finish">
@@ -69,25 +74,32 @@ export function ToFinish({ v, w, goTo, answered: done, questions, see }: { see: 
       {now.length === 0 && <All n={questions - done} see={see} />}
       {confirm.length > 0 && <section><h3>To confirm <span className="pg-count">{confirm.length} left</span></h3><ul className="l-list">{confirm.map((a) => {
         const [first, ...others] = a.offers; const also = others.map((s) => s.id); const why = [...new Set(a.offers.map((s) => s.why).filter(Boolean))].join('. ');
-        return <Line key={a.key} title={a.title} said={<>{a.offers.map((s, i) => <span key={s.id}>{s.value} {i === others.length && page(first!.control, first!.page)}</span>)}{why && <small>{why}</small>}</>} act={w.editable && <><Button onClick={() => w.answer(first!, true, also)}>Confirm</Button><Button onClick={() => w.answer(first!, false, also)}>Dismiss</Button></>} />;
+        return <Line key={a.key} title={a.title} at={page(first!.control, first!.page)} said={<>{a.offers.filter((s, i) => a.offers.findIndex((x) => x.value === s.value) === i).map((s) => <span key={s.id}>{s.value}</span>)}{why && <small>{why}</small>}</>} input={w.editable && <Space.Compact><Button onClick={() => w.answer(first!, true, also)}>Confirm</Button><Button onClick={() => w.answer(first!, false, also)}>Dismiss</Button></Space.Compact>} />;
+      })}</ul></section>}
+      {who.length > 0 && <section><h3>{who.length === 1 ? 'Who gave this answer?' : 'Who gave these answers?'} {whoLeft > 0 && <span className="pg-count">{whoLeft} left</span>}</h3><p className="pf-left-intro">The form has a line for the member and one for their representative.</p><ul className="l-list">{who.map((a) => {
+        const o = a.open[0]!; const line = o.lines!; const has = (l: typeof line.member) => Object.entries(l.checks).every(([n, on]) => w.checks[n] === on) && Object.entries(l.text).every(([n]) => v.controls.some((c) => c.name === n && c.text)); const [m, r] = [has(line.member), has(line.rep)]; const open = waiting(o.key);
+        return <Line key={a.key} title={a.title} at={page(o.control, o.page)} said={o.said} state={open || m || r ? null : 'Left unanswered'} input={<Choose label={`Who said: ${o.ask}`} disabled={!w.editable} value={m && r ? 'both' : m ? 'member' : r ? 'rep' : null} onChange={(x) => w.answer({ id: `line:${o.key}:${x}` }, true)} options={[{ value: 'member', label: 'Member' }, { value: 'rep', label: 'Representative' }, { value: 'both', label: 'Both' }]} />} act={w.editable && open && <Button onClick={() => leave([o])}>Leave unanswered</Button>} />;
       })}</ul></section>}
       {ask.length > 0 && <section><h3>To answer {toAnswer > 0 && <span className="pg-count">{toAnswer} left</span>}</h3><ul className="l-list">{ask.map((a) => {
         const still = a.open.filter((o) => waiting(o.key)); const some = a.open.filter(answered).length;
         if (a.kind === 'focus') {
           const said = new Map<string, string[]>(); const labels = new Map<string, ControlState>(); const say = (box: string, words: string | null) => { const c = boxOf(v, box); if (!c) return; labels.set(box, c); said.set(box, [...(said.get(box) ?? []), ...(words ? [words.replace('Picked in the assessment', 'Chosen in the assessment')] : [])]); };
           for (const o of a.open) for (const x of o.boxes) say(x, o.said); for (const s of a.offers) say(s.control, 'Confirmed on the case'); const done = [...labels.values()].filter((c) => w.checks[c.name] === c.on).length;
-          return <Line key={a.key} title={a.title} said="The assessment and the case point to these. Check the ones that apply." state={still.length ? null : done ? 'Answered' : 'Left empty'} act={w.editable && still.length > 0 && <Button onClick={() => leave(a.open)}>{done ? 'Leave the rest empty' : 'Leave empty'}</Button>}>
-            <div className="pf-left-checks is-one">{[...labels].map(([box, c]) => <Checkbox key={box} disabled={!w.editable} checked={w.checks[c.name] === c.on} onChange={(e) => w.tick(c.name, e.target.checked ? c.on ?? '' : '')}><b>{population(c.label)}</b><small>{said.get(box)!.join('. ')}</small></Checkbox>)}</div>
-          </Line>;
+          return <Line key={a.key} title={a.title} said="The assessment and the case point to these. Check the ones that apply." state={still.length ? null : done ? 'Answered' : 'Left unanswered'} act={w.editable && still.length > 0 && <Button onClick={() => leave(a.open)}>{done ? 'None of the others' : 'None of these'}</Button>}
+            input={<div className="pf-left-checks is-one">{[...labels].map(([box, c]) => <Checkbox key={box} disabled={!w.editable} checked={w.checks[c.name] === c.on} onChange={(e) => w.tick(c.name, e.target.checked ? c.on ?? '' : '')}><b>{population(c.label)}</b><small>{said.get(box)!.join('. ')}</small></Checkbox>)}</div>} />;
         }
-        if (a.kind === 'restricted') return <Line key={a.key} title={a.title} said={unfolded[a.key] ? 'In the plan’s own words. Enter what the member told you or what another record says.' : 'You can’t see these answers in the assessment. A colleague who can may open this form and choose “Update from assessment”, or you can enter them yourself.'} state={still.length ? null : 'Answered'}
-          act={w.editable && !unfolded[a.key] && still.length > 0 && <><Button onClick={() => setUnfolded({ ...unfolded, [a.key]: true })}>Enter answers</Button><Button onClick={() => leave(a.open)}>{still.length > 1 ? `Leave all ${still.length} empty` : 'Leave empty'}</Button></>}>
-          {unfolded[a.key] && <div className="pf-left-closed">{a.open.map((o) => <div key={o.key} className="pf-left-each"><span>{titleOf(v, o)}{linesOf(v, o).length > 1 && linesOf(v, o).every((g) => g.length === 1 && g[0]!.type === 'check') && <small>Check all that apply</small>}</span><Inputs v={v} w={w} o={o} /></div>)}{w.editable && still.length > 0 && <div><Button onClick={() => leave(a.open)}>{still.length === a.open.length ? `Leave all ${still.length} empty` : 'Leave the rest empty'}</Button></div>}</div>}
-        </Line>;
         const o = a.open[0]!; const lines = linesOf(v, o); const long = lines.length > 5; const shown = w.editable && (!long || unfolded[a.key]); const at = b.open.find((x) => x.key === o.key) ?? o; const last = [...new Set(lines.map((g) => g[0]!.name))]; const given = last.filter((n) => w.checks[n]).length;
-        return <Line key={a.key} title={a.title} said={<><span>{o.said ? `The assessment says: ${o.said}` : 'Not answered in the assessment'} {page(at.control, at.page)}</span>{o.why && <small>{o.why}</small>}</>} state={waiting(o.key) ? null : some ? 'Answered' : 'Left empty'}
-          act={w.editable && <>{long && !shown && <Button onClick={() => setUnfolded({ ...unfolded, [a.key]: true })}>Answer</Button>}{waiting(o.key) && <Button onClick={() => leave(a.open)}>{given ? 'Leave the rest empty' : 'Leave empty'}</Button>}</>}>{shown && <Inputs v={v} w={w} o={o} />}</Line>;
+        return <Line key={a.key} title={a.title} at={page(at.control, at.page)} said={o.said ? <><span>In the assessment: {o.said}</span>{o.why && <small>{o.why}</small>}</> : <small>{o.part ? 'Partly answered in the assessment. These are still open.' : 'Not answered in the assessment'}</small>} state={waiting(o.key) ? null : some ? 'Answered' : 'Left unanswered'} input={shown && !long && <Inputs v={v} w={w} o={o} />}
+          act={w.editable && <>{long && !shown && <Button onClick={() => setUnfolded({ ...unfolded, [a.key]: true })}>Answer</Button>}{waiting(o.key) && <Button onClick={() => leave(a.open)}>{given ? 'Leave the rest unanswered' : 'Leave unanswered'}</Button>}</>}>{shown && long && <Inputs v={v} w={w} o={o} />}</Line>;
       })}</ul></section>}
+      {closed && <section><h3>{closed.title} {still.length > 0 && <span className="pg-count">{still.length} left</span>}</h3>
+        <p className="pf-left-intro">{enter ? 'Enter what the member told you or what another record says. These are the plan’s own words.' : 'You can’t see these answers in the assessment. A colleague with access can open this form and choose “Update from assessment”, or you can enter them yourself.'}</p>
+        {enter && <ul className="l-list">{closed.open.map((o) => {
+          const lines = linesOf(v, o); const several = lines.length > 1 && lines.every((g) => g.length === 1 && g[0]!.type === 'check'); const long = lines.length > 5; const shown = w.editable && <Inputs v={v} w={w} o={o} />;
+          return <Line key={o.key} title={titleOf(v, o)} at={page(o.control, o.page)} said={several && <small>Check all that apply</small>} input={!long && shown} state={waiting(o.key) ? null : answered(o) ? 'Answered' : 'Left unanswered'}>{long && shown}</Line>;
+        })}</ul>}
+        {w.editable && still.length > 0 && <div className="pf-left-do pf-left-all">{!enter && <Button onClick={() => setUnfolded({ ...unfolded, restricted: true })}>Enter answers</Button>}<Button onClick={() => leave(closed.open)}>{still.length < closed.open.length ? 'Leave the rest unanswered' : still.length > 1 ? `Leave all ${still.length} unanswered` : 'Leave unanswered'}</Button></div>}
+      </section>}
     </div>
   );
 }

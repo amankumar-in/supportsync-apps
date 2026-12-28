@@ -5,30 +5,39 @@ import { allFields, evaluateForm, HIDDEN_ANSWER, type Answers } from '../../src/
 import { ownAssessment } from '../../src/modules/clinical/own-assessment.js';
 import { fromOwnAssessment, tableFor } from '../../src/modules/planforms/from-own-assessment.js';
 import { builtInSets } from '../../src/modules/planforms/maps.js';
+import type { Table } from '../../src/modules/planforms/own-table.js';
+import { holdsPrivate } from '../../src/modules/planforms/given-alone.js';
 import * as t from '../../src/modules/planforms/own-to-form-c.js';
+import * as h from '../../src/modules/planforms/own-to-form-h.js';
 
 const form = builtInSets().flatMap((s) => s.forms).find((f) => f.sha256 === t.sha256)!; const fields = new Map(allFields(ownAssessment).map((f) => [f.key, f]));
-const key = (c: { name: string; on?: string }) => (c.on ? `${c.name}|${c.on}` : c.name); const boxes = new Map(form.controls.map((c) => [key(c), c]));
+const key = (c: { name: string; on?: string }) => (c.on ? `${c.name}|${c.on}` : c.name); const boxesOf = (x: Table) => new Map(builtInSets().flatMap((s) => s.forms).find((f) => f.sha256 === x.sha256)!.controls.map((c) => [key(c), c])); const boxes = boxesOf(t);
 const fill = (answers: Answers, seen: Answers = answers) => fromOwnAssessment(form, fields, seen, evaluateForm(ownAssessment, { visit_version: 'adult', ...answers }, { ctx: { member: { age: 44, sex_at_birth: 'F' } }, today: '2026-12-27' }), { fits: (_n, text) => (text.length > 300 ? 'Too long for the form.' : null), day: (_n, day) => day.split('-').reverse().join('/'), assessor: 'ZZTEST Clinician, LCSW', label: (c) => c.asks ?? c.label });
 const on = (r: ReturnType<typeof fill>, box: string) => r.checks[box.split('|')[0]!] === box.split('|')[1];
 
-describe('the table for Form C', () => {
+describe.each<[string, Table, string[]]>([['Form C', t, ['Check Box624|Yes', 'Date877_af_date', 'Signature876', 'Text625']], ['Form H', h, ['Date1427_af_date', 'Signature1426']]])('the table for %s', (_name, t, left) => {
+  const boxes = boxesOf(t);
   it('names only boxes of the form and answers of the assessment, each box once', () => {
     const used = new Map<string, string>(); const use = (box: string, by: string) => { expect(boxes.has(box), `${box} (${by})`).toBe(true); expect(boxes.get(box)!.fill, box).not.toBe('record'); expect(used.has(box), `${box}: ${used.get(box)} and ${by}`).toBe(false); used.set(box, by); };
     const choice = (path: string, value: string) => { const [q, row] = path.split('.') as [string, string?]; const f = fields.get(q); expect(f, q).toBeTruthy(); if (row) expect(f!.rows!.some((r) => r.key === row), path).toBe(true); const known = f!.type === 'yes_no' ? ['yes', 'no'] : f!.options!.map((o) => String(o.value)); expect(known, `${path} = ${value}`).toContain(value); };
-    for (const f of [...t.COPY, ...t.CONFIRM]) {
+    const split = (t.SPLIT?.list ?? []).flatMap((s) => [{ q: s.q, ...s.member }, { q: s.q, ...s.rep }]); for (const s of t.SPLIT?.list ?? []) for (const b of s.asked ?? []) use(b, s.q);
+    for (const f of [...t.COPY, ...t.CONFIRM, ...split]) {
       if (!f.boxes) expect(fields.has(f.q), f.q).toBe(true); for (const [v, list] of Object.entries(f.boxes ?? {})) choice(f.q, v); for (const w of f.words ?? []) choice(f.q, w);
-      for (const b of new Set(Object.values(f.boxes ?? {}).flat())) use(b, f.q); if (f.text) use(f.text, f.q); if (f.asked) use(f.asked, f.q);
+      for (const b of new Set(Object.values(f.boxes ?? {}).flat())) use(b, f.q); if (f.text) use(f.text, f.q); for (const b of f.asked ?? []) use(b, f.q);
     }
     for (const n of t.NOTHING) { use(n.box, 'nothing'); for (const [q, fine] of n.asked) for (const v of fine) choice(q, v); for (const [q, v] of n.or ?? []) choice(q, v); for (const k of n.found ?? []) expect(ownAssessment.findings!.some((f) => f.key === k || f.area === k), k).toBe(true); for (const q of n.blank ?? []) expect(fields.has(q), q).toBe(true); }
     for (const [q, list] of Object.entries(t.ONLY_IF)) { expect(fields.has(q)).toBe(true); for (const [k, v] of list) choice(k, v); }
     for (const o of t.OPEN) { o.boxes.forEach((b) => use(b, `open ${o.q}`)); for (const v of [...(o.only ?? []), ...(o.unless ?? [])]) choice(o.q, v); }
     for (const p of t.POPULATIONS) { use(p.box, 'population'); for (const k of p.found) expect(ownAssessment.findings!.some((f) => f.key === k), k).toBe(true); for (const v of p.picked) choice('eligibility_populations', v); }
     for (const d of t.DRAFTS) { use(d.box, 'draft'); for (const k of d.found ?? []) expect(ownAssessment.findings!.some((f) => f.key === k), k).toBe(true); for (const a of [...(d.areas ?? []), ...(d.rest ? [d.rest] : [])]) expect(fields.has(`${a}_next`), a).toBe(true); }
-    for (const b of [t.HOMELESS.yes, t.HOMELESS.no, t.OTHER_SERVICES.box, t.OTHER_SERVICES.text, t.OTHER_EQUIPMENT.box, t.OTHER_EQUIPMENT.text, t.EMERGENCY.who, t.EMERGENCY.relationship, ...t.GOALS.rows, t.ASSESSOR]) use(b, 'its own');
+    for (const a of t.BY_AGE ?? []) { choice(a.q, 'yes'); for (const x of a.rows) for (const b of [x.yes, x.no]) use(b, a.q); } for (const a of t.ANY ?? []) { expect(fields.get(a.q)!.rows!.length).toBeGreaterThan(0); for (const b of [...a.yes, ...a.no]) use(b, a.q); } for (const u of t.UNPICKED ?? []) { choice(u.q, u.has); choice(u.q, u.without); use(u.box, u.q); }
+    for (const name of t.ALONE ?? []) expect([...boxes.values()].some((c) => c.name === name), name).toBe(true);
+    for (const b of [t.HOMELESS.yes, t.HOMELESS.no, t.OTHER_SERVICES.box, t.OTHER_SERVICES.text, ...(t.OTHER_EQUIPMENT.box ? [t.OTHER_EQUIPMENT.box] : []), t.OTHER_EQUIPMENT.text, t.EMERGENCY.who, t.EMERGENCY.relationship, ...t.GOALS.rows, t.ASSESSOR]) use(b, 'its own');
     // What is left on the form: the record's own boxes, the question we do not ask, and the signature with its date.
-    expect([...boxes].filter(([k, c]) => !used.has(k) && c.fill !== 'record').map(([k]) => k).sort()).toEqual(['Check Box624|Yes', 'Date877_af_date', 'Signature876', 'Text625']);
+    expect([...boxes].filter(([k, c]) => !used.has(k) && c.fill !== 'record').map(([k]) => k).sort()).toEqual(left);
   });
+});
+describe('which form has a table', () => {
   it('belongs to one edition: another file is filled in by hand', () => { expect(tableFor(form)).toBe(t); expect(tableFor({ sha256: 'x' })).toBeNull(); });
 });
 
@@ -67,4 +76,33 @@ describe('what goes on the form', () => {
   it('never ticks a population of focus, and shows what speaks for one', () => { const r = fill({ home_living: 'homeless', eligibility_populations: ['homeless_adult'] }); expect(r.checks['Check Box614']).toBeUndefined(); expect(r.open.find((o) => o.key.startsWith('population:Check Box614'))!.said).toBe('Picked in the assessment. Has no home of their own'); });
   it('does not copy an answer this person may not read, and says that it is restricted', () => { const a = { use_any: 'yes', use_which: 'Alcohol' }; const r = fill(a, { use_any: HIDDEN_ANSWER, use_which: HIDDEN_ANSWER }); expect(r.checks.Group627).toBeUndefined(); expect(r.text.Text727).toBeUndefined(); expect(r.open.find((o) => o.key === 'use_any')!.said).toBe('Restricted'); expect(JSON.stringify(r)).not.toContain('Alcohol'); });
   it('leaves words open that do not fit the box', () => { const r = fill({ hospital_last_30: 'yes', hospital_reason: 'x'.repeat(301) }); expect(r.text.Text636).toBeUndefined(); expect(r.open.find((o) => o.boxes.includes('Text636'))!.why).toContain('Too long'); });
+});
+
+describe('the form for members under 21', () => {
+  const child = builtInSets().flatMap((s) => s.forms).find((f) => f.sha256 === h.sha256)!;
+  const kid = (given: Answers, age = 14) => { const answers: Answers = { visit_version: 'under_21', ...given }; return fromOwnAssessment(child, fields, answers, evaluateForm(ownAssessment, answers, { ctx: { member: { age, sex_at_birth: 'F' } }, today: '2026-12-27' }), { age, fits: () => null, day: (_n, day) => day, assessor: null, label: (c) => c.asks ?? c.label }); };
+  const offered = (r: ReturnType<typeof kid>) => r.offers.map((o) => (o.kind === 'check' ? `${o.name}|${o.value}` : o.name));
+  it('puts an answer on the line of who gave it, and asks when nobody wrote down who', () => {
+    const own = kid({ visit_answered_with: ['member'], strengths_good_at: 'Drawing' }); expect(own.text.Text1201).toBe('Drawing'); expect(own.text.Text1203).toBeUndefined(); for (const b of ['Check Box1199', 'Check Box1200']) expect(own.checks[b], b).toBe('Yes'); expect(own.checks['Check Box1202']).toBeUndefined();
+    const parent = kid({ visit_answered_with: ['mother'], strengths_good_at: 'Drawing' }); expect(parent.text.Text1203).toBe('Drawing'); expect(parent.text.Text1201).toBeUndefined();
+    for (const both of [kid({ visit_answered_with: ['member', 'mother'], strengths_good_at: 'Drawing' }), kid({ strengths_good_at: 'Drawing' })]) { expect(both.text.Text1201).toBeUndefined(); expect(both.text.Text1203).toBeUndefined(); expect(both.open.find((o) => o.key === 'strengths_good_at')).toMatchObject({ said: 'Drawing', any: true, boxes: ['Text1201', 'Text1203'] }); }
+    expect(kid({ visit_answered_with: ['member', 'mother'] }).open.some((o) => o.key === 'strengths_good_at')).toBe(false);
+    const chosen = kid({ visit_answered_with: ['member', 'mother'], strengths_good_at: 'Drawing', strengths_purpose: 'agree' }); const lines = (q: string) => chosen.open.find((o) => o.key === q)?.lines;
+    expect(lines('strengths_good_at')).toEqual({ member: { text: { Text1201: 'Drawing' }, checks: { 'Check Box1200': 'Yes' } }, rep: { text: { Text1203: 'Drawing' }, checks: { 'Check Box1202': 'Yes' } } });
+    expect(lines('strengths_purpose')).toEqual({ member: { text: {}, checks: { 'Check Box1197': 'Yes', Group6: 'Choice2' } }, rep: { text: {}, checks: { 'Check Box1198': 'Yes', Group7: 'Choice4' } } }); expect(kid({ visit_answered_with: ['member', 'mother'], strengths_purpose: 'not_sure' }).open.find((o) => o.key === 'strengths_purpose')?.lines).toBeUndefined();
+  });
+  it('has a box for a condition that the form prints on another line, and says when only some lines were answered', () => {
+    expect(kid({ conditions_child: ['breathing_condition_like_asthma', 'on_dialysis'] }).open.some((o) => o.key === 'conditions_child')).toBe(false);
+    expect(kid({ equipment_child: { nebulizer: 'use' } }).open.find((o) => o.key === 'equipment_child')).toMatchObject({ part: true }); expect(kid({}).open.find((o) => o.key === 'equipment_child')?.part).toBeUndefined();
+  });
+  it('offers the seat for the age, the summary of daily help and what was not picked, and puts none of it on the form', () => {
+    for (const [age, box] of [[1, 'Group26|Choice2'], [5, 'Group27|Choice3']] as const) { const r = kid({ safety_car_seat: 'yes' }, age); expect(offered(r)).toContain(box); expect(r.checks[box.split('|')[0]!]).toBeUndefined(); }
+    expect(offered(kid({ daily_activities: { walking: 'yes' } }))).toContain('Group30|Choice2'); const some = kid({ daily_activities: { walking: 'no' } }); expect(offered(some).some((x) => x.startsWith('Group30'))).toBe(false); expect(some.open.some((o) => o.key === 'any:daily_activities')).toBe(true);
+    expect(offered(kid({ conditions_child: ['kidney_disease_or_failure'] }))).toContain('Group16|Choice1'); expect(offered(kid({ conditions_child: ['kidney_disease_or_failure', 'on_dialysis'] }))).not.toContain('Group16|Choice1');
+  });
+  it('knows which boxes hold what was said in private, also when they were filled in by hand', () => {
+    const r = kid({ use_any: 'yes', use_cut_down: 'yes', safety_afraid: 'yes', safety_afraid_detail: 'ZZTEST words', culture_has: 'no' }); expect(r.alone).toEqual(expect.arrayContaining(['Group20', 'Group24', 'Text1279'])); expect(r.alone).not.toContain('Check Box1220');
+    expect(kid({ culture_has: 'no', member_interpreter: 'no' }).alone).toEqual([]);
+    expect(holdsPrivate(h.sha256, { text: {}, checks: { Group24: 'Choice2' } })).toBe(true); expect(holdsPrivate(h.sha256, { text: { Text1279: ' ' }, checks: { 'Check Box1220': 'Yes' } })).toBe(false); expect(holdsPrivate('another form', { checks: { X: 'Yes' }, assessment: { alone: ['X'] } })).toBe(true);
+  });
 });

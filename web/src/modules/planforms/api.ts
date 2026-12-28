@@ -19,8 +19,8 @@ export interface PlanFormView {
   form: { id: string; title: string; number: string; language: string; pages: number; purpose: string; channel: string; kind: string; hasSignature: boolean; url: string; consent: { tied: string[] } | null };
   plan: { name: string; accepted: boolean; acceptanceNote: string; retrieved: string; ackDays: number | null };
   member: { id: string; name: string; number: string } | null; referral: { id: string; number: string } | null; episode: { id: string; number: string } | null;
-  identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null;
-  /** Who the form names beside the member, or why nobody. */ named: { name: string | null; why: string | null } | null; controls: ControlState[]; progress: Array<{ page: number; questions: number; answered: number; first: string | null }>; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
+  identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null; /** It holds what a young person said in private: no parent or helper gets it. */ closed: boolean;
+  /** Who the form names beside the member, or why nobody. */ named: { name: string | null; why: string | null; fix?: { label: string; path: string } } | null; controls: ControlState[]; progress: Array<{ page: number; questions: number; answered: number; first: string | null }>; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
   final: { documentId: string; sha256: string; at: string; by: string | null; signedHow: string | null; statement: string | null; kind: 'signed' | 'attested' | null; signer: string | null; credential: string | null; signedAt: string | null } | null;
   sent: { at: string; by: string | null; via: string; reference: string | null; acknowledgeBy: string | null; late: boolean } | null;
   acknowledged: { at: string; by: string | null; reference: string | null } | null;
@@ -36,7 +36,7 @@ export interface PlanFormView {
   memberLanguage: string | null;
   /** The signed assessment that the form was filled from, with what still waits for a person's answer. */ behind: { id: string; on: string | null; by: string | null; filled: number; /** It changed after that. */ changed: boolean; open: OpenBox[] } | null; /** A signed assessment that this draft was not filled from yet. */ ready: { id: string; on: string | null } | null;
 }
-export interface OpenBox { key: string; boxes: string[]; ask: string; /** What the assessment says. */ said: string | null; why: string | null; control: string; page: number }
+export interface OpenBox { key: string; boxes: string[]; ask: string; /** What the assessment says. */ said: string | null; why: string | null; /** Some of its lines were answered. */ part?: true; /** The same answer on the member's line and on the representative's, until a person says who gave it. */ lines?: Record<'member' | 'rep', { text: Record<string, string>; checks: Record<string, string> }>; control: string; page: number }
 export interface FormOption {
   plan: string; statewide: boolean; set: string; url: string; blankKept: boolean; id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
   hash: string; mapVersion: number; requirement: 'required' | 'optional' | 'conditional' | null; requirementSource: string | null; rule: string | null; ruleProposed: boolean; ruleNote: string | null; due: string | null; dueWords: string | null; refusal: string | null; edition: 'current' | 'changed'; versions: VersionRow[];

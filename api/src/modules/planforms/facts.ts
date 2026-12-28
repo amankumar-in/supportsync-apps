@@ -183,20 +183,21 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
       order by (c.authority_verified_on is null), c.is_guardian desc nulls last, c.is_primary_contact desc nulls last, c.created_at`, [A, member.id]) : [];
   const helperFix: Fix | undefined = member ? { label: 'Open family and helpers', path: `/o/member/${member.id}?tab=relationships` } : undefined;
   const nobody = member?.is_minor_consent === true ? 'The member agreed to this care alone, so no parent or guardian is named.' : member?.safety_hold === true ? SAFETY_HOLD_WHY : null;
+  const personName = (c: Row) => `${String(c.first_name ?? '')} ${String(c.last_name ?? '')}`.trim();
   const over = (c: Row): string | null => {
     const ended = contactProblem({ id: String(c.id), member_id: String(c.member_id), is_guardian: c.is_guardian === true, may_discuss: c.may_discuss === true, may_schedule: c.may_schedule === true, may_receive_messages: c.may_receive_messages === true, may_sign: c.may_sign === true, valid_from: day(c.valid_from), valid_until: day(c.valid_until), revoked_on: day(c.revoked_on), deleted: false }, s.today);
-    return !ended ? null : ended === 'grant_not_started' ? 'This person’s authority has not started yet.' : 'This person’s authority has ended.';
+    return !ended ? null : ended === 'grant_not_started' ? `${personName(c) || 'This person'}’s authority has not started yet.` : `${personName(c) || 'This person'}’s authority has ended.`;
   };
   const noLegal = (c: Row): string | null => {
-    if (c.is_guardian !== true && c.may_sign !== true) return 'This person has no authority to act for the member on record.';
-    if (!c.authority_verified_on) return 'This person’s authority to act for the member has not been checked.';
+    const who = personName(c) || 'This person';
+    if (c.is_guardian !== true && c.may_sign !== true) return `${who} has no authority to act for the member on record.`;
+    if (!c.authority_verified_on) return `${who}’s authority to act for the member has not been checked.`;
     if (s.age !== null && s.age >= 18 && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(String(c.relationship ?? '')) && c.is_guardian !== true) return 'The member is an adult: a parent or caregiver needs documented legal authority.';
     // A power of attorney for money only names nobody for care.
     const paper = s.age !== null && s.age >= 18 ? powerProblem(c.authority_basis as string | null, c.authority_covers as string | null) : null;
     if (paper) return paper;
     return over(c);
   };
-  const personName = (c: Row) => `${String(c.first_name ?? '')} ${String(c.last_name ?? '')}`.trim();
   const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10);
   /** Their phone and email, unless they are protected: as a member of their own, or because it is the member's own protected number or address. */
   const reachOf = (c: Row) => {

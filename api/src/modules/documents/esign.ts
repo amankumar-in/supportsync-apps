@@ -28,7 +28,7 @@ import { checkIdentity, MEANINGS } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
 import { authorityFor, basisOf, emancipatedOf, helperProblem, type Authority } from './who-signs.js';
-import { childSignsToo, mayPermitOwnSud, underOwnAge } from './minor-rules.js';
+import { childSignsToo, mayPermitOwnSud, paperAloneSql, underOwnAge } from './minor-rules.js';
 import { basisFor, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
 import { ageOn } from '../portal/access.js';
 import { ascmiForms, isAscmi } from '../clinical/rules.js';
@@ -248,6 +248,7 @@ export const givesOwnConsent = (request: RequestRow, s: SignerRow) => givesConse
 /** The member's own paper about their substance use information (consents/send.ts). */
 export const ownPart2 = (request: { payload?: unknown }): boolean => (request.payload as { own_part2?: boolean } | null)?.own_part2 === true;
 
+const ALONE_PAPER = 'This document holds what the member said in private. A parent or helper cannot get it, also not to sign it.';
 /** Why this person may not sign for the member on this request, or null. */
 export async function signerProblem(ctx: Ctx, memberId: string | null, signer: { kind: string; role: SignerRole; contact_id: string | null }, both = false): Promise<string | null> {
   if (!memberId || signer.kind === 'staff' || signer.role === 'witness') return null;
@@ -363,6 +364,8 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
       if ([subject.memberId, ...files.map((f) => f.member_id)].some((m) => m && original.member_id && m !== original.member_id)) throw badRequest(`“${original.name}” belongs to another member.`);
       files.push(await signablePdf(ctx, original));
     }
+    // One paper of several would no longer say what it holds.
+    if (files.length > 1 && (await query(`select 1 from o_document d where d.agency_id = $1 and d.id = any($2::uuid[]) and ${paperAloneSql('d')} limit 1`, [ctx.agency.id, ids])).length) throw badRequest('One of these documents holds what the member said in private. Send it for signature by itself.');
     if (files.length === 1) document = files[0]!;
     else {
       const joined = await joinPdfs(await Promise.all(files.map(async (f) => ({ bytes: await readBlob(ctx.agency.id, f.sha256), id: f.id, name: f.name }))));
@@ -664,6 +667,7 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   { const why = await paymentProblem(ctx, request, signers, fields); if (why) throw badRequest(why); }
   // An editor places what is missing; it is checked again when they pass the request on.
   const edited = signers.some((s) => s.role === 'editor');
+  if (signers.some((s) => s.kind === 'helper') && (await query(`select 1 from o_document d where d.agency_id = $1 and d.id = $2 and ${paperAloneSql('d')}`, [ctx.agency.id, document.id])).length) throw badRequest(ALONE_PAPER);
   for (const signer of signers) {
     if (!edited && signs(signer.role) && !fields.some((f) => f.signer_id === signer.id && f.type === 'signature')) throw badRequest(`Place a signature box for ${signer.name}.`);
     const problem = await signerProblem(ctx, request.member_id, signer, ownPart2(request) || needsBoth(request, member as Record<string, unknown> | null, todayIn(ctx.agency.timezone)));

@@ -2,8 +2,9 @@
 // the plan's PDF. One record per form per version. The rules are in modules/planforms; records change only through it.
 import { badRequest } from '../lib/errors.js';
 import { definePicklist, defineObject } from '../platform/registry.js';
+import { holdsPrivate } from '../modules/planforms/given-alone.js';
 import { takeInternal } from '../modules/planforms/internal.js';
-import { area, date, datetime, json, num, pick, ref, text, user } from './helpers.js';
+import { area, bool, date, datetime, json, num, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
@@ -37,6 +38,8 @@ defineObject({
     num('version', 'Version', { readOnly: true, default: 1 }), pick('status', 'Status', 'plan_form_status', { default: 'draft', required: true, readOnly: true }),
     json('entries', 'Staff entries', { readOnly: true, sealed: 'whole' }), json('record_values', 'Record values', { readOnly: true, sealed: 'whole' }), text('blank_sha256', 'Blank form hash', { readOnly: true }), text('form_map_id', 'Map', { readOnly: true }), num('form_map_version', 'Map version', { readOnly: true }),
     datetime('finalized_at', 'Finalized date', { readOnly: true }), user('finalized_by', 'Finalized by', { readOnly: true }), text('attestation', 'Attestation', { readOnly: true }),
+    // Not known (a form from before this field, or one filled in outside the product) counts as yes for an assessment.
+    bool('private_answers', 'Holds answers given in private', { readOnly: true }),
     ref('final_document_id', 'Final document', 'document', { readOnly: true }), text('final_sha256', 'Final document hash', { readOnly: true }), text('signed_how', 'Signature method', { readOnly: true }),
     pick('review_status', 'Review status', 'plan_form_review', { readOnly: true }), user('review_requested_by', 'Submitted for review by', { readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }), area('unanswered_reason', 'Reason questions were left blank', { readOnly: true }),
     ref('correction_of_id', 'Corrects', 'plan_form', { readOnly: true }), area('correction_reason', 'Correction reason', { readOnly: true }),
@@ -57,8 +60,9 @@ defineObject({
   listColumns: ['number', 'form_title', 'member_id', 'version', 'status', 'final_kind', 'finalized_at', 'sent_at', 'acknowledge_by', 'acknowledged_at'],
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next) => {
+    beforeSave: (_ctx, next, existing) => {
       if (!takeInternal(next)) throw badRequest('Plan forms are completed on the form itself. Open the form to change it.');
+      if (next.entries !== undefined) next.private_answers = holdsPrivate(next.blank_sha256 ?? existing?.blank_sha256, next.entries as Parameters<typeof holdsPrivate>[1]);
     },
   },
 });

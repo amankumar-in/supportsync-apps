@@ -159,6 +159,15 @@ describe.skipIf(!url)('signature requests', () => {
       await expect(esign.sendRequest(ana, (await draft(alone)).id, { quiet: true })).resolves.toBeTruthy();
       await expect(tryHelper(alone, { authority_basis: 'Parent' })).rejects.toThrow('Only the member signs');
     });
+    it('asks no parent to sign a paper with what a member of 12 to 17 said in private, and puts it in one file with nothing', async () => {
+      const { createDocumentFromBuffer } = await import('../../src/modules/documents/files.js'); const { textToPdf } = await import('../../src/modules/documents/pdf.js'); const { internal } = await import('../../src/modules/planforms/internal.js'); const { sha256 } = await import('../../src/modules/planforms/own-to-form-h.js');
+      const paper = async (m: any) => createDocumentFromBuffer(ana, await textToPdf({ title: 'ZZTEST', body: 'ZZTEST', agencyName: 'ZZTEST' }), { name: 'ZZTEST form.pdf', mime: 'application/pdf', memberId: m.id } as never);
+      for (const [born, group, refused] of [['2012-02-01', { Group24: 'Choice2' }, true], ['2012-02-01', {}, false], ['2020-02-01', { Group24: 'Choice2' }, false]] as const) {
+        const m = await person({ date_of_birth: born }); const doc = await paper(m); const other = await paper(m); await make('plan_form', internal({ member_id: m.id, form_id: 'zztest', form_title: 'ZZTEST form', form_kind: 'assessment', blank_sha256: sha256, entries: { text: {}, checks: { ...group } }, filled_document_id: doc.id }));
+        const parent = await helperOf(m, { authority_basis: 'Parent' }); const send = async () => esign.sendRequest(ana, (await esign.createRequest(ana, { documentId: doc.id as string, memberId: m.id, signers: [parent as any] } as never)).id, { quiet: true }); const both = () => esign.createRequest(ana, { documentIds: [doc.id, other.id], memberId: m.id, signers: [signerOf(m)] } as never);
+        if (refused) { await expect(send()).rejects.toThrow('said in private'); await expect(both()).rejects.toThrow('by itself'); } else { await expect(send()).rejects.toThrow('Place a signature box'); await expect(both()).resolves.toBeTruthy(); }
+      }
+    });
     it('keeps an adult’s signature their own unless somebody has a checked, current authority', async () => {
       const m = await person();
       await expect(tryHelper(m, { authority_basis: 'Conservator' })).resolves.toBeTruthy();
