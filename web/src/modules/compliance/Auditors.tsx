@@ -25,7 +25,7 @@ export function Auditors({ adding, onAdded }: { adding: boolean; onAdded: () => 
   const names = (ids: string[]) => ids.map((id) => d?.programs.find((p) => p.id === id)?.name ?? 'Deleted program').join(', ');
   return (
     <>
-      <DataTable<Access> rowKey="id" loading={q.isLoading} dataSource={d?.accesses ?? []} opens={{ run: (a) => setPicked(a.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Access until', 'Programs']} locale={{ emptyText: q.isError ? said(q.error) : 'No outside auditors' }} columns={[
+      <DataTable<Access> rowKey="id" loading={q.isLoading} dataSource={d?.accesses ?? []} opens={{ run: (a) => setPicked(a.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Access until', 'Programs']} locale={{ emptyText: q.isError ? said(q.error) : 'No outside auditors. An approved auditor reads the chosen programs until the end date.' }} columns={[
         { title: 'Auditor', render: (_, a) => <><strong>{a.name}</strong><br />{a.organization}</> }, { title: 'Status', render: (_, a) => <Status tone={STATE[a.state][1]}>{STATE[a.state][0]}</Status> }, { title: 'Programs', render: (_, a) => names(a.program_ids) }, { title: 'Records', render: (_, a) => `${formatDate(a.from_on)} to ${formatDate(a.to_on)}` },
         { title: 'Access until', render: (_, a) => formatDate(a.ends_on) }, { title: 'Records opened', dataIndex: 'opened' }, { title: 'Last activity', render: (_, a) => formatDateTime(a.last_at) },
       ]} />

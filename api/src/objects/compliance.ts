@@ -339,7 +339,7 @@ defineObject({
     area('instructions', 'Instructions'), text('requirement_source', 'Requirement source', { placeholder: 'Contract, law or policy' }), text('evidence', 'Evidence required', { placeholder: 'Signed report, test result', help: 'What must be on file to mark it done.' }), text('standard_key', 'Standard duty', { readOnly: true }), bool('active', 'Active', { default: true }), date('last_done_on', 'Last completed', { readOnly: true }), json('completions', 'Completions', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Compliance duty', columns: 2, fields: ['name', 'area', 'frequency', 'next_due', 'assignee_id', 'remind_days', 'requirement_source', 'evidence', 'active', 'instructions', 'last_done_on'] }],
-  listColumns: ['name', 'area', 'frequency', 'next_due', 'assignee_id', 'last_done_on', 'active'], defaultSort: { field: 'next_due', dir: 'asc' }, ownAccessRule: true, rowFilter: managersOnly, writePermission: 'compliance.manage',
+  listColumns: ['name', 'next_due', 'assignee_id', 'area', 'frequency', 'last_done_on', 'active'], defaultSort: { field: 'next_due', dir: 'asc' }, ownAccessRule: true, rowFilter: managersOnly, writePermission: 'compliance.manage',
 });
 defineObject({
   key: 'policy', label: 'Policy', plural: 'Policies', group: 'compliance', icon: 'book', numberPrefix: 'POL', hidden: true, noClone: true, dateField: 'review_due',

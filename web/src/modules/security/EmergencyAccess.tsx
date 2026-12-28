@@ -103,7 +103,7 @@ export function EmergencyAccessTab() {
   return (
     <>
       <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_review', label: 'To review' }, { value: 'all', label: 'All' }]} /></div>
-      <DataTable<Use> rowKey="id" loading={isLoading} dataSource={data?.uses ?? []} opens={{ run: (u) => setPicked(u) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No emergency access' }} columns={[
+      <DataTable<Use> rowKey="id" loading={isLoading} dataSource={data?.uses ?? []} opens={{ run: (u) => setPicked(u) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No emergency access to show. A line appears when somebody opens a member outside their caseload in an emergency.' }} columns={[
         { title: 'Staff', render: (_, u) => <strong>{u.user_name}</strong> }, { title: 'Member', dataIndex: 'member_name' }, { title: 'Reason', render: (_, u) => reasonOf(u) }, { title: 'Started', render: (_, u) => formatDateTime(u.started_at) },
         { title: 'Access', render: (_, u) => (u.open ? <Tag color="gold">Open</Tag> : 'Ended') },
         { title: 'Review', render: (_, u) => { const o = u.outcome ? OUTCOME[u.outcome] : null; return o ? <Tag color={o[1]}>{o[0]}</Tag> : <>Due {formatDate(u.review_due)}</>; } },

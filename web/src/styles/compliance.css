@@ -91,3 +91,9 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-words { display: grid; gap: var(--ss-8); width: var(--ss-card); max-width: 80vw; max-height: 320px; overflow-y: auto; }
 .cp-words label { display: grid; grid-template-columns: var(--ss-cols-pair); gap: var(--ss-8); align-items: center; }
 @media (max-width: 767px) { .cp-map-row { grid-template-columns: var(--ss-cols-whole); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .cp-map-row > span:empty { display: none; } }
+
+/* The side list of a compliance view, in named groups. */
+.cp-group { display: grid; gap: var(--ss-2); }
+.cp-group + .cp-group { margin-top: var(--ss-8); }
+.cp-group > .ri-view { padding-block: var(--ss-4); }
+.cp-group > b { padding: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }

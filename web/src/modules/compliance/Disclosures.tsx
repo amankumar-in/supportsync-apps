@@ -20,15 +20,17 @@ import { useReload } from './ProgramActions';
 import { StepDialog, type Dialog } from './StepDialog';
 import type { Ask } from './types';
 
+import '../../styles/intake.css';
+
 export function DisclosuresPage() {
   const { can } = useMeta(); const navigate = useNavigate(); const [params] = useSearchParams(); const [adding, setAdding] = useState(false);
   const refused = can('compliance.manage') && can('disclosure_refusal.view'); const tab = refused && params.get('tab') === 'refused' ? 'refused' : 'log';
   return (
-    <Page>
+    <Page cards>
       <Head title="Compliance" tab="Disclosure log" status={<TestData />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/tasks?view=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
       <ViewTabs views={COMPLIANCE_VIEWS} />
       {refused && <States value={tab} options={[{ value: 'log', label: 'Disclosures' }, { value: 'refused', label: 'Refused' }]} />}
-      {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}
+      <section className="ri-main" aria-label={tab === 'log' ? 'Disclosures' : 'Refused'}>{tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}</section>
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
     </Page>
   );
