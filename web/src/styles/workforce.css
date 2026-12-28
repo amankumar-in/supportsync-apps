@@ -124,3 +124,5 @@ p.wf-figures > a.wf-figure-alert { background: var(--ss-warn-bg); }
 @media (max-width: 600px) { .wf-checks > .wf-spacer { order: 1; flex: 0 0 100%; } .wf-checks.wf-filters > .wf-search { order: 2; flex: 1 1 0; width: auto; } .wf-checks > .ant-btn-primary { order: 3; } }
 /* A phone row of the directory is the face, the name with its job and the status: a line under the face would say nothing clear. */
 @media (max-width: 600px) { .wf-directory td[data-place='under'] { display: none; } }
+/* A credential's name is the line that says what to do: on a phone it takes a second line, never dots. */
+@media (max-width: 600px) { .wf-page .ss-short tbody > tr > td[data-place='first'] .ss-row-link { white-space: normal; } }
