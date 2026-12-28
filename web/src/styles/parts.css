@@ -295,7 +295,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* A page of sections (ui/Page.tsx, Page open and Panel), after Stripe's customer page and Attio's record page: one white sheet, each section a heading with its
    quiet link and its lines, a hairline between sections. No box in the sheet, except the one tinted block that says what to do now. */
-.ss-page.pg-open { --ss-sheet: 0px; }
+.ss-page.pg-open { --ss-sheet: 0px; max-width: var(--ss-page-read); }
+.ss-page.pg-open.pg-cards { max-width: var(--ss-page); }
 .pg-open .pg-columns { gap: var(--ss-32); }
 .pg-open .pg-main, .pg-open .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-content: start; }
 .pg-panel { min-width: 0; padding-block: var(--ss-16) var(--ss-8); border-top: 1px solid var(--ss-line); }
@@ -423,8 +424,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .ss-record.pg-open > .rc-notices > * { margin-block: 0; padding-block: var(--ss-4); }
 }
 @media (max-width: 600px) { .ss-record.pg-open > .pg-head .pg-title { align-items: flex-start; } }
-/* Beside a title of two lines the star stands on the first, level with the dots. */
-@media (max-width: 600px) { :not(.rc-placed) > .pg-head .pg-title > .ant-btn { align-self: flex-start; height: var(--ss-line-title); } }
 
 /* What can harm somebody: one quiet red line in words under the facts, said once, wrapping and never cut. A press opens the details. */
 .mh-danger { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-8); width: fit-content; max-width: 100%; margin-top: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ss-bad); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }

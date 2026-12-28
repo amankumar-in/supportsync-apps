@@ -1052,12 +1052,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-short tbody > tr > td[data-place='first']:has(> .ant-table-row-expand-icon:not(.ant-table-row-expand-icon-spaced)) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
 .ss-short tbody > tr.ant-table-row-level-1 > td:is([data-place='first'], [data-place='under']) { padding-inline-start: var(--ss-16) !important; }
 .ss-short tbody > tr > td[data-place='first'] .ss-row-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* A person's name is read to its end. How the person stands goes under the name, so that the name has the whole width (after Quo's contacts, looked at on Mobbin). */
-.ss-short tbody > tr > td[data-place='first'] .ls-who .ss-row-link { white-space: normal; overflow-wrap: anywhere; }
-.ss-short tbody > tr.ant-table-row:has(.ls-who) { min-height: 64px; padding-block: 10px; align-content: center; }
-.ss-short tbody > tr.ant-table-row:has(.ls-who) > td[data-place='right'] { grid-area: 2 / 1; justify-self: start; }
-.ss-short tbody > tr.ant-table-row:has(.ls-who) > td[data-place='under'] { grid-area: 3 / 1; }
-.ss-short tbody > tr.ant-table-row:has(.ls-who) + tr.ant-table-row { border-top: 1px solid var(--ss-line); }
 .ss-short:not(.ss-choosing) tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 0; }
 .ss-short:not(.ss-choosing) tbody > tr > .ant-table-selection-column { display: none; }
 .ss-short.ss-choosing tbody > tr > .ant-table-selection-column { inset: 50% auto auto 0; translate: 0 -50%; }

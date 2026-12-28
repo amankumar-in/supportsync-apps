@@ -27,5 +27,5 @@ export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRo
   // What can harm somebody stands in the head, once; how to reach the member safely opens from there.
   const look = useLookAt(member); const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   if (!here) return <>{coverage.window}{duplicates.window}</>;
-  return <><Notice of={[...coverage.of, ...holds, ...look, duplicates.situation]} others={danger} />{coverage.window}{duplicates.window}</>;
+  return <><Notice of={[...coverage.of, ...holds, ...look, duplicates.situation]} others={danger} line />{coverage.window}{duplicates.window}</>;
 }
