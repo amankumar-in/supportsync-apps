@@ -1,7 +1,7 @@
 // Words, tags and small building blocks shared by every billing screen.
 import { chargesView, claimsView, homeView, payments } from './PaymentsFrame';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Skeleton, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -109,12 +109,13 @@ export const groupWords = (group: string | null | undefined, reason?: string | n
   return GROUPS[group] ?? group;
 };
 /** "Written down under the contract: $20.00 (CO-45)"; "Not paid by the payer: $75.00 (CO-197)". The official wording is given as a tooltip. */
-export function AdjustmentLine({ adjustment }: { adjustment: Adjustment }) {
+/** `short`: the page already says in words what the code means. */
+export function AdjustmentLine({ adjustment, short }: { adjustment: Adjustment; short?: boolean }) {
   return (
     <div className="bl-adjustment">
       <span>{groupWords(adjustment.group, adjustment.reason)}: <Money value={adjustment.amount} strong /></span>
-      <Tooltip title={adjustment.groupMeaning ?? undefined}><Tag className="bl-code">{adjustment.group}-{adjustment.reason}</Tag></Tooltip>
-      {adjustment.meaning && <span className="bl-adjustment-meaning">{adjustment.meaning}</span>}
+      <Tooltip title={adjustment.groupMeaning ?? undefined}><span className="bl-code ss-quiet">{adjustment.group}-{adjustment.reason}</span></Tooltip>
+      {!short && adjustment.meaning && <span className="bl-adjustment-meaning">{adjustment.meaning}</span>}
     </div>
   );
 }

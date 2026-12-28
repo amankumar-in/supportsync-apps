@@ -11,6 +11,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
+import { useSize } from '../../ui/size';
 import { MoreActions, Notice, Nothing, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
@@ -94,9 +95,9 @@ export function MonthClosePage() {
 }
 
 function Items({ items, closed, period, may, onAccept, onBack }: { items: Item[]; closed: boolean; period: string; may: boolean; onAccept: (i: Item) => void; onBack: (i: Item) => void }) {
-  const state = (i: Item) => (i.state === 'clear' ? <Status tone="good">Done</Status> : i.state === 'accepted' ? <Status tone="none">Accepted</Status> : i.state === 'carried' ? <Status tone="none">Previously accepted</Status> : <Status tone="warn">Open</Status>);
-  return <DataTable<Item> rowKey="key" pagination={false} dataSource={items} opens={{ to: (i) => (i.count && !closed ? WHERE[i.key] ?? null : null) }} scroll={{ x: 'max-content' }} cards={['Status', 'Open', 'From earlier months', 'Note', '']} columns={[
-    { title: 'Item', key: 'l', width: 420, render: (_, i) => <div className="bl-month-item"><b>{i.label}</b>{i.parts && i.parts.length > 0 && <span className="ss-quiet">{i.parts.map((p) => `${p.label} ${p.count}`).join(', ')}</span>}</div> },
+  const phone = useSize() === 'phone'; const state = (i: Item) => (i.state === 'clear' ? <Status tone="good">Done</Status> : i.state === 'accepted' ? <Status tone="none">Accepted</Status> : i.state === 'carried' ? <Status tone="none">Previously accepted</Status> : <Status tone="warn">{phone && i.count ? `${i.count} open` : 'Open'}</Status>);
+  return <DataTable<Item> rowKey="key" pagination={false} dataSource={items} opens={{ to: (i) => (i.count && !closed ? WHERE[i.key] ?? null : null) }} scroll={{ x: 'max-content' }} cards={['Status', ...(phone ? [] : ['Open']), 'From earlier months', 'Note', '']} columns={[
+    { title: 'Item', key: 'l', width: 420, render: (_, i) => <div className="bl-month-item"><b>{i.label}</b>{i.parts && i.parts.length > 0 && (phone ? <span className="bl-parts">{i.parts.map((p) => <span key={p.label}>{p.label}<b>{p.count}</b></span>)}</span> : <span className="ss-quiet">{i.parts.map((p) => `${p.label} ${p.count}`).join(', ')}</span>)}</div> },
     { title: 'Status', key: 's', width: 150, render: (_, i) => (closed && i.state === 'open' ? null : state(i)) }, { title: 'Open', key: 'n', align: 'right', width: 80, render: (_, i) => i.count || '' }, { title: 'From earlier months', key: 'e', align: 'right', width: 160, render: (_, i) => i.earlier || '' },
     { title: 'Note', key: 'w', width: 320, render: (_, i) => i.note && i.state !== 'clear' && <div className="bl-month-item"><span>{i.note.note}</span><span className="ss-quiet">{i.note.by}, {formatDate(i.note.at)}{i.note.period === period ? '' : `, for ${monthName(i.note.period)}`}</span></div> },
     ...(may ? [{ title: '', key: 'a', width: 110, align: 'right' as const, render: (_: unknown, i: Item) => (i.state === 'open' ? <Button size="small" onClick={() => onAccept(i)}>Accept</Button> : i.state === 'accepted' ? <Button size="small" type="text" onClick={() => onBack(i)}>Take back</Button> : null) }] : []),

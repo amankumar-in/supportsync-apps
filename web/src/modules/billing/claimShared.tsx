@@ -47,7 +47,7 @@ export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharg
   else if (fix) action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={placeOf(fix.object, fix.id, fix.field)}>{placeName(fix.object)}</Link>;
   // With each failed check: what to correct and where the check comes from (TELE-190). The person makes the change.
   const line = f.line && !f.message.startsWith(`Line ${f.line}`) ? `Service line ${f.line}. ` : ''; const c = f.code === 'rejection' ? null : correctionFor(f.code);
-  return { tone, title: f.message, why: c ? `${line}Suggested: ${c.correction} Source: ${c.source}.` : line || undefined, action };
+  return { tone, title: f.message, why: c ? `${line}${c.correction ? `Suggested: ${c.correction} ` : ''}Source: ${c.source}.` : line || undefined, action };
 }
 /** The findings as notices. What is missing from the institutional details is filled in at one place, so it is said once. */
 export function claimFindings(all: ClaimFinding[], tone: 'bad' | 'warn', o: Parameters<typeof claimFinding>[2]): Situation[] {
@@ -97,11 +97,11 @@ function Approve({ claims, onClose, onDone }: { claims: Approvable[]; onClose: (
 
 // ----- Claim status -----
 /** The way of a claim from draft to the payer's decision. A rejected claim stands at Sent; a replaced or voided one has no way to go. */
-export function ClaimStages({ claim, submission }: { claim: Claim; submission: Submission | null }) {
+export function ClaimStages({ claim, submission, decided }: { claim: Claim; submission: Submission | null; /** The payer’s decision in words. */ decided?: string }) {
   if (['voided', 'superseded'].includes(claim.status)) return null;
   const at = { draft: 0, approved: 1, submitted: 2, rejected: 2, accepted: 3, adjudicated: 4, closed: 5 }[claim.status] ?? 0; const day = (v: string | null | undefined) => (v ? formatDate(v) : undefined); const answered = submission?.answered_on ?? submission?.ack_277_at;
   return <Stages label="Claim status" at={at} items={[
     { key: 'draft', label: 'Draft', note: day(claim.created_at as string | undefined) }, { key: 'approved', label: 'Approved', note: day(claim.approved_at) }, { key: 'sent', label: claim.status === 'rejected' ? 'Rejected' : 'Submitted', note: at >= 2 ? day(claim.submitted_at) : undefined },
-    { key: 'accepted', label: 'Accepted by payer', note: at >= 3 ? day(answered) : undefined }, { key: 'decided', label: 'Decided', note: day(claim.adjudicated_at) },
+    { key: 'accepted', label: 'Accepted by payer', note: at >= 3 ? day(answered) : undefined }, { key: 'decided', label: decided ?? 'Decided', note: day(claim.adjudicated_at) },
   ]} />;
 }

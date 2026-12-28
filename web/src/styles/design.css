@@ -766,6 +766,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 @media (max-width: 600px) { .ls-view.ant-btn { flex: 0 1 auto; min-width: 0; } .ls-view > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ls-view > small { display: none; } }
 
 /* A phone row of a table whose rows open something (platform/DataTable.tsx, `short`): the name with how it stands at the right, under it the one thing to know. About 72 px. */
+.pg-cards.is-parts .ss-list-toolbar .ant-picker:not(:hover, :focus-within) { border-color: var(--ss-edge); }
 .ls-sort-slot { display: contents; }
 .ss-short tbody > tr.ant-table-row { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: var(--ss-2) var(--ss-12); min-height: 72px; padding: var(--ss-12) 0; }
 /* The small line under a name in a list: used by every area, so it stands here and not in one area's file. */

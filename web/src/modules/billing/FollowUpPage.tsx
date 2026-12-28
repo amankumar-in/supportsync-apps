@@ -95,6 +95,7 @@ function Worklist() {
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={grouped ? 'Search claims' : 'Search follow-up'} aria-label={grouped ? 'Search claims' : 'Search follow-up'} value={text} onChange={(e) => setText(e.target.value)} />
         {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}{rest.length > 0 && <MoreFilters active={restOn}>{rest}</MoreFilters>}</>}
+        <span className="ls-sort-slot" />
         {p.claim && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => update({ claim: null })}>Claim {rows[0] ? label(rows[0], 'claim_id', '') : ''}</Button>}
         {filtered && <Button type="text" onClick={() => { setText(''); update(cleared); }}>Clear</Button>}
       </div>

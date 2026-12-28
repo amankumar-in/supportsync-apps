@@ -20,19 +20,22 @@ export function States<V extends string>({ options, value, onChange, go }: { opt
   const slot = useContext(TraySlot); const [, setParams] = useSearchParams(); const shown = options.filter((o): o is State<V> => Boolean(o));
   // On a phone the tray is wider than the screen: it opens with the chosen state in sight, also after the figures arrive.
   const tray = useRef<HTMLDivElement>(null); const sizes = shown.map((o) => o.count).join();
-  useEffect(() => { const box = tray.current; const on = box?.querySelector<HTMLElement>('[aria-checked="true"]'); if (box && on && (on.offsetLeft + on.offsetWidth > box.clientWidth + box.scrollLeft || on.offsetLeft < box.scrollLeft)) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes, slot]);
+  useEffect(() => { const box = tray.current; const on = box?.querySelector<HTMLElement>('[aria-checked="true"], .is-on'); if (box && on && (on.offsetLeft + on.offsetWidth > box.clientWidth + box.scrollLeft || on.offsetLeft < box.scrollLeft)) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes, slot]);
   const leave = useLeave(); const pick = (v: V) => leave(() => { if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); });
+  // Every tile holds a figure. The states without one stand together behind the last tile, which names the chosen one.
+  const tiles = shown.filter((o) => o.count !== undefined); const quiet = shown.filter((o) => o.count === undefined); const chosen = quiet.find((o) => o.value === value);
   const drawn = shown.some((o) => o.sum !== undefined)
-    ? <div className="bl-tray" ref={tray} role="radiogroup" aria-label="Show">{shown.map((o) => (
-      <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={[!o.count && o.count !== undefined && 'is-none', o.late && o.count && 'is-late'].filter(Boolean).join(' ') || undefined} onClick={() => pick(o.value)}>
-        <span>{o.label}</span>{o.count !== undefined && <b>{formatNumber(o.count)}</b>}{o.sum !== undefined && o.sum !== null && o.count !== 0 && <small>{formatMoney(o.sum)}</small>}
+    ? <div className="bl-tray" ref={tray}><div role="radiogroup" aria-label="Show">{tiles.map((o) => (
+      <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={[!o.count && 'is-none', o.late && o.count && 'is-late'].filter(Boolean).join(' ') || undefined} onClick={() => pick(o.value)}>
+        <span>{o.label}</span><b>{formatNumber(o.count!)}</b>{o.sum !== undefined && o.sum !== null && o.count !== 0 && <small>{formatMoney(o.sum)}</small>}
       </button>))}</div>
+      {quiet.length > 0 && <Dropdown trigger={['click']} menu={{ selectedKeys: chosen ? [chosen.value] : [], items: quiet.map((o) => ({ key: o.value, label: o.label, onClick: () => pick(o.value) })) }}><button type="button" className={chosen ? 'bl-tray-more is-on' : 'bl-tray-more'}><span>{chosen?.label ?? 'More'}</span><Icon name="down" size={12} /></button></Dropdown>}</div>
     : <Pills<V> options={options} value={value} go={go} onChange={onChange} />;
   return slot ? createPortal(drawn, slot) : drawn;
 }
 
 /** The ground, the title row and the sheet. `views` with one name are a plain title. `bare`: the content brings its own sheets. */
-export function BillFrame<K extends string>({ title, views, status, about, actions, bare, children }: { title: string; views?: Array<ViewDef<K>>; status?: ReactNode; about?: ReactNode; actions?: ReactNode; bare?: boolean; children: ReactNode }) {
+export function BillFrame<K extends string>({ title, views, status, about, actions, bare, notice, children }: { title: string; views?: Array<ViewDef<K>>; status?: ReactNode; about?: ReactNode; actions?: ReactNode; bare?: boolean; /** What is in the way, over the sheet. */ notice?: ReactNode; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null); const star = useContext(TitleMark); const phone = useSize() === 'phone'; const { pathname } = useLocation(); const navigate = useNavigate(); const leave = useLeave();
   const { mine, view } = useViews(views ?? []); const first = mine[0]?.key; const to = (key: K) => (key === first ? pathname : `${pathname}?view=${key}`); const now = mine.find((v) => v.key === view);
   // A view that holds changes asks before it is left.
@@ -50,6 +53,7 @@ export function BillFrame<K extends string>({ title, views, status, about, actio
         <Head title={title} actions={actions} />
       </div>
       <div ref={setSlot} className="bl-slot" />
+      {notice}
       <TraySlot.Provider value={slot}>{bare ? children : <section className="bl-sheet-of">{children}</section>}</TraySlot.Provider>
     </Page>
   );
@@ -69,7 +73,7 @@ export function PaymentsFrame(props: { about?: ReactNode; actions?: ReactNode; c
 export type ClaimsView = 'claims' | 'batches' | 'files';
 export const CLAIM_VIEWS: Array<ViewDef<ClaimsView>> = [{ key: 'claims', label: 'Claims', may: 'claim.view' }, { key: 'batches', label: 'Batches', may: 'claim.view' }, { key: 'files', label: 'Payer files', may: 'claim.view&feature.agency_pages', off: '/billing/files' }];
 export const claimsView = (view: ClaimsView, query = '') => viewPath('/billing/claims', 'claims', view, query);
-export function ClaimsFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <BillFrame title="Claims" views={CLAIM_VIEWS} {...props} />; }
+export function ClaimsFrame(props: { notice?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <BillFrame title="Claims" views={CLAIM_VIEWS} {...props} />; }
 
 export type ChargesView = 'charges' | 'overlaps';
 export const CHARGE_VIEWS: Array<ViewDef<ChargesView>> = [{ key: 'charges', label: 'Charges', may: 'service_line.view' }, { key: 'overlaps', label: 'Program overlaps', may: 'service_line.view' }];

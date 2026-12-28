@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
+import { useSize } from '../../ui/size';
 import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Side, Sums } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBillingRefresh, useRemittance } from './data';
@@ -32,7 +33,7 @@ export function RemittancePage() {
 
 interface PostResult { posted: number; unmatched: number; held: number; denials: number; underpayments: number }
 function Detail({ d }: { d: RemittanceDetail }) {
-  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const [ask, setAsk] = useState<'hold' | 'deposit' | null>(null); const [posting, setPosting] = useState<string[] | 'all' | null>(null);
+  const phone = useSize() === 'phone'; const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const [ask, setAsk] = useState<'hold' | 'deposit' | null>(null); const [posting, setPosting] = useState<string[] | 'all' | null>(null);
   const r = d.remittance; const canPost = can('billing.post'); const waiting = waitingCount(d.lines); const held = d.lines.filter((l) => isWaiting(l) && d.proposals[l.id]?.held); const unsaid = held.filter(isOpenDifference); const ready = waiting - held.length; const left = Number(r.unposted ?? 0); const off = depositOff(r); const plb = Number(r.provider_adjustment_total ?? 0);
   const roster = r.source === 'roster'; const months = useQuery({ queryKey: ['billing', 'roster-not-paid', r.id], queryFn: () => act<{ members: NotPaid[] }>('list_roster_not_paid', { remittance_id: r.id }), enabled: roster });
   const asked = params.get('tab') ?? ''; const tab = TABS.includes(asked) ? asked : 'lines'; const setTab = (t: string) => setParams(t === 'lines' ? {} : { tab: t }, { replace: true });
@@ -64,7 +65,7 @@ function Detail({ d }: { d: RemittanceDetail }) {
           { key: 'lines', label: <>Lines{waiting ? <Count n={waiting} /> : null}</>, children: <><RemitLines remittance={r} lines={d.lines} proposals={d.proposals} canPost={canPost} onPost={setPosting} />{d.hidden > 0 && <p className="bl-under">{count(d.hidden, 'line')} outside your caseload.</p>}</> },
           { key: 'unmatched', label: <>Without a charge{d.unmatched.length ? <Count n={d.unmatched.length} /> : null}</>, children: <OpenLines lines={d.unmatched} payerId={r.payer_id} canPost={canPost} /> },
           ...(roster ? [{ key: 'not-paid', label: <>Caseload not paid{months.data?.members.length ? <Count n={months.data.members.length} /> : null}</>, children: months.error ? <LoadError error={months.error} onRetry={() => void months.refetch()} /> : !months.data ? <Skeleton active /> : months.data.members.length ? <NotPaidTable rows={months.data.members} /> : <Nothing title="Every month on the caseload is paid" /> }] : []),
-          ...(adjusts || r.source === '835' ? [{ key: 'payment', label: 'Adjustments of the payment', children: <PaymentLevel d={d} /> }] : []),
+          ...(adjusts || r.source === '835' ? [{ key: 'payment', label: phone ? 'Adjustments' : 'Adjustments of the payment', children: <PaymentLevel d={d} /> }] : []),
           ...(d.hasFile ? [{ key: 'file', label: 'File', children: <OriginalFile r={r} /> }] : []),
         ]} />
       </Columns>

@@ -39,6 +39,7 @@
 .pg-cards.is-parts > .pg-section:last-child { margin-bottom: 0; }
 .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-16); }
 .pg-cards.is-parts :is(.pg-section, .pg-block) > header { border-bottom: 0; }
+.pg-cards.is-parts > .pg-notice > :is(.pg-notice-more, .pg-notice-details) { margin-inline-start: calc(var(--ss-face) + var(--ss-16)); }
 .pg-cards.is-parts > .pg-stages { padding: var(--ss-24) var(--cd-pad); }
 .pg-sums { padding: var(--ss-20) var(--cd-pad) var(--ss-24); }
 .pg-sums > dl { display: flex; flex-wrap: wrap; gap: var(--ss-16) var(--ss-48); margin: 0; }
@@ -172,7 +173,14 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: calc(100% + var(--ss-pad) * 2); }
   .pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .bl-sheet-of, .ant-table-wrapper), .pg-cards.is-parts .pg-main > :is(.pg-section, .ant-tabs, .pg-fold), .pg-cards.is-parts .pg-side > .pg-block { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
   .pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums) { margin-bottom: var(--ss-8); } .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-8); }
-  .pg-sums > dl { gap: var(--ss-12) var(--ss-24); } .pg-sums dd { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
+  .pg-cards.is-parts { --cd-pad: var(--ss-pad); }
+  .pg-cards.is-parts > .ss-view-tabs { margin-bottom: 0; } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-nav { margin-bottom: var(--ss-8); } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: var(--ss-16); }
+  /* The name of the stage stands under its own part of the bar. */
+  .pg-sums .pg-stages li.is-here { position: relative; } .pg-sums .pg-stages li.is-here > div > span { inset: auto auto calc(var(--ss-24) * -1) 0; overflow: visible; max-width: none; white-space: nowrap; } .pg-sums .pg-stages li.is-here:last-child > div > span { inset-inline: auto 0; }
+  .pg-cards.is-parts .ss-short tbody > tr > td:is([data-place='first'], [data-place='right']) { align-self: start; }
+  .pg-cards.is-parts > .bl-sheet-of:has(> .dt-empty) { min-height: 70dvh; }
+  .pg-cards.is-parts > .pg-notice > .pg-notice-fold:not(.is-others) { padding-inline-start: calc(var(--ss-face) + var(--ss-12)); }
+  .pg-sums > dl { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-12); } .pg-sums dd { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .pg-cards .pg-panel .pg-panel, .pg-cards.is-sheet > .pg-columns .pg-panel { margin-inline: 0; }
   /* What to do now is no colored block on a small screen: the sign carries the color, the words stand in the column of all words (--rc-words) and the button is as wide as its word. */
   .pg-cards .cd-band { align-items: flex-start; gap: var(--ss-12); margin-inline: calc(var(--ss-pad) * -1); padding: var(--ss-16) var(--ss-pad); border-radius: 0; background: var(--ss-surface-raised); color: var(--ss-ink); }

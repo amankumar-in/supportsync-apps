@@ -23,4 +23,4 @@ const FIXES: Record<string, Fix> = {
   abn_missing: ['Record the signed Advance Beneficiary Notice.', 'CMS Advance Beneficiary Notice instructions'], abn_modifier_missing: ['Add the notice modifier to the line.', 'CMS Advance Beneficiary Notice instructions'],
   monthly_time_short: ['Record the rest of the month’s time, or leave the month unbilled.', PAYER], initiating_visit_missing: ['Record the initiating visit.', PAYER],
 };
-export const correctionFor = (code: string): { correction: string; source: string } => { const f = FIXES[code.split(':')[0]!]; return f ? { correction: f[0], source: f[1] } : { correction: 'Correct what the message names, then check again.', source: OWN }; };
+export const correctionFor = (code: string): { correction: string; source: string } => { const f = FIXES[code.split(':')[0]!]; return f ? { correction: f[0], source: f[1] } : { correction: '', source: OWN }; };

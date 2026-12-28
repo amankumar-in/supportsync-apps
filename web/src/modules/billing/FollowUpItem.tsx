@@ -8,6 +8,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { useSize } from '../../ui/size';
 import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Status, type Situation, Sums } from '../../ui/Page';
 import { TextDraft } from '../ai/Drafts';
 import { RecordFiles } from '../documents/files/RecordFiles';
@@ -104,6 +105,9 @@ function Item({ item }: { item: WorkItem }) {
     !waiting && !rejection && work?.contract && !work.contract.confirmed && work.ways.some((w) => w.deadline) && { tone: 'warn', title: 'The last days are not confirmed against the signed contract', action: can('payer_contract.view') && <Link className={small} to={placeOf('payer_contract', work.contract.id)}>Contract</Link> },
   ] : [];
 
+  const phone = useSize() === 'phone';
+  // A figure that says the same as the one beside it stands once: the rate goes to the facts of the claim, the balance falls away.
+  const same = (a: unknown, b: unknown) => Math.abs(Number(a ?? 0) - Number(b ?? 0)) < 0.005; const sameRate = Boolean(remit && work && same(work.expected, remit.billed));
   const log = parseLog(item.action_taken); const inPlace = canEdit && open; const words1 = pick('work_item_type', item.type) || 'Follow-up';
   const statuses = (picklist('work_item_status')?.options ?? []).filter((o) => !['resolved', 'written_off', 'appealed'].includes(o.value) || o.value === item.status).map((o) => o.value);
   const facts: Array<[ReactNode, ReactNode] | null | false | undefined> = [
@@ -118,25 +122,25 @@ function Item({ item }: { item: WorkItem }) {
   ];
   return (
     <Page cards parts>
-      <Head tab="Follow-up item" back={BACK} title={label(item, 'member_id', words1)} status={<><PickTag list="work_item_status" value={item.status} />{open && !waiting && <DueSoon date={item.deadline} />}</>}
+      <Head tab="Follow-up item" back={phone ? { ...BACK, label: 'Follow-up' } : BACK} title={label(item, 'member_id', words1)} status={<><PickTag list="work_item_status" value={item.status} />{open && !waiting && <DueSoon date={item.deadline} />}</>}
         about={<span>{words1} {item.number}, {label(item, 'payer_id', 'no payer')}, {can('claim.view') ? <Link to={paths.claim(item.claim_id)}>{label(item, 'claim_id', 'claim')}</Link> : label(item, 'claim_id', 'claim')}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={situations} />
       {!open && <p className="bl-closed">Closed{item.resolved_at ? ` ${formatDate(item.resolved_at)}` : ''}{item.outcome ? `: ${item.outcome.replace(' · ', ', ')}` : ''}{item.recovered ? <>, <Money value={item.recovered} /> recovered</> : null}</p>}
       <Sums of={[
-          ['Disputed amount', <Money key="a" value={item.amount} />, 'main'], remit && ['Billed', <Money key="b" value={remit.billed} />], remit && remit.allowed != null && ['Allowed', <Money key="l" value={remit.allowed} />], work && ['Paid', <Money key="p" value={work.paid} />], work && work.expected > 0 && ['Contract rate', <Money key="e" value={work.expected} />],
-          work && work.writtenOff > 0 && ['Written off', <Money key="w" value={work.writtenOff} />], work && ['Balance', <Money key="o" value={work.balance} />], (item.overturned ?? 0) > 0 && ['Overturned', <Money key="t" value={item.overturned} />],
+          ['Disputed amount', <Money key="a" value={item.amount} />, 'main'], remit && ['Billed', <Money key="b" value={remit.billed} />], remit && remit.allowed != null && ['Allowed', <Money key="l" value={remit.allowed} />], work && ['Paid', <Money key="p" value={work.paid} />], !sameRate && work && work.expected > 0 && ['Contract rate', <Money key="e" value={work.expected} />],
+          work && work.writtenOff > 0 && ['Written off', <Money key="w" value={work.writtenOff} />], work && !same(work.balance, item.amount) && ['Balance', <Money key="o" value={work.balance} />], (item.overturned ?? 0) > 0 && ['Overturned', <Money key="t" value={item.overturned} />],
       ]} />
       <Columns side={<>
         <Side title="Work"><Facts items={facts} /></Side>
         <Side title="Claim"><Facts items={[
           item.member_id && ['Member', <Link key="m" to={paths.record('member', item.member_id)}>{label(item, 'member_id', 'Member')}</Link>],
           claim && ['Status', <ClaimStatus key="s" claim={claim} />], claim?.payer_claim_number && ['Payer claim number', <span key="n" className="bl-code">{claim.payer_claim_number}</span>], charge && ['Service', <Link key="c" to={placeOf('service_line', charge.id)}><Service row={charge} short inline /></Link>], charge && ['Service date', formatDate(charge.service_date)],
-          remit && ['Remittance', <Link key="r" to={paths.remittance(remit.remittance_id)}>{label(remit, 'remittance_id', 'Remittance')}</Link>], ['Received', <span key="d" className="bl-row">{formatDate(item.received_on) || 'Not recorded'}{open && <AgeTag since={item.received_on} />}</span>],
+          sameRate && work && work.expected > 0 && ['Contract rate', <Money key="e" value={work.expected} />], remit && ['Remittance', <Link key="r" to={paths.remittance(remit.remittance_id)}>{label(remit, 'remittance_id', 'Remittance')}</Link>], ['Received', <span key="d" className="bl-row">{formatDate(item.received_on) || 'Not recorded'}{open && <AgeTag since={item.received_on} />}</span>],
         ]} />{claimQuery.error ? <LoadError error={claimQuery.error} onRetry={() => void claimQuery.refetch()} title="Could not load the claim" /> : null}</Side>
       </>}>
         {workQuery.error ? <LoadError error={workQuery.error} onRetry={() => void workQuery.refetch()} title="Couldn’t load the next actions" /> : !work ? <Skeleton active paragraph={{ rows: 4 }} /> : <>
-          {open && !waiting && !rejection && !settled && work.ways.length > 0 && <Ways work={work} fault={fault && onClaim ? fault.label : null} canSetup={can('payer_contract.view')} />}
+          {open && !waiting && !rejection && !settled && work.ways.length > 0 && <Ways work={work} shown={item.deadline} fault={fault && onClaim ? fault.label : null} canSetup={can('payer_contract.view')} />}
           {work.steps.length > 0 && <Sent steps={work.steps} canEdit={canEdit && open} onAck={setAck} />}
         </>}
         {(remit?.adjustments ?? []).length > 0 && <Section title="Remittance details">{remit!.adjustments!.map((a, i) => <AdjustmentLine key={i} adjustment={a} />)}</Section>}
@@ -160,13 +164,13 @@ function Item({ item }: { item: WorkItem }) {
 }
 
 /** Each way forward with the last day the contract gives it. */
-function Ways({ work, fault, canSetup }: { work: FollowUpWork; fault: string | null; canSetup: boolean }) {
+function Ways({ work, shown, fault, canSetup }: { work: FollowUpWork; /** The deadline whose days left stand beside the name. */ shown?: string | null; fault: string | null; canSetup: boolean }) {
   const missing = work.ways.some((w) => w.state === 'no_rule');
   return (
     <Section title="Resolution options">
       <DataTable<Way> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="key" pagination={false} dataSource={work.ways} cards={['Deadline', 'Deadline rule']} columns={[
         { title: 'Option', key: 'w', render: (_, w) => <><b>{w.label}</b>{w.key === 'correct' && fault && <span className="bl-under">Check: {fault}</span>}</> },
-        { title: 'Deadline', key: 'd', render: (_, w) => (w.state === 'no_rule' ? <Status tone="none">No rule on file</Status> : <DeadlineTag date={w.deadline} warnDays={14} />) },
+        { title: 'Deadline', key: 'd', render: (_, w) => (w.state === 'no_rule' ? <Status tone="none">No rule on file</Status> : w.deadline && w.deadline === shown && w.state !== 'past' ? formatDate(w.deadline) : <DeadlineTag date={w.deadline} warnDays={14} />) },
         { title: 'Deadline rule', key: 'b', render: (_, w) => <span className="bl-needs">{w.state === 'no_rule' && work.contract ? null : w.basis}</span> },
       ]} />
       {missing && <p className="ss-quiet">{work.contract && canSetup ? <>Add missing deadline rules to the <Link to={placeOf('payer_contract', work.contract.id)}>contract</Link>.</> : 'An administrator adds missing deadline rules to the contract.'}</p>}
