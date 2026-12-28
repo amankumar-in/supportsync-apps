@@ -30,7 +30,7 @@ registerRecordExtras('plan_requirement', (record, _def, can) => ({ tabs: can('co
 registerRecordExtras('disclosure', (record) => ({ actions: <DisclosureActions record={record} />, banner: <DisclosureNotice record={record} /> }));
 registerListColumn('retention_rule', { title: 'Counted from and source', last: true, wide: true, useValues: useRetentionBasis });
 registerListColumn('access_review', { title: 'Where it stands', optional: true, useValues: useReviewState });
-registerListColumn('disclosure', { title: 'Information and legal basis', last: true, wide: true, useValues: useEntryStates });
+registerListColumn('disclosure', { title: 'Information and legal basis', last: true, useValues: useEntryStates });
 for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request', 'compliance_duty']) registerListColumn(register, { title: 'Time left', optional: true, useValues: useTimeLeft });
 for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action', 'corrective_plan']) registerListViews(register, [{ id: 'overdue', name: 'Overdue', config: { filters: [{ field: 'overdue', op: 'eq', value: true }], sort: [{ field: 'next_due_on', dir: 'asc' }] } }]);
 registerListAction('privacy_incident', () => <LogAttempts />);

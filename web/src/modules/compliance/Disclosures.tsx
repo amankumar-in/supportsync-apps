@@ -27,7 +27,7 @@ export function DisclosuresPage() {
     <>
       <ComplianceFrame at="disclosures" actions={<>{can('report_release.view') && (phone ? <MoreActions items={[{ key: 'releases', label: 'Report releases', onClick: () => void navigate('/tasks?view=releases') }]} /> : <Button onClick={() => navigate('/tasks?view=releases')}>Report releases</Button>)}{can('disclosure.create') && <NewButton words="Log disclosure" onClick={() => setAdding(true)} />}</>}>
         {refused && <States value={tab} options={[{ value: 'log', label: 'Disclosures' }, { value: 'refused', label: 'Refused' }]} />}
-        {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate without={['categories', 'legal_basis', 'purpose', ...(phone ? ['disclosed_at', 'recipient_name'] : [])]} /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate onPhone={['member_id', 'recipient_name', 'tried_at', 'reason']} />}
+        {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate without={['categories', 'legal_basis', 'purpose', 'disclosed_by', ...(phone ? ['disclosed_at', 'recipient_name'] : [])]} /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate onPhone={['member_id', 'recipient_name', 'tried_at', 'reason']} />}
       </ComplianceFrame>
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
     </>
@@ -78,11 +78,11 @@ export function useEntryStates(ids: string[]) {
     const state = r.voided || newer?.voided ? <span className="cp-replaced"><Status tone="none">Entered in error</Status></span> : newer ? <span className="cp-replaced"><Status tone="none">Replaced</Status></span>
       : (day(r.suspended_until) ?? '') >= agencyToday() ? <Status tone="warn">Not shown to member</Status> : r.corrects_id ? <Status tone="none">Correction</Status> : null;
     const shared = ((r.categories as string[] | null) ?? []).map((v) => option('disclosure_category', v)?.label ?? v).join(', ') || 'Not recorded';
-    const basis = option('disclosure_basis', r.legal_basis)?.label;
+    const basis = option('disclosure_basis', r.legal_basis)?.label; const by = r._labels?.disclosed_by;
     return (
       <span className="cp-stack">
         {phone && <span>{String(r.recipient_name ?? '')}, {formatDate(r.disclosed_at)}</span>}
-        <span>{shared}</span>{basis && <small>{basis}</small>}{state}
+        <span>{shared}</span>{basis && <small>{basis}</small>}{by && <small>Disclosed by {by}</small>}{state}
       </span>
     );
   };

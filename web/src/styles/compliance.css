@@ -109,3 +109,4 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-figures dt { color: var(--ant-color-text-secondary); }
 .cp-figures dd { margin: 0; text-align: right; }
 .cp-page .ss-stack .cp-stack > * { overflow: visible; white-space: normal; }
+.cp-page .ss-stack td[data-place='act'] > .ant-btn { margin-inline-start: calc(-1 * var(--ss-8)); }
