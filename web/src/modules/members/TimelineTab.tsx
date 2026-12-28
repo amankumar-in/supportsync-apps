@@ -86,3 +86,22 @@ export function TimelineTab({ member }: { member: RecordRow }) {
     </div>
   );
 }
+
+/** What happened last, in plain words and without the small changes between: started, finished, booked, written. The whole story with every change is under "See all". */
+const TOLD = 'referral,episode,form_response,care_plan,calendar_event,note,outreach_attempt,authorization,document,consent,coverage,transition_event,referral_out';
+const BEGAN: Record<string, string> = { referral: 'Referral received', episode: 'Case opened', note: 'Note written', care_plan: 'Care plan started', coverage: 'Coverage added', authorization: 'Authorization added', outreach_attempt: 'Contact logged' };
+const AFTER: Record<string, string> = { form_response: ' started', calendar_event: ' booked', document: ' added', consent: ' recorded' };
+function plain(e: Entry): string | null {
+  const own = (e.recordLabel ?? '').replace(/^[A-Z]{1,4}-\d+\s*,?\s*/, '').trim(); const name = own || e.objectLabel;
+  if (e.action === 'create') return BEGAN[e.object] ?? `${name}${AFTER[e.object] ?? ' added'}`;
+  const moved = /(?:Status|Stage|Result): (?:.+? to )?([^,.]+)/.exec(e.summary ?? '')?.[1]?.trim(); if (!moved) return null;
+  return `${e.object === 'episode' ? 'Case' : ['referral', 'note', 'care_plan', 'authorization', 'coverage'].includes(e.object) ? e.objectLabel : name}: ${moved.toLowerCase()}`;
+}
+export function LastEvents({ member }: { member: RecordRow }) {
+  const q = useQuery({ queryKey: ['member-timeline', member.id, 'last'], queryFn: () => api<{ entries: Entry[] }>(`/api/members/${member.id}/timeline?objects=${TOLD}`) });
+  if (q.isPending) return <Skeleton active paragraph={{ rows: 5 }} />; if (q.error) return <Nothing title="The history could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
+  const seen = new Set<string>(); const told = q.data.entries.map((e) => ({ e, words: plain(e) })).filter((x) => { if (!x.words || seen.has(`${x.e.recordId}${x.words}`)) return false; seen.add(`${x.e.recordId}${x.words}`); return true; }).slice(0, 6);
+  if (!told.length) return <p className="mb-none">Nothing happened yet.</p>;
+  const months = told.reduce<Array<{ title: string; of: typeof told }>>((all, x) => { const title = zoned(x.e.at).format('MMMM YYYY'); const last = all.at(-1); if (last?.title === title) last.of.push(x); else all.push({ title, of: [x] }); return all; }, []);
+  return <>{months.map((m) => <section key={m.title} className="mpp-part"><h3>{m.title}</h3><Rows label={m.title} items={m.of.map(({ e, words }) => ({ key: e.id, icon: ICON[e.object] ?? 'file', title: words, note: e.userName ?? undefined, end: zoned(e.at).format('MMM D'), to: recordPath(e.object, e.recordId) }))} /></section>)}</>;
+}

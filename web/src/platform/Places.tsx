@@ -49,6 +49,11 @@ export const useOpenPlaces = () => useContext(OpenPlaces);
 const Beside = createContext<ReactNode>(null);
 export const useBeside = () => useContext(Beside);
 
+/** The parts of the place that is open, for a place whose first part leads to the others itself (`leads` in its layout). */
+export interface PartLink { key: string; label: ReactNode; to: string }
+const Parts = createContext<PartLink[]>([]);
+export const useParts = () => useContext(Parts);
+
 /** A list that goes on under the edge of its sheet shows half of a row there, so that nobody takes the edge for its end. */
 function HalfRow({ children }: { children: ReactNode }) {
   const el = useRef<HTMLDivElement>(null);
@@ -113,17 +118,17 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
   const small = useSize() === 'phone'; const label = alone && !shut ? alone.label : seen.label; const line = { place: label, first: first && !alone, sheet, onSheet: setSheet };
   const whole = <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>{!ownTop && <Icon name={seen.icon ?? 'file'} size={20} />}<strong>{seen.label}</strong>{!shut && !ownTop && <State s={states[place.key]} />}<span>{!ownTop && <small>{shut ? 'All places' : `${where} of ${places.length}`}</small>}<Icon name="down" size={12} /></span></button>;
   const main = (
-    <Doing value={slot}>
+    <Parts value={rest.map((i) => ({ key: i.key, label: i.label, to: href(place, i.key) }))}><Doing value={slot}>
       <div className={alone && !shut ? 'plc-main is-alone' : 'plc-main'}>
         <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
           <h2 ref={title} tabIndex={-1}>{label}</h2>
           {!alone && !first && !shut && !(ownTop && small) && <PlaceHelp object={object} place={place.key} />}
           <div ref={setSlot} className={signs && !ownTop ? 'plc-do is-signs' : 'plc-do'} />
         </header>
-        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
+        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length > 0 && !place.leads && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
         {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
       </div>
-    </Doing>
+    </Doing></Parts>
   );
   const drawer = phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={ownTop && small ? MENU : name} open={open} onClose={() => setOpen(false)}>
     <HalfRow>{list}</HalfRow>

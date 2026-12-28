@@ -49,6 +49,13 @@
 .mo aside .pg-facts > div { grid-template-columns: var(--ss-cols-label-value); padding-block: var(--ss-control-step); border-top: 0; }
 .mo aside .pg-facts dt { color: var(--ant-color-text-secondary); font-size: inherit; }
 .mo aside .pg-facts dd { font-weight: var(--ss-weight-medium); text-align: start; }
+/* The facts of a place: the name at the left, what is on file beside it, what goes with it small under it. */
+.mp-facts > div, .mo aside .mp-facts > div { grid-template-columns: var(--ss-cols-label-value); gap: var(--ss-12) var(--ss-24); padding-block: var(--ss-8); border-top: 0; }
+.mp-facts dt { color: var(--ant-color-text-secondary); font-size: inherit; }
+.mp-facts dd { text-align: start; }
+.mp-facts dd > small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
+.mp-none { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
+.mp-facts ~ .mb-acts { padding-top: var(--ss-12); }
 .rc-placed .pg-facts dd a { color: inherit; }
 .rc-placed .pg-facts dd a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rc-placed .pg-facts dd.is-late, .rc-placed .pg-facts dd .is-late { color: var(--ss-bad); }

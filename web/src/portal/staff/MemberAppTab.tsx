@@ -113,6 +113,14 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
     // Once for each task asked about.
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "Invite" on Details and family opens the window here (?add=invite).
+  const mayAsk = Boolean(q.data && editable && !q.data.account && q.data.member.has_date_of_birth && q.data.member.old_enough);
+  useEffect(() => {
+    if (params.get('add') !== 'invite' || !q.data) return;
+    if (mayAsk) { setLink(null); open({ kind: 'invite', name: q.data.member.name }); }
+    setParams((p) => { p.delete('add'); return p; }, { replace: true });
+  }, [params, mayAsk]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (q.error || !q.data) return <Panel title="Member website"><Nothing title="The member website could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Panel>;
   const d = q.data;

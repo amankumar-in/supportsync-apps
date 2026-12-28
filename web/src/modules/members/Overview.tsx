@@ -140,7 +140,7 @@ function ToKnow({ member, crisis }: { member: RecordRow; crisis: boolean }) {
     Boolean(chart) && ['Allergies', at(allergyLine(chart), 'health'), real], Boolean(chart) && ['Medicines', at(medicineLine(chart), 'medicines')],
     Boolean(d) && ['Last contact', on ? at(`${on === d!.today ? 'Today' : day(on)}${kind ? `, ${kind}` : ''}`, 'calls') : 'None yet'],
     ep?.stage === 'outreach' && !phone && ['Tries', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}${ep.outreach_period ? `, until ${day(ep.outreach_period.ends)}` : ''}`],
-    !phone && Boolean(plan) && ['Health plan', at(plan, 'coverage')], !phone && Boolean(d) && ['Care manager', at(manager ? personName(manager) : 'Nobody yet', 'person', ep ? 'care-team' : undefined)],
+    !phone && Boolean(plan) && ['Health plan', at(plan, 'coverage')], !phone && Boolean(d) && ['Care manager', at(manager ? personName(manager) : 'Nobody yet', 'person', ep ? undefined : undefined)],
   ];
   return <Panel title={crisis ? 'Before you call' : 'At a glance'}><dl className="pg-facts">{facts.filter((x): x is [string, ReactNode, boolean?] => Boolean(x)).map(([k, v, bad]) => <div key={k}><dt>{k}</dt><dd className={bad ? 'is-late' : undefined}>{v}</dd></div>)}</dl></Panel>;
 }

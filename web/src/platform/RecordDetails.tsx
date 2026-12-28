@@ -8,7 +8,6 @@ import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { usePreference } from '../lib/preference';
 import { useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
-import { REACH, REACH_FIRST } from '../lib/member-reach';
 import { Icon } from '../ui/Icon';
 import { Said } from '../ui/ListBar';
 import { Panel } from '../ui/Page';
@@ -123,14 +122,14 @@ export function FieldGroups({ def, record, groups, canEdit, onOwner, always = []
 }
 
 /** All fields of a record that stands on one of its places (platform/Places.tsx), as one card: the filled ones by group, and the empty ones behind "Add more details", with a search, because there are many. */
-function PlacedDetails({ def, record, said, offered, canEdit, onOwner }: { def: ObjectDef; record: RecordRow; said: string[]; /** Empty ones that another card of the place offers to fill in. */ offered: string[]; canEdit: boolean; onOwner: () => void }) {
+function PlacedDetails({ def, record, said, canEdit, onOwner }: { def: ObjectDef; record: RecordRow; said: string[]; canEdit: boolean; onOwner: () => void }) {
   const { can } = useMeta(); const [more, setMore] = useState(false); const [q, setQ] = useState(''); const want = q.trim().toLowerCase();
   const all: FieldGroup[] = sectionsOf(def, record, can).map((s) => ({ key: s.key, label: s.label, fields: s.fields })); const groups = all.map((g) => ({ ...g, fields: g.fields.filter((f) => !said.includes(f.key)) }));
-  const may = canEdit ? editableFields(def, false) : new Map<string, FieldDef>(); const empty = all.map((g) => ({ ...g, fields: g.fields.filter((f) => !isFilled(record, f, def.kept) && may.has(f.key) && !offered.includes(f.key)) })).filter((g) => g.fields.length);
+  const may = canEdit ? editableFields(def, false) : new Map<string, FieldDef>(); const empty = all.map((g) => ({ ...g, fields: g.fields.filter((f) => !isFilled(record, f, def.kept) && may.has(f.key)) })).filter((g) => g.fields.length);
   const found = want ? empty.map((g) => ({ ...g, fields: g.fields.filter((f) => `${f.label} ${String(g.label)}`.toLowerCase().includes(want)) })).filter((g) => g.fields.length) : empty; const n = empty.reduce((t, g) => t + g.fields.length, 0);
   return (
     <div className="plc-stack">
-      <Panel title="All other details">
+      <Panel>
         <FieldGroups def={def} record={record} groups={groups} canEdit={canEdit} onOwner={onOwner} />
         <Stamps record={record} />
       </Panel>
@@ -145,8 +144,8 @@ function PlacedDetails({ def, record, said, offered, canEdit, onOwner }: { def: 
 
 /** `beside`: the narrow column of a record page, where the label stands beside its value and when the record was made is under the page's menu. */
 export function RecordDetails(props: { def: ObjectDef; record: RecordRow; said?: string[]; canEdit: boolean; onOwner: () => void; beside?: boolean }) {
-  // On a place of a person: cards, and without what the first card of that place says already (modules/members/Reach.tsx).
-  const placed = useInPlace(); if (placed && !props.beside) return <PlacedDetails def={props.def} record={props.record} said={[...(props.said ?? []), ...(props.def.key === 'member' ? REACH : [])]} offered={props.def.key === 'member' ? REACH_FIRST : []} canEdit={props.canEdit} onOwner={props.onOwner} />;
+  // On a place of a person: every field, filled or not. The place itself says the few that count (modules/members/Reach.tsx, PersonPlace.tsx, StoryPlace.tsx).
+  const placed = useInPlace(); if (placed && !props.beside) return <PlacedDetails def={props.def} record={props.record} said={props.def.key === 'member' ? [] : props.said ?? []} canEdit={props.canEdit} onOwner={props.onOwner} />;
   return <Details {...props} />;
 }
 function Details({ def, record, said = [], canEdit, onOwner, beside }: { def: ObjectDef; record: RecordRow; said?: string[]; canEdit: boolean; onOwner: () => void; beside?: boolean }) {

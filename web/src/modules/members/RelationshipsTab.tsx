@@ -1,5 +1,5 @@
 // The people around a member, each written once: household, family and helpers with what staff may tell them, supports from
-// outside, and members this person is a helper for (MEMB-049, 050, 066, 025). Over them how to reach the member, under them their other addresses.
+// outside, and members this person is a helper for (MEMB-049, 050, 066, 025). Their other addresses follow when there are any.
 // Precedents: Epic family and support view; looked at on Mobbin on 2026-12-28: Gusto (a person's emergency contacts), Deel (dependents as rows).
 import { CallCareTeam, type TeamContact } from '../clinical/CareTeamContact';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,13 +15,10 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
-import { PlaceActions } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
 import { Rows, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Panel, Status } from '../../ui/Page';
-import { Term } from '../help/PlaceHelp';
-import { Reach } from './Reach';
 import '../../styles/member-papers.css';
 
 interface Person {
@@ -36,13 +33,16 @@ interface Around {
 
 const useRelationships = (memberId: string) => useQuery({ queryKey: ['relationships', memberId], queryFn: () => api<Around>('/api/actions/list_member_relationships', { json: { member_id: memberId } }) });
 
-/** Whether staff may talk with them is the line that counts: in words, red when they may not. The state at the end is the website access. The two are separate. */
-const personRow = (p: Person, release: string | null): RowItem => ({
-  key: p.id, face: p.name, to: `/o/member_contact/${p.id}`, title: <>{p.name}{p.relationship && <span className="mpp-kin">{p.relationship}</span>}</>,
-  note: <>{p.told && <span className={p.told.basis === 'none' ? 'mpp-line is-stop' : 'mpp-line'}>{p.told.words}</span>}{p.tags.length > 0 && <span className="mpp-line">{p.tags.join(', ')}</span>}{p.outsideHold && <span className="mpp-line">Not covered by the safety hold{typeof p.outsideHold === 'string' ? `: ${p.outsideHold}` : ''}</span>}</>,
-  end: p.access === 'on' ? <Status tone="good">Website access</Status> : p.access === 'waiting' ? <Status tone="warn">Website access waiting</Status> : undefined,
-  actions: (p.phone || p.memberId || (release && p.told?.basis === 'none')) ? <>{p.phone && <Button size="small" href={`tel:${p.phone}`} icon={<Icon name="phone" />}>{formatPhone(p.phone)}</Button>}{(p.memberId || (release && p.told?.basis === 'none')) && <MoreActions label={`More about ${p.name}`} items={[...(release && p.told?.basis === 'none' ? [{ key: 'release', label: <Link to={release}>Ask the member for a release</Link> }] : []), ...(p.memberId ? [{ key: 'member', label: <Link to={`/o/member/${p.memberId}`}>Their member record</Link> }] : [])]} />}</> : undefined,
-});
+/** Whether staff may talk with them stands on every line, also when they may not, then in red. Why, and until when, stands on the person's own page. */
+const heard = (p: Person) => { if (!p.told) return null; const yes = p.told.basis === 'consent' || p.told.basis === 'authority'; return yes ? 'May hear about care' : <span className="is-stop">{`May not hear about care${/May make appointments/.test(p.told.words) ? ', may make appointments' : ''}`}</span>; };
+const personRow = (p: Person, release: string | null): RowItem => {
+  const who = [p.relationship, ...p.tags.map((t) => t.charAt(0).toLowerCase() + t.slice(1)), p.household && 'lives with them'].filter(Boolean).join(', '); const more = [...(release && p.told?.basis === 'none' ? [{ key: 'release', label: <Link to={release}>Ask the member for a release</Link> }] : []), ...(p.memberId ? [{ key: 'member', label: <Link to={`/o/member/${p.memberId}`}>Their member record</Link> }] : [])];
+  return {
+    key: p.id, face: p.name, to: `/o/member_contact/${p.id}`, title: p.name,
+    note: <>{who && <span className="mpp-line">{who.charAt(0).toUpperCase() + who.slice(1)}</span>}<span className="mpp-line">{heard(p)}</span>{p.outsideHold && <span className="mpp-line">Not covered by the safety hold{typeof p.outsideHold === 'string' ? `: ${p.outsideHold}` : ''}</span>}{p.access && <span className="mpp-line">{p.access === 'on' ? 'Uses the member website' : 'Invited to the member website'}</span>}</>,
+    actions: (p.phone || more.length > 0) ? <>{more.length > 0 && <MoreActions label={`More about ${p.name}`} items={more} />}{p.phone && <Button shape="circle" href={`tel:${p.phone}`} aria-label={`Call ${p.name}, ${formatPhone(p.phone)}`} icon={<Icon name="phone" />} />}</> : undefined,
+  };
+};
 
 /** A member who answers for their own bills: their name, numbers and address, filled in to be checked and saved (MEMB-047). */
 const ownDetails = (m: RecordRow) => ({ member_id: m.id, is_guarantor: true, is_primary_guarantor: true,
@@ -75,22 +75,19 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
     ...(mayAdd ? [{ key: 'self', label: 'Add the member as guarantor', onClick: () => setAdding('self') }] : []),
     ...(can('member_address.create') ? [{ key: 'address', label: 'Add another address', onClick: askAddress }] : []),
   ];
-  const d = q.data; const household = d?.people.filter((p) => p.household) ?? []; const others = d?.people.filter((p) => !p.household) ?? []; const called = String(member.preferred_name || member.first_name || 'This member');
+  const d = q.data; const called = String(member.preferred_name || member.first_name || 'This member');
   // Somebody staff may not talk with: a signed release changes that, and it is asked for on Documents.
   const release = can('consent.create') ? `${memberAddress(String(member.id), 'documents')}&add=consent` : null;
-  const part = (title: string, items: RowItem[], alone?: boolean) => items.length > 0 && <div className="mpp-part">{!alone && <h3>{title}</h3>}<Rows label={title} items={items} /></div>; const nobody = d && d.people.length + d.outside.length + d.helperFor.length === 0;
+  const part = (title: string, items: RowItem[]) => items.length > 0 && <div className="mpp-part"><h3>{title}</h3><Rows label={title} items={items} /></div>;
   const relationship = (label: string) => <Form.Item name="relationship" label={label} rules={[{ required: true, message: `${label} is required.` }]}><PicklistInput picklist="relationship" /></Form.Item>;
   return (
-    <div className="plc-stack">
-      <PlaceActions>{mayAdd && <Button type="primary" icon={<Icon name="plus" />} onClick={askPerson}>Add person</Button>}<MoreActions items={more} label="More ways to add" /></PlaceActions>
-      <Reach member={member} />
-      <Panel className="mpp-rows" title="Family and helpers" count={d ? d.people.length || undefined : undefined} extra={d && d.people.length > 0 && <Term of="maytell">Who may we talk with?</Term>}>
-        {q.isPending ? <Skeleton active paragraph={{ rows: 3 }} /> : q.error || !d ? <Nothing title="Family and helpers could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : nobody ? <Nothing title={`Nobody is on file who helps ${called}, or who to call in an emergency.`} /> : (
+    <>
+      <Panel className="mpp-rows" title="Family and friends" extra={<>{mayAdd && <Button type="link" onClick={askPerson}>Add person</Button>}{more.length > 0 && <MoreActions items={more} label="More ways to add" />}</>}>
+        {q.isPending ? <Skeleton active paragraph={{ rows: 3 }} /> : q.error || !d ? <Nothing title="Family and friends could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : (
           <>
-            {part('Lives with them', household.map((p) => personRow(p, release)))}
-            {part(household.length ? 'Other family and helpers' : 'Family and helpers', others.map((p) => personRow(p, release)), !household.length && !d.outside.length && !d.helperFor.length)}
-            {!d.people.some((p) => p.tags.includes('Emergency contact')) && mayAdd && <Rows items={[{ key: 'emergency', icon: 'phone', tone: 'warn', title: 'No emergency contact yet', note: 'Mark somebody on the list, or add a person.', actions: <Button size="small" onClick={askPerson}>Add person</Button> }]} />}
-            {part('Helps from outside', d.outside.map((o) => ({ key: o.id, face: o.name, to: `/o/care_team_member/${o.id}`, title: <>{o.name}{o.role && <span className="mpp-kin">{o.role}</span>}</>, note: [o.organization, o.phone && formatPhone(o.phone)].filter(Boolean).join(', '), actions: <Button size="small" onClick={() => setCalling(o)}>Log a call</Button> })))}
+            {d.people.length > 0 && <Rows label="Family and friends" items={d.people.map((p) => personRow(p, release))} />}
+            {!d.people.some((p) => p.tags.includes('Emergency contact')) && <Rows items={[{ key: 'emergency', title: 'Emergency contact', note: 'Not asked yet' }]} />}
+            {part('Helps from outside', d.outside.map((o) => ({ key: o.id, face: o.name, to: `/o/care_team_member/${o.id}`, title: o.name, note: [o.role, o.organization, o.phone && formatPhone(o.phone)].filter(Boolean).join(', '), actions: <Button onClick={() => setCalling(o)}>Log a call</Button> })))}
             {part(`${called} is a helper for`, d.helperFor.map((h) => ({ key: h.id, face: h.name, to: `/o/member/${h.memberId}`, title: h.name, note: h.relationship ? `${called} is their ${h.relationship.toLowerCase()}` : undefined })))}
           </>
         )}
@@ -116,7 +113,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+    </>
   );
 }
 
@@ -124,14 +121,15 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
 function OtherAddresses({ member, asked, onAsk, onDone }: { member: RecordRow; asked: boolean; onAsk: () => void; onDone: () => void }) {
   const { can, option } = useMeta(); const see = can('member_address.view'); const q = useRecords('member_address', { filters: [{ field: 'member_id', op: 'eq', value: member.id }], pageSize: 50 }, see); if (!see) return null;
   const may = can('member_address.create'); const rows = q.data?.records ?? []; const today = agencyToday(); const s = (v: unknown) => (v ? String(v) : '');
+  // Most people have none: the way to add one is under the dots of Family and friends.
   return (
     <>
-      <Panel title="Other addresses" count={rows.length || undefined} extra={may && rows.length > 0 && <Button type="link" onClick={onAsk}>Add address</Button>}>
-        {q.isLoading ? <Skeleton active paragraph={{ rows: 1 }} /> : q.error ? <Nothing title="The other addresses could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : !rows.length ? <Nothing title="No other address" action={may ? <Button onClick={onAsk}>Add address</Button> : undefined}>Add one for a stay with family, a school or a place for mail.</Nothing> : <Rows items={rows.map((r) => {
+      {rows.length > 0 && <Panel title="Other addresses" count={rows.length || undefined} extra={may && rows.length > 0 && <Button type="link" onClick={onAsk}>Add address</Button>}>
+        <Rows items={rows.map((r) => {
           const hidden = r.confidential === true && r._masked?.includes('street'); const over = Boolean(r.used_until && s(r.used_until).slice(0, 10) < today);
           return { key: r.id, icon: 'place' as const, tone: over ? 'none' as const : 'info' as const, to: `/o/member_address/${r.id}`, title: s(r._labels?.contact_id) || s(r.contact_name) || 'Another address', note: [hidden ? 'Confidential' : [[s(r.street), s(r.unit)].filter(Boolean).join(' '), s(r.city), [s(r.state), s(r.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', '), option('relationship', r.relationship)?.label, r.used_from || r.used_until ? `${r.used_from ? `from ${formatDate(s(r.used_from))}` : ''}${r.used_until ? ` until ${formatDate(s(r.used_until))}` : ''}`.trim() : null].filter(Boolean).join('. '), end: r.confidential === true ? <Status tone="bad">Confidential</Status> : over ? <Status tone="none">Ended</Status> : undefined };
-        })} />}
-      </Panel>
+        })} />
+      </Panel>}
       {may && <RecordForm object="member_address" open={asked} defaults={{ member_id: member.id }} defaultLabels={{ member_id: s(member._name) }} title="Add another address" onClose={onDone} onSaved={() => { onDone(); void q.refetch(); }} />}
     </>
   );

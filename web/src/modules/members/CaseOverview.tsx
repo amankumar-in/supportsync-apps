@@ -39,13 +39,13 @@ export function CareTeam({ member }: { member: RecordRow }) {
   if (!d || !ep) return null;
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   const team: Array<[ReactNode, string]> = [
-    [ep.care_manager_id ? personName(ep.care_manager_id) : 'Unassigned', 'Lead care manager'], [ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : 'Unassigned', 'Backup'],
+    [ep.care_manager_id ? personName(ep.care_manager_id) : 'Unassigned', 'Care manager'], [ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : 'Unassigned', 'Backup'],
     ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [ReactNode, string]] : []),
     ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone ? formatPhone(t.phone) : null].filter(Boolean).join(', ')] as [ReactNode, string]),
   ];
   // One person once, with everything they are on this case.
   const people = team.reduce<Array<[ReactNode, string]>>((all, [n, role]) => { const same = n === 'Unassigned' ? undefined : all.find(([m]) => m === n); if (same) same[1] = [same[1], role].filter(Boolean).join(', '); else all.push([n, role]); return all; }, []);
-  const me = (name: ReactNode) => name === user.name;
+  const lead = ep.care_manager_id ? personName(ep.care_manager_id).split(' ')[0] : null; const me = (name: ReactNode) => name === user.name;
   return (
     <>
       <Panel title="Care team" extra={<MoreActions label="Care team actions" items={[
@@ -54,7 +54,7 @@ export function CareTeam({ member }: { member: RecordRow }) {
         ...(can('note.create') && can('task.create') && ep.stage !== 'closed' ? [{ key: 'conference', label: 'Record case conference', onClick: () => setConferring(true) }] : []),
       ]} />}>
         <Rows items={people.map(([name, role], i) => (name === 'Unassigned'
-          ? { key: `${i}`, icon: 'person' as const, tone: 'none' as const, title: `No ${role.toLowerCase()}`, note: 'Not assigned yet', actions: can('episode.edit') && <Button type="link" onClick={() => setAssigning('assign')}>Assign</Button> }
+          ? { key: `${i}`, icon: 'person' as const, tone: 'none' as const, title: `No ${role.toLowerCase()} yet`, note: role === 'Backup' ? `Covers when ${lead ?? 'the care manager'} is away` : undefined, actions: can('episode.edit') && <Button onClick={() => setAssigning('assign')}>Assign</Button> }
           : { key: `${i}`, face: String(name), title: me(name) ? 'You' : name, note: role || 'Care team' }))} />
       </Panel>
       {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
