@@ -96,7 +96,7 @@ export function PostingsPrintPage() {
       <Head tab="Payment history" title="Print payment history" back={one ? { to: paths.claim(one.id), label: 'Claim' } : { to: payments('posted', rest), label: 'Posted payments' }} actions={<Button type="primary" icon={<Icon name="print" />} disabled={!ready || !claims.length} onClick={() => void print()}>Print</Button>} />
       <div className="bl-no-print"><Notice of={[Boolean(t && t.claims > claims.length) && { tone: 'warn', title: `Only the first ${claims.length} of ${formatNumber(t!.claims)} claims are printed`, why: 'Go back and narrow the search to print the rest.' }]} /></div>
       {failed ? <LoadError error={failed} title="Couldn’t create the payment history" /> : !ready ? <Skeleton active /> : !claims.length ? <Nothing title="Nothing found" /> : (
-        <article className="bl-doc">
+        <article className="bl-doc ss-box">
           <header className="bl-doc-head"><strong className="bl-doc-agency">{meta.agency.name}</strong><div className="bl-doc-meta"><div className="bl-doc-title">Payment history</div>{p.postedFrom && <div>Posted {formatDate(p.postedFrom)} to {formatDate(p.postedTo)}</div>}{p.serviceFrom && <div>Service {formatDate(p.serviceFrom)} to {formatDate(p.serviceTo)}</div>}<div>Printed {formatDate(agencyToday())}</div></div></header>
           {claims.map((c) => { const list = e.data!.entries.filter((x) => x.claim_id === c.id); return (
             <table className="bl-doc-table" key={c.id}><caption>{c.member}, {c.number}, {c.payer}, {span(c)}</caption>

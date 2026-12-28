@@ -1,6 +1,6 @@
-.bf-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0 var(--ss-24); margin: 0; padding: 0; list-style: none; }
+.bf-meters { display: grid; grid-template-columns: var(--ss-cols-fit-l); gap: 0 var(--ss-24); margin: 0; padding: 0; list-style: none; }
 .bf-meters .mm-units { align-content: start; gap: var(--ss-4); }
 .bf-meters small { color: var(--ant-color-text-secondary); }
-.bf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 var(--ss-16); }
+.bf-two { display: grid; grid-template-columns: var(--ss-cols-fit-s); gap: 0 var(--ss-16); }
 .bf-plan dt { color: var(--ant-color-text-secondary); }
 .bf-plan dd { margin: 0; white-space: pre-wrap; }
