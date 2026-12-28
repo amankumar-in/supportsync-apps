@@ -31,11 +31,89 @@
 .pc-link-row > div { min-width: 0; }
 .pc-link-do { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); margin-top: var(--ss-8); }
 /* Today, approvals and search */
+.pc-found { margin-top: var(--ss-8); max-height: 60vh; overflow-y: auto; }
+.pc-found h3 { margin: var(--ss-12) 0 var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
+.pc-found [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 36px; padding: var(--ss-4) var(--ss-12); border-radius: var(--ant-border-radius); cursor: pointer; }
+.pc-found [role="option"] > span { min-width: 0; overflow-wrap: anywhere; }
+.pc-found [role="option"] > small { flex: none; color: var(--ant-color-text-secondary); }
+.pc-found .is-on { background: var(--ss-selected); }
+@media (max-width: 600px) {
+  .pc-found { max-height: none; }
+  .pc-found [role="option"] { min-height: 44px; }
+}
 /* Roles and cover */
+.pc-plain { display: grid; gap: var(--ss-4); margin: 0; padding-inline-start: var(--ss-16); }
 /* Guided setup */
+.pc-setup-kinds { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-16); }
+.pc-setup-lines { list-style: none; margin: 0; padding: 0; }
+.pc-setup-lines > li { padding-block: var(--ss-8); border-top: 1px solid var(--ss-line); overflow-wrap: anywhere; }
+.pc-setup-lines > li:first-child { border-top: 0; }
+.pc-setup-lines > .is-out .ant-checkbox-label { text-decoration: line-through; }
+.pc-setup-why { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); }
+.pc-setup-part { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
+/* Only the receipt goes on paper, without its buttons. */
+@media print {
+  body:has(.pc-receipt) * { visibility: hidden; }
+  .pc-receipt, .pc-receipt * { visibility: visible !important; }
+  .pc-receipt { position: absolute; inset: 0 0 auto 0; }
+  .pc-receipt .pc-setup-screen { display: none !important; }
+}
 /* Plans, counties and rule changes */
+.pc-place-tools { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-16); align-items: center; }
+.pc-place-tools > :last-child { flex: 0 1 auto; }
+.pc-place-line { padding: 6px 0; overflow-wrap: anywhere; }
+.pc-place-version { padding: 12px 0; border-top: 1px solid var(--ss-line); }
+.pc-place-reason { display: block; }
 /* Setup packs: editing, starter sets and differences */
+.pc-values { display: grid; gap: var(--ss-8); justify-items: start; }
+.pc-value { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ss-8); width: 100%; }
+.pc-value > .ant-form-item { margin: 0; }
+.pc-value > .ant-form-item:not(:has(.ant-checkbox-wrapper)) { flex: 1 1 10rem; min-width: 0; }
 /* People, stuck work and signals */
+.pc-find { display: flex; gap: var(--ss-8); align-items: flex-start; }
+.pc-find > .ant-form-item { flex: 1; min-width: 0; }
+.pc-pick { min-width: 12rem; }
+.pc-why h3 { margin: 0 0 var(--ss-8); }
+.pc-why ul { margin: var(--ss-12) 0 0; padding-inline-start: var(--ss-16); display: grid; gap: var(--ss-4); }
+.pc-switch-line { display: inline-flex; align-items: center; gap: var(--ss-8); cursor: pointer; }
+.pc-signs { display: flex; flex-wrap: wrap; gap: var(--ss-4); }
+.pc-sign { padding-block: var(--ss-16); border-top: 1px solid var(--ss-line); overflow-wrap: anywhere; }
+.pc-sign:first-child { border-top: 0; padding-top: 0; }
+.pc-sign > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); }
+.pc-sign > header h3 { margin: 0; }
+.pc-sign > p { margin: var(--ss-4) 0; }
+.pc-weeks { display: inline-flex; align-items: flex-end; gap: 2px; height: 20px; }
+.pc-weeks > i { width: 8px; height: 4px; border-radius: 1px; background: var(--ss-line); }
+.pc-weeks > .is-none { background: var(--ss-good); }
+.pc-weeks > .is-some { height: 12px; background: var(--ss-warn); }
+.pc-weeks > .is-strong { height: 20px; background: var(--ss-bad); }
+.pc-weeks > .is-unknown { background: transparent; box-shadow: inset 0 0 0 1px var(--ss-line); }
 /* Announcements */
+.pc-said { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); }
+.pc-said > .tk-run { border: 1px solid var(--ss-line); }
 /* Proof and answers */
+.pc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-filter-search { flex: 1 1 220px; max-width: 50%; }
+@media (max-width: 600px) { .pc-filter-search { max-width: none; } }
 /* Playbooks */
+.pc-play, .pc-play-edit { list-style: none; margin: 0 0 var(--ss-24); padding: 0; }
+.pc-play > li { display: grid; grid-template-columns: var(--ss-32) minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-12); padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); break-inside: avoid; }
+.pc-play > li:first-child { border-top: 0; }
+.pc-play p { margin: 0; }
+.pc-play-mark { display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border: 1px solid var(--ss-line); border-radius: 50%; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pc-play > .is-next .pc-play-mark { border-color: var(--ant-color-primary); color: var(--ant-color-primary); }
+.pc-play-body { display: grid; gap: var(--ss-4); min-width: 0; overflow-wrap: anywhere; }
+.pc-play-title { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+.pc-play-title:hover { text-decoration: underline; }
+.pc-play-title:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.pc-play-line, .pc-play-source { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); }
+.pc-play-line { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pc-play-do { display: flex; align-items: flex-start; gap: var(--ss-12); }
+.pc-play-note { padding-inline-start: var(--ss-12); border-inline-start: 2px solid var(--ss-line); }
+.pc-play-note + .pc-play-note { margin-top: var(--ss-8); }
+.pc-play-note > p { margin: 0; }
+.pc-play-edit > li { padding-block: var(--ss-16); border-top: 1px solid var(--ss-line); }
+.pc-play-edit > li:first-child { border-top: 0; }
+.pc-play-moves { display: flex; }
+@media (max-width: 600px) { .pc-play-do { grid-column: 2; } .pc-play-title { min-height: var(--ss-32); } }
+@media print { .pc-play-do, .pc-link-do { display: none; } }

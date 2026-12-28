@@ -30,6 +30,9 @@ export const LOCKS = {
   'email logging': 81615,
   'single sign-on': 81616,
   'exclusion lists': 81525,
+  'pack releases': 81531,
+  'pack differences': 81532,
+  'agency signals': 81526,
 } as const;
 export type LockName = keyof typeof LOCKS;
 

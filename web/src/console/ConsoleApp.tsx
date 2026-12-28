@@ -14,9 +14,10 @@ import { TwoStepCard } from '../modules/setup/TwoStepCard';
 import { Frame } from '../ui/Frame';
 import { Icon, type IconName } from '../ui/Icon';
 import { BrandLogo, BrandMark } from '../shell/Brand';
-import { capi, setReferenceAsker, useOperator } from './api';
+import { capi, setReferenceAsker, useConsole, useOperator } from './api';
 import { askReference } from './askReference';
 import { LoadError, Loading } from './bits';
+import { ConsoleSearch } from './Search';
 import { useSave } from './useSave';
 import '../styles/onboarding.css';
 import '../styles/console.css';
@@ -73,11 +74,11 @@ const RuleChangePage = page(() => import('./pages/RuleChangePage'), 'RuleChangeP
 const PackEditPage = page(() => import('./pages/PackEditPage'), 'PackEditPage');
 const PlaybookRunPage = page(() => import('./pages/PlaybookRunPage'), 'PlaybookRunPage');
 
-type Item = { path: string; label: string; needs?: string };
+type Item = { path: string; label: string; needs?: string; /** Not for an Operator of one agency. */ every?: true; /** What people also call it, for the search. */ words?: string };
 /** Five areas of work, so that a page is found by what it is for: what waits for you, serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
 const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
   { key: 'home', label: 'Home', icon: 'home', pages: [
-    { path: '/console/today', label: 'Today' }, { path: '/console/approvals', label: 'Approvals' }, { path: '/console/playbooks', label: 'Playbooks' },
+    { path: '/console/today', label: 'Today', words: 'inbox to do brief' }, { path: '/console/approvals', label: 'Approvals' }, { path: '/console/playbooks', label: 'Playbooks' },
   ] },
   { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
     { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage|entitlements.edit|readiness.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
@@ -93,7 +94,7 @@ const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }
   ] },
   { key: 'setup', label: 'Setup', icon: 'settings', pages: [
     { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
-    { path: '/console/team', label: 'Roles and cover', needs: 'operators.manage' },
+    { path: '/console/team', label: 'Roles and cover', every: true, words: 'away vacation permissions risks' },
   ] },
 ];
 
@@ -106,11 +107,12 @@ export function ConsoleApp() {
   // Times are SupportSync's own (Pacific) and say so; one agency's pages show that agency's time.
   if (!/^\/console\/agencies\/(?!new)[^/]+/.test(pathname)) setDisplayTimeZone('America/Los_Angeles', true);
   const { save, busy, problem } = useSave();
+  const fresh = useConsole<{ fresh: number }>(['today-count'], '/api/console/today/count', { enabled: Boolean(me.data && !me.data.twoStep.missing), staleTime: 60_000, refetchInterval: 5 * 60_000 }).data?.fresh ?? 0;
   if (me.isLoading) return <Loading />;
   if (me.error || !me.data) return <div className="ss-center-screen"><LoadError error={me.error} /></div>;
   const operator = me.data;
   const can = (key?: string) => !key || key.split('|').some((k) => operator.keys.includes(k));
-  const areas = AREAS.map((a) => ({ ...a, pages: a.pages.filter((p) => can(p.needs)).map((p) => ({ key: p.path, label: p.label, path: p.path })) })).filter((a) => a.pages.length).map((a) => ({ ...a, path: a.pages[0]!.path }));
+  const areas = AREAS.map((a) => ({ ...a, pages: a.pages.filter((p) => can(p.needs) && !(p.every && operator.scopeAgencyId)).map((p) => ({ key: p.path, label: p.label, path: p.path, words: p.words ?? '' })) })).filter((a) => a.pages.length).map((a) => ({ ...a, path: a.pages[0]!.path, ...(a.key === 'home' ? { fresh } : {}) }));
   const area = areas.find((a) => a.pages.some((p) => pathname.startsWith(p.path))); const page = area?.pages.find((p) => pathname.startsWith(p.path));
   const openSales = async () => {
     const company = operator.company ?? await save<{ id: string }>('/api/console/company', 'POST', {}, '');
@@ -138,6 +140,7 @@ export function ConsoleApp() {
       tools={(
         <>
           {problem && <Typography.Text type="danger">{problem}</Typography.Text>}
+          <ConsoleSearch pages={areas.flatMap((a) => a.pages.map((p) => ({ label: p.label, under: a.label, path: p.path, words: p.words })))} />
           <Dropdown trigger={['click']} menu={{ items: [
             { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{operator.user.name}</strong><span>{operator.user.email}</span></div> },
             { type: 'divider' }, ...(mine.includes('staff') ? [{ key: 'app', label: <Link to="/">Agency app</Link> }] : []), ...(mine.includes('member') ? [{ key: 'member', label: <Link to="/my">Member website</Link> }] : []), { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },

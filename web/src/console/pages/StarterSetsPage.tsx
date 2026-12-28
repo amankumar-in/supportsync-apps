@@ -1,4 +1,51 @@
-import { Page } from '../../ui/Page';
-import { PageHead } from '../bits';
+// Starter sets: setup packs in layers, installed with one press. Precedents: Epic Foundation System; Microsoft Intune's policy sets.
+import { Button, Drawer, Modal, Select, Space } from 'antd';
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { count, formatDateTime, formatNumber } from '../../lib/format';
+import { DataTable } from '../../platform/DataTable';
+import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Facts, Fold, MoreActions, Notice, Page, Section, Status } from '../../ui/Page';
+import { useConsole, useOperator } from '../api';
+import { PageHead, Problem, QueryState } from '../bits';
+import { useSave } from '../useSave';
+import { SetForm, type Choices, type SetValues } from './StarterSetForm';
 
-export function StarterSetsPage() { return <Page><PageHead title="Starter sets" /></Page>; }
+interface Layer { layer: string; layerLabel: string; packId: string; pack: string; name: string; version: number }
+interface Row { key: string; name: string; why: string; shipped: boolean; agencies: number; missing: number; layers: Layer[]; items: number }
+interface List extends Choices { sets: Row[]; agencies: Array<{ value: string; label: string }> }
+interface Install { id: string; agency_id: string; agency: string; layers: Array<{ pack: string; version: number; applied: number; layer: string }>; applied: number; skipped: Array<{ label: string; reason: string }>; at: string; by_name: string }
+interface Detail { key: string; name: string; why: string; shipped: boolean; rev: number; kinds: string[]; programs: string[]; plans: Array<{ value: string; label: string }>; counties: Array<{ value: string; label: string }>; missing: string[]; contested: Array<{ id: string; section: string; label: string; from: string; instead: string[]; lines: string[] }>; installs: Install[]; layers: Array<Layer & { counts: number; holds: Array<{ key: string; label: string; count: number }> }> }
+interface Preview { applies: number; layers: Array<{ layerLabel: string; name: string; version: number; added: number; changed: number; same: number; items: Array<{ id: string; section: string; label: string; does: string; why: string | null; warnings: string[] }> }> }
+const Left = ({ rows }: { rows: Install['skipped'] }) => (rows.length ? <Fold title={`${count(rows.length, 'item')} left as the agency has them`}>{rows.map((s, n) => <div key={n}><strong>{s.label}</strong>: {s.reason}</div>)}</Fold> : null);
+
+export function StarterSetsPage() {
+  const query = useConsole<List>(['starter-sets'], '/api/console/starter-sets'); const [params, setParams] = useSearchParams(); const open = params.get('set'); const show = (key?: string) => setParams(key ? { set: key } : {}, { replace: true }); const [form, setForm] = useState<{ start?: Partial<SetValues>; setKey?: string; rev?: number } | null>(null); const me = useOperator().data; const may = Boolean(me?.keys.includes('packs.manage') && !me.scopeAgencyId);
+  return <Page><PageHead title="Starter sets" actions={may && <Button type="primary" icon={<Icon name="plus" />} disabled={!query.data} onClick={() => setForm({})}>New set</Button>} />
+    <QueryState query={query}>{(d) => <>
+      <DataTable<Row> rowKey="key" opens={{ run: (s) => show(s.key) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={['Packs', 'Items', 'Agencies']} dataSource={d.sets} locale={{ emptyText: 'No starter sets' }} columns={[{ title: 'Set', render: (_, s) => <><strong>{s.name}</strong>{!s.shipped && <> <Status tone="info">Own</Status></>}{s.missing > 0 && <> <Status tone="warn">A pack is missing</Status></>}<div className="pc-quiet">{s.why}</div></> }, { title: 'Packs', render: (_, s) => s.layers.map((l) => <div key={l.pack}>{l.name}</div>) }, { title: 'Items', align: 'right', render: (_, s) => formatNumber(s.items) }, { title: 'Agencies', align: 'right', render: (_, s) => formatNumber(s.agencies) }]} />
+      {open && !form && <SetPanel key={open} id={open} of={d} may={may} onEdit={setForm} onClose={() => show()} />}{form && <SetForm of={d} {...form} onClose={(key) => { setForm(null); if (key) show(key); }} />}
+    </>}</QueryState></Page>;
+}
+function SetPanel({ id, of, may, onEdit, onClose }: { id: string; of: List; may: boolean; onEdit: (f: { start?: Partial<SetValues>; setKey?: string; rev?: number }) => void; onClose: () => void }) {
+  const q = useConsole<Detail>(['starter-sets', id], `/api/console/starter-sets/${id}`); const [install, setInstall] = useState(false); const { save, problem } = useSave(); const d = q.data; const start = (x: Detail): Partial<SetValues> => ({ name: x.name, why: x.why, layers: x.layers.map((l) => ({ layer: l.layer, pack: l.pack })), kinds: x.kinds, programs: x.programs, plans: x.plans.map((p) => p.value), counties: x.counties.map((p) => p.value) });
+  const archive = (x: Detail) => Modal.confirm({ title: `Archive ${x.name}?`, content: 'Agencies keep what they have.', okText: 'Archive', onOk: async () => { if (await save(`/api/console/starter-sets/${x.key}/archive`, 'POST', {}, 'Starter set archived')) onClose(); } });
+  const label = (list: Array<{ value: string; label: string }>, v: string[]) => v.map((x) => list.find((o) => o.value === x)?.label ?? x);
+  return <Drawer open size={960} title={d?.name ?? 'Starter set'} onClose={onClose} extra={d && <Space>{may && <MoreActions items={[...(d.shipped ? [] : [{ key: 'edit', label: 'Change', onClick: () => onEdit({ start: start(d), setKey: d.key, rev: d.rev }) }]), { key: 'copy', label: 'Make a copy', onClick: () => onEdit({ start: { ...start(d), name: `${d.name}, our copy` } }) }, ...(d.shipped ? [] : [{ key: 'archive', label: 'Archive', danger: true, onClick: () => archive(d) }])]} />}<Button type="primary" disabled={d.missing.length > 0} onClick={() => setInstall(true)}>Install</Button></Space>}>
+    <QueryState query={q}>{(x) => { const fits = [...label(of.kinds, x.kinds), ...label(of.programs, x.programs), ...x.plans.map((p) => p.label), ...x.counties.map((p) => p.label)]; return <><Problem error={problem} /><Notice of={[x.missing.length > 0 && { tone: 'warn', title: `${count(x.missing.length, 'pack')} of this set ${x.missing.length === 1 ? 'is' : 'are'} no longer there`, why: 'Change the set before it is installed.' }]} />
+      <Facts items={[['Use it when', x.why], fits.length > 0 && ['Suggested for', fits.join(', ')]]} />
+      <Section title="Layers"><DataTable<Detail['layers'][number]> rowKey="pack" size="small" opens={null} pagination={false} cards={['Layer', 'Version', 'Items that count', 'Holds']} dataSource={x.layers} columns={[{ title: 'Pack', render: (_, l) => <Link to={`/console/packs/${l.packId}/edit`}>{l.name}</Link> }, { title: 'Layer', dataIndex: 'layerLabel' }, { title: 'Version', align: 'right', dataIndex: 'version' }, { title: 'Items that count', align: 'right', render: (_, l) => formatNumber(l.counts) }, { title: 'Holds', render: (_, l) => l.holds.map((h) => `${h.label} (${h.count})`).join(', ') }]} /></Section>
+      <Section title="Held by two layers" count={x.contested.length}><DataTable<Detail['contested'][number]> rowKey="id" size="small" opens={null} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Counts', 'Instead of']} dataSource={x.contested} locale={{ emptyText: 'No layer replaces another' }} columns={[{ title: 'Item', render: (_, c) => <><strong>{c.label}</strong><div className="pc-quiet">{c.section}</div></> }, { title: 'Counts', dataIndex: 'from' }, { title: 'Instead of', render: (_, c) => c.instead.join(', ') }, { title: 'Difference', render: (_, c) => c.lines.map((l, n) => <div key={n} className="pc-quiet">{l}</div>) }]} /></Section>
+      <Section title="Installs"><DataTable<Install> rowKey="id" size="small" opens={null} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Installed', 'Items']} dataSource={x.installs} locale={{ emptyText: 'Not installed yet' }} columns={[{ title: 'Agency', render: (_, i) => <Link to={`/console/agencies/${i.agency_id}`}>{i.agency}</Link> }, { title: 'Installed', render: (_, i) => <>{formatDateTime(i.at)}<div className="pc-quiet">{i.by_name}</div></> }, { title: 'Items', render: (_, i) => <><div>{formatNumber(i.applied)}</div>{i.layers.map((l) => <div key={l.pack} className="pc-quiet">{l.pack}, version {l.version}: {l.applied}</div>)}<Left rows={i.skipped} /></> }]} /></Section>
+      {install && <InstallSet set={x} agencies={of.agencies} onClose={() => setInstall(false)} />}</>; }}</QueryState>
+  </Drawer>;
+}
+function InstallSet({ set, agencies, onClose }: { set: Detail; agencies: List['agencies']; onClose: () => void }) {
+  const [agency, setAgency] = useState<string | undefined>(agencies.length === 1 ? agencies[0]!.value : undefined); const [seen, setSeen] = useState<Preview | null>(null); const [done, setDone] = useState<{ applied: number; skipped: Install['skipped'] } | null>(null); const look = useSave(); const { save, busy, problem } = useSave(); const root = `/api/console/starter-sets/${set.key}`;
+  const pick = async (id: string) => { setAgency(id); setSeen(null); const r = await look.save<Preview>(`${root}/preview`, 'POST', { agencyId: id }, ''); if (r) setSeen(r); }; const go = async () => { const r = await save<{ applied: number; skipped: Install['skipped'] }>(`${root}/install`, 'POST', { agencyId: agency }, ''); if (r) setDone(r); };
+  return <Modal open width={860} title={`Install ${set.name}`} okText={done ? 'Close' : seen && !seen.applies ? 'Nothing to install' : 'Install'} okButtonProps={{ disabled: !done && !seen?.applies }} confirmLoading={busy} onOk={() => (done ? onClose() : void go())} onCancel={onClose}><Problem error={problem ?? look.problem} />
+    {done ? <><p>{count(done.applied, 'item')} installed</p><Left rows={done.skipped} /></> : <><Select aria-label="Agency" className="ss-full ss-gap-bottom" placeholder="Agency" value={agency} disabled={busy || look.busy} onChange={(v: string) => void pick(v)} options={agencies} showSearch={searchBox(agencies.length)} />{agency && !seen && !look.busy && !look.problem && <Button onClick={() => void pick(agency)}>Compare</Button>}{look.busy && <p>Comparing</p>}
+      {seen?.layers.map((l) => <Fold key={l.name} title={`${l.name}, version ${l.version}`} summary={`${l.added} added, ${l.changed} changed, ${l.same} the same`}>{l.items.length ? l.items.map((i) => <div key={i.id} className="pc-place-line"><strong>{i.label}</strong> <span className="pc-quiet">{i.section}, {i.does.toLowerCase()}</span>{[i.why, ...i.warnings].filter(Boolean).map((w, n) => <div key={n} className="pc-quiet">{w}</div>)}</div>) : 'No differences'}</Fold>)}</>}
+  </Modal>;
+}

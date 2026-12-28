@@ -27,11 +27,13 @@ export async function capi<T>(path: string, init: RequestInit & { json?: unknown
   if (!response.ok) {
     if (body?.code === 'reference_needed' && askFor && !references.has(keyOf(path))) {
       const words = await askFor(); if (!words) throw new ApiError(0, 'cancelled', 'Nothing was changed.'); references.set(keyOf(path), words);
-      try { return await capi<T>(path, init); } finally { if (keyOf(path) === path) references.delete(path); }
+      // Kept while the password is asked for, so that the same change does not ask for it twice.
+      let again = false; try { return await capi<T>(path, init); } catch (e) { again = e instanceof ApiError && e.code === 'confirm_identity'; throw e; } finally { if (!again && keyOf(path) === path) references.delete(path); }
     }
     if (response.status === 401 && path.startsWith('/api/console')) location.assign(`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
   }
+  if (rest.method !== 'GET' && json !== undefined && keyOf(path) === path) references.delete(path);
   return body as T;
 }
 

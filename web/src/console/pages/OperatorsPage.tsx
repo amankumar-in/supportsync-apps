@@ -1,6 +1,6 @@
 import { App, Button, Checkbox, ConfigProvider, Drawer, Form, Input, Radio, Select, Space, Typography, Upload } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { activeAgency } from '../../lib/api';
 import { useState } from 'react';
 import { browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
@@ -12,6 +12,8 @@ import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import type { Tenant } from './AgenciesPage';
 import { DayInput } from '../DayInput';
+import { useTeam } from './TeamPage';
+import { searchBox } from '../../ui/Choose';
 import { Page, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 
@@ -20,7 +22,8 @@ type PaperKind = 'training' | 'confidentiality' | 'subcontractor';
 
 export function OperatorsPage() {
   const query = useConsole<{ keys: Record<string, string>; ownPapers: boolean; operators: Op[] }>(['operators'], '/api/console/operators');
-  const [open, setOpen] = useState<Op | 'new' | null>(null);
+  const [params, setParams] = useSearchParams(); const [adding, setAdding] = useState(false); const team = useTeam(!useOperator().data?.scopeAgencyId).data;
+  const setOpen = (o: Op | 'new' | null) => { setAdding(o === 'new'); setParams(o && o !== 'new' ? { id: o.user_id } : {}, { replace: true }); };
   const { modal, message } = App.useApp();
   // Once an Operator has a passkey, the console opens only to a sign-in made with it.
   const addPasskey = async () => {
@@ -35,16 +38,17 @@ export function OperatorsPage() {
     <Page>
       <PageHead title="Operators" actions={<Space wrap>{browserSupportsWebAuthn() && <Button onClick={() => void addPasskey()}>Add my passkey</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add Operator</Button></Space>} />
       <QueryState query={query}>
-        {({ operators, keys, ownPapers }) => (
+        {({ operators, keys, ownPapers }) => { const open = adding ? 'new' : operators.find((o) => o.user_id === params.get('id')); return (
           <>
-            <DataTable<Op> cards={['Access', 'Two-step verification', 'Agencies', 'End date']} rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
+            <DataTable<Op> cards={['Role', 'Access', 'Two-step verification', 'Agencies', 'End date']} rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
               { title: 'Name', render: (_, o) => <><strong>{o.name}</strong><br /><Typography.Text type="secondary">{o.email}</Typography.Text></> }, { title: 'Title', dataIndex: 'title' },
+              ...(team ? [{ title: 'Role', render: (_: unknown, o: Op) => { const p = team.operators.find((x) => x.user_id === o.user_id); return p?.role ? <>{p.role}{p.differs && <div><Tag tone="warn">Different permissions</Tag></div>}</> : ''; } }] : []),
               { title: 'Access', render: (_, o) => (o.role === 'admin' ? <Tag tone="info">Administrator</Tag> : `${o.keys.length} of ${Object.keys(keys).length} permissions`) },
               { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-step verification', render: (_, o) => <Tag tone={o.passkeys || o.two_factor ? 'good' : 'warn'}>{o.passkeys ? 'Passkey' : o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'Training and agreements', render: (_, o) => (o.trained_on && o.confidentiality_on && (!o.contractor || o.subcontractor_on) ? <>Trained {formatDate(o.trained_on)}{o.papers_self && ', recorded by themselves'}</> : <Tag tone="warn">Incomplete</Tag>) }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },
             ]} />
-            {open && <OperatorDrawer key={open === 'new' ? 'new' : open.user_id} value={open === 'new' ? null : operators.find((o) => o.user_id === open.user_id) ?? open} keys={keys} ownPapers={ownPapers} onClose={() => setOpen(null)} />}
+            {open && <OperatorDrawer key={open === 'new' ? 'new' : open.user_id} value={open === 'new' ? null : open} keys={keys} ownPapers={ownPapers} onClose={() => setOpen(null)} />}
           </>
-        )}
+        ); }}
       </QueryState>
     </Page>
   );
@@ -57,16 +61,27 @@ function OperatorDrawer({ value, keys, ownPapers, onClose }: { value: Op | null;
   const me = useOperator().data;
   const agencies = useConsole<{ agencies: Tenant[] }>(['agencies'], '/api/console/agencies').data?.agencies ?? [];
   const { save, busy, problem, clear } = useSave();
+  const team = useTeam(!me?.scopeAgencyId).data; const given = team?.operators.find((x) => x.user_id === value?.user_id)?.role_key ?? null;
+  // A role only fills in the permissions, which can still be changed one by one.
+  const fill = (key: string | undefined) => { const r = team?.roles.find((x) => x.key === key); if (r) form.setFieldsValue({ role: r.admin ? 'admin' : 'operator', keys: r.admin ? form.getFieldValue('keys') : r.keys }); };
   const role = Form.useWatch('role', form) as string | undefined;
   const self = value?.user_id === me?.user.id;
   const papersClosed = self && !ownPapers;
   const contractor = Form.useWatch('contractor', form) as boolean | undefined; const PAPERS = ['trained_on', 'confidentiality_on', 'contractor', 'subcontractor_on'] as const;
+  /** After the permissions, because the name of a role alone changes nothing. A new Operator is known by email until the list is read again. */
+  const giveRole = async (key: string | null, body: Record<string, unknown>) => {
+    const put = (user: string, done: string) => save(`/api/console/team/operators/${encodeURIComponent(user)}/role`, 'PUT', { role: key }, done); if (value) return Boolean(await put(value.user_id, ''));
+    // The new Operator exists already, so the form closes either way and says when only the role is missing.
+    const made = await capi<{ operators: Op[] }>('/api/console/operators').then((d) => d.operators.find((x) => x.email.toLowerCase() === String(body.email).trim().toLowerCase()), () => undefined);
+    if (!made || !(await put(made.user_id, 'Operator saved'))) void message.error('Operator saved, but not the role. Open the Operator to choose it.'); return true;
+  };
   const submit = async (v: Record<string, unknown>) => {
     const papers = { trained_on: v.trained_on || null, confidentiality_on: v.confidentiality_on || null, contractor: Boolean(v.contractor), subcontractor_on: v.contractor ? v.subcontractor_on || null : null };
-    const rest = Object.fromEntries(Object.entries(v).filter(([k]) => !(PAPERS as readonly string[]).includes(k)));
+    const rest = Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'role_key' && !(PAPERS as readonly string[]).includes(k))); const next = v.role_key === undefined && !team ? given : (v.role_key as string | undefined) ?? null;
     const body = { ...rest, keys: v.keys ?? value?.keys ?? [], ends_on: v.ends_on || null, scope_agency_id: v.scope_agency_id ?? null };
     // One's own access is another Operator's to change; one's own papers only when there is no other.
-    const access = self ? true : await save(value ? `/api/console/operators/${value.user_id}` : '/api/console/operators', value ? 'PATCH' : 'POST', body, value ? '' : 'Operator saved');
+    const access = self ? true : await save(value ? `/api/console/operators/${value.user_id}` : '/api/console/operators', value ? 'PATCH' : 'POST', body, value || next ? '' : 'Operator saved');
+    if (access && !self && next !== given && !(await giveRole(next, body))) return;
     if (access && (!value || await save(`/api/console/operators/${value.user_id}/papers`, 'PUT', papers, 'Operator saved'))) onClose();
   };
   const removePasskeys = async () => { if (!(await askPassword(modal))) return; try { await capi(`/api/console/operators/${value!.user_id}/passkeys/remove`, { method: 'POST' }); void message.success('Passkeys removed'); onClose(); } catch (e) { void message.error(errorText(e)); } };
@@ -83,6 +98,7 @@ function OperatorDrawer({ value, keys, ownPapers, onClose }: { value: Op | null;
         <ConfigProvider componentDisabled={self}>
           {!value && <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item>}
           <Form.Item name="title" label="Title"><Input maxLength={120} /></Form.Item>
+          {team && <Form.Item name="role_key" label="Role" initialValue={given ?? undefined}><Select allowClear placeholder="No role" showSearch={searchBox(team.roles.length)} onChange={fill} options={team.roles.map((r) => ({ value: r.key, label: r.name, disabled: r.admin && me?.role !== 'admin' }))} /></Form.Item>}
           <Form.Item name="role" label="Access" required><Radio.Group options={[{ value: 'operator', label: 'Selected permissions' }, { value: 'admin', label: 'Administrator', disabled: me?.role !== 'admin' }]} /></Form.Item>
           {role !== 'admin' && <Form.Item name="keys" label="Permissions" required><Checkbox.Group className="pc-modules" options={Object.entries(keys).map(([v, label]) => ({ value: v, label }))} /></Form.Item>}
           <Form.Item name="scope_agency_id" label="Limit to one agency"><Select allowClear options={agencies.map((a) => ({ value: a.id, label: a.name }))} showSearch={{ optionFilterProp: 'label' }} placeholder="All agencies" /></Form.Item>

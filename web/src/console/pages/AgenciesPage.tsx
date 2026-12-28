@@ -8,7 +8,7 @@ import { amountOf } from './AgencyUsage';
 import { useConsole, useOperator, useOptions } from '../api';
 import { PageHead, QueryState } from '../bits';
 import { STATUS } from '../status';
-import { Page, Status as Tag } from '../../ui/Page';
+import { MoreActions, Page, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { toneOf } from '../../ui/tone';
 
@@ -25,7 +25,7 @@ export function AgenciesPage() {
   const kindName = (k: string) => options?.kinds.find((x) => x.value === k)?.label ?? k;
   return (
     <Page>
-      <PageHead title="Agencies" actions={me?.keys.includes('tenants.manage') && !me.scopeAgencyId ? <Link to="/console/agencies/new"><Button type="primary" icon={<Icon name="plus" />}>New agency</Button></Link> : undefined} />
+      <PageHead title="Agencies" actions={me?.keys.includes('tenants.manage') && !me.scopeAgencyId ? <><Link to="/console/agencies/setup"><Button type="primary" icon={<Icon name="plus" />}>New agency</Button></Link><MoreActions items={[{ key: 'form', label: <Link to="/console/agencies/new">New agency with the long form</Link> }]} /></> : undefined} />
       <QueryState query={query}>
         {({ agencies }) => {
           const needle = text.trim().toLowerCase();
