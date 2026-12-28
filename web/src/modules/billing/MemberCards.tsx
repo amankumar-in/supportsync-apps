@@ -78,7 +78,7 @@ export function CardsBlock({ setup: s, onAdd, onPlan, canPlan }: { setup: PaySet
       </Panel>
       {(plan || oldPlans.length > 0 || canPlan) && <Panel title="Payment plan" extra={plan ? <PickTag list="plan_status" value={plan.status} /> : undefined}>
         {plan ? <Facts items={facts(plan)} /> : <p className="mm-line">None. A plan takes the same amount from the card on set days.</p>}
-        {s.can_take && (plan ? <div className="mm-row mm-after">{plan.status === 'paused' && <Button loading={busy} onClick={() => void resume(plan)}>Resume the plan</Button>}<Button type="text" danger onClick={() => stop(plan)}>Stop the plan</Button></div> : canPlan ? <div className="mm-row mm-after"><Button onClick={onPlan}>Set up a plan</Button></div> : null)}
+        {s.can_take && (plan ? <div className="mm-row mm-after">{plan.status === 'paused' && <Button loading={busy} onClick={() => void resume(plan)}>Resume the plan</Button>}<Button type="text" danger onClick={() => stop(plan)}>Stop the plan</Button></div> : canPlan ? <div className="mm-row mm-after"><Button onClick={onPlan}>Set up plan</Button></div> : null)}
         {oldPlans.length > 0 && <Fold title="Earlier plans" summary={`${oldPlans.length}`}>{oldPlans.map((p) => <Facts key={p.id} items={[['Plan', p.number], ...facts(p)]} />)}</Fold>}
       </Panel>}
       <ReasonModal request={reason} onClose={() => setReason(null)} />

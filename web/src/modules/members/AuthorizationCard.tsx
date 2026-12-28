@@ -50,8 +50,9 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
   const run = async (work: () => Promise<unknown>, done: string) => { setBusy(true); setProblem(null); try { await work(); void message.success(done); await refresh(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This was not saved.'); } finally { setBusy(false); } };
   const renewing = useRenewal(d, id, refresh);
   const payerNow = (coverage ?? []).filter((c) => coverageIsCurrent(c, today)).sort((x, y) => (x.rank ?? 9) - (y.rank ?? 9))[0];
-  const defaults = useMemo(() => ({ member_id: id, ...(caseId ? { episode_id: caseId } : ep ? { episode_id: ep.id } : {}), ...(d?.payer ?? payerNow?.payer_id ? { payer_id: d?.payer?.id ?? payerNow?.payer_id } : {}) }), [id, caseId, ep, d?.payer, payerNow?.payer_id]);
-  const labels = useMemo(() => ({ member_id: String(member._name ?? ''), ...(d?.episode ? { episode_id: d.episode.number } : ep ? { episode_id: ep.number } : {}), ...(d?.payer ?? payerNow ? { payer_id: d?.payer?.name ?? payerNow?.payer_name ?? '' } : {}) }), [member._name, d?.episode, d?.payer, ep, payerNow]);
+  const payerId = String(d?.payer?.id ?? payerNow?.payer_id ?? ''); const payerName = String(d?.payer?.name ?? payerNow?.payer_name ?? ''); const forCase = caseId ?? ep?.id ?? null; const caseNumber = String(d?.episode?.number ?? ep?.number ?? ''); const memberName = String(member._name ?? '');
+  const defaults = useMemo(() => ({ member_id: id, ...(forCase ? { episode_id: forCase } : {}), ...(payerId ? { payer_id: payerId } : {}) }), [id, forCase, payerId]);
+  const labels = useMemo(() => ({ member_id: memberName, ...(caseNumber ? { episode_id: caseNumber } : {}), ...(payerId ? { payer_id: payerName } : {}) }), [memberName, caseNumber, payerId, payerName]);
 
   if (q.isLoading || list.isLoading) return <Panel><Skeleton active paragraph={{ rows: 5 }} /></Panel>;
   if (q.error || !d) return <Panel><Nothing title="The authorization could not be loaded" action={<Button onClick={() => { void q.refetch(); void list.refetch(); }}>Try again</Button>} /></Panel>;

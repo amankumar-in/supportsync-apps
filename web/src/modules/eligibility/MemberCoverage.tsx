@@ -72,7 +72,7 @@ function useCoverageCheck(memberId: string, memberName: string) {
       />
     </>
   );
-  return { check, byHand: (c: CoverageRow, on?: string) => setManual(c, null, on), checkAll, busyId, portal, open: setOpenCheck, payerOf, today: options.data?.today ?? '', finds: options.data?.findsMedicareNumber === true };
+  return { check, byHand: (c: CoverageRow, on?: string) => setManual(c, null, on), checkAll, busyId, portal, open: setOpenCheck, payerOf, loading: options.isLoading, today: options.data?.today ?? '', finds: options.data?.findsMedicareNumber === true };
 }
 
 /** What stands in the way of a member's coverage, for the member's one notice on the first place: a change to decide, coverage that is not active, not checked, or missing. */
@@ -113,7 +113,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const cardSaved = (r: CardResult) => { refresh(); if (reviewing) drop('card'); if (scanning) stopScanning(); if (r.checkEligibility && canRun) void message.success('Card saved. Check the coverage next.'); };
   const again = async (c: CoverageRow) => { try { await act('reactivate_coverage', { coverage_id: c.id }); void message.success('In use again'); refresh(); } catch (e) { void message.error(errorText(e, 'This was not saved.')); } };
   if (!can('eligibility_check.view')) return <Panel><Nothing title="Your role cannot see coverage checks"><AskAdmin /></Nothing></Panel>;
-  if (history.isLoading) return <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
+  if (history.isLoading || runner.loading) return <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   if (history.error || !history.data) return <Panel><Nothing title="Coverage could not be loaded" action={<Button onClick={() => void history.refetch()}>Try again</Button>}>{errorText(history.error, '')}</Nothing></Panel>;
 
   const h = history.data; const all = h.coverage; const { current, notActive, stale } = standing(member, h, runner.today); const first = current[0]; const others = current.slice(1); const past = all.filter((c) => !current.includes(c)); const mayScan = mayAdd || mayEdit;
@@ -121,7 +121,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const provable = (c: CoverageRow) => h.checks.some((k) => k.payer_id === c.payer_id && k.status === 'active' && !k.replaced_by_id);
   const actions = (c: CoverageRow) => { const inUse = (c.status ?? 'active') === 'active'; const live = current.includes(c); return [
     ...(canRun && inUse ? [{ key: 'check', label: manual(c) ? 'Record a check made by hand' : 'Check now', onClick: () => void runner.check(c) }] : []), ...(!manual(c) && inUse && can('eligibility.evidence') ? [{ key: 'hand', label: 'Record a check made by hand', onClick: () => runner.byHand(c) }] : []),
-    ...(mayEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setEditId(c.id) }] : []), ...(see && live ? [{ key: 'said', label: `${called} reported a change`, onClick: () => setDialog({ kind: 'said', coverage: c }) }] : []), ...(c.payer_type?.startsWith('medicare') && mayEdit ? [{ key: 'msp', label: 'Who pays before Medicare', onClick: () => setDialog({ kind: 'msp', coverage: c }) }] : []),
+    ...(mayEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setEditId(c.id) }] : []), ...(see && live ? [{ key: 'said', label: 'Member reported a change', onClick: () => setDialog({ kind: 'said', coverage: c }) }] : []), ...(c.payer_type?.startsWith('medicare') && mayEdit ? [{ key: 'msp', label: 'Who pays before Medicare', onClick: () => setDialog({ kind: 'msp', coverage: c }) }] : []),
     ...(mayEdit && canRun && provable(c) ? [{ key: 'ok', label: 'Mark verified', onClick: () => setDialog({ kind: 'confirm', coverage: c }) }] : []), ...(can('document.view') ? [{ key: 'files', label: 'Files', onClick: () => setDialog({ kind: 'files', coverage: c }) }] : []),
     ...(mayEdit ? [{ type: 'divider' as const }, inUse ? { key: 'stop', label: 'Stop using', danger: true, onClick: () => setDialog({ kind: 'stop', coverage: c }) } : { key: 'use', label: 'Use again', onClick: () => void again(c) }] : []),
   ]; };
