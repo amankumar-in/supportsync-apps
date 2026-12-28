@@ -230,8 +230,9 @@ function Folded({ member }: { member: RecordRow }) {
 
 /** Where the member stands, beside the name: the program and how far ("Enrolled in ECM"), or that they are inactive, since when and why. */
 function Standing({ member }: { member: RecordRow }) {
-  const { can } = useMeta(); const ep = useCase(member.id).data?.episode; const program = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data?._labels?.program_id;
-  const { option } = useMeta(); if (ep && member.status !== 'inactive' && member.status !== 'deceased') { const stage = option('episode_stage', ep.stage)?.label ?? ep.stage; return <Status tone={ep.stage === 'enrolled' ? 'good' : ep.stage === 'closing' ? 'warn' : 'info'}>{program ? (ep.stage === 'enrolled' ? `Enrolled in ${String(program)}` : `${stage}, ${String(program)}`) : stage}</Status>; }
+  // On a phone the short word only ("Enrolled"): with the program it takes two lines, and the overview names the program.
+  const phone = useSize() === 'phone'; const { can } = useMeta(); const ep = useCase(member.id).data?.episode; const program = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data?._labels?.program_id;
+  const { option } = useMeta(); if (ep && member.status !== 'inactive' && member.status !== 'deceased') { const stage = option('episode_stage', ep.stage)?.label ?? ep.stage; return <Status tone={ep.stage === 'enrolled' ? 'good' : ep.stage === 'closing' ? 'warn' : 'info'}>{program && !phone ? (ep.stage === 'enrolled' ? `Enrolled in ${String(program)}` : `${stage}, ${String(program)}`) : stage}</Status>; }
   if (!member.status) return null;
   // Somebody inactive says since when and why, here where it is asked.
   const why = member.status === 'inactive' && member.inactive_reason ? option('member_inactive_reason', String(member.inactive_reason))?.label : null;
