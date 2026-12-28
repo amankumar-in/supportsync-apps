@@ -9,6 +9,7 @@ import type { RecordRow } from '../../lib/types';
 import { ChangeOwner } from '../../platform/ChangeOwner';
 import { RecordDetails } from '../../platform/RecordDetails';
 import { RecordForm } from '../../platform/RecordForm';
+import { OpenCase } from './OpenCase';
 import { useSendForReview } from '../../platform/SendForReview';
 import { PlaceActions } from '../../platform/Places';
 import { Band } from '../../ui/Cards';
@@ -33,7 +34,7 @@ export function CasePart({ member, part }: { member: RecordRow; part: 'workflow'
   // The authorization and the member's benefit limits belong to the person, with or without an open case.
   if (part === 'authorization') return <div className="mm-stack">{can('authorization.view') && <AuthorizationCard member={member} />}<BenefitCard memberId={member.id} /></div>;
   if (part === 'forms') return id ? <PlanFormsPlace memberId={member.id} episodeId={String(id)} /> : null;
-  if (!def || !episode) return <Panel><Nothing title="No open case. One opens when a referral for this member is accepted." action={can('referral.view') ? <Link to="/referrals"><Button>Referral inbox</Button></Link> : undefined} /></Panel>;
+  if (!def || !episode) return <Panel><Nothing title="No open case" action={can('referral.view') || can('episode.create') ? <span className="mb-links"><OpenCase member={member} /></span> : undefined}>A case opens when a referral for this member is accepted{can('episode.create') ? ', or you open one here' : ''}.</Nothing></Panel>;
   const parts = extrasFor('episode').map((fn) => fn(episode, def, can));
   const cases = current.data!.cases; const canEdit = can('episode.edit'); const stage = String(episode.stage ?? 'referral');
   if (part === 'program') {

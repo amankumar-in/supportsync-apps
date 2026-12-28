@@ -25,6 +25,7 @@ import { Ask } from '../programs/Ask';
 import { useCase, type Overview } from './case';
 import { CaseChoice } from './CaseChoice';
 import { useMoneyFacts } from './money-facts';
+import { OpenCase } from './OpenCase';
 import { usePath } from './places';
 
 const day = (d: string) => formatDate(d).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '');
@@ -68,7 +69,7 @@ function NoCase({ member }: { member: RecordRow }) {
   return (
     <div className="mb-stack">
       {step && <Band mark={<Icon name={late ? 'late' : 'clock'} size={24} />} title={step.title} actions={step.link ? <Link to={taskHere(id, step.link)}><Button type="primary">Open</Button></Link> : undefined}>{step.due ? late ? <span className="is-late">{dueWords(step.due, q.data!.today).words}</span> : `Due ${dueWords(step.due, q.data!.today).words.replace(/^To/, 'to')}` : undefined}</Band>}
-      <Band calm mark={<Icon name="flag" size={24} />} title="No open case" actions={can('referral.view') ? <Link to="/referrals"><Button>Referral inbox</Button></Link> : undefined}>A case opens when a referral for this member is accepted.</Band>
+      <Band calm mark={<Icon name="flag" size={24} />} title="No open case" actions={can('referral.view') || can('episode.create') ? <OpenCase member={member} /> : undefined}>A case opens when a referral for this member is accepted{can('episode.create') ? ', or you open one here' : ''}.</Band>
       <Coming member={member} today={agencyToday()} />
     </div>
   );
