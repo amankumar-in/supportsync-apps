@@ -20,8 +20,9 @@ A changed page is judged as it now stands as a whole. A corrected word or number
 
 It needs the claude command signed in and the key of the seal, so it runs on the owner's computer. **A branch from a cloud workspace** is pushed to GitHub as it is (that puts nothing online), and then checked from any clone on that computer: `node look/check.mjs <branch>`. The answer is the same, and so is what happens after it. The cloud session makes a refused page better, pushes again, and the check is run again.
 
-The server and the database of the check stay on for an hour after it, so a second check starts at once. The first check of a day, or after a change of the server, fills the demonstration agency again, which takes about a minute.
+The server and the database of the check stay on for an hour after it, so a second check starts at once. The first check of a day fills the demonstration agency, which takes about a minute.
 Both versions are the finished app, as it goes online, not a development copy: building it takes a few seconds, while a development copy sends hundreds of single files for every page that is opened and orders the styles in another way.
+The agency is filled once a day, and again only when what makes its records changed (the seed scripts, `members.ts`, the migrations). Another version of the server brings a copy of it up to date by itself. The pictures of the version online are kept too. A page of the new version that looks exactly like a kept picture is unchanged; any other is photographed in both versions at the same moment.
 
 ## Why it holds
 | Way around | What stops it |
