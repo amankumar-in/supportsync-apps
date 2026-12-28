@@ -22,6 +22,7 @@ import { caseDefaults } from './caseDefaults';
 import { confirmPast, whenLabel } from './past';
 import { ColorSwatches, DayPicker, RecordSelect, RemindersEditor, StaffAvatar, StaffSelect, TimeSelect, ZoneSelect } from './shared';
 import { addDays, clock, dayOf, diffDays, instantAt, longDate, minuteOf, shortDate, timeRange, today as todayIn, weekday, zoneLabel, type Day } from './time';
+import { Icon } from '../../ui/Icon';
 import type { Attendee, CalEvent, Reminder, Scope } from './types';
 import { EligibilityMarker } from '../eligibility/Marker';
 
@@ -763,9 +764,9 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
   return (
     <div className="cal-ft">
       <Space wrap className="cal-ft-head">
-        <Button size="small" onClick={() => onDay(addDays(day, -1))} aria-label="Previous day">‹</Button>
+        <Button type="text" icon={<Icon name="left" />} onClick={() => onDay(addDays(day, -1))} aria-label="Previous day" />
         <DayPicker ariaLabel="Day" value={day} onChange={(d) => d && onDay(d)} />
-        <Button size="small" onClick={() => onDay(addDays(day, 1))} aria-label="Next day">›</Button>
+        <Button type="text" icon={<Icon name="right" />} onClick={() => onDay(addDays(day, 1))} aria-label="Next day" />
         <Typography.Text type="secondary">{length} minutes · times in {zoneLabel(tz)}</Typography.Text>
       </Space>
       {fb.isError && <Alert type="error" showIcon title={errorText(fb.error)} />}
@@ -791,7 +792,8 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
           </div>
         ))}
       </div>
-      <Typography.Text type="secondary" className="cal-note">Select an open slot. Gray is outside working hours{rows.some((r) => r.busy.length) ? ', dark is busy' : ''}{rows.some((r) => r.ooo.length) ? ', striped is time off' : ''}.</Typography.Text>
+      <div aria-live="polite"><b>Chosen: {shortDate(dayOf(startAt.toISOString(), tz))}, {timeRange(startAt.toISOString(), endAt.toISOString(), tz, format)}</b></div>
+      <Typography.Text type="secondary" className="cal-note">Select an open slot. Green is open, gray is outside working hours{rows.some((r) => r.busy.length) ? ', dark is busy' : ''}{rows.some((r) => r.ooo.length) ? ', striped is time off' : ''}.</Typography.Text>
       <Typography.Title level={5} className="ss-gap-top">Suggested times</Typography.Title>
       {!required.length ? <Typography.Text type="secondary">Mark at least one guest as required.</Typography.Text> : suggestions.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : suggestions.isError ? <Alert type="error" showIcon title={errorText(suggestions.error)} /> : suggestions.data?.suggestions.length ? (
         <div className="cal-ft-suggestions">
@@ -800,7 +802,7 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
             <div key={d} className="cal-ft-day l-flex l-mid l-g8 l-wrap">
               <b>{shortDate(d)}</b>
               {suggestions.data.suggestions.filter((s) => dayOf(s.start_at, tz) === d).map((s) => (
-                <Button key={s.start_at} onClick={() => onPick(new Date(s.start_at), new Date(s.end_at))} className="cal-ft-suggestion">
+                <Button key={s.start_at} onClick={() => onPick(new Date(s.start_at), new Date(s.end_at))} className={cx('cal-ft-suggestion', new Date(s.start_at).getTime() === startAt.getTime() && 'is-picked')} aria-pressed={new Date(s.start_at).getTime() === startAt.getTime()}>
                   <span>{timeRange(s.start_at, s.end_at, tz, format)}</span>
                   {s.room_id && <Typography.Text type="secondary"> · {suggestions.data.rooms[s.room_id]}</Typography.Text>}
                   {s.optional_busy.length > 0 && <Typography.Text type="warning"> · {s.optional_busy.length} optional busy</Typography.Text>}

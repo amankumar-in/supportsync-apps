@@ -52,7 +52,7 @@ export function useWhere(): (event: CalEvent) => string {
     const kind = event.location_type ? option('event_location_type', event.location_type)?.label ?? event.location_type : '';
     if (event.location_type === 'site' || (!event.location_type && labels.site_id)) return [labels.site_id ?? kind, labels.room_id].filter(Boolean).join(' · ');
     if (event.location_type === 'address' || event.location_type === 'community') return [kind, event.address].filter(Boolean).join(' · ');
-    return [kind, event.home_address, event.home_phone ? formatPhone(event.home_phone) : null, labels.room_id].filter(Boolean).join(' · ');
+    return [kind, event.home_address, event.home_phone ? formatPhone(event.home_phone).replace(/ /g, '\u00a0').replace(/-/g, '\u2011') : null, labels.room_id].filter(Boolean).join(' · ');
   };
 }
 
@@ -74,7 +74,7 @@ export function EventWho({ event, link = true }: { event: CalEvent; link?: boole
 export function EventType({ event }: { event: CalEvent }) {
   const { option } = useMeta();
   const name = event._labels?.appointment_type_id ?? (event.kind !== 'appointment' ? option('event_kind', event.kind)?.label ?? '' : event.location_type === 'member_home' ? 'Home visit' : '');
-  if (!name) return null;
+  if (!name) return <span className="l-quiet">Appointment</span>;
   return <span className="l-mid l-iflex l-g6"><ColorDot color={event.color ?? event.calendar_color} /> {name}</span>;
 }
 

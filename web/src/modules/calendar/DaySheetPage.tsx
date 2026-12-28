@@ -122,15 +122,15 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
   // The same person booked twice at one time: the rows say so.
   const overlaps = new Set(all.filter((a) => a.staff_id && !isCancelled(a) && all.some((b) => b.instance_id !== a.instance_id && b.staff_id === a.staff_id && !isCancelled(b) && b.start_at < a.end_at && a.start_at < b.end_at)).map((a) => a.instance_id));
   const columns = [
-    { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}{overlaps.has(e.instance_id) && <Tag color="orange" className="calf-late-tag">Overlaps</Tag>}</span> },
+    { title: 'Time', key: 'time', width: 130, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}{overlaps.has(e.instance_id) && <Tag color="orange" className="calf-late-tag">Overlaps</Tag>}</span> },
     { title: 'Member', key: 'who', width: 150, render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike ds-who" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
     { title: 'Type', key: 'type', width: 120, render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
     ...(who !== 'me' && group === 'time' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
-    { title: 'Location', key: 'where', width: 260, render: (_: unknown, e: CalEvent) => where(e) },
+    { title: 'Location', key: 'where', width: 340, render: (_: unknown, e: CalEvent) => where(e) },
     ...(shown.some((e) => e.description) ? [{ title: 'Details', key: 'details', width: 220, ellipsis: true, render: (_: unknown, e: CalEvent) => e.description }] : []),
-    ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
-    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} own={e.agency_status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="l-tiny">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
-    { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
+    ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 120, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
+    { title: 'Status', key: 'status', width: 140, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} own={e.agency_status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="l-tiny">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
+    { title: '', key: 'actions', width: 160, align: 'right' as const, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
 
   return (

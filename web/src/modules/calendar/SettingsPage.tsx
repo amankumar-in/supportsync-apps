@@ -137,7 +137,7 @@ function ViewOptions() {
       <SwitchRow label="Show weekends" checked={s.show_weekends} onChange={(on) => save({ show_weekends: on })} />
       <SwitchRow label="Show declined entries" checked={s.show_declined} onChange={(on) => save({ show_declined: on })} />
       <SwitchRow label="Show week numbers" checked={s.show_week_numbers} onChange={(on) => save({ show_week_numbers: on })} />
-      <Row label="Rows per hour" htmlFor="set-den"><Radio.Group id="set-den" value={s.density} onChange={(e) => save({ density: e.target.value })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Rows per hour" htmlFor="set-den" shown={String(60 / s.density)}><Radio.Group id="set-den" value={s.density} onChange={(e) => save({ density: e.target.value })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>
   );
 }
@@ -193,8 +193,8 @@ function DateTimeFormat() {
   return (
     <Section title="Date and time format">
       <Formats />
-      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
-      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Time format" htmlFor="set-fmt" shown={s.time_format === '24h' ? '13:00' : '1:00 PM'}><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Week starts on" htmlFor="set-ws" shown={s.week_start === 0 ? 'Sunday' : s.week_start === 1 ? 'Monday' : 'Saturday'}><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>
   );
 }

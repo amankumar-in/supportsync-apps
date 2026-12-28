@@ -71,7 +71,7 @@ function StateOf({ v, now }: { v: QueueVisit; now: number }): ReactNode {
   if (v.status === 'ended') return <Status tone="warn">Outcome not set</Status>;
   if (v.status === 'open') return <Status tone="info">In progress</Status>;
   const late = ['scheduled', 'confirmed', 'checked_in'].includes(at.status) && new Date(v.start).getTime() < now;
-  return <><StatusTag status={at.status} own={at.agency_status} />{late && <>{' '}<Status tone="bad">Not started</Status></>}</>;
+  return late ? <Status tone="bad">Not started</Status> : <StatusTag status={at.status} own={at.agency_status} />;
 }
 /** Nothing today: the way to the next one, with the kind of visit filled in. */
 function NoVisits() {

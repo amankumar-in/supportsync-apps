@@ -509,7 +509,7 @@ function Calendar() {
 
   return (
     <div ref={pageRef} className={cx('cal-page ss-list ls-led', railOpen && !railOver && !side && 'rail-open', phone && 'is-phone', strip && 'has-week', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone && !side ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
-      <ListHead title="Calendar" view={viewSwitch} actions={<>{more}{!phone && !side && <CreateButton onCreate={createAt} onFindTime={findTime} />}</>}>
+      <ListHead title="Calendar" view={searchOpen && !side ? <span className="cal-title cal-title-fixed">Search</span> : viewSwitch} actions={<>{more}{!phone && !side && <CreateButton onCreate={createAt} onFindTime={findTime} />}</>}>
         {!fixed && !searchOpen && (
           <div className="cal-when">
             <Tooltip title={longDate(today)}><Button onClick={() => go(at, today)} className="cal-today">Today</Button></Tooltip>
@@ -548,7 +548,7 @@ function Calendar() {
         )}
         {!phone && !side && !searchOpen && <Tooltip title="Search calendar (/)"><Button type="text" icon={<Icon name="search" />} aria-label="Search calendar" onClick={() => setSearchOpen(true)} /></Tooltip>}
         {!phone && !side && searchOpen && (
-          <Input.Search autoFocus allowClear className="cal-search" placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }} />
+          <Input autoFocus allowClear className="cal-search" prefix={<Icon name="search" />} placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => { setSearchText(e.target.value); if (!e.target.value) setSearchTerm(''); }} onPressEnter={() => runSearch(searchText)} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }} />
         )}
         {!phone && searchOpen && !side && <Button onClick={closeSearch}>Close search</Button>}
         {!phone && !side && !searchOpen && (mode === 'staff' || mode === 'rooms') && <SetSwitcher date={date} staff={mode === 'staff' ? staffColumns : []} rooms={mode === 'rooms' ? roomColumns : []} />}
@@ -565,8 +565,8 @@ function Calendar() {
         <SearchFilterBar value={searchFilters} onChange={setSearchFilters}>
           {phone && (
             <div className="cal-search-top l-flex l-mid l-g8">
-              <Input.Search autoFocus allowClear className="cal-search-phone" placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} />
-              <Button type="text" icon={<Icon name="close" />} aria-label="Close search" onClick={closeSearch} />
+              <Input autoFocus allowClear className="cal-search-phone" prefix={<Icon name="search" />} placeholder="Search calendar" aria-label="Search calendar" value={searchText} onChange={(e) => { setSearchText(e.target.value); if (!e.target.value) setSearchTerm(''); }} onPressEnter={() => runSearch(searchText)} />
+              <Button type="text" aria-label="Close search" onClick={closeSearch}>Cancel</Button>
             </div>
           )}
         </SearchFilterBar>

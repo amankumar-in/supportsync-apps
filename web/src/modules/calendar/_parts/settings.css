@@ -77,6 +77,7 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
   .cals-content > section:first-of-type { display: flex; flex-direction: column; }
   .cals-content > section:first-of-type > header { order: 1; justify-content: flex-start; }
   .cals-content > section:first-of-type > header > h2 { display: none; }
+  .cals-content > section:first-of-type > header button { padding-inline: 0; }
   .cals-content > section:first-of-type > header:not(:has(button)) { display: none; }
   .cals-layout { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
   .cals-nav { display: contents; }
