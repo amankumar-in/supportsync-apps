@@ -66,6 +66,58 @@ describe.skipIf(!url)('signing in as staff', () => {
     const ways = await b.send('GET', '/api/session/unlock'); expect(ways.b.password).toBe(false); expect((await b.send('POST', '/api/session/unlock', { password: PASS })).s).toBe(400); expect((await b.send('POST', '/api/session/unlock', { passkey: own.answer(ways.b.passkey) })).s).toBe(200); await real(false);
   });
 
+  /** Like an account that works at an agency and in SupportSync's own workspace and runs the console: its agency takes a password, the two others ask for the passkey. */
+  const three = async () => {
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const tag = `gia-${at}-${ip}`; const ours = await createAgency({ name: 'ZZTEST Our Workspace', slug: `zztest-ours-${tag}` }); const own = key(true); await real(false);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{platform}', '{"kind":"production","company":true}') where id = $1`, [ours.id]);
+    const id = await addUserToAgency({ agencyId, roleId: roles.agency_admin!, name: 'ZZTEST gia', email: mail(tag), password: PASS }); await db.query(`insert into membership (agency_id, user_id, role_id, status, created_at) values ($1, $2, $3, 'active', now() + interval '1 minute')`, [ours.id, id, (ours.roles as Record<string, string>).agency_admin]);
+    await db.query(`insert into platform_admin (user_id, role) values ($1, 'admin')`, [id]); const first = new Browser(); await first.password(tag); expect((await first.add(own)).s).toBe(200);
+    return { tag, id, own, ours: ours.id as string, done: () => db.query(`delete from platform_admin where user_id = $1`, [id]) };
+  };
+  const at_ = (id: string) => ({ 'x-agency-id': id });
+
+  it('names every place of an account with what it still asks for, and takes the passkey right there', async () => {
+    const p = await three(); const b = new Browser(); await b.password(p.tag); const doors = async (x: Browser) => (await x.send('GET', '/api/session/doors')).b.doors.map((d: any) => [d.place, d.name ?? null, d.asks]);
+    expect(await doors(b)).toEqual([['staff', 'ZZTEST Ways Agency', null], ['staff', 'ZZTEST Our Workspace', 'passkey'], ['console', null, 'passkey']]); expect((await b.meta()).s).toBe(200);
+    // What is said is what holds: both strict places refuse this sign-in.
+    expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).b.code).toBe('passkey_needed'); expect((await b.send('GET', '/api/console/operators')).s).toBe(403);
+    const q = (await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b; expect(q).toMatchObject({ needed: true, step: 'use', console: true, may_add: false, by_work: false, app_allowed: false, instead: { place: 'staff', name: 'ZZTEST Ways Agency' } }); expect(q.keys).toMatchObject([{ name: 'ZZTEST key', synced: true }]);
+    // Another passkey, an answer to an older question, and the password in its place open nothing.
+    expect((await b.send('POST', '/api/session/confirm', { passkey: key().answer(q.passkey) })).s).toBe(400); expect((await b.send('POST', '/api/session/confirm', { password: PASS })).s).toBe(400);
+    const old = p.own.answer(q.passkey); const q2 = (await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b; expect((await b.send('POST', '/api/session/confirm', { passkey: old })).s).toBe(400); expect((await b.send('GET', '/api/console/operators')).s).toBe(403);
+    expect((await b.send('POST', '/api/session/confirm', { passkey: p.own.answer(q2.passkey) })).s).toBe(200); expect((await b.send('GET', '/api/console/operators')).s).toBe(200); expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).s).toBe(200);
+    expect((await doors(b)).map((d: unknown[]) => d[2])).toEqual([null, null, null]); expect((await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b).toMatchObject({ needed: false, step: null, passkey: null, instead: null });
+    expect((await db.queryAs('sign-in', `select 1 from auth_event where user_id = $1 and method = 'passkey' and outcome = 'success'`, [p.id])).length).toBe(1);
+    // Only this sign-in was raised: the same person elsewhere is still asked.
+    const other = new Browser(); await other.password(p.tag); expect((await other.send('GET', '/api/console/operators')).s).toBe(403); await p.done();
+  });
+
+  it('opens the lock with what the person signed in with, and opens nothing more by it', async () => {
+    const p = await three(); const lock = (x: Browser) => x.send('POST', '/api/session/lock', {}); const ways = async (x: Browser) => (await x.send('GET', '/api/session/unlock')).b;
+    // After a password: the password, although two places of this account ask for the passkey. Those stay closed.
+    const b = new Browser(); await b.password(p.tag); await lock(b); expect(await ways(b)).toMatchObject({ method: 'password', password: true }); expect((await b.send('POST', '/api/session/confirm', { passkey: p.own.answer((await ways(b)).passkey) })).s).toBe(423);
+    expect((await b.send('POST', '/api/session/unlock', { password: 'not-the-one-1234' })).s).toBe(400); expect((await b.meta()).s).toBe(423); expect((await b.send('POST', '/api/session/unlock', { password: PASS })).s).toBe(200); expect((await b.meta()).s).toBe(200);
+    expect((await b.send('GET', '/api/console/operators')).s).toBe(403); expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).b.code).toBe('passkey_needed');
+    // The passkey opens it too, and unlocking with it does not raise the sign-in by the way.
+    await lock(b); expect((await b.send('POST', '/api/session/unlock', { passkey: p.own.answer((await ways(b)).passkey) })).s).toBe(200); expect((await b.send('GET', '/api/console/operators')).s).toBe(403);
+    // Once the passkey was used for the console, and after signing in with it: only the passkey, wherever the person is.
+    const q = (await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b; expect((await b.send('POST', '/api/session/confirm', { passkey: p.own.answer(q.passkey) })).s).toBe(200); const k = new Browser(); expect((await k.passkey(p.own)).s).toBe(200);
+    for (const x of [b, k]) {
+      await lock(x); expect(await ways(x)).toMatchObject({ method: 'passkey', password: false }); expect((await x.send('POST', '/api/session/unlock', { password: PASS })).s).toBe(400); expect((await x.send('GET', '/api/console/operators')).s).toBe(423);
+      expect((await x.send('POST', '/api/session/unlock', { passkey: p.own.answer((await ways(x)).passkey) })).s).toBe(200); expect((await x.send('GET', '/api/console/operators')).s).toBe(200);
+    }
+    await p.done();
+  });
+
+  it('has a new person add the first passkey at the step itself, and offers the app only where it opens the place', async () => {
+    const { addUserToAgency } = await import('../../src/lib/agencies.js'); await addUserToAgency({ agencyId, roleId: roles.care_manager!, name: 'ZZTEST hal', email: mail('hal'), password: PASS }); await addUserToAgency({ agencyId, roleId: roles.agency_admin!, name: 'ZZTEST ivy', email: mail('ivy'), password: PASS }); await real(true); const b = new Browser(); await b.password('hal');
+    expect((await b.send('GET', '/api/session/confirm?next=%2Fmembers')).b).toMatchObject({ step: 'add', place: 'ZZTEST Ways Agency', may_add: true, passkeys: true, app_allowed: false, passkey: null, instead: null, one_device: false }); await real(true, { passwordSignIn: true }); expect((await b.send('GET', '/api/session/confirm?next=%2Fmembers')).b.app_allowed).toBe(true);
+    await real(true); expect((await b.add(key())).s).toBe(200); expect((await b.send('GET', '/api/session/confirm?next=%2Fmembers')).b.needed).toBe(false); expect((await b.meta()).s).toBe(200);
+    // Administrators may be asked for a passkey that stays on one device: a synced one is used first, and then the other is added.
+    const ivy = new Browser(); await ivy.password('ivy'); expect((await ivy.add(key(true))).s).toBe(200); await real(true, { adminDeviceKeys: true }); const step = async (x: Browser) => (await x.send('GET', '/api/session/confirm?next=%2F')).b; expect(await step(ivy)).toMatchObject({ step: 'add', one_device: true });
+    const again = new Browser(); await again.password('ivy'); expect((await step(again)).step).toBe('use'); await real(false); expect((await again.send('GET', '/api/public/passkeys-at')).b.origin).toBe(new URL(env.WEB_ORIGINS[0]!).origin); expect((await new Browser().send('GET', '/api/session/doors')).s).toBe(401);
+  });
+
   it('stops a password after one hundred wrong tries, until a new one is set', async () => {
     await db.queryAs('sign-in', `insert into auth_event (at, email, user_id, outcome, method) select now() - interval '2 hours' + n * interval '1 second', $1, $2, 'failed', 'password' from generate_series(1, 99) n`, [mail('eve'), ids.eve]); await db.queryAs('sign-in', `update account set updated_at = now() - interval '1 day' where user_id = $1`, [ids.eve]); await db.queryAs('sign-in', `delete from auth_event where user_id = $1 and outcome = 'success'`, [ids.eve]);
     expect((await new Browser().password('eve', 'wrong-one-for-sure-1')).s).toBe(401); expect((await new Browser().password('eve')).b.code).toBe('METHOD_OFF');
