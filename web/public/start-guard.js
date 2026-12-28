@@ -9,6 +9,7 @@
   }
   function say(head, more, button) {
     var box = document.createElement('main'); box.className = 'ss-start'; box.setAttribute('role', 'status');
+    if (!button) { var turn = document.createElement('div'); turn.className = 'ss-start-turn'; turn.setAttribute('aria-hidden', 'true'); box.appendChild(turn); }
     var title = document.createElement('h1'); title.appendChild(document.createTextNode(head)); box.appendChild(title);
     if (more) { var line = document.createElement('p'); line.appendChild(document.createTextNode(more)); box.appendChild(line); }
     if (button) { var again = document.createElement('button'); again.type = 'button'; again.appendChild(document.createTextNode(button)); again.onclick = function () { window.location.reload(); }; box.appendChild(again); }
