@@ -10,6 +10,7 @@ import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { MoreActions, Facts, Fold, Lead, Notice, Nothing, Standing as Status, type Tone } from '../../../ui/Page';
+import { useSize } from '../../../ui/size';
 import { DropPage, failure, HowToSave, pagesForm, SiteLink, Step, Steps } from './OfficialPage';
 import { SavedFile } from './SavedFile';
 import { useWorkforce, useWorkforceRefresh } from './shared';
@@ -44,6 +45,7 @@ const and = (words: string[]) => (words.length < 2 ? words.join('') : `${words.s
 export function ExclusionChecks() {
   const [params, setParams] = useSearchParams(); const person = params.get('person'); const wanted = params.get('list'); const refresh = useWorkforceRefresh(); const { message } = App.useApp();
   const q = useWorkforce<Overview>('exclusions'); const [text, setText] = useState(''); const [view, setView] = useState<'all' | 'open'>('all'); const [round, setRound] = useState(false); const [lists, setLists] = useState(false); const [picking, setPicking] = useState(false); const [busy, setBusy] = useState(false);
+  const phone = useSize() === 'phone';
   const running = Boolean(q.data?.run && !q.data.run.finished_at); const { refetch } = q;
   useEffect(() => { if (!running) return undefined; const t = window.setInterval(() => void refetch(), 1200); return () => window.clearInterval(t); }, [running, refetch]);
   const open = (id: string | null) => setParams((now) => { const next = new URLSearchParams(now); next.delete('list'); if (id) next.set('person', id); else next.delete('person'); return next; }, { replace: true });
@@ -52,22 +54,22 @@ export function ExclusionChecks() {
   const d = q.data; const needs = (p: Row) => p.status !== 'clear' || p.lists.some((l) => l.due); const waiting = d.people.filter(needs); const fresh = d.people.filter((p) => p.lists.every((l) => l.state === 'never'));
   const rows = (view === 'open' ? waiting : d.people).filter((p) => p.name.toLowerCase().includes(text.trim().toLowerCase()));
   const everyone = async () => { setBusy(true); try { await api('/api/workforce/exclusions/everyone', { method: 'POST' }); await refetch(); setRound(true); } catch (e) { void message.error(failure(e)); } finally { setBusy(false); } };
-  const missing = d.lists.filter((l) => l.trouble);
+  const missing = d.lists.filter((l) => l.trouble); const newHire = d.mayManage && fresh.length > 0 ? () => (fresh.length === 1 ? open(fresh[0]!.user_id) : setPicking(true)) : null;
   return (
     <div className="wf-stack l-flex l-col l-g16">
       <Notice of={[missing.length > 0 && { tone: 'warn', title: `The ${and(missing.map((l) => NAME[l.list]))} ${missing.length === 1 ? 'list isn’t' : 'lists aren’t'} ready`, why: missing.length === 1 && missing[0]!.list === 'medical' ? 'SupportSync has been told. You can load the state’s file for one person.' : 'SupportSync has been told. You can finish a check with a page from the official site.' }]} />
-      <div className="wf-filters">
+      <div className="wf-filters wf-checks">
         {d.people.length > 0 && <Choose view label="Show" value={view} onChange={setView} options={[{ value: 'all', label: `All (${d.people.length})` }, { value: 'open', label: `Needs attention (${waiting.length})` }]} />}
         {d.people.length > 7 && <Input.Search className="wf-search" allowClear aria-label="Search staff" placeholder="Search staff" value={text} onChange={(e) => setText(e.target.value)} />}
         <span className="wf-spacer" />
-        <MoreActions items={[{ key: 'lists', label: 'See the lists', onClick: () => setLists(true) }, ...(d.run && !running ? [{ key: 'last', label: 'Last results', onClick: () => setRound(true) }] : [])]} />
-        {d.mayManage && fresh.length > 0 && <Button onClick={() => (fresh.length === 1 ? open(fresh[0]!.user_id) : setPicking(true))}>Check a new hire</Button>}
+        <MoreActions items={[...(phone && newHire ? [{ key: 'new', label: 'Check a new hire', onClick: newHire }] : []), { key: 'lists', label: 'See the lists', onClick: () => setLists(true) }, ...(d.run && !running ? [{ key: 'last', label: 'Last results', onClick: () => setRound(true) }] : [])]} />
+        {!phone && newHire && <Button onClick={newHire}>Check a new hire</Button>}
         {d.mayManage && d.people.length > 0 && <Button type="primary" loading={busy} onClick={() => (running ? setRound(true) : void everyone())}>{running ? `Checking, ${d.run!.done} of ${d.run!.total}` : 'Check everyone'}</Button>}
       </div>
       <DataTable opens={{ run: (r) => open(r.user_id) }} rowKey="user_id" size="middle" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={['Status']}
         locale={{ emptyText: text || view === 'open' ? 'Nobody needs attention' : 'No staff' }}
         columns={[
-          { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <><button type="button" className="ss-row-link wf-link" onClick={() => open(r.user_id)}>{r.name}</button>{r.title && <span className="wf-sub l-quiet l-block l-small">{r.title}</span>}</> },
+          { title: 'Staff member', key: 'n', render: (_, r) => <><strong>{r.name}</strong>{r.title && <span className="wf-sub l-quiet l-block l-small">{r.title}</span>}</> },
           ...d.lists.map(({ list }) => ({ title: NAME[list], key: list, render: (_: unknown, r: Row) => { const l = r.lists.find((x) => x.list === list)!; return passes(l) ? formatDate(l.checked_on) : <span className={l.state === 'never' ? 'l-quiet' : undefined}>{STATE[l.state].label}</span>; } })),
           { title: 'Status', key: 's', render: (_, r) => { const s = standingOf(r); return <Status tone={s.tone}>{s.label}</Status>; } },
         ]} />
