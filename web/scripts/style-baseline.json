@@ -35,9 +35,6 @@
   "columns": 5,
   "part": 1
  },
- "src/modules/documents/sign/SignaturePad.tsx": {
-  "color": 1
- },
  "src/modules/visits/Whiteboard.tsx": {
   "color": 7
  },
@@ -109,35 +106,6 @@
  "src/styles/developer.css": {
   "screen": 2,
   "part": 2
- },
- "src/styles/documents-files.css": {
-  "size": 4,
-  "space": 33,
-  "width": 3,
-  "columns": 8,
-  "screen": 2,
-  "part": 3,
-  "card": 1
- },
- "src/styles/documents-merge.css": {
-  "space": 4,
-  "shadow": 2
- },
- "src/styles/documents-sign.css": {
-  "size": 9,
-  "family": 5,
-  "corner": 1,
-  "space": 16,
-  "shadow": 2,
-  "width": 4,
-  "columns": 4,
-  "screen": 1,
-  "part": 20,
-  "card": 1
- },
- "src/styles/documents.css": {
-  "size": 1,
-  "space": 1
  },
  "src/styles/eligibility.css": {
   "size": 6,
