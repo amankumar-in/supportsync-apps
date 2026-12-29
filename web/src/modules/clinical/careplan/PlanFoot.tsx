@@ -23,7 +23,9 @@ const small = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.sl
 
 function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal: (domain: string) => void }) {
   const { plan } = view; const of = (state: string) => view.domainCoverage.filter((d) => d.state === state); const goals = of('goal'); const none = of('no_need'); const missing = of('missing'); const later = of('later');
-  const [asking, setAsking] = useState<(typeof missing)[number] | null>(null); const [form] = Form.useForm<{ reason: string }>(); if (!view.domainCoverage.length) return null;
+  const [asking, setAsking] = useState<(typeof missing)[number] | null>(null); const [form] = Form.useForm<{ reason: string }>(); const label = usePickLabel(); if (!view.domainCoverage.length) return null;
+  // A goal in an area beyond the required ones (food) is named too, as on the approved copy.
+  const set = [...goals.map((d) => d.label), ...new Set(view.goals.filter((g) => g.domain && !view.domainCoverage.some((d) => d.key === g.domain)).map((g) => label('care_domain', g.domain)))];
   const undo = (key: string) => { const domains = { ...(plan.domains ?? {}) }; delete domains[key]; void run(() => saveRow('care_plan', plan.id, { domains })); };
   const putOff = (key: string) => void run(() => saveRow('care_plan', plan.id, { domains: { ...(plan.domains ?? {}), [key]: 'later' } }));
   const mark = (domain: string, reason: string | null) => run(() => act('mark_area_without_need', { care_plan_id: plan.id, domain, reason }));
@@ -34,7 +36,7 @@ function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal
   return (
     <section>
       <h2>Care domains reviewed</h2>
-      {goals.length > 0 && <p>Goals were set for {inWords(goals.map((d) => small(d.label)))}.</p>}
+      {set.length > 0 && <p>Goals were set for {inWords(set.map(small))}.</p>}
       {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Undo: ${d.label}`, onClick: () => undo(d.key) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
       {none.some((d) => d.reason || d.findings.length > 0) && <ul className="pl-missing">{none.filter((d) => d.reason || d.findings.length > 0).map((d) => <li key={d.key}>{d.findings.length > 0 && <Icon name="warning" />}<span><b>{d.label}</b>, no need{d.reason ? `: ${d.reason.reason} (${d.reason.by_name}, ${formatDate(d.reason.on)})` : ', without a reason'}{d.findings.length > 0 && <><br />Shows a need: {shows(d)}</>}</span></li>)}</ul>}
       {later.length > 0 && (view.can.edit ? <ul className="pl-missing">{later.map((d) => <li key={d.key}><Icon name="clock" /><span><b>{d.label}</b> is left for later{d.findings.length > 0 && <><br />{shows(d)}</>}</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button></span></li>)}</ul> : <p>Left for later: {inWords(later.map((d) => small(d.label)))}.</p>)}

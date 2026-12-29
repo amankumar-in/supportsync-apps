@@ -8,6 +8,7 @@ import { api } from '../lib/api';
 import { hideName, usePrivacy } from '../lib/privacy';
 import { useShownHere } from '../lib/said-here';
 import { closeAsked } from '../ui/antd';
+import { whole } from '../ui/whole';
 import { act } from '../modules/cards/data';
 import { useMyCrises } from '../modules/crisis/CrisisMark';
 
@@ -70,7 +71,7 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     if (due.length > 1) {
       const ids = due.map((n) => n.id);
       notification.open({
-        key: GROUP, title: `${due.length} reminders`, description: due[0]!.title, duration: 0, onClose: () => readAll(ids),
+        key: GROUP, title: `${due.length} reminders`, description: whole(due[0]!.title), duration: 0, onClose: () => readAll(ids),
         actions: <Button size="small" onClick={() => { notification.destroy(GROUP); navigate('/notifications'); }}>Show all</Button>,
       });
     } else notification.destroy(GROUP);
@@ -80,7 +81,7 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
       const read = () => { close(); readAll([n.id]); };
       const snooze = (minutes: number) => { close(); void act('snooze_calendar_reminder', { notification_id: n.id, minutes }).then(refresh).catch(() => notification.error({ title: 'Couldn’t snooze the reminder' })); };
       notification.open({
-        key: n.id, title: n.title, description: n.body, duration: 0, onClose: read,
+        key: n.id, title: whole(n.title), description: whole(n.body), duration: 0, onClose: read,
         actions: (
           <Space>
             {n.kind === 'reminder' && <ConfigProvider theme={{ components: { Dropdown: { zIndexPopup: 2100 } } }}><Dropdown trigger={['click']} menu={{ onClick: ({ key }) => snooze(Number(key)), items: [5, 10, 15, 30, 60].map((m) => ({ key: String(m), label: m === 60 ? '1 hour' : `${m} minutes` })) }}><Button size="small">Snooze</Button></Dropdown></ConfigProvider>}
