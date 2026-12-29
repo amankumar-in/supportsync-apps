@@ -1,4 +1,5 @@
 import { useTyped } from '../lib/typed';
+import { toYou } from '../lib/to-you';
 import type { ReactNode } from 'react';
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
 import { ReferCard } from './refer';
@@ -343,9 +344,9 @@ export function CarePlanPage() {
             {(p.summary || p.in_your_words || p.strengths || p.review_due) && (
               <section className="pt-plan-top">
                 {p.in_your_words && <figure><figcaption>{t.inYourWords}</figcaption><blockquote className="pt-detail">{p.in_your_words}</blockquote></figure>}
-                {p.summary && <p className="pt-detail">{p.summary}</p>}
+                {p.summary && <p className="pt-detail">{toYou(p.summary)}</p>}
                 {(p.strengths || p.review_due) && <ul className="l-list">
-                  {p.strengths && <li><Icon name="star" size={20} /><span><strong>{t.strengths}</strong><span className="pt-detail">{p.strengths}</span></span></li>}
+                  {p.strengths && <li><Icon name="star" size={20} /><span><strong>{t.strengths}</strong><span className="pt-detail">{toYou(p.strengths)}</span></span></li>}
                   {p.review_due && <li><Icon name="calendar" size={20} /><span>{t.reviewBy(longDate(p.review_due, lang))}</span></li>}
                 </ul>}
               </section>
@@ -355,7 +356,7 @@ export function CarePlanPage() {
               <section key={g.id} className="pt-card pt-goal">
                 <header>
                   {Boolean(g.progress) && typeof g.progress === 'number' && <Progress type="circle" size={56} percent={g.progress} strokeWidth={9} strokeColor="var(--ss-coral-fill)" railColor="var(--ss-coral-soft)" aria-label={g.goal} />}
-                  <div><h3>{g.in_your_words || g.goal}</h3>{g.in_your_words && g.in_your_words !== g.goal && <p>{g.goal}</p>}</div>
+                  <div><h3>{g.in_your_words || toYou(g.goal)}</h3>{g.in_your_words && g.in_your_words !== g.goal && <p>{toYou(g.goal)}</p>}</div>
                 </header>
                 {g.actions.length > 0 && <ul className="pt-steps-list">{g.actions.map((a, i) => (
                   <li key={i}>

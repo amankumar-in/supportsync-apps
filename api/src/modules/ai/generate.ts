@@ -16,6 +16,7 @@ import { assertAiOn, assertMembersOn, featureOf, membersRead, noting } from './g
 import { assertPace, endRun, startRun, type Outcome } from './log.js';
 import { mayReadOpened, readingOpened, tagsForAi, type ForRecord } from './opened.js';
 import { GENDERED, noDashes } from '../assistant/wording.js';
+import type { Fault } from './mend.js';
 import { madeUpQuotes, notOurWords, unknownNames } from './own-facts.js';
 import { aiText } from './texts.js';
 
@@ -64,13 +65,15 @@ const TRANSLATES = new Set(['translate_in_conversation', 'scribe_summary_es']);
 /** Asks once, checks the shape and the wording, and sends it back once or twice when something is wrong. `check` names problems in plain words for the model. */
 export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal; /** The record the text is for. */ about?: ForRecord | null; /** False where the person waits and the form carries the care: no thinking first. */ think?: boolean;
   /** For a list that is wanted one by one. Each item is checked like a whole answer and handed over as soon as it is complete; one that fails is left out and counted, and the rest is not asked again. */
-  each?: { key: string; schema: z.ZodType<unknown>; take: (item: unknown) => Promise<void>; left: () => void; /** The model has begun to answer. */ began: () => void } }): Promise<T> {
+  each?: { key: string; schema: z.ZodType<unknown>; take: (item: unknown) => Promise<void>; /** Told of each item that is left out, with the reason. */ left: (fault: Fault, item: unknown) => void; /** The model has begun to answer. */ began: () => void;
+    /** Takes out of an item what does not belong to it, so that the rest stands. */ mend: (item: unknown) => void; check: (item: unknown) => Fault[]; /** The words the model wrote itself, which the wording rules are for: never a quotation from a record. */ own: (item: unknown) => unknown; /** Puts wording right without the model, for what a rewrite left. */ fix: (item: unknown) => void;
+    /** The whole answer, for what it holds beside the list. */ answer?: (value: unknown) => void } }): Promise<T> {
   const scope = scopeNow(); if (scope && tagsOf(scope) !== '' && !tagsForAi().length) throw new Error('An AI place reads its records inside closedToAi()');
   const feature = featureOf(i.kind); await assertAssistant(ctx, feature); if (feature !== 'danger') await assertPace(ctx.agency.id, ctx.user.id); await assertAiOn(ctx.agency.id, feature); await assertMembersOn(ctx.agency.id, feature); const zone = ctx.agency.timezone; const data = JSON.stringify(forModel(i.material.data, zone) ?? {}).slice(0, LIMIT);
   const messages: ChatMessage[] = [{ role: 'system', content: RULES }, { role: 'user', content: `${i.task}\n\nAnswer in this form:\n${i.form}\n\nData from the app:\n${data}` }];
   const run = await startRun({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key, kind: i.kind, about: i.about, restricted: tagsForAi().length > 0 });
   if (tagsForAi().length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', object: i.about?.object ?? 'agency', recordId: i.about?.id ?? ctx.agency.id, summary: `AI read an opened restricted record: ${tagsForAi().map((t) => SENSITIVE_TAGS[t as keyof typeof SENSITIVE_TAGS] ?? t).join(', ')}`, restricted: true, ip: ctx.ip, userAgent: ctx.userAgent });
-  const used = { input: 0, cached: 0, output: 0 }; let model = processor().model; let status = 'failed'; let outcome: Outcome = 'failed'; let error: string | null = null;
+  const used = { input: 0, cached: 0, output: 0 }; const gone: string[] = []; let model = processor().model; let status = 'failed'; let outcome: Outcome = 'failed'; let error: string | null = null;
   try {
     for (let turn = 0; ; turn += 1) {
       // What is wrong with a whole answer, or with one item of it, in words for the model.
@@ -83,25 +86,58 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
         }
         return out;
       };
-      let taken = 0; let handed: Promise<void> = Promise.resolve(); const each = i.each;
+      let taken = 0; let handed: Promise<void> = Promise.resolve(); const each = i.each; const rewrite: Array<{ item: unknown; faults: Fault[] }> = [];
+      const drop = (f: Fault, item: unknown) => { gone.push(`${String((item as { field?: unknown } | null)?.field ?? 'item').slice(0, 20)} ${f.reason} (${f.kind})`); each!.left(f, item); };
+      /** What is wrong with one item: what is not on file, and what is only worded wrong. */
+      const faultsOf = (item: unknown): Fault[] => {
+        each!.mend(item); const own = each!.own(item); const out = each!.check(item); const said = (reason: Fault['reason'], words: string) => out.push({ kind: 'wording', reason, words });
+        if (!i.material.pronouns && GENDERED.test(JSON.stringify(own))) said('pronoun', 'It says she, he, her or his, and the record holds no pronouns. Use the first name instead.');
+        if (notOurWords(own, data)) said('not_our_word', 'Write member, not patient or client.');
+        const quotes = madeUpQuotes(own, data); if (quotes.length) said('quotation_not_on_file', 'Words stand in quotation marks that nobody said. Write it without quotation marks.');
+        const names = unknownNames(own, data); if (names.length) said('name_not_on_file', `These names are not in the data: ${names.join(', ')}. Say it without a name, in general words.`);
+        return out;
+      };
+      const judge = async (item: unknown) => {
+        const faults = faultsOf(item); const hard = faults.find((f) => f.kind !== 'wording'); if (hard) { drop(hard, item); return; }
+        if (faults.length) { rewrite.push({ item, faults }); return; }
+        await each!.take(item); taken += 1;
+      };
       const read = each && objectsOf(each.key, (json) => {
         handed = handed.then(async () => {
           let item: unknown; try { const p = each.schema.safeParse(noDashes(JSON.parse(json))); if (p.success) item = p.data; } catch { /* left out below */ }
-          if (item === undefined || problems({ [each.key]: [item] } as T, true).length) { each.left(); return; }
-          await each.take(item); taken += 1;
+          if (item === undefined) { drop({ kind: 'shape', reason: 'no_content', words: '' }, null); return; }
+          await judge(item);
         });
         handed.catch(() => {});
       });
       const reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000), think: i.think, ...(read ? { onText: (d: string) => { each.began(); read(d); } } : {}) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
-      await handed; if (taken) { status = 'done'; outcome = 'answered'; return { [each!.key]: [] } as T; }
+      await handed;
+      // Only the wording is wrong: those are asked again, once, and what still says it afterwards is put right here. None is lost for its wording.
+      if (each && rewrite.length) {
+        let again: unknown[] = [];
+        try {
+          const list = rewrite.map((r, n) => `${n + 1}. ${[...new Set(r.faults.map((f) => f.words))].join(' ')}\n${JSON.stringify(r.item)}`).join('\n');
+          const second = await complete({ agencyId: ctx.agency.id, feature, messages: [...messages, { role: 'user', content: `Rewrite only the wording of these suggestions. Keep their meaning, fields and sources. Send all of them, in this order, as {"${each.key}": [...]}.\n${list}` }], tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(60_000), think: false }); used.input += second.usage.input; used.cached += second.usage.cached; used.output += second.usage.output;
+          again = ((noDashes(jsonIn(second.message.content ?? '')) as Record<string, unknown>)[each.key] as unknown[]) ?? [];
+        } catch (e) { if (i.signal?.aborted) throw e; console.warn(`AI ${i.kind}: the wording could not be asked again`); }
+        for (const [n, r] of rewrite.entries()) {
+          const p = each.schema.safeParse(again[n]); let item = p.success ? p.data : r.item; if (p.success && faultsOf(item).some((f) => f.kind !== 'wording')) item = r.item;
+          each.fix(item); const left = faultsOf(item).find((f) => f.kind !== 'wording' || f.reason === 'name_not_on_file' || f.reason === 'quotation_not_on_file');
+          if (left) drop({ ...left, kind: 'fact' }, item); else { await each.take(item); taken += 1; }
+        }
+      }
+      if (taken) { try { each!.answer?.(jsonIn(reply.message.content ?? '')); } catch { /* what arrived is kept */ } status = 'done'; outcome = 'answered'; return { [each!.key]: [] } as T; }
       const text = reply.message.content ?? ''; let wrong: string[]; let value: T | null = null;
       try { const p = i.schema.safeParse(noDashes(jsonIn(text))); if (p.success) { value = p.data; wrong = problems(p.data, turn === 0); } else wrong = p.error.issues.slice(0, 5).map((x) => `${x.path.join('.')}: ${x.message}`); } catch { wrong = ['It is not valid JSON.']; }
-      if (!wrong.length && value !== null) { status = 'done'; outcome = 'answered'; return value; }
+      if (!wrong.length && value !== null) { each?.answer?.(value); status = 'done'; outcome = 'answered'; return value; }
       if (turn >= 2) throw new HttpError(502, 'ai_failed', aiText('writing_failed'));
       messages.push({ role: 'assistant', content: text, ...(reply.message.reasoning_content ? { reasoning_content: reply.message.reasoning_content } : {}) }, { role: 'user', content: `Not usable yet:\n- ${wrong.join('\n- ')}\nSend the whole answer again without these problems.` });
     }
   } catch (e) {
     error = (e instanceof Error ? e.message : String(e)).slice(0, 500); if (e instanceof HttpError) throw e; if (!(e instanceof ProviderError)) console.error('AI:', error);
     throw new HttpError(503, 'ai_unreachable', aiText(isAway() ? 'away' : 'writing_unreachable'));
-  } finally { await endRun(ctx.agency.id, run, { status, outcome, error, model, used, members: membersRead() }).catch((e) => console.error('AI: could not close the entry of the log', e)); }
+  } finally {
+    // Why something was left out is on file with the request: fixed words only, nothing of the record.
+    if (gone.length) { console.warn(`AI ${i.kind}: left out ${gone.join('; ')}`); error = [error, `Left out: ${gone.join('; ')}`].filter(Boolean).join(' | ').slice(0, 1_000); }
+    await endRun(ctx.agency.id, run, { status, outcome, error, model, used, members: membersRead() }).catch((e) => console.error('AI: could not close the entry of the log', e)); }
 }

@@ -108,7 +108,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   // Three shapes of one page: a draft is written step by step, a finished plan is read, and the whole text stands as one document for comments and wording.
   const [params, setParams] = useSearchParams(); const shape = params.get('view') === 'document' ? 'document' : view.can.edit && !reads ? 'steps' : 'read';
   const asShape = (to: 'document' | null) => void words.flush().then((ok) => { if (ok) setParams((q) => { if (to) q.set('view', to); else q.delete('view'); return q; }, { replace: true }); });
-  const topics = topicsOf(view, blockers, suggestions.list.length, suggestions.working.length > 0 || suggestions.failed.length > 0 || suggestions.pressed); const [chosen, setChosen] = useState<string | null>(null);
+  const topics = topicsOf(view, blockers, suggestions.list.length, suggestions.working.length > 0 || suggestions.failed.length > 0 || suggestions.uncovered.length > 0 || suggestions.pressed); const [chosen, setChosen] = useState<string | null>(null);
   const topic = topics.find((t) => t.key === chosen)?.key ?? (topics.find((t) => t.missing && t.key !== 'finish') ?? topics[0]!).key;
   const value = useMemo(() => planDoc(view, edit, JSON.parse(ghosts) as Ghosts, fresh), [view, edit, fresh, ghosts]);
   /** Another topic opens once what was typed here is saved. */
