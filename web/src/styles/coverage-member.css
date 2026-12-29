@@ -1,0 +1,56 @@
+/* Coverage on a member's page (design/member-pages, coverage and add coverage). Cards and panels are the shared ones; here is only the card of a plan, the months and the photo boxes. */
+.cv { display: grid; grid-template-columns: var(--ss-cols-know); align-items: start; gap: var(--ss-16); }
+.cv.is-one { grid-template-columns: var(--ss-cols-one); }
+.cv-col { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); min-width: 0; }
+.cv-last { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.cv-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-w-320)), 1fr)); gap: var(--ss-16); }
+.cv-plan { position: relative; display: flex; flex-direction: column; gap: var(--ss-20); padding: var(--ss-20) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-selected); color: var(--ss-ink); }
+.cv-plan.is-medi-cal { background: var(--ss-info-bg); color: var(--ss-navy); }
+.cv-plan > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: var(--ss-8); }
+.cv-plan h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: var(--ss-weight-strong); }
+.cv-plan h2 button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cv-plan h2 button::after { content: ''; position: absolute; inset: 0; border-radius: var(--ss-radius-card); }
+.cv-plan p { margin: 0; font-size: var(--ss-text-small); }
+.cv-state { display: inline-flex; align-items: center; gap: var(--ss-4); padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.cv-state.is-on { color: var(--ss-good); }
+.cv-state.is-off { color: var(--ss-bad); }
+.cv-number { display: grid; justify-items: start; }
+.cv-number small { font-size: var(--ss-text-small); }
+.cv-number > span { display: flex; align-items: center; gap: var(--ss-8); }
+.cv-number b { font-size: var(--ss-text-title); font-weight: var(--ss-weight-title); overflow-wrap: anywhere; }
+.cv-number button { position: relative; z-index: 1; color: inherit; }
+.cv-plan > footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-8); margin-top: auto; font-weight: var(--ss-weight-medium); }
+
+.cv-months ol { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ss-4); margin: var(--ss-12) 0; padding: 0; list-style: none; }
+.cv-months ol li { display: grid; justify-items: center; gap: var(--ss-4); }
+.cv-months ol li > span { display: grid; place-items: center; width: 100%; height: var(--ss-32); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.cv-months ol li.is-on > span { background: var(--ss-good-bg); color: var(--ss-good); }
+.cv-months ol li.is-off > span { background: var(--ss-warn-bg); color: var(--ss-bad); }
+.cv-months ol small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.cv-months ul { margin: 0; padding: 0; list-style: none; }
+.cv-months ul li { border-top: 1px solid var(--ss-line); }
+.cv-months ul button { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; align-items: center; gap: var(--ss-16); width: 100%; min-height: var(--ss-48); padding: var(--ss-8) 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.cv-months ul button:hover { background: var(--ss-hover); }
+.cv-months ul b { font-weight: var(--ss-weight-medium); }
+.cv-months ul b.is-off { color: var(--ss-bad); }
+.cv-months ul span, .cv-months ul .ss-icon { color: var(--ant-color-text-secondary); }
+.cv-months .cv-all { padding-inline: 0; }
+.cv-quiet { margin: var(--ss-4) 0 var(--ss-8); color: var(--ant-color-text-secondary); }
+
+.cv-pair { display: grid; grid-template-columns: var(--ss-cols-halves); gap: var(--ss-12); }
+.cv-pair > * { min-width: 0; }
+.cv-pair :is(.ant-upload-wrapper, .ant-upload, .ant-upload-select) { display: block; width: 100%; }
+.cv-photo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ss-4); width: 100%; height: var(--ss-w-104); border: 1px dashed var(--ss-edge); border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
+.cv-photo.is-there { border-style: solid; background: var(--ss-good-bg); }
+
+@media (max-width: 900px) { .cv { grid-template-columns: var(--ss-cols-one); } }
+@media (max-width: 600px) {
+  .cv, .cv-col, .cv-plans { gap: var(--ss-8); }
+  .cv-plan { padding: var(--ss-16); gap: var(--ss-12); }
+  .cv-months ol { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ss-8) var(--ss-4); }
+  .cv-months ul button { grid-template-columns: minmax(0, 1fr) max-content; gap: var(--ss-2) var(--ss-8); }
+  .cv-months ul :is(time, b, span) { grid-column: 1; }
+  .cv-months ul time { font-weight: var(--ss-weight-strong); }
+  .cv-months ul b { font-weight: var(--ss-weight-plain); }
+  .cv-months ul .ss-icon { grid-column: 2; grid-row: 1 / span 3; }
+}

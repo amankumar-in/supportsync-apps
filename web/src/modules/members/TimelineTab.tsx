@@ -16,7 +16,7 @@ import { Icon, type IconName } from '../../ui/Icon';
 import { Nothing } from '../../ui/Page';
 import '../../styles/member-papers.css';
 
-interface Entry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null; source?: string | null }
+export interface Entry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null; source?: string | null }
 
 const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'intake', label: 'Referrals and eligibility', objects: ['referral', 'eligibility_check', 'coverage'] },
@@ -28,7 +28,7 @@ const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'grievance', label: 'Grievances and appeals', objects: ['grievance'] },
   { value: 'member', label: 'Member details', objects: ['member', 'member_contact'] },
 ];
-const ICON: Record<string, IconName> = { referral: 'referrals', eligibility_check: 'shield', coverage: 'shield', episode: 'briefcase', outreach_attempt: 'phone', calendar_event: 'calendar', note: 'note', review_item: 'check', task: 'tasks', authorization: 'seal', service_line: 'billing', claim: 'billing', work_item: 'billing', message: 'chat', form_response: 'assessment', care_plan: 'target', transition_event: 'swap', referral_out: 'referrals', resource_share: 'referrals', diagnosis: 'heart', medication: 'pill', med_order: 'pill', allergy: 'warning', plan_form: 'file', clinical_order: 'flask', document: 'file', consent: 'signature', signature_request: 'signature', disclosure: 'send', grievance: 'flag', member: 'person', member_contact: 'group' };
+export const ICON: Record<string, IconName> = { referral: 'referrals', eligibility_check: 'shield', coverage: 'shield', episode: 'briefcase', outreach_attempt: 'phone', calendar_event: 'calendar', note: 'note', review_item: 'check', task: 'tasks', authorization: 'seal', service_line: 'billing', claim: 'billing', work_item: 'billing', message: 'chat', form_response: 'assessment', care_plan: 'target', transition_event: 'swap', referral_out: 'referrals', resource_share: 'referrals', diagnosis: 'heart', medication: 'pill', med_order: 'pill', allergy: 'warning', plan_form: 'file', clinical_order: 'flask', document: 'file', consent: 'signature', signature_request: 'signature', disclosure: 'send', grievance: 'flag', member: 'person', member_contact: 'group' };
 
 export function TimelineTab({ member }: { member: RecordRow }) {
   const { meta } = useMeta();
@@ -87,21 +87,22 @@ export function TimelineTab({ member }: { member: RecordRow }) {
   );
 }
 
-/** What happened last, in plain words and without the small changes between: started, finished, booked, written. The whole story with every change is under "See all". */
-const TOLD = 'referral,episode,form_response,care_plan,calendar_event,note,outreach_attempt,authorization,document,consent,coverage,transition_event,referral_out';
-const BEGAN: Record<string, string> = { referral: 'Referral received', episode: 'Case opened', note: 'Note written', care_plan: 'Care plan started', coverage: 'Coverage added', authorization: 'Authorization added', outreach_attempt: 'Contact logged' };
-const AFTER: Record<string, string> = { form_response: ' started', calendar_event: ' booked', document: ' added', consent: ' recorded' };
-function plain(e: Entry): string | null {
-  const own = (e.recordLabel ?? '').replace(/^[A-Z]{1,4}-\d+\s*,?\s*/, '').trim(); const name = own || e.objectLabel;
+/** What matters, in plain words: the case, the plan, papers and stays, not each visit, note and small change between. The whole story is "Everything". */
+export const TOLD = 'referral,episode,form_response,care_plan,authorization,document,consent,coverage,transition_event,referral_out';
+const BEGAN: Record<string, string> = { referral: 'Referral received', episode: 'Case opened', care_plan: 'Care plan started', coverage: 'Coverage added', authorization: 'Authorization added' };
+const AFTER: Record<string, string> = { document: ' added', consent: ' recorded' };
+/** A record's name without its number and a file's without its ending. */
+const own = (e: Entry) => (e.recordLabel ?? '').replace(/\.(pdf|docx?|jpe?g|png|txt|json|xml|heic|tiff?)$/i, '').replace(/\s*\b[A-Z]{1,4}-\d{3,}\b\s*,?/g, '').replace(/\s*\d{4}-\d{2}-\d{2}\b/, '').trim();
+export function plain(e: Entry): string | null {
+  // A form that was only started, and the copy that the product files of a finished record, are not news.
+  if (e.action === 'create' && (e.object === 'form_response' || (e.object === 'document' && /automation/i.test(e.userName ?? '')))) return null;
+  const name = own(e) || e.objectLabel;
   if (e.action === 'create') return BEGAN[e.object] ?? `${name}${AFTER[e.object] ?? ' added'}`;
   const moved = /(?:Status|Stage|Result): (?:.+? to )?([^,.]+)/.exec(e.summary ?? '')?.[1]?.trim(); if (!moved) return null;
   return `${e.object === 'episode' ? 'Case' : ['referral', 'note', 'care_plan', 'authorization', 'coverage'].includes(e.object) ? e.objectLabel : name}: ${moved.toLowerCase()}`;
 }
-export function LastEvents({ member }: { member: RecordRow }) {
-  const q = useQuery({ queryKey: ['member-timeline', member.id, 'last'], queryFn: () => api<{ entries: Entry[] }>(`/api/members/${member.id}/timeline?objects=${TOLD}`) });
-  if (q.isPending) return <Skeleton active paragraph={{ rows: 5 }} />; if (q.error) return <Nothing title="The history could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
-  const seen = new Set<string>(); const told = q.data.entries.map((e) => ({ e, words: plain(e) })).filter((x) => { if (!x.words || seen.has(`${x.e.recordId}${x.words}`)) return false; seen.add(`${x.e.recordId}${x.words}`); return true; }).slice(0, 6);
-  if (!told.length) return <p className="mb-none">Nothing happened yet.</p>;
-  const months = told.reduce<Array<{ title: string; of: typeof told }>>((all, x) => { const title = zoned(x.e.at).format('MMMM YYYY'); const last = all.at(-1); if (last?.title === title) last.of.push(x); else all.push({ title, of: [x] }); return all; }, []);
-  return <>{months.map((m) => <section key={m.title} className="mpp-part"><h3>{m.title}</h3><Rows label={m.title} items={m.of.map(({ e, words }) => ({ key: e.id, icon: ICON[e.object] ?? 'file', title: words, note: e.userName ?? undefined, end: zoned(e.at).format('MMM D'), to: recordPath(e.object, e.recordId) }))} /></section>)}</>;
+/** A line of "Everything": what it is, and what it is called where that says more. */
+export function said(e: Entry): string {
+  if (e.object === 'member' || e.object === 'message') return own(e) || e.objectLabel;
+  const name = own(e); return name && name !== e.objectLabel ? `${e.objectLabel}: ${name}` : e.objectLabel;
 }

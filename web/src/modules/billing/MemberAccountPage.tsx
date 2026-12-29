@@ -45,6 +45,7 @@ export function MemberAccount({ id, around, name }: { id: string; around?: Money
   if (allowed && q.data) return <AccountView key={id} a={q.data} around={around} name={name ?? q.data.member.name} />;
   const account = !allowed ? null : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this account" /> : <Skeleton active paragraph={{ rows: 8 }} />;
   if (!around) return <Page cards><Head title="Member account" back={BACK} />{account}</Page>;
+  if (around.frame) return <>{around.frame({ panels: account && <Panel title="The member’s account">{account}</Panel>, items: [], take: null, nothingOwed: null })}</>;
   if (allowed && !q.error) return account;
   return <div className="mm-stack plc-stack">{around.band}{around.figures.length > 0 && <Panel title="With the plans"><Figures label="With the plans" items={around.figures} /></Panel>}{around.open}{account && <Panel title="The member’s account">{account}</Panel>}{around.after}</div>;
 }
@@ -81,15 +82,11 @@ function AccountView({ a, around, name }: { a: Account; around?: MoneyAround; na
   const nothing = !on ? `Nothing. Member billing is off, so ${name} gets no bill and no payment can be taken here.` : has(credit) ? `Nothing. ${name} has ${money(credit)} of credit.` : `${name} owes nothing.${a.no_credit ? ` ${a.no_credit}` : ''}`;
   const quiet = Boolean(around) && !on && a.lines.length === 0 && a.prior_balances.length === 0;
   const mainFigures: Figure[] = [...(around?.figures ?? []), ...(on || has(owes) ? [{ key: 'm', label: `${around ? name : 'Member'} owes`, value: money(owes) }] : [])];
-  const body = (
-    <div className={around ? 'mm-stack plc-stack' : 'mm-stack'}>
-      {band}
-      <Notice of={[
+  const notices = <Notice of={[
         ...others.map(({ r, step }) => ({ tone: 'info' as const, title: r.status === 'approved' ? `A refund of ${money(r.amount)} is to be paid` : `A refund of ${money(r.amount)} waits for ${step ? 'a decision' : 'a second person'}`, why: r.reason, action: step ? <Button size="small" onClick={() => refundAsk(r, step)}>{step === 'pay' ? 'Record the refund' : 'Decide'}</Button> : undefined })),
         plan?.status === 'paused' && { tone: 'warn', title: 'The payment plan is paused', why: 'The card failed more than once. Add a card that works, or resume the plan.' },
-        a.member.statement_hold && { tone: 'info', title: 'Statements are held', why: a.member.statement_hold_reason ?? undefined, action: a.can_take && <Button size="small" onClick={() => void release()}>Release</Button> }]} />
-      {mainFigures.length > 1 && <Panel title="In short"><Figures label="In short" items={mainFigures} /></Panel>}
-      {around?.open}
+        a.member.statement_hold && { tone: 'info', title: 'Statements are held', why: a.member.statement_hold_reason ?? undefined, action: a.can_take && <Button size="small" onClick={() => void release()}>Release</Button> }]} />;
+  const owesPanel = (
       <Panel title={`What ${name} owes`} count={openLines.length || undefined}>
         {openLines.length ? <Some label={`What ${name} owes`} items={openLines.map(lineRow)} /> : <p className="mm-line">{nothing}</p>}
         {!on && quiet && can('payer_contract.view') && <p className="mm-ways mm-after"><Link to={paths.setupAt('member')}>Member billing settings</Link></p>}
@@ -98,20 +95,42 @@ function AccountView({ a, around, name }: { a: Account; around?: MoneyAround; na
         {settled.length > 0 && <Fold title="Paid or closed" summary={count(settled.length, 'charge')}><Rows label="Paid or closed" items={settled.map(lineRow)} /></Fold>}
         {a.not_billable.length > 0 && <Fold title="Not billed to the member" summary={count(a.not_billable.length, 'charge')}><Rows label="Not billed to the member" items={a.not_billable.map((x) => ({ key: x.id, title: `${x.number}, ${formatDate(x.service_date)}`, note: x.why, end: money(x.amount), to: `${paths.charges}?tab=all&charge=${x.id}` }))} /></Fold>}
       </Panel>
-      {a.prior_balances.length > 0 && <Panel title="From the old system" count={a.prior_balances.length}><Some label="From the old system" items={a.prior_balances.map((p) => ({ key: p.id, icon: 'history', tone: 'none', title: p.reference ?? p.number, note: [p.source_system ?? 'Prior system', p.service_date && formatDate(p.service_date)].filter(Boolean).join(', '), end: money(p.amount), to: `/o/legacy_open_item/${p.id}` }))} /></Panel>}
-      {setup?.processor.connected && <CardsBlock setup={setup} onAdd={() => setAsk('card')} onPlan={() => setAsk('plan')} canPlan={canPlan} />}
-      {!quiet && <SlidingFeeBlock memberId={id} name={name} onSet={() => setAsk('fee')} onEnd={(fee) => setAsk({ endFee: fee })} />}
-      {on && (!around || receipts.error || Boolean(receipts.data?.receipts.length)) && <Panel title="Receipts" count={receipts.data?.receipts.length}>{receipts.error ? <LoadError error={receipts.error} onRetry={() => void receipts.refetch()} title="Could not load receipts" /> : <ReceiptTable own rows={receipts.data?.receipts ?? []} loading={receipts.isLoading} onOpen={setReceipt} empty="No receipts yet" />}</Panel>}
-      {on && (!around || statements.error || Boolean(statements.data?.statements.length)) && <Panel title="Statements" count={statements.data?.statements.length}>{statements.error ? <LoadError error={statements.error} onRetry={() => void statements.refetch()} title="Could not load statements" /> : <StatementTable own rows={statements.data?.statements ?? []} loading={statements.isLoading} onOpen={setStatement} empty="No statements yet" />}</Panel>}
-      {(refunds.data?.refunds.length ?? 0) > 0 && <Panel title="Refunds" count={refunds.data!.refunds.length}><RefundTable own rows={refunds.data!.refunds} onOpen={setRefund} empty="No refunds" /></Panel>}
+  );
+  const priorPanel = a.prior_balances.length > 0 && <Panel title="From the old system" count={a.prior_balances.length}><Some label="From the old system" items={a.prior_balances.map((p) => ({ key: p.id, icon: 'history', tone: 'none', title: p.reference ?? p.number, note: [p.source_system ?? 'Prior system', p.service_date && formatDate(p.service_date)].filter(Boolean).join(', '), end: money(p.amount), to: `/o/legacy_open_item/${p.id}` }))} /></Panel>;
+  const cardsPanel = setup?.processor.connected && <CardsBlock setup={setup} onAdd={() => setAsk('card')} onPlan={() => setAsk('plan')} canPlan={canPlan} />;
+  const feePanel = !quiet && <SlidingFeeBlock memberId={id} name={name} onSet={() => setAsk('fee')} onEnd={(fee) => setAsk({ endFee: fee })} />;
+  const receiptsPanel = on && (!around || receipts.error || Boolean(receipts.data?.receipts.length)) && <Panel title="Receipts" count={receipts.data?.receipts.length}>{receipts.error ? <LoadError error={receipts.error} onRetry={() => void receipts.refetch()} title="Could not load receipts" /> : <ReceiptTable own rows={receipts.data?.receipts ?? []} loading={receipts.isLoading} onOpen={setReceipt} empty="No receipts yet" />}</Panel>;
+  const statementsPanel = on && (!around || statements.error || Boolean(statements.data?.statements.length)) && <Panel title="Statements" count={statements.data?.statements.length}>{statements.error ? <LoadError error={statements.error} onRetry={() => void statements.refetch()} title="Could not load statements" /> : <StatementTable own rows={statements.data?.statements ?? []} loading={statements.isLoading} onOpen={setStatement} empty="No statements yet" />}</Panel>;
+  const refundsPanel = (refunds.data?.refunds.length ?? 0) > 0 && <Panel title="Refunds" count={refunds.data!.refunds.length}><RefundTable own rows={refunds.data!.refunds} onOpen={setRefund} empty="No refunds" /></Panel>;
+  const body = (
+    <div className={around ? 'mm-stack plc-stack' : 'mm-stack'}>
+      {band}
+      {notices}
+      {mainFigures.length > 1 && <Panel title="In short"><Figures label="In short" items={mainFigures} /></Panel>}
+      {around?.open}
+      {owesPanel}
+      {priorPanel}
+      {cardsPanel}
+      {feePanel}
+      {receiptsPanel}
+      {statementsPanel}
+      {refundsPanel}
       {around?.after}
     </div>
   );
   const Frame = around ? Fragment : Page;
+  // In a place with a layout of its own, only the cards that hold something are handed over.
+  const owed = on || has(owes) || a.lines.length > 0;
+  const panels = around?.frame && <>
+    {band}{notices}
+    {owed && owesPanel}{priorPanel}{cardsPanel}{feePanel}{receiptsPanel}{statementsPanel}{refundsPanel}
+  </>;
   return (
     <Frame {...(around ? {} : { cards: true })}>
+      {around?.frame ? around.frame({ panels, items: on ? items : [], take: on && mayPay ? pay : null, nothingOwed: a.no_credit && !has(owes) ? a.no_credit : null }) : <>
       {around ? <PlaceActions>{actions}</PlaceActions> : <Head tab="Member account" back={BACK} title={a.member.name} about={<span className="pg-who"><MemberLink id={id} name={a.member.number} /><MemberFacts id={id} /></span>} actions={actions} />}
       {body}
+      </>}
       {receipt && <ReceiptPanel receipt={receipt} canTake={a.can_take} onClose={() => setReceipt(null)} />}{statement && <StatementPanel id={statement} onClose={() => setStatement(null)} />}{refunds.data && <RefundPanel refund={refunds.data.refunds.find((r) => r.id === refund) ?? null} rights={refunds.data} onClose={() => setRefund(null)} />}
       {paying && mayPay && <PaymentModal open memberId={id} memberName={a.member.name} onClose={closePay} onDone={setReceipt} />}{ask === 'link' && <PayLink memberId={id} owes={owes} test={Boolean(setup?.processor.test)} onClose={close} />}{ask === 'charge' && <ChargeCard memberId={id} cards={cards} owes={owes} onClose={close} />}
       {ask === 'card' && setup && <AddCard memberId={id} setup={setup} onClose={close} />}{ask === 'plan' && setup && <StartPlan memberId={id} setup={setup} owes={owes} onClose={close} />}{ask === 'fee' && fees && <SetSlidingFee memberId={id} onClose={close} />}{ask === 'refund' && <RequestRefund memberId={id} credit={credit} onClose={close} />}

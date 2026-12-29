@@ -1,0 +1,50 @@
+/* A member's "Details and family" (design/member-pages, details; classes start "dp"): reaching and about them in one column, the people around them in the other, as wide as each other. */
+.dp { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); align-items: start; }
+.dp.is-two { grid-template-columns: var(--ss-cols-halves); }
+.dp-column { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); min-width: 0; }
+@container place (max-width: 52rem) { .dp.is-two { grid-template-columns: var(--ss-cols-one); } }
+.plc.is-one .dp .pg-facts > div { border: 0; }
+.dp .pg-facts dd { color: var(--ss-ink); font-weight: var(--ss-weight-plain); }
+.dp-say { margin: 0; color: var(--ss-ink); }
+.dp ul { margin: 0; padding: 0; list-style: none; }
+
+.dp-person { padding-block: var(--ss-12); }
+.dp-person:first-child { padding-top: 0; }
+.dp-person + .dp-person { border-top: 1px solid var(--ss-line); }
+.dp-who { display: flex; align-items: center; gap: var(--ss-12); }
+.dp-open { flex: 1; display: flex; align-items: center; gap: var(--ss-16); min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.dp-open > span:last-child { display: grid; min-width: 0; }
+.dp-open b { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
+.dp-open small, .dp-team small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+:root:root:root:root:root .plc.is-one :is(.dp-who, .dp-missing) > .ant-btn { flex: none; height: var(--ss-member-button); padding-inline: var(--ss-member-button-pad); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; }
+.dp-person h3, .dp-boxes h3 { margin: var(--ss-12) 0 var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.dp-may { display: grid; gap: var(--ss-8); }
+.dp-may > li { display: flex; align-items: flex-start; gap: var(--ss-12); color: var(--ss-ink); }
+.dp-may > li.is-no { color: var(--ant-color-text-secondary); }
+.dp-may small { display: block; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.dp-tick { flex: none; display: grid; place-items: center; width: var(--ss-20); height: var(--ss-20); border-radius: var(--ss-radius-pill); background: var(--ss-good-bg); color: var(--ss-good); }
+.dp-may > li.is-no .dp-tick { background: var(--ss-selected); color: var(--ant-color-text-secondary); }
+.dp-note { margin: var(--ss-8) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dp-note.is-stop { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.dp-missing { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding-top: var(--ss-12); color: var(--ant-color-text-secondary); }
+
+.dp-team { display: grid; grid-template-columns: var(--ss-cols-halves); gap: var(--ss-16); }
+.dp-team > li { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
+.dp-team > li > span:last-child { display: grid; min-width: 0; }
+.dp-team b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
+
+/* The panels: two that belong together side by side. */
+.dp-fields { display: grid; grid-template-columns: var(--ss-cols-one); column-gap: var(--ss-12); }
+.dp-fields.is-2 { grid-template-columns: var(--ss-cols-halves); }
+.dp-fields.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dp-fields .ant-select, .dp-fields .ant-picker { width: 100%; }
+.dp-boxes { display: grid; justify-items: start; gap: var(--ss-12); margin-bottom: var(--ss-24); }
+.dp-boxes h3 { margin: 0; color: var(--ss-ink); }
+.dp-boxes small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dp-links { display: flex; flex-wrap: wrap; gap: var(--ss-16); }
+.dp-panel .dp-all { padding-inline: 0; }
+
+@media (max-width: 600px) {
+  .dp, .dp-column { gap: var(--ss-8); }
+  .dp-team { grid-template-columns: var(--ss-cols-one); }
+}

@@ -30,6 +30,7 @@ import { ScanDialog } from './Scan';
 import { ShareDialog, type ShareTarget } from './Share';
 import { ShareMany } from './ShareMany';
 import { AddFile } from './AddFile';
+import type { RowItem } from '../../../ui/Cards';
 import { BoxSelect } from './BoxSelect';
 import { Thumb } from './Thumb';
 import { useUploads, type UploadTarget } from './uploads';
@@ -79,9 +80,17 @@ export interface BrowserProps {
   categories?: string[];
   /** The page has its own "Upload" button: the bar shows no second one, and while `open` every way to add a file stands in one window. `ask` sends for it instead. */
   adding?: { open: boolean; onClose: () => void; ask?: () => void; about: string };
+  /** A page that draws the files itself (a member's Documents): it replaces the toolbar and the table, and keeps every action, dialog and upload of the browser. */
+  drawn?: (files: DrawnFiles) => ReactNode;
+  /** Its own window to add files, in place of the usual one. */
+  addPanel?: (p: { onFiles: (files: FileList) => void; others: RowItem[]; onClose: () => void }) => ReactNode;
+}
+export interface DrawnFiles {
+  docs: DocumentRow[]; total: number; loading: boolean; error: unknown; retry: () => void; open: (doc: DocumentRow) => void; menu: (doc: DocumentRow) => MenuProps['items']; more: () => void;
+  search: string; setSearch: (v: string) => void; category: string | undefined; setCategory: (v: string | undefined) => void; categories: Array<{ value: string; label: string }>;
 }
 
-export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories, adding, top }: BrowserProps) {
+export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories, adding, top, drawn, addPanel }: BrowserProps) {
   const acts = useContext(ActsSlot).el;
   const nameSlot = useContext(NameSlot);
   const { message, modal } = App.useApp();
@@ -364,6 +373,10 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   return (
     <div className={`dx-browser l-min0 l-rel${over ? ' is-over' : ''}`} onDragOver={(e) => { if (canUpload && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
       onDrop={(e) => { setOver(false); if (!canUpload || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); if (e.dataTransfer.items?.length) void uploads.addEntries(e.dataTransfer.items, target); else uploads.add(e.dataTransfer.files, target); }}>
+      {drawn ? drawn({
+        docs, total, loading: list.isLoading, error: list.error, retry: () => void list.refetch(), open: (d) => setPreview(docs.findIndex((x) => x.id === d.id)), menu: fileMenu, more: () => setPageSize((n) => n + 20),
+        search, setSearch, category: filters.category, setCategory: (category) => set({ category }), categories: categoryOptions,
+      }) : <>
       <div className="dx-toolbar">
         <Input className="dx-search" allowClear prefix={<Icon name="search" />} placeholder="Search documents" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search documents" />
         <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />} aria-label="Filter">{(!phone || !top) && 'Filter'}</Button></Popover>
@@ -437,6 +450,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         </>
       )}
       </BoxSelect>
+      </>}
       {over && <div className="dx-drop" aria-hidden><Icon name="upload" /> Drop to upload to {target.label}</div>}
 
       {preview !== null && docs[preview] && <Preview docs={docs} index={preview} onIndex={setPreview} onClose={() => setPreview(null)} onDetails={(doc) => { setPreview(null); setDetails({ id: doc.id }); }} />}
@@ -470,12 +484,12 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         onOk={() => void run(() => api(`/api/documents/${attachId}/links`, { json: { object: scope.record!.object, record_id: scope.record!.id } }), 'Linked').then((ok) => { if (ok) setAttach(false); })}>
         <LookupInput object="document" value={attachId ?? undefined} onChange={(value) => setAttachId(value ?? null)} placeholder="Search documents" />
       </Modal>
-      {adding?.open && canUpload && <AddFile about={adding.about} onFiles={(files) => { uploads.add(files, target); adding.onClose(); }} onClose={adding.onClose} others={[
+      {adding?.open && canUpload && ((others: RowItem[]) => { const onFiles = (files: FileList) => { uploads.add(files, target); adding.onClose(); }; return addPanel ? addPanel({ onFiles, others, onClose: adding.onClose }) : <AddFile about={adding.about} onFiles={onFiles} onClose={adding.onClose} others={others} />; })([
         { key: 'scan', icon: 'camera', title: 'Scan with the camera', note: 'Paper in front of you becomes a PDF.', onClick: () => { adding.onClose(); setScanning(true); } },
         ...(adding.ask ? [{ key: 'ask', icon: 'send' as const, title: 'Ask the member to send it', note: 'On the member website, or with a link by text or email.', onClick: () => { adding.onClose(); adding.ask!(); } }] : []),
         ...(mayWrite ? [{ key: 'template', icon: 'note' as const, title: 'Write it from a template', note: 'A letter with the member’s details filled in.', onClick: () => { adding.onClose(); setCreating(true); } }] : []),
         ...(mayLink ? [{ key: 'attach', icon: 'link' as const, title: 'Use a file that is here already', note: 'From the agency’s Documents.', onClick: () => { adding.onClose(); setAttachId(null); setAttach(true); } }] : []),
-      ]} />}
+      ])}
       {misfiled.dialog}
       {reasonDialog}
     </div>

@@ -1,0 +1,117 @@
+// "Add charge" and "Correct claim" on a member's Charges and payments place (design/member-pages). The first enters a service by hand with what the case, the coverage and the authorization already say;
+// every other field stands behind "All fields". The second makes the corrected claim after a plan did not pay; it is checked and sent from the claim, as every claim is. Precedent: athenaOne.
+import { useQuery } from '@tanstack/react-query';
+import { App, Button, Drawer, Form, Input, InputNumber, Radio, Select, Skeleton } from 'antd';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { api } from '../../lib/api';
+import { agencyToday, formatDate, formatMoney } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { listRecords } from '../../lib/records';
+import type { RecordRow } from '../../lib/types';
+import { DateInput, UserInput } from '../../platform/FieldInput';
+import { Notice } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { act } from '../cards/data';
+import { NewChargeDrawer } from './ChargeForm';
+import { billingPost, useBilling, useBillingRefresh } from './data';
+import { paths } from './shared';
+import type { ClaimDetail } from './types';
+import '../../styles/charges-member.css';
+
+interface Defaults {
+  member_pays?: boolean; episode_id: string | null; program_id: string | null; payer_id: string | null; site_id: string | null; place_of_service: string | null; rendering_user_id: string | null; supervising_user_id: string | null; referring_provider: { id: string } | null;
+  coverages: Array<{ id: string; payer_id: string; payer: string }>; authorizations: Array<{ id: string; number: string; payer_id: string | null; service_code: string | null; units_authorized: number | null; units_used: number | null }>;
+}
+interface Preview { units: number | null; charge: number | null; priced: boolean; duplicates: Array<{ id: string; number: string }> }
+interface Values { service?: string; service_date: string; minutes?: number; units?: number; rendering_user_id?: string; paid_by?: string }
+interface CodeRow extends RecordRow { code?: string; modifiers?: string | null; description?: string | null }
+const NONE = 'none'; const MEMBER = 'member';
+const said = (e: unknown) => (e instanceof Error ? e.message : 'This was not saved.');
+const words = (name: string, note?: string) => <span className="ch-choice"><b>{name}</b>{note && <small>{note}</small>}</span>;
+
+export function AddChargePanel({ memberId, onClose }: { memberId: string; onClose: () => void }) {
+  const { message, modal } = App.useApp(); const { can } = useMeta(); const refresh = useBillingRefresh(); const phone = useSize() === 'phone'; const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [full, setFull] = useState(false); const [search, setSearch] = useState('');
+  const day = Form.useWatch('service_date', form) ?? agencyToday(); const service = Form.useWatch('service', form); const minutes = Form.useWatch('minutes', form); const units = Form.useWatch('units', form); const who = Form.useWatch('rendering_user_id', form); const paidBy = Form.useWatch('paid_by', form);
+  const d = useQuery({ queryKey: ['billing', 'charge-defaults', memberId, day], queryFn: () => act<Defaults>('get_charge_defaults', { member_id: memberId, date: day }) }).data;
+  const codes = useQuery({ queryKey: ['records', 'service_code', 'pick', search], queryFn: () => listRecords('service_code', { q: search || undefined, pageSize: 30, sort: [{ field: 'code', dir: 'asc' }] }) });
+  useEffect(() => {
+    if (!d) return;
+    if (!form.isFieldTouched('rendering_user_id')) form.setFieldValue('rendering_user_id', d.rendering_user_id ?? undefined);
+    if (!form.isFieldTouched('paid_by')) form.setFieldValue('paid_by', d.coverages.find((c) => c.payer_id === d.payer_id)?.id ?? (d.member_pays ? MEMBER : d.coverages[0]?.id ?? NONE));
+  }, [d, form]);
+  const [code, modifiers] = service ? [service.split('|')[0]!, service.split('|')[1]!.split(/[\s,]+/).filter(Boolean)] : ['', []];
+  const coverage = d?.coverages.find((c) => c.id === paidBy);
+  const authFor = (payer: string) => { const fit = (d?.authorizations ?? []).filter((a) => (!a.payer_id || a.payer_id === payer) && (!a.service_code || !code || a.service_code === code)); return fit.length === 1 ? fit[0] : undefined; };
+  const auth = coverage && authFor(coverage.payer_id);
+  const given = d ? { member_id: memberId, service_date: day, service_code: code, modifiers, minutes: minutes ?? null, payer_id: coverage?.payer_id ?? null, coverage_id: coverage?.id ?? null, authorization_id: auth?.id ?? null, program_id: d.program_id, episode_id: d.episode_id, site_id: d.site_id, place_of_service: d.place_of_service, rendering_user_id: who ?? null } : null;
+  const ask = given && code ? { ...given, units: units ?? null } : null; const key = JSON.stringify(ask);
+  const [asked, setAsked] = useState(ask); useEffect(() => { const t = setTimeout(() => setAsked(JSON.parse(key) as typeof ask), 300); return () => clearTimeout(t); }, [key]);
+  const preview = useQuery({ queryKey: ['billing', 'charge-preview', asked], enabled: Boolean(asked), retry: false, queryFn: () => act<Preview>('preview_charge', asked!) }); const p = ask ? preview.data : undefined;
+
+  const leave = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard this charge?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
+  const save = async () => {
+    if (!(await form.validateFields().catch(() => null)) || !given) return;
+    setBusy(true);
+    try {
+      const body = { ...given, ...(units !== undefined && units !== null ? { units } : {}), supervising_user_id: d!.supervising_user_id, referring_provider_id: d!.referring_provider?.id ?? null, ...(paidBy === NONE ? { no_claim: true } : {}), ...(paidBy === MEMBER ? { member_pays: true } : {}) };
+      await billingPost('/charges', Object.fromEntries(Object.entries(body).filter(([, x]) => x !== null)));
+      void message.success('Charge added'); refresh(); onClose();
+    } catch (e) { void message.error(said(e)); setBusy(false); }
+  };
+  if (full) return <NewChargeDrawer open memberId={memberId} onClose={onClose} />;
+  const seen = new Set<string>();
+  const options = ((codes.data?.records ?? []) as CodeRow[]).map((c) => ({ value: `${c.code ?? ''}|${String(c.modifiers ?? '').trim()}`, label: String(c.name ?? c.description ?? c.code) })).filter((o) => !o.value.startsWith('|') && !seen.has(o.value) && Boolean(seen.add(o.value)));
+  const left = (a: NonNullable<typeof auth>) => (a.units_authorized !== null ? `, ${Math.max(0, Number(a.units_authorized) - Number(a.units_used ?? 0))} units left` : '');
+  return (
+    <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={leave} title="Add charge" footer={<div className="sec-foot"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Add charge</Button></div>}>
+      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ service_date: agencyToday() }} onFinish={() => void save()}>
+        <Form.Item name="service" label="Service" rules={[{ required: true, message: 'Service is required.' }]}><Select showSearch={{ filterOption: false, onSearch: setSearch }} loading={codes.isFetching} options={options} /></Form.Item>
+        <div className="ch-pair">
+          <Form.Item name="service_date" label="Date" rules={[{ required: true, message: 'Date is required.' }]}><DateInput what="Date" max="today" /></Form.Item>
+          <Form.Item name="minutes" label="Minutes" extra={p?.priced && p.units !== null ? `${p.units} ${p.units === 1 ? 'unit' : 'units'}` : undefined}><InputNumber min={0} max={1440} className="ss-full" /></Form.Item>
+        </div>
+        {p && !p.priced && <Form.Item name="units" label="Units" rules={[{ required: true, message: 'Units is required.' }]}><InputNumber min={0} max={999} className="ss-full" /></Form.Item>}
+        <Form.Item name="rendering_user_id" label="Who did it"><UserInput /></Form.Item>
+        {d && <Form.Item name="paid_by" label="Paid by"><Radio.Group className="ch-paid" options={[
+          ...d.coverages.map((c) => { const a = authFor(c.payer_id); return { value: c.id, label: words(c.payer, a ? `Authorization ${a.number}${left(a)}` : undefined) }; }),
+          ...(d.member_pays ? [{ value: MEMBER, label: words('The member') }] : []), { value: NONE, label: words('Not billed', 'Kept for the record only') },
+        ]} /></Form.Item>}
+      </Form>
+      {p?.duplicates.length ? <Notice of={[{ tone: 'warn', title: 'A charge for this service and day is already on file' }]} /> : null}
+      {p && p.charge !== null && can('rate.view') && <p className="ch-total"><b>Charge</b><b>{formatMoney(p.charge)}</b></p>}
+      <Button type="link" className="sec-add" onClick={() => setFull(true)}>All fields</Button>
+    </Drawer>
+  );
+}
+
+export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClose: () => void }) {
+  const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const phone = useSize() === 'phone'; const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ number: string; reason: string }>();
+  const q = useBilling<ClaimDetail>(['claim', claimId], `/claims/${claimId}`); const d = q.data;
+  const work = d?.workItems.find((w) => w.status !== 'closed') ?? d?.workItems[0]; const reason = (work?.payer_reason_text ?? d?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '').replace(/\.$/, '');
+  const claim = d?.claim as (ClaimDetail['claim'] & { authorization_number?: string | null; payer_claim_number?: string | null }) | undefined;
+  const save = async () => {
+    const v = await form.validateFields().catch(() => null); if (!v || !claim) return;
+    setBusy(true);
+    try {
+      const { results } = await billingPost<{ results: Array<{ ok: boolean; message: string | null; newClaimId?: string | null }> }>('/claims/rebill', { reason: v.reason.trim(), rows: [{ claimId, type: 'corrected', payerClaimNumber: claim.payer_claim_number ?? null }] });
+      const made = results[0]; if (!made?.ok || !made.newClaimId) throw new Error(made?.message ?? 'The corrected claim was not made.');
+      // A number is changed on the new draft: the claim that went out stays as it was.
+      const number = v.number?.trim() ?? ''; if (number !== (claim.authorization_number ?? '')) { try { await api(`/api/o/claim/${made.newClaimId}`, { method: 'PATCH', json: { authorization_number: number || null } }); } catch (e) { void message.error(`${said(e)} Enter the authorization number on the new claim.`); } }
+      void message.success('Corrected claim made. Check it and send it.'); refresh(); onClose(); navigate(paths.claim(made.newClaimId));
+    } catch (e) { void message.error(said(e)); setBusy(false); }
+  };
+  const line = d?.lines[0];
+  return (
+    <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={onClose} title="Correct claim" footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={!d} loading={busy} onClick={() => void save()}>Make corrected claim</Button></div>}>
+      {!d || !claim ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
+        {(reason || work) && <Notice of={[{ tone: 'warn', title: reason || 'The plan did not pay', why: [work?.received_on && `Answer of ${formatDate(work.received_on)}.`, work?.deadline && `Correct it until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || undefined }]} />}
+        <Form form={form} layout="vertical" requiredMark={false} initialValues={{ number: claim.authorization_number ?? '', reason: reason ? `Plan’s answer: ${reason}` : '' }} onFinish={() => void save()}>
+          <Form.Item name="number" label="Authorization number"><Input autoComplete="off" spellCheck={false} /></Form.Item>
+          <Form.Item name="reason" label="Why it is corrected" rules={[{ required: true, whitespace: true, message: 'Why it is corrected is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>
+        </Form>
+        <p className="ch-total"><b>{formatDate(claim.service_from)}{line ? `, ${Number(line.units)} ${Number(line.units) === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>
+      </>}
+    </Drawer>
+  );
+}

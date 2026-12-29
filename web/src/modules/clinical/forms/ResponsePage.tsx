@@ -41,6 +41,7 @@ import { Phrases } from '../notes/phrases';
 import { MemberLink, SeverityTag, useAsk } from '../shared';
 import { inSentence, twoNames, useAfterAssessment, useSigners } from './assessment-data';
 import { Done, type How } from './Done';
+import { SignedAssessment } from './SignedAssessment';
 import { OpenQuestions } from './OpenQuestions';
 import { Comments, SendDialog } from './ResponseParts';
 import { LevelBlock, ScreeningOverride, SudOffer, Trend, VerifyDialog, type LevelOfCare, type SudState } from './ResponseSide';
@@ -96,7 +97,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const [view, setView] = useState<ResponseView>(initial);
   const r = view.response;
   const def = view.definition;
-  const [correcting, setCorrecting] = useState(false);
+  const [correcting, setCorrecting] = useState(() => params.get('correct') === '1' && Boolean((initial as unknown as { correctable?: boolean }).correctable) && can('form_response.edit'));
   const putAway = (r as Assessed).put_away_at ?? null; const drafting = r.status === 'draft' && !putAway && can('form_response.edit') && !reading;
   const editable = drafting || correcting;
   const extra = r as unknown as { signature_status?: string | null; signature_request_id?: string | null; answer_source?: string | null; carried?: Carried | null; clinician_signs?: boolean | null; clinician_name?: string | null; clinician_license?: string | null; reviewed_at?: string | null };
@@ -453,6 +454,27 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   }
 
   const shownPages = def.pages.filter((p) => { const x = evaluation?.pages.find((y) => y.key === p.key); return x?.reachable !== false && x?.visible !== false && p.sections.some((sec) => sec.fields.some((f) => evaluation?.visible[f.key] !== false)); });
+  // Ours, signed: read at a glance, what it found first. A correction goes back to the form.
+  if (r.form_key === 'ecm_comprehensive_assessment' && ['signed', 'amended'].includes(r.status) && !correcting && !putAway && evaluation) {
+    const fix = correctable ? () => setCorrecting(true) : can('notes.amend_signed') ? () => setAmending(true) : null;
+    const signed = [r.signer_name && `Signed by ${r.signer_name}${narrow ? ',' : ' on'} ${formatDate(r.signed_at)}`, extra.clinician_name && `and by ${extra.clinician_name} as the clinician`].filter(Boolean).join(', ');
+    return (
+      <MemberPaper memberId={r.member_id} place="assessments" className="rs as-signed">
+        <Head title={title} tab={narrow ? 'Comprehensive' : title} back={back} about={signed || undefined} actions={<>{fix && <Button onClick={fix}>Correct</Button>}<MoreActions items={[...menu.filter((x) => !('key' in x) || x.key !== 'correct'), ...inError.items]} /></>} />
+        <div className="rs-top"><Notice of={notices} />{band}</div>{sensitive.dialog}
+        <SignedAssessment memberId={r.member_id} responseId={r.id} def={def} evaluation={evaluation} lang={lang} unanswered={(r.unanswered as Unanswered[] | null) ?? []} />
+        {(r.amendments?.length ?? 0) > 0 && <Panel title="Amendments"><Rows items={r.amendments!.map((a, i) => ({ key: String(i), icon: 'edit', tone: 'none', title: <span className="l-pre">{a.text}</span>, note: `Reason: ${a.reason}. ${a.by_name ?? a.by}, ${formatDateTime(a.at)}` }))} /></Panel>}
+        <Comments responseId={r.id} />
+        <details className="as-more pg-panel"><summary>More about this assessment</summary><div>{result}{side}</div></details>
+        {languages && <div className="rs-lang">{languages}</div>}
+        {amending && <Ask title="Amend the signed form" ok="Save amendment" done="Amendment saved" onClose={() => setAmending(false)} run={amend}>
+          <Form.Item name="text" label="What is added or corrected" extra="The signed answers stay as they are. This stands under them." rules={[{ required: true, whitespace: true, message: 'Write the amendment.' }]}><Input.TextArea maxLength={4000} autoSize={{ minRows: 4, maxRows: 10 }} /></Form.Item>
+          <Form.Item name="reason" label="Why" rules={[{ required: true, whitespace: true, message: 'Write why.' }]}><Input maxLength={500} /></Form.Item>
+        </Ask>}
+        {linkOpen && <SendDialog responseId={r.id} onClose={() => setLinkOpen(false)} />}
+      </MemberPaper>
+    );
+  }
   return (
     <MemberPaper memberId={r.member_id} place="assessments" className="rs">
       {asking}{inError.dialog}

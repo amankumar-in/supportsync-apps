@@ -1,14 +1,15 @@
 // What stands of a member's case beside and behind the Overview (./Overview.tsx): the care team, and where the case stands with every date and where it comes from.
 import { useQueryClient, useQuery } from '@tanstack/react-query';
-import { App, Button } from 'antd';
+import { App, Button, Dropdown } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../lib/api';
-import { agencyToday, count, formatDate, formatPhone } from '../../lib/format';
+import { agencyToday, count, formatDate } from '../../lib/format';
 import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { Rows } from '../../ui/Cards';
-import { Facts, MoreActions, Panel, Stages, Status, type Tone } from '../../ui/Page';
+import { Face } from '../../ui/Face';
+import { Facts, Panel, Stages, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Term } from '../help/PlaceHelp';
 import { AssignDialog, ChangeRequestDialog } from './AssignDialog';
@@ -32,30 +33,32 @@ const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired'
 /** Days left of an authorization that has not ended yet (ELIG-206). */
 const daysTo = (end: string) => { const n = Math.round((Date.parse(end.slice(0, 10)) - Date.parse(agencyToday())) / 86_400_000); return n >= 0 ? ` (${count(n, 'day')} left)` : ''; };
 
-/** Who works on the case, beside every tab of the person. */
+/** Who works on the case: a face, a name and what they are on it, two to a row. */
 export function CareTeam({ member }: { member: RecordRow }) {
   const { meta: { user }, personName, option, can } = useMeta(); const client = useQueryClient(); const d = useCase(member.id).data; const ep = d?.episode;
   const [conferring, setConferring] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   if (!d || !ep) return null;
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
-  const team: Array<[ReactNode, string]> = [
-    [ep.care_manager_id ? personName(ep.care_manager_id) : 'Unassigned', 'Care manager'], [ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : 'Unassigned', 'Backup'],
-    ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [ReactNode, string]] : []),
-    ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone ? formatPhone(t.phone) : null].filter(Boolean).join(', ')] as [ReactNode, string]),
+  const team: Array<[string, string]> = [
+    ...(ep.care_manager_id ? [[personName(ep.care_manager_id), 'Lead care manager'] as [string, string]] : []), ...(ep.backup_care_manager_id ? [[personName(ep.backup_care_manager_id), 'Backup'] as [string, string]] : []),
+    ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [string, string]] : []),
+    ...d.team.map((t) => [t.user_id ? personName(t.user_id) : String(t.name ?? ''), [label('care_team_role', t.role), t.organization].filter(Boolean).join(', ') || 'Care team'] as [string, string]),
   ];
   // One person once, with everything they are on this case.
-  const people = team.reduce<Array<[ReactNode, string]>>((all, [n, role]) => { const same = n === 'Unassigned' ? undefined : all.find(([m]) => m === n); if (same) same[1] = [same[1], role].filter(Boolean).join(', '); else all.push([n, role]); return all; }, []);
-  const lead = ep.care_manager_id ? personName(ep.care_manager_id).split(' ')[0] : null; const me = (name: ReactNode) => name === user.name;
+  const people = team.reduce<Array<[string, string]>>((all, [n, role]) => { const same = all.find(([m]) => m === n); if (same) same[1] = `${same[1]}, ${role.toLowerCase()}`; else all.push([n, role]); return all; }, []);
+  const missing = [!ep.care_manager_id && 'care manager', !ep.backup_care_manager_id && 'backup'].filter(Boolean) as string[];
+  const items = [
+    ...(can('episode.edit') ? [{ key: 'assign', label: 'Change care manager', onClick: () => setAssigning('assign') }] : []),
+    { key: 'request', label: 'Member asked for a change', onClick: () => setAssigning('request') },
+    ...(can('note.create') && can('task.create') && ep.stage !== 'closed' ? [{ key: 'conference', label: 'Record case conference', onClick: () => setConferring(true) }] : []),
+  ];
   return (
     <>
-      <Panel title="Care team" extra={<MoreActions label="Care team actions" items={[
-        ...(can('episode.edit') ? [{ key: 'assign', label: 'Change care manager', onClick: () => setAssigning('assign') }] : []),
-        { key: 'request', label: 'Member asked for a change', onClick: () => setAssigning('request') },
-        ...(can('note.create') && can('task.create') && ep.stage !== 'closed' ? [{ key: 'conference', label: 'Record case conference', onClick: () => setConferring(true) }] : []),
-      ]} />}>
-        <Rows items={people.map(([name, role], i) => (name === 'Unassigned'
-          ? { key: `${i}`, icon: 'person' as const, tone: 'none' as const, title: `No ${role.toLowerCase()} yet`, note: role === 'Backup' ? `Covers when ${lead ?? 'the care manager'} is away` : undefined, actions: can('episode.edit') && <Button onClick={() => setAssigning('assign')}>Assign</Button> }
-          : { key: `${i}`, face: String(name), title: me(name) ? 'You' : name, note: role || 'Care team' }))} />
+      <Panel title="Care team" extra={<Dropdown trigger={['click']} placement="bottomRight" menu={{ items }}><Button type="link" aria-label="Edit care team">Edit</Button></Dropdown>}>
+        <ul className="dp-team">
+          {people.map(([name, role]) => <li key={name}><Face name={name} /><span><b>{name === user.name ? 'You' : name}</b><small>{role}</small></span></li>)}
+        </ul>
+        {missing.map((m) => <div key={m} className="dp-missing"><span>No {m} yet</span>{can('episode.edit') && <Button onClick={() => setAssigning('assign')}>Assign</Button>}</div>)}
       </Panel>
       {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
       {assigning === 'assign' && <AssignDialog episodeId={String(ep.id)} member={d.member.name} onClose={() => setAssigning(null)} />}

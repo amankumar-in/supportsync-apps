@@ -1,0 +1,97 @@
+/* "Orders and results" of a member (modules/meds/MemberOrders.tsx, NewOrder.tsx): an order under way with its steps, the newest lab test on its ranges, and what came before. */
+:root:root .plc.is-one .plc-page .or-place .pg-panel :is(h2, header p) { margin: 0; }
+.or-place .pg-panel h2 { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-title); }
+.or-place .pg-panel h2 a { color: inherit; }
+.or-place .pg-panel h2 .pg-tag { margin-inline-start: var(--ss-8); }
+.or-place .pg-panel > header { display: flex; align-items: flex-start; gap: var(--ss-12); margin-bottom: var(--ss-20); }
+.or-place .pg-panel > header > div { flex: 1; min-width: 0; }
+.or-place .pg-panel > header p { color: var(--ant-color-text-secondary); }
+.or-place .pg-panel > header p.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.or-place ul, .or-way { margin: 0; padding: 0; list-style: none; }
+
+/* The steps of one order. */
+.or-way { display: grid; grid-auto-flow: column; grid-auto-columns: var(--ss-cols-one); }
+.or-way li { position: relative; display: flex; flex-direction: column; min-width: 0; padding-inline-end: var(--ss-12); }
+.or-way i { display: grid; place-items: center; width: var(--ss-20); height: var(--ss-20); box-sizing: border-box; margin-bottom: var(--ss-12); border: 2px solid var(--ss-edge); border-radius: var(--ss-radius-pill); }
+.or-way li:not(:last-child)::before { content: ''; position: absolute; inset-inline: var(--ss-32) var(--ss-8); top: var(--ss-8); height: 2px; background: var(--ss-line); }
+.or-way li.is-done::before { background: var(--ss-good-edge); }
+.or-way .is-done i { border-color: var(--ss-good); background: var(--ss-good); color: var(--ss-surface-raised); }
+.or-way .is-now i { border-color: var(--ss-ink); background: radial-gradient(circle, var(--ss-ink) 30%, transparent 36%); }
+.or-way .is-late i { border-color: var(--ss-bad); background: radial-gradient(circle, var(--ss-bad) 30%, transparent 36%); }
+.or-way b { font-weight: var(--ss-weight-strong); }
+.or-way small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+
+/* The newest test: one grid for the head and every row. */
+.or-latest .or-cols, .or-latest li > button { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 5rem minmax(0, 5fr) 7rem 5rem; align-items: center; gap: var(--ss-16); }
+.or-cols { padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.or-latest li + li { border-top: 1px solid var(--ss-line); }
+.or-place li :is(button:not(.ant-btn), li > div), .or-earlier li > div { width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; }
+:root .or-place .or-latest li > button { min-height: var(--ss-56); padding-block: var(--ss-12); cursor: pointer; }
+.or-test b { font-weight: var(--ss-weight-strong); }
+.or-test .pg-tag { margin-inline-start: var(--ss-8); }
+.or-value b { font-size: var(--ss-text-lead); font-weight: var(--ss-weight-title); font-variant-numeric: tabular-nums; }
+.or-value small, .or-quiet, .or-normal { color: var(--ant-color-text-secondary); }
+.or-value.is-out b { color: var(--ss-warn); }
+.or-value.is-critical b { color: var(--ss-bad); }
+.or-flag { justify-self: start; padding: var(--ss-2) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-warn-bg); color: var(--ss-warn); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.or-flag.is-critical { background: var(--ss-bad-bg); color: var(--ss-bad); }
+.or-normal { font-size: var(--ss-text-small); }
+.or-bar { display: block; width: 100%; height: var(--ss-20); overflow: visible; }
+.or-bar line { stroke-width: 5; stroke-linecap: round; }
+.or-bar-all { stroke: var(--ss-line); }
+.or-bar-normal { stroke: var(--ss-good-edge); }
+.or-bar-before { fill: var(--ss-surface-raised); stroke: var(--ant-color-text-tertiary); stroke-width: 2.5; }
+.or-bar-now { fill: var(--ss-ink); stroke: var(--ss-surface-raised); stroke-width: 2; }
+.or-bar-now.is-out { fill: var(--ss-warn); }
+.or-bar-now.is-critical { fill: var(--ss-bad); }
+.or-key, .or-ring { display: inline-block; margin-inline-end: var(--ss-8); vertical-align: middle; }
+.or-key { width: var(--ss-20); height: var(--ss-4); border-radius: var(--ss-radius-pill); background: var(--ss-good-edge); }
+.or-ring { width: var(--ss-12); height: var(--ss-12); box-sizing: border-box; border: 2px solid var(--ant-color-text-tertiary); border-radius: var(--ss-radius-pill); }
+
+/* Earlier. */
+.or-earlier > h2 { margin-bottom: var(--ss-8); }
+.or-earlier li { display: flex; align-items: center; gap: var(--ss-12); }
+.or-earlier li + li { border-top: 1px solid var(--ss-line); }
+.or-place .or-earlier li > :is(button:not(.ant-btn), div) { display: flex; flex: 1; align-items: center; gap: var(--ss-16); padding-block: var(--ss-12); }
+.or-earlier li > button { cursor: pointer; }
+:root:root:root .plc.is-one .plc-page .or-place .pg-panel .ant-btn-icon-only { border-color: transparent; background: none; box-shadow: none; }
+.or-sign { display: grid; flex: none; place-items: center; width: var(--ss-40); height: var(--ss-40); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
+.or-words { display: grid; flex: 1; min-width: 0; }
+.or-words b { font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
+.or-words small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.or-words small.is-out { color: var(--ss-warn); }
+.or-words .pg-tag { margin-inline-start: var(--ss-8); }
+.or-earlier time { flex: none; color: var(--ant-color-text-secondary); }
+.or-all { display: block; width: 100%; padding: var(--ss-12) 0 0; border: 0; border-top: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; font-weight: var(--ss-weight-strong); cursor: pointer; }
+
+/* The new order. */
+:root:root:root .sec-panel .or-tests .ant-input-affix-wrapper { border-color: var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
+:root:root:root .or-new .ant-select-multiple { min-height: var(--ss-field-tall); }
+.or-tests ul { margin: var(--ss-8) 0 0; padding: 0; list-style: none; }
+.or-tests li { padding-block: var(--ss-8); }
+.or-tests .ant-checkbox-wrapper { align-items: center; gap: var(--ss-8); }
+.or-tests .ant-checkbox-label > span { display: block; }
+.or-tests small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.or-tests .sec-add { margin: var(--ss-4) 0 0; }
+
+@media (max-width: 600px) {
+  .or-place .pg-panel > header { margin-bottom: var(--ss-12); }
+  .or-way li { padding-inline-end: var(--ss-8); }
+  .or-way li::before { display: none; }
+  .or-way i { width: auto; height: var(--ss-4); margin-bottom: var(--ss-8); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-line); }
+  .or-way i .ss-icon { display: none; }
+  .or-way .is-done i { background: var(--ss-good); }
+  .or-way .is-now i { background: var(--ss-ink); }
+  .or-way .is-late i { background: var(--ss-bad); }
+  .or-way .is-now small { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+  .or-now { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-top: var(--ss-16); }
+  .or-now span { display: grid; min-width: 0; }
+  .or-now b { font-weight: var(--ss-weight-strong); }
+  .or-now small { color: var(--ant-color-text-secondary); }
+  .or-latest li > button { grid-template-columns: minmax(0, 1fr) auto 7.5rem; gap: var(--ss-8); }
+  .or-latest li > button > .or-value { justify-self: end; }
+  .or-latest li > button > :is(.or-flag, .or-normal) { justify-self: end; }
+  .or-place .or-latest li > button.is-wide { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .or-latest li > button > :is(.or-bar, .or-under) { grid-column: 1 / -1; }
+  .or-under { display: flex; justify-content: space-between; gap: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+}

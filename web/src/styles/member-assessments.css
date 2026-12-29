@@ -1,7 +1,5 @@
 /* The place “Assessments” of a member (modules/clinical/forms) and the pages of one form that stand on a page of cards. */
 .iv-else { margin: calc(var(--ss-12) * -1) 0 0; padding-inline: var(--ss-4); color: var(--ant-color-text-secondary); }
-.ma-chips { margin-block: var(--ss-8) var(--ss-12); }
-.ma-chips .cd-chip:not(.is-on) { background: var(--ss-surface-sunken); box-shadow: none; }
 .ma-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-8) 0; }
 .ma-empty p { margin: 0; color: var(--ant-color-text-secondary); }
 /* What the forms show, while nothing was scored: one gray line with its dots at the end, and the heading only for a screen reader. */

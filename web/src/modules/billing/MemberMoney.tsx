@@ -1,6 +1,7 @@
-// The Charges and payments place of a member: what is open and what it waits for, what the plans paid, and what the member owes. The account of the member (MemberAccountPage)
-// is the middle of it; this file gives it the work with the plans, and every charge, claim and entry under it. Precedents: the patient billing page of athenaOne and Tebra.
-import { Button, Skeleton } from 'antd';
+// The Charges and payments place of a member (design/member-pages, charges, add charge and correct claim): what a plan did not pay, what was billed and where that money stands, every charge as
+// a line, and at the side what is not billed yet and what the member pays. The member's own account (MemberAccountPage) gives its cards when there is something in them; every claim and entry
+// opens from "More actions". Precedents: the patient billing page of athenaOne and Tebra.
+import { Button, Drawer, Select, Skeleton } from 'antd';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useAsked } from '../../lib/asked';
@@ -12,120 +13,179 @@ import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { AskAdmin } from '../../platform/denied';
 import { FieldValue } from '../../platform/FieldValue';
+import { PlaceActions } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
-import { Band, Nones, type RowItem } from '../../ui/Cards';
+import { type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
-import { Nothing, Notice, Panel } from '../../ui/Page';
+import { MoreActions, Nothing, Notice, Panel } from '../../ui/Page';
 import { Said } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
 import { caseWithin, ListCase, useListCase } from '../members/ListCase';
 import { useAll, useBilling, useBillingRefresh } from './data';
 import { mayAccount, MemberAccount } from './MemberAccountPage';
-import { Some, type MoneyAround } from './moneyParts';
-import { Service } from './Service';
-import { codeText, label, LoadError, Money, money, paths, usePhone, usePickLabel } from './shared';
-import type { Charge, Claim } from './types';
+import { AddChargePanel, CorrectClaimPanel } from './MemberChargePanels';
+import { Some, type AccountParts, type MoneyAround } from './moneyParts';
+import { useServiceName } from './Service';
+import { label, LoadError, Money, money, paths, usePhone, usePickLabel } from './shared';
+import type { Charge, Claim, ClaimDetail } from './types';
 import '../../styles/member-money.css';
+import '../../styles/member.css';
+import '../../styles/charges-member.css';
 
-interface Balance { payer: { billed: number; paid: number; owes: number } | null }
 interface LedgerLine { id: string; kind: 'charge' | 'entry'; date: string; number: string | null; chargeNumber: string | null; claimId: string | null; type: string; description: string; amount: number; balance: number; by: string | null }
 
 const days = (from: unknown, to: unknown) => (from ? `${formatDate(from)}${to && to !== from ? ` to ${formatDate(to)}` : ''}` : 'no date');
-const sum = <T,>(rows: T[], of: (r: T) => unknown) => rows.reduce((n, r) => n + Number(of(r) ?? 0), 0);
-const since = (ever: number | undefined, now: number) => (ever !== undefined && Math.abs(ever - now) > 0.004 ? `${money(ever)} since the start` : undefined);
 const decision = (c: Claim) => (c as { payer_decision?: string | null }).payer_decision ?? null;
 const refusedByPlan = (c: Claim) => c.status === 'adjudicated' && ['denied', 'not_paid'].includes(decision(c) ?? '');
-
-interface Open { row: RowItem; weight: number; band?: { title: string; why: ReactNode; to: string; act: string } }
-/** Where an open claim stands and what it waits for, in words. Lower weights are more pressing. */
-function claimOpen(c: Claim, seeMoney: boolean): Open {
-  const to = paths.claim(c.id); const plan = label(c, 'payer_id', 'the plan'); const end = seeMoney ? money(c.balance ?? c.total_charge) : undefined; const about = `Services ${days(c.service_from, c.service_to)}`;
-  const say = (weight: number, waits: string, tone: RowItem['tone'], icon: RowItem['icon'], band?: Open['band']): Open => ({ weight, band, row: { key: c.id, icon, tone, title: `Claim ${c.number}`, note: `${waits} ${about}.`, end, to } });
-  if (c.status === 'rejected') return say(0, 'Rejected. Correct it and send it again.', 'coral', 'warning', { title: `Claim ${c.number} was rejected`, why: `${plan} did not take it in. Open it to see why, correct it and send it again.`, to, act: 'Open the claim' });
-  if (refusedByPlan(c)) return say(1, 'Denied. Correct it, appeal it or close it.', 'coral', 'warning', { title: `${plan} did not pay claim ${c.number}`, why: 'Open it to see the reason, then correct it, appeal it or close it.', to, act: 'Open the claim' });
-  if (c.status === 'adjudicated') return say(3, decision(c) === 'partly_paid' ? 'Paid in part. See what is still open.' : 'Answered by the plan. See what is still open.', 'warn', 'info');
-  if (c.status === 'draft') return say(4, 'Draft. It waits to be checked and approved.', 'warn', 'edit');
-  if (c.status === 'approved') return say(5, 'Approved. It waits to be sent.', 'warn', 'send');
-  if (c.status === 'submitted') return say(7, `Sent ${formatDate(c.submitted_at)}. It waits for ${plan} to take it in.`, 'info', 'clock');
-  return say(8, `${plan} has it. It waits for the payment.`, 'info', 'clock');
-}
-/** Why a charge is held. With several reasons the server says “Other” and writes them out: the first is said here, the charge has them all. */
-const holdWords = (r: Charge, reason: string) => { if (r.hold_reason !== 'other' || !r.hold_detail) return reason; const [first, more] = r.hold_detail.split(/\.\s+/); return `${first}${more ? ', and there is more' : ''}`; };
-function chargeOpen(r: Charge, reason: string, seeMoney: boolean): Open {
-  const to = `${paths.charges}?tab=all&charge=${r.id}`; const row = { key: r.id, title: `Charge ${r.number}`, end: seeMoney ? money(r.charge) : undefined, to }; const day = `Service of ${formatDate(r.service_date)}.`;
-  if (r.status === 'held') return { weight: 2, row: { ...row, icon: 'lock', tone: 'coral', note: `On hold: ${reason.replace(/\.$/, '') || 'see the charge'}. ${day}` }, band: { title: `Charge ${r.number} is on hold`, why: `${reason ? `${reason.replace(/\.$/, '')}. ` : ''}It can’t be billed until this is put right.`, to, act: 'Open the charge' } };
-  return { weight: 6, row: { ...row, icon: 'billing', tone: 'info', note: `${r.status === 'encounter_only' ? 'Ready to report.' : 'Ready to bill. It goes on the next claim.'} ${day}` } };
-}
+const notPaid = (c: Claim) => c.status === 'rejected' || refusedByPlan(c);
+/** The day without its year, while it is this year. */
+const short = (v: unknown) => (String(v ?? '').slice(0, 4) === agencyToday().slice(0, 4) ? formatDate(v).replace(/, \d{4}$/, '') : formatDate(v));
+/** Whole dollars without their zeros, as the figures of a place are read. */
+const sum$ = (v: unknown) => money(v).replace(/\.00$/, '');
+/** A word inside a sentence; a name that starts with capitals (ECM) keeps them. */
+const lowerFirst = (t: string) => (/^[A-Z][a-z ]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+type State = 'waiting' | 'not_paid' | 'paid' | 'other';
 
 export function MemberBillingTab({ member }: { member: RecordRow }) {
-  const { can } = useMeta(); const pick = usePickLabel(); const id = member.id; const name = String(member.preferred_name || member.first_name || 'The member');
+  const { can, object, option } = useMeta(); const pick = usePickLabel(); const nameOf = useServiceName(); const phone = useSize() === 'phone'; const id = member.id;
+  const name = String(member.preferred_name || member.first_name || 'The member');
   const seeCharges = can('service_line.view'); const seeClaims = can('claim.view'); const seeMoney = can('rate.view'); const seeLedger = seeMoney && can('billing_transaction.view');
-  const mine = [{ field: 'member_id', op: 'eq' as const, value: id }]; const year = `${agencyToday().slice(0, 4)}-01-01`;
-  const lines = useAll<Charge>('service_line', { filters: [...mine, { field: 'status', op: 'in', value: ['held', 'ready', 'encounter_only'] }], sort: [{ field: 'service_date', dir: 'asc' }] }, seeCharges);
-  const claims = useAll<Claim>('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }] }, seeClaims); const some = useRecords('service_line', { filters: mine, pageSize: 1 }, seeCharges);
-  const balance = useBilling<Balance>(['member-balance', id], `/members/${id}/balance`, { enabled: seeCharges });
+  const mine = [{ field: 'member_id', op: 'eq' as const, value: id }]; const chosen = useListCase(id);
+  const lines = useAll<Charge>('service_line', { filters: mine, sort: [{ field: 'service_date', dir: 'desc' }] }, seeCharges);
+  const shownLines = useRecords('service_line', { filters: mine, within: caseWithin(chosen), sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 200 }, seeCharges);
+  const claims = useAll<Claim>('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }] }, seeClaims);
+  const notes = useRecords('note', { filters: mine, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 200 }, can('note.view'));
+  const all = claims.data ?? []; const bad = all.find((c) => !c.voided_at && notPaid(c));
+  const detail = useBilling<ClaimDetail>(['claim', bad?.id ?? ''], `/claims/${bad?.id}`, { enabled: Boolean(bad) && seeClaims });
+  const [adding, stopAdding, add] = useAsked('charge'); const [correcting, setCorrecting] = useState<string | null>(null); const [drawer, setDrawer] = useState<'claims' | 'entries' | null>(null);
+  const [tab, setTab] = useState<'all' | State>('all'); const [every, setEvery] = useState(false);
+  const openFirst = useAsked('initiation')[2]; const openNotice = useAsked('notice')[2];
   if (!seeCharges && !seeClaims && !mayAccount(can)) return <Notice of={[{ tone: 'info', title: 'Your role can’t see billing', why: <AskAdmin /> }]} />;
-  if (lines.isLoading || claims.isLoading || some.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
+  if (lines.isLoading || claims.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
 
-  const failed = lines.error ?? claims.error ?? some.error; const all = claims.data ?? [];
-  const pending = all.filter((c) => !c.voided_at && (['draft', 'approved', 'submitted', 'accepted', 'rejected'].includes(c.status) || (c.status === 'adjudicated' && (refusedByPlan(c) || (seeMoney ? Number(c.balance ?? 0) > 0.004 : decision(c) === 'partly_paid')))));
-  const open = [...pending.map((c) => claimOpen(c, seeMoney)), ...(lines.data ?? []).filter((r) => !r.voided_at && !r.claim_id).map((r) => chargeOpen(r, holdWords(r, pick('hold_reason', r.hold_reason)), seeMoney))].sort((a, b) => a.weight - b.weight);
-  const first = open[0]?.band; const rest = first ? open.slice(1) : open; const none = !all.length && !some.data?.total;
-  const p = balance.data?.payer; const sentNow = all.filter((c) => c.submitted_at && c.submitted_at >= year && !['voided', 'superseded'].includes(c.status)); const paidNow = all.filter((c) => c.paid_on && c.paid_on >= year);
-  // Three zeros say nothing: then it is one line under what is open, and without anything open no part at all, so that it never stands beside what the member owes as if nothing were owed.
-  const zero = seeMoney && !none && !failed && !balance.isLoading && (seeClaims || Boolean(p)) && [sum(sentNow, (c) => c.total_charge), sum(paidNow, (c) => c.total_paid), p?.billed, p?.paid, p?.owes].every((v) => Math.abs(Number(v ?? 0)) < 0.005); const still = zero && <p className="mm-line mm-after">Nothing was billed to a health plan so far.</p>;
-  const work: MoneyAround = {
-    band: first && <Band mark={<Icon name="warning" size={24} />} title={first.title} actions={<Link className="ant-btn ant-btn-primary" to={first.to}>{first.act}</Link>}>{first.why}</Band>,
-    figures: seeMoney && !none && !zero ? [
-      ...(seeClaims ? [{ key: 'b', label: 'Billed this year', value: money(sum(sentNow, (c) => c.total_charge)), note: since(p?.billed, sum(sentNow, (c) => c.total_charge)) }, { key: 'p', label: 'Plans paid this year', value: money(sum(paidNow, (c) => c.total_paid)), note: since(p?.paid, sum(paidNow, (c) => c.total_paid)) }] : p ? [{ key: 'b', label: 'Billed to plans', value: money(p.billed) }, { key: 'p', label: 'Paid by plans', value: money(p.paid) }] : []),
-      ...(p ? [{ key: 'o', label: 'Plans owe', value: money(p.owes) }] : []),
-    ] : [],
-    open: failed ? <Panel title="Open now"><LoadError error={failed} onRetry={() => { void lines.refetch(); void claims.refetch(); void some.refetch(); }} title="Could not load what is open" /></Panel>
-      : !seeCharges && !seeClaims ? null
-      : rest.length ? <Panel title={first ? 'Also open' : 'Open now'} count={rest.length}><Some label={first ? 'Also open' : 'Open now'} items={rest.map((o) => o.row)} />{still}</Panel>
-      : none ? <Panel title="Nothing is billed yet"><p className="mm-line">A charge is made when a billable note about {name} is signed.</p><p className="mm-ways mm-after"><Link className="ant-btn ant-btn-default" to={memberAddress(id, 'notes')}>See the notes</Link></p></Panel>
-      : !first && !zero && <Panel title="With health plans"><p className="mm-line">Nothing is open. Every charge is billed, and every claim is answered.</p></Panel>,
-    after: <>
-      {!none && <Lists id={id} seeCharges={seeCharges} seeClaims={seeClaims} seeMoney={seeMoney} seeLedger={seeLedger} claims={all} />}
-      <Medicare id={id} name={name} />
-    </>,
+  const failed = lines.error ?? claims.error ?? shownLines.error;
+  const typeList = object('note')?.fields.find((f) => f.key === 'type')?.picklist;
+  const noteOf = (noteId: unknown) => (noteId ? notes.data?.records.find((n) => n.id === noteId) : undefined);
+  const serviceWords = (r: Charge) => { const n = noteOf(r.note_id); return (n && option(typeList, n.type)?.label) || nameOf(r)?.replace(/\s*\([^)]*\)/g, '') || r.charge_label || 'Service'; };
+  const claimOf = (r: Charge) => (r.claim_id ? all.find((c) => c.id === r.claim_id) : undefined);
+  const stand = (r: Charge): { state: State; words: string; why?: string } => {
+    const c = claimOf(r);
+    if (r.status === 'denied' || (c && notPaid(c))) return { state: 'not_paid', words: c?.status === 'rejected' ? 'Rejected' : 'Not paid' };
+    if (r.status === 'paid') return { state: 'paid', words: c?.paid_on ? `Paid ${short(c.paid_on)}` : 'Paid' };
+    if (r.status === 'held') { const why = r.hold_reason === 'other' && r.hold_detail ? r.hold_detail.split(/\.\s+/)[0] : pick('hold_reason', r.hold_reason); return { state: 'waiting', words: 'On hold', why: why && why !== 'None' ? why : undefined }; }
+    if (r.status === 'non_billable' || r.status === 'written_off') return { state: 'other', words: pick('line_status', r.status) };
+    if (r.status === 'encounter_only') return { state: 'other', words: 'Report only' };
+    if (c?.submitted_at) return { state: 'waiting', words: `Sent ${short(c.submitted_at)}` };
+    return { state: 'waiting', words: c ? 'Claim not sent' : 'Not billed yet' };
   };
-  return <MemberAccount id={id} around={work} name={name} />;
+
+  // What was billed to the plans, and where that money stands.
+  const sent = all.filter((c) => c.submitted_at && !c.voided_at && !['voided', 'superseded'].includes(c.status));
+  const total = sent.reduce((n, c) => n + Number(c.total_charge ?? 0), 0); const paid = sent.reduce((n, c) => n + Number(c.total_paid ?? 0), 0);
+  const lost = sent.filter(notPaid).reduce((n, c) => n + Number(c.balance ?? c.total_charge ?? 0), 0);
+  const waits = sent.filter((c) => !notPaid(c) && c.status !== 'closed').reduce((n, c) => n + Number(c.balance ?? Math.max(0, Number(c.total_charge ?? 0) - Number(c.total_paid ?? 0))), 0);
+  const plans = [...new Set(sent.map((c) => label(c, 'payer_id', 'the plan')))]; const first = sent.map((c) => String(c.service_from ?? c.submitted_at).slice(0, 10)).sort()[0];
+  const monthOf = first ? `${new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(new Date(`${first}T12:00:00Z`))}${first.slice(0, 4) === agencyToday().slice(0, 4) ? '' : ` ${first.slice(0, 4)}`}` : '';
+  const parts = [{ key: 'paid', label: 'Paid', value: paid }, { key: 'waiting', label: 'Waiting', value: waits }, { key: 'lost', label: 'Not paid', value: lost }];
+
+  const rows = ((shownLines.data?.records ?? []) as Charge[]).filter((r) => !r.voided_at).map((r) => ({ r, s: stand(r) }));
+  const counts = (k: State) => rows.filter((x) => x.s.state === k).length;
+  const tabs = [{ value: 'all' as const, label: `All ${rows.length}` }, ...([['waiting', 'Waiting'], ['not_paid', 'Not paid'], ['paid', 'Paid']] as const).filter(([k]) => counts(k)).map(([k, w]) => ({ value: k, label: `${w} ${counts(k)}` }))];
+  const inTab = rows.filter((x) => tab === 'all' || x.s.state === tab); const shown = every ? inTab : inTab.slice(0, 6);
+
+  // What is written but not signed: it becomes a charge only with the signature.
+  const unsigned = (notes.data?.records ?? []).filter((n) => n.status === 'draft' && n.billable !== false);
+
+  // The one thing to put right: a claim the plan did not pay, else a charge on hold.
+  const work = detail.data?.workItems.find((w) => w.status !== 'closed') ?? detail.data?.workItems[0];
+  const reason = (work?.payer_reason_text ?? detail.data?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '');
+  const badLine = bad ? rows.find((x) => x.r.claim_id === bad.id)?.r ?? (lines.data ?? []).find((r) => r.claim_id === bad.id) : undefined;
+  const badNote = badLine && noteOf(badLine.note_id); const badWhat = lowerFirst((badNote && option(typeList, badNote.type)?.label) || 'service');
+  const held = rows.find((x) => x.r.status === 'held');
+  const problem = bad ? {
+    title: bad.status === 'rejected' ? `${label(bad, 'payer_id', 'The plan')} did not take in the claim for ${short(bad.service_from)}` : `${label(bad, 'payer_id', 'The plan')} did not pay for the ${badWhat} on ${short(bad.service_from)}`,
+    why: [reason && reason.replace(/\.?$/, '.'), work?.deadline && `It can be corrected until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || 'Open the claim to see why.', amount: seeMoney ? sum$(bad.balance ?? bad.total_charge) : null,
+    act: can('billing.correct') ? <Button type="primary" onClick={() => setCorrecting(bad.id)}>Correct claim</Button> : <Link to={paths.claim(bad.id)}><Button type="primary">Open the claim</Button></Link>,
+  } : held ? {
+    title: `${serviceWords(held.r)} on ${short(held.r.service_date)} is on hold`, why: [held.s.why?.replace(/\.?$/, '.'), 'It can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney ? sum$(held.r.charge) : null,
+    act: <Link to={`${paths.charges}?tab=all&charge=${held.r.id}`}><Button type="primary">Open the charge</Button></Link>,
+  } : null;
+
+  const canAdd = can('service_line.create'); const none = !all.length && !rows.length && !failed;
+  const page = (account: AccountParts) => {
+    const menu = [
+      ...account.items, ...(account.take ? [{ key: 'pay', label: 'Take a payment', onClick: account.take }] : []),
+      ...(seeClaims && all.length ? [{ key: 'claims', label: 'All claims', onClick: () => setDrawer('claims') }] : []), ...(seeLedger && !none ? [{ key: 'entries', label: 'Every entry', onClick: () => setDrawer('entries') }] : []),
+      ...(seeCharges ? [{ key: 'open', label: <Link to={`${paths.charges}?member=${id}`}>Open charges in Billing</Link> }] : []), ...(seeClaims ? [{ key: 'openc', label: <Link to={`${paths.claims}?member=${id}`}>Open claims in Billing</Link> }] : []),
+      ...(can('monthly_service_setup.create') ? [{ key: 'first', label: 'Add the first visit for Medicare monthly services', onClick: openFirst }] : []), ...(can('abn_notice.create') ? [{ key: 'abn', label: 'Add a notice that Medicare may not pay', onClick: openNotice }] : []),
+    ];
+    return (
+      <>
+        <PlaceActions>{canAdd && (phone ? <Button shape="circle" icon={<Icon name="plus" />} aria-label="Add charge" onClick={add} /> : <Button icon={<Icon name="plus" />} onClick={add}>Add charge</Button>)}<MoreActions items={menu} /></PlaceActions>
+        {failed ? <LoadError error={failed} onRetry={() => { void lines.refetch(); void claims.refetch(); void shownLines.refetch(); }} title="Could not load billing" /> : null}
+        <div className={unsigned.length || account.nothingOwed ? 'ch' : 'ch is-one'}>
+          <div className="ch-col ch-main">
+            {problem && <section className="pg-panel ch-problem" aria-label={problem.title}><div><h2>{problem.title}</h2><p>{problem.why}</p></div>{problem.amount && <b>{problem.amount}</b>}{problem.act}</section>}
+            {seeMoney && total > 0 && <section className="pg-panel ch-sum" aria-label="Billed">
+              <h2><b>{sum$(total)}</b> billed{plans.length === 1 && !phone ? ` to ${plans[0]}` : ''} since {monthOf}</h2>
+              <div className="ch-bar" aria-hidden="true">{parts.filter((p) => p.value > 0).map((p) => <progress key={p.key} className={`is-${p.key} w-${Math.max(1, Math.round((p.value / total) * 20))}`} max={1} value={1} />)}</div>
+              <ul>{parts.filter((p) => p.value > 0).map((p) => <li key={p.key} className={`is-${p.key}`}><span>{p.label}</span><b>{sum$(p.value)}</b></li>)}</ul>
+            </section>}
+            {account.panels}
+            {seeCharges && <section className="pg-panel ch-list" aria-label="Charges">
+              <header><h2>Charges</h2>
+                {rows.length > 0 && (phone ? <Select aria-label="Which charges" variant="borderless" popupMatchSelectWidth={false} value={tab} onChange={setTab} options={tabs} />
+                  : <div className="ch-tabs" role="tablist" aria-label="Which charges">{tabs.map((t) => <button type="button" role="tab" key={t.value} aria-selected={tab === t.value} onClick={() => setTab(t.value)}>{t.label}</button>)}</div>)}
+              </header>
+              <ListCase memberId={id} />
+              {shownLines.isLoading ? <Skeleton active paragraph={{ rows: 3 }} title={false} /> : !rows.length ? <Nothing title={chosen ? 'No charges for this case' : 'No charges'}>A charge is made when a billable note about {name} is signed.</Nothing> : <ul>{shown.map(({ r, s }) => (
+                <li key={r.id}><Link to={`${paths.charges}?tab=all&charge=${r.id}`}>
+                  <time>{short(r.service_date)}</time><span className="ch-what"><b>{serviceWords(r)}</b>{s.why && <small>{s.why}</small>}</span><span className="ch-units">{Number(r.units)} {Number(r.units) === 1 ? 'unit' : 'units'}</span>
+                  <span className={`ch-state is-${s.state}${s.words === 'On hold' ? ' is-held' : ''}`}>{s.words}</span><b className="ch-amount">{seeMoney && r.charge !== null ? sum$(r.charge) : ''}</b><Icon name="right" />
+                </Link></li>
+              ))}</ul>}
+              {inTab.length > 6 && <Button type="link" aria-expanded={every} onClick={() => setEvery(!every)}>{every ? 'Show less' : `Show all ${inTab.length}`}</Button>}
+            </section>}
+            {!seeCharges && seeClaims && <Panel title="Claims" count={all.length}><ClaimsList claims={all} seeMoney={seeMoney} /></Panel>}
+            <Medicare id={id} />
+          </div>
+          {(unsigned.length > 0 || account.nothingOwed) && <div className="ch-col ch-side">
+            {unsigned.length > 0 && <section className="pg-panel ch-unbilled" aria-label="Not billed yet"><header><h2>Not billed yet</h2></header>
+              <ul>{unsigned.slice(0, 4).map((n) => <li key={n.id}><span><b>{option(typeList, n.type)?.label ?? 'Note'} on {short(n.service_date)}</b><small>The note is not signed</small></span><span className="mb-acts"><Link to={`/o/note/${n.id}`}><Button>Finish note</Button></Link></span></li>)}</ul>
+              {unsigned.length > 4 && <p><Link to={memberAddress(id, 'notes')}>All notes</Link></p>}
+            </section>}
+            {account.nothingOwed && <section className="pg-panel ch-nothing" aria-label="What the member pays"><h2>{name} pays nothing</h2><p>A Medi-Cal member is never billed for covered care.</p></section>}
+          </div>}
+        </div>
+        {drawer && <Drawer open size={phone ? '86%' : 860} placement={phone ? 'bottom' : 'right'} title={drawer === 'claims' ? 'All claims' : 'Every entry'} onClose={() => setDrawer(null)}>{drawer === 'claims' ? <ClaimsList claims={all} seeMoney={seeMoney} /> : <Entries id={id} />}</Drawer>}
+        {adding && canAdd && <AddChargePanel memberId={id} onClose={stopAdding} />}
+        {correcting && bad && <CorrectClaimPanel claimId={correcting} onClose={() => setCorrecting(null)} />}
+      </>
+    );
+  };
+  if (!mayAccount(can)) return page({ panels: null, items: [], take: null, nothingOwed: null });
+  const around: MoneyAround = { figures: [], frame: page };
+  return <MemberAccount id={id} around={around} name={name} />;
 }
 
-/** Every charge, claim and entry, for the person who looks something up. */
-function Lists({ id, seeCharges, seeClaims, seeMoney, seeLedger, claims }: { id: string; seeCharges: boolean; seeClaims: boolean; seeMoney: boolean; seeLedger: boolean; claims: Claim[] }) {
-  const pick = usePickLabel(); const phone = usePhone(); const chosen = useListCase(id); const [entries, setEntries] = useState(false);
-  const charges = useRecords('service_line', { filters: [{ field: 'member_id', op: 'eq', value: id }], within: caseWithin(chosen), sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges);
-  const ledger = useBilling<{ lines: LedgerLine[] }>(['member-ledger', id], `/members/${id}/ledger`, { enabled: seeLedger && entries });
-  const claimWord = (c: Claim) => (decision(c) && ['adjudicated', 'closed'].includes(c.status) ? pick('claim_decision', decision(c)) : pick('claim_status', c.status)); const held = (r: Charge) => (r.status === 'held' && r.hold_reason ? pick('hold_reason', r.hold_reason) : null);
-  const says = (...parts: unknown[]) => parts.filter(Boolean).map(String).join(', '); const amount = (v: unknown) => (seeMoney && v !== null && v !== undefined ? money(v) : undefined);
-  /** On a phone the lists are rows: the day, what it is and how it stands, and what is open. */
-  const chargeRow = (r: Charge): RowItem => ({ key: r.id, title: formatDate(r.service_date), note: says(r.number, codeText(r), pick('line_status', r.status), held(r)), end: amount(r.balance ?? r.charge), to: `${paths.charges}?tab=all&charge=${r.id}` });
-  const claimRow = (c: Claim): RowItem => ({ key: c.id, title: days(c.service_from, c.service_to), note: says(c.number, label(c, 'payer_id', ''), claimWord(c)), end: amount(c.balance ?? c.total_charge), to: paths.claim(c.id) });
-  const amounts = (key: 'charge' | 'paid' | 'balance', title: string) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r[key]} strong={key === 'balance'} /> });
-  return (
-    <>
-      {seeCharges && <Panel title="All charges" count={charges.data?.total} extra={<Link to={`${paths.charges}?member=${id}`}>Open in Billing</Link>}>
-        <ListCase memberId={id} />
-        {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charges" /> : phone && charges.data?.records.length ? <Some label="All charges" items={(charges.data.records as Charge[]).map(chargeRow)} /> : <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?tab=all&charge=${r.id}` }} rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No charges for this case" /> }} columns={[
-          { title: 'Charge', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Service', key: 's', render: (_, r) => <><span className="ss-keep">{formatDate(r.service_date)}</span><span className="bl-under"><Service row={r} short /></span></> }, { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' },
-          { title: 'Status', key: 't', render: (_, r) => <>{pick('line_status', r.status)}{held(r) && <span className="bl-under">{held(r)}</span>}</> }, { title: 'Claim', key: 'c', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Claim')}</Link> : 'None') }, ...(seeMoney ? [amounts('charge', 'Amount'), amounts('paid', 'Paid'), amounts('balance', 'Balance')] : []),
-        ]} />}
-      </Panel>}
-      {seeClaims && <Panel title="All claims" count={claims.length} extra={<Link to={`${paths.claims}?member=${id}`}>Open in Billing</Link>}>
-        {claims.length === 0 ? <p className="mm-line">No claim was made yet.</p> : phone ? <Some label="All claims" items={claims.map(claimRow)} /> : <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }} rowKey="id" dataSource={claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Status', 'Balance']} columns={[
-          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{days(r.service_from, r.service_to)}</span> }, { title: 'Status', key: 't', render: (_, r) => claimWord(r) }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
-          ...(seeMoney ? [{ title: 'Billed', key: 'b', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', key: 'a', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'l', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> }] : []),
-        ]} />}
-      </Panel>}
-      {seeLedger && <Panel title="Every entry" extra={<Button size="small" type="link" aria-expanded={entries} onClick={() => setEntries(!entries)}>{entries ? 'Hide' : 'Show'}</Button>}>
-        {!entries ? <p className="mm-line">Each charge, payment and adjustment by day, with the balance after it.</p> : ledger.error ? <LoadError error={ledger.error} onRetry={() => void ledger.refetch()} title="Could not load entries" /> : <DataTable<LedgerLine> opens={null} rowKey="id" loading={ledger.isLoading} dataSource={ledger.data?.lines ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Type', 'Amount', 'Balance']} locale={{ emptyText: <Nothing title="No entries yet" /> }} columns={[
-          { title: 'Date', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.date)}</b> }, { title: 'Charge or claim', key: 'e', render: (_, r) => (r.kind === 'charge' ? <Link to={`${paths.charges}?tab=all&charge=${r.id}`}>{r.number}</Link> : <>{r.claimId ? <Link to={paths.claim(r.claimId)}>{r.number ?? 'Claim'}</Link> : r.number}<span className="bl-under">{r.chargeNumber}</span></>) },
-          { title: 'Type', key: 't', render: (_, r) => <span className="bl-needs">{r.kind === 'charge' ? 'Charge' : pick('billing_tx_type', r.type)}{r.description && <span className="bl-under">{r.description}</span>}{r.by && <span className="bl-under">{r.by}</span>}</span> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }, { title: 'Balance', key: 'b', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
-        ]} />}
-      </Panel>}
-    </>
-  );
+/** Every claim of the member, for the person who looks something up. */
+function ClaimsList({ claims, seeMoney }: { claims: Claim[]; seeMoney: boolean }) {
+  const pick = usePickLabel(); const phone = usePhone();
+  const claimWord = (c: Claim) => (decision(c) && ['adjudicated', 'closed'].includes(c.status) ? pick('claim_decision', decision(c)) : pick('claim_status', c.status));
+  const claimRow = (c: Claim): RowItem => ({ key: c.id, title: days(c.service_from, c.service_to), note: [c.number, label(c, 'payer_id', ''), claimWord(c)].filter(Boolean).join(', '), end: seeMoney ? money(c.balance ?? c.total_charge) : undefined, to: paths.claim(c.id) });
+  if (!claims.length) return <p className="mm-line">No claim was made yet.</p>;
+  return phone ? <Some label="All claims" items={claims.map(claimRow)} /> : <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }} rowKey="id" dataSource={claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Status', 'Balance']} columns={[
+    { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{days(r.service_from, r.service_to)}</span> }, { title: 'Status', key: 't', render: (_, r) => claimWord(r) }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
+    ...(seeMoney ? [{ title: 'Billed', key: 'b', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', key: 'a', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'l', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> }] : []),
+  ]} />;
+}
+/** Each charge, payment and adjustment by day, with the balance after it. */
+function Entries({ id }: { id: string }) {
+  const pick = usePickLabel(); const ledger = useBilling<{ lines: LedgerLine[] }>(['member-ledger', id], `/members/${id}/ledger`);
+  return ledger.error ? <LoadError error={ledger.error} onRetry={() => void ledger.refetch()} title="Could not load entries" /> : <DataTable<LedgerLine> opens={null} rowKey="id" loading={ledger.isLoading} dataSource={ledger.data?.lines ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Type', 'Amount', 'Balance']} locale={{ emptyText: <Nothing title="No entries yet" /> }} columns={[
+    { title: 'Date', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.date)}</b> }, { title: 'Charge or claim', key: 'e', render: (_, r) => (r.kind === 'charge' ? <Link to={`${paths.charges}?tab=all&charge=${r.id}`}>{r.number}</Link> : <>{r.claimId ? <Link to={paths.claim(r.claimId)}>{r.number ?? 'Claim'}</Link> : r.number}<span className="bl-under">{r.chargeNumber}</span></>) },
+    { title: 'Type', key: 't', render: (_, r) => <span className="bl-needs">{r.kind === 'charge' ? 'Charge' : pick('billing_tx_type', r.type)}{r.description && <span className="bl-under">{r.description}</span>}{r.by && <span className="bl-under">{r.by}</span>}</span> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }, { title: 'Balance', key: 'b', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
+  ]} />;
 }
 
 // ----- Two papers Medicare asks for -----
@@ -133,14 +193,12 @@ const PAPERS = [
   { object: 'monthly_service_setup', add: 'initiation', title: 'Monthly services for Medicare', button: 'Add the first visit', what: 'CHI and PIN are monthly help that Medicare pays. They need a first visit with a doctor and the member’s consent.' },
   { object: 'abn_notice', add: 'notice', title: 'Notices that Medicare may not pay', button: 'Add a notice', what: 'The Advance Beneficiary Notice (ABN): the member chose on paper whether to get a service that Medicare may not pay.' },
 ] as const;
-function Medicare({ id, name }: { id: string; name: string }) {
+function Medicare({ id }: { id: string }) {
   const { can } = useMeta(); const filters = [{ field: 'member_id', op: 'eq' as const, value: id }];
   const setups = useRecords('monthly_service_setup', { filters, pageSize: 200 }, can('monthly_service_setup.view')); const notices = useRecords('abn_notice', { filters, pageSize: 200 }, can('abn_notice.view')); const parts = [{ ...PAPERS[0], q: setups }, { ...PAPERS[1], q: notices }].filter((p) => can(`${p.object}.view`));
-  const empty = parts.filter((p) => p.q.data && !p.q.data.records.length);
   return (
     <>
-      {parts.filter((p) => !empty.includes(p)).map((p) => <Papers key={p.object} p={p} rows={p.q.data?.records} error={p.q.error} again={() => void p.q.refetch()} />)}
-      <Nones items={empty.map((p) => ({ key: p.object, icon: 'file', title: p.title, note: `None for ${name}. ${p.what}`, action: can(`${p.object}.create`) && <AddPaper p={p} /> }))} />
+      {parts.filter((p) => p.q.error || p.q.data?.records.length).map((p) => <Papers key={p.object} p={p} rows={p.q.data?.records} error={p.q.error} again={() => void p.q.refetch()} />)}
       {parts.map((p) => <PaperForm key={p.object} p={p} id={id} again={() => void p.q.refetch()} />)}
     </>
   );

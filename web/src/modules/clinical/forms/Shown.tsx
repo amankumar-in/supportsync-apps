@@ -41,7 +41,7 @@ function useMine(object: string, memberId: string, more: Array<{ field: string; 
 }
 const points = (n: number) => `${n} ${n === 1 ? 'point' : 'points'}`;
 
-export function Shown({ member }: { member: { id: string; name: string; called: string; episodeId: string | null } }) {
+export function Shown({ member, always }: { member: { id: string; name: string; called: string; episodeId: string | null }; /** In a panel of its own: it stands also with nothing to show. */ always?: boolean }) {
   const { can, meta, option } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const invalidate = useInvalidateRecords(); const memberId = member.id; const [open, setOpen] = useState<Open>(null); const [old, setOld] = useState(false); const close = () => setOpen(null);
   const needsQ = useMine('identified_need', memberId); const assignedQ = useMine('measure_assignment', memberId, [{ field: 'active', op: 'eq', value: true }]); const decisionsQ = useMine('transition_decision', memberId, [], 20); const offersQ = useMine('reassessment_offer', memberId, [{ field: 'status', op: 'eq', value: 'offered' }], 20);
   const trends = useClinical<Trends>(['measures', memberId], `/members/${memberId}/measures`).data; const risk = useClinical<Risk>(['risk', memberId], can('risk_level.view') ? `/members/${memberId}/risk` : null).data;
@@ -83,13 +83,13 @@ export function Shown({ member }: { member: { id: string; name: string; called: 
   ];
   const chart = open?.kind === 'chart' ? measures.find((m) => m.formKey === open.formKey) : undefined; const of = chart && assigned.find((a) => named(a) === chart.name); const need = open && 'need' in open ? open.need : null;
   // With nothing to show there is no section: what can be done stands in the menu beside the title.
-  const there = rows.length > 0 || dropped.length > 0; if (can('form_definition.view') && meta.permissions.includes('forms.build')) add.push({ key: 'forms', label: 'All forms of the agency', onClick: () => navigate('/setup/forms') });
+  const there = always || rows.length > 0 || dropped.length > 0; if (can('form_definition.view') && meta.permissions.includes('forms.build')) add.push({ key: 'forms', label: 'All forms of the agency', onClick: () => navigate('/setup/forms') });
   return (
     <>
     {!there && add.length > 0 && <PlaceActions><MoreActions items={add} label="More actions" /></PlaceActions>}
     {there && <Panel title="What they show" extra={add.length > 0 && <MoreActions items={add} label="Measures and changes" />}>
       {measures.length > 0 && <LeftOut />}
-      {rows.length > 0 && <Rows label="What the forms show" items={rows} />}
+      {rows.length > 0 ? <Rows label="What the forms show" items={rows} /> : <p className="l-quiet">Nothing to show yet.</p>}
       {dropped.length > 0 && <Button type="link" className="ma-all" onClick={() => setOld(!old)}>{old ? 'Hide dismissed needs' : `Dismissed needs (${dropped.length})`}</Button>}
     </Panel>}
 
