@@ -378,3 +378,5 @@ button.cpw-day { cursor: pointer; }
 @media (max-width: 600px) { .cpw-action .cpw-menu.cpw-x { margin-block: calc(-1 * var(--ss-12)); } }
 /* The person and date stand close under the words of their own action. */
 @media (max-width: 600px) { .cpw-step .cpw-action { row-gap: 0; } }
+/* What stands beside Add step takes its space above too, so that the two stay level. */
+.cpw-write .cpw-addstep + .ant-btn { margin-top: var(--ss-8); }
