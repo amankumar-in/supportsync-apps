@@ -23,10 +23,14 @@ type Fetch = typeof fetch; let send: Fetch = (...a) => fetch(...a);
 /** Tests put their own model here. */
 export const setProviderFetch = (f: Fetch | null): void => { forgetAway(); send = f ?? ((...a) => fetch(...a)); };
 
-export async function complete(input: { agencyId: string; /** What the call is for: each feature has its own switch. */ feature: AiFeature; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void; /** The tool whose arguments are the answer itself. */ answerTool?: string; /** False for a draft that has to come quickly: the model answers at once, as a JSON object, without thinking first. */ think?: boolean }): Promise<Reply> {
+/** How long to wait before asking again. A draft that is written while nobody waits for the next word can sit out a short fault of the service. */
+export const PAUSES = { quick: [600, 2_400], patient: [2_000, 8_000, 20_000] };
+
+export async function complete(input: { /** True for such a draft. */ patient?: boolean; agencyId: string; /** What the call is for: each feature has its own switch. */ feature: AiFeature; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void; /** The tool whose arguments are the answer itself. */ answerTool?: string; /** False for a draft that has to come quickly: the model answers at once, as a JSON object, without thinking first. */ think?: boolean }): Promise<Reply> {
   await assertAiOn(input.agencyId, input.feature);
   // Away: nobody asks but `askWhetherBack` (away.ts).
   if (aiAway()) throw new ProviderError('The AI service is away.', false);
+  const pauses = input.patient ? PAUSES.patient : PAUSES.quick;
   for (let attempt = 0; ; attempt++) {
     let started = false;
     try { const reply = await once({ ...input, onText: (d) => { started = true; input.onText?.(d); } }); answered(); return reply; }
@@ -34,8 +38,10 @@ export async function complete(input: { agencyId: string; /** What the call is f
       // A person who stopped it says nothing about the service, a time limit that ran out does.
       if (input.signal.aborted) { if ((input.signal.reason as Error | undefined)?.name === 'TimeoutError') failed(null); throw error; }
       // Once words are on the screen a second try would repeat them.
-      if (attempt >= 2 || started || !(error instanceof ProviderError ? error.retry : true)) { failed(error instanceof ProviderError ? error.status : null); throw error instanceof ProviderError ? error : new ProviderError(`The AI service could not be reached: ${(error as Error).message}`, true); }
-      await new Promise((r) => { setTimeout(r, 600 * (attempt + 1) ** 2); });
+      if (attempt >= pauses.length || started || !(error instanceof ProviderError ? error.retry : true)) { failed(error instanceof ProviderError ? error.status : null); throw error instanceof ProviderError ? error : new ProviderError(`The AI service could not be reached: ${(error as Error).message}`, true); }
+      // A person who presses Stop does not wait out the pause.
+      await new Promise<void>((r) => { const done = () => { clearTimeout(t); input.signal.removeEventListener('abort', done); r(); }; const t = setTimeout(done, pauses[attempt]); input.signal.addEventListener('abort', done, { once: true }); });
+      if (input.signal.aborted) throw error;
     }
   }
 }

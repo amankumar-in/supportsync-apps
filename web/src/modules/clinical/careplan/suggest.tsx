@@ -20,7 +20,7 @@ import { useTools } from './Slots';
 
 export type SuggestField = 'goal' | 'reason' | 'due_date' | 'step' | 'action' | 'assignee' | 'core_services' | 'member_words' | 'found' | 'new_goal';
 export interface Suggestion {
-  id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: SuggestedSource[]; made_from: string; date?: string | null; action_id?: string | null; /** For a suggested action: the number of the goal’s step it gets done. */ step?: number;
+  id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: SuggestedSource[]; made_from: string; date?: string | null; action_id?: string | null; /** For a suggested action: the number of the goal’s step it gets done. */ step?: number; /** Lines that could not be checked against the record. */ doubts?: Array<{ line: string; why: string }>;
   who?: { responsible_type: string; responsible_user_id: string | null; name: string } | null;
   core_services?: Array<{ value: string; label: string }>; member_words?: { text: string; from: string } | null; findings?: Array<{ label: string; quote: string | null; path: string | null }>;
   goal?: { domain: string; area?: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null; step?: number }> } | null;
@@ -128,17 +128,21 @@ function One({ x, goal, draft, change }: { x: Suggestion; goal?: GoalRow; draft:
   const asIs = AS_IS.includes(x.field); const whole = x.field === 'new_goal';
   const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : whole ? draft.value : x.value;
   const who = (v: string) => WHO.find((w) => w.value === v)?.label ?? v;
+  /* Beside a line that could not be checked: why, until the line is changed. */ const check = (line: string) => x.doubts?.filter((d) => d.line === line).map((d) => <span key={d.why} className="sg-open"> Check this: {d.why}</span>);
   const loose = (a: Draft['actions'][number]) => !(a.step && draft.steps[a.step - 1]?.text.trim());
-  const actionLine = (a: Draft['actions'][number], i: number) => a.what.trim() && <li key={i}>{a.what} <span className="sg-who">{who(a.who)}{a.date && `, by ${formatDate(a.date)}`}</span></li>;
+  const actionLine = (a: Draft['actions'][number], i: number) => a.what.trim() && <li key={i}>{a.what} <span className="sg-who">{who(a.who)}{a.date && `, by ${formatDate(a.date)}`}</span>{check(a.what)}</li>;
   return (
     <Suggested label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={asIs || (whole && !open)} onText={(value) => change({ value })}
       onUse={(value) => t.run(async () => { await apply(t.view, x, goal, { ...draft, value: whole ? draft.value : asIs ? x.value : value }, today); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}
       more={whole && <Button type="text" onClick={() => setOpen(!open)}>{open ? 'Done changing' : 'Change'}</Button>}>
       {x.field === 'action' && x.who && <p className="sg-why">Assigned to: {x.who.name}</p>}
+      {!whole && x.doubts?.length ? <p>{check(x.value)}</p> : null}
       {whole && !open && <div className="sg-read">
-        {draft.reason && <p>{draft.reason}</p>}
+        {check(draft.value)?.length ? <p>{check(draft.value)}</p> : null}
+        {draft.reason && <p>{draft.reason}{check(draft.reason)}</p>}
+        {x.goal?.measurable && check(x.goal.measurable)?.length ? <p>{x.goal.measurable}{check(x.goal.measurable)}</p> : null}
         {draft.date && <p className="sg-why">Due {formatDate(draft.date)}</p>}
-        {draft.steps.length > 0 && <><h4>Steps</h4><ul>{draft.steps.map((v, n) => v.text.trim() && <li key={n}>{v.text} {v.date && <span className="sg-who">by {formatDate(v.date)}</span>}{draft.actions.some((a) => a.step === n + 1) && <ul>{draft.actions.filter((a) => a.step === n + 1).map(actionLine)}</ul>}</li>)}</ul></>}
+        {draft.steps.length > 0 && <><h4>Steps</h4><ul>{draft.steps.map((v, n) => v.text.trim() && <li key={n}>{v.text} {v.date && <span className="sg-who">by {formatDate(v.date)}</span>}{check(v.text)}{draft.actions.some((a) => a.step === n + 1) && <ul>{draft.actions.filter((a) => a.step === n + 1).map(actionLine)}</ul>}</li>)}</ul></>}
         {draft.actions.some(loose) && <><h4>{draft.actions.every(loose) ? 'Actions' : 'Other actions'}</h4><ul>{draft.actions.filter(loose).map(actionLine)}</ul></>}
       </div>}
       {whole && open && <>
@@ -191,12 +195,14 @@ export function SuggestedPlan({ open = [] }: { /** The areas the plan has neithe
   const fresh = s.list.filter((x) => x.field === 'new_goal');
   const changed = t.view.goals.map((g, n) => ({ g, n, list: s.list.filter((x) => x.field !== 'new_goal' && x.goal_id === g.id) })).filter((c) => c.list.length);
   const ordered = [...fresh, ...changed.flatMap((c) => c.list)];
-  const all = async () => { setBusy(true); try { await t.run(async () => { for (const x of ordered) { await apply(t.view, x, goalOf(x), d.of(x), today); await s.gone(x, true); } }); } finally { setBusy(false); } };
+  // One with a line to check is used by itself, after the person looked.
+  const sure = ordered.filter((x) => !x.doubts?.length);
+  const all = async () => { setBusy(true); try { await t.run(async () => { for (const x of sure) { await apply(t.view, x, goalOf(x), d.of(x), today); await s.gone(x, true); } }); } finally { setBusy(false); } };
   const one = (x: Suggestion) => <One key={x.id} x={x} goal={goalOf(x)} draft={d.of(x)} change={d.change(x)} />;
   return (
     <div className="pl-write">
       {!ordered.length && <Making />}
-      {!ordered.length ? !s.working.length && !s.pressed && <p className="l-quiet">Nothing is waiting.</p> : <p className="l-flex l-mid l-between l-wrap l-g8"><span className="l-quiet">Change any words first, or leave one out with Dismiss.</span>{ordered.length > 1 && !s.working.length && <Button className="sg-use" loading={busy} onClick={() => void all()}>Use all {ordered.length}</Button>}</p>}
+      {!ordered.length ? !s.working.length && !s.pressed && <p className="l-quiet">Nothing is waiting.</p> : <p className="l-flex l-mid l-between l-wrap l-g8"><span className="l-quiet">Change any words first, or leave one out with Dismiss.</span>{sure.length > 1 && !s.working.length && <Button className="sg-use" loading={busy} onClick={() => void all()}>{sure.length === ordered.length ? `Use all ${sure.length}` : `Use the ${sure.length} with nothing to check`}</Button>}</p>}
       {s.uncovered.length > 0 && !s.working.length && <div className="sg-why"><b>Still open</b>{s.uncovered.map((u) => <p key={u.label}><span className="sg-open">{u.label}</span>. {u.why}</p>)}</div>}
       {!s.uncovered.length && left.length > 0 && !s.working.length && <div className="sg-why"><b>Still open</b>{left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return <p key={area}>{area}: {seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no suggestion covers it.` : 'nothing on file.'}</p>; })}<p>Add a goal, or record “No need identified” where there is none.</p></div>}
       {fresh.map(one)}

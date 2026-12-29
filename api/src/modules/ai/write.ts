@@ -90,8 +90,8 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
   if (!i.words) throw fieldError('words', 'Write or say a few words first.'); const { member, pronouns } = await memberFor(ctx, i.member_id); return { m: { pronouns, data: { member, agency: ctx.agency.name, words_of_the_staff_member: i.words, letter: i.around } }, ask: `Write "${i.label}" of a letter in plain language that an eighth grader can read, from the staff member's own words.` };
 }
 
-/** Numbers that the text has and the material does not: a date, an amount or a count that nobody gave. */
-export function newNumbers(text: string, given: unknown): string[] { const nums = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, '')); const known = new Set(nums(JSON.stringify(given))); for (const x of [...known]) if (Number(x) >= 13 && Number(x) <= 23) known.add(String(Number(x) - 12)); return [...new Set(nums(text).filter((x) => !known.has(x)))]; }
+/** Numbers that the text has and the material does not: a date, an amount or a count that nobody gave. The emergency and crisis lines are nobody\u2019s facts. */
+export function newNumbers(text: string, given: unknown): string[] { const nums = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, '')); const known = new Set(nums(JSON.stringify(given))); for (const x of [...known]) if (Number(x) >= 13 && Number(x) <= 23) known.add(String(Number(x) - 12)); return [...new Set(nums(text.replace(/\b(?:911|988|24\/7)\b/g, '')).filter((x) => !known.has(x)))]; }
 
 /** A template says the name, the time or the link through its fields: one that was lost or made up is sent back. */
 const changedFields = (from: string, to: string): string[] => { const of = (t: string) => new Set((t.match(/\{\{[^{}]+\}\}/g) ?? []).map((f) => f.replace(/\s/g, ''))); const was = of(from), now = of(to); const lost = [...was].filter((f) => !now.has(f)), added = [...now].filter((f) => !was.has(f)); return [...(lost.length ? [`Keep these fields exactly as written: ${lost.join(', ')}.`] : []), ...(added.length ? [`These fields were not in the words: ${added.join(', ')}.`] : [])]; };

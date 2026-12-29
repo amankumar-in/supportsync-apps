@@ -1,4 +1,4 @@
-// What the first trial with the real model showed (care plan suggestions), with recorded answers in its place: wording never costs a goal, only what is not on file does, and no diagnosis goes missing without a word. Every person is fictional.
+// What the first trial with the real model showed (care plan suggestions), with recorded answers in its place: neither wording nor one line that cannot be checked costs a goal, and no diagnosis goes missing without a word. Every person is fictional.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL; const PASS = 'violet-Harbor-lamp-42';
@@ -35,24 +35,27 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
   const NAMED = '{"matters": []}'; const matched = (goal: number) => JSON.stringify({ needs: [{ item: 'N1', goal }] });
   const said_ = (...suggestions: object[]) => JSON.stringify({ suggestions });
 
-  it('keeps a goal that only says he or his, drops one whose quote is nowhere, and names the diagnosis that got no goal', async () => {
+  it('keeps a goal that only says he or his, marks one whose quote is nowhere, and names the diagnosis that got no goal', async () => {
     const { plan } = await draft('Trial');
     // The first answer, then what was asked to be worded again (the stand-in says “he” again), then the need that was passed over.
-    answers = [NAMED, said_(goal(), goal({ value: 'Sleep through the night', why: 'Poor sleep.', steps: ['Sleeps six hours'], actions: [], sources: [{ source: 'R1', quote: 'awake all night long' }] })), said_(goal()), matched(0), JSON.stringify({ suggestions: [], open: [] }), matched(0)];
+    answers = [NAMED, said_(goal(), goal({ value: 'Sleep through the night', why: 'Poor sleep.', steps: ['Sleeps six hours'], actions: [], sources: [{ source: 'R1', quote: 'awake all night long' }] }), goal({ value: '' })), said_(goal()), matched(0), JSON.stringify({ suggestions: [], open: [] }), matched(0)];
     const r = await act('ana', 'suggest_for_plan', { plan_id: plan.id }); expect(r.s).toBe(200);
-    expect(r.b.suggestions).toHaveLength(1); const [kept] = r.b.suggestions;
+    expect(r.b.suggestions).toHaveLength(2); const [kept, doubted] = [...r.b.suggestions].sort((a: any) => (a.value === 'Sleep through the night' ? 1 : -1));
+    expect(doubted.doubts.map((d: any) => d.why)).toEqual(['Nothing on file is quoted for this.', 'No action gets this step done yet.']); expect(kept.doubts).toEqual([]);
     expect(kept.value).toBe('Get to clinic visits without missing them'); expect(JSON.stringify([kept.why, kept.goal])).not.toMatch(/\b(he|his|him)\b/i); expect(kept.why).toContain('ZZTEST');
     expect(kept.goal.actions.map((a: any) => a.step)).toEqual([1]);
     expect(sent).toHaveLength(6); expect(JSON.stringify(sent[4].messages)).toContain('which have no goal yet');
     const list = (await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b; expect(list.open).toEqual([{ label: 'Heart failure', why: 'No suggestion covers it.' }]); expect(list.left).toBe(1);
     const [log] = await db.query<{ error: string }>(`select error from assistant_run where agency_id = $1 and kind = 'draft_plan_part' and error is not null order by started_at desc limit 1`, [agencyId]);
-    expect(log!.error).toContain('no_source_on_file'); expect(log!.error).not.toMatch(/sleep|night|clinic/i);
+    expect(log!.error).toContain('no_content'); expect(log!.error).not.toMatch(/sleep|night|clinic/i);
   });
 
   it('asks again for the need passed over, and it is no longer open once a goal deals with it', async () => {
     const { plan } = await draft('Second');
-    const heart = goal({ value: 'Breathe easier and know when to call', why: 'Heart failure is on file.', steps: ['Knows which signs mean a call'], actions: [], covers: ['N1'], sources: [{ source: 'R2', quote: 'Heart failure' }] });
-    answers = [NAMED, said_(goal({ why: 'Misses the bus.', steps: [], actions: [] })), matched(0), said_(heart), matched(2)];
+    const heart = goal({ value: 'Breathe easier and know when to call', why: 'Heart failure is on file.', steps: ['Knows which signs mean a call'], actions: [{ what: 'Go over the signs with them', who: 'staff', days: 5, step: 1 }], covers: ['N1'], sources: [{ source: 'R2', quote: 'Heart failure' }] });
+    // A goal with nothing in it is asked about once and, still empty, not offered.
+    const empty = said_(goal({ why: 'Misses the bus.', steps: [], actions: [] }));
+    answers = [NAMED, empty, empty, said_(heart), matched(1)];
     const r = await act('ana', 'suggest_for_plan', { plan_id: plan.id }); expect(r.b.suggestions.map((s: any) => s.value)).toContain('Breathe easier and know when to call');
     expect((await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b.open).toEqual([]);
     // Dismissed, it is open again.
@@ -60,8 +63,25 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
     expect((await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b.open).toEqual([{ label: 'Heart failure', why: 'The suggestion for it was dismissed.' }]);
   });
 
+  it('never loses a goal for one line: it is marked, the emergency number is nobody\u2019s fact, and each action comes inside its step', async () => {
+    const { plan } = await draft('Lines'); const pauses = provider.PAUSES.patient; provider.PAUSES.patient = [1, 1, 1];
+    const falls = goal({ value: 'Stay safe from falls', why: 'Two falls.', actions: [], steps: [
+      { what: 'You know when to call 911 after a fall', days: 7, actions: [{ what: 'Go over when to call 911', who: 'staff', days: 5 }] },
+      { what: 'You check your blood pressure daily', days: 30, actions: [{ what: 'Call 97 times about rails', who: 'staff', days: 20 }] }] });
+    // The service answers with an error twice first; the pause is waited out.
+    const real = model; let broken = 2; provider.setProviderFetch((async (u: string, init: { body: string }) => (broken-- > 0 ? new Response('down', { status: 500 }) : (real as any)(u, init))) as unknown as typeof fetch);
+    answers = [NAMED, said_(falls), said_(falls), matched(1), said_(), matched(1)];
+    const r = await act('ana', 'suggest_for_plan', { plan_id: plan.id }); provider.setProviderFetch(model); provider.PAUSES.patient = pauses;
+    expect(r.s).toBe(200); expect(r.b.suggestions).toHaveLength(1); const [kept] = r.b.suggestions;
+    expect(kept.goal.actions.map((a: any) => [a.what, a.step])).toEqual([['Go over when to call 911', 1], ['Call 97 times about rails', 2]]);
+    expect(kept.doubts).toEqual([{ line: 'Call 97 times about rails', why: '97 is not on file.' }, { line: 'You check your blood pressure daily', why: 'How often and at which reading is for the doctor to say. Nothing on file says it.' }].sort((a, b) => kept.doubts.findIndex((d: any) => d.line === a.line) - kept.doubts.findIndex((d: any) => d.line === b.line)));
+    const { unordered } = await import('../../src/modules/ai/plan-suggest.js');
+    expect(unordered('Check your weight every morning', 'Weigh yourself each day. Order of the doctor.')).toBe(false); expect(unordered('Check your weight every morning', 'Takes a water pill each day. Gained weight.')).toBe(true);
+    expect(unordered('Ask your doctor how often to check your blood sugar each week', '')).toBe(false); expect(unordered('Check your pill organizer each week', '')).toBe(false);
+  });
+
   it('saves with each action the step it gets done, also on a step that gets its id only now', async () => {
-    const { plan } = await draft('Third'); const [{ episode_id }] = await db.query<{ episode_id: string }>(`select episode_id from o_care_plan where id = $1`, [plan.id]);
+    const { plan } = await draft('Third'); const [row] = await db.query<{ episode_id: string }>(`select episode_id from o_care_plan where id = $1`, [plan.id]); const episode_id = row!.episode_id;
     const r = await act('ana', 'start_care_plan', { episode_id, care_plan_id: plan.id, goals: [{ domain: 'transportation', text: 'Get to the clinic', objectives: [{ text: 'A ride is set up.' }, { text: 'The first visit is kept.' }], interventions: [{ description: 'Go along to the first visit', responsible_type: 'staff', step: 2 }, { description: 'Say which days work', responsible_type: 'member' }] }] }); expect(r.s).toBe(200);
     const [goal_] = await db.query<{ id: string }>(`select id from o_care_plan_goal where care_plan_id = $1`, [plan.id]); const [steps] = [(await (await import('../../src/platform/engine.js')).getRecord(sys, 'care_plan_goal', goal_!.id)).objectives as Array<{ id: string; text: string }>];
     const actions = await Promise.all((await db.query<{ id: string }>(`select id from o_care_plan_intervention where goal_id = $1 order by position`, [goal_!.id])).map(async (a) => (await import('../../src/platform/engine.js')).getRecord(sys, 'care_plan_intervention', a.id)));

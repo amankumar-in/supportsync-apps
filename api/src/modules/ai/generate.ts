@@ -90,17 +90,19 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
       };
       let taken = 0; let handed: Promise<void> = Promise.resolve(); const each = i.each; const rewrite: Array<{ item: unknown; faults: Fault[] }> = [];
       const drop = (f: Fault, item: unknown) => { gone.push(`${String((item as { field?: unknown } | null)?.field ?? 'item').slice(0, 20)} ${f.reason} (${f.kind})`); each!.left(f, item); };
+      /** A fault that costs the item. Wording is put right, and a line in doubt is kept for the person to look at. */
+      const hard = (f: Fault) => f.kind !== 'wording' && f.kind !== 'doubt';
       /** What is wrong with one item: what is not on file, and what is only worded wrong. */
       const faultsOf = (item: unknown): Fault[] => {
-        each!.mend(item); const own = each!.own(item); const out = each!.check(item); const said = (reason: Fault['reason'], words: string) => out.push({ kind: 'wording', reason, words });
+        each!.mend(item); const own = each!.own(item); const out = each!.check(item); const said = (reason: Fault['reason'], words: string) => out.push({ kind: 'wording', reason, words }); const doubt = (reason: Fault['reason'], words: string) => out.push({ kind: 'doubt', reason, words });
         if (!i.material.pronouns && GENDERED.test(JSON.stringify(own))) said('pronoun', 'It says she, he, her or his, and the record holds no pronouns. Use the first name instead.');
         if (notOurWords(own, data)) said('not_our_word', 'Write member, not patient or client.');
-        const quotes = madeUpQuotes(own, data); if (quotes.length) said('quotation_not_on_file', 'Words stand in quotation marks that nobody said. Write it without quotation marks.');
-        const names = unknownNames(own, data); if (names.length) said('name_not_on_file', `These names are not in the data: ${names.join(', ')}. Say it without a name, in general words.`);
+        const quotes = madeUpQuotes(own, data); if (quotes.length) doubt('quotation_not_on_file', 'Words stand in quotation marks that nobody said. Write it without quotation marks.');
+        const names = unknownNames(own, data); if (names.length) doubt('name_not_on_file', `These names are not in the data: ${names.join(', ')}. Say it without a name, in general words.`);
         return out;
       };
       const judge = async (item: unknown) => {
-        const faults = faultsOf(item); const hard = faults.find((f) => f.kind !== 'wording'); if (hard) { drop(hard, item); return; }
+        const faults = faultsOf(item); const bad = faults.find(hard); if (bad) { drop(bad, item); return; }
         if (faults.length) { rewrite.push({ item, faults }); return; }
         await each!.take(item); taken += 1;
       };
@@ -112,20 +114,27 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
         });
         handed.catch(() => {});
       });
-      const reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: i.answerAs ? [{ type: 'function', function: { name: i.answerAs.name, description: 'Gives the answer. Call it exactly once with the whole answer.', parameters: i.answerAs.schema, strict: true } }] : [], answerTool: i.answerAs?.name, userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000), think: i.think, ...(read ? { onText: (d: string) => { each.began(); read(d); } } : {}) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
+      let reply: Reply;
+      try { reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: i.answerAs ? [{ type: 'function', function: { name: i.answerAs.name, description: 'Gives the answer. Call it exactly once with the whole answer.', parameters: i.answerAs.schema, strict: true } }] : [], answerTool: i.answerAs?.name, userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000), think: i.think, patient: Boolean(i.signal), ...(read ? { onText: (d: string) => { each.began(); read(d); } } : {}) }); }
+      catch (e) {
+        // What had arrived and only waited to be asked again is kept as it came: the service breaking off loses nothing.
+        await handed; if (!i.signal?.aborted) for (const r of rewrite) { each!.fix(r.item); if (!faultsOf(r.item).some(hard)) await each!.take(r.item); }
+        throw e;
+      }
+      used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       await handed;
-      // Only the wording is wrong: those are asked again, once, and what still says it afterwards is put right here. None is lost for its wording.
+      // Only the wording is wrong, or one line could not be checked: those are asked again, once. None is lost for it: wording is put right here, and a line still in doubt is marked.
       if (each && rewrite.length) {
         let again: unknown[] = [];
         try {
           const list = rewrite.map((r, n) => `${n + 1}. ${[...new Set(r.faults.map((f) => f.words))].join(' ')}\n${JSON.stringify(r.item)}`).join('\n');
-          const second = await complete({ agencyId: ctx.agency.id, feature, messages: [...messages, { role: 'user', content: `Rewrite only the wording of these suggestions. Keep their meaning, fields and sources. Send all of them, in this order, as {"${each.key}": [...]}.\n${list}` }], tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(60_000), think: false }); used.input += second.usage.input; used.cached += second.usage.cached; used.output += second.usage.output;
+          const second = await complete({ agencyId: ctx.agency.id, feature, messages: [...messages, { role: 'user', content: `Put right what is named above each of these suggestions, in the line it is about, and change nothing else. Never leave out a suggestion. Send all of them, in this order, as {"${each.key}": [...]}.\n${list}` }], tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(60_000), think: false }); used.input += second.usage.input; used.cached += second.usage.cached; used.output += second.usage.output;
           again = ((noDashes(jsonIn(second.message.content ?? '')) as Record<string, unknown>)[each.key] as unknown[]) ?? [];
         } catch (e) { if (i.signal?.aborted) throw e; console.warn(`AI ${i.kind}: the wording could not be asked again`); }
         for (const [n, r] of rewrite.entries()) {
-          const p = each.schema.safeParse(again[n]); let item = p.success ? p.data : r.item; if (p.success && faultsOf(item).some((f) => f.kind !== 'wording')) item = r.item;
-          each.fix(item); const left = faultsOf(item).find((f) => f.kind !== 'wording' || f.reason === 'name_not_on_file' || f.reason === 'quotation_not_on_file');
-          if (left) drop({ ...left, kind: 'fact' }, item); else { await each.take(item); taken += 1; }
+          const p = each.schema.safeParse(again[n]); let item = p.success ? p.data : r.item; if (p.success && faultsOf(item).some(hard)) item = r.item;
+          each.fix(item); const left = faultsOf(item).find(hard);
+          if (left) drop(left, item); else { await each.take(item); taken += 1; }
         }
       }
       if (taken) { try { each!.answer?.(jsonIn(answerOf(reply))); } catch { /* what arrived is kept */ } status = 'done'; outcome = 'answered'; return { [each!.key]: [] } as T; }
