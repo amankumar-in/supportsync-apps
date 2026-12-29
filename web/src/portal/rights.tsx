@@ -38,10 +38,11 @@ export function RecordsCard() {
   const review = (r: RecordsRequest) => modal.confirm({ title: t.secondReview, content: t.secondReviewSure, okText: t.send, cancelText: t.cancel, onOk: () => papi(`/api/portal/records-requests/${r.id}/second-review`, { json: {} }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))) });
   const name = (r: RecordsRequest) => ({ inspect: t.look, copies: t.copies, accounting: t.recordsAccounting, amendment: t.recordsAmend, limit: t.recordsLimit } as Record<string, string>)[r.kind] ?? t.records;
   return (
-    <Card title={t.records}>
+    <Card title={t.recordsAsk}>
       {english}
-      {q.data && <p className="pt-quiet">{t.recordsClock(q.data.inspect_days, q.data.copies_days)}</p>}
       <fieldset className="pt-ask"><legend>{t.wantWhat}</legend><Radio.Group value={want} onChange={(e) => setWant(e.target.value as typeof want)} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }, { value: 'amendment', label: t.recordsAmend }, { value: 'limit', label: t.recordsLimit }]} className="pt-choices" /></fieldset>
+      {/* What happens next follows the choice: the days are those of copies and of a look, and nothing is promised for the others. */}
+      {want === 'limit' ? <p className="pt-quiet">{t.limitNext}</p> : want !== 'amendment' && q.data && <p className="pt-quiet">{t.recordsClock(q.data.inspect_days, q.data.copies_days)}</p>}
       {want === 'copies' && <fieldset className="pt-ask"><legend>{t.wantHow}</legend><Radio.Group value={format} onChange={(e) => setFormat(e.target.value as 'electronic' | 'paper')} options={[{ value: 'electronic', label: t.electronic }, { value: 'paper', label: t.paper }]} className="pt-choices" /></fieldset>}
       {!says && <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>}
       <label className="pt-label" htmlFor="pt-records-note">{want === 'amendment' ? t.amendWhat : want === 'limit' ? t.limitWhat : t.noteOptional}</label>

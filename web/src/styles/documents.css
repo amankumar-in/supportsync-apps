@@ -9,6 +9,9 @@
 .ss-pdf-zoom-300 .ss-pdf-page { width: 300%; }
 .ss-pdf-zoom-75 .ss-pdf-page { width: 75%; }
 .ss-pdf-zoom-50 .ss-pdf-page { width: 50%; }
+/* One page has no page numbers in the bar: what is left stands in the middle. */
+.ss-pdf-reader:not(.is-long) .ss-pdf-bar { justify-content: center; }
+.ss-pdf-reader:not(.is-long) .ss-pdf-bar > .ss-toolbar-spacer { display: none; }
 /* A page takes its room from its own shape, so the picture can come and go without the text below moving. */
 .ss-pdf-room { display: block; width: 100%; height: auto; }
 .ss-pdf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

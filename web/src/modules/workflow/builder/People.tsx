@@ -42,7 +42,7 @@ export function useWayWords() {
       case 'field': return `The person in “${words.place(subject, text(r.path)).label}”`;
       case 'agency_role': return `Someone with the role ${options?.roles.find((x) => x.key === r.roleKey)?.name ?? 'that no longer exists'}${how}`;
       case 'team': return `Someone in the team ${options?.teams.find((x) => x.id === r.teamId)?.name ?? 'that no longer exists'}${how}`;
-      case 'users': { const ids = (r.userIds as string[] | undefined) ?? []; return ids.length ? `${ids.map((id) => words.person(id) ?? GONE.person).join(', ')}${ids.length > 1 ? how : ''}` : 'People who are not chosen'; }
+      case 'users': { const ids = (r.userIds as string[] | undefined) ?? []; return ids.length ? `${ids.map((id) => words.person(id) ?? GONE.person).join(', ')}${ids.length > 1 ? how : ''}` : 'No one chosen yet'; }
       case 'supervisor_of': return `The supervisor of “${other}”`;
       case 'team_lead_of': return `The team lead of “${other}”`;
       case 'responsibility': return `The same person as “${other}”`;
@@ -135,9 +135,9 @@ export function People() {
       <Section title="Responsibilities" count={body.responsibilities.length} extra={!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setRole({ key: '', label: '', resolve: [] })}>Add responsibility</Button>}>
         <DataTable<Responsibility> opens={{ run: setRole }} rowKey="key" dataSource={body.responsibilities} pagination={false} cards={['who', 'state']} locale={{ emptyText: <Nothing title="No responsibilities" /> }} columns={[
           { title: 'Responsibility', key: 'name', width: '26%', render: (_, r) => <b>{r.label}</b> },
-          { title: 'Person', key: 'who', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="l-quiet l-plain">No one</span>) },
+          { title: 'Who gets the work, in this order', key: 'who', className: 'ls-keep', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="l-quiet l-plain">No one</span>) },
           { title: 'Used in', key: 'used', width: 110, render: (_, r) => (used.get(r.key)?.length ? count(used.get(r.key)!.length, 'step') : <span className="l-quiet l-plain">No step</span>) },
-          { title: 'Status', key: 'state', width: 130, render: (_, r) => (!r.resolve.length ? <Status tone="bad">No person</Status> : r.needsSetup ? <Status tone="warn">Not set up</Status> : <Status tone="good">Set up</Status>) },
+          { title: 'Status', key: 'state', width: 130, render: (_, r) => (!r.resolve.length ? <Status tone="bad">No person</Status> : r.needsSetup ? <Status tone="warn">Not set up</Status> : <Status tone="good">Ready</Status>) },
         ]} />
       </Section>
       <Section title="Lanes" count={body.lanes.length} extra={!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setLane({ key: '', name: '', type: 'agency' })}>Add lane</Button>}>

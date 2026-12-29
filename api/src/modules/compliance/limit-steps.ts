@@ -9,7 +9,7 @@ import { badRequest, notFound } from '../../lib/errors.js';
 import { longDay } from '../../lib/words.js';
 import { area, bool, date, multi, pick, ref, text } from '../../objects/helpers.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
-import { getRecord } from '../../platform/engine.js';
+import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { sysUpdate } from '../clinical/common.js';
 import { giveTask, type Ask, type Step, type StepLine } from './flow.js';
@@ -31,6 +31,7 @@ export async function limitedName(ctx: Ctx, r: Record<string, unknown>): Promise
 }
 /** The member's own words, over each step: whoever decides does not look for them. */
 const said = (r: RecordRow, more?: string | null) => [r.request_note && `The member said: “${String(r.request_note).trim()}”`, more].filter(Boolean).join(' ') || null;
+const short = (words: unknown): string | null => { const s = String(words ?? '').replace(/\s+/g, ' ').trim(); return !s ? null : s.length <= 90 ? s : `${s.slice(0, 90).replace(/\s+\S*$/, '')}…`; };
 const only = (value: LimitWho) => ({ visibleWhen: { field: 'limit_who', in: [value] } });
 
 async function letters(ctx: Ctx, r: RecordRow): Promise<Record<string, string>> {
@@ -47,7 +48,7 @@ async function letters(ctx: Ctx, r: RecordRow): Promise<Record<string, string>> 
 
 export const limitSteps: Step[] = [
   {
-    key: 'limit_who', label: 'Enter limit details', primary: (r) => !known(r), intro: (r) => said(r), open: (r, ctx) => limit(r) && open(r) && works(r, ctx),
+    key: 'limit_who', label: 'Enter limit details', ok: 'Save', primary: (r) => !known(r), intro: (r) => said(r), open: (r, ctx) => limit(r) && open(r) && works(r, ctx),
     asks: (r) => [
       { ...pick('limit_who', 'Do not share with', 'limit_who', { required: true }), initial: r.limit_who }, { ...ref('limit_organization_id', 'Organization', 'organization', { required: true, ...only('organization') }), initial: r.limit_organization_id },
       { ...ref('limit_contact_id', 'Family or helper', 'member_contact', { required: true, ...only('contact') }), initial: r.limit_contact_id }, { ...text('limit_name', 'Name', { required: true, ...only('person') }), initial: r.limit_name }, { ...ref('limit_payer_id', 'Health plan', 'payer', { required: true, ...only('health_plan') }), initial: r.limit_payer_id },
@@ -90,12 +91,13 @@ export const limitSteps: Step[] = [
 /** What staff see on the member's documents: the limits in force, and the requests that wait for an answer. */
 export async function limitPanel(ctx: Ctx, memberId: string) {
   // The kinds are named to everybody who shares, as those of a release are: whoever does not know them cannot keep to them.
-  const register = ctx.can('records_request.view');
-  const inForce = (await limitsOf(ctx.agency.id, memberId)).map((l) => ({ id: l.id, number: l.number, state: 'agreed' as const, who: l.who as LimitWho | null, name: l.names[0] ?? null, since: l.since, kinds: l.kinds, care_from: l.care_from, care_to: l.care_to, aside_until: setAside(l) ? l.lifted_until : null }));
+  const inForce = (await limitsOf(ctx.agency.id, memberId)).map((l) => ({ id: l.id, number: l.number, state: 'agreed' as const, who: l.who as LimitWho | null, name: l.names[0] ?? null, since: l.since, kinds: l.kinds, care_from: l.care_from, care_to: l.care_to, aside_until: setAside(l) ? l.lifted_until : null, open: false, asked: null as string | null }));
   const waiting = await query<RecordRow & { number: string; received_on: string }>(`select *, received_on::text as received_on, limit_care_from::text as limit_care_from, limit_care_to::text as limit_care_to from o_records_request r where agency_id = $1 and member_id = $2 and kind = 'limit' and deleted_at is null and status not in ('completed', 'denied', 'withdrawn') order by r.received_on, r.created_at`, [ctx.agency.id, memberId]);
-  const out: Array<{ id: string; number: string; state: 'agreed' | 'waiting'; who: LimitWho | null; name: string | null; since: string; kinds: string[]; care_from: string | null; care_to: string | null; aside_until: Date | null }> = [...inForce];
-  for (const r of waiting) { const kinds = (r.limit_kinds as string[] | null) ?? []; out.push({ id: r.id, number: r.number, state: 'waiting', who: (r.limit_who as LimitWho | null) ?? null, name: known(r) ? await limitedName(ctx, r) : null, since: r.received_on, kinds, care_from: r.limit_care_from as string | null, care_to: r.limit_care_to as string | null, aside_until: null }); }
-  return { list: out, open: register };
+  const out: Array<{ id: string; number: string; state: 'agreed' | 'waiting'; who: LimitWho | null; name: string | null; since: string; kinds: string[]; care_from: string | null; care_to: string | null; aside_until: Date | null; open: boolean; asked: string | null }> = [...inForce];
+  for (const r of waiting) { const kinds = (r.limit_kinds as string[] | null) ?? []; out.push({ id: r.id, number: r.number, state: 'waiting', who: (r.limit_who as LimitWho | null) ?? null, name: known(r) ? await limitedName(ctx, r) : null, since: r.received_on, kinds, care_from: r.limit_care_from as string | null, care_to: r.limit_care_to as string | null, aside_until: null, open: false, asked: null }); }
+  // The request itself belongs to whoever took it and to the people who answer it, and so do the member's own words. The others are told only that it was asked.
+  if (out.length && ctx.can('records_request.view')) { const mine = new Set((await listRecords(ctx, O, { filters: [{ field: 'id', op: 'in', value: out.map((l) => l.id) }], page: 1, pageSize: 200 })).records.map((r) => r.id)); for (const l of out) { l.open = mine.has(l.id); if (l.open && l.state === 'waiting' && !l.name) l.asked = short(waiting.find((r) => r.id === l.id)?.request_note); } }
+  return { list: out };
 }
 
 const ASIDE_HOURS = 24;

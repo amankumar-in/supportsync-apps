@@ -177,7 +177,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
       )}
       <Drawer placement="bottom" size="auto" open={more} onClose={() => setMore(false)} title={t.more} className="pt-sheet">
         <nav aria-label={t.more}>{rest.map((tab) => page(tab, 20))}</nav>
-        <nav aria-label={t.recordsPart} onClick={() => setMore(false)}><Link to="/my/settings/records" className="pt-link">{t.records}</Link><Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link></nav>
+        <nav aria-label={t.recordsPart} onClick={() => setMore(false)}><Link to="/my/settings/records" className="pt-link">{t.recordsAsk}</Link><Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link></nav>
         <div className="pt-sheet-own">{language}{out}</div>
         <div className="pt-sheet-foot">{me.agency?.phone ? <a href={`tel:${me.agency.phone}`}>{t.callUs(formatPhone(me.agency.phone))}</a> : null}<a href="/accessibility?for=member">{t.accessibility}</a></div>
       </Drawer>

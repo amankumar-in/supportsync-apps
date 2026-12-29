@@ -33,7 +33,7 @@ export function SharedRecordPage() {
   const save = async (format: string) => { try { const r = await ask(`${encodeURIComponent(slug)}/file?format=${format}`, { token: token! }); const url = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = url; a.download = /filename\*=UTF-8''([^;]+)/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? `health-summary.${format === 'pdf' ? 'pdf' : format === 'fhir' ? 'json' : 'xml'}`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000); } catch (e) { setProblem(said(e)); } };
   const d = view.data;
   return (
-    <PublicFrame agency={agency}>
+    <PublicFrame agency={agency} sheet="narrow">
       <div className={`hx-gate-card${d ? ' is-wide' : ''}`}>
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         {token ? view.isLoading ? <Skeleton active /> : !d ? <Result status="info" title={said(view.error)} /> : <>

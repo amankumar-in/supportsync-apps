@@ -28,10 +28,10 @@ export function Limits({ limits }: { limits: ConsentPanel['limits'] }) {
   if (!limits.list.length) return null;
   const row = (l: SharingLimit): RowItem => {
     const agreed = l.state === 'agreed'; const title = agreed ? `Do not share with ${l.name ?? 'this recipient'}` : l.name ? `Asked us not to share with ${l.name}` : 'Asked us to limit sharing'; const treats = l.who === 'organization' || l.who === 'person';
-    const items = [...(limits.open ? [{ key: 'open', label: 'Open request', onClick: () => navigate(caseOf(l.id)) }] : []), ...(agreed && treats && !l.aside_until && can('disclosure.create') ? [{ key: 'aside', label: 'Allow in an emergency', onClick: () => setAside(l) }] : [])];
+    const items = [...(l.open ? [{ key: 'open', label: 'Open request', onClick: () => navigate(caseOf(l.id)) }] : []), ...(agreed && treats && !l.aside_until && can('disclosure.create') ? [{ key: 'aside', label: 'Allow in an emergency', onClick: () => setAside(l) }] : [])];
     return {
-      key: l.id, icon: agreed ? 'hand' : 'clock', tone: agreed ? 'warn' : 'none', title, ...(limits.open ? { to: caseOf(l.id) } : {}),
-      note: <>{agreed || l.name ? `${what(l)}. ` : ''}{l.aside_until ? <strong className="mpp-warn">Allowed for an emergency until {formatDateTime(l.aside_until)}</strong> : agreed ? `Since ${formatDate(l.since)}` : `Asked ${formatDate(l.since)}`}</>,
+      key: l.id, icon: agreed ? 'hand' : 'clock', tone: agreed ? 'warn' : 'none', title, ...(l.open ? { to: caseOf(l.id) } : {}),
+      note: <>{agreed || l.name ? `${what(l)}. ` : l.asked ? `“${l.asked}” ` : ''}{l.aside_until ? <strong className="mpp-warn">Allowed for an emergency until {formatDateTime(l.aside_until)}</strong> : agreed ? `Since ${formatDate(l.since)}` : `Asked ${formatDate(l.since)}`}</>,
       end: agreed ? undefined : <Status tone="warn">Not answered yet</Status>, actions: items.length ? <MoreActions label={`More actions for ${title}`} items={items} /> : undefined,
     };
   };
@@ -49,6 +49,6 @@ export function Limits({ limits }: { limits: ConsentPanel['limits'] }) {
 /** The member asked: whoever hears it writes it down, and the privacy officer answers. */
 export function NewLimit({ memberId, memberName, onClose }: { memberId: string; memberName: string; onClose: () => void }) {
   const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const client = useQueryClient();
-  return <RecordForm object="records_request" open title="Record a request to limit sharing" defaults={{ member_id: memberId, kind: 'limit', requester: 'member', received_on: agencyToday() }} defaultLabels={{ member_id: memberName }} onClose={onClose}
+  return <RecordForm object="records_request" open title="Record a request to limit sharing" ok="Save" defaults={{ member_id: memberId, kind: 'limit', requester: 'member', received_on: agencyToday() }} defaultLabels={{ member_id: memberName }} onClose={onClose}
     onSaved={(saved) => { void client.invalidateQueries({ queryKey: ['clinical'] }); if (can('records_request.view')) navigate(caseOf(saved.id)); else { onClose(); void message.success('Recorded. The privacy officer will answer it.'); } }} />;
 }

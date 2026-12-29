@@ -20,6 +20,8 @@ export interface Ask extends FieldDef { initial?: unknown; /** Several choices s
 /** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
 export interface Step<S = ComplianceSettings> {
   key: string; label: string; primary?: boolean | ((r: RecordRow) => boolean); danger?: boolean;
+  /** The button of the form, when the label would only say the title again. */
+  ok?: string;
   /** What the step asks for. */
   asks?: (r: RecordRow, ctx: Ctx, s: S) => Ask[] | Promise<Ask[]>;
   /** What the person reads before answering, such as the agency’s own guidance. */
@@ -104,7 +106,7 @@ export const openSteps = async (ctx: Ctx, steps: Step[], r: RecordRow) => listSt
 export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: S) {
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) return [];
   const out = [];
-  for (const x of steps) if (await x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, intro: x.intro ? await x.intro(r, ctx, s) : null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
+  for (const x of steps) if (await x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, ok: x.ok, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, intro: x.intro ? await x.intro(r, ctx, s) : null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
   return out;
 }
 

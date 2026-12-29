@@ -31,7 +31,7 @@ const HOMES: Array<[RegExp, Part]> = [
 ];
 /** Texts of the member website that belong to another part than their page. */
 const SITE_KEYS: Array<[RegExp, Part]> = [
-  [/^STRINGS\.(records|recordsClock|wantWhat|copies|look|recordsAmend|recordsAccounting|wantHow|electronic|paper|forClaim|amendWhat|recordsLimit|limitWhat|limitAgreed|limitDeclined|limitEnded|noteOptional|askRecords|recordsSent|recordsPast|stages|answerBy|asOf|someWithheld|secondReview\w*|inDocuments|correctionMade|correctionGoesAlong|iDisagree|whyDisagree|disagreeKept|sendStatement|statementSent|sendAlong|sendAlongSure|grievances|grievanceIntro|helperGrievance|topics?|chooseTopic|whatHappened|whatWanted|sayWhat|urgentGrievance|sendGrievance|grievanceSent|grievancesPast|ourAnswer|readLetter|appeal\w*|sendAppeal|planDecides|planSent|planAnswer|callPlan|hearingBy)(\.|$)/, 'rights'],
+  [/^STRINGS\.(records|recordsAsk|recordsClock|limitNext|wantWhat|copies|look|recordsAmend|recordsAccounting|wantHow|electronic|paper|forClaim|amendWhat|recordsLimit|limitWhat|limitAgreed|limitDeclined|limitEnded|noteOptional|askRecords|recordsSent|recordsPast|stages|answerBy|asOf|someWithheld|secondReview\w*|inDocuments|correctionMade|correctionGoesAlong|iDisagree|whyDisagree|disagreeKept|sendStatement|statementSent|sendAlong|sendAlongSure|grievances|grievanceIntro|helperGrievance|topics?|chooseTopic|whatHappened|whatWanted|sayWhat|urgentGrievance|sendGrievance|grievanceSent|grievancesPast|ourAnswer|readLetter|appeal\w*|sendAppeal|planDecides|planSent|planAnswer|callPlan|hearingBy)(\.|$)/, 'rights'],
 ];
 export function partOf(file: string, key: string): Part | null {
   if (file === 'web/src/portal/strings.ts') { const own = SITE_KEYS.find(([p]) => p.test(key)); if (own) return own[1]; }

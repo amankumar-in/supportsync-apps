@@ -34,6 +34,8 @@ interface Props {
   defaultLabels?: Record<string, string>;
   onSaved?: (record: RecordRow) => void;
   title?: string;
+  /** The button of a new record, when the title would only be said again. */
+  ok?: string;
   /** Said above the fields, such as what still has to be checked. */
   notice?: ReactNode;
   /** The values come from a shorter panel that the person was just filling (modules/members/NewMember.tsx): every field is shown and the panel's own draft is not offered back. */
@@ -114,7 +116,7 @@ export function RecordForm(props: Props) {
       footer={<div ref={setFoot} />}
     >
       <InPlace.Provider value={inner ? null : (object, words, done) => setInner({ object, done, defaults: nameAs(getObject(object)!, words) })}>
-        <div hidden={Boolean(inner)}><Fields key={`${props.object}:${props.record?.id ?? 'new'}`} {...props} adds={props.title && /^(Add|Record) /.test(props.title) ? props.title : undefined} foot={inner ? null : foot} closingRef={inner ? null : close} onDirty={setDirty} /></div>
+        <div hidden={Boolean(inner)}><Fields key={`${props.object}:${props.record?.id ?? 'new'}`} {...props} adds={props.ok ?? (props.title && /^(Add|Record) /.test(props.title) ? props.title : undefined)} foot={inner ? null : foot} closingRef={inner ? null : close} onDirty={setDirty} /></div>
       </InPlace.Provider>
       {inner && <InPlace.Provider value={null}><Fields object={inner.object} open defaults={inner.defaults} foot={foot} closingRef={close} back={def.label.toLowerCase()} onClose={() => setInner(null)} onSaved={(r) => inner.done?.({ id: r.id, name: String(r._name ?? at.label) })} /></InPlace.Provider>}
     </Drawer>

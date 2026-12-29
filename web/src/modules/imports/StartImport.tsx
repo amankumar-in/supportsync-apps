@@ -1,6 +1,7 @@
 // The first step of an import: the record type and the file, or rows pasted from a spreadsheet.
 import { handOver } from '../documents/api';
-import { Alert, Button, Form, Input, Modal, Segmented, Select, Upload } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Upload } from 'antd';
+import { Choose } from '../../ui/Choose';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, download } from '../../lib/api';
@@ -20,7 +21,7 @@ export function StartImport({ object: fixed, types, onClose }: { object?: string
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Form layout="vertical">
         {!fixed && <Form.Item label="Record type" required><Select showSearch={{ optionFilterProp: 'label', filterSort: (a, b, { searchValue: q }) => Number(!a.label?.toLowerCase().startsWith(q.toLowerCase())) - Number(!b.label?.toLowerCase().startsWith(q.toLowerCase())) }} placeholder="Select" value={object} onChange={setObject} options={types?.map((t) => ({ value: t.key, label: t.plural }))} /></Form.Item>}
-        <Form.Item><Segmented block value={how} onChange={(v) => setHow(v as 'file' | 'paste')} options={[{ value: 'file', label: 'Upload file' }, { value: 'paste', label: 'Paste rows' }]} /></Form.Item>
+        <Form.Item><Choose label="How to add the rows" value={how} onChange={setHow} options={[{ value: 'file', label: 'Upload file' }, { value: 'paste', label: 'Paste rows' }]} /></Form.Item>
         {how === 'file' ? (
           <Upload.Dragger accept=".csv,.xlsx,.txt,.tsv" maxCount={1} showUploadList={false} disabled={!object || busy} beforeUpload={(f) => { upload(f); return false; }}>
             <p className="ant-upload-drag-icon"><Icon name="upload" size={24} /></p><p className="ant-upload-text">{busy ? 'Reading file' : 'Drop a file here or select one'}</p><p className="ant-upload-hint">CSV or Excel (.xlsx), header row first, up to 50,000 rows</p>
