@@ -1,4 +1,4 @@
-// The Care plan place of a member: the plan of the open case to read at once with its one next step (PlanPlace.tsx), or the ways to begin one (NoPlan.tsx).
+// The Care plan place of a member: the plan of the open case itself, to read and to write (PlanView.tsx), or the ways to begin one (NoPlan.tsx).
 import { Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -11,9 +11,9 @@ import { useListCase } from '../../members/ListCase';
 import { useMemberEpisodes } from '../api';
 import { usePickLabel } from '../shared';
 import { useAssessmentState } from './assessment-state';
-import { useEpisodePlans, usePlan } from './data';
+import { useEpisodePlans } from './data';
 import { NoPlan } from './NoPlan';
-import { PlanPlace } from './PlanPlace';
+import { CarePlanView } from './PlanView';
 
 const Wait = () => <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
 const Failed = ({ what, again }: { what: string; again: () => void }) => <Panel><Nothing title={`${what} could not be loaded`} action={<Button onClick={again}>Try again</Button>} /></Panel>;
@@ -23,7 +23,7 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
   const episodes = useMemberEpisodes(can('care_plan.view') ? memberId : undefined); const list = episodes.data ?? []; const chosen = useListCase(memberId || undefined);
   const episode = list.find((e) => e.id === chosen) ?? list.find((e) => e.stage !== 'closed') ?? list[0]; const plans = useEpisodePlans(episode?.id); const assessment = useAssessmentState(episode, name);
   // A new version is written while the approved one stays in effect: the one that is worked on stands first, and one press shows the other.
-  const { draft, current } = plans.data ?? { draft: null, current: null }; const all = plans.data?.plans ?? []; const [picked, setPicked] = useState<string | null>(null); const both = draft && current; const planId = both && picked && [draft.id, current.id].includes(picked) ? picked : (draft ?? current)?.id; const plan = usePlan(planId);
+  const { draft, current } = plans.data ?? { draft: null, current: null }; const all = plans.data?.plans ?? []; const [picked, setPicked] = useState<string | null>(null); const both = draft && current; const planId = picked && all.some((p) => p.id === picked) ? picked : (draft ?? current)?.id;
 
   if (!memberId) return null;
   if (!can('care_plan.view')) return <Panel><Nothing title="Your role does not open care plans"><AskAdmin /></Nothing></Panel>;
@@ -39,8 +39,7 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
       </div>}
       {plans.isLoading || !assessment.ready ? <Wait /> : plans.error ? <Failed what="The care plans" again={() => void plans.refetch()} /> : assessment.failed ? <Failed what="The assessment behind the plan" again={assessment.retry} />
         : !planId ? <NoPlan key={episode.id} episode={episode} name={name} assessment={assessment} last={all[0]} />
-          : plan.isLoading ? <Wait /> : plan.error || !plan.data ? <Failed what="The care plan" again={() => void plan.refetch()} />
-            : <PlanPlace key={planId} view={plan.data} name={name} assessment={assessment} current={current?.id ?? null} reload={() => { void plan.refetch(); void plans.refetch(); }} />}
+          : <CarePlanView key={planId} planId={planId} inPlace onOpenPlan={(next) => { setPicked(next || null); void plans.refetch(); }} />}
     </div>
   );
 }

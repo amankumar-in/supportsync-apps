@@ -21,7 +21,7 @@ export function plainParts(view: PlanView): Map<string, string> {
 }
 
 export interface Ghosts { rows: Record<string, string[]>; goals: string[] }
-export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Array<{ after: string; id: string; kind: 'objective' | 'action' }>): JSONContent {
+export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Array<{ after: string; id: string; kind: 'objective' | 'action' }>, /** One topic of the steps: a goal by its id, 'goals' when there is none, or 'about'. */ only?: string): JSONContent {
   const open = new Set(view.words.comments.map((c) => c.id)); const plain = plainParts(view); const out: JSONContent[] = [];
   const slot = (kind: string, id: string) => out.push({ type: 'slot', attrs: { kind, id } });
   const part = (key: string, look: Look, o: { line?: boolean; hint?: string; before?: string } = {}) => {
@@ -29,15 +29,11 @@ export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Ar
     out.push({ type: 'part', attrs: { key, look, line: Boolean(o.line), hint: o.hint ?? '', before: o.before ?? '' }, content: kept ? tidy(kept, open) : fromPlain(o.line ? text.replace(/\s*\n\s*/g, ' ') : text) });
   };
   const has = (key: string) => Boolean(plain.get(key)); const field = (f: string) => keyOf('care_plan', view.plan.id, f);
-  slot('h', 'In my own words'); if (edit || has(field('member_words'))) part(field('member_words'), 'own', { hint: 'What the member wants, as they said it' }); else slot('none', 'Not recorded');
-  if (edit || has(field('summary'))) { slot('h', 'Summary'); part(field('summary'), 'text', { hint: 'The plan in a few sentences' }); }
-  if (edit || has(field('preferences'))) { slot('h', 'Preferences'); part(field('preferences'), 'text', { hint: 'How the member wants care to be given' }); }
-  if (edit || has(field('culture'))) { slot('h', 'Culture, language and beliefs'); part(field('culture'), 'text', { hint: 'What the team should know and respect' }); }
-  if (edit || has(field('strengths'))) { slot('h', 'Strengths'); part(field('strengths'), 'text', { hint: 'What helps: people, skills, routines' }); }
-  if (edit || has(field('barriers'))) { slot('h', 'Barriers'); part(field('barriers'), 'text', { hint: 'What gets in the way' }); }
   const names = view.levels; const steps = names.objective.shown;
-  if (!view.goals.length && !ghosts.goals.length) { slot('h', 'Goals'); slot('noGoals', ''); }
+  const goalsHere = !only || only !== 'about';
+  if (goalsHere && !view.goals.length && !ghosts.goals.length) { slot('h', 'Goals'); slot('noGoals', ''); }
   view.goals.forEach((g: GoalRow, i) => {
+    if (only && only !== `goal:${g.id}`) return;
     const mine = (kind: 'objective' | 'action') => added.filter((a) => a.after === g.id && a.kind === kind);
     part(keyOf('care_plan_goal', g.id, 'goal'), 'title', { line: true, before: `${names.goal.label} ${i + 1}.`, hint: `The ${names.goal.label.toLowerCase()}` }); slot('goal', g.id); if (edit && g.steps_to_review) slot('steps', g.id);
     const problem = keyOf('care_plan_goal', g.id, 'problem'); if ((edit && names.need.shown) || has(problem)) part(problem, 'text', { hint: 'Why this goal matters now' });
@@ -49,8 +45,16 @@ export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Ar
     for (const key of ai) slot('aiRow', key);
     if (edit) slot('add', g.id); slot('more', g.id);
   });
-  for (const key of ghosts.goals) slot('aiGoal', key);
-  if (edit) slot('addGoal', '');
+  if (!only || only === 'goals') { for (const key of ghosts.goals) slot('aiGoal', key); if (edit) slot('addGoal', ''); }
+  if (!only || only === 'about') {
+  // What is said about the member follows the goals: the plan's work is seen first.
+  slot('h', 'In my own words'); if (edit || has(field('member_words'))) part(field('member_words'), 'own', { hint: 'What the member wants, as they said it' }); else slot('none', 'Not recorded');
+  if (edit || has(field('summary'))) { slot('h', 'Summary'); part(field('summary'), 'text', { hint: 'The plan in a few sentences' }); }
+  if (edit || has(field('preferences'))) { slot('h', 'Preferences'); part(field('preferences'), 'text', { hint: 'How the member wants care to be given' }); }
+  if (edit || has(field('culture'))) { slot('h', 'Culture, language and beliefs'); part(field('culture'), 'text', { hint: 'What the team should know and respect' }); }
+  if (edit || has(field('strengths'))) { slot('h', 'Strengths'); part(field('strengths'), 'text', { hint: 'What helps: people, skills, routines' }); }
+  if (edit || has(field('barriers'))) { slot('h', 'Barriers'); part(field('barriers'), 'text', { hint: 'What gets in the way' }); }
   if (edit || has(field('graduation'))) { slot('h', 'Ready to leave the program when'); part(field('graduation'), 'text', { hint: 'What has to be in place before the member graduates' }); }
+  }
   return { type: 'doc', content: out };
 }
