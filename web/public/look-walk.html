@@ -1,5 +1,5 @@
 <!doctype html><title>Walk</title><style>body{margin:0;font:13px monospace}iframe{border:0;background:#fff;display:block}</style>
-<pre id="out">walking</pre><iframe id="f"></iframe>
+<pre id="out">walking</pre><iframe id="f" aria-hidden="true"></iframe>
 <script>
 // Opens each page of a list with the recorded answers and says what it asked for in vain, its title, and what looks broken.
 (async () => {
@@ -14,6 +14,6 @@
     } catch (e) { lines.push(`${page} !! ${e}`); }
     document.getElementById('out').textContent = `walking ${lines.length}`;
   }
-  document.getElementById('out').textContent = `DONE\n${lines.join('\n')}\nMISSED\n${[...all].join('\n')}`; f.remove();
+  document.getElementById('out').textContent = `DONE\n${lines.join('\n')}` + (p.get('m') === '0' ? '' : `\nMISSED\n${[...all].join('\n')}`); f.remove();
 })();
 </script>
