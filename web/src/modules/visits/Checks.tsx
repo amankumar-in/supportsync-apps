@@ -34,16 +34,6 @@ export function Checks(p: Tools & { readOnly?: boolean; onSpoken: (member: { id:
 function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly?: boolean; onSpoken: (member: { id: string; name: string }) => void }) {
   const { can } = useMeta(); const c = v.checks; const may = v.can.host && !readOnly; const mayAsk = v.can.host; const away = v.place !== 'in_person'; const [picked, setPicked] = useState<string[]>([]); const [form] = Form.useForm();
   const save = (body: Record<string, unknown>) => run(() => saveChecks(v.id, body).then(set)); const spokenAllowed = mayAsk && can('consent.create') && can('signature_request.create');
-  // Nothing asks for it here, so it stands after what still has to be done.
-  const later = c.identity.required === 0 && !c.identity.done;
-  const identity = (
-      <Check done={Boolean(c.identity.done)} optional={c.identity.required === 0} title="Identity">
-        {c.identity.done ? <><span>{c.identity.done.identifiers.join(', ')}</span>{by(c.identity.done)}</> : may ? (
-          <div className="l-grid l-g8 l-left"><Checkbox.Group className="vv-column" options={c.identity.options} value={picked} onChange={(x) => setPicked(x as string[])} aria-label="Identity confirmed by" />
-            <Button data-saves size="small" disabled={busy || picked.length < Math.max(1, c.identity.required)} onClick={() => void save({ identity: { identifiers: picked } })}>Confirm identity</Button>{c.identity.required > 1 && picked.length < c.identity.required && <small>{c.identity.required} are needed</small>}</div>
-        ) : <span>Not confirmed</span>}
-      </Check>
-  );
   return (
     <ul className="vv-checks l-list l-grid l-g16">
       {away && (
@@ -56,14 +46,19 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
           ))}
         </Check>
       )}
-      {!later && identity}
+      <Check done={Boolean(c.identity.done)} optional={c.identity.required === 0} title="Identity">
+        {c.identity.done ? <><span>{c.identity.done.identifiers.join(', ')}</span>{by(c.identity.done)}</> : may ? (
+          <div className="l-grid l-g8 l-left"><Checkbox.Group className="vv-column" options={c.identity.options} value={picked} onChange={(x) => setPicked(x as string[])} aria-label="Identity confirmed by" />
+            <Button data-saves size="small" disabled={busy || picked.length < Math.max(1, c.identity.required)} onClick={() => void save({ identity: { identifiers: picked } })}>Confirm identity</Button>{c.identity.required > 1 && picked.length < c.identity.required && <small>{c.identity.required} are needed</small>}</div>
+        ) : <span>Not confirmed</span>}
+      </Check>
       {away && (
         <Check done={Boolean(c.location)} title="Member location">
           {c.location ? <><span>{c.location.description}, {c.location.state}{c.location.atHome ? ' (at home)' : ''}</span>{by(c.location)}{c.location.state !== 'CA' && <span className="vv-late">Outside California. Check your agency’s licensing rule.</span>}</> : may ? (
             <Form form={form} layout="vertical" requiredMark={false} size="small" initialValues={{ state: 'CA', place: '' }} onValuesChange={(x: { atHome?: boolean }) => { const home = v.member?.homeOnFile; if (x.atHome && home && !String(form.getFieldValue('place') ?? '').trim()) form.setFields([{ name: 'place', value: home.place, errors: [] }, { name: 'state', value: home.state ?? 'CA' }]); }} onFinish={(x: { place: string; state: string; atHome?: boolean }) => void save({ location: { description: x.place, state: x.state, atHome: x.atHome === true } })}>
               {v.member && (v.member.homeOnFile || v.member.lastKnownPlace) && <small>On file: {v.member.homeOnFile ? onFile(v.member.homeOnFile) : v.member.lastKnownPlace}</small>}
               <div className="vv-place"><Form.Item name="place" rules={neededText('Address')}><Input maxLength={300} placeholder="Address or place" aria-label="Address or place" /></Form.Item><Form.Item name="state"><Select aria-label="State" showSearch={{ optionFilterProp: 'label' }} options={STATES.map((s) => ({ value: s, label: s }))} /></Form.Item></div>
-              <div className="vv-row"><Form.Item name="atHome" valuePropName="checked" noStyle><Checkbox>At home</Checkbox></Form.Item><Button size="small" htmlType="submit" disabled={busy}>Confirm location</Button></div>
+              <div className="vv-row"><Button size="small" htmlType="submit" disabled={busy}>Confirm location</Button><Form.Item name="atHome" valuePropName="checked" noStyle><Checkbox>At home</Checkbox></Form.Item></div>
             </Form>
           ) : <span>Not confirmed</span>}
         </Check>
@@ -78,7 +73,6 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
           ) : <span>Not confirmed</span>}
         </Check>
       )}
-      {later && identity}
     </ul>
   );
 }

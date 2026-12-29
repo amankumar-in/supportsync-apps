@@ -6,13 +6,12 @@ import { useState } from 'react';
 import { act } from '../../lib/act';
 import { formatClock } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { Section } from '../../ui/Page';
 
 interface View { started_at: string | null; expected_end: string | null; ended_at: string | null; alerted_at: string | null; mine: boolean; supervisor_id: string | null }
 
 /** A running check-in always shows, with its check out, whatever became of the visit: at the expected time somebody is alerted.
  *  `offer` is only about starting one, which makes no sense after the visit. */
-export function SafetyCheckIn({ eventId, offer = true, titled }: { eventId: string; offer?: boolean; /** On the visit page it stands as a part with its own name. */ titled?: boolean }) {
+export function SafetyCheckIn({ eventId, offer = true }: { eventId: string; offer?: boolean }) {
   const { message } = App.useApp(); const { meta, personName } = useMeta(); const client = useQueryClient(); const [open, setOpen] = useState(false);
   const key = ['safety-checkin', eventId];
   const q = useQuery({ queryKey: key, queryFn: () => act<View>('get_safety_checkin', { event_id: eventId }) });
@@ -24,7 +23,7 @@ export function SafetyCheckIn({ eventId, offer = true, titled }: { eventId: stri
     try { await act(name, { event_id: eventId, ...input }); void message.success(done); setOpen(false); await client.invalidateQueries({ queryKey: key }); }
     catch (e) { void message.error((e as Error).message); }
   };
-  const body = (
+  return (
     <div className="cal-details-safety">
       {running ? (
         <Space wrap>
@@ -44,5 +43,4 @@ export function SafetyCheckIn({ eventId, offer = true, titled }: { eventId: stri
       </Modal>
     </div>
   );
-  return titled ? <Section title="Safety">{body}</Section> : body;
 }

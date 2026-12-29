@@ -147,7 +147,7 @@ function Visit({ id }: { id: string }) {
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} first={here ? <>{v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}{v.member && <VisitToday visitId={v.id} memberId={v.member.id} />}</> : undefined} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
           : here ? <Where v={v} open={open} />
           : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <>{v.place === 'phone' && <Button type={v.line && v.line.mode !== 'off' ? 'default' : 'primary'} onClick={() => setAsk('start')}>Start phone visit</Button>}{v.place === 'phone' && <LineCall primary v={v} set={set} onConsent={(again) => setFirst({ again })} />}</>}>{v.member && <>Language: <MemberLanguage v={v} />. </>}{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
-        {here && <SafetyCheckIn titled={!live} eventId={eventKey} offer={v.can.host} />}
+        {here && <SafetyCheckIn eventId={eventKey} offer={v.can.host} />}
         {v.member && !(here && live) && <VisitToday visitId={v.id} memberId={v.member.id} />}
         {v.member && <Section title="Pre-visit brief" extra={<Link to={`/o/member/${v.member.id}`}>{v.member.name}’s record</Link>}><Brief memberId={v.member.id} /></Section>}
         {v.can.host && !(here && live) && <Section title="Notes"><Notes {...tools} /></Section>}

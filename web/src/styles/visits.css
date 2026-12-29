@@ -343,4 +343,3 @@ p.vv-late { margin: 0; }
 .vv-visit > .pg-lead { margin-bottom: var(--ss-16); }
 .vv-visit .pg-main > .pg-folds > .pg-fold:last-child { border-bottom: 0; }
 @media (max-width: 600px) { .vv-visit .pg-main > :is(.pg-lead, .pg-folds, .cal-details-safety), .vv-visit > .pg-lead { margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); border-radius: 0; box-shadow: none; } .vv-visit > .pg-lead { margin-bottom: var(--ss-8); } .vv-visit .pg-main > .pg-lead.is-here { border-radius: 0; } }
-.vv-visit .pg-facts > div { align-items: baseline; }
