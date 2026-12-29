@@ -41,10 +41,6 @@
   "motion": 2,
   "screen": 20
  },
- "src/styles/developer.css": {
-  "screen": 2,
-  "part": 2
- },
  "src/styles/export.css": {
   "space": 1,
   "screen": 1
@@ -52,17 +48,6 @@
  "src/styles/form-map.css": {
   "corner": 2,
   "shadow": 1
- },
- "src/styles/help.css": {
-  "space": 2,
-  "screen": 1,
-  "part": 1
- },
- "src/styles/imports.css": {
-  "width": 1,
-  "columns": 2,
-  "screen": 1,
-  "part": 3
  },
  "src/styles/integrations.css": {
   "screen": 1
@@ -94,19 +79,8 @@
   "screen": 1,
   "part": 1
  },
- "src/styles/portal-staff.css": {
-  "space": 4,
-  "columns": 1,
-  "screen": 2
- },
  "src/styles/presence.css": {
   "shadow": 1
- },
- "src/styles/security.css": {
-  "space": 3,
-  "columns": 5,
-  "screen": 1,
-  "part": 1
  },
  "src/styles/support-now.css": {
   "part": 1

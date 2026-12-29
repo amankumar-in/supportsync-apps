@@ -78,7 +78,7 @@ function Fields({ doc, of, required }: { doc: Doc; of: Schema; required: string[
   const [find, setFind] = useState(''); const words = find.trim().toLowerCase(); const rows = Object.entries(of.properties ?? {}).map(([name, s]) => ({ name, s: solved(doc, s) })).filter((f) => `${f.name} ${f.s.title ?? ''}`.toLowerCase().includes(words));
   return (
     <><Input className="ss-gap-bottom dv-find" allowClear placeholder="Search fields" aria-label="Search fields" value={find} onChange={(e) => setFind(e.target.value)} />
-      <DataTable<{ name: string; s: Schema }> rowKey="name" opens={null} dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['Type']} locale={{ emptyText: 'No fields match your search' }}
+      <DataTable<{ name: string; s: Schema }> className="pg-rows" rowKey="name" opens={null} dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['Type']} locale={{ emptyText: 'No fields match your search' }}
         columns={[{ title: 'Field', key: 'n', width: 300, render: (_, f) => <><span className="dv-mono l-any"><b>{f.name}</b></span>{required.includes(f.name) && <> <Status tone="warn">Required</Status></>}{f.s.readOnly && <> <Status tone="none">Read only</Status></>}{f.s['x-custom'] && <> <Status tone="info">Your field</Status></>}<div className="dv-small l-quiet l-small l-any">{f.s.title}</div></> }, { title: 'Type', key: 't', width: 150, render: (_, f) => typeOf(f.s) }, { title: 'Details', key: 'd', render: (_, f) => <Details s={f.s} /> }]} /></>
   );
 }

@@ -13,6 +13,7 @@ import { Icon } from '../ui/Icon';
 import { Nothing } from '../ui/Page';
 import { papi, PortalError } from './api';
 import { usePortal } from './context';
+import { memberTitle } from '../modules/clinical/forms/member-title';
 
 /** The filling screen tells a refusal from a lost connection by the kind of error. */
 const WORDS = {
@@ -43,7 +44,7 @@ export function FormFillPage() {
       <Button type="text" className="cl-no-print" icon={<Icon name="back" />} onClick={() => navigate('/my')}>{t.back}</Button>
       {q.isPending ? <Skeleton active />
         : !q.data ? <Nothing title={t.tryAgain} action={<Button onClick={() => void q.refetch()}>{t.tryAgain}</Button>}>{q.error instanceof PortalError ? q.error.message : ''}</Nothing>
-          : <><h1 className="cl-fill-title">{q.data.title}</h1>
+          : <><h1 className="cl-fill-title">{memberTitle(q.data.title)}</h1>
             {more && <LanguageChoice langs={offered} value={speaks} onChange={setChosen} label={lang === 'es' ? 'Idioma' : 'Language'} />}
             {packet && <p className="pt-quiet">{words.place(packet.at, packet.of)}{packet.done > 0 && ` · ${words.done(packet.done)}`}</p>}
             <Filling key={id} view={q.data} storageKey={id} lang={speaks} save={save} upload={upload} findAddress={(typed) => papi<{ found: FoundAddress[] }>(`/api/portal/forms/addresses?q=${encodeURIComponent(typed)}`).then((r) => r.found)} assets={assets} onSent={() => void client.invalidateQueries({ queryKey: ['portal'] })} onSign={(url) => void navigate(url, { state: { lang, back: '/my' } })}

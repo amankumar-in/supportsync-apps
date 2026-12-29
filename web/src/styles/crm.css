@@ -9,7 +9,8 @@ button.crm-q-open:not(:disabled):hover b { color: var(--ant-color-link); }
 .crm-q-open b { font-weight: var(--ss-weight-medium); }
 .crm-q-open span { color: var(--ant-color-text-secondary); }
 .crm-q-menu { max-height: 360px; overflow-y: auto; }
-.crm-public { box-sizing: border-box; width: 100%; max-width: var(--ss-panel-wide); min-height: 100vh; margin: 0 auto; padding: var(--ss-32) var(--ss-16); background: var(--ant-color-bg-container); }
+.crm-public { min-width: 0; }
+.crm-done { display: grid; justify-items: center; padding-block: var(--ss-24); text-align: center; }
 .crm-public h1 { margin: 0 0 var(--ss-12); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); }
 .crm-public p { margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
 .crm-public .crm-public-intro { color: inherit; white-space: pre-line; }

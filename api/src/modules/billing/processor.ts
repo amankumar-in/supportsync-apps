@@ -136,15 +136,15 @@ async function noLongerOwed(t: Row): Promise<boolean> {
 }
 
 /** What the payment page may show: who is paid, the amount and whether it is still payable. Never a name or a service. A link that was sent shows only
- *  who is paid until the person has given the member's date of birth; `key` proves that they did. */
+ *  who is paid, without a phone number that would say which office it is, until the person has given the member’s date of birth; `key` proves that they did. */
 export async function publicPayment(token: string, key?: string | null) {
-  const [t] = await query<Row>(`select t.*, a.name as agency_name, a.settings #>> '{billing,memberBilling,payLinkName}' as pay_name from o_processor_transaction t join agency a on a.id = t.agency_id where t.link_token = $1 and t.deleted_at is null`, [token]);
+  const [t] = await query<Row>(`select t.*, a.name as agency_name, a.phone as agency_phone, a.settings #>> '{billing,memberBilling,payLinkName}' as pay_name from o_processor_transaction t join agency a on a.id = t.agency_id where t.link_token = $1 and t.deleted_at is null`, [token]);
   if (!t) throw notFound('That payment link');
   enterAgency(String(t.agency_id));
   const expired = t.status === 'pending' && (new Date(String(t.link_expires_at)) < now() || (await noLongerOwed(t))); const status = expired ? 'expired' : String(t.status);
   const sent = isGiven(t.source); const proven = !sent || Boolean(key && t.check_key && key === t.check_key);
   // A link that was sent never says how it ended either, except to the person who proved who they are.
-  return { agency: String((sent && t.pay_name) || t.agency_name), amount: proven ? n(t.amount) : null, needs_check: !proven && ['pending', 'failed', 'succeeded'].includes(status), status: proven || ['expired', 'locked', 'pending'].includes(status) ? status : 'pending', test: t.processor === 'test', row: t };
+  return { agency: String((sent && t.pay_name) || t.agency_name), phone: proven && t.agency_phone ? String(t.agency_phone) : null, amount: proven ? n(t.amount) : null, needs_check: !proven && ['pending', 'failed', 'succeeded'].includes(status), status: proven || ['expired', 'locked', 'pending'].includes(status) ? status : 'pending', test: t.processor === 'test', row: t };
 }
 
 /** The second check of a link that was sent: the member's date of birth. After LINK_TRIES wrong answers the link is closed. */

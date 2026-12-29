@@ -35,9 +35,9 @@ export function SafetyCheckIn({ eventId, offer = true }: { eventId: string; offe
         onOk={() => void form.validateFields().then((v) => run('start_safety_checkin', { minutes: v.minutes, backup_id: v.backup_id ?? null }, 'Check-in started'))}>
         <Form form={form} layout="vertical" initialValues={{ minutes: 60 }} preserve={false}>
           <Form.Item name="minutes" label="Expected duration (minutes)" rules={[{ required: true, message: 'Minutes are required.' }]}><InputNumber min={5} max={720} precision={0} className="ss-full" /></Form.Item>
-          <Form.Item name="backup_id" label="Also alert" extra={d.supervisor_id ? `${personName(d.supervisor_id)}, your supervisor, is alerted if you do not check out.` : 'You have no supervisor on your staff profile, so name someone.'}
+          <Form.Item name="backup_id" label={d.supervisor_id ? 'Also alert' : 'Who to alert'} extra={d.supervisor_id ? `${personName(d.supervisor_id)}, your supervisor, is alerted if you do not check out.` : 'You have no supervisor on your staff profile, so choose who is alerted if you do not check out.'}
             rules={d.supervisor_id ? [] : [{ required: true, message: 'Person to alert is required.' }]}>
-            <Select allowClear showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />
+            <Select allowClear placeholder="Choose a person" showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />
           </Form.Item>
         </Form>
       </Modal>

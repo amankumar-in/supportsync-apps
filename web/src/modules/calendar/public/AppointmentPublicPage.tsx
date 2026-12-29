@@ -1,8 +1,8 @@
 // A member's own appointment link (from a reminder text or email): see the time, confirm, cancel, or
 // move it when the agency allows. No sign-in, and no details beyond what the member needs.
-import { CalendarOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, ConfigProvider, Input, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, Button, ConfigProvider, Input, Modal, Result, Skeleton, Tag, Typography } from 'antd';
 import esES from 'antd/locale/es_ES';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -16,6 +16,8 @@ import { longDay, slotWords } from '../../../platform/slot-words';
 import { SlotPicker, type Slot } from '../../../platform/SlotPicker';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
 import { useSpanish } from '../../../lib/spanish';
+import { Ways } from '../../../ui/Actions';
+import { Icon } from '../../../ui/Icon';
 
 interface Appt { /** Set for a time booked with SupportSync itself, which the page calls a demo (or a call) and says with whom. */ demo?: { call: boolean; host: string | null } | null; language: 'en' | 'es'; agency: { name: string; phone: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; status: string; proposed?: boolean; start: string; end: string; time_zone: string; location_type: string | null; video_url?: string | null; place?: string | null; staff_name?: string | null; confirmed: boolean; can_confirm: boolean; can_cancel: boolean; can_reschedule: boolean; late_cancel_hours: number; /** Free language help, in the agency's own words. */ language_help?: string | null }
 
@@ -60,7 +62,7 @@ export function AppointmentPublicPage() {
   const how = a.location_type === 'telehealth' ? t.video : a.location_type === 'phone' ? t.phone : a.location_type === 'community' && !a.place ? t.community : a.location_type === 'member_home' && !a.place ? t.atHome : null;
   return (
     <ConfigProvider theme={buildTheme(a.agency.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={a.agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setPicked} /><span className="calb-zone-text l-cut">{zoneName(tz, lang)}</span></>}>
+      <PublicFrame agency={a.agency} lang={lang} sheet={moving ? true : 'narrow'} tools={<><LanguageSwitch lang={lang} setLang={setPicked} />{moving && <span className="calb-zone-text l-cut">{zoneName(tz, lang)}</span>}</>}>
         {moving ? (
           <>
             {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
@@ -71,19 +73,28 @@ export function AppointmentPublicPage() {
         ) : (
         <div className="calb-intro">
           <h1>{a.proposed ? t.offered : t.title}</h1>
-          <p className="calb-when l-cut l-tiny"><strong>{time}</strong><span>{day}</span>{how && <span>{how}</span>}{named && a.demo?.host ? <span>{named.with} {a.demo.host}</span> : a.staff_name && <span>{t.withName} {a.staff_name}</span>}{a.place && <span>{a.place} · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.place)}`} target="_blank" rel="noopener noreferrer">{t.directions}</a></span>}</p>
-          <div className="ss-gap-top">{refused ? <Typography.Paragraph>{t.declined}</Typography.Paragraph> : a.proposed ? null : cancelled ? <Tag color="red">{t.cancelled}</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>{t.confirmed}</Tag> : a.status === 'requested' ? <Tag>{t.waiting}</Tag> : a.status === 'scheduled' ? <Tag color="green">{t.byUs}</Tag> : null}</div>
+          {(refused || cancelled || a.confirmed || a.status === 'requested' || a.status === 'scheduled') && !a.proposed && <div className="ss-gap-top">{refused ? <Typography.Paragraph>{t.declined}</Typography.Paragraph> : cancelled ? <Tag color="red">{t.cancelled}</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>{t.confirmed}</Tag> : a.status === 'requested' ? <Tag>{t.waiting}</Tag> : <Tag color="green">{t.byUs}</Tag>}</div>}
+          {refused && a.proposed && <Typography.Paragraph className="ss-gap-top">{t.declined}</Typography.Paragraph>}
+          <ul className="calp-facts l-list">
+            <li><Icon name="calendar" size={20} /><span><strong>{day}</strong><small>{time}, {zoneName(tz, lang)}</small></span></li>
+            {(how || a.place) && <li><Icon name={a.location_type === 'telehealth' ? 'video' : a.location_type === 'phone' ? 'phone' : a.location_type === 'member_home' ? 'visit' : 'place'} size={20} /><span><strong>{how ?? a.place}</strong>{a.place && <small>{how ? `${a.place} · ` : ''}<a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.place)}`} target="_blank" rel="noopener noreferrer">{t.directions}</a></small>}</span></li>}
+            {(named && a.demo?.host ? a.demo.host : a.staff_name) && <li><Icon name="person" size={20} /><span><strong>{named && a.demo?.host ? `${named.with} ${a.demo.host}` : `${t.withName} ${a.staff_name}`}</strong></span></li>}
+          </ul>
           {a.can_confirm && !a.confirmed && <Typography.Paragraph className="ss-gap-top">{t.tellUs}</Typography.Paragraph>}
           {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
-          {a.proposed && <Space wrap className="calp-actions"><Button type="primary" size="large" loading={busy} onClick={() => void act('accept')}>{t.accept}</Button><Button size="large" loading={busy} onClick={() => void act('decline').then((ok) => setRefused(ok))}>{t.decline}</Button></Space>}
+          {a.proposed && !refused && <div className="calp-actions"><Button type="primary" size="large" block loading={busy} onClick={() => void act('accept')}>{t.accept}</Button><Button size="large" block loading={busy} onClick={() => void act('decline').then((ok) => setRefused(ok))}>{t.decline}</Button></div>}
           {!cancelled && !a.proposed && (
-            <Space wrap className="calp-actions">
-              {a.video_url && <Button size="large" href={a.video_url} target="_blank" rel="noopener noreferrer">{t.join}</Button>}
-              {a.can_confirm && !a.confirmed && <Button type="primary" size="large" loading={busy} onClick={() => void act('confirm')}>{t.yes}</Button>}
-              {a.can_reschedule && <Button size="large" onClick={() => { setMoving(true); setTo(null); }}>{t.change}</Button>}
-              {a.can_cancel && <Button size="large" danger onClick={() => setCancelOpen(true)}>{t.cancel}</Button>}
-              <Button size="large" href={`${API_URL}${base}/ics`} icon={<CalendarOutlined />}>{t.add}</Button>
-            </Space>
+            <>
+              <div className="calp-actions">
+                {a.can_confirm && !a.confirmed && <Button type="primary" size="large" block loading={busy} onClick={() => void act('confirm')}>{t.yes}</Button>}
+                {a.video_url && <Button type={a.can_confirm && !a.confirmed ? 'default' : 'primary'} size="large" block href={a.video_url} target="_blank" rel="noopener noreferrer">{t.join}</Button>}
+              </div>
+              <Ways label={t.title} items={[
+                { key: 'add', label: t.add, icon: 'calendar', run: () => window.location.assign(`${API_URL}${base}/ics`) },
+                ...(a.can_reschedule ? [{ key: 'move', label: t.change, icon: 'history' as const, run: () => { setMoving(true); setTo(null); } }] : []),
+                ...(a.can_cancel ? [{ key: 'cancel', label: t.cancel, icon: 'close' as const, danger: true, run: () => setCancelOpen(true) }] : []),
+              ]} />
+            </>
           )}
           {a.can_cancel && !cancelled && !a.proposed && a.agency.phone && <Typography.Paragraph type="secondary" className="calp-note">{t.questions} <a href={`tel:${a.agency.phone}`}>{formatPhone(a.agency.phone)}</a></Typography.Paragraph>}
           {!a.can_cancel && !cancelled && !a.proposed && <Typography.Paragraph type="secondary" className="calp-note">{t.call} {a.agency.phone ? <a href={`tel:${a.agency.phone}`}>{formatPhone(a.agency.phone)}</a> : t.agency}.</Typography.Paragraph>}

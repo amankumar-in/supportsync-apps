@@ -1,6 +1,6 @@
 // What a person sees who opens the link of a secure email: their password, then the words and files. English and Spanish.
 import { FileOutlined } from '@ant-design/icons';
-import { Button, ConfigProvider, Form, Input, Result, Skeleton } from 'antd';
+import { Button, ConfigProvider, Form, Input, Skeleton } from 'antd';
 import esES from 'antd/locale/es_ES';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -8,6 +8,7 @@ import { useParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { tappable } from '../../../lib/tel';
 import { fileSize } from '../data';
+import { Nothing } from '../../../ui/Page';
 import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
 import '../../../styles/messaging.css';
@@ -17,8 +18,8 @@ import { picturesIn, RichText } from '../rich';
 import { useSpanish } from '../../../lib/spanish';
 
 const W = {
-  en: { title: 'You have a secure email', why: (a: string) => `Type the password ${a} gave you. It was not sent by email.`, help: (p: string) => `No password? Call ${p}.`, password: 'Password', unsaved: 'The file could not be downloaded. Try again.', open: 'Open', wrong: 'Incorrect password.', left: (n: number) => (n === 1 ? '1 try left.' : `${n} tries left.`), many: 'Too many wrong passwords. Try again in 15 minutes.', gone: 'This link has expired or was withdrawn', callAt: (a: string, p: string) => `Call ${a} at ${p} and ask for a new one.`, busy: 'Too many tries. Wait a minute, then try again.', again: 'Try again', call: 'Call the office that sent it and ask for a new one.', from: (n: string) => `From ${n}`, ends: (d: string) => `You can read this until ${d}.`, files: 'Files', reply: (p: string) => `To reply, call${p ? ` ${p}` : ' the office'}. Do not reply to the email.` },
-  es: { title: 'Tiene un correo seguro', why: (a: string) => `Escriba la contraseña que le dio ${a}. No se envió por correo.`, help: (p: string) => `¿No tiene la contraseña? Llame al ${p}.`, password: 'Contraseña', unsaved: 'No se pudo descargar el archivo. Pruebe otra vez.', open: 'Abrir', wrong: 'Contraseña incorrecta.', left: (n: number) => (n === 1 ? 'Queda 1 intento.' : `Quedan ${n} intentos.`), many: 'Demasiados intentos. Pruebe otra vez en 15 minutos.', gone: 'Este enlace venció o fue retirado', callAt: (a: string, p: string) => `Llame a ${a} al ${p} y pida uno nuevo.`, busy: 'Demasiados intentos. Espere un minuto y pruebe otra vez.', again: 'Probar otra vez', call: 'Llame a la oficina que lo envió y pida uno nuevo.', from: (n: string) => `De ${n}`, ends: (d: string) => `Puede leerlo hasta el ${d}.`, files: 'Archivos', reply: (p: string) => `Para contestar, llame${p ? ` al ${p}` : ' a la oficina'}. No responda al correo.` },
+  en: { title: 'You have a secure email', why: (a: string) => `Type the password ${a} gave you. It was not sent by email.`, help: (p: string) => `No password? Call ${p}.`, password: 'Password', unsaved: 'The file could not be downloaded. Try again.', open: 'Open', wrong: 'Incorrect password.', left: (n: number) => (n === 1 ? '1 try left.' : `${n} tries left.`), many: 'Too many wrong passwords. Try again in 15 minutes.', gone: 'This link has expired or was withdrawn', callAt: (a: string, p: string) => `Call ${a} at ${p} and ask for a new one.`, busy: 'Too many tries. Wait a minute, then try again.', again: 'Try again', call: 'Open the message that sent you here and call the office named in it to ask for a new one.', from: (n: string) => `From ${n}`, ends: (d: string) => `You can read this until ${d}.`, files: 'Files', reply: (p: string) => `To reply, call${p ? ` ${p}` : ' the office'}. Do not reply to the email.` },
+  es: { title: 'Tiene un correo seguro', why: (a: string) => `Escriba la contraseña que le dio ${a}. No se envió por correo.`, help: (p: string) => `¿No tiene la contraseña? Llame al ${p}.`, password: 'Contraseña', unsaved: 'No se pudo descargar el archivo. Pruebe otra vez.', open: 'Abrir', wrong: 'Contraseña incorrecta.', left: (n: number) => (n === 1 ? 'Queda 1 intento.' : `Quedan ${n} intentos.`), many: 'Demasiados intentos. Pruebe otra vez en 15 minutos.', gone: 'Este enlace venció o fue retirado', callAt: (a: string, p: string) => `Llame a ${a} al ${p} y pida uno nuevo.`, busy: 'Demasiados intentos. Espere un minuto y pruebe otra vez.', again: 'Probar otra vez', call: 'Abra el mensaje que le trajo aquí y llame a la oficina que aparece en él para pedir uno nuevo.', from: (n: string) => `De ${n}`, ends: (d: string) => `Puede leerlo hasta el ${d}.`, files: 'Archivos', reply: (p: string) => `Para contestar, llame${p ? ` al ${p}` : ' a la oficina'}. No responda al correo.` },
 };
 type Lang = keyof typeof W;
 type Who = { agency: string; phone: string | null; branding: { logoUrl: string; logoNamed: boolean } | null };
@@ -48,8 +49,8 @@ export function SecureEmailPage() {
   const kind = (mime: string | null, name: string) => (mime === 'application/pdf' ? 'PDF' : (name.includes('.') ? name.split('.').pop()!.toUpperCase() : ''));
   return (
     <ConfigProvider theme={buildTheme(undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={{ name: p?.agency ?? ended.agency ?? '', branding: p?.branding ?? null }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
-        {q.isPending ? <Skeleton active /> : !p && q.error instanceof ApiError && q.error.status === 429 ? <Result status="warning" title={t.busy} extra={<Button onClick={() => void q.refetch()}>{t.again}</Button>} /> : failed === 404 || !p ? <Result status="warning" title={t.gone} subTitle={ended.agency && ended.phone ? tappable(t.callAt(ended.agency, ended.phone), ended.phone) : t.call} /> : p.locked ? (
+      <PublicFrame sheet="narrow" agency={{ name: p?.agency ?? ended.agency ?? '', branding: p?.branding ?? null }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
+        {q.isPending ? <Skeleton active /> : !p && q.error instanceof ApiError && q.error.status === 429 ? <Nothing sign="clock" title={t.busy} action={<Button onClick={() => void q.refetch()}>{t.again}</Button>} /> : failed === 404 || !p ? <Nothing sign="link" title={t.gone}>{ended.agency && ended.phone ? tappable(t.callAt(ended.agency, ended.phone), ended.phone) : t.call}</Nothing> : p.locked ? (
           <div className="calb-checkin calb-intro se-ask">
             <h1>{t.title}</h1><p>{t.why(p.agency)}</p>
             <Form layout="vertical" requiredMark={false} onFinish={() => { if (typed) opening.mutate(typed); }}>

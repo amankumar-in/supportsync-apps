@@ -17,17 +17,17 @@ import { Code, type Shown } from './parts';
 
 const stateOf = (w: Webhook): [string, Tone] => (w.state === 'paused' ? ['Paused', 'warn'] : w.failing_since ? ['Failing', 'bad'] : ['On', 'good']);
 
-export function WebhookList({ data, types, loading, error, retry, open, onOpen, onAdd, onSecret }: { data: Webhooks | undefined; types: RecordType[]; loading: boolean; error: unknown; retry: () => void; open: string | null; onOpen: (id: string | null) => void; onAdd?: () => void; onSecret: (s: Shown) => void }) {
+export function WebhookList({ data, types, loading, error, retry, open, onOpen, onSecret }: { data: Webhooks | undefined; types: RecordType[]; loading: boolean; error: unknown; retry: () => void; open: string | null; onOpen: (id: string | null) => void; onSecret: (s: Shown) => void }) {
   if (error) return <Nothing title="The webhooks could not be loaded" action={<Button onClick={retry}>Try again</Button>}>{errorText(error)}</Nothing>;
   const w = data?.webhooks.find((x) => x.id === open); const failing = (data?.webhooks ?? []).filter((x) => x.failing_since && x.state === 'on');
   return (
     <>
       <Notice of={failing.map((x) => ({ tone: 'bad' as const, title: `“${x.name}” has not accepted events since ${formatDateTime(x.failing_since)}`, why: 'Each event is tried again for about three days.', action: <Button onClick={() => onOpen(x.id)}>Show deliveries</Button> }))} />
-      <DataTable<Webhook> className="pg-rows" rowKey="id" loading={loading} dataSource={data?.webhooks ?? []} pagination={false} opens={{ run: (x) => onOpen(x.id) }} cards={['Status', 'Events', 'Last delivered']} locale={{ emptyText: <Nothing sign="send" title="No webhooks" action={onAdd && <Button onClick={onAdd}>Add webhook</Button>}>A webhook tells another system when a record changes.</Nothing> }}
+      {!loading && !data?.webhooks.length ? <Nothing title="No webhooks">A webhook tells another system when something happens here.</Nothing> : <DataTable<Webhook> className="pg-rows" rowKey="id" loading={loading} dataSource={data?.webhooks ?? []} pagination={false} opens={{ run: (x) => onOpen(x.id) }} cards={['Status', 'Events', 'Last delivered']} locale={{ emptyText: 'No webhooks' }}
         columns={[
           { title: 'Name', key: 'name', render: (_, x) => <><b>{x.name}</b><div className="dv-small l-quiet l-small l-any dv-mono l-any">{x.url}</div></> }, { title: 'Run by', key: 'by', width: 190, render: (_, x) => x.organization ?? 'Your agency' }, { title: 'Events', key: 'events', width: 90, render: (_, x) => x.events.length },
           { title: 'Status', key: 'state', width: 110, render: (_, x) => <Status tone={stateOf(x)[1]}>{stateOf(x)[0]}</Status> }, { title: 'Last delivered', key: 'last', width: 180, render: (_, x) => (x.last_ok_at ? formatDateTime(x.last_ok_at) : data?.sends ? 'None yet' : 'Simulated only') }, { title: 'Waiting', key: 'waiting', width: 90, render: (_, x) => x.waiting || '' }, { title: 'Failed', key: 'failed', width: 90, render: (_, x) => (x.failed ? <Status tone="bad">{x.failed}</Status> : '') },
-        ]} />
+        ]} />}
       {w && data && <WebhookDrawer w={w} data={data} types={types} onClose={() => onOpen(null)} onSecret={onSecret} />}
     </>
   );

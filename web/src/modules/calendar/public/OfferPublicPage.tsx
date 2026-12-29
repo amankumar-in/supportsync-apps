@@ -1,14 +1,15 @@
 // A waitlist offer: an earlier time was found for a member. The first person to accept gets it.
-import { CalendarOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, ConfigProvider, Result, Skeleton, Typography } from 'antd';
+import { Alert, Button, ConfigProvider, Skeleton } from 'antd';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { api as call, ApiError } from '../../../lib/api';
 import { buildTheme } from '../../../theme';
 import { longDay } from '../../../platform/slot-words';
 import { browserZone, clock, dayOf, minuteOf, zoneName } from '../time';
-import { LanguageSwitch } from './PublicFrame';
+import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { Icon } from '../../../ui/Icon';
+import { Nothing } from '../../../ui/Page';
 import '../../../styles/calendar-public.css';
 import { useSpanish } from '../../../lib/spanish';
 
@@ -29,31 +30,26 @@ export function OfferPublicPage() {
   const tz = browserZone();
   const o = data ?? q.data;
   const lang = useSpanish<'en' | 'es'>('booking', picked ?? o?.language ?? (navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en')); const t = W[lang];
-  if (q.isPending) return <main className="calp-shell"><Card className="calp-card calp-narrow"><Skeleton active /></Card></main>;
-  if (q.error || !o) return <main className="calp-shell"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></main>;
-  const when = `${longDay(dayOf(o.start, tz), lang)}, ${clock(minuteOf(o.start, tz), '12h')} – ${clock(minuteOf(o.end, tz), '12h')}`;
+  if (q.isPending) return <div className="calb"><Skeleton active /></div>;
+  if (q.error || !o) return <PublicFrame agency={{ name: 'SupportSync' }} own lang={lang} tools={<LanguageSwitch lang={lang} setLang={setPicked} />} sheet="narrow"><Nothing sign="link" title={t.gone}>{t.goneSub}</Nothing></PublicFrame>;
+  const day = longDay(dayOf(o.start, tz), lang); const hours = `${clock(minuteOf(o.start, tz), '12h')} – ${clock(minuteOf(o.end, tz), '12h')}, ${zoneName(tz, lang)}`;
   const accept = async () => { setBusy(true); setProblem(null); try { setData(await call<Offer>(`/api/public/offer/${token}/accept`, { json: {}, headers: { 'x-language': lang } })); } catch (e) { setProblem(e instanceof ApiError ? e.message : t.wrong); } finally { setBusy(false); } };
   return (
     <ConfigProvider theme={buildTheme(o.agency.branding?.primaryColor ?? undefined, false, false)}>
-      <main className="calp-shell" lang={lang}>
-        <Card className="calp-card calp-narrow">
-          <div className="l-flex l-end"><LanguageSwitch lang={lang} setLang={setPicked} /></div>
-          {o.status === 'accepted' ? <Result status="success" title={t.yours} subTitle={`${when} (${zoneName(tz, lang)}).`} />
-            : o.status === 'filled' ? <Result status="info" title={t.filled} subTitle={t.filledSub} />
-            : o.status === 'withdrawn' ? <Result status="info" title={t.gone} subTitle={t.goneSub} />
-            : o.status === 'expired' ? <Result status="warning" title={t.expired} subTitle={t.expiredSub} />
-            : (
-              <>
-                <Typography.Text type="secondary">{o.agency.name}</Typography.Text>
-                <h1 className="ss-page-name">{t.title}</h1>
-                <Typography.Paragraph className="calp-when"><CalendarOutlined /> {when}</Typography.Paragraph>
-                <Typography.Text type="secondary">{zoneName(tz, lang)}. {t.firstGets}</Typography.Text>
-                {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
-                <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void accept()}>{t.take}</Button>
-              </>
-            )}
-        </Card>
-      </main>
+      <PublicFrame agency={o.agency} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setPicked} />} sheet="narrow">
+        {o.status === 'accepted' ? <Nothing sign="ok" title={t.yours}>{day}, {hours}</Nothing>
+          : o.status === 'filled' ? <Nothing sign="calendar" title={t.filled}>{t.filledSub}</Nothing>
+          : o.status === 'withdrawn' ? <Nothing sign="link" title={t.gone}>{t.goneSub}</Nothing>
+          : o.status === 'expired' ? <Nothing sign="calendar" title={t.expired}>{t.expiredSub}</Nothing>
+          : (
+            <>
+              <div className="calb-intro"><h1>{t.title}</h1><p>{t.firstGets}</p></div>
+              <ul className="calp-facts l-list"><li><Icon name="calendar" size={20} /><span><strong>{day}</strong><small>{hours}</small></span></li></ul>
+              {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
+              <div className="calp-actions"><Button type="primary" size="large" block loading={busy} onClick={() => void accept()}>{t.take}</Button></div>
+            </>
+          )}
+      </PublicFrame>
     </ConfigProvider>
   );
 }

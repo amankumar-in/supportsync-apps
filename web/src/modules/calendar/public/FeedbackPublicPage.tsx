@@ -1,6 +1,6 @@
 // One question after a visit. Opened from a link that names nobody.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, ConfigProvider, Form, Input, Radio, Result, Skeleton } from 'antd';
+import { Alert, Button, ConfigProvider, Form, Input, Radio, Skeleton } from 'antd';
 import esES from 'antd/locale/es_ES';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -8,6 +8,7 @@ import { api as call, ApiError } from '../../../lib/api';
 import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { Nothing } from '../../../ui/Page';
 import { useSpanish } from '../../../lib/spanish';
 
 const W = {
@@ -26,7 +27,7 @@ export function FeedbackPublicPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (page.isPending) return <div className="calb"><Skeleton active /></div>;
-  if (page.error || !page.data) return <div className="calb"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></div>;
+  if (page.error || !page.data) return <PublicFrame agency={{ name: 'SupportSync' }} own lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />} sheet="narrow"><Nothing sign="link" title={t.gone}>{t.goneSub}</Nothing></PublicFrame>;
   const send = async (v: { rating: number; comment?: string }) => {
     setBusy(true); setProblem(null);
     try { await call(`/api/public/feedback/${token}`, { json: { rating: v.rating, comment: v.comment?.trim() || null, language: lang } }); setDone(true); }
@@ -34,9 +35,9 @@ export function FeedbackPublicPage() {
   };
   return (
     <ConfigProvider theme={buildTheme(page.data.agency.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={page.data.agency} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
+      <PublicFrame sheet="narrow" agency={page.data.agency} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
         <div className="calb-checkin">
-          {done || page.data.done ? <Result status="success" title={t.thanks} subTitle={t.thanksSub} /> : (
+          {done || page.data.done ? <Nothing sign="ok" title={t.thanks}>{t.thanksSub}</Nothing> : (
             <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void send(v)}>
               <h1>{t.title}</h1>
               {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}

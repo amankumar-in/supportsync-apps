@@ -42,7 +42,7 @@
 :root[data-theme='dark'] .ff-accent-green { --ff-accent: var(--ant-green-9); }
 :root[data-theme='dark'] .ff-accent-plum { --ff-accent: var(--ant-purple-9); }
 .ff-accent-slate { --ff-accent: var(--ant-color-text-secondary); }
-.cl-fill-title { font-size: var(--ss-text-title); line-height: var(--ss-line-title); margin: 0 0 var(--ss-16); color: var(--ff-accent, var(--ant-color-text)); }
+.cl-fill-title { font-size: var(--ss-text-title); line-height: var(--ss-line-title); margin: 0 0 var(--ss-16); }
 .cl-public { max-width: calc(var(--ss-48) * 15); margin: 0 auto; padding: var(--ss-pad); width: 100%; }
 .ff-bg-tint .cl-fill { background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); padding: var(--ss-16); }
 .ff-theme .cl-form-section-title.ant-typography, .ff-theme .cl-form-page-title.ant-typography { color: var(--ff-accent, inherit); }

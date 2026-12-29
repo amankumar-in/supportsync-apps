@@ -22,6 +22,7 @@ import { Start } from './Start';
 import { StepPanel } from './StepPanel';
 import { Steps } from './Steps';
 import { Versions, viewOf } from './Versions';
+import { useSize } from '../../../ui/size';
 
 const NO_ALIASES: Alias[] = [];
 const NO_PEOPLE: Responsibility[] = [];
@@ -43,6 +44,7 @@ function Settings({ detail, onClose }: { detail: Detail; onClose: () => void }) 
 }
 
 export function DefinitionEditor() {
+  const size = useSize();
   const { id = '' } = useParams();
   const client = useQueryClient();
   const refreshAll = useRefreshWorkflows();
@@ -181,13 +183,15 @@ export function DefinitionEditor() {
     } catch (e) { message.error(errorText(e)); }
     return false;
   };
+  const phone = size === 'phone';
   const versions = [...detail.versions].sort((a, b) => b.version - a.version); const waiting = tab === 'review' && review.waiting;
-  const about = [`${words.typeName(d.subject_object)} workflow`, d.program_name, d.payer_name, detail.published && `Version ${detail.published.version} in use since ${formatDate(detail.published.publishedAt)}`, count(d.running, 'active case')].filter(Boolean).join(' · ');
+  // On a phone the head keeps two facts, so that the list starts high on the screen.
+  const about = [...(phone ? [] : [`${words.typeName(d.subject_object)} workflow`, d.program_name, d.payer_name]), detail.published && `Version ${detail.published.version} in use since ${formatDate(detail.published.publishedAt)}`, count(d.running, 'active case')].filter(Boolean).join(' · ');
   const main = !detail.draft ? { label: 'Create draft', run: () => void openDraft() } : readOnly ? { label: 'Open draft', run: () => setViewing('draft') } : tab === 'review' ? review.main : { label: 'Review draft', run: () => setTab('review') };
   const second = tab === 'review' ? review.other : null; const n = (value: number) => (value ? <Count n={value} /> : null);
 
   return (
-    <Page className="wfb-editor">
+    <Page cards parts className="wfb-editor">
       <Head title={d.name} back={back} about={about} status={d.status === 'archived' ? <Status tone="none">Archived</Status> : mode === 'draft' ? <Status tone="info">Draft of version {number}</Status> : mode === 'published' ? <Status tone="good">In use</Status> : number ? <Status tone="none">Version {number}, not in use</Status> : undefined}
         actions={<>
           <MoreActions items={[
@@ -199,7 +203,7 @@ export function DefinitionEditor() {
             ...(detail.draft ? [{ type: 'divider' as const }, { key: 'discard', label: 'Discard draft', danger: true, onClick: discard }] : []),
           ]} />
           {second && <Button loading={review.busy} onClick={second.run}>{second.label}</Button>}
-          {main && <Button type="primary" loading={busy || review.busy} onClick={main.run}>{main.label}</Button>}
+          {main && <Button type={phone && !detail.draft ? 'default' : 'primary'} loading={busy || review.busy} onClick={main.run}>{main.label}</Button>}
         </>} />
       <Notice of={[
         saving > 0 ? null : waiting && review.query.data?.approval && !review.query.data.approval.forMe && { tone: 'info', title: `Waiting for ${review.query.data.approval.approver.name} to approve`, why: 'Changing the draft withdraws the request.' },
@@ -208,7 +212,7 @@ export function DefinitionEditor() {
       ]} />
       {!editor || !body ? (typeof mode === 'number' && older.error ? <Nothing title="This version could not be loaded" action={<Button onClick={() => void older.refetch()}>Try again</Button>}>{errorText(older.error)}</Nothing> : mode === null ? <Nothing title="No steps" /> : <Skeleton active paragraph={{ rows: 8 }} />) : (
         <EditorContext.Provider value={editor}>
-          <Tabs className="ss-view-tabs" activeKey={tab} onChange={setTab} destroyOnHidden items={[
+          <section className="pg-sheet"><Tabs className="ss-view-tabs" activeKey={tab} onChange={setTab} destroyOnHidden items={[
             { key: 'steps', label: <>Steps{n(body.steps.length)}</>, children: <Steps /> },
             { key: 'deadlines', label: <>Deadlines{n(body.clocks.length)}</>, children: <Deadlines /> },
             { key: 'people', label: 'People', children: <People /> },
@@ -216,7 +220,7 @@ export function DefinitionEditor() {
             { key: 'review', label: <>Review{n(readOnly ? 0 : problems.length)}</>, children: mode === 'draft' ? <Review review={review} problems={problems} soft={soft} onTab={setTab} /> : <Nothing title="No draft is open">Changes are made in a draft, which is reviewed here before it is used.</Nothing> },
             { key: 'cases', label: <>Cases{n(d.running)}</>, children: <Cases definitionId={id} latest={detail.published?.version ?? null} /> },
             { key: 'versions', label: 'Versions', children: <Versions detail={detail} onView={(v) => { setViewing(v); setTab('steps'); }} /> },
-          ]} />
+          ]} /></section>
           <StepPanel state={panel} onClose={() => { setPanel(null); if (params.get('step')) setParams((p) => { const next = new URLSearchParams(p); next.delete('step'); return next; }, { replace: true }); }} />
           <ReviewDialogs review={review} running={d.running} />
         </EditorContext.Provider>
