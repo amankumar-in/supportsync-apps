@@ -176,7 +176,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   // One button asks the payer: where the card over the page already offers it, the head does not offer it again.
   const asked = Boolean(!change && canRun && (bad || (current.length > 0 && !card && unsure)));
   const also: Array<Situation | false> = [
-    ...(several ? changes : []).map((c, i): Situation => ({ tone: c.urgent ? 'bad' : 'warn', title: `Coverage change to decide: ${changeName(c, all)}`, why: String(c.summary ?? '').split('\n')[0], action: <Link to={`/eligibility/changes/${c.id}`}><Button size="small" type={i === 0 ? 'primary' : 'default'}>Decide</Button></Link> })),
+    ...(several ? changes : []).map((c): Situation => ({ tone: c.urgent ? 'bad' : 'warn', title: `Coverage change to decide: ${changeName(c, all)}`, why: String(c.summary ?? '').split('\n')[0], action: <Link to={`/eligibility/changes/${c.id}`}><Button size="small">Decide</Button></Link> })),
     ...notActive.filter((c) => change || c !== bad).map((c): Situation => ({ tone: 'bad', title: `${nameOf(c)}: not active at the check of ${formatDate(c.last_verified_on)}`, action: canRun && <Button size="small" loading={runner.busyId === c.id} onClick={() => void runner.check(c)}>Check again</Button> })),
     ...unsureAll.filter((x) => x !== unsure || change || bad || card).map(({ c, k }): Situation => ({ tone: 'warn', title: `${nameOf(c)} did not confirm the coverage at the check of ${formatDate(tried(k))}` })),
     due.length > 0 && { tone: 'warn', title: due.some((c) => c.last_verified_on) ? `${named} needs a new check` : `${named} was never checked` },

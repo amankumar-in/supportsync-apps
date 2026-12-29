@@ -81,11 +81,17 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
     return code || r.charge_label || 'Service';
   };
   const claimOf = (r: Charge) => (r.claim_id ? all.find((c) => c.id === r.claim_id) : undefined);
+  // A charge can be held for several reasons at once, and a task can ask for any one of them: all of them are said here. "Other" alone takes its words from the detail.
+  const holdWhy = (r: Charge): string[] => {
+    const many = (r as Charge & { hold_reasons?: string[] | null }).hold_reasons; const keys = [...new Set([r.hold_reason, ...(many ?? [])])].filter((k): k is string => Boolean(k));
+    const named = keys.filter((k) => k !== 'other' || keys.length === 1).map((k) => (k === 'other' && r.hold_detail ? r.hold_detail.split(/\.\s+/)[0]! : pick('hold_reason', k)));
+    return named.filter((w) => w && w !== 'None').map((w) => w.replace(/\.$/, ''));
+  };
   const stand = (r: Charge): { state: State; words: string; why?: string } => {
     const c = claimOf(r);
     if (r.status === 'denied' || (c && notPaid(c))) return { state: 'not_paid', words: c?.status === 'rejected' ? 'Rejected' : 'Not paid' };
     if (r.status === 'paid') return { state: 'paid', words: c?.paid_on ? `Paid ${short(c.paid_on)}` : 'Paid' };
-    if (r.status === 'held') { const why = r.hold_reason === 'other' && r.hold_detail ? r.hold_detail.split(/\.\s+/)[0] : pick('hold_reason', r.hold_reason); return { state: 'waiting', words: 'On hold', why: why && why !== 'None' ? why : undefined }; }
+    if (r.status === 'held') { const [why, ...more] = holdWhy(r); return { state: 'waiting', words: 'On hold', why: why && more.length ? `${why} and ${more.length} more` : why }; }
     if (r.status === 'non_billable' || r.status === 'written_off') return { state: 'other', words: pick('line_status', r.status) };
     if (r.status === 'encounter_only') return { state: 'other', words: 'Report only' };
     if (c?.submitted_at) return { state: 'waiting', words: `Sent ${short(c.submitted_at)}` };
@@ -121,17 +127,17 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const onHold = (lines.data ?? []).filter((r) => r.status === 'held' && !(r as { voided_at?: unknown }).voided_at).map((r) => ({ r, s: stand(r) })); const held = onHold[0];
   // What is on hold was never billed, so it stands apart from the billed total; a charge without a code or a price has no amount yet.
   const priced = onHold.filter((x) => x.r.charge !== null); const heldSum = priced.reduce((n, x) => n + Number(x.r.charge), 0); const unpriced = onHold.length - priced.length;
-  const reasons = [...onHold.reduce((m, x) => (x.s.why ? m.set(x.s.why, (m.get(x.s.why) ?? 0) + 1) : m), new Map<string, number>())];
+  const reasons = [...onHold.reduce((m, x) => { for (const w of holdWhy(x.r)) m.set(w, (m.get(w) ?? 0) + 1); return m; }, new Map<string, number>())];
   const shareOfCost = onHold.some(({ r }) => { const row = r as Charge & { hold_reasons?: string[] | null }; return row.hold_reason === 'share_of_cost_unmet' || Boolean(row.hold_reasons?.includes('share_of_cost_unmet')); });
   const problem = bad ? {
     title: bad.status === 'rejected' ? `${label(bad, 'payer_id', 'The plan')} did not take in the claim for ${short(bad.service_from)}` : `${label(bad, 'payer_id', 'The plan')} did not pay for ${badWhat} ${short(bad.service_from)}`,
     why: [reason && reason.replace(/\.?$/, '.'), work?.deadline && `It can be corrected until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || 'Open the claim to see why.', amount: seeMoney && (bad.balance ?? bad.total_charge) !== null ? sum$(bad.balance ?? bad.total_charge) : null,
     act: can('billing.correct') ? <Button type="primary" onClick={() => setCorrecting(bad.id)}>Correct claim</Button> : <Link to={paths.claim(bad.id)}><Button type="primary">Open the claim</Button></Link>,
   } : onHold.length > 1 ? {
-    title: `${onHold.length} charges are on hold`, why: [reasons.length ? `${reasons.map(([w, n]) => `${w.replace(/\.$/, '')} (${n})`).join(', ')}.` : '', 'They can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney && priced.length && !(total > 0) ? sum$(heldSum) : null,
+    title: `${onHold.length} charges are on hold`, why: [reasons.length ? `${reasons.map(([w, n]) => `${w} (${n})`).join(', ')}.` : '', 'They can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney && priced.length && !(total > 0) ? sum$(heldSum) : null,
     act: <Link to={`${paths.charges}?tab=held&member=${id}`}><Button type="primary">Open the charges</Button></Link>,
   } : held ? {
-    title: `${serviceWords(held.r)} on ${short(held.r.service_date)} is on hold`, why: [held.s.why?.replace(/\.?$/, '.'), 'It can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney && held.r.charge !== null ? sum$(held.r.charge) : null,
+    title: `${serviceWords(held.r)} on ${short(held.r.service_date)} is on hold`, why: [holdWhy(held.r).length ? `${holdWhy(held.r).join(', ')}.` : '', 'It can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney && held.r.charge !== null ? sum$(held.r.charge) : null,
     act: <Link to={`${paths.charges}?tab=all&charge=${held.r.id}`}><Button type="primary">Open the charge</Button></Link>,
   } : null;
 

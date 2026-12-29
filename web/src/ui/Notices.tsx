@@ -37,7 +37,10 @@ export function Notices() {
     place.current!.append(host);
     // Bars that stay at the top of a page stand below the line, however high it is.
     const root = document.documentElement; const watch = new ResizeObserver(() => root.style.setProperty('--ss-notices', `${host.offsetHeight}px`)); watch.observe(host);
-    return () => { watch.disconnect(); root.style.removeProperty('--ss-notices'); host.remove(); };
+    // The line stays under the top bar as high as the bar really is: a page that has the whole phone has no bar, and the line then stays at the very top.
+    const bar = place.current!.closest('.fr-body')?.querySelector<HTMLElement>(':scope > .fr-top');
+    const barWatch = new ResizeObserver(() => root.style.setProperty('--ss-bar-shown', `${bar!.offsetHeight}px`)); if (bar) barWatch.observe(bar);
+    return () => { watch.disconnect(); barWatch.disconnect(); root.style.removeProperty('--ss-notices'); root.style.removeProperty('--ss-bar-shown'); host.remove(); };
   }, []);
   return <div ref={place} className="ss-notices-place" />;
 }

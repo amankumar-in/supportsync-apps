@@ -64,7 +64,7 @@
 .ss-content { --ss-top: calc(var(--ss-bar) + var(--ss-notices, 0px)); } /* own: the frame measures what stands in it, so these follow it */
 .ss-refused { display: flex; gap: var(--ss-8); align-items: flex-start; margin-block: var(--ss-12); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ant-color-error-border); border-radius: var(--ss-radius); background: var(--ant-color-error-bg); color: var(--ss-ink); }
 .ant-drawer-section .ss-refused-place { padding-inline: var(--ss-12); }
-.ss-notices-place { position: sticky; top: var(--ss-bar); z-index: var(--ss-layer-99); flex: none; }
+.ss-notices-place { position: sticky; top: var(--ss-bar-shown, var(--ss-bar)); z-index: var(--ss-layer-99); flex: none; }
 body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: var(--ss-layer-2050); }
 /* The button that leads to what is missing stays within reach over an open form. */
 .ss-notices-place:has(.ss-fix) { z-index: var(--ss-layer-1100); }

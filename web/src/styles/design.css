@@ -1172,6 +1172,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-notice li > div:first-of-type { min-width: 0; overflow-wrap: anywhere; color: var(--ant-color-text-secondary); }
 .pg-notice b { margin-inline-end: var(--ss-8); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
 .pg-notice-do { display: flex; flex: none; flex-wrap: wrap; gap: var(--ss-8); }
+@media (min-width: 601px) { .pg-notice-do { margin-inline-start: auto; } } /* what to do stands at the right, also beside short words */
 .pg-notice-more { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-touch); margin-inline-start: 28px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
 .pg-notice-details { margin: 0 0 var(--ss-4) 28px; overflow-wrap: anywhere; font-size: var(--ss-text-small); }
 /* On a phone what a line offers stands under its words, on their left edge. */
