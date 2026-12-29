@@ -123,7 +123,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-row-end { flex: none; max-width: 45%; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; text-align: end; }
 .cd-row-end.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .cd-go { flex: none; color: var(--ant-color-text-quaternary); }
-.cd-tiles { display: grid; grid-template-columns: var(--ss-cols-fill-wide); gap: var(--ss-12); list-style: none; margin: 0; padding: 0; }
+.cd-tiles { display: grid; align-items: start; grid-template-columns: var(--ss-cols-fill-wide); gap: var(--ss-12); list-style: none; margin: 0; padding: 0; }
 .cd-tiles > li { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; justify-content: space-between; gap: var(--ss-8) var(--ss-12); min-width: 0; padding: var(--ss-12) var(--ss-16); }
 .cd-tiles > li.is-open { border-style: dashed; border-color: var(--ss-edge); }
 .cd-tiles > li.is-warn { border-style: solid; border-color: var(--ss-warn); background: var(--ss-warn-bg); }

@@ -7,15 +7,15 @@ import { memberAddress, type MemberPlace } from '../../lib/member-places';
 import { ActionMenu } from '../../ui/ActionMenu';
 import { useCase } from './case';
 
-export function AddMenu({ member, name, on, children }: { /** The button that opens it. */ children: ReactElement<{ onClick?: () => void }>; member: RecordRow; /** What the member is called. */ name: string; on: (what: 'contact' | 'task' | 'sticky' | 'stay') => void }) {
+export function AddMenu({ member, name, on, children }: { /** The button that opens it. */ children: ReactElement<{ onClick?: () => void }>; member: RecordRow; /** What the member is called. */ name: string; on: (what: 'contact' | 'task' | 'sticky' | 'stay' | 'message' | 'visit' | 'allergy' | 'vitals' | 'medicine') => void }) {
   const { can } = useMeta(); const ep = useCase(member.id).data?.episode; const id = String(member.id); const about = `member=${id}${ep ? `&episode=${ep.id}` : ''}`;
   const at = (place: MemberPlace, what: string) => `${memberAddress(id, place)}&add=${what}`;
   return (
     <ActionMenu title={`Add for ${name}`} ask={`What do you want to do with ${name}?`} groups={[
       { title: 'Talk', items: [
         can('outreach_attempt.create') && { key: 'contact', icon: 'note', label: 'Log a call or contact', words: 'outreach attempt reached voicemail text email', run: () => on('contact') },
-        can('conversation.view') && { key: 'message', icon: 'chat', label: 'Send a message', words: 'text sms email write', to: at('messages', 'message') },
-        can('calendar_event.create') && { key: 'visit', icon: 'calendar', label: 'Book visit', words: 'appointment schedule home video', to: at('visits', 'visit') },
+        can('conversation.view') && { key: 'message', icon: 'chat', label: 'Send a message', words: 'text sms email write', run: () => on('message') },
+        can('calendar_event.create') && { key: 'visit', icon: 'calendar', label: 'Book visit', words: 'appointment schedule home video', run: () => on('visit') },
       ] },
       { title: 'Write', items: [
         can('note.create') && { key: 'note', icon: 'edit', label: 'Write note', words: 'progress service soap', to: `/notes/new?${about}` },
@@ -26,11 +26,11 @@ export function AddMenu({ member, name, on, children }: { /** The button that op
       ] },
       { title: 'Health and coverage', items: [
         can('diagnosis.create') && { key: 'condition', icon: 'heart', label: 'Add a condition', words: 'diagnosis problem icd illness', to: at('health', 'condition') },
-        can('allergy.create') && { key: 'allergy', icon: 'warning', label: 'Add an allergy', words: 'reaction', to: at('health', 'allergy') },
-        can('vital_sign.create') && { key: 'vitals', icon: 'vitals', label: 'Add vital signs', words: 'blood pressure weight temperature pulse', to: at('health', 'vitals') },
+        can('allergy.create') && { key: 'allergy', icon: 'warning', label: 'Add an allergy', words: 'reaction', run: () => on('allergy') },
+        can('vital_sign.create') && { key: 'vitals', icon: 'vitals', label: 'Add vital signs', words: 'blood pressure weight temperature pulse', run: () => on('vitals') },
         can('immunization.create') && { key: 'vaccine', icon: 'vaccine', label: 'Add a vaccine', words: 'immunization shot', to: at('health', 'vaccine') },
         can('transition_event.create') && { key: 'stay', icon: 'swap', label: 'Record a hospital stay', words: 'transition discharge emergency admission', run: () => on('stay') },
-        can('medication.create') && { key: 'medicine', icon: 'pill', label: 'Add a medicine', words: 'medication drug prescription', to: at('medicines', 'medicine') },
+        can('medication.create') && { key: 'medicine', icon: 'pill', label: 'Add a medicine', words: 'medication drug prescription', run: () => on('medicine') },
         can('clinical_order.create') && { key: 'order', icon: 'flask', label: 'Order a test', words: 'lab imaging result', to: at('orders', 'order') },
         can('coverage.create') && { key: 'coverage', icon: 'shield', label: 'Add coverage', words: 'insurance health plan medicare card', to: at('coverage', 'coverage') },
         can('authorization.create') && { key: 'authorization', icon: 'seal', label: 'Ask the plan for authorization', words: 'approval permission request', to: at('authorization', 'authorization') },

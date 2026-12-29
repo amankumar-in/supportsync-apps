@@ -29,6 +29,8 @@ import { PlaceHelp } from '../help/PlaceHelp';
 import type { RecordTop } from '../registry';
 import { AddMenu } from './AddMenu';
 import { useCase } from './case';
+import { BookHere, visitDraft } from '../calendar/BookHere';
+import { WriteHere } from '../messaging/WriteHere';
 import { MemberPhoto, StickyDialog, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
 import { ageWords, formatClockTime, harms, holdWays, KeptMember, reachRules, recorded, saidName, TALK, yearsOld } from './Head';
@@ -65,7 +67,7 @@ function useStanding(member: RecordRow): string | null {
 
 const Sign = ({ icon, off }: { icon: IconName; off?: boolean }) => <span className={off ? 'mt-sign is-off' : 'mt-sign'}><Icon name={icon} size={20} /></span>;
 /** The phone calls and the bubble writes. Where one of them may do harm its sign is struck through and says why; what to know before a call stands beside the number, once. */
-function Reach({ member, name }: { member: RecordRow; name: string }) {
+function Reach({ member, name, onWrite }: { member: RecordRow; name: string; onWrite: () => void }) {
   const { option, can } = useMeta(); const id = String(member.id); const phone = useSize() === 'phone'; const crisis = useOpenCrisis(id).data?.crisis; const { dial, safe } = dialOf(member); const speaks = useSpeaks(member);
   const notes = phoneNotes(member, 'phone'); const never = !safe && notes.includes('Do not call'); const hidden = Boolean(member._masked?.includes('phone')); const tel = dial ? `tel:${dial.replace(/[^\d+]/g, '')}` : undefined;
   const best = [member.preferred_contact ? `by ${option('contact_method', member.preferred_contact)?.label.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ');
@@ -81,7 +83,7 @@ function Reach({ member, name }: { member: RecordRow; name: string }) {
   const quiet = typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' ? `No messages from ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}.` : null;
   const write = !can('conversation.view') ? null : noText
     ? <Drop end title={noText} done="Close" content={<div className="mt-know">{quiet && <p>{quiet}</p>}<Link to={memberAddress(id, 'messages')}>Open the messages so far</Link></div>}><Button shape="circle" icon={<Sign icon="chat" off />} aria-label={`Message: ${noText}`} /></Drop>
-    : <Link to={`${memberAddress(id, 'messages')}&add=message`} className="ant-btn ant-btn-default ant-btn-circle ant-btn-icon-only" aria-label={`Write to ${name}`} title={`Write to ${name}`}><Sign icon="chat" /></Link>;
+    : <Button shape="circle" icon={<Sign icon="chat" />} aria-label={`Write to ${name}`} title={`Write to ${name}`} onClick={onWrite} />;
   return <>{call}{write}</>;
 }
 
@@ -130,7 +132,7 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
   useEffect(() => { named(pathname, name); }, [pathname, name]);
   // Links and tasks open the log with ?contact=1 and the search with ?find=<words>, also while the member already stands open.
   const [asked, setAsked] = useSearchParams(); const drop = (key: string) => setAsked((was) => { const next = new URLSearchParams(was); next.delete(key); return next; }, { replace: true });
-  const [own, setOwn] = useState<null | 'contact' | 'task' | 'sticky' | 'stay'>(null); const add = asked.get('add'); const open = own ?? (asked.get('contact') === '1' || add === 'contact' ? 'contact' : add === 'task' && asked.get('tab') !== 'tasks' ? 'task' : null); const find = asked.get('find');
+  const [own, setOwn] = useState<null | 'contact' | 'task' | 'sticky' | 'stay' | 'message' | 'visit' | 'allergy' | 'vitals' | 'medicine'>(null); const add = asked.get('add'); const open = own ?? (asked.get('contact') === '1' || add === 'contact' ? 'contact' : add === 'task' && asked.get('tab') !== 'tasks' ? 'task' : null); const find = asked.get('find');
   const close = () => { setOwn(null); for (const k of ['contact', 'add']) if (asked.has(k)) drop(k); }; const done = () => { close(); void client.invalidateQueries({ queryKey: ['case', member.id] }); }; const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
   const adds = (sign?: boolean) => <AddMenu member={member} name={first} on={setOwn}><Button shape={sign ? 'circle' : undefined} className="mt-add" icon={<Icon name="plus" size={sign ? 20 : 16} />} aria-label={`Add for ${first}`}>{sign ? undefined : 'Add'}</Button></AddMenu>;
   const sheet = <WhoSheet member={member} at={at} name={name} onClose={() => at.onSheet(null)} />;
@@ -147,7 +149,7 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
             : <Popover trigger="click" placement="bottomLeft" open={who} onOpenChange={(on) => at.onSheet(on ? 'who' : null)} content={sheet}>{words}</Popover>}
         </div>
         {!phone && (standing || warn) && <div className="mt-says">{standing && <span>{standing}</span>}{warn}</div>}
-        <div className="mt-do"><Reach member={member} name={first} />{adds(phone)}</div>
+        <div className="mt-do"><Reach member={member} name={first} onWrite={() => setOwn('message')} />{adds(phone)}</div>
       </header>
       {phone && <div className="mt-at"><button type="button" aria-haspopup="dialog" aria-expanded={at.sheet === 'list'} onClick={() => at.onSheet('list')}><Icon name="grid" size={20} />{MENU}</button></div>}
       {phone && (standing || warn) && <div className="mt-says">{standing && <span>{standing}</span>}{warn}</div>}
@@ -157,6 +159,11 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
       {open === 'task' && <RecordForm object="task" open defaults={{ ...base, status: 'open' }} title="New task" onClose={close} onSaved={done} />}
       {open === 'stay' && <RecordForm object="transition_event" open defaults={{ member_id: member.id }} title="Record a hospital stay" onClose={close} onSaved={done} />}
       {open === 'sticky' && <StickyDialog memberId={id} onClose={close} />}
+      {open === 'allergy' && <RecordForm object="allergy" open title="Add allergy" defaults={{ member_id: member.id, status: 'active' }} onClose={close} onSaved={done} />}
+      {open === 'vitals' && <RecordForm object="vital_sign" open title="Add vital signs" defaults={{ member_id: member.id, taken_at: new Date().toISOString() }} onClose={close} onSaved={done} />}
+      {open === 'medicine' && <RecordForm object="medication" open title="Add medicine" defaults={{ member_id: member.id, status: 'active' }} onClose={close} onSaved={done} />}
+      {open === 'visit' && <BookHere draft={visitDraft(member, ep?.id)} onDone={close} />}
+      {open === 'message' && <WriteHere member={member} name={name} onClose={close} />}
     </>
   );
 }
