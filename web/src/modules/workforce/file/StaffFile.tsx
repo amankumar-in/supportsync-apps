@@ -108,7 +108,7 @@ export function NameClinical({ file: f, onClose }: { file: StaffFileData; onClos
   const q = useQuery({ queryKey: ['workforce', 'supervision'], queryFn: () => api<{ supervisors: Array<{ user_id: string; name: string }> }>('/api/workforce/supervision') });
   const options = (q.data?.supervisors ?? []).filter((s) => s.user_id !== f.person.user_id && s.user_id !== f.clinical?.user_id).map((s) => ({ value: s.user_id, label: s.name }));
   return (
-    <Ask title={f.clinical ? `Change the clinical supervisor of ${f.person.name}` : `Clinical supervisor of ${f.person.name}`} ok="Save supervisor" done="Clinical supervisor saved" onClose={onClose} initial={{ start_on: f.today }}
+    <Ask title={f.clinical ? 'Change clinical supervisor' : 'Name clinical supervisor'} ok="Save supervisor" done="Clinical supervisor saved" onClose={onClose} initial={{ start_on: f.today }}
       run={(v) => act('change_supervisor_of_record', { supervisee_id: f.person.user_id, supervisor_id: v.supervisor_id, kind: 'new', start_on: v.start_on, reason: v.reason })}>
       <Form.Item name="supervisor_id" label="Clinical supervisor" rules={[{ required: true, message: 'Clinical supervisor is required.' }]}><Select loading={q.isLoading} options={options} showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} placeholder="Select" notFoundContent="Nobody has this right yet. Open a person’s file and choose Make clinical supervisor." /></Form.Item>
       <Form.Item name="start_on" label="From" rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>

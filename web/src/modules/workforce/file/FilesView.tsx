@@ -38,7 +38,7 @@ export function Files() {
                 return phone ? <span>{what} · {how}</span> : <span className="l-min0">{what}<span className="l-block l-quiet l-small">{how}</span></span>;
               } },
               { title: 'Direct supervisor', key: 'd', sorter: (a, b) => String(a.direct?.name ?? '').localeCompare(String(b.direct?.name ?? '')), render: (_, f) => (f.direct ? fullName(f.direct) : '') },
-              { title: 'Clinical supervisor', key: 'c', align: 'left', sorter: (a, b) => String(a.clinical?.name ?? '').localeCompare(String(b.clinical?.name ?? '')), render: (_, f) => (f.clinical ? fullName(f.clinical) : '') },
+              { title: 'Clinical supervisor', key: 'c', render: (_, f) => (f.clinical ? fullName(f.clinical) : '') },
             ]} />
         </>
       )}
