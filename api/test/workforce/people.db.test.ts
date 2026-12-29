@@ -154,7 +154,7 @@ describe.skipIf(!url)('workforce: people', () => {
 
   it('logs supervision hours, and only the supervisor of record approves a week', async () => {
     const samProfile = (await people.directory(admin)).people.find((p) => p.name === 'Sam Supervisor')!;
-    await engine.updateRecord(admin, 'staff_profile', samProfile.profile_id!, { can_supervise: true });
+    await engine.updateRecord(admin, 'staff_profile', samProfile.profile_id!, { can_supervise: true }, { system: true });
     await engine.createRecord(admin, 'supervision_assignment', { supervisee_id: tia.user.id, supervisor_id: sam.user.id, supervisee_type: 'mft_trainee', is_primary: true, start_date: plus(-60) });
     await engine.createRecord(tia, 'supervision_hours', { user_id: tia.user.id, date: today, category: 'direct_client', hours: 6 });
     await engine.createRecord(tia, 'supervision_hours', { user_id: tia.user.id, date: today, category: 'individual_supervision', hours: 1, supervisor_id: sam.user.id });
@@ -192,7 +192,7 @@ describe.skipIf(!url)('workforce: people', () => {
     // What waits for the supervisor goes to the substitute, back when the period is over, and nobody else may take it.
     const item = await engine.createRecord(admin, 'review_item', { type: 'other', object: 'note', record_id: short.id, summary: 'ZZTEST', requested_by: tia.user.id, requested_at: new Date().toISOString(), reviewer_id: sam.user.id, status: 'pending' }, { system: true }); const reviewer = async () => (await db.query<{ reviewer_id: string }>(`select reviewer_id from o_review_item where id = $1`, [item.id]))[0]!.reviewer_id;
     expect((await error(() => clinical.reassignReview(sam, item.id, admin.user.id))).message).toMatch(/supervisor of record/);
-    await engine.updateRecord(admin, 'staff_profile', (await people.directory(admin)).people.find((p) => p.user_id === admin.user.id)!.profile_id!, { can_supervise: true });
+    await engine.updateRecord(admin, 'staff_profile', (await people.directory(admin)).people.find((p) => p.user_id === admin.user.id)!.profile_id!, { can_supervise: true }, { system: true });
     await expect(runAction(admin, 'change_supervisor_of_record', { supervisee_id: tia.user.id, supervisor_id: admin.user.id, kind: 'substitute', start_on: today, reason: 'ZZTEST leave' })).rejects.toThrow(/End date/);
     expect(await runAction(admin, 'change_supervisor_of_record', { supervisee_id: tia.user.id, supervisor_id: admin.user.id, kind: 'substitute', start_on: today, end_on: plus(3), reason: 'ZZTEST leave' })).toMatchObject({ moved: 1 }); expect(await reviewer()).toBe(admin.user.id);
     expect(await sup.moveWaiting(admin.agency.id, plus(4))).toBe(1); expect(await reviewer()).toBe(sam.user.id);

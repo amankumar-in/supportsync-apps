@@ -88,6 +88,29 @@ async function operatorOf(request: FastifyRequest, key?: string): Promise<Operat
   return operator;
 }
 
+export interface Access { role: string; keys: string[]; scope_agency_id: string | null; ends_on: string | null }
+/** What an Operator holds now, or null for somebody who is none. */
+export async function accessOf(userId: string): Promise<Access | null> {
+  const [row] = await query<Access>(`select a.role, coalesce(o.keys, '{}') as keys, o.scope_agency_id, o.ends_on::text from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.user_id = $1`, [userId]);
+  return row ?? null;
+}
+/**
+ * Nobody gives out access they do not have themselves. What somebody already holds may stay or be taken away, but reaching more agencies
+ * or lasting longer counts as giving all of it again. Precedents: Google Cloud IAM and AWS permission boundaries refuse the same.
+ */
+export function assertMayGive(by: Pick<Operator, 'role' | 'can'>, next: Access, had: Access | null): void {
+  if (by.role === 'admin') return;
+  if (next.role === 'admin') throw forbidden('Only an administrator can give administrator access.');
+  const wider = !had || Boolean(had.scope_agency_id && had.scope_agency_id !== next.scope_agency_id) || Boolean(had.ends_on && (!next.ends_on || next.ends_on > had.ends_on));
+  const lacks = next.keys.filter((k) => !by.can(k) && (wider || !had!.keys.includes(k)));
+  if (lacks.length) throw forbidden(`You can only give permissions that you have yourself. You do not have: ${lacks.map((k) => OPERATOR_KEYS[k] ?? k).join('; ')}.`);
+}
+/** A link that opens somebody's account is handed only to an Operator who holds everything that account opens in the console. */
+export async function assertMayOpen(by: Pick<Operator, 'role' | 'can'>, userId: string): Promise<void> {
+  const them = await accessOf(userId); if (!them || by.role === 'admin') return;
+  if (them.role === 'admin' || them.keys.some((k) => !by.can(k))) throw forbidden('This person has access in the console that you do not have. Ask an administrator to send the link.');
+}
+
 /** A contractor Operator scoped to one agency may only work on that agency. */
 export function assertAgencyScope(operator: Operator, agencyId: string): void {
   if (operator.scopeAgencyId && operator.scopeAgencyId !== agencyId) throw forbidden('Your Operator account is limited to one agency, and this is a different one.');

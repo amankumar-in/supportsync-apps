@@ -21,7 +21,7 @@ interface Invitation { url: string; code: string | null }
 type PaperKind = 'training' | 'confidentiality' | 'subcontractor';
 
 export function OperatorsPage() {
-  const query = useConsole<{ keys: Record<string, string>; ownPapers: boolean; operators: Op[] }>(['operators'], '/api/console/operators');
+  const query = useConsole<{ keys: Record<string, string>; mayGive: string[]; ownPapers: boolean; operators: Op[] }>(['operators'], '/api/console/operators');
   const [params, setParams] = useSearchParams(); const [adding, setAdding] = useState(false); const team = useTeam(!useOperator().data?.scopeAgencyId).data;
   const setOpen = (o: Op | 'new' | null) => { setAdding(o === 'new'); setParams(o && o !== 'new' ? { id: o.user_id } : {}, { replace: true }); };
   const { modal, message } = App.useApp();
@@ -38,7 +38,7 @@ export function OperatorsPage() {
     <Page>
       <PageHead title="Operators" actions={<Space wrap>{browserSupportsWebAuthn() && <Button onClick={() => void addPasskey()}>Add my passkey</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add Operator</Button></Space>} />
       <QueryState query={query}>
-        {({ operators, keys, ownPapers }) => { const open = adding ? 'new' : operators.find((o) => o.user_id === params.get('id')); return (
+        {({ operators, keys, mayGive, ownPapers }) => { const open = adding ? 'new' : operators.find((o) => o.user_id === params.get('id')); return (
           <>
             <DataTable<Op> cards={['Role', 'Access', 'Two-step verification', 'Agencies', 'End date']} rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
               { title: 'Name', render: (_, o) => <><strong>{o.name}</strong><br /><Typography.Text type="secondary">{o.email}</Typography.Text>{o.invited && <div><Tag tone="warn">Invited</Tag></div>}</> }, { title: 'Title', dataIndex: 'title' },
@@ -46,7 +46,7 @@ export function OperatorsPage() {
               { title: 'Access', render: (_, o) => (o.role === 'admin' ? <Tag tone="info">Administrator</Tag> : `${o.keys.length} of ${Object.keys(keys).length} permissions`) },
               { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-step verification', render: (_, o) => <Tag tone={o.passkeys || o.two_factor ? 'good' : 'warn'}>{o.passkeys ? 'Passkey' : o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'Training and agreements', render: (_, o) => (o.trained_on && o.confidentiality_on && (!o.contractor || o.subcontractor_on) ? <>Trained {formatDate(o.trained_on)}{o.papers_self && ', recorded by themselves'}</> : <Tag tone="warn">Incomplete</Tag>) }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },
             ]} />
-            {open && <OperatorDrawer key={open === 'new' ? 'new' : open.user_id} value={open === 'new' ? null : open} keys={keys} ownPapers={ownPapers} onClose={() => setOpen(null)} />}
+            {open && <OperatorDrawer key={open === 'new' ? 'new' : open.user_id} value={open === 'new' ? null : open} keys={keys} mayGive={mayGive} ownPapers={ownPapers} onClose={() => setOpen(null)} />}
           </>
         ); }}
       </QueryState>
@@ -54,7 +54,7 @@ export function OperatorsPage() {
   );
 }
 
-function OperatorDrawer({ value, keys, ownPapers, onClose }: { value: Op | null; keys: Record<string, string>; /** Nobody else can record this person's training and agreements. */ ownPapers: boolean; onClose: () => void }) {
+function OperatorDrawer({ value, keys, mayGive, ownPapers, onClose }: { value: Op | null; keys: Record<string, string>; /** The permissions the person here holds: nobody gives out more. */ mayGive: string[]; /** Nobody else can record this person's training and agreements. */ ownPapers: boolean; onClose: () => void }) {
   const [form] = Form.useForm();
   const { modal, message } = App.useApp();
   const [invitation, setInvitation] = useState<Invitation | null>(null);
@@ -63,7 +63,8 @@ function OperatorDrawer({ value, keys, ownPapers, onClose }: { value: Op | null;
   const { save, busy, problem, clear } = useSave();
   const team = useTeam(!me?.scopeAgencyId).data; const given = team?.operators.find((x) => x.user_id === value?.user_id)?.role_key ?? null;
   // A role only fills in the permissions, which can still be changed one by one.
-  const fill = (key: string | undefined) => { const r = team?.roles.find((x) => x.key === key); if (r) form.setFieldsValue({ role: r.admin ? 'admin' : 'operator', keys: r.admin ? form.getFieldValue('keys') : r.keys }); };
+  const canGive = (k: string) => mayGive.includes(k) || Boolean(value?.keys.includes(k)); const limited = Object.keys(keys).some((k) => !canGive(k));
+  const fill = (key: string | undefined) => { const r = team?.roles.find((x) => x.key === key); if (r) form.setFieldsValue({ role: r.admin ? 'admin' : 'operator', keys: r.admin ? form.getFieldValue('keys') : r.keys.filter(canGive) }); };
   const role = Form.useWatch('role', form) as string | undefined;
   const self = value?.user_id === me?.user.id;
   const papersClosed = self && !ownPapers;
@@ -103,7 +104,7 @@ function OperatorDrawer({ value, keys, ownPapers, onClose }: { value: Op | null;
           <Form.Item name="title" label="Title"><Input maxLength={120} /></Form.Item>
           {team && <Form.Item name="role_key" label="Role" initialValue={given ?? undefined}><Select allowClear placeholder="No role" showSearch={searchBox(team.roles.length)} onChange={fill} options={team.roles.map((r) => ({ value: r.key, label: r.name, disabled: r.admin && me?.role !== 'admin' }))} /></Form.Item>}
           <Form.Item name="role" label="Access" required><Radio.Group options={[{ value: 'operator', label: 'Selected permissions' }, { value: 'admin', label: 'Administrator', disabled: me?.role !== 'admin' }]} /></Form.Item>
-          {role !== 'admin' && <Form.Item name="keys" label="Permissions" required><Checkbox.Group className="pc-modules" options={Object.entries(keys).map(([v, label]) => ({ value: v, label }))} /></Form.Item>}
+          {role !== 'admin' && <Form.Item name="keys" label="Permissions" required extra={limited ? 'You can give only the permissions you have yourself.' : undefined}><Checkbox.Group className="pc-modules" options={Object.entries(keys).map(([v, label]) => ({ value: v, label, disabled: self || !canGive(v) }))} /></Form.Item>}
           <Form.Item name="scope_agency_id" label="Limit to one agency"><Select allowClear options={agencies.map((a) => ({ value: a.id, label: a.name }))} showSearch={{ optionFilterProp: 'label' }} placeholder="All agencies" /></Form.Item>
           <Form.Item name="ends_on" label="End date"><DayInput /></Form.Item>
         </ConfigProvider>

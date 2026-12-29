@@ -2,8 +2,9 @@
 // one page for each, with its parts as tabs.
 import { Stopped } from '../../platform/Stopped';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton } from 'antd';
 import { useCallback, useState } from 'react';
+import { PartTabs } from '../../platform/Views';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
@@ -23,17 +24,17 @@ export function ObjectsSetup() {
   const origin = useOrigin<ObjectDef>('record_types', (o) => o.key, 'shipped');
   const { meta } = useMeta(); const [search, setSearch] = useState(''); const own = (o: ObjectDef) => o.fields.filter((f) => f.custom).length;
   const rows = meta.objects.filter((o) => `${o.label} ${o.plural} ${o.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
-  return <Page>
+  return <Page cards parts>
     <Head title="Object manager" tab="Object manager" />
-    <div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search record types" aria-label="Search record types" className="ss-list-search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-    <DataTable<ObjectDef> opens={{ to: (o) => `/setup/objects/${o.key}` }} rowKey="key" dataSource={rows} pagination={false} cards={['Area', 'Fields']} locale={{ emptyText: 'No record types' }} columns={[
+    <section className="pg-sheet"><div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search record types" aria-label="Search record types" className="ss-list-search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+    <DataTable<ObjectDef> className="pg-rows" opens={{ to: (o) => `/setup/objects/${o.key}` }} rowKey="key" dataSource={rows} pagination={false} cards={['Area', 'Fields']} locale={{ emptyText: 'No record types' }} columns={[
       { title: 'Record type', key: 'plural', sorter: (a, b) => a.plural.localeCompare(b.plural), render: (_, o) => <Link className="ss-row-link" to={`/setup/objects/${o.key}`}>{o.plural}</Link> },
       { title: 'Area', key: 'group', filters: GROUPS.map((g) => ({ text: g.label, value: g.key })), onFilter: (value, o) => o.group === value, render: (_, o) => GROUPS.find((x) => x.key === o.group)?.label ?? '' },
-      { title: 'Description', dataIndex: 'description', ellipsis: true },
+      { title: 'Description', dataIndex: 'description', render: (v: string | null) => v && <span className="l-clamp">{v}</span> },
       { title: 'Fields', key: 'fields', align: 'right', render: (_, o) => o.fields.length },
-      { title: 'Custom fields', key: 'own', align: 'right', sorter: (a, b) => own(a) - own(b), render: (_, o) => own(o) || '' },
+      ...(rows.some(own) ? [{ title: 'Custom fields', key: 'own', align: 'right' as const, sorter: (a: ObjectDef, b: ObjectDef) => own(a) - own(b), render: (_: unknown, o: ObjectDef) => own(o) || '' }] : []),
       ...origin,
-    ]} />
+    ]} /></section>
   </Page>;
 }
 
@@ -43,11 +44,11 @@ export function ObjectSetup() {
   const type = useQuery({ queryKey: ['record-type', object], queryFn: () => act<RecordTypeData>('get_record_type', { object }) }); const fields = useQuery({ queryKey: ['record-fields', object], queryFn: () => act<FieldsData>('get_record_fields', { object }) });
   const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'fields'; const go = (key: string) => setParams(key === 'fields' ? {} : { tab: key }, { replace: true }); const d = type.data; const error = type.error ?? fields.error;
   if (error) return <Stopped error={error} to={{ path: '/setup/objects', label: 'Object manager' }} />;
-  if (!d || !fields.data) return <Page><Skeleton active /></Page>;
+  if (!d || !fields.data) return <Page cards parts><Skeleton active /></Page>;
   const reload = () => Promise.all([type.refetch(), fields.refetch()]);
-  return <Page>
+  return <Page cards parts>
     <Head title={d.now.plural} tab={`${d.standard.plural} setup`} back={{ to: '/setup/objects', label: 'Object manager' }} about={d.now.plural !== d.standard.plural ? `Standard label: ${d.standard.plural}` : undefined} actions={<><Link to={`/setup/history?q=${encodeURIComponent(d.standard.label)}`}><Button>History</Button></Link><Link to={`/o/${object}`}><Button>Open list</Button></Link></>} />
-    <Tabs activeKey={tab} destroyOnHidden onChange={(key) => { if (!dirty) go(key); else modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { setDirty(false); go(key); } }); }} items={[
+    <PartTabs activeKey={tab} destroyOnHidden onChange={(key) => { if (!dirty) go(key); else modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { setDirty(false); go(key); } }); }} items={[
       { key: 'fields', label: 'Fields', children: <FieldsTab object={object} /> },
       { key: 'layout', label: d.draft ? 'Page layout (draft)' : 'Page layout', children: <LayoutTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },
       { key: 'columns', label: 'List columns', children: <ColumnsTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },

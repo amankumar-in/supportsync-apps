@@ -1,7 +1,8 @@
 // The public form an agency links from its website, shows inside it or opens over it. No sign-in; nothing about the agency's records is exposed,
 // and nothing of another company is loaded.
 import { Calls } from '../ui/Calls';
-import { SupportNow } from '../ui/SupportNow';
+import { Icon } from '../ui/Icon';
+import { PublicFrame } from '../modules/calendar/public/PublicFrame';
 import { cameFrom } from '../lib/came-from';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, ConfigProvider, Form, Input, Skeleton } from 'antd';
@@ -35,8 +36,10 @@ export function PublicLeadFormPage() {
   const [done, setDone] = useState(false); const [reference, setReference] = useState<string | null>(null); const [problem, setProblem] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [before] = useState(() => remembered(token));
   // Worked out while the visitor is typing. One that ran out, or was used by a try that was refused, is replaced.
   const sum = useRef<ReturnType<typeof solving> | null>(null); useEffect(() => { if (data && !sum.current) sum.current = solving(data.challenge); }, [data]);
-  if (isLoading) return <main className="crm-public"><Skeleton active /></main>;
-  if (error || !data) return <main className="crm-public">{isMissing(error) ? <Nothing title={t.gone} /> : <Nothing title={t.notLoaded} action={<Button onClick={() => void refetch()}>{t.again}</Button>} />}</main>;
+  // Inside an agency's own website the form has no page of its own around it.
+  const embedded = window.self !== window.top;
+  if (isLoading) return <div className="calb"><Skeleton active /></div>;
+  if (error || !data) return <div className="calb">{isMissing(error) ? <Nothing title={t.gone} /> : <Nothing title={t.notLoaded} action={<Button onClick={() => void refetch()}>{t.again}</Button>} />}</div>;
   const questions = data.questions.filter((q) => !(q.once && before.includes(q.key)));
   const submit = async (values: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
@@ -54,13 +57,14 @@ export function PublicLeadFormPage() {
       if (fields.length) { form.setFields(fields.map((f) => ({ name: f.path, errors: [f.message] }))); form.scrollToField(fields[0]!.path); } else setProblem(e instanceof ApiError ? e.message : t.failed);
     } finally { setBusy(false); }
   };
+  // The first sentence is the heading; what follows it reads as ordinary words under it.
+  const [, said, rest] = /^(.*?[.!?])(?:\s+(.+))?$/s.exec((data.thanks || t.thanks).trim()) ?? [null, data.thanks || t.thanks, undefined];
   return (
     <ConfigProvider theme={buildTheme(data.primaryColor ?? undefined, false, false)} locale={data.kind === 'referral' && lang === 'es' ? spanish : undefined}>
-      <SupportNow lang={lang} />
-      <main className="crm-public">
-        <p>{data.agency}</p>
-        {data.kind === 'referral' && !done && <Button type="link" lang={lang === 'es' ? 'en' : 'es'} onClick={() => { form.setFields(Object.keys(form.getFieldsValue(true) as object).map((name) => ({ name, errors: [] }))); setParams((p) => { if (lang === 'es') p.delete('lang'); else p.set('lang', 'es'); return p; }, { replace: true }); }}>{t.other}</Button>}
-        {done ? <><h1 role="status">{data.thanks || t.thanks}</h1>{reference && <p>{t.number(reference)}</p>}</> : (
+      <PublicFrame agency={{ name: data.agency }} lang={lang} embedded={embedded} sheet="narrow"
+        tools={data.kind === 'referral' && !done ? <Button type="text" lang={lang === 'es' ? 'en' : 'es'} onClick={() => { form.setFields(Object.keys(form.getFieldsValue(true) as object).map((name) => ({ name, errors: [] }))); setParams((p) => { if (lang === 'es') p.delete('lang'); else p.set('lang', 'es'); return p; }, { replace: true }); }}>{t.other}</Button> : undefined}>
+      <div className="crm-public">
+        {done ? <div className="crm-done"><span className="pg-nothing-sign" aria-hidden><Icon name="ok" size={24} /></span><h1 role="status">{said}</h1>{rest && <p>{rest}</p>}{reference && <p>{t.number(reference)}</p>}</div> : (
           <>
             <h1>{data.heading && !(data.kind === 'referral' && lang === 'es') ? data.heading : data.kind === 'referral' ? t.referralHeading : 'Contact us'}</h1>
             {data.intro && <p className="crm-public-intro">{data.intro}</p>}
@@ -80,7 +84,8 @@ export function PublicLeadFormPage() {
             </Form>
           </>
         )}
-      </main>
+      </div>
+      </PublicFrame>
     </ConfigProvider>
   );
 }

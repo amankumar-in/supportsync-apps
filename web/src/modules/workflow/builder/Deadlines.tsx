@@ -88,15 +88,16 @@ export function Deadlines() {
         <span className="ss-toolbar-spacer" />
         {!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setOpen(fresh())}>Add deadline</Button>}
       </div>
-      <DataTable<ClockDef> opens={{ run: setOpen }} rowKey="key" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['rule', 'status']}
+      <DataTable<ClockDef> opens={{ run: setOpen }} rowKey="key" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['rule', 'source']}
         locale={{ emptyText: <Nothing title={term || only === 'open' ? 'No deadlines found' : 'No deadlines'} /> }}
         columns={[
-          { title: 'Deadline', key: 'name', render: (_, r) => <><b>{r.name}</b>{editor.lockedClocks.includes(r.key) && <> <Status tone="none">{r.label === 'PLAN' ? 'Locked by the plan' : 'Locked by law'}</Status></>}</> },
-          { title: 'When', key: 'rule', render: (_, r) => ruleWords(r, editor) },
-          { title: 'Source', key: 'source', render: (_, r) => (!r.confirmed || r.label === 'TV' ? 'Not confirmed' : r.label === 'LAW' ? 'Law or DHCS policy' : r.label === 'PLAN' ? 'Plan document' : 'Agency setting') },
+          { title: 'Deadline', key: 'name', render: (_, r) => <b>{r.name}</b> },
+          // How long it is, is what this list is read for: it is never put away. Without a length it says what the rule says.
+          { title: 'When', key: 'rule', className: 'ls-wide', render: (_, r) => (r.amount === null || r.amount === undefined || !r.unit ? r.text || ruleWords(r, editor) : ruleWords(r, editor)) },
+          // Only what is not confirmed carries a tag.
+          { title: 'Source', key: 'source', render: (_, r) => (!r.confirmed || r.label === 'TV' ? <Status tone="warn">Not confirmed</Status> : `${r.label === 'LAW' ? 'Law or DHCS policy' : r.label === 'PLAN' ? 'Plan document' : 'Agency setting'}${editor.lockedClocks.includes(r.key) ? ', locked' : ''}`) },
           { title: 'Responsible party', key: 'party', render: (_, r) => PARTIES.find((p) => p.value === (r.party ?? 'agency'))!.label },
           { title: 'Used by', key: 'used', render: (_, r) => (usedBy.get(r.key)?.length ? count(usedBy.get(r.key)!.length, 'step') : <span className="l-quiet l-plain">No step</span>) },
-          { title: 'Status', key: 'status', render: (_, r) => (r.confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>) },
         ]} />
       {open && <DeadlinePanel key={open.key || 'new'} clock={open} users={usedBy.get(open.key) ?? []} onClose={() => setOpen(null)} onRemove={() => remove(open)} />}
     </>

@@ -1,5 +1,5 @@
-// Staff › one person. Follows the BambooHR employee profile: who they are on the left, tabs for each part of their
-// record on the right. The first tab is their work in the product (cases, tasks, appointments, visits, notes), as the
+// Staff › one person. Follows the BambooHR employee profile: who they are with both supervisors on top, a tab for each part of their
+// record, their work facts at the side. HR starts with the staff file. The Work tab is their work in the product (cases, tasks, appointments, visits, notes), as the
 // Salesforce user record shows a person's open work, so a profile is the way in to everything assigned to them.
 import { filesItem, historyItem } from '../../../platform/FieldValue';
 import { Avatar, Button, Skeleton, Tabs, Typography } from 'antd';
@@ -9,19 +9,20 @@ import { formatDate, formatDateTime, formatPhone, initials } from '../../../lib/
 import { useMeta } from '../../../lib/meta';
 import { useRecord } from '../../../lib/records';
 import { RecordForm } from '../../../platform/RecordForm';
-import { RecordsCard } from '../../billing/RecordsCard';
 import { usePick } from './helpers';
-import { PersonalContact } from './PersonalContact';
+import { ClinicalRight, NameClinical, Openings, Override, StaffFile } from '../file/StaffFile';
+import { FileRest } from '../file/Rest';
+import { fullName, type Named, type StaffFileData } from '../file/model';
 import { Qualifications, type Credential, type Enrollment, type Screening } from './Qualifications';
 import { AccessTab } from './access';
 import { ClearanceCard } from './Clearance';
 import { Leaving, useOffboarding } from './Leaving';
 import { StartDialog } from './OnboardingPage';
 import { Hire, PlacementEnd } from '../supervision/Placement';
-import { StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
+import { STATUS, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
-import { MoreActions, Notice, Status } from '../../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Notice, Page, Side, Status } from '../../../ui/Page';
 
 interface Gate { allowed: boolean; message: string | null; enforced?: boolean }
 interface Profile {
@@ -49,7 +50,11 @@ interface Work {
   noteCounts: Record<string, number>;
 }
 
+/** Both supervisors stand beside each other under the name, by their full name, and each leads to their own page. */
+const boss = (label: string, who: Named | null) => <span className="l-min0">{label} {who ? <Link className="l-ink" to={`/workforce/staff/${who.user_id}`}><b>{fullName(who)}</b></Link> : <b>None</b>}</span>;
 const title = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
+/** An address too long for one line breaks after its @. */
+const splitAtAt = (address: string) => { const at = address.indexOf('@') + 1; return <>{address.slice(0, at)}<wbr />{address.slice(at)}</>; };
 
 export function StaffPage() {
   const { userId = '' } = useParams();
@@ -57,10 +62,10 @@ export function StaffPage() {
   const { can, meta } = useMeta();
   const refresh = useWorkforceRefresh();
   const pick = usePick();
-  const [editing, setEditing] = useState(false); const [dialog, setDialog] = useState<'leave' | 'end' | 'hire' | null>(null);
+  const [editing, setEditing] = useState(false); const [dialog, setDialog] = useState<'leave' | 'end' | 'hire' | 'right' | 'clinical' | 'override' | null>(null);
   const profile = useWorkforce<Profile>(`staff/${userId}`);
   const p = profile.data;
-  const work = useWorkforce<Work>(`staff/${userId}/work`, Boolean(p));
+  const work = useWorkforce<Work>(`staff/${userId}/work`, Boolean(p)); const file = useWorkforce<StaffFileData>(`staff/${userId}/file`, Boolean(p)); const f = file.data;
   const seesLeaving = Boolean(p && !p.self && (p.canManage || p.canSeeHr || can('setup.users') || p.person.supervisor_id === meta.user.id)); const leaving = useOffboarding(userId, seesLeaving); const leaves = Boolean(leaving.data?.run);
   if (profile.error) return <StaffPageFrame title="Staff member"><Notice of={[{ tone: 'bad', title: 'Could not load staff member', why: (profile.error as Error).message }]} /></StaffPageFrame>;
   if (!p) return <StaffPageFrame title="Staff member"><Skeleton active avatar paragraph={{ rows: 8 }} /></StaffPageFrame>;
@@ -68,7 +73,8 @@ export function StaffPage() {
   const w = work.data;
   const blocked = [p.gates.schedule, p.gates.sign].filter((g) => !g.allowed && g.message);
   const warned = [p.gates.schedule].filter((g) => g.allowed && g.message);
-  const asked = params.get('tab') ?? 'work'; const tab = asked === 'training' ? 'credentials' : asked;
+  // Credentials, training and HR were tabs of their own until 2026-12-29 and stand in the file now: their old addresses lead there.
+  const first = p.canSeeHr && !p.self ? 'file' : 'work'; const asked = params.get('tab') ?? first; const tab = ['credentials', 'training', 'hr'].includes(asked) ? 'file' : asked;
 
   const anyWork = Boolean(w && (w.caseload.lead || w.caseload.backup || w.openTasks || w.upcoming || w.noteCounts.draft));
   // A capacity on file shows the caseload at zero too: “0 of 35” is who a supervisor looks for.
@@ -177,73 +183,53 @@ export function StaffPage() {
     </div>
   );
 
-  const hrTab = (
-    <div className="wf-stack l-flex l-col l-g16">
-      {p.seesPersonal && <PersonalContact userId={userId} canEdit={p.canSeeHr} />}
-      {p.seesEmergency && <RecordsCard object="staff_emergency_contact" title="Emergency contacts" addText="Add emergency contact" empty="No emergency contacts" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'relationship', 'phone', 'is_primary']} readOnly={!p.canSeeHr} />}
-      <RecordsCard object="staff_equipment" title="Equipment" addText="Add equipment" empty="No equipment" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'type', 'asset_number', 'issued_on', 'returned_on']} readOnly={!can('staff_equipment.create')} />
-      <RecordsCard object="staff_document" title="Documents" addText="Add document" empty="No documents" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['title', 'category', 'document_id', 'expires_on', 'hr_only']} readOnly={!can('workforce.hr')} />
-      <RecordsCard object="staff_checkin" title="Check-ins" addText="Add check-in" empty="No check-ins" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['date', 'type', 'summary', 'author_id']} readOnly={!can('staff_checkin.create')} />
-      {p.seesTimeOff && <RecordsCard object="time_off_request" title="Time off" addText="" empty="No time off requests" readOnly filters={[{ field: 'user_id', op: 'eq', value: userId }]} columns={['type', 'start_date', 'end_date', 'status']} />}
+  const fileTab = file.error ? <Notice of={[{ tone: 'info', title: 'Only the person, their direct supervisor and HR can open this file' }]} /> : !f ? <Skeleton active /> : (
+    <div className="l-flex l-col l-g16">
+      <StaffFile file={f} screenings={p.seesCredentials ? p.screenings : []} />
+      {p.seesCredentials && <Qualifications userId={userId} enrollments={p.enrollments} canEnroll={p.canCredential} />}
+      {(p.canSeeHr || p.seesTimeOff || p.seesPersonal || p.seesEmergency) && <FileRest userId={userId} has={f.has} enroll={p.canCredential && p.enrollments.length === 0} sees={{ hr: p.canSeeHr, self: p.self, personal: p.seesPersonal, emergency: p.seesEmergency, timeOff: p.seesTimeOff }} />}
+      {f.sees.openings && <Openings userId={userId} />}
     </div>
   );
 
   // What the server offers once is offered once: somebody already leaving has the Leaving tab, and only a trainee has a placement.
   const trainee = p.restrictions.length > 0 && !p.self; const placement = { user_id: userId, name: person.name, placement_end: p.supervision.filter((s) => s.as === 'supervisor' && s.end_date).map((s) => s.end_date!).sort().pop() ?? null };
-  const more = [...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
+  const more = [...(f?.may.name_supervisor ? [{ key: 'clinical', label: f.clinical ? 'Change clinical supervisor' : 'Name clinical supervisor', onClick: () => setDialog('clinical') }] : []), ...(f?.may.give_right ? [{ key: 'right', label: f.clinical_right.on ? 'Remove as clinical supervisor' : 'Make clinical supervisor', onClick: () => setDialog('right') }] : []), ...(f?.clearance && !f.clearance.cleared && can('credentialing.manage') && !p.self ? [{ key: 'override', label: 'Temporary override', onClick: () => setDialog('override') }] : []), ...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
   return (
-    <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
-      actions={<>{(more.length > 0 || person.profile_id) && <MoreActions items={[...more, ...(person.profile_id && can('staff_profile.view') ? [filesItem('staff_profile', person.profile_id), historyItem('staff_profile', person.profile_id)] : [])]} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
-      {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
-        <div className="l-flex l-col l-g8">
-          {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}
-          {!blocked.length && warned.map((g) => <Notice key={g.message} of={[{ tone: 'warn', title: g.message }]} />)}
-          {p.missing.length > 0 && <Notice of={[{ tone: 'warn', title: 'Profile incomplete', why: `Missing: ${p.missing.join(', ')}` }]} />}
-          {!p.gates.training.allowed && <Notice of={[{ tone: 'warn', title: p.gates.training.message }]} />}
-        </div>
-      )}
-      <ClearanceCard userId={userId} />
-      <div className="wf-profile">
-        <aside className="wf-profile-side" aria-label="Profile">
-          <div className="wf-profile-name">
-            <Avatar size={88} src={person.photo_url ?? person.image ?? undefined}>{initials(person.name)}</Avatar>
-            <Typography.Title level={4}>{person.preferred_name || person.name}</Typography.Title>
-            <Typography.Text type="secondary">{person.job_title ?? person.role_name}{person.pronouns ? ` · ${person.pronouns}` : ''}</Typography.Text>
-          </div>
-          <dl className="wf-facts l-grid l-g8 l-m0">
-            <div><dt>Role</dt><dd>{person.role_name}</dd></div>
-            {person.is_external && <div><dt>Organization</dt><dd>{person.external_organization}</dd></div>}
-            {person.team_name && <div><dt>Team</dt><dd>{person.team_name}</dd></div>}
-            {person.department && <div><dt>Department</dt><dd>{person.department}</dd></div>}
-            <div><dt>Supervisor</dt><dd>{person.supervisor_id ? <Link to={`/workforce/staff/${person.supervisor_id}`}>{person.supervisor_name}</Link> : 'None'}</dd></div>
-            <div><dt>Email</dt><dd><a href={`mailto:${person.work_email ?? person.email}`}>{person.work_email ?? person.email}</a></dd></div>
-            {person.work_phone && <div><dt>Phone</dt><dd>{formatPhone(person.work_phone)}</dd></div>}
-            {person.npi && <div><dt>NPI</dt><dd>{person.npi}</dd></div>}
-            {person.staff_classification && <div><dt>Staff classification</dt><dd>{pick('wf_staff_classification', person.staff_classification)}</dd></div>}
-            {person.languages.length > 0 && <div><dt>Languages</dt><dd>{person.languages.map((l) => pick('language', l)).join(', ')}</dd></div>}
-            {person.populations.length > 0 && <div><dt>Populations served</dt><dd>{person.populations.join(', ')}</dd></div>}
-            {person.specialties.length > 0 && <div><dt>Specialties</dt><dd>{person.specialties.join(', ')}</dd></div>}
-            {person.employment_type && <div><dt>Employment type</dt><dd>{pick('wf_employment_type', person.employment_type)}</dd></div>}
-            {person.start_date && <div><dt>Start date</dt><dd>{formatDate(person.start_date)}</dd></div>}
-            <div><dt>Caseload</dt><dd>{caseloadText(person.caseload, person.caseload_capacity)}</dd></div>
-            {person.availability_note && <div><dt>Availability</dt><dd>{person.availability_note}</dd></div>}
-            {p.canManage && person.last_sign_in && <div><dt>Last sign-in</dt><dd>{formatDateTime(person.last_sign_in)}</dd></div>}
-          </dl>
-        </aside>
-        <Tabs activeKey={tab} onChange={(key) => setParams(key === 'work' ? {} : { tab: key }, { replace: true })} items={[
+    <Page cards parts>
+      <Head title={`${person.name}${person.credential_suffix ? `, ${person.credential_suffix}` : ''}`} status={<>{f?.clearance && !f.clearance.cleared && ['active', 'onboarding'].includes(statusOf(person) ?? 'active') ? <Status tone={f.clearance.enforced ? 'bad' : 'warn'}>Not cleared</Status> : !file.isLoading && <StatusTag status={statusOf(person)} />}{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
+        photo={<Avatar size={48} src={person.photo_url ?? person.image ?? undefined}>{initials(person.name)}</Avatar>}
+        about={<>{person.job_title ?? person.role_name} · {boss('Direct supervisor', f?.direct ?? (person.supervisor_id ? { user_id: person.supervisor_id, name: person.supervisor_name ?? '', suffix: null } : null))} · {boss('Clinical supervisor', f?.clinical ?? null)}</>}
+        actions={(more.length > 0 || person.profile_id || can('setup.users')) && <MoreActions items={[...more, ...(person.profile_id && can('staff_profile.view') ? [{ ...filesItem('staff_profile', person.profile_id), label: 'Attachments' }, historyItem('staff_profile', person.profile_id)] : [])]}>{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</MoreActions>} />
+      {tab !== 'file' && <Notice of={[...blocked.map((g) => ({ tone: 'bad' as const, title: g.message })), ...(blocked.length ? [] : warned.map((g) => ({ tone: 'warn' as const, title: g.message }))), !p.gates.training.allowed && { tone: 'warn', title: p.gates.training.message },
+        f?.clearance && !f.clearance.cleared && { tone: f.clearance.enforced ? 'bad' : 'warn', title: 'Not cleared to work with members', why: `${f.clearance.missing} ${f.clearance.missing === 1 ? 'item is' : 'items are'} open in the staff file.`, action: <Button onClick={() => setParams({ tab: 'file' })}>Open file</Button> }]} />}
+      <Notice of={[p.missing.length > 0 && { tone: 'warn', title: 'Profile incomplete', why: `Missing: ${p.missing.join(', ')}` }]} />
+      {file.error && <ClearanceCard userId={userId} />}
+      <Columns side={
+        <Side title="Work"><Facts items={[
+          ['Role', person.role_name], person.is_external && ['Organization', person.external_organization], person.team_name && ['Team', person.team_name], person.department && ['Department', person.department],
+          f?.clinical_right.on && ['May supervise clinically', f.clinical_right.license ?? 'Yes'], f && f.clinical_right.supervises.length > 0 && ['Clinically supervises', f.clinical_right.supervises.join(', ')], f?.clearance && (f.clearance.cleared ? ['Clearance', 'Cleared'] : ['Status', STATUS[statusOf(person) ?? 'active']?.label]),
+          ['Email', <a className="l-any" href={`mailto:${person.work_email ?? person.email}`}>{splitAtAt(person.work_email ?? person.email)}</a>], person.work_phone && ['Phone', formatPhone(person.work_phone)], person.npi && ['NPI', person.npi], person.staff_classification && ['Staff classification', pick('wf_staff_classification', person.staff_classification)],
+          person.languages.length > 0 && ['Languages', person.languages.map((l) => pick('language', l)).join(', ')], person.populations.length > 0 && ['Populations served', person.populations.join(', ')], person.specialties.length > 0 && ['Specialties', person.specialties.join(', ')], person.pronouns && ['Pronouns', person.pronouns],
+          person.employment_type && ['Employment type', pick('wf_employment_type', person.employment_type)], person.start_date && ['Start date', formatDate(person.start_date)], ['Caseload', caseloadText(person.caseload, person.caseload_capacity)], person.availability_note && ['Availability', person.availability_note], p.canManage && person.last_sign_in && ['Last sign-in', formatDateTime(person.last_sign_in)],
+        ]} /></Side>}>
+        <Tabs activeKey={tab} onChange={(key) => setParams(key === first ? {} : { tab: key }, { replace: true })} items={[
+          ...(first === 'file' ? [{ key: 'file', label: 'File', children: fileTab }] : []),
           { key: 'work', label: 'Work', children: workTab },
-          ...(p.seesCredentials || p.seesTraining ? [{ key: 'credentials', label: p.seesCredentials && p.seesTraining ? 'Credentials and training' : p.seesTraining ? 'Training' : 'Credentials', children: <Qualifications userId={userId} credentials={p.credentials} enrollments={p.enrollments} screenings={p.screenings} canAdd={p.self || p.canCredential} canEnroll={p.canCredential} seesCredentials={p.seesCredentials} seesTraining={p.seesTraining} /> }] : []),
+          ...(first !== 'file' && !file.error ? [{ key: 'file', label: 'File', children: fileTab }] : []),
           ...(leaves ? [{ key: 'leaving', label: 'Leaving', children: <Leaving userId={userId} name={person.name} query={leaving} /> }] : []),
           { key: 'supervision', label: 'Supervision', children: supervisionTab },
-          ...(p.canSeeHr || p.seesTimeOff || p.seesPersonal || p.seesEmergency ? [{ key: 'hr', label: 'HR', children: hrTab }] : []),
           ...(can('setup.users') ? [{ key: 'access', label: 'Access', children: <AccessTab userId={userId} /> }] : []),
         ]} />
-      </div>
+      </Columns>
+      {dialog === 'right' && f && <ClinicalRight file={f} onClose={() => setDialog(null)} />}
+      {dialog === 'clinical' && f && <NameClinical file={f} onClose={() => setDialog(null)} />}
+      {dialog === 'override' && <Override userId={userId} name={person.name} onClose={() => setDialog(null)} />}
       {dialog === 'leave' && <StartDialog kind="offboarding" userId={userId} onClose={() => setDialog(null)} onDone={() => { refresh(); setParams({ tab: 'leaving' }, { replace: true }); }} />}
       {dialog === 'end' && <PlacementEnd who={placement} onClose={() => setDialog(null)} />}
       {dialog === 'hire' && <Hire who={placement} onClose={() => setDialog(null)} />}
       {person.profile_id && editing && <EditProfile id={person.profile_id} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh(); }} />}
-    </StaffPageFrame>
+    </Page>
   );
 }
 

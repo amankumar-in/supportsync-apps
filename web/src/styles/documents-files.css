@@ -289,3 +289,4 @@
 @media (max-width: 600px) {
   .dx-sheet > .pg-sums > dl { grid-template-columns: var(--ss-cols-two); }
 }
+.calb-sheet .dx-public { max-width: none; padding: 0; }

@@ -103,7 +103,7 @@ function Dependent({ others, parent, options }: { others: SetupField[]; parent?:
   const { meta } = useMeta(); const parents = others.filter((f) => ['picklist', 'boolean'].includes(f.type) && !f.settings.formula); const p = parents.find((f) => f.key === parent); if (!parents.length) return null;
   const answers = !p ? [] : p.type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (meta.picklists.find((x) => x.key === p.picklist)?.options ?? []).filter((o) => o.active !== false);
   return <><Form.Item name="parent" label="Depends on"><Select allowClear placeholder="No other field" showSearch={searchBox(parents.length)} options={parents.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
-    {p && <div className="fs-map ss-gap-bottom" role="group" aria-label={`Values for each answer of ${p.label}`}><div className="fs-map-head"><span>{p.label}</span><span>Values offered</span></div>{answers.map((o) => <Form.Item key={o.value} name={['map', o.value]} label={o.label}><Select mode="multiple" allowClear placeholder="None" options={options.map((x) => ({ value: x.value, label: x.label }))} optionFilterProp="label" /></Form.Item>)}</div>}</>;
+    {p && <div className="pg-asks fs-always ss-gap-bottom" role="group" aria-label={`Values for each answer of ${p.label}`}>{answers.map((o) => <Form.Item key={o.value} name={['map', o.value]} label={o.label}><Select mode="multiple" allowClear placeholder="None" options={options.map((x) => ({ value: x.value, label: x.label }))} optionFilterProp="label" /></Form.Item>)}</div>}</>;
 }
 /** A field that only some records have: those of one program, or with one answer. */
 function ShownFor({ others, when }: { others: SetupField[]; when?: string }) {
@@ -120,7 +120,7 @@ function Access({ own, covered, open, roles, access, sensitive, worked, plural }
   const n = (k: string) => Object.values(access ?? {}).filter((v) => v === k).length; const words = [(sensitive || covered) && 'Sensitive', n('hidden') && `Hidden from ${n('hidden')} ${n('hidden') === 1 ? 'role' : 'roles'}`, n('read') && `View only for ${n('read')}`].filter(Boolean).join(', ') || 'Every role';
   return <Folds><Fold title="Access by role" summary={words}>
     {own && !covered && <Form.Item name="sensitive" valuePropName="checked"><Checkbox>Sensitive: only roles with sensitive access see the value</Checkbox></Form.Item>}
-    <div className="fs-roles">{roles.map((r) => (most(r) === 'none' ? <Form.Item key={r.key} label={r.name}><span className="fs-none">Cannot open {plural}</span></Form.Item>
+    <div className="pg-asks fs-always">{roles.map((r) => (most(r) === 'none' ? <Form.Item key={r.key} label={r.name}><span className="fs-none">Cannot open {plural}</span></Form.Item>
       : <Form.Item key={r.key} name={['access', r.key]} label={r.name} normalize={(v: string) => (v === most(r) ? undefined : v)} getValueProps={(v: unknown) => ({ value: v && !(v === 'read' && most(r) === 'read') ? v : most(r) })}><Select options={ACCESS.filter((x) => (x.value !== 'edit' || most(r) === 'edit') && (x.value !== 'hidden' || !open))} /></Form.Item>))}</div>
     <Typography.Text type="secondary">{open ? `Every role that opens ${plural} sees this field. ${open}` : 'Administrators can always edit. A hidden field is also left out of lists, search, reports, exports, and the assistant. A person with several roles keeps the widest access.'}</Typography.Text>
   </Fold></Folds>;

@@ -37,7 +37,7 @@ function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
     </div>
   );
 }
-function Card({ icon, title, children, actions }: { icon?: IconName; title: string; children?: ReactNode; actions?: ReactNode }) { return <section className="vv-card">{icon && <Icon name={icon} size={24} />}<h1>{title}</h1>{children}{actions && <div className="vv-row">{actions}</div>}</section>; }
+function Card({ icon, title, children, actions }: { icon?: IconName; title: string; children?: ReactNode; actions?: ReactNode }) { return <section className={icon ? 'vv-card is-plain' : 'vv-card'}>{icon && <span className="pg-nothing-sign"><Icon name={icon} size={24} /></span>}<h1>{title}</h1>{children}{actions && <div className="vv-row">{actions}</div>}</section>; }
 
 export function VisitJoinPage() {
   const { room = '' } = useParams(); const [params] = useSearchParams(); const guest = params.get('g'); const [wanted, setLang] = useState<Lang>(firstLang); const lang = useSpanish('video', wanted); const t = visitStrings(lang);
@@ -63,7 +63,7 @@ export function VisitJoinPage() {
   if (q.isPending && step !== 'room') return shell(<Skeleton active />);
   const down = step !== 'room' && q.error && !(q.error instanceof ApiError && q.error.status < 500); if (down) return shell(<Card icon="warning" title={t.problem} actions={<Button onClick={() => void q.refetch()}>{t.tryAgain}</Button>} />);
   const dead: [string, string] | null = !info ? [t.invalid, t.invalidHelp] : info.state === 'expired' ? [t.expired, t.expiredHelp] : info.state === 'used' ? [t.used, t.usedHelp] : info.state === 'ended' && step !== 'room' ? [t.ended, ''] : null;
-  if (dead || !info) return shell(<Card icon="info" title={dead![0]}><p>{dead![1]} <CallUs phone={info?.phone ?? null} t={t} /></p></Card>);
+  if (dead || !info) return shell(<Card icon="info" title={dead![0]}><p>{dead![1]}{info?.phone && <> <CallUs phone={info.phone} t={t} /></>}</p></Card>);
   if (info.state === 'personal') return shell(<Card icon="video" title={info.withName ? t.with(info.withName) : t.title}>{info.open?.length ? <ul className="vv-open l-list">{info.open.map((o) => <li key={o.room}><Link to={`/visit/${o.room}`}><span>{whenWords(o.start, lang, info.timeZone)}</span><b>{t.join}</b></Link></li>)}</ul> : <p>{t.noneOpen}</p>}<p><CallUs phone={info.phone} t={t} /></p></Card>);
   if (info.state === 'early') return shell(<Card icon="clock" title={t.early}><p>{t.earlyHelp(whenWords(info.opensAt!, lang, info.timeZone))}</p><p><CallUs phone={info.phone} t={t} /></p></Card>);
   const name = say(info.visitName, lang) || t.title;

@@ -13,7 +13,7 @@ import { Facts, Notice, Nothing, Section } from '../../ui/Page';
 import { count, errorText, FormDialog, FormError, Loaded, ReasonField, required } from '../billing/shared';
 import { act } from '../cards/data';
 import { decideRow, useExchangeRefresh, useReview } from './data';
-import { issueOf, nameOf, paths, Problems, SharedIssues, sharedIssues } from './shared';
+import { groupsOf, issueOf, issuesIn, nameOf, paths, Problems, sharedIssues } from './shared';
 import type { Options, ReviewQueue, ReviewRow } from './types';
 
 /** Values are wrong: the first one by name, and how many more. Otherwise why the person is not clear. */
@@ -28,23 +28,26 @@ const canTake = (r: ReviewRow) => Boolean(r.fits);
 export function ReviewList({ options, fileId }: { options: Options; fileId?: string }) {
   const { meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useExchangeRefresh(); const query = useReview(); const [owner, setOwner] = useState<'all' | 'mine' | 'none'>('all'); const [picked, setPicked] = useState<string[]>([]); const [assigning, setAssigning] = useState(false); const [openId, setOpenId] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   return <Loaded query={query} rows={6} title="Could not load the rows">{(queue) => {
-    const all = queue.rows.filter((r) => !fileId || r.file_id === fileId); const rows = all.filter((r) => owner === 'all' || (owner === 'mine' ? r.owner_id === meta.user.id : !r.owner_id)); const chosen = rows.filter((r) => picked.includes(r.id)); const open = all.find((r) => r.id === openId); const takable = chosen.filter(canTake); const same = rows.every(canTake) ? sharedIssues(rows) : new Set<string>(); const own = !same.size || rows.some((r) => why(r, same).text || r.asked_on);
+    const all = queue.rows.filter((r) => !fileId || r.file_id === fileId); const rows = all.filter((r) => owner === 'all' || (owner === 'mine' ? r.owner_id === meta.user.id : !r.owner_id)); const chosen = rows.filter((r) => picked.includes(r.id)); const open = all.find((r) => r.id === openId); const takable = chosen.filter(canTake); const same = rows.every(canTake) ? sharedIssues(rows) : new Set<string>(); const one = !fileId && rows.length > 1 && new Set(rows.map((r) => r.file_id)).size === 1 ? rows[0]! : null; const own = !same.size || rows.some((r) => why(r, same).text || r.asked_on);
     const take = (of: ReviewRow[]) => modal.confirm({ title: `Accept ${count(of.length, 'row')} without the invalid values?`, okText: 'Accept', content: 'Invalid values are not imported. The original file is unchanged.', onOk: async () => {
       setBusy(true); try { const r = await act<{ taken: number; failed: Array<{ row: number; why: string }> }>('take_in_plan_file_rows', { row_ids: of.map((x) => x.id) }); if (r.failed.length) message.warning(`${count(r.taken, 'row')} accepted, ${r.failed.length} not. Row ${r.failed[0]!.row}: ${r.failed[0]!.why}`); else message.success(`${count(r.taken, 'row')} accepted`); setPicked([]); refresh(true); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
     } });
     return <>
-      {all.length > 0 && <div className="ss-list-toolbar">
-        <Select aria-label="Owner" value={owner} onChange={setOwner} options={[{ value: 'all', label: 'All owners' }, { value: 'mine', label: 'My rows' }, { value: 'none', label: 'Unassigned' }]} />
+      {all.length > 0 && <div className="ss-list-toolbar exch-bar">
+        {all.some((r) => r.owner_id) && <Select aria-label="Owner" value={owner} onChange={setOwner} options={[{ value: 'all', label: 'All owners' }, { value: 'mine', label: 'My rows' }, { value: 'none', label: 'Unassigned' }]} />}
+        {one && <span className="l-quiet exch-of">From <Link to={paths.file(one.file_id)}>{one.file_number}</Link>, {one.payer_name}, received {formatDate(one.received_at)}</span>}
+        {chosen.length === 0 && queue.canDecide && rows.length > 1 && rows.every(canTake) && <Button className="l-push" loading={busy} onClick={() => take(rows)}>Accept all {rows.length} rows</Button>}
         {chosen.length > 0 && <><span>{chosen.length} selected</span><Button onClick={() => setAssigning(true)}>Assign</Button><Button loading={busy} disabled={takable.length !== chosen.length} title={takable.length === chosen.length ? undefined : 'Some of these rows have no clear member'} onClick={() => take(takable)}>Accept without invalid values</Button></>}
       </div>}
-      <SharedIssues of={same} />
+      {same.size > 0 && <p className="exch-same">{groupsOf(issuesIn(rows.map((r) => ({ ...r, problems: r.problems.filter((p) => same.has(issueOf(p))) })))).map((g) => <span key={g.key}><b>{g.title === 'Missing values' ? 'Missing in every row:' : `${g.title}:`}</b> {g.about}</span>)}<span className="l-quiet">An accepted row is taken in without {same.size === 1 ? 'this value' : 'these values'}.</span></p>}
       <DataTable<ReviewRow> className="pg-rows" rowKey="id" dataSource={rows} scroll={{ x: 'max-content' }} opens={{ run: (r) => setOpenId(r.id) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Reason', 'Owner', 'File']} locale={{ emptyText: <Nothing sign="check" title="No rows to review" /> }}
         rowSelection={queue.canDecide ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (r) => ({ 'aria-label': `Select row ${r.row_index + 1} of ${r.file_number}` }) as unknown as Record<string, unknown> } : undefined}
         columns={[
           { title: 'Member in the file', key: 'm', render: (_, r) => <><b>{r.member_label ?? `Row ${r.row_index + 1}`}</b>{r.fromPlan.dateOfBirth && <span className="bl-under">Born {r.fromPlan.dateOfBirth}</span>}</> },
           ...(own ? [{ title: 'Reason', key: 'w', render: (_: unknown, r: ReviewRow) => <>{why(r, same).text && <span className="bl-needs">{why(r, same).text}</span>}{why(r, same).more > 0 && <span className="bl-under">and {why(r, same).more} more</span>}{r.asked_on && <span className="bl-under">Question sent {formatDate(r.asked_on)}: {r.asked_note}</span>}</> }] : []),
-          ...(fileId ? [{ title: 'Row', key: 'n', align: 'right' as const, render: (_: unknown, r: ReviewRow) => r.row_index + 1 }] : [{ title: 'File', key: 'f', render: (_: unknown, r: ReviewRow) => <><Link to={paths.file(r.file_id)}>{r.file_number}</Link>, row {r.row_index + 1}<span className="bl-under">{r.payer_name}, received {formatDate(r.received_at)}</span></> }]),
-          { title: 'Owner', key: 'o', render: (_, r) => r.owner_name ?? 'Unassigned' },
+          ...(fileId || one ? [{ title: 'Row', key: 'n', align: 'right' as const, render: (_: unknown, r: ReviewRow) => r.row_index + 1 }] : [{ title: 'File', key: 'f', render: (_: unknown, r: ReviewRow) => <><Link to={paths.file(r.file_id)}>{r.file_number}</Link>, row {r.row_index + 1}<span className="bl-under">{r.payer_name}, received {formatDate(r.received_at)}</span></> }]),
+          ...(rows.some((r) => r.owner_name) ? [{ title: 'Owner', key: 'o', render: (_: unknown, r: ReviewRow) => r.owner_name ?? 'Unassigned' }] : []),
+          ...(queue.canDecide ? [{ title: '', key: 'x', className: 'ls-right', align: 'right' as const, width: 110, render: (_: unknown, r: ReviewRow) => (canTake(r) ? <Button loading={busy} onClick={() => take([r])}>Accept</Button> : <Button onClick={() => setOpenId(r.id)}>Match</Button>) }] : []),
         ]} />
       {assigning && <FormDialog<{ user_id: string }> title={`Assign ${count(chosen.length, 'row')}`} ok="Assign" onClose={() => setAssigning(false)} onSave={async (v) => { await act('assign_plan_file_rows', { row_ids: picked, user_id: v.user_id }); message.success('Assigned'); setPicked([]); refresh(); }}><Form.Item name="user_id" label="Owner" rules={[required('Owner')]}><UserInput /></Form.Item></FormDialog>}
       {open && <Decide key={open.id} row={open} queue={queue} options={options} onClose={() => setOpenId(null)} onTake={() => { setOpenId(null); take([open]); }} />}

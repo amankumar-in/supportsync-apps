@@ -45,14 +45,16 @@ export async function staffWork(ctx: Ctx, userId: string) {
     has('note', 'note.view') ? query<{ status: string; n: number }>(`select status, count(*)::int as n from o_note where agency_id = $1 and deleted_at is null and author_id = $2 group by 1`, [agency, userId]) : [],
   ]);
   const { led: lead, backup } = (await caseCounts(agency, [userId])).get(userId) ?? NO_CASES;
+  // Whoever opens no members (HR, the administrator of a real agency) reads how much work there is, and not about whom: a task and an appointment name the member in their own words.
+  const named = ctx.can('member.view') || userId === ctx.user.id;
   return {
     caseload: { lead, backup, capacity: person.caseload_capacity == null ? null : Number(person.caseload_capacity), over: person.caseload_capacity != null && lead > Number(person.caseload_capacity) },
     cases: cases.map((c) => ({ ...c, enrolled_on: dayOf(c.enrolled_on), next_contact_due: dayOf(c.next_contact_due) })),
     // The lists are cut at a length a page can hold; the numbers beside them are counted by the database.
     openTasks: Number(tasks[0]?.total ?? 0), upcoming: Number(appointments[0]?.total ?? 0),
-    tasks: tasks.map((t) => ({ ...t, due_date: dayOf(t.due_date) })),
-    appointments: appointments.map((a) => ({ ...a, start_at: iso(a.start_at), end_at: iso(a.end_at) })),
-    visits: visits.map((v) => ({ ...v, started_at: iso(v.started_at), ended_at: iso(v.ended_at), start_at: iso(v.start_at) })),
+    tasks: (named ? tasks : []).map((t) => ({ ...t, due_date: dayOf(t.due_date) })),
+    appointments: (named ? appointments : []).map((a) => ({ ...a, start_at: iso(a.start_at), end_at: iso(a.end_at) })),
+    visits: (named ? visits : []).map((v) => ({ ...v, started_at: iso(v.started_at), ended_at: iso(v.ended_at), start_at: iso(v.start_at) })),
     notes: notes.map((n) => ({ ...n, service_date: dayOf(n.service_date) })),
     noteCounts: Object.fromEntries(noteCounts.map((r) => [r.status, r.n])),
   };

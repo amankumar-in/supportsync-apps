@@ -1,0 +1,5 @@
+/* Staff files (web/src/modules/workforce/file). On My file the next step stands straight on the gray ground, so there it is a white card like the others. */
+@media (min-width: 601px) { .sf-page .cd-now { background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); } }
+.sf-filters > .ss-states.ss-states.ss-states { margin: 0; }
+.sf-find { display: flex; align-items: center; gap: var(--ss-8); margin-inline-start: auto; }
+@media (max-width: 600px) { .sf-find { flex: 1 1 100%; margin: 0; } .sf-find > .wf-search.wf-search { flex: 1 1 0; width: auto; min-width: 0; } }

@@ -11,7 +11,7 @@ import { BrandLogo } from '../../shell/Brand';
 import { Ask } from '../programs/Ask';
 import { deviceName, NewPassword } from './KeepVisit';
 import { BarSlot } from '../../ui/Frame';
-import { Head, Notice, Page, Section, Status } from '../../ui/Page';
+import { Head, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
 import { KIND, isOf, keptOf } from './data';
 import { NewPerson } from './NewPerson';
 import { VisitView, whenOf, type Doing } from './VisitView';
@@ -68,14 +68,13 @@ export function OfflinePage({ alone, more, decisions }: { alone?: boolean; more?
   const remove = (id: string) => { const k = keptOf(state.visits.find((v) => v.id === id)!); const waits = state.waiting.some((w) => isOf(w, k)); modal.confirm({ title: 'Remove this visit from the device?', content: waits ? 'What you wrote stays and is sent.' : 'You need a connection to make it available again.', okText: 'Remove', onOk: async () => { await dropVisit(id); go(null); void message.success('Visit removed from this device'); } }); };
   if (visit) return <Page className="of"><VisitView visit={visit} state={state} alone={Boolean(alone)} doing={doing} open={(d) => go(visit.id, d)} onBack={() => go(null)} onRemove={() => remove(visit.id)} /></Page>;
   return (
-    <Page className="of">
+    <Page cards parts className="of">
       <Head title="Offline work" status={alone ? undefined : <Status tone={online ? 'good' : 'none'}>{online ? 'Connected' : 'No connection'}</Status>} actions={more} />
       <Notice of={[online && state.problem && { tone: 'warn', title: 'Some work is not sent yet', why: state.problem, action: <Button size="small" onClick={() => void send()}>Try again</Button> }, alone && online && state.waiting.length > 0 && { tone: 'info', title: 'You are connected again', why: 'Sign in to send what waits here.', action: <a href="/"><Button size="small">Open SupportSync</Button></a> }]} />
       {decisions}
-      <Section title="Visits on this device" count={state.visits.length || undefined}>
-        {state.visits.length ? <ul className="of-rows">{state.visits.toSorted((a, b) => keptOf(a).start_at.localeCompare(keptOf(b).start_at)).map((v) => { const k = keptOf(v); return <li key={v.id}><button type="button" onClick={() => go(v.id)}><b>{k.check_online ? 'Visit' : k.member.name}</b><span>{whenOf(k)}</span><small>{k.check_online ?? `Kept until ${formatDateTime(v.expiresAt)}`}</small></button></li>; })}</ul>
-          : <p className="of-none">No visits{!alone && state.mayKeep && <>. Open an appointment in the <Link to="/calendar">calendar</Link> and choose Make available offline.</>}</p>}
-      </Section>
+      {state.visits.length ? <Section title="Visits on this device" count={state.visits.length}>
+        <ul className="of-rows">{state.visits.toSorted((a, b) => keptOf(a).start_at.localeCompare(keptOf(b).start_at)).map((v) => { const k = keptOf(v); return <li key={v.id}><button type="button" onClick={() => go(v.id)}><b>{k.check_online ? 'Visit' : k.member.name}</b><span>{whenOf(k)}</span><small>{k.check_online ?? `Kept until ${formatDateTime(v.expiresAt)}`}</small></button></li>; })}</ul>
+      </Section> : <section className="ss-box of-empty"><Nothing sign="offline" title="No visits on this device" action={!alone && state.mayKeep ? <Link to="/calendar"><Button>Open calendar</Button></Link> : undefined}>{!alone && state.mayKeep ? 'Open an appointment and choose Make available offline. It stays here when there is no connection.' : 'Visits kept for use without a connection wait here.'}</Nothing></section>}
       {!alone && online && state.mayKeep && !ready && <Section title="Someone you meet" extra={<Button size="small" onClick={() => setSetting(true)}>Set up this device</Button>}><p className="of-none">Write a lead or a contact where there is no connection.</p></Section>}
       {setting && <Ask title="Set up this device" ok="Set up" done="This device keeps your work offline" onClose={() => setSetting(false)} initial={{ name: deviceName() }}
         run={async (v) => { if (state.store === 'open') await choosePassword(String(v.password)); else await allowHere(String(v.name ?? deviceName()), String(v.password)); }}>

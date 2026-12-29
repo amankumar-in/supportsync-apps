@@ -8,7 +8,7 @@ const PASS = 'violet-Harbor-lamp-42';
 describe.skipIf(!url)('rows about people who are not members', () => {
   let app: any; let db: any; let engine: any; let agencyId = ''; const cookies: Record<string, string> = {}; const ids: Record<string, string> = {};
   const call = async (who: string, method: 'GET' | 'POST', path: string, payload?: unknown) => { const r = await app.inject({ method, url: path, headers: { cookie: cookies[who]!, 'x-agency-id': agencyId, 'x-requested-with': 'supportsync', origin: 'http://localhost:5173' }, payload }); return { s: r.statusCode, text: r.body as string }; };
-  const ROLES = [['admin', 'agency_admin'], ['intake', 'intake_coordinator'], ['sup', 'supervisor'], ['cam', 'care_manager'], ['director', 'executive_director'], ['grants', 'grants_manager'], ['community', 'outreach_marketing']] as const;
+  const ROLES = [['admin', 'agency_admin'], ['intake', 'intake_coordinator'], ['sup', 'supervisor'], ['cam', 'care_manager'], ['director', 'executive_director'], ['grants', 'grants_manager'], ['community', 'outreach_marketing'], ['hr', 'hr']] as const;
   const NAMES = ['Bookwell', 'bookwell-private', 'Callback for Bookwell', 'Olive-letter'];
 
   beforeAll(async () => {
@@ -52,7 +52,7 @@ describe.skipIf(!url)('rows about people who are not members', () => {
   };
 
   it('shows nothing of them to roles that open no people’s records', async () => {
-    for (const who of ['director', 'grants', 'community']) {
+    for (const who of ['director', 'grants', 'community', 'hr']) {
       const text = await readable(who);
       expect([who, NAMES.filter((n) => text.includes(n))]).toEqual([who, []]);
       expect((await call(who, 'GET', `/api/o/lead/${ids.lead}`)).s).toBeGreaterThanOrEqual(400);

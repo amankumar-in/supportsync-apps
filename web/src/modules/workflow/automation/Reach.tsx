@@ -52,7 +52,7 @@ export function Reach() {
   return (
     <>
       <Section title="Destinations" extra={mayCall && <Button icon={<Icon name="plus" />} onClick={() => setTo('new')}>New destination</Button>}>
-        <DataTable<Destination> opens={mayCall ? { run: setTo } : null} rowKey="id" dataSource={destinations.data} pagination={false} cards={['on', 'members', 'rules']} locale={{ emptyText: <Nothing title="No destinations">Rules can call another system only at an address that stands here.</Nothing> }} columns={[
+        <DataTable<Destination> className="pg-rows" opens={mayCall ? { run: setTo } : null} rowKey="id" dataSource={destinations.data} pagination={false} cards={['on', 'members', 'rules']} locale={{ emptyText: <Nothing title="No destinations">Rules can call another system only at an address that stands here.</Nothing> }} columns={[
           { title: 'Destination', key: 'name', width: '34%', render: (_, d) => <><b>{d.name}</b><div className="l-quiet l-any">{d.url}</div></> },
           { title: 'Organization', key: 'org', render: (_, d) => d.organization ?? 'None' },
           { title: 'Rules about members', key: 'members', render: (_, d) => (d.baa.current ? <Status tone="good">{d.baa.ends ? `Until ${formatDate(d.baa.ends)}` : 'Allowed'}</Status> : <Status tone="warn">No current BAA</Status>) },
@@ -62,7 +62,7 @@ export function Reach() {
         ]} />
       </Section>
       <Section title="Access" className="au-gap" extra={mayGive && <Button icon={<Icon name="plus" />} onClick={() => setAccess('new')}>New access</Button>}>
-        <DataTable<Access> opens={mayGive ? { run: setAccess } : null} rowKey="id" dataSource={accesses.data} pagination={false} cards={['types', 'rules']} locale={{ emptyText: <Nothing title="No accesses">An access limits which record types and fields a rule may write.</Nothing> }} columns={[
+        <DataTable<Access> className="pg-rows" opens={mayGive ? { run: setAccess } : null} rowKey="id" dataSource={accesses.data} pagination={false} cards={['types', 'rules']} locale={{ emptyText: <Nothing title="No accesses">An access limits which record types and fields a rule may write.</Nothing> }} columns={[
           { title: 'Access', key: 'name', width: '34%', render: (_, a) => <b>{a.name}</b> },
           { title: 'Record types', key: 'types', render: (_, a) => a.types.map((t) => words.typeName(t.object)).join(', ') },
           { title: 'Used by', key: 'rules', render: (_, a) => a.rules.join(', ') || 'No rule' },

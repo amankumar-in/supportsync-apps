@@ -52,9 +52,9 @@ export function Start() {
     <>
       {!readOnly && <div className="ss-list-toolbar"><span className="ss-toolbar-spacer" /><Button icon={<Icon name="plus" />} onClick={() => setOpen({ index: null, rule: { when: { match: 'all', conditions: [] } } })}>Add start rule</Button></div>}
       <DataTable<Row> opens={{ run: (r) => setOpen(r) }} rowKey="index" pagination={false} dataSource={rules.map((rule, index) => ({ rule, index }))} cards={['start']} locale={{ emptyText: <Nothing title="No start rules" /> }} columns={[
-        { title: 'Which cases', key: 'when', render: (_, { rule }) => <b>{usual(rule) ? (special ? 'All other cases' : 'All cases') : words.conditions(subject, rule.when)}</b> },
-        { title: 'Starts at', key: 'start', render: (_, { rule }) => (rule.skip ? 'The workflow does not start' : stepName(rule.step)) },
-        { title: 'Note', key: 'note', render: (_, { rule }) => rule.note ?? <span className="l-quiet l-plain">None</span> },
+        { title: 'Which cases', key: 'when', width: '45%', render: (_, { rule }) => <b>{usual(rule) ? (special ? 'All other cases' : 'All cases') : words.conditions(subject, rule.when)}</b> },
+        { title: 'Starts at', key: 'start', className: 'ls-keep', width: '35%', render: (_, { rule }) => (rule.skip ? 'The workflow does not start' : stepName(rule.step)) },
+        ...(rules.some((r) => r.note) ? [{ title: 'Note', key: 'note', width: '20%', render: (_: unknown, { rule }: Row) => rule.note }] : []),
         ...(readOnly ? [] : [{ key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_: unknown, { rule, index }: Row) => <Dropdown trigger={['click']} menu={{ items: [
           { key: 'up', label: 'Move up', disabled: usual(rule) || index === 0, onClick: () => move(index, -1) }, { key: 'down', label: 'Move down', disabled: usual(rule) || index >= special - 1, onClick: () => move(index, 1) }, { type: 'divider' }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(index) },
         ] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for starting point ${index + 1}`} /></Dropdown> }]),

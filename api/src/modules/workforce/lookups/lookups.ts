@@ -8,7 +8,6 @@ import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest, fieldError, forbidden, logFailure, notFound } from '../../../lib/errors.js';
 import { usDay } from '../../../lib/words.js';
-import { ableTo } from '../../../platform/by-role.js';
 import { createRecord, updateRecord } from '../../../platform/engine.js';
 import { readImage } from '../../cards/ocr.js';
 import { closeTask, createTask } from '../../clinical/common.js';
@@ -21,6 +20,7 @@ import type { Page } from '../exclusions/files.js';
 import { fullProof, type ProofFile } from '../exclusions/proof.js';
 import { credentialCheck, type LookupState } from '../exclusions/rules.js';
 import { subject } from '../exclusions/check.js';
+import { hrPeople } from '../hr.js';
 import { dayOf, daysBetween } from '../logic.js';
 import { HEALTH_TYPES, INTERNAL } from '../objects-people.js';
 import { isActive, loadStaff } from '../service.js';
@@ -107,8 +107,8 @@ function recordValues(ctx: Ctx, item: CatalogItem, state: LookupState, v: { numb
 }
 async function follow(ctx: Ctx, credentialId: string, item: CatalogItem, userId: string, state: LookupState): Promise<void> {
   const key = `credential:${credentialId}:settle`; const words: Partial<Record<LookupState, string>> = { hr_review: 'Decide whether discipline on a license stops the work', expired: 'Follow up on an expired credential', not_found: 'Settle a credential that was not found on the official site' };
-  await closeTask(ctx, key); const what = words[state]; if (!what) return; const [who] = await ableTo(ctx.agency.id, 'credentialing.manage', { prefer: ctx.user.id, not: userId }); const s = await subject(ctx.agency.id, userId);
-  if (who) await createTask(ctx, { subject: what, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key, lines: [['Staff member', s.staff.name], ['Credential', item.label], { open: 'Open licenses and certifications', to: `/workforce/credentials?tab=lookups&credential=${credentialId}` }] });
+  await closeTask(ctx, key); const what = words[state]; if (!what) return; const line = await hrPeople(ctx.agency.id, userId); const who = line.includes(ctx.user.id) ? ctx.user.id : line[0]; const s = await subject(ctx.agency.id, userId);
+  if (who) await createTask(ctx, { subject: what, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key, lines: [['Staff member', s.staff.name], { open: 'Open licenses and certifications', to: `/workforce/credentials?tab=lookups&credential=${credentialId}` }] });
 }
 
 export async function saveLookup(ctx: Ctx, i: LookupInput, pages: Page[]): Promise<{ id: string; state: Shown }> {

@@ -14,13 +14,15 @@
 @media (min-width: 601px) { .exch-due { display: none; } }
 .exch-name { overflow-wrap: anywhere; }
 .exch-number { width: calc(var(--ss-48) * 4); }
-.exch-shared { margin: 0 0 var(--ss-12); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
-.exch-shared ul { display: grid; margin: 0; padding: 0; list-style: none; color: var(--ant-color-text-secondary); }
+.exch-same { display: grid; gap: var(--ss-4); margin: 0 0 var(--ss-12); }
+.exch-issue { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .exch-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-12); }
 .exch-lines li { display: grid; gap: var(--ss-4); justify-items: start; }
 .exch-from { color: var(--ant-color-text-secondary); text-decoration: line-through; }
 @media (max-width: 600px) {
   .exch-values { grid-template-columns: var(--ss-cols-one); }
+  .exch-bar.ss-list-toolbar { flex-wrap: wrap; } .exch-bar > .exch-of { flex: 1 0 100%; order: 3; }
   .exch-problems li { grid-template-columns: var(--ss-cols-sign-text); }
   .exch-problems li > :nth-child(3) { grid-column: 2; justify-self: start; }
 } .exch-add > :first-child { flex: 1; }
+.exch-parts { display: grid; gap: var(--ss-16); min-width: 0; }

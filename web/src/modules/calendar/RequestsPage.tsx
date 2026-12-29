@@ -17,6 +17,7 @@ import { dayOf, shortDate, whenText } from './time';
 import type { ActionResult, CalEvent } from './types';
 import { act } from '../cards/data';
 import { DataTable } from '../../platform/DataTable';
+import { Nothing } from '../../ui/Page';
 
 /** The old Scheduling, Requests address: everything on it now lives in Approvals. */
 export function RequestsPage() {
@@ -60,7 +61,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
     void requests.refetch();
   };
 
-  const timeOffTab = requests.isPending ? <Skeleton active /> : requests.data!.time_off.length === 0 ? <Empty description="No time off requests" /> : (
+  const timeOffTab = requests.isPending ? <Skeleton active /> : requests.data!.time_off.length === 0 ? <Nothing sign="calendar" title="No time off requests">Time off that staff ask for waits here until somebody approves it.</Nothing> : (
     <List
       dataSource={requests.data!.time_off}
       renderItem={(e) => (
@@ -101,7 +102,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
     </>
   );
 
-  const outsideTab = outside.isPending ? <Skeleton active /> : outside.error ? <Alert type="error" showIcon title={errorText(outside.error)} /> : outside.data.changes.length === 0 ? <Empty description="No changes made outside" /> : (
+  const outsideTab = outside.isPending ? <Skeleton active /> : outside.error ? <Alert type="error" showIcon title={errorText(outside.error)} /> : outside.data.changes.length === 0 ? <Nothing sign="sync" title="No changes made outside">An appointment that somebody moves or deletes in their own calendar waits here.</Nothing> : (
     <div className="ss-list ss-list-embedded"><DataTable opens={{ run: (c) => host.showEvent(c.event) }}
       rowKey="id" dataSource={outside.data.changes} pagination={false} scroll={{ x: 820 }}
       columns={phoneCells<OutsideChange>([
@@ -117,7 +118,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
 
   if (part === 'notes') return <section className="cl-stack" aria-label="Completed visits without a note">{notesTab}</section>;
   return (
-    <>
+    <section className="ss-box cal-requests">
       <Tabs size="small" activeKey={['booking', 'timeoff', 'outside'].includes(params.get('list') ?? '') ? params.get('list')! : 'booking'} onChange={(key) => setParams((p) => { p.set('list', key); return p; }, { replace: true })} items={[
         { key: 'booking', label: <Badge count={asked.data?.requests.filter((r) => !r.proposed).length ?? 0} offset={[10, 0]} size="small">Appointment requests</Badge>, children: <AppointmentRequests /> },
         { key: 'timeoff', label: <Badge count={requests.data?.time_off.length ?? 0} offset={[10, 0]} size="small">Time off requests</Badge>, children: timeOffTab },
@@ -128,7 +129,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
         <Input.TextArea placeholder="Reason (shown to the staff member)" value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} autoSize={{ minRows: 2, maxRows: 4 }} maxLength={400} aria-label="Reason" />
       </Modal>
       {accepting && <AcceptOutside change={accepting} onClose={() => setAccepting(null)} onAccept={(input) => { const c = accepting; setAccepting(null); void answer(c, { accept: true, ...input }, c.kind === 'moved' ? 'Appointment moved' : 'Appointment canceled'); }} />}
-    </>
+    </section>
   );
 }
 

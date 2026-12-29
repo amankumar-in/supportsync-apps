@@ -22,7 +22,7 @@ import { agencyKey } from '../../migration/agency-key.js';
 import { queueOutbox } from '../../scheduling/tables.js';
 import { systemCtx } from '../../workflow/store.js';
 import { addStaffMember, renewInvitation, cancelInvitation } from '../../workforce/access.js';
-import { consoleAudit, type Operator } from '../access.js';
+import { assertMayOpen, consoleAudit, type Operator } from '../access.js';
 import { projectView, startProject } from '../onboarding/projects.js';
 import { operatorCtx } from '../packs/sections.js';
 import { openCell } from '../readiness/cells.js';
@@ -269,7 +269,7 @@ export async function inviteOperator(operator: Operator, person: { name: string;
 }
 
 export async function resendInvitation(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string | null }> {
-  await loadAgency(agencyId);
+  await loadAgency(agencyId); await assertMayOpen(operator, userId);
   const ctx = await adminCtx(agencyId, operator);
   const invitation = await renewInvitation(ctx, userId);
   const [user] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
@@ -282,6 +282,7 @@ export async function resendInvitation(agencyId: string, userId: string, operato
 export async function passwordLink(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string }> {
   const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
   if (!member) throw notFound('Person');
+  await assertMayOpen(operator, userId);
   if (await reachesOutside(agencyId, 'email')) throw badRequest('This agency sends real email. The person asks for a link with “Forgot password”.');
   const url = await handOverLink(userId); const code = await newCode(userId, agencyId, 'admin', operator.user.name, null);
   await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `A password link for ${member.name} was made to hand over.` });

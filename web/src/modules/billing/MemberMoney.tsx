@@ -71,8 +71,8 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const open = [...pending.map((c) => claimOpen(c, seeMoney)), ...(lines.data ?? []).filter((r) => !r.voided_at && !r.claim_id).map((r) => chargeOpen(r, holdWords(r, pick('hold_reason', r.hold_reason)), seeMoney))].sort((a, b) => a.weight - b.weight);
   const first = open[0]?.band; const rest = first ? open.slice(1) : open; const none = !all.length && !some.data?.total;
   const p = balance.data?.payer; const sentNow = all.filter((c) => c.submitted_at && c.submitted_at >= year && !['voided', 'superseded'].includes(c.status)); const paidNow = all.filter((c) => c.paid_on && c.paid_on >= year);
-  // Three zeros say nothing: then it is one line under what is open.
-  const zero = seeMoney && !none && !failed && !balance.isLoading && (seeClaims || Boolean(p)) && [sum(sentNow, (c) => c.total_charge), sum(paidNow, (c) => c.total_paid), p?.billed, p?.paid, p?.owes].every((v) => Math.abs(Number(v ?? 0)) < 0.005); const still = zero && <p className="mm-line mm-after">Nothing is billed to a plan, paid or owed so far.</p>;
+  // Three zeros say nothing: then it is one line under what is open, and without anything open no part at all, so that it never stands beside what the member owes as if nothing were owed.
+  const zero = seeMoney && !none && !failed && !balance.isLoading && (seeClaims || Boolean(p)) && [sum(sentNow, (c) => c.total_charge), sum(paidNow, (c) => c.total_paid), p?.billed, p?.paid, p?.owes].every((v) => Math.abs(Number(v ?? 0)) < 0.005); const still = zero && <p className="mm-line mm-after">Nothing was billed to a health plan so far.</p>;
   const work: MoneyAround = {
     band: first && <Band mark={<Icon name="warning" size={24} />} title={first.title} actions={<Link className="ant-btn ant-btn-primary" to={first.to}>{first.act}</Link>}>{first.why}</Band>,
     figures: seeMoney && !none && !zero ? [
@@ -83,7 +83,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
       : !seeCharges && !seeClaims ? null
       : rest.length ? <Panel title={first ? 'Also open' : 'Open now'} count={rest.length}><Some label={first ? 'Also open' : 'Open now'} items={rest.map((o) => o.row)} />{still}</Panel>
       : none ? <Panel title="Nothing is billed yet"><p className="mm-line">A charge is made when a billable note about {name} is signed.</p><p className="mm-ways mm-after"><Link className="ant-btn ant-btn-default" to={memberAddress(id, 'notes')}>See the notes</Link></p></Panel>
-      : !first && <Panel title="Open now"><p className="mm-line">Nothing is open. Every charge is billed, and every claim is answered.</p>{still}</Panel>,
+      : !first && !zero && <Panel title="With health plans"><p className="mm-line">Nothing is open. Every charge is billed, and every claim is answered.</p></Panel>,
     after: <>
       {!none && <Lists id={id} seeCharges={seeCharges} seeClaims={seeClaims} seeMoney={seeMoney} seeLedger={seeLedger} claims={all} />}
       <Medicare id={id} name={name} />

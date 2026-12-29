@@ -18,7 +18,7 @@ describe.skipIf(!url)('the ways into our own sales', () => {
     const { ensureCompanyWorkspace, joinCompany } = await import('../../src/modules/platform-console/sales/company.js');
     company = (await ensureCompanyWorkspace({ user: { id: a.who.manager!.id, name: 'Zz manager', email: '' }, role: 'operator', title: null, keys: new Set(['sales.settings']), scopeAgencyId: null, ip: '', userAgent: '', can: () => true } as any)).id;
     for (const w of ['seller', 'manager']) await joinCompany(company, a.who[w]!.id);
-    theirs = await a.agency('Theirs'); await a.person('boss', 'Bo Boss', theirs); await keys('three', ['operators.manage']);
+    theirs = await a.agency('Theirs'); await a.person('boss', 'Bo Boss', theirs); /* Nobody gives out what they do not hold. */ await keys('three', ['operators.manage', 'sales.work', 'tenants.manage', 'audit.view']);
   }, 180_000);
   afterAll(async () => { for (const t of ['pc_operator', 'platform_admin']) await a.db.query(`delete from ${t} where user_id = any($1::text[])`, [made]); await a?.end(); });
 

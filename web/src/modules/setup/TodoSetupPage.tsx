@@ -4,8 +4,10 @@
 import { Stopped } from '../../platform/Stopped';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Select, Skeleton, Space, Switch, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Skeleton, Space, Switch, Tag, Typography } from 'antd';
+import { Head, Nothing, Page, Section } from '../../ui/Page';
 import { useEffect, useState } from 'react';
+import { PartTabs } from '../../platform/Views';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -28,13 +30,9 @@ export function TodoSetupPage() {
   const tab = params.get('tab') ?? 'statuses';
   if (!can('setup.customize')) return <Stopped kind="refused" />;
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={1} className="ss-page-title">Task settings</Typography.Title>
-        </div>
-      </header>
-      <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={[
+    <Page cards parts>
+      <Head title="Task settings" />
+      <PartTabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={[
         { key: 'statuses', label: 'Statuses', children: <StatusesTab /> },
         { key: 'categories', label: 'Categories', children: <CategoriesTab /> },
         { key: 'templates', label: 'Templates', children: <ObjectListPage object="task_template" embedded /> },
@@ -43,7 +41,7 @@ export function TodoSetupPage() {
         { key: 'escalation', label: 'Escalation', children: <EscalationTab /> },
         { key: 'queues', label: 'Team queues', children: <QueuesTab /> },
       ]} />
-    </div>
+    </Page>
   );
 }
 
@@ -64,22 +62,18 @@ function StatusesTab() {
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: rows.filter((r) => r.label.trim()).map((r) => ({ ...r, key: r.key || keyOf(r.label) })), memberRequired: data.memberRequired } }); await refetch(); void message.success('Statuses saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
   };
+  const add = () => setRows([...rows, { key: '', label: '', category: 'waiting', active: true }]);
   return (
-    <Card>
-      <DataTable opens={null} rowKey={(_, i) => String(i)} dataSource={rows} pagination={false} size="small" locale={{ emptyText: 'No statuses' }}
+    <Section title="Your own statuses" extra={data.canEdit && rows.length > 0 && <Button size="small" icon={<PlusOutlined />} onClick={add}>Add status</Button>}>
+      <DataTable className="pg-rows" opens={null} rowKey={(_, i) => String(i)} dataSource={rows} pagination={false} size="small" locale={{ emptyText: <Nothing sign="tasks" title="No statuses of your own" action={data.canEdit && <Button icon={<PlusOutlined />} onClick={add}>Add status</Button>}>Every task is open, in progress or done. Add a status for a step that your agency tracks.</Nothing> }}
         columns={[
           { title: 'Status', key: 'label', render: (_, r, i) => <Input value={r.label} maxLength={60} onChange={(e) => change(i, { label: e.target.value })} disabled={!data.canEdit} aria-label="Status name" /> },
           { title: 'Status category', key: 'category', width: 180, render: (_, r, i) => <Select value={r.category} options={CATEGORIES} onChange={(v) => change(i, { category: v })} disabled={!data.canEdit} aria-label="Status category" className="tk-status-select" /> },
           { title: 'Active', key: 'active', width: 90, render: (_, r, i) => <Switch checked={r.active} onChange={(v) => change(i, { active: v })} disabled={!data.canEdit} aria-label="Active" /> },
           { title: '', key: 'x', width: 48, render: (_, r, i) => (!r.key || !data.statuses.some((s) => s.key === r.key) ? <Button type="text" icon={<DeleteOutlined />} aria-label="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))} /> : null) },
         ]} />
-      {data.canEdit && (
-        <div className="ss-gap-top">
-          <Button icon={<PlusOutlined />} onClick={() => setRows([...rows, { key: '', label: '', category: 'waiting', active: true }])}>Add status</Button>{' '}
-          <Button type="primary" loading={saving} onClick={() => void save()}>Save</Button>
-        </div>
-      )}
-    </Card>
+      {data.canEdit && JSON.stringify(rows) !== JSON.stringify(data.statuses) && <div className="pg-asks-end"><Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></div>}
+    </Section>
   );
 }
 
@@ -104,9 +98,9 @@ function CategoriesTab() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
   };
   return (
-    <Card extra={<Link to="/setup/lists/task_type">Edit picklist</Link>}>
+    <Section title="Categories" extra={<Link to="/setup/lists/task_type">Edit picklist</Link>}>
       <Checkbox className="ss-gap-bottom" checked={data.deleteOthers} disabled={!data.canEdit} onChange={(e) => void save({ deleteOthers: e.target.checked })}>People who may delete tasks can also delete tasks and comments made by others</Checkbox>
-      <DataTable opens={null} rowKey="value" dataSource={options} pagination={false} size="small"
+      <DataTable className="pg-rows" opens={null} rowKey="value" dataSource={options} pagination={false} size="small"
         columns={[
           { title: 'Category', key: 'l', render: (_, o) => <Tag color={o.color && o.color !== 'default' ? o.color : undefined}>{o.label}</Tag> },
           { title: 'Color', key: 'c', width: 160, render: (_, o) => <Select size="small" value={o.color ?? 'default'} disabled={!data.canEdit} onChange={(v) => void recolor(o.value, v)} aria-label={`Color for ${o.label}`} className="tk-status-select"
@@ -115,7 +109,7 @@ function CategoriesTab() {
           { title: 'Member required', key: 'm', render: (_, o) => <Checkbox checked={data.memberRequired.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void toggle(o.value, e.target.checked)} aria-label={`${o.label} must be linked to a member`} /> },
           { title: 'Evidence required', key: 'e', render: (_, o) => <Checkbox checked={data.evidenceTypes.includes(o.value)} disabled={!data.canEdit} onChange={(e) => void save({ evidenceTypes: e.target.checked ? [...data.evidenceTypes, o.value] : data.evidenceTypes.filter((v) => v !== o.value) })} aria-label={`${o.label} needs evidence to complete`} /> },
         ]} />
-    </Card>
+    </Section>
   );
 }
 
@@ -137,27 +131,27 @@ function DueDatesTab() {
   };
   return (
     <>
-    <Card title="Default due dates for automatic tasks">
-      <Form layout="vertical" initialValues={data.dueDays} onFinish={(v: Record<Priority, number>) => void save(v)} disabled={!data.canEdit}>
-        <div className="todo-due">
+    <Section title="Default due dates for automatic tasks">
+      <Form layout="vertical" initialValues={data.dueDays} className="pg-asks" onFinish={(v: Record<Priority, number>) => void save(v)} disabled={!data.canEdit}>
+        <>
           {(['urgent', 'high', 'normal', 'low'] as const).map((key) => (
             <Form.Item key={key} name={key} label={`${picklist('priority')?.options.find((o) => o.value === key)?.label ?? key} priority`} rules={[{ required: true, message: 'Enter a number.' }]}>
               <InputNumber min={0} max={60} precision={0} suffix="business days" />
             </Form.Item>
           ))}
-        </div>
-        {data.canEdit && <Button type="primary" htmlType="submit" loading={saving}>Save</Button>}
+        </>
+        {data.canEdit && <div className="pg-asks-end"><Button type="primary" htmlType="submit" loading={saving}>Save</Button></div>}
       </Form>
-    </Card>
-    <Card title="Show ending dates on My work" className="ss-gap-top">
-      <Form layout="vertical" initialValues={{ consentDays: data.consentDays ?? 30, authDays: data.authDays ?? 30 }} onFinish={(v: { consentDays: number; authDays: number }) => void saveLead(v)} disabled={!data.canEdit}>
-        <div className="todo-due">
+    </Section>
+    <Section title="Show ending dates on My work">
+      <Form layout="vertical" initialValues={{ consentDays: data.consentDays ?? 30, authDays: data.authDays ?? 30 }} className="pg-asks" onFinish={(v: { consentDays: number; authDays: number }) => void saveLead(v)} disabled={!data.canEdit}>
+        <>
           <Form.Item name="consentDays" label="Consent expiring" rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={365} precision={0} suffix="days before" /></Form.Item>
           <Form.Item name="authDays" label="Authorization ending" rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={365} precision={0} suffix="days before" /></Form.Item>
-        </div>
-        {data.canEdit && <Button type="primary" htmlType="submit">Save</Button>}
+        </>
+        {data.canEdit && <div className="pg-asks-end"><Button type="primary" htmlType="submit">Save</Button></div>}
       </Form>
-    </Card>
+    </Section>
     </>
   );
 }
@@ -184,9 +178,9 @@ function EscalationTab() {
     value={rows[value]?.[who] ?? null} onChange={(n) => setRows({ ...rows, [value]: { ...rows[value], [who]: n ?? undefined } })} />;
   const without = (value: string) => Object.fromEntries(Object.entries(rows).filter(([k]) => k !== value));
   return (
-    <Card title="When an overdue task is escalated">
+    <Section title="When an overdue task is escalated">
       <dl className="todo-escalation"><dt>Tell the backup after</dt><dd>{cell('backup', '*', 'All types')}</dd><dt>Tell the supervisor after</dt><dd>{cell('supervisor', '*', 'All types')}</dd></dl>
-      {own.length > 0 && <DataTable opens={null} rowKey="value" dataSource={own} pagination={false} size="small"
+      {own.length > 0 && <DataTable className="pg-rows" opens={null} rowKey="value" dataSource={own} pagination={false} size="small"
         columns={[
           { title: 'Task type exceptions', key: 'l', render: (_, o) => o.label },
           { title: 'Tell the backup after', key: 'b', width: 180, render: (_, o) => cell('backup', o.value, o.label) },
@@ -197,7 +191,7 @@ function EscalationTab() {
         <Select placeholder="Add task type exception" aria-label="Add task type exception" value={null} popupMatchSelectWidth={false} options={types.filter((o) => !rows[o.value])} onChange={(value: string | null) => value && setRows({ ...rows, [value]: { ...rows['*'] } })} />
         <Button type="primary" loading={saving} onClick={() => void save()}>Save</Button>
       </Space></div>}
-    </Card>
+    </Section>
   );
 }
 
@@ -205,9 +199,9 @@ function SubjectsTab() {
   const { picklist } = useMeta();
   const options = (picklist('task_subject')?.options ?? []).filter((o) => o.active !== false);
   return (
-    <Card extra={<Link to="/setup/lists/task_subject">Edit picklist</Link>}>
+    <Section title="Subjects" extra={<Link to="/setup/lists/task_subject">Edit picklist</Link>}>
       <ul className="todo-subjects">{options.map((o) => <li key={o.value}>{o.label}</li>)}</ul>
-    </Card>
+    </Section>
   );
 }
 
@@ -233,8 +227,8 @@ function QueuesTab() {
   };
   if (queues.isPending) return <Skeleton active />;
   return (
-    <Card extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ member_ids: [], active: true })}>New queue</Button>}>
-      <DataTable opens={{ run: (r) => setEditing({ ...r }) }} rowKey="id" dataSource={queues.data?.records ?? []} pagination={false} size="small" locale={{ emptyText: 'No queues' }}
+    <Section title="Team queues" extra={<Button size="small" icon={<PlusOutlined />} onClick={() => setEditing({ member_ids: [], active: true })}>New queue</Button>}>
+      <DataTable className="pg-rows" opens={{ run: (r) => setEditing({ ...r }) }} rowKey="id" dataSource={queues.data?.records ?? []} pagination={false} size="small" locale={{ emptyText: 'No queues' }}
         columns={[
           { title: 'Queue', key: 'n', render: (_, r) => <span>{r.name}{r.description ? <Typography.Text type="secondary"> · {r.description}</Typography.Text> : null}</span> },
           { title: 'Members', key: 'm', render: (_, r) => ((r.member_ids ?? []).length ? (r.member_ids ?? []).map((id) => personName(id)).join(', ') : <Typography.Text type="warning">No members</Typography.Text>) },
@@ -254,6 +248,6 @@ function QueuesTab() {
           <Form.Item label="Active"><Switch checked={editing?.active !== false} onChange={(v) => setEditing({ ...editing, active: v })} aria-label="Active" /></Form.Item>
         </Form>
       </Modal>
-    </Card>
+    </Section>
   );
 }

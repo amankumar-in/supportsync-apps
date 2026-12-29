@@ -56,7 +56,7 @@ function One({ kind, domain: d, canManage, refetch, said }: { kind: Kind; domain
         d.prepared && kind === 'website' && !d.reached && { tone: 'info', title: 'The address does not open the member website yet', why: 'Add the records, and then select Check records.' },
         d.neutral_name && { tone: 'warn', title: 'Not used while the agency sends under a different name', why: 'The domain would show which agency a message is from.' }]} />
       <p><strong>{kind === 'email' ? `${d.mailbox}@${d.domain}` : `https://${d.domain}`}</strong></p>
-      <DataTable<Check> rowKey="key" pagination={false} opens={null} dataSource={d.checks} cards={['State', 'Host', 'Value']} scroll={{ x: 'max-content' }} columns={[
+      <DataTable<Check> className="pg-rows" rowKey="key" pagination={false} opens={null} dataSource={d.checks} cards={['State', 'Host', 'Value']} scroll={{ x: 'max-content' }} columns={[
         { title: 'DNS record', render: (_, c) => <><strong>{c.label}</strong>{c.optional && ' (recommended)'}</> }, { title: 'Type', dataIndex: 'type' }, { title: 'Host', render: (_, c) => <Copy text={c.host} label={`host of ${c.label}`} /> },
         { title: 'Value', render: (_, c) => <Copy text={c.value} label={`value of ${c.label}`} /> }, { title: 'State', render: (_, c) => (c.state ? <><Status tone={c.optional && c.state !== 'ok' ? 'none' : STATE[c.state][1]}>{STATE[c.state][0]}</Status>{c.state === 'wrong' && c.found && <div className="msg-found">Found: {c.found}</div>}</> : <Status tone="none">Not checked</Status>) },
       ]} />

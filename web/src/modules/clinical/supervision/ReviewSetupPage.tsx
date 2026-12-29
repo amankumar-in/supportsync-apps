@@ -1,8 +1,9 @@
 // Admin, Review and trainees: who reviews what and what they check, the Trainee role, and the clinical settings somebody has to confirm.
 // Precedents: approval processes in Salesforce Setup, and the policy attestation list of a compliance product.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, Select, Skeleton, Switch, Tabs } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton, Switch } from 'antd';
 import { useState } from 'react';
+import { PartTabs } from '../../../platform/Views';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -10,6 +11,7 @@ import { findRecords } from '../../../lib/lookup';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { UserInput } from '../../../platform/FieldInput';
+import { Rows } from '../../../ui/Cards';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Head, Notice, Page, Section, Status } from '../../../ui/Page';
@@ -17,6 +19,7 @@ import { act } from '../../cards/data';
 import { Ask } from '../../programs/Ask';
 import { cPatch, errorText, useClinicalSettings, useRefreshClinical } from '../api';
 import { LoadError } from '../shared';
+import '../../../styles/setup.css';
 import '../../../styles/supervision.css';
 
 interface Line { type: string; program_id?: string | null; who: 'person' | 'role'; user_id?: string | null; role_id?: string | null }
@@ -25,30 +28,31 @@ interface Setting { key: string; label: string; value: string; source: string; s
 const TABS = [{ key: 'review', label: 'Review' }, { key: 'trainees', label: 'Trainees' }, { key: 'settings', label: 'Clinical settings' }];
 
 export function ReviewSetupPage() {
-  const [params, setParams] = useSearchParams(); const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab')! : 'review'; const q = useClinicalSettings(); const { can } = useMeta(); const [naming, setNaming] = useState(false);
+  const [params, setParams] = useSearchParams(); const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab')! : 'review'; const q = useClinicalSettings(); const { can } = useMeta(); const [naming, setNaming] = useState(false); const [dirty, setDirty] = useState(false);
   const view = q.data as unknown as { settings: Values; trainees_on: boolean } | undefined; const admin = can('setup.customize');
   const tabs = admin ? TABS : TABS.slice(2);
   return (
-    <Page>
-      <Head title="Review and trainees" actions={!admin ? undefined : tab === 'settings' ? <Button type="primary" onClick={() => setNaming(true)}>Name who confirms</Button> : <Button type="primary" htmlType="submit" form={`rv-${tab}`}>Save</Button>} />
-      <Tabs activeKey={admin ? tab : 'settings'} onChange={(key) => setParams({ tab: key }, { replace: true })} items={tabs} />
-      {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : !view ? <Skeleton active /> : !admin || tab === 'settings' ? <Settings naming={naming} onNamed={() => setNaming(false)} /> : tab === 'review' ? <Review values={view.settings} /> : <Trainees values={view.settings} on={view.trainees_on} />}
+    <Page cards parts>
+      <Head title="Review and trainees" actions={!admin ? undefined : tab === 'settings' ? <Button type="primary" onClick={() => setNaming(true)}>Name who confirms</Button> : dirty && <Button type="primary" htmlType="submit" form={`rv-${tab}`}>Save</Button>} />
+      <PartTabs activeKey={admin ? tab : 'settings'} onChange={(key) => { setDirty(false); setParams({ tab: key }, { replace: true }); }} items={tabs} />
+      {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : !view ? <Skeleton active /> : !admin || tab === 'settings' ? <Settings naming={naming} onNamed={() => setNaming(false)} /> : tab === 'review' ? <Review values={view.settings} onDirty={setDirty} /> : <Trainees values={view.settings} on={view.trainees_on} onDirty={setDirty} />}
     </Page>
   );
 }
-function useSave() { const { message } = App.useApp(); const refresh = useRefreshClinical(); const [problem, setProblem] = useState<string | null>(null); return { problem, save: async (body: Record<string, unknown>) => { setProblem(null); try { await cPatch('/settings', body); refresh(); void message.success('Saved'); } catch (e) { setProblem(errorText(e)); } } }; }
+function useSave(onDirty: (on: boolean) => void) { const { message } = App.useApp(); const refresh = useRefreshClinical(); const [problem, setProblem] = useState<string | null>(null); return { problem, save: async (body: Record<string, unknown>) => { setProblem(null); try { await cPatch('/settings', body); onDirty(false); refresh(); void message.success('Saved'); } catch (e) { setProblem(errorText(e)); } } }; }
 
-function Review({ values }: { values: Values }) {
-  const { picklist } = useMeta(); const { problem, save } = useSave(); const [form] = Form.useForm();
+function Review({ values, onDirty }: { values: Values; onDirty: (on: boolean) => void }) {
+  const { picklist } = useMeta(); const { problem, save } = useSave(onDirty); const [form] = Form.useForm();
   const programs = useQuery({ queryKey: ['lookup', 'program', ''], queryFn: () => findRecords('program', {}) }).data?.options ?? [];
   const roles = (useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; key: string; name: string; permissions?: string[] }> }>('/api/setup/roles') }).data?.roles ?? []).filter((r) => r.permissions?.includes('notes.cosign'));
   const types = (picklist('review_item_type')?.options ?? []).filter((o) => o.active !== false); const options = types.map((o) => ({ value: o.value, label: o.label })); const lines = Form.useWatch('reviewers', form) as Line[] | undefined;
+  const [added, setAdded] = useState<string[]>([]); const [fresh, setFresh] = useState<string | null>(null); const written = types.filter((t) => added.includes(t.value) || values.reviewChecklists[t.value]?.length);
   const finish = (v: { reviewers?: Line[]; checks: Record<string, string> }) => save({
     reviewers: (v.reviewers ?? []).map((r) => ({ type: r.type, program_id: r.program_id ?? null, user_id: r.who === 'role' ? null : r.user_id, role_id: r.who === 'role' ? r.role_id : null })),
     reviewChecklists: Object.fromEntries(Object.entries(v.checks ?? {}).map(([k, text]) => [k, (text ?? '').split('\n').map((x) => x.trim()).filter(Boolean)]).filter(([, l]) => l!.length)),
   });
   return (
-    <Form form={form} id="rv-review" layout="vertical" onFinish={(v) => void finish(v)} scrollToFirstError initialValues={{ reviewers: values.reviewers.map((r) => ({ ...r, who: r.role_id ? 'role' : 'person' })), checks: Object.fromEntries(types.map((t) => [t.value, (values.reviewChecklists[t.value] ?? []).join('\n')])) }}>
+    <Form form={form} id="rv-review" layout="vertical" onValuesChange={() => onDirty(true)} onFinish={(v) => void finish(v)} scrollToFirstError initialValues={{ reviewers: values.reviewers.map((r) => ({ ...r, who: r.role_id ? 'role' : 'person' })), checks: Object.fromEntries(types.map((t) => [t.value, (values.reviewChecklists[t.value] ?? []).join('\n')])) }}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Section title="Reviewers" extra={<Link to="/setup/lists?list=review_item_type">Review types</Link>}>
         <p>The author’s supervisor reviews, unless you name somebody here. A trainee’s work always goes to their supervisor.</p>
@@ -63,20 +67,21 @@ function Review({ values }: { values: Values }) {
             </Form.Item>
             <Button type="text" icon={<Icon name="close" />} aria-label="Remove this line" onClick={() => remove(f.name)} />
           </div>))}
-          <div><Button icon={<Icon name="plus" />} onClick={() => add({ who: 'person' })}>Add reviewer</Button></div></div>)}</Form.List>
+          <div className="sv-add"><Button icon={<Icon name="plus" />} onClick={() => add({ who: 'person' })}>Add reviewer</Button></div></div>)}</Form.List>
       </Section>
       <Section title="Checklists">
-        <p>One line for each thing to check. The reviewer ticks every line before approving.</p>
-        <div className="sv-narrow">{types.map((t) => <Form.Item key={t.value} name={['checks', t.value]} label={t.label}><Input.TextArea autoSize={{ minRows: 1, maxRows: 12 }} maxLength={4000} /></Form.Item>)}</div>
+        <p>The reviewer ticks every line before approving.</p>
+        {written.length > 0 && <div className="pg-asks is-all-optional">{written.map((t) => <Form.Item key={t.value} name={['checks', t.value]} label={t.label} extra="One thing to check on each line."><Input.TextArea autoFocus={t.value === fresh} autoSize={{ minRows: 3, maxRows: 12 }} maxLength={4000} /></Form.Item>)}</div>}
+        {written.length < types.length && <Rows label="Without a checklist" items={types.filter((t) => !written.includes(t)).map((t) => ({ key: t.value, title: t.label, end: <Button type="link" className="st-link" aria-label={`Add checklist: ${t.label}`} onClick={() => { setAdded((a) => [...a, t.value]); setFresh(t.value); }}>Add checklist</Button> }))} />}
       </Section>
     </Form>
   );
 }
 
-function Trainees({ values, on }: { values: Values; on: boolean }) {
-  const { problem, save } = useSave();
+function Trainees({ values, on, onDirty }: { values: Values; on: boolean; onDirty: (on: boolean) => void }) {
+  const { problem, save } = useSave(onDirty);
   return (
-    <Form id="rv-trainees" layout="vertical" className="sv-narrow" initialValues={{ traineesOn: on, traineeDisclosure: values.traineeDisclosure }} onFinish={(v) => void save({ traineesOn: v.traineesOn, traineeDisclosure: v.traineeDisclosure ?? '' })}>
+    <Form id="rv-trainees" layout="vertical" className="pg-asks" onValuesChange={() => onDirty(true)} initialValues={{ traineesOn: on, traineeDisclosure: values.traineeDisclosure }} onFinish={(v) => void save({ traineesOn: v.traineesOn, traineeDisclosure: v.traineeDisclosure ?? '' })}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form.Item name="traineesOn" label="We have trainees" valuePropName="checked" extra="Lets you give staff the Trainee role."><Switch aria-label="We have trainees" /></Form.Item>
       <Section title="What the Trainee role can’t do">
@@ -94,7 +99,7 @@ function Settings({ naming, onNamed }: { naming: boolean; onNamed: () => void })
   return (
     <>
       <p>What differs by health plan is confirmed on the program’s Rules tab.</p>
-      <DataTable<Setting> rowKey="key" loading={q.isLoading} pagination={false} dataSource={rows} opens={{ run: (s) => { if (mine(s) && s.state !== 'confirmed') setConfirming(s); } }} scroll={{ x: 'max-content' }} cards={['Value', 'Status', 'Confirms']} columns={[
+      <DataTable<Setting> className="pg-rows" rowKey="key" loading={q.isLoading} pagination={false} dataSource={rows} opens={{ run: (s) => { if (mine(s) && s.state !== 'confirmed') setConfirming(s); } }} scroll={{ x: 'max-content' }} cards={['Value', 'Status', 'Confirms']} columns={[
         { title: 'Setting', key: 's', render: (_, s) => <div className="nt-name"><strong>{s.label}</strong><span>{s.source}</span></div> },
         { title: 'Value', dataIndex: 'value' },
         { title: 'Status', key: 'state', render: (_, s) => (s.state === 'confirmed' ? <Status tone="good">Confirmed {formatDate(s.confirmed!.on)}</Status> : s.state === 'product' ? <Status tone="none">Has a source</Status> : <Status tone="warn">Not confirmed</Status>) },

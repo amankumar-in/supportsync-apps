@@ -11,7 +11,7 @@ import { useMeta } from '../../lib/meta';
 import '../../styles/setup.css';
 import { BRAND_CHOICES, buildTheme } from '../../theme';
 import { Icon } from '../../ui/Icon';
-import { Columns, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Head, MoreActions, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { PdfPages } from '../documents/PdfPages';
 import { HoursSection } from './HoursSection';
 import { PaperAddresses } from './PlaceLetterhead';
@@ -30,8 +30,8 @@ const failed = (e: unknown) => (e instanceof Error ? e.message : 'Could not save
 
 export function AgencySetup() {
   const q = useQuery({ queryKey: ['agency-profile'], queryFn: () => act<Data>('get_agency_profile', {}), staleTime: 0, gcTime: 0 });
-  if (q.error) return <Page><Head title="Agency profile" tab="Agency profile" /><Notice of={[{ tone: 'bad', title: failed(q.error) }]} /></Page>;
-  if (!q.data) return <Page><Head title="Agency profile" tab="Agency profile" /><Skeleton active /></Page>;
+  if (q.error) return <Page cards parts><Head title="Agency profile" tab="Agency profile" /><Notice of={[{ tone: 'bad', title: failed(q.error) }]} /></Page>;
+  if (!q.data) return <Page cards parts><Head title="Agency profile" tab="Agency profile" /><Skeleton active /></Page>;
   return <Profile key={q.data.version} data={q.data} reload={() => q.refetch()} />;
 }
 
@@ -60,14 +60,14 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
     <div className="fs-three"><Form.Item name={[key, 'city']} label="City" rules={rule('City')}><Input maxLength={80} /></Form.Item><Form.Item name={[key, 'state']} label="State" rules={rule('State')}><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={states} placeholder="Select state" /></Form.Item><Form.Item name={[key, 'zip']} label="ZIP code" rules={[...rule('ZIP code'), { pattern: /^\d{5}(-\d{4})?$/, message: 'Enter a 5-digit or 9-digit ZIP code.' }]}><Input maxLength={10} inputMode="numeric" /></Form.Item></div>
   </>; };
 
-  return <Page className="ap">
-    <Head title="Agency profile" tab="Agency profile" actions={<><Link to="/setup/history?kind=agency"><Button>History</Button></Link>{dirty && <Button onClick={() => { form.resetFields(); setDirty(false); setProblem(null); }}>Discard changes</Button>}<Button type="primary" loading={busy} disabled={!dirty} onClick={() => form.submit()}>Save profile</Button></>} />
+  return <Page cards parts className="ap">
+    <Head title="Agency profile" tab="Agency profile" actions={<><MoreActions items={[]}><Link to="/setup/history?kind=agency"><Button>History</Button></Link></MoreActions>{dirty && <Button onClick={() => { form.resetFields(); setDirty(false); setProblem(null); }}>Discard changes</Button>}{dirty && <Button type="primary" loading={busy} onClick={() => form.submit()}>Save profile</Button>}</>} />
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Form form={form} layout="vertical" initialValues={first} onValuesChange={() => setDirty(true)} onFinish={(v) => submit(v as Values)} scrollToFirstError={{ block: 'center' }}>
       <Columns side={<Preview values={sent(values)} data={data} />}>
         <Section title="Organization">
           <div className="fs-two"><Form.Item name="name" label="Agency name" rules={[{ required: true, whitespace: true, message: 'Agency name is required.' }]}><Input maxLength={120} /></Form.Item><Form.Item name="legal_name" label="Legal name"><Input maxLength={200} /></Form.Item></div>
-          <div className="fs-three"><Form.Item name="npi" label="Organization NPI" rules={[{ pattern: /^\d{10}$/, message: 'Enter the 10 digits of the NPI.' }]}><Input maxLength={10} inputMode="numeric" /></Form.Item><Form.Item name="tax_id" label="Tax ID (EIN)" normalize={(v: string) => v?.replace(/[\s-]/g, '')} rules={[{ pattern: /^\d{9}$/, message: 'Enter the 9 digits of the tax ID.' }]}><Input maxLength={11} inputMode="numeric" /></Form.Item><Form.Item name="timezone" label="Time zone" rules={[{ required: true, message: 'Time zone is required.' }]}><Select options={ZONES.map(([value, label]) => ({ value, label }))} /></Form.Item></div>
+          <div className="fs-three"><Form.Item name="npi" label="NPI" rules={[{ pattern: /^\d{10}$/, message: 'Enter the 10 digits of the NPI.' }]}><Input maxLength={10} inputMode="numeric" /></Form.Item><Form.Item name="tax_id" label="Tax ID (EIN)" normalize={(v: string) => v?.replace(/[\s-]/g, '')} rules={[{ pattern: /^\d{9}$/, message: 'Enter the 9 digits of the tax ID.' }]}><Input maxLength={11} inputMode="numeric" /></Form.Item><Form.Item name="timezone" label="Time zone" rules={[{ required: true, message: 'Time zone is required.' }]}><Select options={ZONES.map(([value, label]) => ({ value, label }))} /></Form.Item></div>
         </Section>
         <Section title="Contact">
           <div className="fs-three"><Form.Item name="phone" label="Phone"><Input maxLength={30} inputMode="tel" /></Form.Item><Form.Item name="fax" label="Fax"><Input maxLength={30} inputMode="tel" /></Form.Item><Form.Item name="website" label="Website"><Input maxLength={200} inputMode="url" /></Form.Item></div>

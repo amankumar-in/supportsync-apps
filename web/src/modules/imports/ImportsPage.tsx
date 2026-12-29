@@ -12,7 +12,8 @@ import { LoadError } from '../clinical/shared';
 import { errorText, importPath, STATUS, sum, type Batch } from './data';
 import { StartImport } from './StartImport';
 import '../../styles/imports.css';
-import { Head, Page, Status as Tag } from '../../ui/Page';
+import { Nothing, Page, Status as Tag } from '../../ui/Page';
+import { PartsFrame } from '../../platform/PartsFrame';
 import { Icon } from '../../ui/Icon';
 import { toneOf } from '../../ui/tone';
 
@@ -23,17 +24,18 @@ export function ImportsPage() {
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['imports', object, page], enabled: allowed, queryFn: () => act<List>('list_imports', { object, page }), refetchInterval: (q) => (q.state.data?.imports.some((b) => ['checking', 'running', 'undoing'].includes(b.status)) ? 3000 : false) });
   if (!allowed) return <Page><Stopped kind="refused" /></Page>; if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   return (
-    <Page>
-      <Head title="Imports" actions={<>{can('setup.customize') && <Button icon={<Icon name="settings" />} aria-label="Import settings" onClick={() => setSettings(true)} />}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New import</Button></>} />
+    <PartsFrame title="Imports" actions={<>{can('setup.customize') && <Button icon={<Icon name="settings" />} aria-label="Import settings" onClick={() => setSettings(true)} />}{Boolean(object || data?.imports.length) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New import</Button>}</>}>
+      {!isLoading && !object && !data?.imports.length ? <Nothing title="No imports" sign="file" action={<Button type="primary" onClick={() => setStarting(true)}>New import</Button>}>Bring members, staff or other records in from a spreadsheet. Each import can be undone for {data?.undo_days ?? 30} days.</Nothing> : <>
       <Select allowClear showSearch={{ optionFilterProp: 'label' }} className="im-filter ss-gap-bottom" placeholder="Record type" aria-label="Record type" value={object ?? undefined} onChange={(v) => { setPage(1); setParams(v ? { type: v } : {}, { replace: true }); }} options={data?.types.map((t) => ({ value: t.key, label: t.plural }))} />
       <DataTable<Listed> cards={['Status', 'Record type', 'Added', 'Not imported', 'Date']} rowKey="id" loading={isLoading} dataSource={data?.imports ?? []} opens={{ to: (b) => importPath(b.id) }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No imports' }} columns={[
         { title: 'File', render: (_, b) => <strong>{b.source === 'list' ? 'Update from a list' : b.file_name}</strong> }, { title: 'Record type', dataIndex: 'plural' }, { title: 'Status', render: (_, b) => <Tag tone={toneOf(STATUS[b.status][1])}>{STATUS[b.status][0]}</Tag> },
         { title: 'Rows', align: 'right', render: (_, b) => formatNumber(b.row_count) }, { title: 'Added', align: 'right', render: (_, b) => formatNumber(b.counts.created ?? null) }, { title: 'Updated', align: 'right', render: (_, b) => formatNumber(b.counts.updated ?? null) }, { title: 'Not imported', align: 'right', render: (_, b) => (b.finished_at ? formatNumber(sum(b, 'failed', 'error', 'duplicate') || null) : '') },
         { title: 'Started by', dataIndex: 'created_by_name' }, { title: 'Date', render: (_, b) => formatDateTime(b.created_at) },
       ]} />
+      </>}
       {starting && <StartImport types={data?.types} object={object ?? undefined} onClose={() => setStarting(false)} />}
       {settings && data && <Settings days={data.undo_days} onClose={() => setSettings(false)} />}
-    </Page>
+    </PartsFrame>
   );
 }
 function Settings({ days, onClose }: { days: number; onClose: () => void }) {

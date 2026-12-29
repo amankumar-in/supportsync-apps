@@ -27,9 +27,9 @@ const said = (e: unknown, otherwise: string) => (e instanceof Error ? e.message 
 
 export function RolePage() {
   const { id } = useParams(); const [params] = useSearchParams(); const roles = useAllRoles(); const catalog = useCatalog(); const from = roles.data?.roles.find((r) => r.id === params.get('from')) ?? null; const role = roles.data?.roles.find((r) => r.id === id) ?? null;
-  if (roles.isLoading || catalog.isLoading) return <Page><Skeleton active /></Page>;
-  if (roles.error || catalog.error || !roles.data || !catalog.data) return <Page><Nothing title="The role could not be loaded" action={<Button onClick={() => { void roles.refetch(); void catalog.refetch(); }}>Try again</Button>} /></Page>;
-  if (id && !role) return <Page><Head title="Role" back={{ to: '/setup/roles', label: 'Roles and permissions' }} /><Nothing title="This role no longer exists" /></Page>;
+  if (roles.isLoading || catalog.isLoading) return <Page cards parts><Skeleton active /></Page>;
+  if (roles.error || catalog.error || !roles.data || !catalog.data) return <Page cards parts><Nothing title="The role could not be loaded" action={<Button onClick={() => { void roles.refetch(); void catalog.refetch(); }}>Try again</Button>} /></Page>;
+  if (id && !role) return <Page cards parts><Head title="Role" back={{ to: '/setup/roles', label: 'Roles and permissions' }} /><Nothing title="This role no longer exists" /></Page>;
   return <Editor key={role ? `${role.id}:${role.name}:${role.permissions.length}:${role.retired}` : `new:${from?.id ?? ''}`} role={role} from={from} newLocks={roles.data.new_locks} catalog={catalog.data} roles={roles.data.roles} />;
 }
 
@@ -67,22 +67,22 @@ function Editor({ role, from, newLocks, catalog, roles }: { role: Role | null; f
     ...catalog.actions.map((a) => ({ title: FUNCTION[a] ?? a, key: a, width: 84, align: 'center' as const, render: (_: unknown, o: Item) => <Checkbox aria-label={`${FUNCTION[a] ?? a}: ${o.label}`} checked={has(`${o.key}.${a}`)} disabled={closed || (Boolean(locks[`${o.key}.${a}`]) && !has(`${o.key}.${a}`))} onChange={(e) => turn(o.key, a, e.target.checked)} /> })),
   ]} />;
   return (
-    <Page>
+    <Page cards parts>
       <Head title={role ? role.name : 'New role'} status={role?.retired ? <Status tone="none">Retired</Status> : undefined} back={{ label: 'Roles and permissions', onBack: leave }} actions={<>
         {role && <MoreActions items={[...(closed ? [] : [{ key: 'copy', label: 'Copy', onClick: () => navigate(`/setup/roles/new?from=${role.id}`) }]), { key: 'history', label: 'History', onClick: () => navigate(`/setup/history?kind=role&item=${role.id}`) }, ...(!role.system && !closed ? [{ type: 'divider' as const }, { key: 'delete', label: role.assigned ? 'Retire' : 'Delete', danger: true, onClick: remove }] : [])]} />}
-        {closed ? <Button type="primary" onClick={() => void restore()}>Restore</Button> : <Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>{role ? 'Save' : 'Create role'}</Button>}
+        {closed ? <Button type="primary" onClick={() => void restore()}>Restore</Button> : (dirty || !role) && <Button type="primary" loading={busy} onClick={() => void save()}>{role ? 'Save' : 'Create role'}</Button>}
       </>} />
       <Columns side={<>
         {role && <People role={role} onMove={() => setMoving(true)} />}
-        {why.length > 0 && <Side title="Not available to this role"><ul className="rl-why">{why.map((w) => <li key={w}>{w}</li>)}</ul></Side>}
+        {why.length > 0 && <Side title="Not available to this role">{why.length === 1 ? <p className="l-quiet">{why[0]}</p> : <ul className="rl-why">{why.map((w) => <li key={w}>{w}</li>)}</ul>}</Side>}
       </>}>
-        <Form layout="vertical" component="div" disabled={closed}>
+        <Section title="Role"><Form layout="vertical" component="div" disabled={closed}>
           <Form.Item label="Name" required><Input value={draft.name} maxLength={80} aria-label="Name" onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Form.Item>
-          <Form.Item label="Description"><Input value={draft.description} maxLength={400} aria-label="Description" onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Form.Item>
+          <Form.Item label="Description"><Input.TextArea autoSize={{ minRows: 1, maxRows: 5 }} value={draft.description} maxLength={400} aria-label="Description" onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Form.Item>
           <Form.Item label="Record access"><Choose label="Record access" disabled={closed} value={draft.reach} onChange={(reach) => setDraft({ ...draft, reach })} options={catalog.recordAccess.map((r) => ({ value: r.key, label: r.label, note: r.description }))} /></Form.Item>
-        </Form>
+        </Form></Section>
         <Section title="Record types" className="rl-gap">
-          <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search record types and permissions" aria-label="Search record types and permissions" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+          <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search" aria-label="Search record types and permissions" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
           {found.length === 0 && <Nothing title="No record types found" />}
           <Folds>{found.map((g) => { const open = g.all.filter((o) => has(`${o.key}.view`)).length; return <Fold key={`${g.key}:${term ? 'found' : ''}`} open={Boolean(term)} title={g.label} summary={open ? `${open} of ${count(g.all.length, 'record type')}` : 'No access'}>
             {!term && !closed && <Form layout="vertical" component="div"><Form.Item label="Whole area"><Select className="rl-level" aria-label={`Whole area: ${g.label}`} placeholder="Differs by record type" value={levelOf(g.all)} options={LEVELS} showSearch={false} onChange={(level: string) => setArea(g.all, level)} /></Form.Item></Form>}

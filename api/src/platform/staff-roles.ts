@@ -79,6 +79,8 @@ const PROTECTED: Record<string, string> = {
   'address.reveal': 'Only the safety administrator, the privacy officer and the agency administrator see confidential addresses.',
   'safety.lift_hold': 'Only a supervisor and a safety administrator lift a safety hold.',
 };
+/** Named one by one: they open something about a member without belonging to a record type of care. */
+const KEPT_FROM_HR = new Set(['phi.sensitive', 'phi.break_glass', 'messaging.members', 'portal.content', 'intake.mailbox', 'plan_form.attest', 'plan_form.finalize', 'plan_form.send', 'data.merge_members', 'compliance.review_withheld', 'address.reveal', 'dv.roster', 'foster.manage']);
 const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'data.export_health', 'episode.export_rows', 'lead.export_health', 'plan_form.attest', 'plan_form.finalize', 'plan_form.send', 'notes.cosign', 'notes.approve_funds']);
 const kindOf = (role: { key: string; based_on?: string | null }) => role.based_on ?? role.key;
 /** A role that limits the person who holds it, so that it cannot stand beside another. */
@@ -95,6 +97,7 @@ export function lockOf(role: { key: string; based_on?: string | null }, permissi
     if (permission.startsWith('billing.') || getObject(object)?.group === 'billing') return 'Someone in training has no access to billing.';
     if (object === 'grant' || object.startsWith('grant_')) return 'Someone in training has no access to funding.';
   }
+  if (kind === 'hr' && (KEPT_FROM_HR.has(permission) || /^(notes|meds|rx|orders|recordings|transcripts)\./.test(permission) || ['care', 'clinical', 'foster', 'billing', 'exchange'].includes(getObject(object)?.group ?? ''))) return 'HR works on staff files and sees no member records. Somebody who also works cases gets an additional role.';
   if (kind === 'auditor' && ['audit.view', 'reports.view'].includes(permission)) return 'An outside auditor reads the approved cases. Reports and the audit trail cover the whole agency.';
   if (kind === 'auditor' && !['view', 'read'].includes(action)) return 'An auditor only reads.';
   return null;

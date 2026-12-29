@@ -88,7 +88,7 @@ export const specialPermissions = [
   { key: 'address.reveal', group: 'Privacy', label: 'See and change a confidential address, after giving a reason' },
   { key: 'dv.roster', group: 'Privacy', label: 'View and manage domestic violence groups and their participants' },
   { key: 'workforce.manage', group: 'Staff', label: 'Manage staff profiles, onboarding, offboarding and time off' },
-  { key: 'workforce.hr', group: 'Staff', label: 'See HR-only information (emergency contacts, check-in notes)' },
+  { key: 'workforce.hr', group: 'Staff', label: 'Keep staff files: accept documents, see HR-only information and who opened a file' },
   { key: 'contracts.manage', group: 'Staff', label: 'Manage the agency’s contracts and their due dates' },
   { key: 'time.manage', group: 'Staff', label: 'Manage time cards, expenses and payroll files' },
   { key: 'credentialing.read', group: 'Staff', label: 'Read the credentialing register' },

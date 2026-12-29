@@ -3,8 +3,9 @@
 import { Stopped } from '../../platform/Stopped';
 import { Icon } from '../../ui/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, Select, Skeleton, Space, Tabs, Tag, type FormInstance } from 'antd';
+import { App, Button, Drawer, Form, Input, Select, Skeleton, Space, Tag, type FormInstance } from 'antd';
 import { useState } from 'react';
+import { PartTabs } from '../../platform/Views';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
@@ -38,17 +39,17 @@ export function ListsSetup() {
   const origin = useOrigin<ListRow>('picklists', (l) => l.key, 'shipped');
   if (old) return <Navigate to={`/setup/lists/${encodeURIComponent(old)}`} replace />;
   const all = query.data?.lists ?? []; const locked = params.get('tab') === 'locked'; const word = search.trim().toLowerCase(); const rows = all.filter((l) => l.locked === locked && `${l.label} ${l.used_in.join(' ')}`.toLowerCase().includes(word));
-  return <Page>
+  return <Page cards parts>
     <Head title="Picklists" tab="Picklists" />
     <Notice of={[query.error && { tone: 'bad', title: (query.error as Error).message }]} />
-    <Tabs activeKey={locked ? 'locked' : 'open'} onChange={(k) => setParams(k === 'locked' ? { tab: k } : {}, { replace: true })} items={[{ key: 'open', label: `Editable (${all.filter((l) => !l.locked).length})` }, { key: 'locked', label: `Locked (${all.filter((l) => l.locked).length})` }]} />
-    <div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search picklists" aria-label="Search picklists" className="ss-list-search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-    <DataTable<ListRow> rowKey="key" loading={query.isLoading} dataSource={rows} pagination={false} opens={{ to: pageOf }} cards={['Used in', 'Active values']} locale={{ emptyText: 'No picklists' }} columns={[
+    <PartTabs activeKey={locked ? 'locked' : 'open'} onChange={(k) => setParams(k === 'locked' ? { tab: k } : {}, { replace: true })} items={[{ key: 'open', label: `Editable (${all.filter((l) => !l.locked).length})` }, { key: 'locked', label: `Locked (${all.filter((l) => l.locked).length})` }]} />
+    <section className="pg-sheet"><div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search picklists" aria-label="Search picklists" className="ss-list-search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+    <DataTable<ListRow> className="pg-rows" rowKey="key" loading={query.isLoading} dataSource={rows} pagination={false} opens={{ to: pageOf }} cards={['Used in', 'Active values']} locale={{ emptyText: 'No picklists' }} columns={[
       { title: 'Picklist', key: 'label', sorter: (a, b) => a.label.localeCompare(b.label), render: (_, l) => <Link className="ss-row-link" to={pageOf(l)}>{l.label}</Link> },
       { title: 'Used in', key: 'used', className: 'fs-words', render: (_, l) => (l.used_in.length > 3 ? `${l.used_in.slice(0, 2).join(', ')} and ${l.used_in.length - 2} more` : l.used_in.join(', ')) },
       { title: 'Active values', dataIndex: 'values', align: 'right', sorter: (a, b) => a.values - b.values },
       ...(locked ? [] : origin),
-    ]} />
+    ]} /></section>
   </Page>;
 }
 
@@ -56,7 +57,7 @@ export function ListSetup() {
   const { key = '' } = useParams(); const { refresh } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [panel, setPanel] = useState<Value | 'new' | null>(null); const [problem, setProblem] = useState<string | null>(null); const [order, setOrder] = useState<string[] | null>(null); const [moving, setMoving] = useState<Value | null>(null);
   const query = useQuery({ queryKey: ['picklist', key], queryFn: () => act<ListData>('get_picklist', { key }) }); const d = query.data;
   if (query.error) return <Stopped error={query.error} onRetry={() => void query.refetch()} to={{ path: '/setup/lists', label: 'Picklists' }} />;
-  if (!d) return <Page><Skeleton active /></Page>;
+  if (!d) return <Page cards parts><Skeleton active /></Page>;
   if (d.stages) return <Navigate to={d.stages} replace />;
   const reload = () => Promise.all([query.refetch(), refresh()]);
   const run = async (name: string, input: Record<string, unknown>, said: string) => { setProblem(null); try { await act(name, { key, version: d.version, ...input }); await reload(); message.success(said); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); } finally { setOrder(null); } };
@@ -72,12 +73,11 @@ export function ListSetup() {
     facts: [days(o) && (o.dated ? <Status tone="warn">{days(o)}</Status> : days(o)), d.reverse && o.reverse && `Other record: ${o.reverse}`, o.records > 0 && plural(o.records, 'record'), o.own && !d.own && 'Custom', o.in_stage && d.in_stages && `In ${d.in_stages.find((x) => x.value === o.in_stage)?.label ?? ''}`, o.moves_to?.length ? `Moves to ${plural(o.moves_to.length, 'stage')}` : '', o.required?.length ? `Needs ${plural(o.required.length, 'field')}` : '', o.roles?.length ? `For ${plural(o.roles.length, 'role')}` : ''],
     menu: <MoreActions label={`Actions for ${o.label}`} items={[{ key: 'edit', label: 'Edit', onClick: () => setPanel(o) }, ...(o.records > 0 && active.length > 1 && !d.stage_rules ? [{ key: 'replace', label: 'Replace on records', onClick: () => replace(o) }] : []), on(o) ? { key: 'off', label: 'Deactivate', disabled: active.length < 2, onClick: () => deactivate(o) } : { key: 'on', label: 'Activate', onClick: () => void run('change_picklist_value', { value: o.value, active: true }, 'Value activated') }, ...(o.own && d.counted ? [{ key: 'delete', label: 'Delete', danger: true, disabled: o.records > 0, onClick: () => { remove(o); } }] : [])]} />,
   });
-  return <Page>
+  return <Page cards parts>
     <Head title={d.label} tab={d.label} back={{ to: '/setup/lists', label: 'Picklists' }} status={d.locked ? <Status tone="none">Locked</Status> : undefined} about={d.used_in.length > 0 && <span className="fs-used l-any">Used in {d.used_in.map((u, i) => <span key={u.name}>{i > 0 && ', '}{u.to ? <Link to={u.to}>{u.name}</Link> : u.name}</span>)}</span>} actions={mayEdit && <>
-      <MoreActions items={[{ key: 'az', label: 'Sort A to Z', disabled: active.length < 2, onClick: () => void run('order_picklist_values', { by_label: true }, 'Order saved') }, { key: 'reset', label: 'Reset to standard', disabled: !d.changed, onClick: () => { reset(); } }]} />
-      <Link to={`/setup/history?kind=picklist&item=${encodeURIComponent(key)}`}><Button>History</Button></Link><Button type="primary" onClick={() => setPanel('new')}>Add values</Button></>} />
+      <MoreActions items={[{ key: 'az', label: 'Sort A to Z', disabled: active.length < 2, onClick: () => void run('order_picklist_values', { by_label: true }, 'Order saved') }, { key: 'reset', label: 'Reset to standard', disabled: !d.changed, onClick: () => { reset(); } }]}><Link to={`/setup/history?kind=picklist&item=${encodeURIComponent(key)}`}><Button>History</Button></Link></MoreActions><Button type="primary" onClick={() => setPanel('new')}>Add values</Button></>} />
     <Notice of={[problem && { tone: 'bad', title: problem }, d.locked && { tone: 'info', title: d.renamed_only ? 'These values can only be renamed' : 'These values cannot be changed', why: d.locked }]} />
-    {mayEdit && <Tabs activeKey={off ? 'inactive' : 'active'} onChange={(k) => setParams(k === 'inactive' ? { tab: k } : {}, { replace: true })} items={[{ key: 'active', label: `Active (${active.length})` }, { key: 'inactive', label: `Inactive (${inactive.length})` }]} />}
+    {mayEdit && <PartTabs activeKey={off ? 'inactive' : 'active'} onChange={(k) => setParams(k === 'inactive' ? { tab: k } : {}, { replace: true })} items={[{ key: 'active', label: `Active (${active.length})` }, { key: 'inactive', label: `Inactive (${inactive.length})` }]} />}
     {!shown.length ? <Nothing title={off ? 'No inactive values' : 'No values'} /> : mayEdit && !off
       ? <SortRows rows={shown.map(row)} onOrder={(keys) => { setOrder(keys); void run('order_picklist_values', { values: keys }, 'Order saved'); }} />
       : <ol className="crm-q">{shown.map((o) => { const r = row(o); return <li key={o.value}>{mayEdit || d.renamed_only ? <button type="button" className="crm-q-open" onClick={r.onOpen}><b>{r.title}</b><span>{o.records > 0 && plural(o.records, 'record')}</span></button> : <div className="crm-q-open"><b>{r.title}</b><span>{o.records > 0 && plural(o.records, 'record')}</span></div>}{mayEdit && r.menu}</li>; })}</ol>}
@@ -132,7 +132,7 @@ function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: 
         <Form.Item name="roles" label="Who can move a record here"><Select mode="multiple" allowClear placeholder="Everyone who can edit" optionFilterProp="label" options={data.stage_rules.roles} /></Form.Item></>}
       <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select options={COLORS.map(([value, label]) => ({ value, label: <Named color={value}>{label}</Named> }))} /></Form.Item>
       {data.key === 'task_type' && <Form.Item name="icon" label="Icon"><Select options={[{ value: 'none', label: 'No icon' }, ...TYPE_ICONS.map(([value, label]) => ({ value, label: <span><Icon name={value} /> {label}</span> }))]} /></Form.Item>}
-      <div className="fs-two"><Form.Item name="start_date" label="Start date"><DateInput /></Form.Item><Form.Item name="end_date" label="End date" dependencies={['start_date']} rules={[{ validator: async (_, end) => { const from = form.getFieldValue('start_date') as string | null; if (end && from && end < from) throw new Error('The end date must not be before the start date.'); } }]}><DateInput /></Form.Item></div></>}
+      <div className="fs-two is-short"><Form.Item name="start_date" label="Start date"><DateInput /></Form.Item><Form.Item name="end_date" label="End date" dependencies={['start_date']} rules={[{ validator: async (_, end) => { const from = form.getFieldValue('start_date') as string | null; if (end && from && end < from) throw new Error('The end date must not be before the start date.'); } }]}><DateInput /></Form.Item></div></>}
     </Form>
     <Section title="Where used">{uses.error ? <p className="fs-none">{(uses.error as Error).message}</p> : !u ? <Skeleton active paragraph={{ rows: 2 }} title={false} /> : !u.records.length && !u.uses.length ? <p className="fs-none">{data.counted ? 'Not used' : 'Usage isn’t counted for this list'}</p>
       : <Facts items={[...u.records.map((r): [string, string] => [r.name, plural(r.n, 'record')]), ...u.uses.map((x): [string, React.ReactNode] => [x.kind, x.to ? <Link to={x.to}>{x.name}</Link> : x.name])]} />}</Section>

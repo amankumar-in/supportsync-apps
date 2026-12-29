@@ -76,9 +76,10 @@ function AccountView({ a, around, name }: { a: Account; around?: MoneyAround; na
   const lineRow = (l: OwedLine): RowItem => {
     const does = stepsOf(l);
     return { key: l.id, day: l.service_date, past: !has(l.owes), to: l.opening ? undefined : `${paths.charges}?tab=all&charge=${l.id}`, end: money(l.owes), actions: does.length ? <MoreActions items={does} label={`More for ${l.number}`} /> : undefined,
-      title: l.opening ? 'Balance from the old system' : l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] ?? 'Self-pay' : 'What insurance left to pay', note: [l.number, l.code, l.opening && [l.opening.system, l.opening.reference].filter(Boolean).join(' '), `share ${money(l.share)}`, has(l.paid_by_member) && `paid ${money(l.paid_by_member)}`].filter(Boolean).join(', ') };
+      title: l.opening ? 'Balance from the old system' : l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] ?? 'Self-pay' : 'What insurance left to pay', note: [l.number, l.code, l.opening && [l.opening.system, l.opening.reference].filter(Boolean).join(' '), Math.abs(l.share - l.owes) > 0.004 && `share ${money(l.share)}`, has(l.paid_by_member) && `paid ${money(l.paid_by_member)}`].filter(Boolean).join(', ') };
   };
   const nothing = !on ? `Nothing. Member billing is off, so ${name} gets no bill and no payment can be taken here.` : has(credit) ? `Nothing. ${name} has ${money(credit)} of credit.` : `${name} owes nothing.${a.no_credit ? ` ${a.no_credit}` : ''}`;
+  const old = BUCKETS.filter((b) => b !== 'current' && has(a.aging[b]));
   const quiet = Boolean(around) && !on && a.lines.length === 0 && a.prior_balances.length === 0;
   const mainFigures: Figure[] = [...(around?.figures ?? []), ...(on || has(owes) ? [{ key: 'm', label: `${around ? name : 'Member'} owes`, value: money(owes) }] : [])];
   const body = (
@@ -94,7 +95,8 @@ function AccountView({ a, around, name }: { a: Account; around?: MoneyAround; na
         {openLines.length ? <Some label={`What ${name} owes`} items={openLines.map(lineRow)} /> : <p className="mm-line">{nothing}</p>}
         {!on && quiet && can('payer_contract.view') && <p className="mm-ways mm-after"><Link to={paths.setupAt('member')}>Member billing settings</Link></p>}
         {!on && !quiet && openLines.length > 0 && <p className="mm-line mm-after">Member billing is off, so no bill is sent and no payment can be taken here.</p>}
-        {(BUCKETS.some((b) => b !== 'current' && has(a.aging[b])) || (has(credit) && openLines.length > 0) || has(a.refund_pending)) && <div className="mm-after"><Facts items={[...BUCKETS.filter((b) => b !== 'current' && has(a.aging[b])).map((b): [string, string] => [`Open for ${BUCKET_LABEL[b].charAt(0).toLowerCase()}${BUCKET_LABEL[b].slice(1)}`, money(a.aging[b])]), has(credit) && openLines.length > 0 && ['Credit', money(credit)], has(a.refund_pending) && ['Credit to be paid back', money(a.refund_pending)], has(credit) && openLines.length > 0 && ['Owes after the credit', <Money key="b" value={a.balance} strong />]]} /></div>}
+        {((has(credit) && openLines.length > 0) || has(a.refund_pending)) && <div className={`mm-after mm-sum${openLines.some((l) => stepsOf(l).length) ? ' has-acts' : ''}`}><Facts items={[has(credit) && openLines.length > 0 && ['Credit', `−${money(credit)}`], has(a.refund_pending) && ['Credit to be paid back', money(a.refund_pending)], has(credit) && openLines.length > 0 && ['Owes after the credit', <Money key="b" value={a.balance} strong />]]} /></div>}
+        {openLines.length > 0 && old.length > 0 && <p className="mm-line mm-after">{old.map((b) => `${openLines.length > 1 ? `${money(a.aging[b])} open` : 'Open'} for ${BUCKET_LABEL[b].charAt(0).toLowerCase()}${BUCKET_LABEL[b].slice(1)}`).join(', ')}</p>}
         {settled.length > 0 && <Fold title="Paid or closed" summary={count(settled.length, 'charge')}><Rows label="Paid or closed" items={settled.map(lineRow)} /></Fold>}
         {a.not_billable.length > 0 && <Fold title="Not billed to the member" summary={count(a.not_billable.length, 'charge')}><Rows label="Not billed to the member" items={a.not_billable.map((x) => ({ key: x.id, title: `${x.number}, ${formatDate(x.service_date)}`, note: x.why, end: money(x.amount), to: `${paths.charges}?tab=all&charge=${x.id}` }))} /></Fold>}
       </Panel>

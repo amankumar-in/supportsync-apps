@@ -11,14 +11,6 @@
   "space": 7,
   "screen": 1
  },
- "src/styles/assistant.css": {
-  "corner": 1,
-  "space": 19,
-  "columns": 1,
-  "screen": 1,
-  "part": 5,
-  "card": 1
- },
  "src/styles/cards.css": {
   "space": 2,
   "shadow": 1,
@@ -49,10 +41,6 @@
   "motion": 2,
   "screen": 20
  },
- "src/styles/developer.css": {
-  "screen": 2,
-  "part": 2
- },
  "src/styles/export.css": {
   "space": 1,
   "screen": 1
@@ -60,23 +48,6 @@
  "src/styles/form-map.css": {
   "corner": 2,
   "shadow": 1
- },
- "src/styles/guidance.css": {
-  "corner": 1,
-  "space": 7,
-  "width": 1,
-  "screen": 1
- },
- "src/styles/help.css": {
-  "space": 2,
-  "screen": 1,
-  "part": 1
- },
- "src/styles/imports.css": {
-  "width": 1,
-  "columns": 2,
-  "screen": 1,
-  "part": 3
  },
  "src/styles/integrations.css": {
   "screen": 1
@@ -108,25 +79,8 @@
   "screen": 1,
   "part": 1
  },
- "src/styles/portal-staff.css": {
-  "space": 4,
-  "columns": 1,
-  "screen": 2
- },
  "src/styles/presence.css": {
   "shadow": 1
- },
- "src/styles/security.css": {
-  "space": 3,
-  "columns": 5,
-  "screen": 1,
-  "part": 1
- },
- "src/styles/setup.css": {
-  "family": 1,
-  "columns": 4,
-  "screen": 2,
-  "part": 6
  },
  "src/styles/support-now.css": {
   "part": 1
@@ -137,14 +91,6 @@
  },
  "src/styles/why.css": {
   "part": 1
- },
- "src/styles/workflow.css": {
-  "weight": 2,
-  "space": 11,
-  "width": 5,
-  "columns": 1,
-  "screen": 3,
-  "card": 1
  },
  "src/styles/writing.css": {
   "part": 3

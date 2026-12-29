@@ -18,7 +18,7 @@ import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { assertCan, requireMember } from '../../../lib/context.js';
 import { badRequest, fieldError, forbidden, HttpError, needs, notFound } from '../../../lib/errors.js';
 import { getRecord } from '../../../platform/engine.js';
-import { assertAgencyScope, consoleAudit, OPERATOR_KEYS, requireOperator, verifyConsoleAudit, type Operator } from '../access.js';
+import { accessOf, assertMayGive, assertAgencyScope, consoleAudit, OPERATOR_KEYS, requireOperator, verifyConsoleAudit, type Operator } from '../access.js';
 import { MODULE_CATALOG } from '../entitlements.js';
 import { addNote, addTask, changeProject, changeTask, getTemplate, hasProject, listProjects, projectByToken, projectView, remindClients, removeTask, saveTemplate, startProject, type Actor } from '../onboarding/projects.js';
 import type { TemplateStage } from '../onboarding/template.js';
@@ -201,8 +201,8 @@ export async function tenantRoutes(app: FastifyInstance) {
 
   // ---- operators ----
   app.get('/api/console/operators', async (request) => {
-    await requireOperator(request, 'operators.manage');
-    return { keys: OPERATOR_KEYS, ownPapers: await onlyManager((await requireOperator(request)).user.id), operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, exists (select 1 from membership i join agency c on c.id = i.agency_id where i.user_id = a.user_id and i.status = 'invited' and c.settings->'platform'->>'company' = 'true') as invited, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text, coalesce(o.papers_self, false) as papers_self,
+    const o = await requireOperator(request, 'operators.manage');
+    return { keys: OPERATOR_KEYS, /** What the person who asks may give to others. */ mayGive: Object.keys(OPERATOR_KEYS).filter(o.can), ownPapers: await onlyManager(o.user.id), operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, exists (select 1 from membership i join agency c on c.id = i.agency_id where i.user_id = a.user_id and i.status = 'invited' and c.settings->'platform'->>'company' = 'true') as invited, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text, coalesce(o.papers_self, false) as papers_self,
       (select coalesce(json_agg(json_build_object('id', f.id, 'kind', f.kind, 'name', f.name, 'added_by_name', f.added_by_name, 'added_at', f.added_at) order by f.added_at desc), '[]'::json) from pc_operator_paper f where f.user_id = a.user_id) as files from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
   });
   const operatorBody = z.object({ role: z.enum(['admin', 'operator']), title: z.string().max(120).nullish(), keys: z.array(z.enum(Object.keys(OPERATOR_KEYS) as [string, ...string[]])).max(40), scope_agency_id: z.uuid().nullish(), ends_on: day.nullish() });
@@ -217,6 +217,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     const o = await requireOperator(request, 'operators.manage');
     const b = operatorBody.extend({ email, name: z.string().trim().max(120).nullish() }).parse(request.body);
     if (b.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can add an administrator.');
+    assertMayGive(o, { role: b.role, keys: b.keys, scope_agency_id: b.scope_agency_id ?? null, ends_on: b.ends_on ?? null }, null);
     const find = async () => (await query<{ id: string; name: string }>(`select id, name from "user" where lower(email) = lower($1)`, [b.email]))[0];
     let user = await find(); let invitation: { url: string; code: string | null } | null = null;
     if (user && (await query(`select 1 from platform_admin where user_id = $1`, [user.id])).length) throw badRequest('This person is already an Operator.');
@@ -249,6 +250,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (request.params.user === o.user.id) throw badRequest('Ask another administrator to change your own access.');
     if ((b.role === 'admin' || before.role === 'admin') && o.role !== 'admin') throw forbidden('Only an administrator can change an administrator.');
     if (before.role === 'admin' && b.role !== 'admin' && await lastAdmin(request.params.user!)) throw badRequest('At least one administrator is needed.');
+    assertMayGive(o, { role: b.role, keys: b.keys, scope_agency_id: b.scope_agency_id ?? null, ends_on: b.ends_on ?? null }, await accessOf(request.params.user!));
     await saveOperator(request.params.user!, b);
     if (!(await onlySales([{ id: request.params.user! }])).length) await leaveSales(request.params.user!, { id: o.user.id, name: o.user.name, ip: request.ip });
     await consoleAudit(o, { action: 'operator.change', area: 'operators', target: request.params.user, summary: `The access of ${before.name} was changed.`, before: { role: before.role }, after: { role: b.role, keys: b.keys } });

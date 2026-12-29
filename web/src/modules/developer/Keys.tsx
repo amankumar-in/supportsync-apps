@@ -5,10 +5,11 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Facts, MoreActions, Notice, Section, Status, type Tone } from '../../ui/Page';
+import { Facts, MoreActions, Nothing, Notice, Section, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Ask } from '../programs/Ask';
 import { errorText } from '../visits/Ask';
+import { useSize } from '../../ui/size';
 import { Access } from './Access';
 import { NO_SCOPES, type Api, type ApiKey, type RecordType, type Scopes } from './data';
 import type { Shown } from './parts';
@@ -24,11 +25,11 @@ export function Keys({ api, loading, open, onOpen, onSecret }: { api: Api | unde
     <>
       <Notice of={mine.length ? [{ tone: 'warn', title: mine.length === 1 ? `“${mine[0]!.name}” waits for your approval` : `${mine.length} keys wait for your approval`, action: <Button onClick={() => onOpen(mine[0]!.id)}>Review</Button> }] : []} />
       {gone.length > 0 && <div className="ss-gap-bottom"><Choose view label="Which keys" value={old ? 'old' : 'now'} onChange={(v) => setOld(v === 'old')} options={[{ value: 'now', label: 'In use' }, { value: 'old', label: 'Ended' }]} /></div>}
-      <DataTable<ApiKey> rowKey="id" loading={loading} dataSource={rows} pagination={false} opens={{ run: (x) => onOpen(x.id) }} cards={['Status', 'Access', 'Last used']} locale={{ emptyText: old ? 'No ended keys' : 'No API keys' }}
+      {!loading && rows.length === 0 ? <Nothing title={old ? 'No ended keys' : 'No API keys'}>{old ? undefined : 'A key lets another system read or change records through the API.'}</Nothing> : <DataTable<ApiKey> className="pg-rows" rowKey="id" loading={loading} dataSource={rows} pagination={false} opens={{ run: (x) => onOpen(x.id) }} cards={['Status', 'Access', 'Last used']} locale={{ emptyText: old ? 'No ended keys' : 'No API keys' }}
         columns={[
           { title: 'Name', key: 'name', render: (_, x) => <><b>{x.name}</b><div className="dv-small l-quiet l-small l-any">{x.purpose}</div></> }, { title: 'Run by', key: 'by', width: 190, render: (_, x) => x.organization ?? 'Your agency' }, { title: 'Access', key: 'access', width: 230, render: (_, x) => reachWords(x.scopes) },
           { title: 'Status', key: 'state', width: 180, render: (_, x) => <><Status tone={stateOf(x)[1]}>{stateOf(x)[0]}</Status>{x.asked && x.state === 'active' && <div className="dv-small l-quiet l-small l-any">More access asked for</div>}</> }, { title: 'Last used', key: 'used', width: 180, render: (_, x) => (x.last_used_at ? formatDateTime(x.last_used_at) : 'Never') }, { title: 'Expires', key: 'ends', width: 130, render: (_, x) => formatDate(x.expires_on) },
-        ]} />
+        ]} />}
       {k && api && <KeyDrawer api={api} k={k} onClose={() => onOpen(null)} onSecret={onSecret} />}
     </>
   );
@@ -37,7 +38,8 @@ export function Keys({ api, loading, open, onOpen, onSecret }: { api: Api | unde
 function Reaches({ scopes, before, types }: { scopes: Scopes; before?: Scopes; types: RecordType[] }) {
   const rows = types.filter((t) => scopes.records[t.key]); const fresh = (t: RecordType) => before && before.records[t.key] !== scopes.records[t.key];
   const extra = [scopes.load && 'Can load many records in one job', scopes.extract && 'Can request complete extracts', scopes.amounts && 'Can see rates and billed amounts'].filter(Boolean) as string[];
-  return <><DataTable<RecordType> rowKey="key" opens={null} dataSource={rows} pagination={rows.length > 12 ? { pageSize: 12 } : false} cards={['Access']} columns={[{ title: 'Record type', key: 'n', render: (_, t) => <><b>{t.plural}</b>{fresh(t) && <> <Status tone="warn">New</Status></>}{t.member && <div className="dv-small l-quiet l-small l-any">About members</div>}</> }, { title: 'Access', key: 'a', width: 170, render: (_, t) => (scopes.records[t.key] === 'write' ? 'Read and change' : 'Read') }]} />
+  const phone = useSize() === 'phone'; const reach = (t: RecordType) => (scopes.records[t.key] === 'write' ? 'Read and change' : 'Read');
+  return <>{phone ? <Facts items={rows.map((t): [string, string] => [t.plural, `${reach(t)}${fresh(t) ? ', new' : ''}`])} /> : <DataTable<RecordType> className="pg-rows" rowKey="key" opens={null} dataSource={rows} pagination={rows.length > 12 ? { pageSize: 12 } : false} cards={['Access']} columns={[{ title: 'Record type', key: 'n', render: (_, t) => <><b>{t.plural}</b>{fresh(t) && <> <Status tone="warn">New</Status></>}{t.member && <div className="dv-small l-quiet l-small l-any">About members</div>}</> }, { title: 'Access', key: 'a', width: 170, render: (_, t) => reach(t) }]} />}
     {extra.length > 0 && <ul className="dv-list">{extra.map((x) => <li key={x}>{x}</li>)}</ul>}</>;
 }
 
@@ -55,7 +57,7 @@ function KeyDrawer({ api, k, onClose, onSecret }: { api: Api; k: ApiKey; onClose
         live && k.agreement && !k.agreement.current && Object.keys(k.scopes.records).some((t) => api.record_types.find((x) => x.key === t)?.member) && { tone: 'bad', title: 'No business associate agreement is in effect', why: `Requests with this key are refused until an agreement with ${k.organization} is on file.` },
       ]} />
       <p>{k.purpose}</p>
-      <Facts items={[['Run by', k.organization ?? 'Your agency'], k.contact && ['Contact', k.contact], ...k.secrets.map((s): [string, string] => ['Secret', `${s.shown}${s.ends_at ? `, stops ${formatDateTime(s.ends_at)}` : ''}`]), ['Last used', k.last_used_at ? `${formatDateTime(k.last_used_at)}${k.last_ip ? ` from ${k.last_ip}` : ''}` : 'Never'], ['Expires', k.expires_on ? formatDate(k.expires_on) : 'No last day'], ['Allowed IP addresses', k.networks.join(', ') || 'Any'],
+      <Facts items={[['Run by', k.organization ?? 'Your agency'], k.contact && ['Contact', k.contact], ...k.secrets.map((s): [string, string] => ['Secret', `${s.shown}${s.ends_at ? `, stops ${formatDateTime(s.ends_at)}` : ''}`]), ['Last used', k.last_used_at ? `${formatDateTime(k.last_used_at)}${k.last_ip ? ` from ${k.last_ip}` : ''}` : 'Never'], ['Expires', k.expires_on ? formatDate(k.expires_on) : 'Never'], ['Allowed IP addresses', k.networks.join(', ') || 'Any'],
         ['Created', `${formatDateTime(k.created_at)} by ${k.created_by_name}`], k.decided_at && k.state !== 'declined' && ['Approved', `${formatDateTime(k.decided_at)} by ${k.decided_by_name}`], k.ended_at && ['Ended', `${formatDateTime(k.ended_at)} by ${k.ended_by_name}: ${k.end_reason}`]]} />
       {k.asked ? <Section title="Access asked for"><Reaches scopes={k.asked} before={k.scopes} types={api.record_types} /></Section> : <Section title="Access"><Reaches scopes={k.scopes} types={api.record_types} /></Section>}
       {ask === 'decline' && <Ask title="Decline key" ok="Decline" done="Key declined" danger onClose={() => setAsk(null)} run={(v) => act('decide_api_key', { id: k.id, approve: false, reason: v.reason })}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item></Ask>}

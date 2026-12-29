@@ -2,7 +2,7 @@
 // Precedent: "SSO with third-party IdP" of Google Workspace and the single sign-on setup of Slack: the addresses to copy, the settings, a test, then on.
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Form, Input, Modal, Radio, Select, Skeleton, Typography, Upload } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { ApiError } from '../../lib/api';
@@ -31,7 +31,9 @@ const WHERE: Record<Preset, Record<Kind, string>> = {
 const ISSUER: Record<Preset, string> = { microsoft: 'https://login.microsoftonline.com/your-tenant-id/v2.0', google: 'https://accounts.google.com', okta: 'https://your-company.okta.com', other: 'https://' };
 const said = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 const Copy = ({ children }: { children: string }) => <Typography.Text copyable className="l-any">{children}</Typography.Text>;
-const addresses = (kind: Kind, o: Ours): Array<[ReactNode, ReactNode] | null | '' | undefined> => (kind === 'oidc' ? [['Redirect URI', <Copy key="r">{o.redirect ?? ''}</Copy>]] : [['Reply address (ACS URL)', <Copy key="a">{o.acs ?? ''}</Copy>], ['Entity ID', <Copy key="e">{o.entity ?? ''}</Copy>]]);
+const addresses = (kind: Kind, o: Ours): Array<[string, string]> => (kind === 'oidc' ? [['Redirect URI', o.redirect ?? '']] : [['Reply address (ACS URL)', o.acs ?? ''], ['Entity ID', o.entity ?? '']]);
+/** An address to copy stands under its name, over the whole width: beside it a phone breaks it into four lines. */
+const Addresses = ({ items }: { items: Array<[string, string]> }) => <div className="l-grid l-g12">{items.map(([name, value]) => <div key={name}><div className="l-quiet l-small">{name}</div><Copy>{value}</Copy></div>)}</div>;
 
 export function SingleSignOn() {
   const { modal, message } = App.useApp(); const [params, setParams] = useSearchParams(); const [form, setForm] = useState<Provider | 'new' | null>(null); const [asking, setAsking] = useState(false);
@@ -45,7 +47,7 @@ export function SingleSignOn() {
       <Notice of={d.providers.filter((p) => p.status === 'on' && p.ends_soon).map((p) => ({ tone: p.ended ? 'bad' as const : 'warn' as const, title: `The ${p.kind === 'saml' ? 'certificate' : 'client secret'} of ${p.name} ${p.ended ? 'expired' : 'expires'} on ${formatDate(p.ends_on!)}`, why: 'Renew it at the provider and save it here. Without it nobody can sign in through this provider.', action: d.can_edit && <Button onClick={() => setForm(p)}>Edit settings</Button> }))} />
       <Section title="Identity providers" extra={d.can_edit && d.providers.length > 0 && <Button onClick={() => setForm('new')}>Add provider</Button>}>
         {!d.providers.length ? <Nothing title="No identity providers" action={d.can_edit && <Button type="primary" onClick={() => setForm('new')}>Add provider</Button>}>Staff can sign in with the work account they already have, such as Microsoft, Google or Okta.</Nothing>
-          : <DataTable<Provider> rowKey="id" dataSource={d.providers} pagination={false} opens={{ run: (p) => open(p.id) }} cards={['Status', 'Email domains']} columns={[
+          : <DataTable<Provider> className="pg-rows" rowKey="id" dataSource={d.providers} pagination={false} opens={{ run: (p) => open(p.id) }} cards={['Status', 'Email domains']} columns={[
             { title: 'Name', key: 'name', render: (_, p) => <b>{p.name}</b> }, { title: 'Provider', dataIndex: 'preset_name', width: 180 }, { title: 'Status', key: 'status', width: 150, render: (_, p) => <Status tone={STATUS[p.status][1]}>{STATUS[p.status][0]}</Status> },
             { title: 'Email domains', key: 'domains', render: (_, p) => p.domains.map((x) => x.domain).join(', ') || 'None' }, { title: 'Staff using it', key: 'people', width: 130, render: (_, p) => `${p.people} of ${d.staff}` },
           ]} />}
@@ -104,7 +106,7 @@ function Details({ p, canEdit, close, edit }: { p: Provider; canEdit: boolean; c
           [p.kind === 'saml' ? 'Certificate expires' : 'Client secret expires', p.ends_on ? formatDate(p.ends_on) : 'Not recorded']]} />
       </Section>
       <Section title="For your provider" extra={p.kind === 'saml' && p.ours.metadata && <Button href={p.ours.metadata}>Download metadata</Button>}>
-        <Facts items={[...addresses(p.kind, p.ours), ['Start address, for a tile in the app list of the provider', <Copy key="s">{p.ours.start}</Copy>]]} />
+        <Addresses items={[...addresses(p.kind, p.ours), ['Start address, for a tile in the app list of the provider', p.ours.start]]} />
       </Section>
     </Drawer>
   );
@@ -129,7 +131,7 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={provider ? { preset: provider.preset, kind: provider.kind, name: provider.name, issuer: s?.issuer, client_id: s?.client_id, secret_ends_on: s?.secret_ends_on, from: s?.metadata_url || provider.kind === 'oidc' ? 'address' : 'file', metadata_url: s?.metadata_url ?? undefined, own: Boolean(s?.email_attribute), email_attribute: s?.email_attribute ?? undefined } : { preset: 'microsoft', kind: 'oidc', name: 'Microsoft', from: 'address' }}>
         <Form.Item name="preset" label="Provider" rules={[{ required: true, message: 'Provider is required.' }]}><Select options={PRESETS.map(({ value, label }) => ({ value, label }))} onChange={pick} /></Form.Item>
         <Form.Item name="kind" label="Method" extra={provider ? 'To change the method, add a new provider.' : undefined}><Radio.Group disabled={Boolean(provider)} options={[{ value: 'oidc', label: 'OpenID Connect' }, { value: 'saml', label: 'SAML 2.0' }]} /></Form.Item>
-        <Section title="At your provider"><p>{WHERE[preset][kind]}</p>{ours && <Facts items={addresses(kind, ours)} />}</Section>
+        <Section title="At your provider"><p>{WHERE[preset][kind]}</p>{ours && <Addresses items={addresses(kind, ours)} />}</Section>
         <Section title="Settings from your provider">
           <Form.Item name="name" label="Name" extra="Staff see it on the sign-in page: Sign in with …" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={60} /></Form.Item>
           {kind === 'oidc' ? <>

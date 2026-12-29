@@ -45,7 +45,7 @@ function Requests({ tab, query, open, actions }: { tab: 'to_me' | 'mine' | 'hist
   const rows = (query.data ?? []).filter((r) => (tab === 'mine' ? r.status === 'pending' : tab === 'history' ? r.status !== 'pending' : true));
   if (!rows.length) return <Clear title={NONE[tab]!} />;
   return (
-    <DataTable<ApprovalRequest> opens={{ run: (r) => open(r.id) }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['status', 'by', 'date']} columns={[
+    <DataTable<ApprovalRequest> className="pg-rows" opens={{ run: (r) => open(r.id) }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['status', 'by', 'date']} columns={[
       { title: 'Record', key: 'record', width: '26%', render: (_, r) => <><b>{r.record_label ?? 'Record'}</b><br /><span className="l-quiet l-plain">{getObject(r.object)?.label}</span></> },
       { title: 'Approval', key: 'process', render: (_, r) => <>{r.process_name}{r.steps.length > 1 && r.status === 'pending' && <><br /><span className="l-quiet l-plain">Step {r.current_step + 1} of {r.steps.length}: {currentStep(r)?.label}</span></>}</> },
       { title: 'Asked by', key: 'by', render: (_, r) => r.submitted_by_name },

@@ -5,7 +5,7 @@ export type Lang = 'en' | 'es';
 const en = {
   title: 'Video visit', with: (name: string) => `With ${name}`, language: 'Español', loading: 'Loading…', problem: 'Something went wrong. Please try again.', tryAgain: 'Retry',
   callUs: 'If you need help, call us at', callTeam: 'If you need help, call your care team.',
-  invalid: 'This link is not valid.', invalidHelp: 'Check the link in your message, or contact your care team.',
+  invalid: 'This link is not valid.', invalidHelp: 'Check the link in your message. You can also call the office named in that message.',
   expired: 'This link has expired.', expiredHelp: 'Contact your care team.',
   used: 'This invitation was already used.', usedHelp: 'Ask the person who invited you for a new one.',
   early: 'This visit is not open yet.', earlyHelp: (when: string) => `You can join from ${when}. Keep this page open, or come back then.`,
@@ -54,7 +54,7 @@ export type VisitStrings = typeof en;
 const es: VisitStrings = {
   title: 'Visita por video', with: (name) => `Con ${name}`, language: 'English', loading: 'Cargando…', problem: 'Algo salió mal. Inténtelo de nuevo.', tryAgain: 'Reintentar',
   callUs: 'Si necesita ayuda, llámenos al', callTeam: 'Si necesita ayuda, llame a su equipo de atención.',
-  invalid: 'Este enlace no es válido.', invalidHelp: 'Revise el enlace de su mensaje o comuníquese con su equipo de atención.',
+  invalid: 'Este enlace no es válido.', invalidHelp: 'Revise el enlace de su mensaje. También puede llamar a la oficina que se nombra en ese mensaje.',
   expired: 'Este enlace ha vencido.', expiredHelp: 'Comuníquese con su equipo de atención.',
   used: 'Esta invitación ya se usó.', usedHelp: 'Pida una nueva a la persona que le invitó.',
   early: 'Esta visita aún no está abierta.', earlyHelp: (when) => `Puede entrar a partir del ${when}. Deje esta página abierta o vuelva a esa hora.`,
