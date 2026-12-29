@@ -26,7 +26,7 @@ export function Changes({ of, onStep }: { of: PartChange[]; onStep?: (key: strin
   return <DataTable<PartChange> opens={opens} rowKey={(c) => `${c.part}:${c.key}`} dataSource={of} pagination={of.length > 20 ? { pageSize: 20, showSizeChanger: false } : false} cards={['fields']} locale={{ emptyText: <Nothing title="No changes" /> }} columns={[
     { title: 'Name', key: 'name', width: '28%', render: (_, c) => <><b>{c.name}</b><div className="l-quiet l-plain">{c.part.charAt(0).toUpperCase() + c.part.slice(1)}, {KIND[c.kind].toLowerCase()}</div></> },
     // What changed is the point of the list: it is never put away.
-    { title: 'What changed', key: 'fields', className: 'ls-keep', render: (_, c) => (c.kind === 'changed' ? <dl className="wfb-changes l-grid l-g8 l-m0">{c.fields.map((f) => <div key={f.label}><dt>{f.label}</dt><dd><del>{f.before ?? 'Nothing'}</del> <ins>{f.after ?? 'Nothing'}</ins></dd></div>)}</dl> : <dl className="wfb-changes l-grid l-g8 l-m0">{c.fields.slice(0, 4).map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.after ?? f.before}</dd></div>)}</dl>) },
+    { title: 'What changed', key: 'fields', className: 'ls-wide', render: (_, c) => (c.kind === 'changed' ? <dl className="wfb-changes l-grid l-g8 l-m0">{c.fields.map((f) => <div key={f.label}><dt>{f.label}</dt><dd><del>{f.before ?? 'Nothing'}</del> <ins>{f.after ?? 'Nothing'}</ins></dd></div>)}</dl> : <dl className="wfb-changes l-grid l-g8 l-m0">{c.fields.slice(0, 4).map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.after ?? f.before}</dd></div>)}</dl>) },
   ]} />;
 }
 

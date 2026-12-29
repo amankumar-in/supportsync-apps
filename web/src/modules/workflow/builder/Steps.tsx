@@ -50,7 +50,7 @@ export function Steps() {
   return (
     <>
       <div className="ss-list-toolbar">
-        <Choose<View> label="View" value={view} onChange={(v) => put('view', v)} options={[{ value: 'chart', label: 'Chart' }, { value: 'phases', label: 'Phases' }, { value: 'list', label: 'List' }]} />
+        <div className="wfb-view"><Choose<View> label="View" value={view} onChange={(v) => put('view', v)} options={[{ value: 'chart', label: 'Chart' }, { value: 'phases', label: 'Phases' }, { value: 'list', label: 'List' }]} /></div>
         <Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search steps" aria-label="Search steps" value={search} onChange={(e) => setSearch(e.target.value)} />
         <FilterFold active={[view !== 'phases' && phase, view === 'list' && lane, view === 'list' && show].filter(Boolean).length}>
         {view !== 'phases' && <Select className="wfb-filter" aria-label="Phase" value={phase || 'all'} onChange={(v: string) => put('phase', v)} options={[{ value: 'all', label: 'All phases' }, ...sorted.map((p) => ({ value: p.key, label: `${p.n}. ${p.title}` }))]} showSearch={searchBox(sorted.length + 1)} />}

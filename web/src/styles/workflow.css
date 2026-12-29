@@ -36,8 +36,9 @@
 .wfb-links { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ss-4); }
 .wfb-ways { margin: 0; padding-inline-start: var(--ss-20); }
 .wfb-ways > li:only-child { list-style: none; margin-inline-start: calc(-1 * var(--ss-20)); }
-/* A rule is read whole, also in the short rows of a phone. */
+/* A rule, a start and a change are read whole, also in the short rows of a phone. */
 .wfb-ways li { white-space: normal; }
+.wfb-editor .ant-table-wrapper .ant-table-tbody > tr > td, .wfb-editor .ant-table-wrapper .ant-table-tbody > tr > td .ls-next > span { white-space: normal; text-overflow: clip; }
 .wfb-todo { margin: 0 0 var(--ss-16); padding-inline-start: var(--ss-20); display: grid; gap: var(--ss-8); max-width: 90ch; }
 .wfb-settings { max-width: var(--ss-w-560); }
 .wfb-more { margin: var(--ss-12) 0 0; }
@@ -201,5 +202,8 @@ button.au-act:hover { background: var(--ant-color-fill-quaternary); }
   .wfb-compare { width: 100%; }
   .wfb-compare .ant-select { flex: 1 1 100%; width: 100%; }
   /* The open tab is never faded out at the edge of the row. */
-  .wfb-editor .ant-tabs-nav-wrap::before, .wfb-editor .ant-tabs-nav-wrap::after { display: none; }
+  .wfb-editor .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap.ant-tabs-nav-wrap { mask-image: none; }
+  /* Chart, Phases and List stand on their own line, so that the search beside them can be read. */
+  .wfb-editor .ss-list-toolbar { flex-wrap: wrap; }
+  .wfb-editor .ss-list-toolbar > .wfb-view { flex: 0 0 100%; }
 }

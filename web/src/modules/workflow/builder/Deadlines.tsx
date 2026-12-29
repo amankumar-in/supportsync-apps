@@ -93,7 +93,7 @@ export function Deadlines() {
         columns={[
           { title: 'Deadline', key: 'name', render: (_, r) => <b>{r.name}</b> },
           // How long it is, is what this list is read for: it is never put away. Without a length it says what the rule says.
-          { title: 'When', key: 'rule', className: 'ls-keep', render: (_, r) => (r.amount === null || r.amount === undefined || !r.unit ? r.text || ruleWords(r, editor) : ruleWords(r, editor)) },
+          { title: 'When', key: 'rule', className: 'ls-wide', render: (_, r) => (r.amount === null || r.amount === undefined || !r.unit ? r.text || ruleWords(r, editor) : ruleWords(r, editor)) },
           // Only what is not confirmed carries a tag.
           { title: 'Source', key: 'source', render: (_, r) => (!r.confirmed || r.label === 'TV' ? <Status tone="warn">Not confirmed</Status> : `${r.label === 'LAW' ? 'Law or DHCS policy' : r.label === 'PLAN' ? 'Plan document' : 'Agency setting'}${editor.lockedClocks.includes(r.key) ? ', locked' : ''}`) },
           { title: 'Responsible party', key: 'party', render: (_, r) => PARTIES.find((p) => p.value === (r.party ?? 'agency'))!.label },
