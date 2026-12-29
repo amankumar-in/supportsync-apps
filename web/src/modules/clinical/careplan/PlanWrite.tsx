@@ -106,8 +106,8 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
       <DueDate goal={goal} />
       {levels.objective.shown && <StepList goal={goal} words={words} fresh={mine('objective')} />}
       <ActionList goal={goal} words={words} fresh={mine('action')} />
-      {t.view.ecm && <Ask label="ECM core services"><Checkbox.Group className="cl-checks" aria-label="ECM core services" disabled={!t.edit} value={goal.core_services ?? []} onChange={(v) => set({ core_services: v })}>
-        <div className="cl-checks-part is-2"><div>{options('ecm_core_service').map((o) => <Checkbox key={o.value} value={o.value} className="cl-choice">{o.label}</Checkbox>)}</div></div></Checkbox.Group></Ask>}
+      {t.view.ecm && <Ask label="ECM core services"><Checkbox.Group className="cl-choices iv-steps" aria-label="ECM core services" disabled={!t.edit} value={goal.core_services ?? []} onChange={(v) => set({ core_services: v })}>
+        {options('ecm_core_service').map((o) => <Checkbox key={o.value} value={o.value} className="cl-choice">{o.label}</Checkbox>)}</Checkbox.Group></Ask>}
       {t.edit && <Folds><Fold title="More" summary="Care domain, priority, member copy, ratings and notes">
         <div className="pl-who-when">
           <label><span>Care domain</span><Select value={goal.domain} options={options('care_domain')} onChange={(domain) => set({ domain })} /></label>

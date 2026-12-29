@@ -169,6 +169,8 @@ export async function findingsOf(ctx: Ctx, episodeId: string): Promise<Array<{ l
   const episode = await getRecord(ctx, 'episode', episodeId); const found = await foundFor(ctx, episode);
   return found.goals.flatMap((g) => g.sources.map((x) => ({ label: x.label, quote: x.quote ?? null, path: x.path ?? null, domain: g.domain })));
 }
+/** The goals the assessment's findings ask for, ready as the library words them: what a whole plan falls back on for a need nothing else covered. */
+export async function goalsFound(ctx: Ctx, episodeId: string): Promise<Proposed[]> { return (await foundFor(ctx, await getRecord(ctx, 'episode', episodeId))).goals; }
 /** The needs and the areas without one, from what is on file for this case. */
 async function foundFor(ctx: Ctx, episode: Row, assessmentId?: string | null) {
   const a = await signedAssessment(ctx, episode, assessmentId); return proposed(a, await screeningFindings(ctx, String(episode.member_id)));
