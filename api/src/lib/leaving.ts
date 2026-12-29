@@ -21,8 +21,8 @@ export async function closeServer(app: { close(): PromiseLike<unknown>; server: 
   try { await app.close(); } finally { clearInterval(tidy); }
 }
 
-/** Together under the 30 seconds after which the host ends a server by force. Nothing is waited for longer than the work takes. */
-export async function leave(close: () => Promise<unknown>, end: () => Promise<unknown>, times = process.env.RENDER ? { answer: 0, finish: 25_000 } : { answer: 6_000, finish: 16_000 }): Promise<void> {
+/** Together under the 30 seconds after which the host ends a server by force. Nothing is waited for longer than the work takes, and on Render, where nobody can work meanwhile, never longer than 8 seconds. */
+export async function leave(close: () => Promise<unknown>, end: () => Promise<unknown>, times = process.env.RENDER ? { answer: 0, finish: 8_000 } : { answer: 6_000, finish: 16_000 }): Promise<void> {
   if (on) return; on = true; const jobs = stopJobs(); await wait(times.answer);
   // Live connections stay open for hours: whoever holds one connects to the new server by themselves.
   await Promise.race([Promise.all([close(), jobs]).then(finished), wait(times.finish)]); await Promise.race([end(), wait(2_000)]);
