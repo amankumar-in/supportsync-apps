@@ -115,7 +115,7 @@ function Visit({ id }: { id: string }) {
   const side = (
     <>
       {!checksFirst && <Side title={v.group ? 'Members' : 'Visit checks'} extra={open > 0 && (!ended || v.group) ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>}
-      {ended ? v.outcome && <Side title="Outcome"><Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /></Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} onPage /></Side></>}
+      {ended ? v.outcome && <Side title="Outcome"><Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /></Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} onPage numberShown={here && v.status !== 'open' && Boolean(v.member)} /></Side></>}
     </>
   );
   const pathOf = (x: DraftPassage) => (x.recording && recs.data?.recordings.find((r) => r.id === x.recording)?.has_audio ? `/api/visits/${id}/recordings/${x.recording}/audio` : null); const lines = words.data?.lines.length ?? 0; const count = recs.data?.recordings.length ?? 0;
@@ -141,7 +141,7 @@ function Visit({ id }: { id: string }) {
   return (
     <Page cards parts className="vv-visit">{head}{hold}
       <Columns side={side}>
-        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} ${video ? 'has not joined' : 'has not arrived'}`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>Scheduled for {formatClock(v.appointment.start)}.</Lead>}
+        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} ${video ? 'has not joined' : 'has not arrived'}`} actions={<span className="pg-line-do l-flex l-wrap l-g8">{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></span>}>Scheduled for {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
         {video ? <Section title="Camera and audio"><Precall quiet backgrounds={v.settings.backgrounds} media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} first={here ? <>{v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}{v.member && <VisitToday visitId={v.id} memberId={v.member.id} />}</> : undefined} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
@@ -163,7 +163,7 @@ function Where({ v, open }: { v: VisitView; open: number }) {
   const home = atHome && m?.homeOnFile ? [m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ') : null;
   return (
     <Section title="Where">
-      <Facts items={[atHome ? ['Address', w?.address ?? home ?? 'Not on file'] : ['Place', w?.address ?? (v.appointment.kind === 'office visit' ? 'Office, no room on the appointment' : 'Not set on the appointment')], w?.notes && ['Location notes', w.notes], m && ['Number to call', <CallNumber key="c" v={v} />], open > 0 && ['Visit checks', `${open} open, confirm ${open === 1 ? 'it' : 'them'} during the visit`]]} />
+      <Facts items={[atHome ? ['Address', w?.address ?? home ?? 'Not on file'] : ['Place', w?.address ?? (v.appointment.kind === 'office visit' ? 'Office (no room assigned)' : 'Not set on the appointment')], w?.notes && ['Location notes', w.notes], m && ['Number to call', <CallNumber key="c" v={v} />], open > 0 && ['Visit checks', `${open} open, confirm ${open === 1 ? 'it' : 'them'} during the visit`]]} />
     </Section>
   );
 }

@@ -19,7 +19,7 @@ import { ClearanceCard } from './Clearance';
 import { Leaving, useOffboarding } from './Leaving';
 import { StartDialog } from './OnboardingPage';
 import { Hire, PlacementEnd } from '../supervision/Placement';
-import { StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
+import { STATUS, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Facts, Head, MoreActions, Notice, Page, Side, Status } from '../../../ui/Page';
@@ -53,6 +53,8 @@ interface Work {
 /** Both supervisors stand beside each other under the name, by their full name, and each leads to their own page. */
 const boss = (label: string, who: Named | null) => <span className="l-min0">{label} {who ? <Link className="l-ink" to={`/workforce/staff/${who.user_id}`}><b>{fullName(who)}</b></Link> : <b>None</b>}</span>;
 const title = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
+/** An address too long for one line breaks after its @. */
+const splitAtAt = (address: string) => { const at = address.indexOf('@') + 1; return <>{address.slice(0, at)}<wbr />{address.slice(at)}</>; };
 
 export function StaffPage() {
   const { userId = '' } = useParams();
@@ -195,7 +197,7 @@ export function StaffPage() {
   const more = [...(f?.may.name_supervisor ? [{ key: 'clinical', label: f.clinical ? 'Change clinical supervisor' : 'Name clinical supervisor', onClick: () => setDialog('clinical') }] : []), ...(f?.may.give_right ? [{ key: 'right', label: f.clinical_right.on ? 'Remove as clinical supervisor' : 'Make clinical supervisor', onClick: () => setDialog('right') }] : []), ...(f?.clearance && !f.clearance.cleared && can('credentialing.manage') && !p.self ? [{ key: 'override', label: 'Temporary override', onClick: () => setDialog('override') }] : []), ...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
   return (
     <Page cards parts>
-      <Head title={`${person.name}${person.credential_suffix ? `, ${person.credential_suffix}` : ''}`} status={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
+      <Head title={`${person.name}${person.credential_suffix ? `, ${person.credential_suffix}` : ''}`} status={<>{f?.clearance && !f.clearance.cleared && ['active', 'onboarding'].includes(statusOf(person) ?? 'active') ? <Status tone={f.clearance.enforced ? 'bad' : 'warn'}>Not cleared</Status> : !file.isLoading && <StatusTag status={statusOf(person)} />}{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
         photo={<Avatar size={48} src={person.photo_url ?? person.image ?? undefined}>{initials(person.name)}</Avatar>}
         about={<>{person.job_title ?? person.role_name} · {boss('Direct supervisor', f?.direct ?? (person.supervisor_id ? { user_id: person.supervisor_id, name: person.supervisor_name ?? '', suffix: null } : null))} · {boss('Clinical supervisor', f?.clinical ?? null)}</>}
         actions={(more.length > 0 || person.profile_id || can('setup.users')) && <MoreActions items={[...more, ...(person.profile_id && can('staff_profile.view') ? [{ ...filesItem('staff_profile', person.profile_id), label: 'Attachments' }, historyItem('staff_profile', person.profile_id)] : [])]}>{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</MoreActions>} />
@@ -206,8 +208,8 @@ export function StaffPage() {
       <Columns side={
         <Side title="Work"><Facts items={[
           ['Role', person.role_name], person.is_external && ['Organization', person.external_organization], person.team_name && ['Team', person.team_name], person.department && ['Department', person.department],
-          f?.clinical_right.on && ['May supervise clinically', f.clinical_right.license ?? 'Yes'], f && f.clinical_right.supervises.length > 0 && ['Clinically supervises', f.clinical_right.supervises.join(', ')], f?.clearance && ['Clearance', f.clearance.cleared ? 'Cleared' : 'Not cleared'],
-          ['Email', <a className="l-any" href={`mailto:${person.work_email ?? person.email}`}>{person.work_email ?? person.email}</a>], person.work_phone && ['Phone', formatPhone(person.work_phone)], person.npi && ['NPI', person.npi], person.staff_classification && ['Staff classification', pick('wf_staff_classification', person.staff_classification)],
+          f?.clinical_right.on && ['May supervise clinically', f.clinical_right.license ?? 'Yes'], f && f.clinical_right.supervises.length > 0 && ['Clinically supervises', f.clinical_right.supervises.join(', ')], f?.clearance && (f.clearance.cleared ? ['Clearance', 'Cleared'] : ['Status', STATUS[statusOf(person) ?? 'active']?.label]),
+          ['Email', <a className="l-any" href={`mailto:${person.work_email ?? person.email}`}>{splitAtAt(person.work_email ?? person.email)}</a>], person.work_phone && ['Phone', formatPhone(person.work_phone)], person.npi && ['NPI', person.npi], person.staff_classification && ['Staff classification', pick('wf_staff_classification', person.staff_classification)],
           person.languages.length > 0 && ['Languages', person.languages.map((l) => pick('language', l)).join(', ')], person.populations.length > 0 && ['Populations served', person.populations.join(', ')], person.specialties.length > 0 && ['Specialties', person.specialties.join(', ')], person.pronouns && ['Pronouns', person.pronouns],
           person.employment_type && ['Employment type', pick('wf_employment_type', person.employment_type)], person.start_date && ['Start date', formatDate(person.start_date)], ['Caseload', caseloadText(person.caseload, person.caseload_capacity)], person.availability_note && ['Availability', person.availability_note], p.canManage && person.last_sign_in && ['Last sign-in', formatDateTime(person.last_sign_in)],
         ]} /></Side>}>

@@ -78,14 +78,17 @@ async function frameOf(stream: MediaStream): Promise<Blob> {
 }
 
 /** What staff may need in a hurry: the emergency numbers, where the member is, and who to call. Never hidden behind a setting. */
-export function MemberSafety({ v, onPage = false }: Pick<Tools, 'v'> & { /** The page has named the safety hold at its top. */ onPage?: boolean }) {
+export function MemberSafety({ v, onPage = false, numberShown = false }: Pick<Tools, 'v'> & { /** The page has named the safety hold at its top. */ onPage?: boolean; /** The number to call already stands on the page. */ numberShown?: boolean }) {
   if (v.group) return <GroupSafety v={v} />;
   const m = v.member; const place = v.checks.location ? `${v.checks.location.description}, ${v.checks.location.state}` : null;
+  // At the office the member is with the staff: the numbers close the card and nothing is missing about where somebody is.
+  const atOffice = v.place === 'in_person' && v.appointment.kind === 'office visit';
   return (
     <div className="vv-stack">
-      <div className="vv-emergency"><b>Emergency: call <a href="tel:911">911</a></b><span>{place ? `The member is at ${place}.` : 'Member location is not confirmed.'}</span>{!place && m?.homeOnFile && <span>Home address on file, not confirmed: {[m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ')}</span>}<span>Mental health crisis: call or text <a href="tel:988">988</a></span></div>
+      {!atOffice && <div className="vv-emergency"><b>Emergency: call <a href="tel:911">911</a></b><span>{place ? `The member is at ${place}.` : 'Member location is not confirmed.'}</span>{!place && m?.homeOnFile && <span>Home address on file, not confirmed: {[m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ')}</span>}<span>Mental health crisis: call or text <a href="tel:988">988</a></span></div>}
       {m?.safetyHold && !onPage && <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <a href={`/o/member/${m.id}?group=record`} target="_blank" rel="noreferrer">Safety instructions</a> }]} />}
-      {!m ? <p className="vv-quiet">No member on this appointment</p> : <><Facts items={[['Language', <MemberLanguage key="l" v={v} />], ['Number to call', <CallNumber key="c" v={v} />], ...(m.emergencyContacts.length ? m.emergencyContacts.map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]) : [['Emergency contact', 'None on file'] as [string, string]])]} /></>}
+      {!m ? <p className="vv-quiet">No member on this appointment</p> : <><Facts items={[['Language', <MemberLanguage key="l" v={v} />], !numberShown && ['Number to call', <CallNumber key="c" v={v} />], ...(m.emergencyContacts.length ? m.emergencyContacts.map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]) : [['Emergency contact', 'None on file'] as [string, string]])]} /></>}
+      {atOffice && <p className="vv-quiet">Emergency: call <a href="tel:911">911</a>. Mental health crisis: call or text <a href="tel:988">988</a>.</p>}
     </div>
   );
 }
