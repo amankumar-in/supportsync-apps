@@ -96,3 +96,6 @@
   .or-latest li > button > :is(.or-bar, .or-under) { grid-column: 1 / -1; }
   .or-under { display: flex; justify-content: space-between; gap: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 }
+
+/* The rows of a test's results hang into a card's padding; the sheet has none to hang into. */
+.or-trend { padding-inline: var(--ss-12); }

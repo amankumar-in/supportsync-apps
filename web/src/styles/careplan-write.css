@@ -172,6 +172,8 @@ button.cpw-day { cursor: pointer; }
   .pl.is-steps { position: relative; margin-inline: calc(-1 * var(--ss-4)); }
   .pl.is-steps:not(:has(> .ss-gap-bottom + .iv)) { padding-top: var(--ss-touch); }
   .pl.is-steps > .ss-gap-bottom { position: fixed; top: calc(var(--ss-notices, 0px) + var(--ss-12)); inset-inline-end: var(--ss-8); z-index: var(--ss-layer-90); margin: 0; }
+  /* The dots start in the head’s own line, also under the line that says whose app this is, and stay with it while the page scrolls. */
+  .pl.is-steps > .ss-gap-bottom:has(+ .iv) { position: sticky; align-self: flex-end; height: 0; margin: var(--ss-12) calc(-1 * var(--ss-4)) calc(-1 * var(--ss-12)) 0; }
   /* White, and as high as the screen: the foot stands at the bottom edge and the head stays while the page scrolls. */
   :root:not([data-theme='dark']):has(.cpw) { --ss-surface: var(--ss-surface-raised); }
   :root:root:root:has(.cpw) .ss-content { padding-bottom: 0; }
@@ -309,6 +311,8 @@ button.cpw-day { cursor: pointer; }
 .cpw-write .pl-foot h2 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-section); }
 :root:root:root .cpw-write .pl-todo, .cpw-write :is(.pl-missing, .pl-team, .pl-funds, .pl-signatures > div) { display: grid; grid-template-columns: var(--ss-cols-one); gap: 0; margin-block: var(--ss-8) 0; padding: 0 var(--ss-20); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel); list-style: none; }
 .cpw-write .pl-team:empty { display: none; }
+/* A person’s menu stands at the right end of the row, however few facts the row has. */
+.cpw-write .pl-team li > .pl-more { grid-column: -2; grid-row: 1; justify-self: end; }
 .cpw-write :is(.pl-todo, .pl-missing, .pl-team, .pl-funds) > li, .cpw-write .pl-signatures > div > div { padding-block: var(--ss-12); border: 0; border-bottom: 1px solid var(--ss-line); }
 .cpw-write :is(.pl-todo, .pl-missing, .pl-team, .pl-funds) > li:last-child, .cpw-write .pl-signatures > div > div:last-child { border-bottom: 0; }
 .cpw-write .pl-todo > li { padding-block: 0; }

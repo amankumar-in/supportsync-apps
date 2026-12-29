@@ -152,10 +152,10 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
   const of = goals.length + items.length;
   const position = suggested ? goals.length + Math.max(0, items.findIndex((x) => x.id === current?.id)) + 1 : n + 1;
   const title = writing ? 'Writing the plan' : changing ? `Goal ${position} of ${of}${changing === 'steps' ? ', steps' : ''}` : suggested ? (current ? `Suggested goal ${position} of ${of}` : 'Suggestions') : isGoal ? `Goal ${n + 1} of ${goals.length}${part === 'steps' ? ', steps' : ''}` : step.title;
-  // After the goals the line shows the three closing steps: the ones behind in black, the one that is open in color.
+  // The line shows the goals, and after them the three closing steps: the ones behind in black, the one that is open in color.
   const closing = finish.findIndex((t) => t.key === step.key);
   const bars = writing ? 0 : suggested ? of : closing >= 0 ? finish.length : goals.length;
-  const filled = (k: number) => (suggested ? k < position : isGoal ? k === n : k < closing);
+  const here = suggested ? position - 1 : closing >= 0 ? closing : n;
   const who = view.head.member ? `${view.head.member}’s care plan` : 'Care plan';
   const own = changing && current ? { name: current.label, number: position, words: current.list[0]!.member_words?.text } : undefined;
   const side = !suggested || writing || changing ? <Heard view={view} at={step.key} waiting={own} /> : <SuggestedSide />;
@@ -167,7 +167,7 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
           {phone && <header className="cpw-top">
             <Button type="text" icon={<Icon name="close" />} aria-label="Save and finish later" onClick={() => void navigate(memberAddress(String(view.plan.member_id), 'care-plan'))} />
             <button type="button" onClick={() => setList(true)}><strong>{title}</strong><span>{who}</span></button>
-            {bars > 0 && <div className="cpw-bars" aria-hidden>{Array.from({ length: bars }, (_, k) => <i key={k} className={!suggested && k === closing ? 'is-here' : filled(k) ? 'is-past' : undefined} />)}</div>}
+            {bars > 0 && <div className="cpw-bars" aria-hidden>{Array.from({ length: bars }, (_, k) => <i key={k} className={k === here ? 'is-here' : k < here ? 'is-past' : undefined} />)}</div>}
           </header>}
           {phone && notice}
           {!narrow && <aside className="iv-left">{rail}</aside>}
