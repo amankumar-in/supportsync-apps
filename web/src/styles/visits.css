@@ -119,6 +119,8 @@ p.vv-late { margin: 0; }
 .vv-preview, .vv-self-preview { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--ss-radius); background: var(--vv-black); color: var(--vv-text); }
 .vv-preview > img, .vv-preview > video { width: 100%; height: 100%; object-fit: contain; }
 .vv-none, .vv-no-video { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--ss-8); }
+/* Before the camera is on there is nothing to see: the box stays low, so that the buttons under it are in reach. */
+@media (max-width: 600px) { .vv-precall-view .vv-self-preview:has(.vv-no-video) { aspect-ratio: 16 / 9; } }
 .vv-precall-toggles { position: absolute; inset-inline: 0; bottom: var(--ss-8); display: flex; justify-content: center; gap: var(--ss-8); }
 .vv-precall-toggles .vv-control { flex: none; background: var(--vv-shade); }
 .vv-level { width: 100%; height: var(--ss-8); appearance: none; overflow: hidden; border: 0; border-radius: var(--ss-4); background: var(--ss-surface-sunken); }
@@ -139,8 +141,8 @@ p.vv-late { margin: 0; }
 .vv-staff-live { display: grid; grid-template-rows: minmax(0, 1fr); height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); }
 /* The call has the screen: the area's row of views would push its buttons under the edge. */
 .fr-body:has(.vv-staff-live) .fr-tabs { display: none; }
-/* During a visit on a phone the app's menu steps aside: it stood right under Mute and Leave. The top bar still leads out. */
-@media (max-width: 600px) { :root:has(.vv-staff-live) { --ss-bottom: 0px; } :root:has(.vv-staff-live) .fr-bottom { display: none; } :root:has(.vv-staff-live) .fr::after { display: none; } } /* own: the call takes the whole phone, without the menu at the foot */
+/* During a visit on a phone the call is the whole screen: no menu at the foot and no page head over the dark room. Leave is the way out. */
+@media (max-width: 600px) { :root:has(.vv-staff-live) { --ss-bottom: 0px; } :root:has(.vv-staff-live) :is(.fr-bottom, .fr-top), :root:has(.vv-staff-live) .fr::after { display: none; } .vv-staff-live.vv-staff-live { height: 100dvh; } } /* own: the call takes the whole phone */
 .vv-room { position: relative; display: grid; grid-template-columns: var(--ss-cols-one); min-height: 0; height: 100%; overflow: hidden; background: var(--vv-bg); color: var(--vv-text); }
 .vv-room.vv-with-panel { grid-template-columns: var(--ss-cols-main-side); }
 .vv-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

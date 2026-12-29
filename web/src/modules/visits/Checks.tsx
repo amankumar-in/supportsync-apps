@@ -24,7 +24,7 @@ const kindWord = (v: VisitView) => (v.checks.consent.type === 'telehealth_audio'
 export const openChecks = (v: VisitView): number => { if (v.group) return openInGroup(v); const c = v.checks; const away = v.place !== 'in_person'; return [away && c.consent.missing.length > 0, c.identity.required > 0 && !c.identity.done, away && !c.location, away && !c.callback].filter(Boolean).length; };
 
 function Check({ done, optional, title, children }: { done: boolean; optional?: boolean; title: string; children: ReactNode }) {
-  return <li className={`vv-check${done ? ' is-done' : optional ? '' : ' is-open'}`}><Icon name={done ? 'ok' : 'clock'} label={done ? 'Confirmed' : optional ? 'Optional' : 'Open'} /><div><b>{title}</b>{children}</div></li>;
+  return <li className={`vv-check${done ? ' is-done' : optional ? '' : ' is-open'}`}><Icon name={done ? 'ok' : optional ? 'todo' : 'clock'} label={done ? 'Confirmed' : optional ? 'Optional' : 'Open'} /><div><b>{title}</b>{!done && optional && <small>Optional</small>}{children}</div></li>;
 }
 const onFile = (h: { place: string; state: string | null }) => [h.place, h.state].filter(Boolean).join(', ');
 const by = (s: { byName: string; at: string }) => <small>{s.byName}, {formatDateTime(s.at)}</small>;

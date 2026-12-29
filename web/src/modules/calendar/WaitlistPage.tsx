@@ -21,7 +21,7 @@ import { RecordForm } from '../../platform/RecordForm';
 import { useCalActions } from './actions';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { CalHost } from './host';
-import { CalList, StaffAvatar, TO_SCHEDULE } from './shared';
+import { CalList, TO_SCHEDULE } from './shared';
 import { useViews } from '../../platform/Views';
 import { Stopped } from '../../platform/Stopped';
 import { Recalls } from './RecallsPage';
@@ -110,7 +110,7 @@ function Waitlist() {
 
 /** Open times that fit one waiting member, with Book and Offer. */
 function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => void; onDone: () => void }) {
-  const { tz, format, staffById, boot } = useCalContext();
+  const { tz, format, boot } = useCalContext();
   const { option, picklist } = useMeta();
   const actions = useCalActions();
   const refresh = useRefreshCalendar();
@@ -157,7 +157,7 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
     } catch (e) { void message.error(errorText(e)); }
   };
   return (
-    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden extra={<Select placeholder="Offer by" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
+    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden>
       <MemberContact memberId={entry.member_id} />
       <div className="l-grid l-g8 ss-gap-bottom">
         {!entry.appointment_type_id && <Select className="ss-full" placeholder="Appointment type" aria-label="Appointment type" value={typeId ?? undefined} onChange={(v) => { setTypeId(v); setPicked(null); }} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />}
@@ -166,9 +166,9 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
       {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff have ${option('language', slots.data.language)?.label ?? slots.data.language} listed on their profile, so everyone is shown. Arrange an interpreter.`} />}
       {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : !withTimes.length ? (slots.data?.no_hours ? <Empty description="No staff have working hours set"><Link to="/calendar/availability"><Button type="primary">Set working hours</Button></Link></Empty> : <Empty description="No open times in the next 45 days" />) : (
         <>
-          <div className="l-flex l-mid l-g8 ss-gap-bottom"><StaffAvatar person={staffById.get(staffId!)} size={24} /><Select aria-label="Staff" className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></div>
+          <div className="ss-gap-bottom"><Select aria-label="Staff" className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></div>
           <SlotPicker key={staffId} queryKey={['cal', 'waitlist', 'open-times', entry.id, staffId]} load={load} tz={tz} format={format} windowDays={120} picked={picked} onPick={setPicked}
-            action={<><Button icon={<SendOutlined />} disabled={!picked} onClick={() => void offer(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Offer</Button><Button type="primary" disabled={!picked} onClick={() => void book(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Book</Button></>} />
+            action={<><Select placeholder="Offer by" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" /><Button icon={<SendOutlined />} disabled={!picked} onClick={() => void offer(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Offer</Button><Button type="primary" disabled={!picked} onClick={() => void book(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Book</Button></>} />
         </>
       )}
     </Drawer>
@@ -180,8 +180,11 @@ function MemberContact({ memberId }: { memberId: string }) {
   const { data } = useRecord('member', memberId);
   const m = data as Record<string, unknown> | undefined;
   if (!m) return null;
+  // The title names the member; here is how to reach them.
   return (
-    <Alert type="info" className="ss-gap-bottom" showIcon title={<span>{String(m._name ?? 'Member')}{' · '}<Dial of={m} /></span>}
-      description={`Texts: ${m.ok_text ? 'Agreed' : 'Not agreed'} · Email: ${m.ok_email ? 'Agreed' : 'Not agreed'}${m.safety_hold ? ' · Safety hold (no messages)' : ''}`} />
+    <>
+      <p className="ss-gap-bottom"><Dial of={m} /><span className="l-quiet"> · {`Texts: ${m.ok_text ? 'agreed' : 'not agreed'} · Email: ${m.ok_email ? 'agreed' : 'not agreed'}`}</span></p>
+      {Boolean(m.safety_hold) && <Alert className="ss-gap-bottom" type="warning" showIcon title="Safety hold: send no messages" />}
+    </>
   );
 }

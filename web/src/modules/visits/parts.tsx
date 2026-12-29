@@ -81,7 +81,7 @@ export function Precall({ media, t, lang, iceServers, children, action, quiet, b
       <div className="vv-precall-side">
         {!quiet && <h1>{t.checkTitle}</h1>}
         {children}
-        {!started && <Button size="large" loading={media.asking} onClick={() => void media.start()}>{t.allow}</Button>}
+        {!started && <div className={quiet ? 'pg-line-do' : undefined}><Button size="large" block={quiet} loading={media.asking} onClick={() => void media.start()}>{t.allow}</Button></div>}
         {media.problem === 'unsupported' && <Alert type="error" showIcon title={t.unsupported} />}
         {media.problem === 'in_use' && <Alert type="warning" showIcon title={t.inUse} action={<Button size="small" onClick={() => void media.start()}>{t.tryAgain}</Button>} />}
         {blocked && (
