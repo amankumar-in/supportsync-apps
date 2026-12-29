@@ -22,6 +22,7 @@ registerModule({
     { path: '/workforce', element: page(() => import('./HomePage'), 'StaffHomePage') },
     { path: '/workforce/staff', element: page(() => import('./PeoplePage'), 'PeoplePage') },
     { path: '/workforce/staff/:userId', element: page(() => import('./StaffPage'), 'StaffPage') },
+    { path: '/workforce/my-file', element: page(() => import('../file/MyFilePage'), 'MyFilePage') },
     { path: '/workforce/credentials', element: page(() => import('./CredentialsPage'), 'CredentialsPage') },
     { path: '/workforce/training', element: page(() => import('./TrainingPage'), 'TrainingPage') },
     { path: '/workforce/supervision', element: page(() => import('../../clinical/supervision/SupervisionPage'), 'OldSupervision') },

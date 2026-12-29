@@ -24,6 +24,9 @@ const own = (values: Record<string, unknown>) => ({ ...values, [INTERNAL]: true 
 const taskKey = (kind: string, id: string) => `staff_file:${kind}:${id}`;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'); const text = (max: number) => z.string().trim().max(max);
 
+/** Whoever is not cleared yet opens no documents of the agency, and a new hire is just the person who has to bring papers: their own they may always add. */
+const ownPaper = (ctx: Ctx): Ctx => ({ ...ctx, can: (permission: string) => permission === 'document.view' || ctx.can(permission) });
+
 /** A paper or a date a worker adds to their own file. It waits for HR and replaces nothing: what is on file counts until HR accepted the new one. */
 export async function addToMyFile(ctx: Ctx, request: FastifyRequest): Promise<{ id: string; kind: 'credential' | 'document' }> {
   const { pages, fields } = await receivePages(ctx, request); const file = pages[0]; if (pages.length > 1) throw badRequest('Add one file at a time.');
@@ -37,7 +40,7 @@ export async function addToMyFile(ctx: Ctx, request: FastifyRequest): Promise<{ 
       ? await createRecord(ctx, 'staff_credential', own({ subject: 'staff', user_id: ctx.user.id, type: v.type, name: title, identifier: v.number || null, expiry_date: v.expires_on ?? null, completed_on: v.done_on ?? null, essential: v.type === 'professional_license', verification_status: 'pending' }), SYS)
       : await createRecord(ctx, 'staff_document', { user_id: ctx.user.id, category: v.type, title, expires_on: v.expires_on ?? null, hr_only: true, status: 'waiting' }, SYS);
     const object = v.kind === 'credential' ? 'staff_credential' : 'staff_document';
-    if (file) { const kept = await keepUpload(ctx.agency.id, file.bytes, file.mime, file.name); const d = await createDocument(ctx, { ...kept, name: file.name, mime: file.mime, kind: 'evidence', links: [{ object, recordId: record.id }] }); await updateRecord(ctx, object, record.id, own({ document_id: d.id }), SYS); }
+    if (file) { const kept = await keepUpload(ctx.agency.id, file.bytes, file.mime, file.name); const d = await createDocument(ownPaper(ctx), { ...kept, name: file.name, mime: file.mime, kind: 'evidence', links: [{ object, recordId: record.id }] }); await updateRecord(ctx, object, record.id, own({ document_id: d.id }), SYS); }
     return record.id as string;
   });
   // One that was sent back and is answered by this one is work no more.

@@ -109,7 +109,8 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
     await expect.poll(async () => (await tasks(admin, `contract_duty:${duty.id}`)).map((t: any) => t.due)).toEqual([plus(9)]);
     await people.runWorkforceReminders();
     expect(await told(cara, 'ZZTEST Reminder course')).toContain('Training due in 14 days: ZZTEST Reminder course'); expect(await told(sam, 'almost due')).toEqual([]);
-    for (const who of [cara, sam, admin]) expect(await told(who, 'ZZTEST reminder CPR')).toEqual(['Expires in 28 days: ZZTEST reminder CPR']);
+    expect(await told(cara, 'in your staff file')).toEqual(expect.arrayContaining(['An item in your staff file expires in 28 days'])); for (const who of [sam, admin]) expect((await told(who, 'in the staff file of')).some((t) => /^An item in the staff file of .+ expires in 28 days$/.test(t))).toBe(true);
+    for (const who of [cara, sam, admin]) expect(await told(who, 'ZZTEST reminder CPR')).toEqual([]);
     expect(await told(admin, 'ZZTEST county contract')).toEqual(['Contract needs a decision in 28 days: ZZTEST county contract']);
     await people.runWorkforceReminders(); expect(await told(admin, 'ZZTEST county contract')).toHaveLength(1);
     await engine.updateRecord(admin, 'training_assignment', a.id, { due_date: plus(1) }, SYSTEM); await people.runWorkforceReminders(); expect(await told(sam, 'almost due')).toHaveLength(1);

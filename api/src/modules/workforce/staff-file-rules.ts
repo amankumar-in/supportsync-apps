@@ -7,9 +7,10 @@ import { daysBetween, readableDay } from './logic.js';
 export type FileState = 'match' | 'blocked' | 'decide' | 'waiting' | 'returned' | 'expired' | 'missing' | 'overdue' | 'expiring' | 'due' | 'ok';
 /** `worker`: the person it is about. `hr`: HR, or the director in its place. */
 export type Move = 'worker' | 'hr' | null;
+export interface FileFacts { number: string | null; issued_by: string | null; license_type: string | null; license_standing: string | null; done_on: string | null; source: string | null }
 export interface FileItem {
   key: string; kind: 'credential' | 'document' | 'check' | 'training' | 'contact'; type: string | null; title: string; state: FileState; /** What is wrong or how it stands, in one line. */ words: string; move: Move;
-  expires: string | null; /** Without it the person does not work with members. */ needed: boolean; id: string | null; document_id: string | null; hr_only?: boolean; added_on?: string | null; override?: { until: string; by: string } | null;
+  expires: string | null; /** Without it the person does not work with members. */ needed: boolean; id: string | null; document_id: string | null; file_name?: string; file_type?: string; /** What is written on it, for the person and HR. */ facts?: FileFacts; hr_only?: boolean; added_on?: string | null; override?: { until: string; by: string } | null;
 }
 export interface CredentialIn { id: string; type: string | null; name: string; expiry_date: string | null; verification_status: string | null; document_id: string | null; proof: boolean; held: 'review' | 'no' | null; cleared_to_start: boolean | null; return_reason: string | null; created_on: string | null; license_type?: string | null; license_standing?: string | null }
 export interface DocumentIn { id: string; title: string; category: string | null; document_id: string | null; expires_on: string | null; status: string | null; return_reason: string | null; hr_only: boolean; created_on: string | null }

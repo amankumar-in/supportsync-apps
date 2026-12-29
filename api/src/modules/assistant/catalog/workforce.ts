@@ -1,5 +1,5 @@
 // Assistant catalog: Staff: directory, credentials, training, supervision and time off (/api/workforce).
-import { card, route, skip, takes } from '../catalog.js';
+import { card, FILE, route, skip, takes } from '../catalog.js';
 
 route('GET /api/workforce/home', 'get_workforce_overview', 'Get staff overview', 'read', 'Returns the workforce home figures.');
 route('GET /api/workforce/directory', 'list_staff_directory', 'List the staff directory', 'read', 'Lists staff and their details.');
@@ -18,6 +18,9 @@ route('POST /api/workforce/screening/import', 'import_exclusion_list', 'Check st
 route('POST /api/workforce/screening/:id/review', 'review_screening_match', 'Review a possible exclusion match', 'final', 'Decides whether a possible match is the staff person. Not on your own name. id: the screening entry.');
 route('GET /api/workforce/enrollments', 'get_payer_enrollment_overview', 'Get plan enrollment overview', 'read', 'Returns staff enrollment with health plans.');
 route('GET /api/workforce/training/matrix', 'get_training_matrix', 'Get the training matrix', 'read', 'Returns who has completed which training.', { fields: { role: 'role key', programId: 'program id' } });
+route('GET /api/workforce/files', 'list_staff_files', 'List staff files', 'read', 'Returns the staff files the person may open, each with what presses most: waiting for HR, missing or running out.');
+route('GET /api/workforce/my-file', 'get_my_staff_file', 'Get my staff file', 'read', 'Returns the person\'s own staff file: licenses, documents, checks and training, and what they still owe.');
+route('GET /api/workforce/staff/:userId/file', 'get_staff_file', 'Get a staff file', 'read', 'Returns one worker\'s staff file for their direct supervisor or HR. Every opening is recorded. userId: the staff user.');
 route('GET /api/workforce/training/people/:userId', 'get_staff_training', 'Get a person\'s training', 'read', 'Returns one person\'s assigned and completed training. userId: the staff user.');
 route('POST /api/workforce/training/sync', 'assign_required_training', 'Assign required training', 'change', 'Creates missing training assignments from the requirements.');
 route('POST /api/workforce/training/completions', 'record_training_completion', 'Record a training completion', 'change', 'Records that a person completed a course with its proof. Never use for self-attestation; the person attests on screen.', { fields: { userId: 'staff user id', courseId: 'course id', documentId: 'certificate document id' } });
@@ -68,4 +71,5 @@ card('POST /api/workforce/lookups/:id/proof', 'add_license_page', 'Add the saved
 card('POST /api/workforce/lookups/:id/decision', 'decide_license_discipline', 'Decide on a license with discipline', 'Opens the credential, where HR decides with a reason. The assistant never suggests an answer. id: the credential.', { does: 'go', button: 'the credential', page: '/workforce/credentials?tab=lookups&credential=:id' }, { input: takes({}) });
 card('GET /api/workforce/lookups/people/:userId/proof', 'download_license_proof', 'Download license proof', 'All saved license pages of one person as one PDF. userId: the staff user.', { does: 'file', button: 'Download' });
 card('GET /api/workforce/lookups/pages/:id', 'download_license_page', 'Download a saved license page', 'One saved page. id: the page.', { does: 'file', button: 'Download' });
-skip('by_itself', 'POST /api/workforce/lookups/read');
+card('POST /api/workforce/my-file', 'add_to_my_staff_file', 'Add a document to my staff file', 'Adds one license, certificate or paper to the person\'s own staff file, where HR looks at it. kind: credential for a license or certificate, document for another paper; type: the kind of it from the list of credential types or document categories.', { does: 'upload', button: 'Add', asks: [FILE('File', '.pdf,.png,.jpg,.jpeg', 'files')] }, { input: takes({ kind: 'credential or document', type: 'its type', title: 'its name', number: 'license number', expires_on: 'expiration date, YYYY-MM-DD' }, ['kind', 'type']) });
+skip('by_itself', 'POST /api/workforce/lookups/read', 'GET /api/workforce/staff/:userId/file/:id');

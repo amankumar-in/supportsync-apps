@@ -89,6 +89,13 @@ describe.skipIf(!url)('the staff file and HR', () => {
     for (const as of ['sam', 'nia']) expect((await act(as, 'list_staff_file_openings', { user_id: who.nia!.id })).status).toBe(403); expect((await call('hr', 'GET', '/workforce/directory')).status).toBe(200);
   });
 
+  it('lets a new hire who is not cleared add and open their own papers, and keeps the papers of a file out of everybody else’s documents', async () => {
+    const { saveWorkforceSettings } = await import('../../src/modules/workforce/settings.js'); await saveWorkforceSettings(agencyId, { clearance: { on: true } }); expect((await call('nia', 'POST', '/o/document/query', { pageSize: 5 })).status).toBe(403);
+    const mine = await add('nia', { kind: 'document', type: 'identification', title: 'ZZTEST permit' }); expect(mine.status).toBe(201); const id = item(await file('nia', 'nia'), 'ZZTEST permit').document_id;
+    const open = (as: string) => call(as, 'GET', `/workforce/staff/${who.nia!.id}/file/${id}`); for (const as of ['nia', 'hr', 'dir']) expect([as, (await open(as)).status]).toEqual([as, 200]); for (const as of ['sam', 'cole', 'lee']) expect([as, (await open(as)).status < 300]).toEqual([as, false]);
+    await saveWorkforceSettings(agencyId, { clearance: { on: false } }); expect((await call('sam', 'GET', `/documents/${id}/content`)).status).toBe(404); expect((await call('sam', 'GET', '/documents?q=zztest')).said).not.toContain(id); expect((await call('hr', 'GET', `/documents/${id}/content`)).status).toBe(200);
+  });
+
   it('reminds of what runs out without naming it', async () => {
     const admin = (await (await import('../../src/modules/reports/store.js')).ctxForUser(agencyId, who.hr!.id))!; await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: who.cole!.id, type: 'cpr', name: 'ZZTEST CPR card', expiry_date: plus(20) }, { system: true }); await engine.createRecord(admin, 'staff_document', { user_id: who.cole!.id, category: 'identification', title: 'ZZTEST work permit', expires_on: plus(-1) }, { system: true });
     await (await import('../../src/modules/workforce/service.js')).runWorkforceReminders();

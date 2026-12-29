@@ -207,6 +207,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
       // For a screen that others can see: one setting for Home and the lists of members, kept in this browser.
       ...(can('member.view') ? [{ key: 'privacy', icon: privacy ? <Icon name="check" /> : <span className="ss-icon-gap" />, label: 'Names as initials', onClick: () => setPrivacy(!privacy) }] : []),
+      ...(isCompany(meta) ? [] : [{ key: 'file', icon: <Icon name="file" />, label: <Link to="/workforce/my-file">My file</Link> }]),
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },

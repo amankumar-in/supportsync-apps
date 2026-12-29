@@ -23,7 +23,7 @@ import * as supervision from './supervision.js';
 import { CONFIRMABLE, loadWorkforceSettings, REQUIRABLE, SUPERVISOR_SEES } from './settings.js';
 import { assignable, staffWork } from './work.js';
 import { addToMyFile } from './staff-file-actions.js';
-import { staffFile, staffFiles } from './staff-file.js';
+import { openPaper, staffFile, staffFiles } from './staff-file.js';
 import { hiringCheckRoutes } from './exclusions/routes.js';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
@@ -61,6 +61,7 @@ export async function peopleRoutes(app: FastifyInstance) {
   app.get('/api/workforce/my-file', async (request) => { const ctx = await requireMember(request); return staffFile(ctx, ctx.user.id); });
   app.post('/api/workforce/my-file', async (request, reply) => { const ctx = await requireMember(request); return reply.code(201).send(await addToMyFile(ctx, request)); });
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/file', async (request) => staffFile(await requireMember(request), userParam.parse(request.params).userId));
+  app.get<{ Params: { userId: string; id: string } }>('/api/workforce/staff/:userId/file/:id', async (request, reply) => { const ctx = await requireMember(request); const f = await openPaper(ctx, userParam.parse({ userId: request.params.userId }).userId, z.uuid().parse(request.params.id)); return reply.header('content-type', f.mime).header('content-disposition', `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`).header('cache-control', 'private, no-store').send(f.bytes); });
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/work', async (request) => staffWork(await requireMember(request), userParam.parse(request.params).userId));
   app.get<{ Querystring: { programId?: string; memberId?: string } }>('/api/workforce/assignable', async (request) => {
     const ctx = await requireMember(request); const q = z.object({ programId: z.uuid().optional(), memberId: z.uuid().optional() }).parse(request.query); if (q.memberId) await getRecord(ctx, 'member', q.memberId);

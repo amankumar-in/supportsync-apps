@@ -9,13 +9,15 @@ import { forbidden, notFound } from '../../lib/errors.js';
 import { count, usDay } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { logAccess } from '../documents/files.js';
+import { readStored } from '../documents/storage.js';
 import { clearanceFor, type Clearance } from './clearance.js';
 import { hiringChecksOn } from './exclusions/flag.js';
 import { HELD_SQL } from './lookups/held.js';
 import { addDays, dayOf, daysBetween, matrixCell, normalizeLeadDays, requirementApplies } from './logic.js';
 import { isActive, loadStaff, tell, trainingData, type StaffRow } from './service.js';
 import { loadWorkforceSettings, supervisorReads, todayIn } from './settings.js';
-import { fileItems, nextFor, tally, withoutHealth, type CredentialIn, type DocumentIn, type FileItem, type TrainingIn } from './staff-file-rules.js';
+import { fileItems, nextFor, tally, withoutHealth, type CredentialIn, type DocumentIn, type FileFacts, type FileItem, type TrainingIn } from './staff-file-rules.js';
 
 type Row = Record<string, unknown>;
 export type Reader = 'worker' | 'hr' | 'supervisor';
@@ -95,6 +97,12 @@ export async function staffFile(ctx: Ctx, userId: string) {
   const reads = (part: 'personal_contact' | 'emergency_contacts') => self || ctx.can('workforce.hr') || (person.supervisor_id === ctx.user.id && supervisorReads(ctx.agency, part));
   // What the person gives about themselves is asked of them once, as the last of their own steps.
   if (reads('emergency_contacts') && !contacts) items.push({ key: 'contact:emergency', kind: 'contact', type: 'emergency', title: 'Emergency contact', state: 'missing', words: 'Not given yet', move: 'worker', expires: null, needed: false, id: null, document_id: null });
+  const kept = items.flatMap((i) => (i.document_id ? [i.document_id] : [])); const papers = kept.length ? await query<{ id: string; name: string; mime: string }>(`select id::text as id, name, mime from o_document where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, kept]) : [];
+  for (const i of items) { const d = papers.find((x) => x.id === i.document_id); if (d) Object.assign(i, { file_name: d.name, file_type: d.mime }); }
+  if (reader !== 'supervisor') {
+    const more = await query<{ id: string } & FileFacts>(`select id::text as id, identifier as number, issuing_body as issued_by, license_type, license_standing, completed_on::text as done_on, verification_source as source from o_staff_credential where agency_id = $1 and user_id = $2 and deleted_at is null`, a);
+    for (const i of items) { const m = i.kind === 'credential' && i.id ? more.find((x) => x.id === i.id) : null; if (m) i.facts = { number: m.number, issued_by: m.issued_by, license_type: m.license_type, license_standing: m.license_standing, done_on: m.done_on, source: m.source }; }
+  }
   const c = b.clearance; const open = c?.needed ? c.missing.length : 0;
   return {
     today, reader, guided: await hiringChecksOn(ctx.agency.id),
@@ -119,6 +127,14 @@ export async function staffFiles(ctx: Ctx) {
   });
   const weight = (f: (typeof files)[number]) => (f.first ? ['match', 'blocked', 'decide', 'waiting', 'returned', 'expired', 'missing', 'overdue', 'expiring', 'due'].indexOf(f.first.state) : 99);
   return { reader: (ctx.can('workforce.hr') && ctx.can('credentialing.manage') ? 'hr' : 'supervisor') as Reader, files: files.sort((x, y) => weight(x) - weight(y) || x.name.localeCompare(y.name)) };
+}
+
+/** One paper of this file, for whoever reads it here. It does not ask for the right to the agency's documents, which a person who is not cleared yet lacks. */
+export async function openPaper(ctx: Ctx, userId: string, documentId: string): Promise<{ name: string; mime: string; bytes: Buffer }> {
+  const { person } = await findPerson(ctx, userId); const reader = readerOf(ctx, person); if (!reader) throw forbidden('A staff file opens to the person, their direct supervisor and HR.');
+  const [d] = await query<{ id: string; name: string; mime: string; sha256: string }>(`select d.id, d.name, d.mime, d.sha256 from o_document d where d.agency_id = $1 and d.id = $3 and d.deleted_at is null and (exists (select 1 from o_staff_document s where s.agency_id = d.agency_id and s.user_id = $2 and s.document_id = d.id and s.deleted_at is null and ($4 or s.hr_only is false))
+    or ($4 and exists (select 1 from o_staff_credential c where c.agency_id = d.agency_id and c.user_id = $2 and c.document_id = d.id and c.deleted_at is null)))`, [ctx.agency.id, person.user_id, documentId, reader !== 'supervisor']); if (!d) throw notFound('Document');
+  await logAccess(ctx, d, 'view', 'Opened from a staff file'); return { name: d.name, mime: d.mime, bytes: await readStored(ctx.agency.id, d.sha256) };
 }
 
 defineAction({

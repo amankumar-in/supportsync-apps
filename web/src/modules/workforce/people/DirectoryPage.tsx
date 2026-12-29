@@ -66,7 +66,8 @@ export function Directory() {
     { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), defaultSortOrder: 'ascend', render: (_, p) => <><PersonCell own person={p} sub={[p.job_title ?? p.role_name, p.is_external ? p.external_organization : null].filter(Boolean).join(' · ')} />{p.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</> },
     { title: 'Role', dataIndex: 'role_name', sorter: (a, b) => a.role_name.localeCompare(b.role_name), responsive: ['md'], render: (_, p) => [p.role_name, ...(p.more_roles ?? [])].join(', ') },
     { title: 'Team', dataIndex: 'team_name', responsive: ['lg'], render: (v: string | null) => v ?? '' },
-    { title: 'Supervisor', key: 'supervisor', responsive: ['lg'], render: (_, p) => p.supervisor_name ?? '' },
+    { title: 'Direct supervisor', key: 'supervisor', responsive: ['lg'], render: (_, p) => p.supervisor_name ?? '' },
+    { title: 'Clinical supervisor', key: 'clinical', responsive: ['lg'], render: (_, p) => p.clinical_supervisor ?? '' },
     { title: 'Caseload', key: 'caseload', align: 'right', sorter: (a, b) => (a.caseload ?? 0) - (b.caseload ?? 0), render: (_, p) => (p.caseload || p.caseload_capacity != null ? caseloadText(p.caseload ?? 0, p.caseload_capacity) : '') },
     { title: 'Phone', key: 'phone', responsive: ['xl'], render: (_, p) => formatPhone(p.work_phone) },
     { title: 'Email', key: 'email', responsive: ['xl'], render: (_, p) => <a href={`mailto:${p.work_email ?? p.email}`}>{p.work_email ?? p.email}</a> },
@@ -76,7 +77,7 @@ export function Directory() {
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
   // A column that nobody listed has anything in is left out.
-  const filled: Record<string, (p: Person) => unknown> = { team_name: (p) => p.team_name, supervisor: (p) => p.supervisor_name, caseload: (p) => p.caseload || p.caseload_capacity != null, phone: (p) => p.work_phone, start: (p) => p.start_date };
+  const filled: Record<string, (p: Person) => unknown> = { team_name: (p) => p.team_name, supervisor: (p) => p.supervisor_name, clinical: (p) => p.clinical_supervisor, caseload: (p) => p.caseload || p.caseload_capacity != null, phone: (p) => p.work_phone, start: (p) => p.start_date };
   // On a phone the name's own line says the job; the role would say it again under the face.
   const seen = columns.filter((c) => !(phone && c.title === 'Role')).filter((c) => { const has = filled[String(c.key ?? (c as { dataIndex?: string }).dataIndex)]; return !has || shown.some((p) => Boolean(has(p))); });
   const chosenCount = [role, program, language, site, tag].filter(Boolean).length + (status === 'current' ? 0 : 1);

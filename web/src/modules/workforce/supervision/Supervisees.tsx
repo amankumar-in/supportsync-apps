@@ -76,7 +76,7 @@ function ChangeSupervisor({ card, supervisors, onClose }: { card: Card; supervis
       }).catch(() => null)}>
       <Form form={form} layout="vertical" initialValues={{ kind: 'new', start_on: agencyToday() }}>
         <Form.Item name="kind" required label="Type"><Choose options={[{ value: 'new', label: 'New supervisor' }, { value: 'substitute', label: 'Substitute' }]} label="Type" /></Form.Item>
-        <Form.Item name="supervisor_id" label={kind === 'substitute' ? 'Substitute' : 'Supervisor'} rules={[{ required: true, message: 'Supervisor is required.' }]}><Select options={options} showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} notFoundContent={<>No other supervisors. Turn on “May be a supervisor of record” on a <Link to="/workforce/staff">staff profile</Link>.</>} /></Form.Item>
+        <Form.Item name="supervisor_id" label={kind === 'substitute' ? 'Substitute' : 'Supervisor'} rules={[{ required: true, message: 'Supervisor is required.' }]}><Select options={options} showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} notFoundContent={<>No other clinical supervisors. HR makes someone one in their <Link to="/workforce/staff?view=files">staff file</Link>.</>} /></Form.Item>
         <Form.Item name="start_on" label="Start date" rules={[{ required: true, message: 'Start date is required.' }]}><DateInput /></Form.Item>
         {kind === 'substitute' && <Form.Item name="end_on" label="End date" rules={[{ required: true, message: 'End date is required.' }]}><DateInput /></Form.Item>}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={300} /></Form.Item>
