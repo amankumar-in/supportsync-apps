@@ -86,8 +86,9 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
       void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, n) })); }
   });
   const add = (step: number | null) => { const waiting = newActions[0]; if (step === null) { if (waiting) places.current.delete(waiting.id); wanted.current = null; } else if (waiting) places.current.set(waiting.id, step); else wanted.current = step; t.add('action', goal.id); };
-  const line = ({ at, a, id }: Line, label: string) => (
-    <li key={words.was(at) ?? at} className="cpw-action">
+  /* A date that is the step’s own stands once, on the step; the action’s shows when the action is opened. */
+  const line = ({ at, a, id }: Line, label: string, stepDay?: string | null) => (
+    <li key={words.was(at) ?? at} className={a?.due_date && stepDay && String(a.due_date).slice(0, 10) === String(stepDay).slice(0, 10) ? 'cpw-action is-same' : 'cpw-action'}>
       <Text words={words} at={at} value={a?.description ?? ''} label={label} hint="What is done" disabled={!t.edit} />
       {a ? <Who action={a} label={label} /> : <span className="cpw-who" />}
       {a ? <Day label={`${label}: due date`} on={t.edit} value={a.due_date} save={(due_date) => void t.run(() => saveRow('care_plan_intervention', a.id, { due_date }))} /> : <span />}
@@ -108,7 +109,7 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
           <Day label={`Step ${i + 1}: due date`} on={t.edit} value={o.target_date} save={(v) => setDate(i, v)} />
           {t.edit && <Remove label={`Remove step ${i + 1}`} onClick={() => t.remove({ goal, objective: i })} />}
         </div>
-        <ul>{under[i]!.map((a) => line(lineOf(a), nameOf(a)))}{at(i).map((f) => line({ at: `new:${f.id}:action/${goal.id}`, a: null, id: f.id }, 'New action'))}</ul>
+        <ul>{under[i]!.map((a) => line(lineOf(a), nameOf(a), o.target_date))}{at(i).map((f) => line({ at: `new:${f.id}:action/${goal.id}`, a: null, id: f.id }, 'New action'))}</ul>
         {addRow(i)}
       </div>); })}
     {newSteps.map((f) => <div className="cpw-step ss-box" key={f.id}><div className="cpw-stephead"><Text words={words} at={`new:${f.id}:objective/${goal.id}`} value="" label={`Step ${list.length + 1}`} hint="What is reached" disabled={!t.edit} /><span />{t.edit && <Remove label="Remove the new step" onClick={() => t.drop(f.id)} />}</div></div>)}

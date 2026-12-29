@@ -14,6 +14,7 @@ import { usePickLabel } from '../shared';
 import { DraftWrite } from './DraftWrite';
 import { goalNamed } from './PlanSide';
 import type { PlanView } from './data';
+import { useTools } from './Slots';
 import { SuggestedContext, SuggestedSide, useDrafts, useSuggestedItems, useSuggestions, useUseAll, WritingPlan } from './suggest';
 import { WriteHead } from './WriteHead';
 import '../../../styles/interview.css';
@@ -64,6 +65,7 @@ function Heard({ view, at, waiting }: { view: PlanView; at: string; /** The sugg
 }
 
 export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, submit, saved, notice, allRef, onAll, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What is in the way of the page: it stands under its head. */ notice?: ReactNode; /** Using every sure suggestion stands in the page’s “…”. */ allRef: { current: () => void }; onAll: (words: string | null) => void; /** What the member said; it stands at the right here. */ opening?: ReactNode; children: ReactNode }) {
+  const locked = !useTools().edit; // Somebody else writes, or this person may only read: nothing looks ready to be done.
   const size = useSize(); const narrow = size !== 'web'; const phone = size === 'phone'; const navigate = useNavigate(); const [list, setList] = useState(false);
   const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
   const goals = view.goals; const name = useGoalNames(view);
@@ -181,8 +183,8 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
             </footer>}
             {!suggested && <footer className="iv-foot cpw-foot">
               {i === 0 && part === 'goal' ? <span /> : <Button size="large" type="text" shape="round" onClick={back}>Back</Button>}
-              <span className="iv-saved">{typeof saved === 'string' && saved.startsWith('Saved ') ? 'Saved' : saved}</span>
-              {last && !(twoPages && part === 'goal') ? submit : <Button size="large" type="primary" shape="round" onClick={next}>Continue</Button>}
+              <span className="iv-saved">{locked ? '' : typeof saved === 'string' && saved.startsWith('Saved ') ? 'Saved' : saved}</span>
+              {last && !(twoPages && part === 'goal') ? submit : <Button size="large" type={locked ? 'default' : 'primary'} className={locked ? 'cpw-gray' : undefined} shape="round" onClick={next}>Continue</Button>}
             </footer>}
           </div>
           {!narrow && <aside className="cpw-right">{side}</aside>}

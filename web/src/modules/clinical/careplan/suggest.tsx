@@ -226,7 +226,7 @@ export function SuggestedSide({ phone }: { phone?: boolean }) {
 
 const NO_ACTION = 'No action gets this step done yet.';
 /** A new goal as it will stand on the plan, to read; Change opens the writing pages with its words. */
-function NewGoal({ x, draft, change, still }: { x: Suggestion; draft: Draft; change: (d: Partial<Draft>) => void; /** What no suggestion covers, above the buttons. */ still: ReactNode }) {
+function NewGoal({ x, draft, change }: { x: Suggestion; draft: Draft; change: (d: Partial<Draft>) => void }) {
   const t = useTools(); const s = useSuggestions(t.view.plan.id); const today = useToday(); const [busy, setBusy] = useState(false); const size = useSize();
   const ctx = useContext(SuggestedContext)!; const name = useWhoName(); const day = useShortDay();
   /* Beside a line that could not be checked: why, until the line is changed. */
@@ -256,7 +256,6 @@ function NewGoal({ x, draft, change, still }: { x: Suggestion; draft: Draft; cha
       {draft.measurable && <div className="cpw-rest"><h4>How we will know it is working</h4><p>{draft.measurable}</p>{check(draft.measurable)}</div>}
     </article>
     {size === 'phone' && <SuggestedSide phone />}
-    {still}
     <div className="cpw-decide">
       <Button size="large" type="text" disabled={busy || !t.edit} onClick={() => void t.run(() => s.gone(x, false))}>Dismiss</Button>
       <Button size="large" className="cpw-gray" shape="round" disabled={busy || !t.edit} onClick={() => ctx.change('goal')}>Change</Button>
@@ -265,15 +264,21 @@ function NewGoal({ x, draft, change, still }: { x: Suggestion; draft: Draft; cha
   </>;
 }
 
-/** The page of what waits: one new goal at a time, or what would change in one goal. Somebody who only reads along sees the same, with nothing to press. */
-export function SuggestedPlan({ open = [] }: { /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
-  const t = useTools(); const s = useSuggestions(t.view.plan.id); const label = usePickLabel(); const size = useSize();
-  const { items, current, drafts: d } = useContext(SuggestedContext)!;
+/** What no goal and no suggestion covers. It is about the whole plan, so it stands at Sign, or where nothing waits, never under one goal. */
+export function StillOpen({ open = [] }: { /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const label = usePickLabel();
   const covered = new Set(s.list.map((x) => (x.goal ? label('care_domain', x.goal.area ?? x.goal.domain) : ''))); const left = open.filter((a) => !covered.has(a));
-  const number = current ? t.view.goals.length + items.indexOf(current) + 1 : 0; const of = t.view.goals.length + items.length;
   const lines: string[] = s.uncovered.length ? s.uncovered.map((u) => `${u.label}. ${u.why}`)
     : left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return `${area}: ${seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no goal covers it yet.` : 'nothing on file.'}`; });
-  const still = lines.length > 0 && !s.working.length && <div className="cpw-open"><b><Icon name="error" on />Still open</b><ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>{!s.uncovered.length && <p>Add a goal, or record “No need identified” where there is none.</p>}</div>;
+  if (!lines.length || s.working.length) return null;
+  return <div className="cpw-open"><b><Icon name="error" on />Still open</b><ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>{!s.uncovered.length && <p>Add a goal, or record “No need identified” where there is none.</p>}</div>;
+}
+
+/** The page of what waits: one new goal at a time, or what would change in one goal. Somebody who only reads along sees the same, with nothing to press. */
+export function SuggestedPlan({ open = [] }: { /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const size = useSize();
+  const { items, current, drafts: d } = useContext(SuggestedContext)!;
+  const number = current ? t.view.goals.length + items.indexOf(current) + 1 : 0; const of = t.view.goals.length + items.length;
   return (
     <div className="cpw-write">
       {!current && <Making />}
@@ -282,10 +287,10 @@ export function SuggestedPlan({ open = [] }: { /** The areas the plan has neithe
         {/* A phone says which one in its head already. */}
         <h2 className={size === 'phone' && current.whole ? 'ss-sr-only' : undefined}><Icon name="ai" size={20} className="ss-icon-ai" />{current.whole ? `Suggested goal ${number} of ${of}` : `Changes to goal ${current.number}`}</h2>
       </div>}
-      {current?.whole && <NewGoal key={current.id} x={current.list[0]!} draft={d.of(current.list[0]!)} change={d.change(current.list[0]!)} still={still} />}
+      {current?.whole && <NewGoal key={current.id} x={current.list[0]!} draft={d.of(current.list[0]!)} change={d.change(current.list[0]!)} />}
       {current && !current.whole && <><p className="cpw-goal">{current.goal!.goal}</p><ConfigProvider componentDisabled={t.edit ? undefined : true}>{current.list.map((x) => <One key={x.id} x={x} goal={current.goal} draft={d.of(x)} change={d.change(x)} />)}</ConfigProvider></>}
       {current && <Making />}
-      {!current?.whole && still}
+      {!current && <StillOpen open={open} />}
     </div>
   );
 }

@@ -468,7 +468,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
         <SignedAssessment memberId={r.member_id} responseId={r.id} def={def} evaluation={evaluation} lang={lang} unanswered={(r.unanswered as Unanswered[] | null) ?? []} plan={hasPlan ? { to: leads.plan!.to, mayAdd: can('care_plan.edit') || can('care_plan.create') } : null} />
         {(r.amendments?.length ?? 0) > 0 && <Panel title="Amendments"><Rows items={r.amendments!.map((a, i) => ({ key: String(i), icon: 'edit', tone: 'none', title: <span className="l-pre">{a.text}</span>, note: `Reason: ${a.reason}. ${a.by_name ?? a.by}, ${formatDateTime(a.at)}` }))} /></Panel>}
         <Comments responseId={r.id} />
-        <details className="as-more pg-panel"><summary>More about this assessment<Icon name="down" size={16} /></summary><div>{result}{side}</div></details>
+        <details className="as-more pg-panel"><summary>{scores.length > 0 ? 'Scores and form details' : 'Form details'}<Icon name="down" size={16} /></summary><div>{result}{side}</div></details>
         {languages && <div className="rs-lang">{languages}</div>}
         {amending && <Ask title="Amend the signed form" ok="Save amendment" done="Amendment saved" onClose={() => setAmending(false)} run={amend}>
           <Form.Item name="text" label="What is added or corrected" extra="The signed answers stay as they are. This stands under them." rules={[{ required: true, whitespace: true, message: 'Write the amendment.' }]}><Input.TextArea maxLength={4000} autoSize={{ minRows: 4, maxRows: 10 }} /></Form.Item>

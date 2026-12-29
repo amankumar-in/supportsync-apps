@@ -31,7 +31,7 @@ export function DraftWrite({ x, area, number, part, draft, change }: { x: Sugges
   const drop = (i: number) => change({ actions: draft.actions.filter((_, j) => j !== i) });
   // The actions keep to their steps when a step before them goes.
   const dropStep = (i: number) => change({ steps: draft.steps.filter((_, j) => j !== i), actions: draft.actions.map((a) => ({ ...a, step: !a.step || a.step === i + 1 ? undefined : a.step > i + 1 ? a.step - 1 : a.step })) });
-  const line = (a: Draft['actions'][number], i: number) => <li key={i} className="cpw-action">
+  const line = (a: Draft['actions'][number], i: number) => <li key={i} className={a.date && a.date === draft.steps[(a.step ?? 0) - 1]?.date ? 'cpw-action is-same' : 'cpw-action'}>
     <Words label={`Action ${i + 1}`} value={a.what} hint="What is done" focus={!a.what} disabled={off} onChange={(what) => act(i, { what })} />
     <span className="cpw-who">{a.who === 'outside_provider' ? <span className="cpw-nobody" aria-hidden><Icon name="office" /></span> : <Face name={name(a.who)} size="small" />}
       <Select aria-label={`Action ${i + 1}: assigned to`} variant="borderless" popupMatchSelectWidth={false} suffixIcon={null} disabled={off} value={a.who} options={WHO.map((w) => ({ value: w.value, label: name(w.value) }))} onChange={(who) => act(i, { who })} /></span>

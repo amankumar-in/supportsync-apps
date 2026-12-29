@@ -16,7 +16,7 @@ import type { RecordRow } from '../../../lib/types';
 import { OwnFields } from '../OwnFields';
 import { useMeta } from '../../../lib/meta';
 import { DocumentEditor } from '../../../ui/document/Editor';
-import { PenNotice, useKeptWords, usePen } from '../../../ui/document/pen';
+import { PenNotice, useKeptWords, usePen, usePenSituation } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
 import { useSize } from '../../../ui/size';
 import { Head, MoreActions, Notice, Page, Panel, Status } from '../../../ui/Page';
@@ -39,7 +39,7 @@ import { PlanFoot } from './PlanFoot';
 import { PlanNext, PlanRest, short } from './PlanSide';
 import { quoted } from '../../../lib/quote';
 import { PlanSteps, topicOf, topicsOf } from './PlanSteps';
-import { SuggestButton, SuggestedPlan, useSuggestions, type SuggestField } from './suggest';
+import { SuggestButton, StillOpen, SuggestedPlan, useSuggestions, type SuggestField } from './suggest';
 import { AboutWrite, GoalWrite } from './PlanWrite';
 import { PlanRead } from './PlanRead';
 import { PlaceActions } from '../../../platform/Places';
@@ -69,6 +69,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   // One person writes at a time; the others read along. A returned plan is its author's: whoever sent it back reads along until they choose to edit it.
   const [helps, setHelps] = useState(false); const othersReturn = plan.status === 'returned' && meta.user.id !== (plan.submitted_by ?? plan.author_id); const reads = othersReturn && !helps;
   const pen = usePen('care_plan', plan.id, view.can.edit && !reads); const edit = view.can.edit && pen.state === 'mine';
+  const penNow = usePenSituation(pen, meta.user.id);
   useEffect(() => { if (pen.state !== 'other') return undefined; const t = setInterval(reload, 10_000); return () => clearInterval(t); }, [pen.state, reload]);
   const words = useWords({ view, tab: pen.tab, on: edit, refresh: reload, onNew: (id, record) => setAdded((was) => was.map((a) => (a.id === id ? { ...a, record } : a))) });
   const [hadPen, setHadPen] = useState(false); if (edit && !hadPen) setHadPen(true);
@@ -234,7 +235,8 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
       </Drawer>
     </div>
   );
-  const above = <>{notices}<PenNotice pen={pen} me={meta.user.id} />{lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}</>;
+  const openAreas = blockers.flatMap((b) => /^For each area,.*?: (.+?)\.?$/s.exec(b)?.[1]?.split(', ') ?? []);
+  const above = <>{notices}<Notice of={[penNow && { ...penNow, why: pen.holder?.id === meta.user.id ? 'Select Take over to write here.' : 'You can read along here.' }]} />{lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}</>;
   const page = shape === 'read' ? <PlanToolsContext value={tools}>{read}{windows}</PlanToolsContext> : (
     <div className={`pl is-${shape}`}>
       {inPlace ? <div className="l-flex l-wrap l-mid l-g12 ss-gap-bottom">{state_}<span className="l-quiet">{version}</span>{actions}</div>
@@ -249,10 +251,11 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
             <div className="l-flex l-mid l-between l-wrap l-g8">{/* A phone says “Goal 1” over the steps already: there it is only read out. */}<h2 className={narrow && topic.startsWith('goal:') ? 'ss-sr-only' : undefined}>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
             {topic.startsWith('goal:') ? (() => { const goal = view.goals.find((g) => `goal:${g.id}` === topic)!; return <GoalWrite key={goal.id} goal={goal} words={words} fresh={fresh} />; })()
               : topic === 'about' ? <AboutWrite words={words} />
-              : topic === 'suggested' ? <SuggestedPlan open={blockers.flatMap((b) => /^For each area,.*?: (.+?)\.?$/s.exec(b)?.[1]?.split(', ') ?? [])} />
+              : topic === 'suggested' ? <SuggestedPlan open={openAreas} />
               : <>
                 {topic === 'goals' && <p className="l-quiet">No goals yet.</p>}
                 {topic === 'goals' && edit && <div className="l-flex l-wrap l-g8"><SuggestButton after={() => go('suggested')}>Suggest the whole plan</SuggestButton><Button onClick={() => setGoalEdit({})}>Add goal</Button><Button type="text" onClick={() => setLibraryOpen(true)}>Add from library</Button></div>}
+                {topic === 'finish' && <StillOpen open={openAreas} />}
                 {topic === 'finish' && (blockers.length ? <ul className="pl-todo ss-gap-bottom">{gathered(blockers).map((b) => <li key={b.words}><button type="button" onClick={() => go(topicOf(view, b.first))}>{short(b.words)}<Icon name="right" /></button></li>)}</ul> : <p className="l-quiet">Everything needed is there.</p>)}
                 {(topic === 'finish' || topic === 'team') && foot(topic)}
               </>}

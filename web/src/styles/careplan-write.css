@@ -138,9 +138,11 @@ button.cpw-day { cursor: pointer; }
 .cpw-decide > :first-child { margin-inline-end: auto; }
 .cpw-decide .ant-btn { font-weight: var(--ss-weight-strong); }
 /* What no suggestion covers: a calm list in the color of a warning, above the buttons. */
-.cpw-open { display: grid; gap: var(--ss-4); color: var(--ss-warn); font-size: var(--ss-text-small); }
-.cpw-open b { display: flex; align-items: center; gap: var(--ss-12); }
-.cpw-open > :not(b) { padding-inline-start: calc(var(--ss-24) + var(--ss-12)); }
+/* The same look as “Check this”: an amber sign and title, the words plain under the title. */
+.cpw-open { display: grid; grid-template-columns: auto 1fr; gap: var(--ss-4) var(--ss-12); margin-bottom: var(--ss-16); }
+.cpw-open b { display: contents; color: var(--ss-warn); }
+.cpw-open b > .ss-icon { color: var(--ss-warn); }
+.cpw-open > :not(b) { grid-column: 2; }
 .cpw-open ul { margin: 0; padding: 0; list-style: none; }
 .cpw-open p { margin: 0; color: var(--ant-color-text-secondary); }
 :root:root:root:root .cpw-decide .ant-btn-text:not(:disabled) { color: var(--ss-ink); }
@@ -260,3 +262,27 @@ button.cpw-day { cursor: pointer; }
 /* Words scroll away under the three buttons: a fade above them says that there is more. */
 .cpw-decide:not(.cpw-making .cpw-decide)::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--ss-32); background: linear-gradient(transparent, var(--ss-surface)); pointer-events: none; }
 .cpw-open { padding-bottom: var(--ss-16); }
+/* Written elsewhere: what is on the plan reads as words, never as a hint. */
+:root:root:root .cpw-write textarea.ant-input:disabled, :root:root:root .cpw-write .ant-radio-wrapper-disabled > span, :root:root:root .cpw-write .ant-select-disabled { color: var(--ss-ink); }
+/* The line that somebody else writes: its title on a line of its own, Take over under the words. */
+.cpw .pg-notice b { display: block; }
+.cpw .pg-notice li { align-items: start; row-gap: 0; }
+:root:root .cpw .pg-notice-do .ant-btn { padding-inline: 0; }
+/* The step of an action that names none is a thing to press. */
+.cpw-forstep.ant-select { border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); }
+:root:root:root .cpw-forstep .ant-select-placeholder { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+/* An action’s date that is its step’s own shows once the action is opened. */
+.cpw-action.is-same:not(:focus-within, :has(.ant-popover-open)) .cpw-day { visibility: hidden; transition: visibility 0s 0.3s; } /* own: the delay keeps it there for the tap on it */
+@media (max-width: 600px) {
+  /* One left edge for the step, its date, the actions, who does them and Add action. */
+  .cpw-step .cpw-action { padding-inline-start: 0; }
+  :root:root:root .cpw-step .cpw-who .ant-select { padding-inline-start: 0; }
+  .cpw-action .cpw-forstep { flex: 0 0 70%; margin-inline-end: 30%; }
+  /* The goal stays whole under the head while its steps scroll, so that no half of it shows there. */
+  .cpw-write > h2.cpw-goal { position: sticky; top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); z-index: var(--ss-layer-5); margin-block: calc(-1 * var(--ss-8)); padding-block: var(--ss-8); background: var(--ss-surface); }
+  .cpw:has(.cpw-write > h2.cpw-goal) .cpw-top::before { content: none; }
+  /* The sign, then title, words and button on one edge. */
+  .cpw-check { display: grid; grid-template-columns: auto 1fr; align-items: start; }
+  .cpw-check > .ant-btn { grid-column: 2; justify-self: start; margin-inline-start: 0; }
+}
+@media (max-width: 600px) { .cpw > .pg-notice { margin-bottom: calc(-1 * var(--ss-16)); } }

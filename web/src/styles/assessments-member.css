@@ -84,6 +84,8 @@ a.as-words:hover { color: var(--ss-ink); }
 .as-three li { padding-block: var(--ss-4); }
 .as-needs { grid-column: 1 / -1; }
 .as-needs h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); }
+/* The button at the head of the needs keeps clear of the line of the first one. */
+.as-signed .as-three .as-needs h3 { margin-bottom: var(--ss-12); }
 .as-need { display: flex; align-items: center; gap: var(--ss-12); min-height: var(--ss-48); border-top: 1px solid var(--ss-line); }
 .as-need > span:first-child { flex: 1; min-width: 0; }
 .as-add { display: inline-block; margin-inline-start: var(--ss-8); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }

@@ -16,18 +16,19 @@ interface Topic { key: string; title: string; lines: Line[]; open: Array<{ key: 
 /** One name for one topic: what the list of needs calls it, its answers are headed with too. */
 const CALLED: Record<string, string> = { income_need: 'Money', transportation_need: 'Rides' };
 /** The line under a topic on a phone: words somebody wrote, never a bare Yes. */
-const preview = (list: Line[]) => { const l = list.find((x) => /_summary$|^member_priorities$/.test(x.key)) ?? list.find((x) => !/_need$/.test(x.key) && !/^(Yes|No)$/.test(x.value)) ?? list[0]; return !l ? 'Not answered' : l.look ? 'Needs help' : /^(Yes|No)$/.test(l.value) ? `${l.label} ${l.value}` : l.value; };
+const preview = (list: Line[]) => { const l = list.find((x) => /_summary$|^member_priorities$/.test(x.key)) ?? list.find((x) => !/_need$|^strengths$/.test(x.key) /* strengths stand at the top */ && !/^(Yes|No)$/.test(x.value)) ?? list[0]; return !l ? 'Not answered' : l.look ? 'Needs help' : /^(Yes|No)$/.test(l.value) ? `${l.label} ${l.value}` : l.value; };
 const lines = (value: unknown): string[] => (typeof value === 'string' && !isHidden(value) ? value.split(/\n+/).map((x) => x.trim()).filter(Boolean) : isHidden(value) ? ['Restricted'] : []);
 
 export function SignedAssessment({ memberId, responseId, def, evaluation, lang, unanswered, plan }: { memberId: string; responseId: string; def: FormDefinition; evaluation: FormEvaluation; lang: Lang; unanswered: Unanswered[]; /** The care plan that there is, with the way to it and whether this person may add a goal. */ plan?: { to: string; mayAdd: boolean } | null }) {
   const phone = useSize() === 'phone'; const [find, setFind] = useState(''); const v = evaluation.values; const needs = useNeeds(memberId)(responseId, v); const why = new Map(unanswered.map((u) => [u.field, u]));
   const summary = lines(v.assessor_summary); const wants = lines(v.member_goals ?? v.member_priorities); const strengths = lines(v.strengths); const warnings = evaluation.alerts.filter((a) => !String(a.flag ?? '').startsWith('need_'));
+  const lead = summary.length > 0 ? 'assessor_summary' : wants.length > 0 ? (v.member_goals == null ? 'member_priorities' : 'member_goals') : ''; // said once, at the top
   const said = (f: FormField) => (isHidden(v[f.key]) ? 'Restricted' : [displayValue(f, v[f.key], lang, def.words?.[lang]), f.options?.some((o) => o.other) ? String(v[otherKey(f.key)] ?? '') : ''].filter(Boolean).join(': '));
   const topics: Topic[] = def.pages.flatMap((page) => page.sections.map((section): Topic => {
     const shown = section.fields.filter((f) => isInput(f) && !isSignature(f) && !f.wordingPending && !['member_name', 'date_of_birth'].includes(f.key) /* said in the head of the page */ && evaluation.visible[f.key] !== false);
     return {
       key: `${page.key}.${section.key}`, title: CALLED[shown.find((f) => CALLED[f.key] && String(v[f.key]).toLowerCase() === 'yes')?.key ?? ''] ?? (tr(section.title ?? page.title, lang) || tr(page.title, lang)),
-      lines: shown.filter((f) => !isEmpty(v[f.key])).map((f) => ({ key: f.key, label: tr(evaluation.wording?.[f.key]?.label ?? f.label, lang), value: said(f), look: /_need$/.test(f.key) && String(v[f.key]).toLowerCase() === 'yes', none: /_need$/.test(f.key) && !isHidden(v[f.key]) && String(v[f.key]).toLowerCase() === 'no' })),
+      lines: shown.filter((f) => f.key !== lead && !isEmpty(v[f.key])).map((f) => ({ key: f.key, label: tr(evaluation.wording?.[f.key]?.label ?? f.label, lang), value: said(f), look: /_need$/.test(f.key) && String(v[f.key]).toLowerCase() === 'yes', none: /_need$/.test(f.key) && !isHidden(v[f.key]) && String(v[f.key]).toLowerCase() === 'no' })),
       open: shown.filter((f) => isEmpty(v[f.key])).map((f) => ({ key: f.key, label: tr(evaluation.wording?.[f.key]?.label ?? f.label, lang), why: unansweredWords(why.get(f.key)) })),
     };
   })).filter((t) => t.lines.length || t.open.length);
