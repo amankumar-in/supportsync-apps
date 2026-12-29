@@ -308,7 +308,7 @@ button.cpw-day { cursor: pointer; }
 }
 
 /* About the member, Care team and Sign are written like the goals: the same heading, names in bold, lists as cards, white buttons with an edge. */
-.cpw-title:not(:has(> .ss-sr-only)) + .cpw-write { margin-top: var(--ss-24); }
+.cpw:not(.is-suggested) .cpw-title:not(:has(> .ss-sr-only)) + .cpw-write { margin-top: var(--ss-24); }
 .cpw-write .pl-foot { display: grid; gap: var(--ss-32); }
 .cpw-write .pl-foot h2 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-section); }
 :root:root:root .cpw-write .pl-todo, .cpw-write :is(.pl-missing, .pl-team, .pl-funds, .pl-signatures > div) { display: grid; grid-template-columns: var(--ss-cols-one); gap: 0; margin-block: var(--ss-8) 0; padding: 0 var(--ss-20); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel); list-style: none; }

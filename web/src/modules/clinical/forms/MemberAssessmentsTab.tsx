@@ -51,7 +51,7 @@ function Place({ member }: { member: RecordRow }) {
   return (
     <div className="as-place">
       <PlaceActions>
-        {starts && <Button className="as-add" icon={<Icon name="plus" />} onClick={add}>{phone ? 'New' : 'New assessment'}</Button>}
+        {starts && <Button icon={<Icon name="plus" />} onClick={add}>{phone ? 'New' : 'New assessment'}</Button>}
         <MoreActions label="More for assessments" items={[{ key: 'shows', label: 'What the answers show', onClick: () => setShows(true) }, ...(putAway > 0 ? [{ key: 'away', label: old ? 'Hide put away' : `Put away (${putAway})`, onClick: () => setOld(!old) }] : [])]} />
       </PlaceActions>
       <ListCase memberId={memberId} />
