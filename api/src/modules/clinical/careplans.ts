@@ -22,7 +22,7 @@ import { refuseOthersPen } from './pen.js';
 import { afterApproval, workOf } from './plan-work.js';
 
 type Row = Record<string, unknown>;
-const goalCopy = ['domain', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'start_date', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services', 'diagnosis_id', 'met_on', 'progress_log', 'position', 'owner_id', 'need_status', 'barrier_plans', 'found_in', 'withheld'];
+const goalCopy = ['domain', 'topic', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'start_date', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services', 'diagnosis_id', 'met_on', 'progress_log', 'position', 'owner_id', 'need_status', 'barrier_plans', 'found_in', 'withheld'];
 const actionCopy = ['description', 'step_id', 'responsible_type', 'responsible_user_id', 'responsible_name', 'care_team_member_id', 'service_type', 'frequency', 'duration', 'start_date', 'due_date', 'status', 'completed_on', 'task_id', 'notes', 'position'];
 const planCopy = ['start_date', 'review_cycle_months', 'summary', 'preferences', 'culture', 'graduation', 'strengths', 'barriers', 'member_words', 'domains', 'no_need_reasons', 'assessment_id'];
 

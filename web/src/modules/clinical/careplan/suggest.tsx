@@ -29,7 +29,7 @@ export interface Suggestion {
   id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: Array<SuggestedSource & { question?: string }>; made_from: string; date?: string | null; action_id?: string | null; /** For a suggested action: the number of the goal’s step it gets done. */ step?: number; /** Lines that could not be checked against the record. */ doubts?: Array<{ line: string; why: string }>;
   who?: { responsible_type: string; responsible_user_id: string | null; name: string } | null;
   core_services?: Array<{ value: string; label: string }>; member_words?: { text: string; from: string } | null; findings?: Array<{ label: string; quote: string | null; path: string | null }>;
-  goal?: { domain: string; area?: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null; step?: number }> } | null;
+  goal?: { domain: string; topic?: string | null; area?: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null; step?: number }> } | null;
 }
 const HEADS: Record<SuggestField, string> = { goal: 'Suggested goal', reason: 'Suggested reason', measurable: 'Suggested way to know it works', due_date: 'Suggested due date', step: 'Suggested step', action: 'Suggested action', assignee: 'Suggested person', new_goal: 'Suggested new goal', core_services: 'ECM core services', member_words: 'What the member said', found: 'What the assessment found' };
 /** Taken as they stand: they are words and facts of the record. */
@@ -121,7 +121,7 @@ const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, d: Draf
   if (s.field === 'new_goal') {
     const steps = d.steps.filter((x) => x.text.trim());
     /* The plan counts days from its start. */ const after = (date?: string | null) => (date ? Math.max(1, dayjs(date).diff(dayjs(String(plan.start_date ?? today).slice(0, 10)), 'day')) : undefined);
-    return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, text: value, problem: d.reason.trim() || null, measurable: d.measurable.trim() || null, member_words: s.member_words?.text ?? null, core_services: (s.core_services ?? []).map((c) => c.value), found_in: s.findings ?? [], objectives: steps.map((x) => ({ text: x.text, days: after(x.date) })), interventions: d.actions.filter((a) => a.what.trim()).map((a) => ({ description: a.what, responsible_type: a.who, days: after(a.date), step: (a.step ? steps.indexOf(d.steps[a.step - 1]!) + 1 : 0) || null })), target_days: after(d.date) }] });
+    return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, topic: s.goal!.topic ?? null, text: value, problem: d.reason.trim() || null, measurable: d.measurable.trim() || null, member_words: s.member_words?.text ?? null, core_services: (s.core_services ?? []).map((c) => c.value), found_in: s.findings ?? [], objectives: steps.map((x) => ({ text: x.text, days: after(x.date) })), interventions: d.actions.filter((a) => a.what.trim()).map((a) => ({ description: a.what, responsible_type: a.who, days: after(a.date), step: (a.step ? steps.indexOf(d.steps[a.step - 1]!) + 1 : 0) || null })), target_days: after(d.date) }] });
   }
   if (!goal) throw new Error('This goal is no longer on the plan. Dismiss the suggestion.');
   if (s.field === 'goal') return saveRow('care_plan_goal', goal.id, { goal: value });
@@ -188,7 +188,7 @@ export function useSuggestedItems(view: PlanView, list: Suggestion[]): Waits[] {
   const area = (x: Suggestion) => label('care_domain', x.goal?.domain) || x.value;
   const fresh = list.filter((x) => x.field === 'new_goal');
   return [
-    ...fresh.map((x): Waits => ({ id: x.id, label: fresh.filter((y) => area(y) === area(x)).length > 1 || view.goals.some((g) => label('care_domain', g.domain) === area(x)) ? x.value : area(x), list: [x], whole: true })),
+    ...fresh.map((x): Waits => ({ id: x.id, label: ((fresh.filter((y) => area(y) === area(x)).length > 1 || view.goals.some((g) => label('care_domain', g.domain) === area(x))) && x.goal?.topic) || area(x), list: [x], whole: true })),
     ...view.goals.map((g, n): Waits => ({ id: `changes:${g.id}`, label: `Goal ${n + 1} changes`, list: list.filter((x) => x.field !== 'new_goal' && x.goal_id === g.id), whole: false, goal: g, number: n + 1 })).filter((c) => c.list.length),
   ];
 }
@@ -268,11 +268,11 @@ function NewGoal({ x, draft, change, still }: { x: Suggestion; draft: Draft; cha
 /** The page of what waits: one new goal at a time, or what would change in one goal. Somebody who only reads along sees the same, with nothing to press. */
 export function SuggestedPlan({ open = [] }: { /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
   const t = useTools(); const s = useSuggestions(t.view.plan.id); const label = usePickLabel(); const size = useSize();
-  const { items, current, drafts: d, all } = useContext(SuggestedContext)!;
+  const { items, current, drafts: d } = useContext(SuggestedContext)!;
   const covered = new Set(s.list.map((x) => (x.goal ? label('care_domain', x.goal.area ?? x.goal.domain) : ''))); const left = open.filter((a) => !covered.has(a));
   const number = current ? t.view.goals.length + items.indexOf(current) + 1 : 0; const of = t.view.goals.length + items.length;
   const lines: string[] = s.uncovered.length ? s.uncovered.map((u) => `${u.label}. ${u.why}`)
-    : left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return `${area}: ${seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no suggestion covers it.` : 'nothing on file.'}`; });
+    : left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return `${area}: ${seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no goal covers it yet.` : 'nothing on file.'}`; });
   const still = lines.length > 0 && !s.working.length && <div className="cpw-open"><b>Still open</b><ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>{!s.uncovered.length && <p>Add a goal, or record “No need identified” where there is none.</p>}</div>;
   return (
     <div className="cpw-write">
@@ -281,7 +281,6 @@ export function SuggestedPlan({ open = [] }: { /** The areas the plan has neithe
       {current && <div className="cpw-title">
         {/* A phone says which one in its head already. */}
         <h2 className={size === 'phone' && current.whole ? 'ss-sr-only' : undefined}><Icon name="ai" size={20} className="ss-icon-ai" />{current.whole ? `Suggested goal ${number} of ${of}` : `Changes to goal ${current.number}`}</h2>
-        {size !== 'phone' && all.words && <Button type="text" loading={all.busy} onClick={all.press}>{all.words}</Button>}
       </div>}
       {current?.whole && <NewGoal key={current.id} x={current.list[0]!} draft={d.of(current.list[0]!)} change={d.change(current.list[0]!)} still={still} />}
       {current && !current.whole && <><p className="cpw-goal">{current.goal!.goal}</p><ConfigProvider componentDisabled={t.edit ? undefined : true}>{current.list.map((x) => <One key={x.id} x={x} goal={current.goal} draft={d.of(x)} change={d.change(x)} />)}</ConfigProvider></>}

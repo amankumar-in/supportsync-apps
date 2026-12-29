@@ -26,6 +26,8 @@ export function Day({ label, value, on, save }: { label: string; value: string |
 
 const SPANS = [[1, '1 month'], [3, '3 months'], [6, '6 months']] as const;
 /** By when: three spans from today and any other day. */
+/** A date within the coming year says its month and day alone, so that it stands on one line in its box. */
+const near = (value: string, today: string) => (value >= today && dayjs(value).diff(today, 'month') < 12 ? formatDate(value).replace(/, \d{4}$/, '') : formatDate(value));
 export function Spans({ value: given, disabled, onChange }: { value: string | null | undefined; disabled?: boolean; onChange: (day: string | null) => void }) {
   const today = useToday(); const value = given ? String(given).slice(0, 10) : null; const [other, setOther] = useState(false);
   const day = (months: number): string => dayjs(today).add(months, 'month').format('YYYY-MM-DD');
@@ -34,7 +36,7 @@ export function Spans({ value: given, disabled, onChange }: { value: string | nu
   return <>
     <Radio.Group aria-label="Due date" className="cpw-spans" disabled={disabled} value={other ? 0 : picked} onChange={(e) => { const m = Number(e.target.value); setOther(m === 0); if (m) onChange(day(m)); }}>
       {SPANS.map(([m, w]) => <Radio key={m} value={m}>{w}</Radio>)}
-      <Radio value={0} onClick={() => { if (!disabled) setOther(true); }}>{picked === 0 && !other ? formatDate(value) : 'Another date'}</Radio>
+      <Radio value={0} onClick={() => { if (!disabled) setOther(true); }}>{picked === 0 && !other ? near(value!, today) : 'Another date'}</Radio>
     </Radio.Group>
     {other && <DateInput value={value ?? undefined} onChange={(v) => { onChange((v as string | null) ?? null); setOther(false); }} />}
   </>;

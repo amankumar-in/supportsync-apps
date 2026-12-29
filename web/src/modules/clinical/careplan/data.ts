@@ -21,7 +21,7 @@ export interface GoalRow extends RecordRow {
   owner_id: string | null; need_status: string | null; barrier_plans: Array<{ barrier: string; plan?: string | null }> | null; found_in: Finding[] | null; withheld: boolean | null;
   tasks?: Array<{ id: string; subject: string; status: string; due_date: string | null }>; referrals?: Array<{ id: string; number: string; service: string; status: string | null; loop_status: string | null; sent_on: string | null; follow_up_date: string | null; organization: string | null }>;
   notes?: Array<{ id: string; number: string; service_date: string; type: string; status: string; progress_note: string | null; progress_pct: number | null }>;
-  care_plan_id: string; domain: string; problem: string | null; goal: string; member_words: string | null; specific: string | null; measurable: string | null; achievable: string | null; relevant: string | null; time_bound: string | null;
+  care_plan_id: string; domain: string; topic?: string | null; problem: string | null; goal: string; member_words: string | null; specific: string | null; measurable: string | null; achievable: string | null; relevant: string | null; time_bound: string | null;
   start_date: string | null; target_date: string | null; status: string; progress_pct: number | null; priority: string | null; strengths: string | null; barriers: string | null; objectives: Objective[] | null;
   core_services: string[] | null; diagnosis_id: string | null; met_on: string | null; progress_log: ProgressEntry[] | null; position: number | null; interventions: ActionRow[];
 }

@@ -402,7 +402,7 @@ defineObject({
   nameField: 'goal',
   fields: [
     ref('care_plan_id', 'Care plan', 'care_plan', { required: true }), ref('member_id', 'Member', 'member', { required: true }), text('lineage_id', 'Goal lineage', { readOnly: true }),
-    pick('domain', 'Care domain', 'care_domain', { required: true }), area('problem', 'Problem'), area('goal', 'Goal', { required: true, searchable: true }), area('member_words', 'Member’s words'),
+    pick('domain', 'Care domain', 'care_domain', { required: true }), /* What the goal is about in a few words, for the list of goals. */ text('topic', 'Topic'), area('problem', 'Problem'), area('goal', 'Goal', { required: true, searchable: true }), area('member_words', 'Member’s words'),
     area('specific', 'Specific'), area('measurable', 'Measurable'), area('achievable', 'Achievable'), area('relevant', 'Relevant'), area('time_bound', 'Time-bound'),
     date('start_date', 'Start date', { default: '$today' }), date('target_date', 'Target date'), pick('status', 'Status', 'goal_status', { default: 'not_started', required: true }), num('progress_pct', 'Progress (%)', { min: 0, max: 100, default: 0 }),
     pick('priority', 'Priority', 'priority', { default: 'normal' }), area('strengths', 'Strengths'), area('barriers', 'Barriers'),

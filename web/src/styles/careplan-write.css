@@ -12,7 +12,7 @@
   :root:has(.cpw-head) .fr-top.ss-header .fr-tools { order: 1; margin: 0; padding: 0; border: 0; }
   :root:has(.cpw-head) .fr-top.ss-header .pg-actions [aria-label='More actions'] { order: -1; }
   :root:root:root:root:has(.cpw-head) .fr-acts .ant-btn-default { height: 40px; border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
-  :root:has(.cpw-head) .fr-body > .ss-content { margin-top: 0; border-top: 0; border-radius: 0; box-shadow: none; }
+  :root:root:has(.cpw-head) .fr-body > .ss-content { margin-top: 0; border: 0; border-inline: 1px solid var(--ss-line); border-radius: 0; box-shadow: none; }
   :root:has(.cpw-head) .fr-body .fr-tabs, :root:has(.cpw-head) .fr-body .fr-kept { display: none; }
   .pl.is-steps .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .pl.is-steps .pg-head { min-height: 0; margin: 0; }
@@ -164,21 +164,36 @@ button.cpw-day { cursor: pointer; }
   .pl.is-steps .pg-head-main { display: none; }
   .pl.is-steps { position: relative; margin-inline: calc(-1 * var(--ss-4)); }
   .pl.is-steps:not(:has(> .ss-gap-bottom + .iv)) { padding-top: var(--ss-touch); }
-  .pl.is-steps > .ss-gap-bottom { position: absolute; top: 0; inset-inline-end: calc(-1 * var(--ss-8)); z-index: var(--ss-layer-5); margin: 0; }
+  .pl.is-steps > .ss-gap-bottom { position: fixed; top: calc(var(--ss-notices, 0px) + var(--ss-12)); inset-inline-end: var(--ss-8); z-index: var(--ss-layer-90); margin: 0; }
+  /* White, and as high as the screen: the foot stands at the bottom edge and the head stays while the page scrolls. */
+  :root:not([data-theme='dark']):has(.cpw) { --ss-surface: var(--ss-surface-raised); }
+  :root:root:root:has(.cpw) .ss-content { padding-bottom: 0; }
+  .ss-page:has(.cpw) { display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(100dvh - var(--ss-notices, 0px)); padding-block: 0; }
+  :root:root:root:has(.cpw) .fr-tools::before { content: none; } /* own: the bar is gone here, and its ground would widen the page */
+  .pl.is-steps { display: flex; flex: 1; flex-direction: column; }
+  .cpw.iv { flex: 1; }
+  .cpw-top { position: sticky; top: var(--ss-notices, 0px); z-index: var(--ss-layer-6); padding-block: var(--ss-12) var(--ss-8); background: var(--ss-surface); }
+  .cpw.is-suggested .cpw-card, .cpw.is-suggested .cpw-write { display: flex; flex: 1; flex-direction: column; }
+  .cpw.is-suggested .cpw-decide { margin-top: auto; }
+  /* The cross and the dots: a sign of 24 in a target of 44, with no ground. The assistant is in the dots. */
+  :root:root:root:root:root:root .pl.is-steps > .ss-gap-bottom .ant-btn, :root:root:root:root .cpw-top > .ant-btn:first-child { width: var(--ss-touch); height: var(--ss-touch); min-height: var(--ss-touch); border-color: transparent; background: none; box-shadow: none; color: var(--ss-ink); }
+  :root:root:root:root .pl.is-steps > .ss-gap-bottom .ant-btn .ss-icon, :root:root:root:root .cpw-top > .ant-btn:first-child .ss-icon { width: var(--ss-24); height: var(--ss-24); }
+  .cpw-step .cpw-more.ant-btn { padding-inline-start: 0; }
   .cpw-top { display: flex; flex-wrap: wrap; align-self: stretch; align-items: center; column-gap: var(--ss-4); margin-bottom: calc(-1 * var(--ss-12)); }
   .cpw-label .cpw-ask.ant-btn { margin-block: calc(-1 * var(--ss-8)); }
   .cpw-top > .ant-btn:first-child { margin-inline-start: calc(-1 * var(--ss-12)); }
   .cpw-top > button:not(.ant-btn) { display: grid; flex: 1; justify-items: start; min-width: 0; min-height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; }
   .cpw-top strong { font-size: var(--ss-text-section); }
   .cpw-top > button > span { color: var(--ant-color-text-secondary); }
-  /* Room for the dots and the assistant, which stand over the end of this line. */
-  .cpw-top::after { content: ''; flex: none; width: calc(2 * var(--ss-touch) - var(--ss-12)); }
-  .cpw-use.ant-btn { flex: none; padding-inline: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+  /* Room for the dots, which stand over the end of this line. */
+  .cpw-top::after { content: ''; flex: none; width: var(--ss-40); }
   .cpw-bars { display: flex; flex: 0 0 100%; order: 1; gap: var(--ss-8); margin-top: var(--ss-8); }
   .cpw-bars > i { flex: 1; height: var(--ss-4); border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
   .cpw-bars > i.is-past { background: var(--ss-ink); }
   .cpw-spans.ant-radio-group { grid-template-columns: var(--ss-cols-two); }
-  .cpw-foot .iv-saved { display: none; }
+  .cpw-foot .iv-saved, .cpw-foot > span:empty { display: none; }
+  .cpw-foot, .cpw-decide { padding-bottom: calc(var(--ss-24) + env(safe-area-inset-bottom, 0px)); }
+  :root:root:root .cpw-foot .ant-btn { height: 52px; }
   .cpw-foot .ant-btn-text, .cpw-foot .ant-btn-text:disabled { background: var(--ss-surface-sunken); }
   .cpw-foot .ant-btn-primary { flex: 1; max-width: none; }
   .cpw-stephead, .cpw-action { flex-wrap: wrap; }
@@ -216,3 +231,16 @@ button.cpw-day { cursor: pointer; }
   .cpw-decide { position: sticky; bottom: 0; z-index: var(--ss-layer-5); padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); background: var(--ss-surface); }
   .pl.is-steps .pg-head { justify-content: flex-end; }
 }
+/* The writing page has no star of its own at the top: the assistant is in its dots. */
+:root:root:root:has(.cpw) :is(.fr-ask, .fr-ask-bar) { display: none; }
+/* The AI beside a field and by the goal: gray words, only the star in color. */
+:root:root:root:root .cpw-write .cpw-ask.ant-btn:not(:disabled), :root:root:root:root .cpw-title .cpw-pill.ant-btn:not(:disabled) { color: var(--ant-color-text-secondary); }
+.cpw-pill .ant-btn-icon { color: var(--ss-coral); }
+/* The line of More says what is in it right after the word. */
+.cpw-write .pg-fold > button b { width: auto; }
+/* The light round the plan being written is quiet. */
+.cpw-work.ai-work { box-shadow: 0 0 var(--ss-16) color-mix(in srgb, var(--ss-ai-coral) 12%, transparent); } /* own: quieter than a box among others, as drawn */
+.cpw-work .ai-work-lines > i { opacity: 0.55; } /* own: the same */
+/* Words scroll away under the three buttons: a fade above them says that there is more. */
+.cpw-decide:not(.cpw-making .cpw-decide)::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--ss-32); background: linear-gradient(transparent, var(--ss-surface)); pointer-events: none; }
+.cpw-open { padding-bottom: var(--ss-16); }

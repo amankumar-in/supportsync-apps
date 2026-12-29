@@ -52,7 +52,7 @@ export function DraftWrite({ x, number, part, draft, change }: { x: Suggestion; 
         <ul>{actions.filter(({ a }) => a.step === n + 1).map(({ a, i }) => line(a, i))}</ul>
         {addRow(n + 1)}
       </div>)}
-      {loose.length > 0 && <div className="cpw-step ss-box">{draft.steps.length > 0 && <p className="cpw-loose">Actions for no one step</p>}<ul>{loose.map(({ a, i }) => line(a, i))}</ul>{addRow()}</div>}
+      {loose.length > 0 && <div className="cpw-step ss-box">{draft.steps.length > 0 && <p className="cpw-loose">Actions without a step</p>}<ul>{loose.map(({ a, i }) => line(a, i))}</ul>{addRow()}</div>}
       {!off && <Button type="text" className="cpw-more" icon={<Icon name="plus" />} onClick={() => change({ steps: [...draft.steps, { text: '', date: draft.date }] })}>Add step</Button>}
     </Field>
   </div>;

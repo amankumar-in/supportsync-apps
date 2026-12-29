@@ -45,7 +45,7 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
     expect(kept.value).toBe('Get to clinic visits without missing them'); expect(JSON.stringify([kept.why, kept.goal])).not.toMatch(/\b(he|his|him)\b/i); expect(kept.why).toContain('ZZTEST');
     expect(kept.goal.actions.map((a: any) => a.step)).toEqual([1]);
     expect(sent).toHaveLength(6); expect(JSON.stringify(sent[4].messages)).toContain('which have no goal yet');
-    const list = (await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b; expect(list.open).toEqual([{ label: 'Heart failure', why: 'No suggestion covers it.' }]); expect(list.left).toBe(1);
+    const list = (await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b; expect(list.open).toEqual([{ label: expect.stringMatching(/^Heart failure (came up in|is on file)/), why: 'No goal covers it yet.' }]); expect(list.left).toBe(1);
     const [log] = await db.query<{ error: string }>(`select error from assistant_run where agency_id = $1 and kind = 'draft_plan_part' and error is not null order by started_at desc limit 1`, [agencyId]);
     expect(log!.error).toContain('no_content'); expect(log!.error).not.toMatch(/sleep|night|clinic/i);
   });

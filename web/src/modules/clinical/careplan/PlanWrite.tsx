@@ -112,7 +112,7 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
       </div>); })}
     {newSteps.map((f) => <div className="cpw-step ss-box" key={f.id}><div className="cpw-stephead"><Text words={words} at={`new:${f.id}:objective/${goal.id}`} value="" label={`Step ${list.length + 1}`} hint="What is reached" disabled={!t.edit} /><span />{t.edit && <Remove label="Remove the new step" onClick={() => t.drop(f.id)} />}</div></div>)}
     {acted && (loose.length > 0 || !list.length) && <div className="cpw-step ss-box">
-      {list.length > 0 && <p className="cpw-loose">Actions for no one step</p>}
+      {list.length > 0 && <p className="cpw-loose">Actions without a step</p>}
       <ul>{loose.map((l) => line(l, l.label))}</ul>
       {addRow(null)}
     </div>}

@@ -5,9 +5,10 @@
 import { filesItem, historyItem } from '../../../platform/FieldValue';
 import type { Editor as Core } from '@tiptap/react';
 import { App, Button, ConfigProvider, Drawer, Segmented } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
+import { openAsk } from '../../../platform/ask-focus';
 import { memberWay } from '../../../lib/member-places';
 import { useWayBack } from '../../../lib/way-back';
 import { api, isMissing } from '../../../lib/api';
@@ -131,7 +132,10 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
     : active && may.sign ? <Button type="primary" onClick={acts.sign}>{acts.signature.mayAsk ? (phone ? 'Ask to sign' : 'Ask for signature') : 'Record signature'}</Button>
     : acts.next ? <Link to={`/care-plans/${acts.next.id}`}><Button>Open version {acts.next.version}</Button></Link> : null;
   const sendBack = view.can.approve && <Button loading={acts.busy} onClick={() => void acts.sendBack()}>Return</Button>;
+  const sureRef = useRef<() => void>(() => {}); const [useAllWords, setUseAllWords] = useState<string | null>(null);
   const menu = [
+        ...(shape === 'steps' && useAllWords ? [{ key: 'use-all', label: useAllWords, onClick: () => sureRef.current() }] : []),
+        ...(shape === 'steps' && suggestions.on ? [{ key: 'ask', label: 'Ask the assistant', onClick: openAsk }] : []),
         ...(shape === 'steps' && edit && !inPlace && narrow ? [{ key: 'later', label: 'Save and finish later', onClick: () => void words.flush().then((ok) => { if (ok) void navigate(back.to); }) }] : []),
         ...(shape === 'document' ? [{ key: 'short', label: view.can.edit && !reads ? 'Back to the steps' : 'Back to the plan', onClick: () => asShape(null) }] : [{ key: 'doc', label: 'Read or edit as one document', onClick: () => asShape('document') }]),
         ...(view.can.edit && othersReturn && helps ? [{ key: 'submit', label: 'Submit for approval', onClick: () => void openSubmit() }] : []),
@@ -144,7 +148,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   ];
   const actions = (
     <>
-      {shape === 'steps' && edit && !inPlace && !narrow && <Button onClick={() => void words.flush().then((ok) => { if (ok) void navigate(back.to); })}>Save and finish later</Button>}
+      {shape === 'steps' && view.can.edit && !inPlace && !narrow && <Button onClick={() => void words.flush().then((ok) => { if (ok) void navigate(back.to); })}>Save and finish later</Button>}
       {shape === 'read' && (may.version || (view.can.edit && reads)) && <Button loading={acts.busy} onClick={() => (may.version ? void acts.newVersion() : setHelps(true))}>Edit</Button>}
       <MoreActions items={menu} />
       {inError.dialog}
@@ -230,17 +234,16 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
       </Drawer>
     </div>
   );
+  const above = <>{notices}<PenNotice pen={pen} me={meta.user.id} />{lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}</>;
   const page = shape === 'read' ? <PlanToolsContext value={tools}>{read}{windows}</PlanToolsContext> : (
     <div className={`pl is-${shape}`}>
       {inPlace ? <div className="l-flex l-wrap l-mid l-g12 ss-gap-bottom">{state_}<span className="l-quiet">{version}</span>{actions}</div>
         : <div className="ss-gap-bottom"><Head title={view.head.member && !(narrow && shape === 'steps') ? `${view.head.member}’s care plan` : 'Care plan'} tab="Care plan" status={state_} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={view.head.member ? `${view.head.member}’s record` : plan._labels?.member_id} />{!(narrow && shape === 'steps') && <><MemberFacts id={plan.member_id} /><span>{version}</span></>}</span>} actions={actions} /></div>}
 
-      {notices}
-      <PenNotice pen={pen} me={meta.user.id} />
-      {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
+      {shape !== 'steps' && above}
       <PlanToolsContext value={tools}>
         {shape === 'document' ? doc
-          : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} suggest={<SuggestButton row after={() => go('suggested')}>Suggest the whole plan</SuggestButton>} saved={state}
+          : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} suggest={<SuggestButton row after={() => go('suggested')}>Suggest the whole plan</SuggestButton>} saved={state} notice={above} allRef={sureRef} onAll={setUseAllWords}
             opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{g.member_words}</blockquote></div>)}
             submit={<Button size="large" type="primary" disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button>}>
             <div className="l-flex l-mid l-between l-wrap l-g8">{/* A phone says “Goal 1” over the steps already: there it is only read out. */}<h2 className={narrow && topic.startsWith('goal:') ? 'ss-sr-only' : undefined}>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
