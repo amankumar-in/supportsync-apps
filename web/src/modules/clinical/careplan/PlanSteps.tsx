@@ -1,12 +1,21 @@
-// A draft is written the way the assessment is taken (../interview): the topics at the left, one of them in the middle with its fields, the plan so far at
-// the right, Back and Continue at the foot. It takes the interview's own frame. Precedents: our own assessment interview, which follows Mercury's application.
+// A draft is written the way the assessment is taken (../interview): the goals at the left, one goal in the middle (first what it is, then its steps),
+// what the assessment holds at the right, Back and Continue at the foot. The suggestions of the AI stand on the same frame, one goal at a time.
+// Precedents: our own assessment interview, which follows Mercury's application; the owner approved the drawings of these pages.
 import { Button, Drawer } from 'antd';
-import { Fragment, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
+import { formatDate } from '../../../lib/format';
+import { memberAddress } from '../../../lib/member-places';
+import { useRecord } from '../../../lib/records';
+import { firstName } from '../../../lib/to-you';
 import { Icon } from '../../../ui/Icon';
 import { useSize } from '../../../ui/size';
+import { usePickLabel } from '../shared';
 import { goalNamed } from './PlanSide';
-import { gathered, type PlanView } from './data';
+import type { PlanView } from './data';
+import { SuggestedContext, SuggestedSide, useSuggestedItems, useSuggestions, WritingPlan } from './suggest';
 import '../../../styles/interview.css';
+import '../../../styles/careplan-write.css';
 
 export interface Topic { key: string; label: string; title: string; missing: number; full?: boolean }
 /** Where each line of what is missing is put right. */
@@ -14,42 +23,140 @@ export const topicOf = (view: PlanView, words: string) => { const goal = goalNam
 export function topicsOf(view: PlanView, blockers: string[], /** How many suggestions wait. */ suggested = 0, /** The AI is at work, or stopped short: the page where it says so is there. */ making = false): Topic[] {
   const missing = (key: string) => blockers.filter((b) => topicOf(view, b) === key).length;
   const goals = view.goals.length ? view.goals.map((g, i) => ({ key: `goal:${g.id}`, label: g.goal || `Goal ${i + 1}`, title: `Goal ${i + 1}`, full: Boolean(g.goal && g.interventions.length && (!view.levels.objective.shown || g.objectives?.length)) })) : [{ key: 'goals', label: 'Goals', title: 'Goals' }];
-  return [...goals, ...(suggested || making ? [{ key: 'suggested', label: suggested ? `Suggestions (${suggested})` : 'Suggestions', title: 'Suggested plan' }] : []), { key: 'about', label: 'About the member', title: 'About the member' }, { key: 'team', label: 'Care areas and team', title: 'Care areas and team' }, { key: 'finish', label: 'Sign and submit', title: 'Sign and submit' }].map((t) => ({ ...t, missing: missing(t.key) }));
+  return [...goals, ...(suggested || making ? [{ key: 'suggested', label: suggested ? `Suggestions (${suggested})` : 'Suggestions', title: 'Suggested plan' }] : []), { key: 'about', label: 'About the member', title: 'About the member' }, { key: 'team', label: 'Care team', title: 'Care areas and team' }, { key: 'finish', label: 'Sign', title: 'Sign and submit' }].map((t) => ({ ...t, missing: missing(t.key) }));
 }
-const many = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 
-export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, submit, saved, opening, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What the member said, over the fields, as each topic of the assessment opens. */ opening?: ReactNode; children: ReactNode }) {
-  const size = useSize(); const narrow = size !== 'web'; const [list, setList] = useState(false); const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
-  const to = (key: string) => { setList(false); go(key); };
-  const rail = (
-    <nav className="iv-topics" aria-label="Parts of the plan"><ol>{topics.map((t, n) => { const done = t.full && !t.missing && t.key !== step.key; const goal = t.key === 'goals' || t.key.startsWith('goal:') || t.key === 'suggested'; return (
-      <Fragment key={t.key}>
-        <li className={t.key === step.key ? 'is-here' : undefined}><button type="button" aria-current={t.key === step.key ? 'step' : undefined} onClick={() => to(t.key)}><span className={`iv-dot${done ? ' is-full' : ''}`}>{done ? <Icon name="check" size={12} /> : n + 1}</span><span><span className="l-clamp">{t.label}</span>{t.missing > 0 && <span className="pl-left">{t.missing} left</span>}</span></button></li>
-        {/* A new goal is added where it will stand: under the last one. */}
-        {onAddGoal && goal && topics[n + 1]?.key === 'about' && <li className="l-grid l-left"><Button type="text" icon={<Icon name="plus" />} onClick={() => { setList(false); onAddGoal(); }}>Add goal</Button>{suggest}</li>}
-      </Fragment>); })}</ol></nav>
-  );
-  const sofar = view.goals.length > 0 && (
-    <div className="iv-notes">
-      <section className="iv-heard"><h2>Plan so far</h2><ul>{view.goals.map((g) => <li key={g.id}><span>{g.goal}</span><small>{[view.levels.objective.shown && many(g.objectives?.length ?? 0, 'step'), many(g.interventions.filter((a) => a.status !== 'cancelled').length, 'action')].filter(Boolean).join(', ')}</small></li>)}</ul></section>
-      {blockers.length > 0 && <section className="iv-heard"><h2>Still to do</h2><ul>{gathered(blockers).map((b) => <li key={b.words}><span>{b.words.replace(/^“.*”: /, '')}</span></li>)}</ul></section>}
-    </div>
-  );
+/** A goal is written on two pages: what it is, then its steps with who does what. */
+export type Part = 'goal' | 'steps';
+export const PartContext = createContext<Part>('goal');
+
+/** The area of a goal names it in the list; where two goals share an area, each goes by its own words. */
+export function useGoalNames(view: PlanView): (goal: { id: string; domain: string; goal: string }) => string {
+  const label = usePickLabel();
+  return (goal) => { const area = label('care_domain', goal.domain); return area && view.goals.filter((g) => g.domain === goal.domain).length < 2 ? area : goal.goal || area; };
+}
+
+/** What the assessment holds, beside the goals: what the member said, which goal answers which need, and what helps. */
+function Heard({ view, at }: { view: PlanView; at: string }) {
+  const record = useRecord('form_response', view.plan.assessment_id ?? undefined).data; const name = useGoalNames(view); const label = usePickLabel();
+  const goal = view.goals.find((g) => `goal:${g.id}` === at); const said = goal?.member_words || view.plan.member_words || view.goals.find((g) => g.member_words)?.member_words;
+  const found = view.goals.flatMap((g) => g.found_in ?? []).find((f) => /^Assessment /.test(f.label))?.label;
+  const day = record?.signed_at ? formatDate(record.signed_at).replace(/, \d{4}$/, '') : /signed (\w{3} \d+)/.exec(found ?? '')?.[1];
+  const open = view.domainCoverage.filter((d) => d.state === 'missing' && d.findings.length);
+  const strengths = [...new Set([view.plan.strengths, ...view.goals.map((g) => g.strengths)].filter((s): s is string => Boolean(s?.trim())))];
+  if (!said && !view.goals.length && !strengths.length && !open.length && !day) return null;
   return (
-    <div className="iv">
-      {!narrow && <aside className="iv-left">{rail}</aside>}
-      <div className="iv-main">
-        {narrow && <div className="iv-top"><button type="button" onClick={() => setList(true)}><strong>{step.title}</strong><span>{i + 1} of {topics.length}<Icon name="down" size={12} /></span></button><div className="iv-bars" aria-hidden>{topics.map((t, n) => <i key={t.key} className={n < i ? 'is-past' : n === i ? 'is-here' : undefined} />)}</div></div>}
-        {opening}
-        <section className="iv-card ss-box" aria-label={step.title}>{children}</section>
-        <footer className="iv-foot">
-          <Button size="large" type="text" disabled={i === 0} onClick={() => go(topics[i - 1]!.key)}>Back</Button>
-          <span className="iv-saved">{saved}</span>
-          {last ? submit : <Button size="large" type="primary" onClick={() => go(topics[i + 1]!.key)}>Continue</Button>}
-        </footer>
-      </div>
-      {!narrow && <aside className="iv-right">{sofar}</aside>}
-      {narrow && <Drawer open={list} onClose={() => setList(false)} placement="bottom" title="Parts of the plan" size="large"><div className="iv-sheet">{rail}{sofar}</div></Drawer>}
+    <div className="cpw-heard">
+      {(day || view.plan.assessment_id) && <h2>Assessment{day ? `, ${day}` : ''}</h2>}
+      {said && <blockquote>{`“${said.replace(/^["“]+|["”]+$/g, '')}”`}</blockquote>}
+      {(view.goals.length > 0 || open.length > 0) && <section><h3>Needs</h3><ul>
+        {view.goals.map((g, n) => <li key={g.id}><span>{name(g)}</span><small>Goal {n + 1}</small></li>)}
+        {open.map((d) => <li key={d.key}><span>{d.label || label('care_domain', d.key)}</span><small>No goal</small></li>)}
+      </ul></section>}
+      {strengths.length > 0 && <section><h3>Strengths</h3><ul>{strengths.map((s) => <li key={s}><span className="l-pre">{s}</span></li>)}</ul></section>}
     </div>
+  );
+}
+
+export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, submit, saved, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What the member said; it stands at the right here. */ opening?: ReactNode; children: ReactNode }) {
+  const size = useSize(); const narrow = size !== 'web'; const phone = size === 'phone'; const navigate = useNavigate(); const [list, setList] = useState(false);
+  const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
+  const goals = view.goals; const name = useGoalNames(view);
+  const isGoal = step.key.startsWith('goal:'); const n = goals.findIndex((g) => `goal:${g.id}` === step.key);
+  // Which of a goal’s two pages is open. Another goal starts at its first page, unless Back led there.
+  const [page, setPage] = useState<{ at: string; part: Part }>({ at: step.key, part: 'goal' }); const part = page.at === step.key ? page.part : 'goal';
+  const twoPages = isGoal && (view.levels.objective.shown || view.levels.action.shown);
+  const to = (key: string, p: Part = 'goal') => { setList(false); setPage({ at: key, part: p }); if (key !== step.key) go(key); else window.scrollTo({ top: 0 }); };
+  const next = () => (twoPages && part === 'goal' ? to(step.key, 'steps') : to(topics[i + 1]!.key));
+  const back = () => { if (twoPages && part === 'steps') return to(step.key, 'goal'); const before = topics[i - 1]!; return to(before.key, before.key.startsWith('goal:') ? 'steps' : 'goal'); };
+
+  const s = useSuggestions(view.plan.id); const items = useSuggestedItems(view, s.list);
+  const [sel, setSel] = useState<string | null>(null);
+  const suggested = step.key === 'suggested';
+  const whole = s.working.find((w) => !w.goal_id && !w.field) ?? (s.pressing && !s.pressing.goal_id && !s.pressing.field ? { phase: 'reading' as const, added: 0, seconds: 0 } : null);
+  const writing = suggested && Boolean(whole) && sel === null;
+  const current = items.find((x) => x.id === sel) ?? items[0] ?? null;
+  useEffect(() => { if (sel && !items.some((x) => x.id === sel)) setSel(null); }, [items, sel]);
+  // While the plan is being written the list shows the writing, and each goal as it arrives.
+  const choose = (id: string | null) => { setList(false); setSel(id); if (!suggested) go('suggested'); window.scrollTo({ top: 0 }); };
+
+  const finish = topics.filter((t) => ['about', 'team', 'finish'].includes(t.key));
+  const dot = (content: ReactNode, full = false) => <span className={`iv-dot${full ? ' is-full' : ''}`}>{full ? <Icon name="check" size={12} /> : content}</span>;
+  const row = (key: string, mark: ReactNode, words: ReactNode, here: boolean, press: () => void, left = 0) => (
+    <li key={key} className={here ? 'is-here' : undefined}><button type="button" aria-current={here ? 'step' : undefined} onClick={press}>{mark}<span><span className="l-clamp">{words}</span>{left > 0 && <span className="pl-left">{left} left</span>}</span></button></li>);
+  const finishRows = (from: number, icons?: boolean) => finish.map((t, k) => { const done = Boolean(t.full) && !t.missing; const here = !suggested && t.key === step.key;
+    return row(t.key, dot(icons ? <Icon name={t.key === 'finish' ? 'edit' : t.key === 'team' ? 'members' : 'quote'} size={12} /> : from + k, done), t.label, here, () => to(t.key), t.missing); });
+
+  const rail = suggested ? (
+    <nav className="iv-topics cpw-rail" aria-label="Parts of the plan">
+      <h2>{writing ? 'Goals' : 'Suggested goals'}</h2>
+      <ol>
+        {writing ? <>
+          {items.map((x, k) => row(x.id, dot(null, true), `Goal ${goals.length + k + 1}`, false, () => choose(x.id)))}
+          <li className="cpw-writing"><Icon name="ai" size={20} className="ss-icon-ai" /><span>Writing goal {goals.length + items.length + 1}</span></li>
+        </> : <>
+          {goals.map((g) => row(g.id, dot(null, true), name(g), false, () => to(`goal:${g.id}`)))}
+          {items.map((x, k) => row(x.id, dot(goals.length + k + 1), x.label, x.id === current?.id, () => choose(x.id)))}
+          {whole && <li className="cpw-writing"><button type="button" onClick={() => choose(null)}><Icon name="ai" size={20} className="ss-icon-ai" /><span>Writing goal {goals.length + items.length + 1}</span></button></li>}
+        </>}
+      </ol>
+      <h2>{writing ? 'Finish' : 'Then'}</h2>
+      <ol>{finishRows(1, !writing)}</ol>
+    </nav>
+  ) : (
+    <nav className="iv-topics cpw-rail" aria-label="Parts of the plan">
+      <h2>Goals</h2>
+      <ol>
+        {goals.map((g, k) => { const t = topics.find((x) => x.key === `goal:${g.id}`)!; const here = t.key === step.key; return (
+          <li key={g.id} className={here ? 'is-here' : undefined}>
+            <button type="button" aria-current={here && !twoPages ? 'step' : undefined} onClick={() => to(t.key)}>{dot(k + 1, Boolean(t.full) && !t.missing && !here)}<span><span className="l-clamp">{name(g)}</span>{t.missing > 0 && <span className="pl-left">{t.missing} left</span>}</span></button>
+            {here && twoPages && <ol>{(['goal', 'steps'] as const).map((p) => <li key={p}><button type="button" aria-current={part === p ? 'step' : undefined} onClick={() => to(t.key, p)}>{p === 'goal' ? view.levels.goal.label : view.levels.objective.shown ? 'Steps' : 'Actions'}</button></li>)}</ol>}
+          </li>); })}
+        {!goals.length && row('goals', dot(1), 'Goals', step.key === 'goals', () => to('goals'))}
+      </ol>
+      <div className="cpw-add">
+        {onAddGoal && <Button type="text" icon={<Icon name="plus" />} onClick={() => { setList(false); onAddGoal(); }}>Add goal</Button>}
+        {suggest}
+        {items.length > 0 && <Button type="text" icon={<Icon name="ai" />} onClick={() => choose(null)}>{items.length === 1 ? '1 suggestion' : `${items.length} suggestions`}</Button>}
+      </div>
+      <h2>Finish</h2>
+      <ol>{finishRows(Math.max(goals.length, 1) + 1)}</ol>
+    </nav>
+  );
+
+  // The phone says where one is in its head.
+  const all = goals.length + items.length;
+  const position = suggested ? goals.length + Math.max(0, items.findIndex((x) => x.id === current?.id)) + 1 : n + 1;
+  const title = writing ? 'Writing the plan' : suggested ? (current ? `Suggested goal ${position} of ${all}` : 'Suggestions') : isGoal ? `Goal ${n + 1} of ${goals.length}${part === 'steps' ? ', steps' : ''}` : step.title;
+  const bars = writing ? 0 : suggested ? all : goals.length;
+  const filled = (k: number) => (suggested ? k < position : isGoal ? k === n : true);
+  const who = view.head.member ? `${view.head.member}’s care plan` : 'Care plan';
+  const side = !suggested || writing ? <Heard view={view} at={step.key} /> : <SuggestedSide />;
+  return (
+    <SuggestedContext value={{ items, current, choose }}>
+      <PartContext value={part}>
+        <div className={`iv cpw${suggested ? ' is-suggested' : ''}${writing ? ' is-writing' : ''}`}>
+          {phone && <header className="cpw-top">
+            <Button type="text" icon={<Icon name="close" />} aria-label="Save and finish later" onClick={() => void navigate(memberAddress(String(view.plan.member_id), 'care-plan'))} />
+            <button type="button" onClick={() => setList(true)}><strong>{title}</strong><span>{who}</span></button>
+            {bars > 0 && <div className="cpw-bars" aria-hidden>{Array.from({ length: bars }, (_, k) => <i key={k} className={filled(k) ? 'is-past' : undefined} />)}</div>}
+          </header>}
+          {!narrow && <aside className="iv-left">{rail}</aside>}
+          <div className="iv-main">
+            {narrow && !phone && <div className="iv-top"><button type="button" onClick={() => setList(true)}><strong>{title}</strong><span>Parts of the plan<Icon name="down" size={12} /></span></button></div>}
+            <section className={`cpw-card${isGoal ? ' is-goal' : ''}${suggested ? ' is-ai' : ''}`} aria-label={step.title}>
+              {writing ? <WritingPlan name={firstName((view.plan._labels as Record<string, string> | undefined)?.member_id) || 'the member'} run={whole!} number={goals.length + items.length + 1} /> : children}
+            </section>
+            {!suggested && <footer className="iv-foot cpw-foot">
+              <Button size="large" type="text" disabled={i === 0 && part === 'goal'} onClick={back}>Back</Button>
+              <span className="iv-saved">{typeof saved === 'string' && saved.startsWith('Saved ') ? 'Saved' : saved}</span>
+              {last && !(twoPages && part === 'goal') ? submit : <Button size="large" type="primary" onClick={next}>Continue</Button>}
+            </footer>}
+          </div>
+          {!narrow && <aside className="cpw-right">{side}</aside>}
+          {narrow && <Drawer open={list} onClose={() => setList(false)} placement="bottom" title="Parts of the plan" size="large"><div className="iv-sheet">{rail}{!suggested && <Heard view={view} at={step.key} />}{blockers.length > 0 && <p className="l-quiet">{blockers.length} still to do, listed under Sign.</p>}</div></Drawer>}
+        </div>
+      </PartContext>
+    </SuggestedContext>
   );
 }

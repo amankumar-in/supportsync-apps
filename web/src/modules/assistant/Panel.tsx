@@ -76,9 +76,9 @@ function Given({ items }: { items: Shown[] }) {
 }
 /** One thing the person gives on a card. What is typed here goes to the app alone, never to the assistant. */
 function CardField({ ask, value, onChange }: { ask: CardAsk; value: Answer; onChange: (v: Answer) => void }) {
-  const id = useId(); const chooser = useRef<HTMLInputElement>(null); const label = <label className="as-label" htmlFor={id}>{ask.label}{ask.optional && <small> (optional)</small>}</label>;
+  const id = useId(); const chooser = useRef<HTMLInputElement>(null); const label = <label className="as-label" htmlFor={id}>{ask.label}</label>;
   if (ask.kind === 'check') return <Checkbox checked={value === true} onChange={(e) => onChange(e.target.checked)}>{ask.label}</Checkbox>;
-  if (ask.kind === 'choice') { const options = (ask.options ?? []).map(([, l], i) => ({ value: i, label: l })); const picked = (ask.options ?? []).findIndex(([v]) => v === value); return <div><span className="as-label">{ask.label}{ask.optional && <small> (optional)</small>}</span><Choose label={ask.label} options={options} value={picked < 0 ? null : picked} onChange={(i) => onChange(ask.options![i]![0])} /></div>; }
+  if (ask.kind === 'choice') { const options = (ask.options ?? []).map(([, l], i) => ({ value: i, label: l })); const picked = (ask.options ?? []).findIndex(([v]) => v === value); return <div><span className="as-label">{ask.label}</span><Choose label={ask.label} options={options} value={picked < 0 ? null : picked} onChange={(i) => onChange(ask.options![i]![0])} /></div>; }
   if (ask.kind === 'file') {
     const files = (value as File[] | undefined) ?? []; const take = (list: FileList | null) => { const got = Array.from(list ?? []); if (got.length) onChange(ask.many ? [...files, ...got] : [got[0]!]); };
     return (

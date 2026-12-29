@@ -2406,9 +2406,11 @@ button.tk-card-title { border: 0; background: none; }
 :root:root:root .pg-cards.is-parts .pg-line-do .ant-btn.ant-btn-text { padding-inline: var(--ss-12); color: var(--ss-ink); }
 :root:root .pg-cards.is-parts .cls-rows .ant-btn { height: auto; min-height: var(--ss-32); padding: var(--ss-4) var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); white-space: normal; }
 .pl-lock > .ant-btn { margin-inline-start: auto; color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
-/* The three dots, the same on every page: heavy, and on a button that shows before the pointer is there. */
+/* The three dots, the same on every page: heavy, on a gray circle without an edge at the head of a page or card. */
 .ss-icon[data-icon='more'] path, :is(.anticon-more, .anticon-ellipsis) .ss-glyph path { stroke: currentColor; stroke-width: 14; }
-:root:root:root:root .ant-btn.ant-btn-icon-only:has([data-icon='more'], .anticon-more, .anticon-ellipsis) { min-width: var(--ss-control); width: var(--ss-control); height: var(--ss-control); min-height: var(--ss-control); max-height: var(--ss-control); flex: none; align-self: center; padding: 0; border: 1px solid var(--ant-color-border); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ss-ink); }
+:root:root:root:root .ant-btn.ant-btn-icon-only:has([data-icon='more'], .anticon-more, .anticon-ellipsis) { min-width: var(--ss-control); width: var(--ss-control); height: var(--ss-control); min-height: var(--ss-control); max-height: var(--ss-control); flex: none; align-self: center; padding: 0; border: 1px solid transparent; border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ss-ink); }
+/* In a row of a list they stand by themselves; the circle shows when the row's button is pointed at. */
+:root:root:root:root:root :is(li, li > div, td) > .ant-btn.ant-btn-icon-only:has([data-icon='more'], .anticon-more, .anticon-ellipsis):not(:hover, .ant-dropdown-open) { border-color: transparent; background: none; box-shadow: none; }
 .pl-more.ant-btn { flex: none; width: var(--pl-more); min-width: 0; padding: 0; color: var(--ant-color-text-secondary); }
 .pl-add > .ant-btn-text { color: var(--ant-color-text-secondary); }
 .pl-add > .ant-btn-text:first-child { margin-inline-start: calc(-1 * var(--ss-8)); }
@@ -2597,7 +2599,10 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
   .sec-panel .ant-drawer-content-wrapper { padding: 0; }
   .sec-panel .ant-drawer-section { border-radius: var(--ss-radius-tray) var(--ss-radius-tray) 0 0; }
   .sec-panel .ant-drawer-close { width: var(--ss-member-button); height: var(--ss-member-button); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
-  .sec-panel .ant-drawer-header { padding-inline: var(--ss-16); }
+  /* A sheet from below has its small handle, and its name in large words. */
+  .sec-panel .ant-drawer-header { position: relative; padding: var(--ss-24) var(--ss-16) var(--ss-8); }
+  .sec-panel .ant-drawer-header::before { content: ''; position: absolute; top: var(--ss-8); left: 50%; width: var(--ss-40); height: var(--ss-4); border-radius: var(--ss-radius-pill); background: var(--ss-edge); translate: -50% 0; }
+  .sec-panel .ant-drawer-title { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .sec-panel .ant-drawer-body { padding-inline: var(--ss-16); }
   .sec-panel .ant-drawer-footer { padding-inline: var(--ss-16); }
   .sec-foot .ant-btn { flex: 1; }
@@ -2659,5 +2664,22 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 .mt-foot .ant-btn:not(.ant-btn-primary, .ant-btn-icon-only) { background: var(--ss-surface-sunken); }
 /* The days of a new task, one press each. */
 .mt-days { display: flex; gap: var(--ss-12); }
-.mt-days button { flex: 1; min-height: var(--ss-field-tall); padding: 0 var(--ss-8); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; cursor: pointer; }
+.mt-days button { flex: 1; min-height: var(--ss-field-tall); padding: 0 var(--ss-8); border: var(--ss-edge-chosen) solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; cursor: pointer; }
 .mt-days button[aria-pressed='true'] { border-color: var(--ss-ink); background: var(--ss-surface-sunken); font-weight: var(--ss-weight-strong); }
+
+/* A link in words on a member's page or in its panels is drawn as the buttons there are, never blue: a gray pill at the end of a list, ink words in a panel. */
+:root:root:root:root:root .sec-panel .ant-drawer-body :is(.ant-btn-link:not(.ant-btn-dangerous, :disabled), .ant-btn.ant-btn-default.ant-btn-sm:not(.ant-btn-dangerous, :disabled), .ant-upload .ant-btn.ant-btn-default:not(:disabled), a:not(.ant-btn, :has(> .ant-btn), p a)) { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+:root:root:root:root:root .plc.is-one .plc-main :is(button.mo-more, a.mo-more, a.vm-more, .sm-foot a) { display: inline-flex; align-items: center; align-self: flex-start; justify-self: start; width: auto; min-height: var(--ss-32); margin-top: var(--ss-8); padding: 0 var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); text-decoration: none; }
+
+/* The parts of an open task that are folded lie on its sheet, with no card of their own. */
+:root:root:root:root:root :is(.mt-sheet, .mt-pane) .pg-folds { margin-inline: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+:root:root:root:root:root .mt-sheet .pg-folds .ant-collapse-header { padding-inline: 0; }
+
+:root:root:root:root:root .mt-sheet .ant-drawer-footer { box-shadow: none; }
+
+/* On a phone the names in a member's rows are read at arm's length, as drawn. */
+@media (max-width: 600px) {
+  :root:root:root:root:root .plc.is-one .plc-page :is(.mo-words > b, .mo-words > span > b, .mt-open > b, .mt-open > span, .vm-todo a > b, .vm-words > b, .dm-words > b, .as-top > b, .sm-line .sm-words > b, .rm-what b, .rm-said > span > b, .nc-open > b, .dp-team b) { font-size: var(--ss-text-section); }
+  :root:root:root:root:root .plc.is-one .plc-page .mo-now-words h2 { font-size: var(--ss-text-document); }
+  :root:root:root:root:root .plc.is-one .plc-page .vm-next .vm-words h3 { font-size: var(--ss-text-place); }
+}

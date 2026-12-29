@@ -107,7 +107,7 @@ function useReject(id: string | undefined, after: () => Promise<unknown>) {
   const { modal, message } = App.useApp();
   return () => {
     let reason = '';
-    modal.confirm({ title: 'Reject this draft?', icon: null, okText: 'Reject', content: <Input.TextArea aria-label="Reason" placeholder="Reason (optional)" maxLength={300} autoSize={{ minRows: 2 }} onChange={(e) => { reason = e.target.value; }} />,
+    modal.confirm({ title: 'Reject this draft?', icon: null, okText: 'Reject', content: <Input.TextArea aria-label="Reason" placeholder="Reason" maxLength={300} autoSize={{ minRows: 2 }} onChange={(e) => { reason = e.target.value; }} />,
       onOk: async () => { try { await act('dismiss_ai_draft', { id: id!, reason: reason.trim() || undefined }); await after(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } } });
   };
 }

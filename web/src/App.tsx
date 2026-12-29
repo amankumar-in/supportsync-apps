@@ -82,7 +82,7 @@ const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="sea
 const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
-const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
+const FORM: ConfigProviderProps['form'] = { requiredMark: false };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
 

@@ -7,11 +7,13 @@ import { useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { noticeTitle } from '../lib/ai-notice';
 import { api } from '../lib/api';
-import { usePrivacy } from '../lib/privacy';
+import { initialsOf, usePrivacy } from '../lib/privacy';
 import { act } from '../modules/cards/data';
+import { Face } from '../ui/Face';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import type { BellItem } from './Bell';
+import '../styles/careplan.css';
 
 interface Running { what: string; link: string }
 /** Older than this, a notice waits in the bell and pops up no more. */
@@ -51,12 +53,16 @@ export function AiJobs({ items }: { items?: BellItem[] }) {
       // Whoever stands on that page already sees it.
       if (n.kind === 'ai_ready' && n.link?.split('?')[0] === pathname) { read(n.id); continue; }
       const failed = n.kind === 'ai_failed';
+      // A care plan that is ready says whose, with their face, and its one button leads there (design/member-pages ready_message_*).
+      const plan = !failed && n.member && n.link?.startsWith('/care-plans/') && !n.title.endsWith('nothing to suggest') ? (privacy ? initialsOf(n.member) : n.member) : null;
       // The plain link opens what had arrived; only “Try again” carries the word that asks once more.
       const go = (to: string) => { toast.destroy(n.id); read(n.id); void navigate(to); };
       open.current.add(n.id);
-      toast.open({ key: n.id, type: failed ? 'warning' : 'success', title: noticeTitle(n, privacy), description: n.body, duration: failed ? 20 : 10, pauseOnHover: true,
+      if (plan) toast.open({ key: n.id, className: 'pr-ready', duration: 20, pauseOnHover: true,
+        title: <span className="pr-ready-line"><Face name={plan} /><span><strong>{plan}’s</strong> care plan is ready</span><Button onClick={() => go(n.link!)}>{phone || privacy ? 'Open' : `Open ${plan.split(' ')[0]}’s plan`}</Button></span> });
+      else toast.open({ key: n.id, type: failed ? 'warning' : 'success', title: noticeTitle(n, privacy), description: n.body, duration: failed ? 20 : 10, pauseOnHover: true,
         actions: n.link && <Space><Button size="small" onClick={() => go(n.link!.replace(/&again=.*$/, ''))}>Open</Button>{failed && <Button size="small" onClick={() => go(n.link!)}>Try again</Button>}</Space> });
     }
-  }, [items, pathname, privacy, toast, client, navigate]);
+  }, [items, pathname, privacy, phone, toast, client, navigate]);
   return <>{holder}{phone && <AiGoing />}</>;
 }

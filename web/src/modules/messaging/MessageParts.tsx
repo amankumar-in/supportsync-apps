@@ -88,9 +88,9 @@ function ForwardForm({ detail, m, onClose, onDone, setBusy, may, about }: { deta
       <Notice of={[why.length > 0 && { tone: 'bad', title: 'Not sent', why: firstReason(why) }]} />
       <Form.Item validateStatus={bad.to ? 'error' : undefined} help={bad.to}><div className="l-grid"><CopyField label="To" value={to} onChange={(v) => setTo(v.slice(-1))} autoFocus /></div></Form.Item>
       <Form.Item label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} /></Form.Item>
-      <Form.Item label="Message (optional)"><EmailEditor label="Message" doc={doc} onChange={setDoc} /></Form.Item>
+      <Form.Item label="Message"><EmailEditor label="Message" doc={doc} onChange={setDoc} /></Form.Item>
       {m.channel === 'email' && <Form.Item><Checkbox checked={asFile} onChange={(e) => setAsFile(e.target.checked)}>Attach the original email as a file instead of quoting it</Checkbox></Form.Item>}
-      {m.attachments.length > 0 && <Form.Item label="Files (optional)"><Checkbox.Group className="msg-stack" value={files} onChange={setFiles} options={m.attachments.map((f) => ({ value: f.id, label: `${f.name} ${fileSize(f.size)}` }))} /></Form.Item>}
+      {m.attachments.length > 0 && <Form.Item label="Files"><Checkbox.Group className="msg-stack" value={files} onChange={setFiles} options={m.attachments.map((f) => ({ value: f.id, label: `${f.name} ${fileSize(f.size)}` }))} /></Form.Item>}
       {about && <Form.Item label="Purpose" validateStatus={bad.purpose ? 'error' : undefined} help={bad.purpose}><PicklistInput picklist="disclosure_purpose" value={purpose ?? undefined} onChange={(v) => setPurpose((v as string | null) ?? null)} /></Form.Item>}
       {about && <Form.Item label="Information shared" validateStatus={bad.categories ? 'error' : undefined} help={bad.categories}><Select mode="multiple" value={kinds} onChange={setKinds} options={options.map((o) => ({ value: o.value, label: o.label }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" /></Form.Item>}
     </Form>

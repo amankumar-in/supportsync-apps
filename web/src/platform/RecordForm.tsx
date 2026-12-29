@@ -356,7 +356,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   const filled = (field: FieldDef) => { const v = form.getFieldValue(field.key) as unknown; return field.type === 'boolean' || (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)); };
   const waits = (field: FieldDef) => phone && creating && !needed(field) && !added.includes(field.key) && !filled(field);
   const add = (field: FieldDef) => { setAdded((had) => [...had, field.key]); window.setTimeout(() => document.querySelector<HTMLElement>(`.ss-form-drawer [data-field="${field.key}"] :is(input, textarea, [contenteditable])`)?.focus(), 0); };
-  // The smaller group carries the mark: a form of mostly free fields says "(required)" at the few, one of mostly required fields "(optional)" at the rest.
+  // A form of mostly free fields says "(required)" at the few. No field says "(optional)".
   const all = sections.flatMap((x) => x.fields.filter(visible)); const mostFree = all.filter((f) => !needed(f)).length > all.length / 2;
   const requiredWords = mostFree ? (label: ReactNode, { required }: { required: boolean }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label) : undefined;
   const renderSection = (section: (typeof sections)[number]) => (

@@ -196,7 +196,7 @@ export function TemplatePage() {
       )}
       <Modal open={publishing} title={`Publish version ${q.data!.version + 1}`} okText="Publish" onOk={() => when.submit()} onCancel={() => setPublishing(false)} destroyOnHidden>
         <Form form={when} layout="vertical" onFinish={(v: { starts_on?: string | null }) => void publish(v)}>
-          <Form.Item name="starts_on" label="In use from (optional)" extra="Leave it empty to start now. Documents already made keep their version."><DateInput /></Form.Item>
+          <Form.Item name="starts_on" label="In use from" extra="Leave it empty to start now. Documents already made keep their version."><DateInput /></Form.Item>
         </Form>
       </Modal>
       {many && <SendManyDrawer templateId={t.id} onClose={() => setMany(false)} />}

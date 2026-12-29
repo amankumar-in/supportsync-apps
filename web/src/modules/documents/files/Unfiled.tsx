@@ -174,7 +174,7 @@ function Split({ doc, categories, onClose }: { doc: DocumentRow; categories: Arr
         {parts.map((p, i) => (
           <li key={p.from}>
             <b>{p.to > p.from ? `Pages ${p.from} to ${p.to}` : `Page ${p.from}`}</b>
-            <LookupInput purpose="filing" object="member" value={filing[i]?.member_id} onChange={(v) => setFiling((f) => ({ ...f, [i]: { ...f[i], member_id: v ?? undefined } }))} placeholder="Member (optional)" />
+            <LookupInput purpose="filing" object="member" value={filing[i]?.member_id} onChange={(v) => setFiling((f) => ({ ...f, [i]: { ...f[i], member_id: v ?? undefined } }))} placeholder="Member" />
             <Select value={filing[i]?.category} onChange={(v) => setFiling((f) => ({ ...f, [i]: { ...f[i], category: v } }))} options={categories} placeholder="Category" aria-label="Category" showSearch={{ optionFilterProp: 'label' }} />
           </li>
         ))}

@@ -95,8 +95,10 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
   const { children, ...props } = rest as Omit<FormProps<Values>, 'children'> & { children?: ReactNode };
   // A form that is closed to this person from the start reads as values, not as locked boxes (app.css). One that is only held while it saves stays as it is.
   const closed = useRef(Boolean(props.disabled)); const read = closed.current && Boolean(props.disabled);
+  // No field says "(optional)": one that is missing is named when the form is saved.
+  const mark = props.requiredMark === 'optional' ? false : props.requiredMark;
   return (
-    <Library<Values> validateTrigger={TRIGGERS} {...props} className={read ? `${props.className ?? ''} ss-form-read`.trim() : props.className} name={name ?? own} form={form} onValuesChange={changed}
+    <Library<Values> validateTrigger={TRIGGERS} {...props} requiredMark={mark} className={read ? `${props.className ?? ''} ss-form-read`.trim() : props.className} name={name ?? own} form={form} onValuesChange={changed}
       onFieldsChange={(some, all) => { if (shown.current.length) put(wrongIn(form as FormInstance)); onFieldsChange?.(some, all); }}
       onFinishFailed={(e) => { hear.current(); onFinishFailed?.(e); }}>
       {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} formName={String(name ?? own)} />}

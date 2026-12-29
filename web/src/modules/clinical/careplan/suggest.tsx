@@ -1,10 +1,15 @@
 // The AI on the writing page: a button by each field, by the goal and by the plan, and what it proposes waiting beside its place until the person
-// uses, changes or dismisses it (platform/Suggested). The server plans from everything on file (api ai/plan-suggest). “Ask” fills the same places.
+// uses, changes or dismisses it (platform/Suggested). A whole goal is read on a page of its own, one at a time, and the plan being written says where it
+// stands. The server plans from everything on file (api ai/plan-suggest). “Ask” fills the same places.
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Select } from 'antd';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { count, formatDate } from '../../../lib/format';
+import { useSize } from '../../../ui/size';
+import { Face } from '../../../ui/Face';
+import { Icon } from '../../../ui/Icon';
 import { firstName } from '../../../lib/to-you';
 import { DateInput } from '../../../platform/FieldInput';
 import { AiWorking } from '../../../platform/AiWorking';
@@ -18,14 +23,14 @@ import { usePickLabel } from '../shared';
 import { saveRow, type GoalRow, type PlanView, stepId } from './data';
 import { useTools } from './Slots';
 
-export type SuggestField = 'goal' | 'reason' | 'due_date' | 'step' | 'action' | 'assignee' | 'core_services' | 'member_words' | 'found' | 'new_goal';
+export type SuggestField = 'goal' | 'reason' | 'measurable' | 'due_date' | 'step' | 'action' | 'assignee' | 'core_services' | 'member_words' | 'found' | 'new_goal';
 export interface Suggestion {
-  id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: SuggestedSource[]; made_from: string; date?: string | null; action_id?: string | null; /** For a suggested action: the number of the goal’s step it gets done. */ step?: number; /** Lines that could not be checked against the record. */ doubts?: Array<{ line: string; why: string }>;
+  id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: Array<SuggestedSource & { question?: string }>; made_from: string; date?: string | null; action_id?: string | null; /** For a suggested action: the number of the goal’s step it gets done. */ step?: number; /** Lines that could not be checked against the record. */ doubts?: Array<{ line: string; why: string }>;
   who?: { responsible_type: string; responsible_user_id: string | null; name: string } | null;
   core_services?: Array<{ value: string; label: string }>; member_words?: { text: string; from: string } | null; findings?: Array<{ label: string; quote: string | null; path: string | null }>;
   goal?: { domain: string; area?: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null; step?: number }> } | null;
 }
-const HEADS: Record<SuggestField, string> = { goal: 'Suggested goal', reason: 'Suggested reason', due_date: 'Suggested due date', step: 'Suggested step', action: 'Suggested action', assignee: 'Suggested person', new_goal: 'Suggested new goal', core_services: 'ECM core services', member_words: 'What the member said', found: 'What the assessment found' };
+const HEADS: Record<SuggestField, string> = { goal: 'Suggested goal', reason: 'Suggested reason', measurable: 'Suggested way to know it works', due_date: 'Suggested due date', step: 'Suggested step', action: 'Suggested action', assignee: 'Suggested person', new_goal: 'Suggested new goal', core_services: 'ECM core services', member_words: 'What the member said', found: 'What the assessment found' };
 /** Taken as they stand: they are words and facts of the record. */
 const AS_IS: SuggestField[] = ['due_date', 'assignee', 'core_services', 'member_words', 'found'];
 
@@ -58,7 +63,7 @@ function doing(w: Working, name: string): string {
   if (w.phase === 'reading') return `Reading ${name}’s record`;
   if (w.phase === 'rest') return 'Looking again at what has no goal yet';
   if (w.phase !== 'writing') return `Record read. Thinking about what ${name} needs`;
-  const one: Partial<Record<SuggestField, string>> = { goal: 'the goal', reason: 'the reason', due_date: 'the due date', step: 'steps', action: 'actions', assignee: 'who does it', new_goal: 'a new goal' };
+  const one: Partial<Record<SuggestField, string>> = { goal: 'the goal', reason: 'the reason', measurable: 'how to know it works', due_date: 'the due date', step: 'steps', action: 'actions', assignee: 'who does it', new_goal: 'a new goal' };
   return w.field ? `Writing ${one[w.field] ?? 'a suggestion'}` : w.goal_id ? 'Writing for this goal' : `Writing goal ${w.added + 1}`;
 }
 
@@ -83,17 +88,15 @@ export function Making({ place }: { place?: Ask }) {
   </div>;
 }
 
-/** The button by a goal or the plan says what it does; by a single field it is only the sign, so that the fields stay quiet. */
-export function SuggestButton({ goal, field, small, children = 'Suggest', name, after, row }: { goal?: string; field?: SuggestField; small?: boolean; children?: string; /** What a screen reader calls it. */ name?: string; after?: () => void; /** In a list of rows, the size of the row beside it. */ row?: boolean }) {
+/** A button by a field says “Suggest”; by a goal or the plan it says what it does. */
+export function SuggestButton({ goal, field, words, pill, children = 'Suggest', name, after, row }: { goal?: string; field?: SuggestField; /** The sign with the word, at the right of a field. */ words?: boolean; /** By the goal’s own heading. */ pill?: boolean; children?: string; /** What a screen reader calls it. */ name?: string; after?: () => void; /** In a list of rows, the size of the row beside it. */ row?: boolean }) {
   const t = useTools(); const s = useSuggestions(t.view.plan.id);
   if (!s.on || !t.edit) return null;
   const mine = { goal_id: goal, field }; const busy = s.busy(mine);
   // While it writes, a press on the same button leads to what is being written and starts nothing.
   // Nothing waits for the answer here: the whole plan opens its page at once, where each goal arrives.
   const press = () => { if (!busy) s.ask.mutate(mine); after?.(); };
-  return small
-    ? <AiButton plain type="text" size="small" shape="circle" icon={<Spark />} hint={children} aria-label={name ?? children} loading={busy} onClick={press} />
-    : <AiButton type="text" size={row ? undefined : 'small'} aria-label={name} loading={busy && !after} onClick={press}>{busy && after ? 'The AI is writing…' : children}</AiButton>;
+  return <AiButton type={pill ? 'default' : 'text'} size={row || pill || words ? undefined : 'small'} shape={pill ? 'round' : undefined} className={words ? 'cpw-ask' : pill ? 'cpw-pill' : undefined} aria-label={name} loading={busy && !after} onClick={press}>{busy && after ? 'The AI is writing…' : children}</AiButton>;
 }
 
 /** A new goal as it will be written: every part can be changed or emptied before it is used. */
@@ -112,6 +115,7 @@ const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, d: Draf
   if (!goal) throw new Error('This goal is no longer on the plan. Dismiss the suggestion.');
   if (s.field === 'goal') return saveRow('care_plan_goal', goal.id, { goal: value });
   if (s.field === 'reason') return saveRow('care_plan_goal', goal.id, { problem: value });
+  if (s.field === 'measurable') return saveRow('care_plan_goal', goal.id, { measurable: value });
   if (s.field === 'due_date') return saveRow('care_plan_goal', goal.id, { target_date: s.date });
   if (s.field === 'core_services') return saveRow('care_plan_goal', goal.id, { core_services: (s.core_services ?? []).map((c) => c.value) });
   if (s.field === 'member_words') return saveRow('care_plan_goal', goal.id, { member_words: s.member_words!.text });
@@ -122,47 +126,16 @@ const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, d: Draf
   return saveRow('care_plan_intervention', s.action_id!, who);
 };
 
-/** One suggestion with its Use and Dismiss. A whole goal is read as text, the goal itself large; its boxes open with Change. */
+/** One suggestion for one field, with its Use and Dismiss. A whole goal has a page of its own (NewGoal). */
 function One({ x, goal, draft, change }: { x: Suggestion; goal?: GoalRow; draft: Draft; change: (d: Partial<Draft>) => void }) {
-  const t = useTools(); const s = useSuggestions(t.view.plan.id); const today = useToday(); const [open, setOpen] = useState(false);
-  const asIs = AS_IS.includes(x.field); const whole = x.field === 'new_goal';
-  const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : whole ? draft.value : x.value;
-  const who = (v: string) => WHO.find((w) => w.value === v)?.label ?? v;
-  /* Beside a line that could not be checked: why, until the line is changed. */ const check = (line: string) => x.doubts?.filter((d) => d.line === line).map((d) => <span key={d.why} className="sg-open"> Check this: {d.why}</span>);
-  const loose = (a: Draft['actions'][number]) => !(a.step && draft.steps[a.step - 1]?.text.trim());
-  const actionLine = (a: Draft['actions'][number], i: number) => a.what.trim() && <li key={i}>{a.what} <span className="sg-who">{who(a.who)}{a.date && `, by ${formatDate(a.date)}`}</span>{check(a.what)}</li>;
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const today = useToday();
+  const asIs = AS_IS.includes(x.field);
+  const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : x.value;
   return (
-    <Suggested label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={asIs || (whole && !open)} onText={(value) => change({ value })}
-      onUse={(value) => t.run(async () => { await apply(t.view, x, goal, { ...draft, value: whole ? draft.value : asIs ? x.value : value }, today); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}
-      more={whole && <Button type="text" onClick={() => setOpen(!open)}>{open ? 'Done changing' : 'Change'}</Button>}>
+    <Suggested label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={asIs} onText={(value) => change({ value })}
+      onUse={(value) => t.run(async () => { await apply(t.view, x, goal, { ...draft, value: asIs ? x.value : value }, today); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}>
       {x.field === 'action' && x.who && <p className="sg-why">Assigned to: {x.who.name}</p>}
-      {!whole && x.doubts?.length ? <p>{check(x.value)}</p> : null}
-      {whole && !open && <div className="sg-read">
-        {check(draft.value)?.length ? <p>{check(draft.value)}</p> : null}
-        {draft.reason && <p>{draft.reason}{check(draft.reason)}</p>}
-        {x.goal?.measurable && check(x.goal.measurable)?.length ? <p>{x.goal.measurable}{check(x.goal.measurable)}</p> : null}
-        {draft.date && <p className="sg-why">Due {formatDate(draft.date)}</p>}
-        {draft.steps.length > 0 && <><h4>Steps</h4><ul>{draft.steps.map((v, n) => v.text.trim() && <li key={n}>{v.text} {v.date && <span className="sg-who">by {formatDate(v.date)}</span>}{check(v.text)}{draft.actions.some((a) => a.step === n + 1) && <ul>{draft.actions.filter((a) => a.step === n + 1).map(actionLine)}</ul>}</li>)}</ul></>}
-        {draft.actions.some(loose) && <><h4>{draft.actions.every(loose) ? 'Actions' : 'Other actions'}</h4><ul>{draft.actions.filter(loose).map(actionLine)}</ul></>}
-      </div>}
-      {whole && open && <>
-        <label className="sg-part"><span>Reason</span><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} value={draft.reason} onChange={(e) => change({ reason: e.target.value })} /></label>
-        <label className="sg-part"><span>Due date</span><DateInput className="" value={draft.date ?? undefined} onChange={(date) => change({ date: (date as string | null) ?? null })} /></label>
-        {draft.steps.length > 0 && <div className="sg-part"><span>Steps</span>{draft.steps.map((v, i) => { const put = (d: Partial<typeof v>) => change({ steps: draft.steps.map((y, j) => (j === i ? { ...y, ...d } : y)) }); return <div key={i} className="sg-action">
-          <Input.TextArea aria-label={`Step ${i + 1}`} autoSize={{ minRows: 1, maxRows: 4 }} value={v.text} onChange={(e) => put({ text: e.target.value })} />
-          <DateInput className="" aria-label={`Due date, step ${i + 1}`} value={v.date ?? undefined} onChange={(date) => put({ date: (date as string | null) ?? null })} />
-        </div>; })}</div>}
-        {draft.actions.length > 0 && <div className="sg-part"><span>Actions and who does them</span>{draft.actions.map((a, i) => <div key={i} className="sg-action">
-          <Input.TextArea aria-label={`Action ${i + 1}`} autoSize={{ minRows: 1, maxRows: 4 }} value={a.what} onChange={(e) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, what: e.target.value } : y)) })} />
-          <Select aria-label={`Assigned to, action ${i + 1}`} value={a.who} options={WHO} onChange={(w) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, who: w } : y)) })} />
-          <DateInput className="" aria-label={`Due date, action ${i + 1}`} value={a.date ?? undefined} onChange={(date) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, date: (date as string | null) ?? null } : y)) })} />
-        </div>)}</div>}
-      </>}
-      {whole && <dl className="sg-facts">
-        <div><dt>Member’s words</dt><dd>{x.member_words ? `“${x.member_words.text}”` : <span className="sg-open">Not on file</span>}</dd></div>
-        <div><dt>Core services</dt><dd>{x.core_services?.length ? x.core_services.map((c) => c.label).join(', ') : <span className="sg-open">Not chosen</span>}</dd></div>
-        {Boolean(x.findings?.length) && <div><dt>Assessment found</dt><dd>{x.findings!.map((f) => String(f.quote).replace(/\.$/, '')).join('; ')}.</dd></div>}
-      </dl>}
+      {x.doubts?.length ? <p>{x.doubts.map((d) => <span key={d.why} className="sg-open">Check this: {d.why} </span>)}</p> : null}
     </Suggested>);
 }
 
@@ -186,28 +159,153 @@ export function Waiting({ goal, field, action }: { goal?: GoalRow; field: Sugges
   return <>{mine.map((x) => <One key={x.id} x={x} goal={goal} draft={d.of(x)} change={d.change(x)} />)}</>;
 }
 
-/** Everything that waits, to go through: the new goals first, then what would change in the goals there are. All at once, or one by one. */
+/** What waits, one page each: every new goal, then what would change in a goal there is. */
+export interface Waits { id: string; label: string; list: Suggestion[]; whole: boolean; goal?: GoalRow; number?: number }
+export function useSuggestedItems(view: PlanView, list: Suggestion[]): Waits[] {
+  const label = usePickLabel();
+  const area = (x: Suggestion) => label('care_domain', x.goal?.domain) || x.value;
+  const fresh = list.filter((x) => x.field === 'new_goal');
+  return [
+    ...fresh.map((x): Waits => ({ id: x.id, label: fresh.filter((y) => area(y) === area(x)).length > 1 || view.goals.some((g) => label('care_domain', g.domain) === area(x)) ? x.value : area(x), list: [x], whole: true })),
+    ...view.goals.map((g, n): Waits => ({ id: `changes:${g.id}`, label: `Goal ${n + 1} changes`, list: list.filter((x) => x.field !== 'new_goal' && x.goal_id === g.id), whole: false, goal: g, number: n + 1 })).filter((c) => c.list.length),
+  ];
+}
+export const SuggestedContext = createContext<{ items: Waits[]; current: Waits | null; choose: (id: string | null) => void }>({ items: [], current: null, choose: () => undefined });
+
+/** The words of the record a suggestion stands on: the question and its answer where it is one, with where it is from. */
+function Quotes({ list }: { list: Suggestion['sources'] }) {
+  return <ul className="cpw-quotes">{list.map((q, i) => <li key={i}>
+    {q.question && <span className="cpw-question">{q.question}</span>}
+    <q>{q.quote}</q>
+    {q.path ? <Link to={q.path}>{q.label}</Link> : <span>{q.label}</span>}
+  </li>)}</ul>;
+}
+export function SuggestedSide({ phone }: { phone?: boolean }) {
+  const { current } = useContext(SuggestedContext); const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [current?.id]);
+  if (!current?.whole) return null;
+  const x = current.list[0]!;
+  return <div className="cpw-from">
+    {x.why && <section><h2>For staff</h2><p>{x.why}</p></section>}
+    {x.sources.length > 0 && <section>
+      {phone ? <button type="button" className="cpw-fold" aria-expanded={open} onClick={() => setOpen(!open)}><h2>From the record</h2><span>{count(x.sources.length, 'quote')}<Icon name={open ? 'up' : 'down'} size={12} /></span></button> : <h2>From the record</h2>}
+      {(!phone || open) && <Quotes list={x.sources} />}
+    </section>}
+  </div>;
+}
+
+const NO_ACTION = 'No action gets this step done yet.';
+/** A new goal as it will stand on the plan, to read; Change opens its boxes. */
+function NewGoal({ x, draft, change }: { x: Suggestion; draft: Draft; change: (d: Partial<Draft>) => void }) {
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const today = useToday(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const size = useSize();
+  const lead = t.view.lead?.name ?? t.view.head.lead?.split(',')[0] ?? 'Care manager';
+  const name = (who: string) => (who === 'staff' ? lead : who === 'member' ? t.view.head.member ?? 'The member' : WHO.find((w) => w.value === who)?.label ?? who);
+  const year = Number(today.slice(0, 4)) + 1;
+  const day = (d?: string | null) => (d ? formatDate(d).replace(Number(d.slice(0, 4)) <= year ? /, \d{4}$/ : /$^/, '') : '');
+  /* Beside a line that could not be checked: why, until the line is changed. */
+  const check = (line: string) => x.doubts?.filter((d) => d.line === line && d.why !== NO_ACTION).map((d) => <span key={d.why} className="cpw-doubt">Check this: {d.why}</span>);
+  const steps = draft.steps.map((v, n) => ({ ...v, n })).filter((v) => v.text.trim());
+  const loose = draft.actions.filter((a) => a.what.trim() && !(a.step && draft.steps[a.step - 1]?.text.trim()));
+  const action = (a: Draft['actions'][number], i: number) => <li key={i}>
+    {a.who === 'outside_provider' ? <span className="cpw-nobody" aria-hidden><Icon name="partners" /></span> : <Face name={name(a.who)} size="small" />}
+    <span className="cpw-name">{name(a.who)}</span>
+    <span className="cpw-what">{a.what}{check(a.what)}</span>
+    <span className="cpw-when">{day(a.date)}</span>
+  </li>;
+  const add = (step: number) => { change({ actions: [...draft.actions, { what: '', who: 'staff', date: draft.steps[step - 1]?.date ?? null, step }] }); setOpen(true); };
+  const use = async () => { setBusy(true); try { await t.run(async () => { await apply(t.view, x, undefined, draft, today); await s.gone(x, true); }); } finally { setBusy(false); } };
+  return <>
+    <article className="cpw-sg" aria-label="Suggested new goal">
+      {!open ? <>
+        <h3>{draft.value}</h3>
+        {check(draft.value)}
+        {draft.reason && <p>{draft.reason}</p>}
+        {check(draft.reason)}
+        {draft.date && <p className="cpw-due"><Icon name="calendar" />Due {formatDate(draft.date)}</p>}
+        {steps.length > 0 && <ol className="cpw-steps">{steps.map((v, i) => { const mine = draft.actions.filter((a) => a.step === v.n + 1 && a.what.trim()); return <li key={v.n}>
+          <span className="cpw-n">{i + 1}</span><strong>{v.text}{check(v.text)}</strong><span className="cpw-by">{day(v.date)}</span>
+          {mine.length > 0 ? <ul>{mine.map(action)}</ul> : <div className="cpw-check"><Icon name="warning" /><p><b>Check this</b>{NO_ACTION}</p><Button shape="round" className="cpw-gray" icon={<Icon name="plus" />} onClick={() => add(v.n + 1)}>Add action</Button></div>}
+        </li>; })}</ol>}
+        {loose.length > 0 && <div className="cpw-rest"><h4>{steps.length ? 'Other actions' : 'Actions'}</h4><ul>{loose.map(action)}</ul></div>}
+        {x.goal?.measurable && <div className="cpw-rest"><h4>How we will know it is working</h4><p>{x.goal.measurable}</p>{check(x.goal.measurable)}</div>}
+      </> : <div className="cpw-change">
+        <label className="sg-part"><span>Goal</span><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} value={draft.value} onChange={(e) => change({ value: e.target.value })} /></label>
+        <label className="sg-part"><span>Reason</span><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} value={draft.reason} onChange={(e) => change({ reason: e.target.value })} /></label>
+        <label className="sg-part"><span>Due date</span><DateInput className="" value={draft.date ?? undefined} onChange={(date) => change({ date: (date as string | null) ?? null })} /></label>
+        {draft.steps.length > 0 && <div className="sg-part"><span>Steps</span>{draft.steps.map((v, i) => { const put = (d: Partial<typeof v>) => change({ steps: draft.steps.map((y, j) => (j === i ? { ...y, ...d } : y)) }); return <div key={i} className="sg-action">
+          <Input.TextArea aria-label={`Step ${i + 1}`} autoSize={{ minRows: 1, maxRows: 4 }} value={v.text} onChange={(e) => put({ text: e.target.value })} />
+          <DateInput className="" aria-label={`Due date, step ${i + 1}`} value={v.date ?? undefined} onChange={(date) => put({ date: (date as string | null) ?? null })} />
+        </div>; })}</div>}
+        {draft.actions.length > 0 && <div className="sg-part"><span>Actions and who does them</span>{draft.actions.map((a, i) => { const put = (d: Partial<typeof a>) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, ...d } : y)) }); return <div key={i} className="sg-action">
+          <Input.TextArea aria-label={`Action ${i + 1}`} autoFocus={!a.what} autoSize={{ minRows: 1, maxRows: 4 }} value={a.what} onChange={(e) => put({ what: e.target.value })} />
+          <Select aria-label={`Assigned to, action ${i + 1}`} value={a.who} options={WHO} onChange={(who) => put({ who })} />
+          <DateInput className="" aria-label={`Due date, action ${i + 1}`} value={a.date ?? undefined} onChange={(date) => put({ date: (date as string | null) ?? null })} />
+        </div>; })}</div>}
+        <dl className="sg-facts">
+          <div><dt>Member’s words</dt><dd>{x.member_words ? `“${x.member_words.text}”` : 'Not on file'}</dd></div>
+          <div><dt>Core services</dt><dd>{x.core_services?.length ? x.core_services.map((c) => c.label).join(', ') : 'Not chosen'}</dd></div>
+          {Boolean(x.findings?.length) && <div><dt>Assessment found</dt><dd>{x.findings!.map((f) => String(f.quote).replace(/\.$/, '')).join('; ')}.</dd></div>}
+        </dl>
+      </div>}
+    </article>
+    {size === 'phone' && <SuggestedSide phone />}
+    <div className="cpw-decide">
+      <Button size="large" type="text" disabled={busy} onClick={() => void t.run(() => s.gone(x, false))}>Dismiss</Button>
+      <Button size="large" className="cpw-gray" shape="round" onClick={() => setOpen(!open)}>{open ? 'Done changing' : 'Change'}</Button>
+      <Button size="large" type="primary" loading={busy} disabled={!draft.value.trim()} onClick={() => void use()}>Use goal</Button>
+    </div>
+  </>;
+}
+
+/** The page of what waits: one new goal at a time, or what would change in one goal. */
 export function SuggestedPlan({ open = [] }: { /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
-  const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts(); const today = useToday(); const [busy, setBusy] = useState(false); const label = usePickLabel();
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts(); const today = useToday(); const [busy, setBusy] = useState(false); const label = usePickLabel(); const size = useSize();
+  const { items, current } = useContext(SuggestedContext);
   if (!t.edit) return null;
   const goalOf = (x: Suggestion) => t.view.goals.find((g) => g.id === x.goal_id);
   const covered = new Set(s.list.map((x) => (x.goal ? label('care_domain', x.goal.area ?? x.goal.domain) : ''))); const left = open.filter((a) => !covered.has(a));
-  const fresh = s.list.filter((x) => x.field === 'new_goal');
-  const changed = t.view.goals.map((g, n) => ({ g, n, list: s.list.filter((x) => x.field !== 'new_goal' && x.goal_id === g.id) })).filter((c) => c.list.length);
-  const ordered = [...fresh, ...changed.flatMap((c) => c.list)];
   // One with a line to check is used by itself, after the person looked.
-  const sure = ordered.filter((x) => !x.doubts?.length);
+  const sure = items.flatMap((x) => x.list).filter((x) => !x.doubts?.length);
   const all = async () => { setBusy(true); try { await t.run(async () => { for (const x of sure) { await apply(t.view, x, goalOf(x), d.of(x), today); await s.gone(x, true); } }); } finally { setBusy(false); } };
-  const one = (x: Suggestion) => <One key={x.id} x={x} goal={goalOf(x)} draft={d.of(x)} change={d.change(x)} />;
+  const number = current ? t.view.goals.length + items.indexOf(current) + 1 : 0; const of = t.view.goals.length + items.length;
   return (
-    <div className="pl-write">
-      {!ordered.length && <Making />}
-      {!ordered.length ? !s.working.length && !s.pressed && <p className="l-quiet">Nothing is waiting.</p> : <p className="l-flex l-mid l-between l-wrap l-g8"><span className="l-quiet">Change any words first, or leave one out with Dismiss.</span>{sure.length > 1 && !s.working.length && <Button className="sg-use" loading={busy} onClick={() => void all()}>{sure.length === ordered.length ? `Use all ${sure.length}` : `Use the ${sure.length} with nothing to check`}</Button>}</p>}
+    <div className="cpw-write">
+      {!current && <Making />}
+      {!current && !s.working.length && !s.pressed && <p className="l-quiet">Nothing is waiting.</p>}
+      {current && <div className="cpw-title">
+        {/* A phone says which one in its head already. */}
+        <h2 className={size === 'phone' && current.whole ? 'ss-sr-only' : undefined}><Icon name="ai" size={20} className="ss-icon-ai" />{current.whole ? `Suggested goal ${number} of ${of}` : `Changes to goal ${current.number}`}</h2>
+        {sure.length > 1 && !s.working.length && <Button type="text" loading={busy} onClick={() => void all()}>{sure.length === items.flatMap((x) => x.list).length ? `Use all ${sure.length}` : `Use the ${sure.length} with nothing to check`}</Button>}
+      </div>}
+      {current?.whole && <NewGoal key={current.id} x={current.list[0]!} draft={d.of(current.list[0]!)} change={d.change(current.list[0]!)} />}
+      {current && !current.whole && <><p className="cpw-goal">{current.goal!.goal}</p>{current.list.map((x) => <One key={x.id} x={x} goal={current.goal} draft={d.of(x)} change={d.change(x)} />)}</>}
+      {current && <Making />}
       {s.uncovered.length > 0 && !s.working.length && <div className="sg-why"><b>Still open</b>{s.uncovered.map((u) => <p key={u.label}><span className="sg-open">{u.label}</span>. {u.why}</p>)}</div>}
       {!s.uncovered.length && left.length > 0 && !s.working.length && <div className="sg-why"><b>Still open</b>{left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return <p key={area}>{area}: {seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no suggestion covers it.` : 'nothing on file.'}</p>; })}<p>Add a goal, or record “No need identified” where there is none.</p></div>}
-      {fresh.map(one)}
-      {changed.map((c) => <section key={c.g.id}><h3>Changes to goal {c.n + 1}: {c.g.goal}</h3>{c.list.map(one)}</section>)}
-      {ordered.length > 0 && <Making />}
     </div>
   );
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+function Elapsed({ from }: { from: number }) {
+  const [seconds, setSeconds] = useState(from);
+  useEffect(() => { const start = Date.now() - from * 1000; const i = setInterval(() => setSeconds(Math.round((Date.now() - start) / 1000)), 1000); return () => clearInterval(i); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- counted from the moment the card appeared
+  return <span className="ai-work-time" aria-hidden>{clock(Math.max(0, seconds))}</span>;
+}
+/** The whole plan being written: where it stands now, step by step, with the lines to come and a way to stop. */
+export function WritingPlan({ name, run, number }: { name: string; run: { phase?: 'reading' | 'waiting' | 'writing' | 'rest'; seconds?: number }; /** The goal that is being written. */ number: number }) {
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const phone = useSize() === 'phone'; const [busy, setBusy] = useState(false);
+  const phase = run.phase ?? 'reading'; const at = phase === 'reading' ? 0 : phase === 'waiting' ? 1 : 2;
+  const steps: ReactNode[] = [`Reading ${name}’s record`, `Thinking about what ${name} needs`, phase === 'rest' ? 'Looking again at what has no goal yet' : `Writing goal ${number}`].slice(0, at + 1);
+  const stop = <Button shape="round" size={phone ? 'large' : undefined} className={phone ? 'cpw-gray' : undefined} loading={busy} onClick={() => { setBusy(true); void t.run(s.stop).finally(() => setBusy(false)); }}>Stop</Button>;
+  return <div className="cpw-making">
+    <h2>{phone ? 'This takes a minute or two' : `Writing ${name}’s care plan`}</h2>
+    <p>{phone ? '' : 'This takes a minute or two. '}You can leave, and a message tells you when it is ready.</p>
+    <div className="ai-work cpw-work">
+      {!phone && <div className="cpw-clock"><Elapsed from={run.seconds ?? 0} />{stop}</div>}
+      <ul role="status">{steps.map((w, i) => <li key={i} className={i < at ? 'is-done' : 'is-now'}>{i < at ? <span className="cpw-done"><Icon name="check" size={12} /></span> : <Icon name="ai" size={20} className="ss-icon-ai" />}<span>{w}</span></li>)}</ul>
+      {[0, 1, 2].map((i) => <div key={i} className="ai-work-lines" aria-hidden><i /><i /><i /></div>)}
+    </div>
+    {phone && <div className="cpw-decide">{stop}</div>}
+  </div>;
 }

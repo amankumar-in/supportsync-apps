@@ -85,7 +85,7 @@ export function useAsk() {
         content: (
           <div className="l-grid l-g8">
             {options.intro}
-            <label className="cl-ask-label" htmlFor="cl-ask-input">{options.label}{options.required ? '' : ' (optional)'}</label>
+            <label className="cl-ask-label" htmlFor="cl-ask-input">{options.label}</label>
             <Input.TextArea id="cl-ask-input" autoFocus rows={options.rows ?? 4} defaultValue={value.current} maxLength={4000} onChange={(e) => { value.current = e.target.value; dialog.update({ okButtonProps: { danger: options.danger, disabled: Boolean(options.required) && !e.target.value.trim() } }); }} />
           </div>
         ),

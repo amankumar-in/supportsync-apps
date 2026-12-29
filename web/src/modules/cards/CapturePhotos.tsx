@@ -6,7 +6,7 @@ import { CameraShot } from './CameraShot';
 import type { Side } from './data';
 
 export type Photos = Record<Side, File | null>;
-const TITLE: Record<Side, string> = { front: 'Front', back: 'Back (optional)' };
+const TITLE: Record<Side, string> = { front: 'Front', back: 'Back' };
 
 function Picked({ file, side, onRemove }: { file: File; side: Side; onRemove: () => void }) {
   const [url, setUrl] = useState<string>();

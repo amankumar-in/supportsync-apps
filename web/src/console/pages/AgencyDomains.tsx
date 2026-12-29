@@ -29,7 +29,7 @@ export function AgencyDomains({ id, manage, domains }: { id: string; manage: boo
             <Form.Item name="dkimValue" label="DKIM value" rules={need('DKIM value')}><Input.TextArea spellCheck={false} autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
             <Form.Item name="bounceHost" label="Bounce host (CNAME)" rules={need('Bounce host')}><Input spellCheck={false} maxLength={300} /></Form.Item>
             <Form.Item name="bounceTarget" label="Bounce value (CNAME)" rules={need('Bounce value')}><Input spellCheck={false} maxLength={300} /></Form.Item>
-            <Form.Item name="spfInclude" label="SPF include (optional)" extra="Only if the provider asks for it."><Input spellCheck={false} maxLength={300} /></Form.Item>
+            <Form.Item name="spfInclude" label="SPF include" extra="Only if the provider asks for it."><Input spellCheck={false} maxLength={300} /></Form.Item>
           </> : <Form.Item name="webTarget" label="Points to (CNAME)" rules={need('Points to')}><Input spellCheck={false} maxLength={300} /></Form.Item>}
           <Form.Item name="ready" valuePropName="checked"><Checkbox>{open.kind === 'email' ? 'Added at the email provider' : 'Added to the web server'}</Checkbox></Form.Item>
         </Form>
