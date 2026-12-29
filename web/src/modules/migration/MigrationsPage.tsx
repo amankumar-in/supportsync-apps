@@ -7,6 +7,7 @@ import { formatDate, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { useMeta } from '../../lib/meta';
+import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
 import { errorText } from '../imports/data';
@@ -19,9 +20,9 @@ import { Icon } from '../../ui/Icon';
 
 interface List { migrations: Listed[]; can_create: boolean; can_setup: boolean; templates: Array<{ id: string; source_system: string; name: string }> }
 export function MigrationsPage() {
-  const [adding, setAdding] = useState(false); const [stages, setStages] = useState(false); const { data, isLoading, error, refetch } = useQuery({ queryKey: ['migrations'], queryFn: () => act<List>('list_migrations', {}) }); if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
+  const phone = useSize() === 'phone'; const [adding, setAdding] = useState(false); const [stages, setStages] = useState(false); const { data, isLoading, error, refetch } = useQuery({ queryKey: ['migrations'], queryFn: () => act<List>('list_migrations', {}) }); if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   return (
-    <PartsFrame title="Prior system migration" actions={<>{data?.can_setup && <MoreActions items={[{ key: 'stages', label: 'Stages', onClick: () => setStages(true) }]} />}{data?.can_create && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New migration</Button>}</>}>
+    <PartsFrame title="Prior system migration" actions={<>{data?.can_setup && <MoreActions items={[{ key: 'stages', label: 'Stages', onClick: () => setStages(true) }]} />}{data?.can_create && data.migrations.length > 0 && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{phone ? 'New' : 'New migration'}</Button>}</>}>
       {!isLoading && !data?.migrations.length ? <Nothing title="No migrations" sign="file" action={data?.can_create ? <Button type="primary" onClick={() => setAdding(true)}>New migration</Button> : undefined}>A migration moves everything from the system you used before: a trial run, a review and four approvals before anything counts.</Nothing> : <DataTable<Listed> cards={['Stage', 'Cutover date', 'To review', 'Exceptions', 'Lead']} rowKey="id" loading={isLoading} dataSource={data?.migrations ?? []} opens={{ to: (m) => `/migrations/${m.id}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No migrations' }} columns={[
         { title: 'Name', render: (_, m) => <strong>{m.name}</strong> }, { title: 'Prior system', dataIndex: 'source_system' }, { title: 'Stage', render: (_, m) => <StageTag stage={m.stage} label={m.stage_label} /> }, { title: 'Data', render: (_, m) => (m.kind === 'real' ? <Tag tone="info">Real</Tag> : <Tag tone="none">Fictional</Tag>) }, { title: 'Cutover date', render: (_, m) => formatDate(m.cutover_on) }, { title: 'To review', align: 'right', render: (_, m) => formatNumber(m.review || null) }, { title: 'Exceptions', align: 'right', render: (_, m) => formatNumber(m.exceptions || null) }, { title: 'Lead', dataIndex: 'lead' },
       ]} />}
