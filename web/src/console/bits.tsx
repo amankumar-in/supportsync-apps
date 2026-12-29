@@ -21,7 +21,7 @@ export function Loading({ label = 'Loading' }: { label?: string }) {
 }
 
 export function LoadError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  return <StoppedPage error={error} ask={errorText(error)} to={{ path: '/console', label: 'Agencies' }} onRetry={onRetry} />;
+  return <StoppedPage error={error} ask={errorText(error)} to={{ path: '/console/today', label: 'Home' }} onRetry={onRetry} />;
 }
 
 export function Problem({ error }: { error: unknown }) {

@@ -44,7 +44,6 @@ export async function demoRoutes(app: FastifyInstance) {
     const q = z.object({ demo_id: z.string().uuid().optional(), type_id: z.string().uuid().optional(), staff_id: staff.optional(), from: z.string().max(40).optional(), to: z.string().max(40).optional() }).parse(request.query);
     return work(request, (sales) => demos.freeSlots(sales, q));
   });
-  app.post('/api/console/demos/enter', async (request) => work(request, (sales, operator) => demos.enterSales(sales, operator)));
   app.post('/api/console/demos', async (request) => {
     const body = z.object({ type_id: z.string().uuid().optional(), start: instant, staff_id: staff.optional(), first_name: z.string().trim().min(1, 'Enter a first name.').max(80), last_name: z.string().max(80).optional(), email: z.string().trim().email('Enter an email address.').max(200), phone: z.string().max(30).optional(), organization: z.string().max(200).optional(), message_id: z.string().uuid().optional(), language: z.enum(['en', 'es']).optional() }).parse(request.body);
     return change(request, 'demo.book', 'Demo booked for a visitor', null, (sales) => demos.bookFor(sales, body, request.ip));

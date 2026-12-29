@@ -9,7 +9,7 @@ import { agencyWords, inOwnWords } from '../../platform/engine.js';
 import { hasRole, heldKeys } from '../../platform/by-role.js';
 import { roleOfRow, rolesOfRow } from '../../lib/context.js';
 import { MORE_ROLES, OWN_MEMBERS } from '../../platform/staff-roles.js';
-import { heldPermissions } from '../platform-console/holdings.js';
+import { heldPermissions, isCompanyAgency } from '../platform-console/holdings.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -382,6 +382,8 @@ export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx 
   if (!row) return null;
   const agency = row.agency as AgencyRow;
   if (agency.status !== 'active') return null; const all = rolesOfRow(row, agency.timezone);
+  // Nothing runs in our own sales for somebody who no longer works in it.
+  if (isCompanyAgency(agency) && !(await (await import('../platform-console/sales/door.js')).onlySales([{ id: userId }])).length) return null;
   const held = heldPermissions(agency, all.permissions); const withheld = held.withheld;
   const { permissions } = await (await import('../workforce/clearance.js')).accessAfterClearance(agency, userId, held.permissions);
   return {

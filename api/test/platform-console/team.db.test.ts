@@ -40,7 +40,7 @@ describe.skipIf(!url)('roles and cover', () => {
   });
 
   it('has ready-made roles of known permissions, in which nobody prepares and approves the same thing', async () => {
-    const { roles, keys } = await page(); expect(roles.filter((r: any) => !r.own).map((r: any) => r.name)).toEqual(['Owner', 'Onboarding', 'Support', 'Content editor', 'Content approver', 'Compliance', 'Finance', 'Engineer', 'Read only']); expect(roles.every((r: any) => r.keys.every((k: string) => k in keys))).toBe(true);
+    const { roles, keys } = await page(); expect(roles.filter((r: any) => !r.own).map((r: any) => r.name)).toEqual(['Owner', 'Onboarding', 'Support', 'Content editor', 'Content approver', 'Compliance', 'Finance', 'Engineer', 'Read only', 'Sales', 'Sales manager']); expect(roles.every((r: any) => r.keys.every((k: string) => k in keys))).toBe(true);
     for (const r of roles.filter((x: any) => !x.admin && !x.own)) for (const [a, b] of [['forms.map', 'forms.approve'], ['readiness.manage', 'golive.approve'], ['golive.approve', 'production.switch']]) expect(r.keys.includes(a) && r.keys.includes(b), r.name).toBe(false); expect((await call('owner', 'PUT', `${ROOT}/roles/support`, { name: 'ZZTEST', keys: [] })).status).toBe(400); expect((await call('owner', 'DELETE', `${ROOT}/roles/support`)).status).toBe(400);
   });
 

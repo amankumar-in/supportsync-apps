@@ -218,11 +218,11 @@ const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => 
   ...defs.filter((d) => !d.path?.includes('?')).map((d) => objects.find((o) => o.key === d.object)?.route).filter((r): r is string => Boolean(r)),
 ];
 
-/** SupportSync's own sales workspace has business contacts and no members, so its menu is the sales one. */
+/** Our own sales, in the console, has business contacts and no members. The menu itself is the console's (console/areas.ts); these are the pages it knows and where each belongs. */
 const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['home', 'inbox', 'tasks'].includes(a.key)),
   { key: 'sales', label: 'Sales', icon: 'partners', pages: [
-    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Web-to-lead forms', path: '/admin/crm?view=forms', also: ['/crm/lead-forms'], permission: 'lead.view&module.crm', more: true },
+    { label: 'Pipeline', object: 'opportunity' }, { label: 'Renewals', path: '/renewals', permission: 'opportunity.view' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Sales settings', path: '/admin/crm', also: ['/crm/lead-forms'], permission: 'setup.customize', more: true },
   ] },
   { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view', own: true }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),

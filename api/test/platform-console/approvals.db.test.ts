@@ -9,7 +9,7 @@ describe.skipIf(!url)('approvals', () => {
   const tag = Date.now(); const PASS = 'violet-Harbor-lamp-1!'; const who: Record<string, { id: string; email: string; cookie: string }> = {};
   const plus = (d: string, k: number) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10); const ago = (hours: number) => new Date(Date.now() - hours * 3600_000);
   const call = async (as: string, method: string, path: string, payload?: any) => { const r = await app.inject({ method, url: path, headers: { cookie: who[as]?.cookie ?? '' }, ...(payload === undefined ? {} : { payload }) }); return { status: r.statusCode as number, body: String(r.headers['content-type']).includes('json') ? r.json() : null, said: r.body as string }; };
-  const PEOPLE: Array<[string, string, 'admin' | 'operator', string[], boolean]> = [['asker', 'Ana Asker', 'operator', ['packs.manage'], false], ['second', 'Sol Second', 'operator', ['packs.manage'], false], ['third', 'Tia Third', 'operator', ['packs.manage'], false], ['none', 'Noor Nokey', 'operator', [], false], ['limited', 'Lia Limited', 'operator', ['packs.manage'], true]];
+  const PEOPLE: Array<[string, string, 'admin' | 'operator', string[], boolean]> = [['asker', 'Ana Asker', 'operator', ['packs.manage'], false], ['second', 'Sol Second', 'operator', ['packs.manage'], false], ['third', 'Tia Third', 'operator', ['packs.manage'], false], ['none', 'Noor Nokey', 'operator', ['console.view'], false], ['limited', 'Lia Limited', 'operator', ['packs.manage'], true]];
 
   beforeAll(async () => {
     was = process.env.OPERATOR_TWO_STEP; for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'ZEPTOMAIL_TOKEN', 'ZEPTOMAIL_API_URL', 'MAIL_FROM', 'CONSOLE_HOST']) delete process.env[k];

@@ -151,8 +151,8 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
   return { id, created };
 }
 
-/** Gives an Operator a place in the sales workspace, as its administrator. */
-export async function joinCompany(agencyId: string, userId: string, roleKey = 'agency_admin'): Promise<void> {
+/** Puts an Operator on the staff list of our sales, so that records can name them. It opens nothing: the door is the Operator's permission (door.ts), and the role here is only a label. */
+export async function joinCompany(agencyId: string, userId: string, roleKey = 'outreach_marketing'): Promise<void> {
   const { ensureProfiles } = await import('../../workforce/identity.js');
   await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) select $1, $2, id, 'active', $3, $3 from role where agency_id = $1 and key = $4 on conflict (agency_id, user_id) do update set status = 'active'`, [agencyId, userId, now(), roleKey]);
   await ensureProfiles(agencyId);

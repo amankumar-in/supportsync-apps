@@ -28,7 +28,7 @@ export interface AgencyFacts {
 }
 /** Every agency that is served, with what decides which plans, counties and rule changes concern it. SupportSync's own workspace and templates are left out. */
 export async function agencyFacts(o: Pick<Operator, 'scopeAgencyId'> | null, only?: string[]): Promise<AgencyFacts[]> {
-  const agencies = (await query<AgencyRecord>(`select * from agency where status <> 'closed' and ($1::uuid is null or id = $1) and ($2::uuid[] is null or id = any($2)) order by lower(name)`, [o?.scopeAgencyId ?? null, only ?? null])).filter((a) => { const i = platformInfo(a); return !i.company && i.kind !== 'template'; });
+  const agencies = (await query<AgencyRecord>(`select * from agency where status <> 'closed' and settings->'platform'->>'company' is distinct from 'true' and ($1::uuid is null or id = $1) and ($2::uuid[] is null or id = any($2)) order by lower(name)`, [o?.scopeAgencyId ?? null, only ?? null])).filter((a) => { const i = platformInfo(a); return !i.company && i.kind !== 'template'; });
   const ids = agencies.map((a) => a.id); if (!ids.length) return [];
   const [programs, payers, cells, sites, services] = await Promise.all([
     query<{ agency_id: string; id: string; name: string; type: string }>(`select agency_id, id, name, type from o_program where agency_id = any($1) and deleted_at is null and type is not null and coalesce(status, 'active') = 'active' order by created_at`, [ids]),

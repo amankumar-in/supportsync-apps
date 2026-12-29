@@ -10,6 +10,7 @@ export const WAYS = {
   'member-website': 'Finding the member website account of a signed-in person, before its agency is known',
   console: 'SupportSync Operators, after their Operator account was checked',
   sales: 'SupportSync’s own sales staff, in the company workspace: the requests and accounts of the agencies they sold, after the workspace and the record were checked',
+  'own papers': 'An agency’s administrator and the papers of that agency’s own sale: which sale it is, and the note about it on our side, after the permission was checked (platform-console/sales/bridge.ts)',
   controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',
   'audit-log': 'Writing an entry that belongs to no agency, or to another agency than the one at work',
   keys: 'The wrapped keys of all agencies: read when the server starts and every few minutes, made for a new agency, renewed each year (platform/keys.ts)',

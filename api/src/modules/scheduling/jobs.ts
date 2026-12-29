@@ -23,6 +23,7 @@ import { runGuestMessagesFor } from './guests.js';
 import { refreshSubscription } from './interop.js';
 import { eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { titleInEmail, titleOutside } from './access.js';
+import { isCompanyAgency, staffPath } from '../platform-console/holdings.js';
 import { askSafeContact } from '../programs/groups.js';
 import { outsideRules } from './outside-rules.js';
 import { runSnoozed } from './snooze.js';
@@ -115,7 +116,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
           if (!person) { run.skipped++; continue; }
           // Email leaves the agency's systems, so it names the kind of entry and the time, never the member.
           const label = titleInEmail(row);
-          await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Reminder: ${label} ${when.text}`, body: mailIn('en', `Reminder: ${label}`, `Coming up on your calendar: ${label}.`, { kind: 'day', start: instance.start.toISOString(), end: instance.end.toISOString(), zone, allDay: row.all_day === true }, button('Open in calendar', `${publicBaseUrl()}${eventLink({ id: row.id, start_at: instance.start }, agency.timezone)}`)), eventId: row.id, userId, kind: 'staff_reminder', at });
+          await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Reminder: ${label} ${when.text}`, body: mailIn('en', `Reminder: ${label}`, `Coming up on your calendar: ${label}.`, { kind: 'day', start: instance.start.toISOString(), end: instance.end.toISOString(), zone, allDay: row.all_day === true }, button('Open in calendar', `${publicBaseUrl()}${staffPath(isCompanyAgency(agency), eventLink({ id: row.id, start_at: instance.start }, agency.timezone))}`)), eventId: row.id, userId, kind: 'staff_reminder', at });
           run.queued++;
         }
       }
@@ -144,7 +145,7 @@ export async function runAgendaEmailsFor(agency: AgencyRow, at: Date = now()): P
     if (!todays.length) continue;
     const items = todays.map((i) => ({ side: i.row.all_day ? 'All day' : formatWhen(i.start, tz).time, text: titleInEmail(i.row) }));
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Your day: ${formatWhen(from, tz, true).date}`, userId: person.user_id, kind: 'daily_agenda', at,
-      body: mailIn('en', 'Your day', hello(person.name.split(' ')[0]), `You have ${count(todays.length, 'entry', 'entries')} on your calendar today.`, { kind: 'list', items }, button('Open your calendar', `${publicBaseUrl()}/calendar?date=${day}`)) });
+      body: mailIn('en', 'Your day', hello(person.name.split(' ')[0]), `You have ${count(todays.length, 'entry', 'entries')} on your calendar today.`, { kind: 'list', items }, button('Open your calendar', `${publicBaseUrl()}${staffPath(isCompanyAgency(agency), `/calendar?date=${day}`)}`)) });
     sent++;
   }
   return sent;

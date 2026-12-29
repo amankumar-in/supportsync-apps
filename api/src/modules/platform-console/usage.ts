@@ -100,7 +100,7 @@ export async function measure(agencyId: string, only: Meter[] | null = null, mon
     if (level === 'over') await consoleAudit(null, { action: 'limit.over', area: 'usage', agencyId, target: l.meter, summary: `${a.name} is over its limit. ${what}.` });
   }
 }
-export async function measureAll(): Promise<void> { for (const a of await query<{ id: string }>(`select id from agency where status <> 'closed'`)) await inAgency(a.id, async () => { try { await syncSeats(a.id); await measure(a.id); const info = await loadAgency(a.id); const today = dayIn(info.timezone);
+export async function measureAll(): Promise<void> { for (const a of await query<{ id: string }>(`select id from agency where status <> 'closed' and settings->'platform'->>'company' is distinct from 'true'`)) await inAgency(a.id, async () => { try { await syncSeats(a.id); await measure(a.id); const info = await loadAgency(a.id); const today = dayIn(info.timezone);
     // The last hours of a month are counted in the first days of the next one. Seats, plans and storage are what they were on the last count.
     if (Number(today.slice(8)) <= 3) await measure(a.id, ['members', 'texts', 'ai_requests', 'ai_units', 'billing'], periodOf(info.timezone, new Date(now().getTime() - 4 * 86_400_000))); } catch (e) { console.error('Usage could not be measured', a.id, e); } }); }
 

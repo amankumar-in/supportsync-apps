@@ -3,6 +3,10 @@
 For the person who releases. A visitor books on the public website, an Operator runs the demo from **Console > Demos**.
 The rules are `api/src/modules/platform-console/sales/demos.ts`; the website's forms are `website.ts` beside it.
 
+SupportSync's own sales are part of the console, at `/console/sales`, and SupportSync is in no list of agencies. In the database they are kept
+as a workspace of their own, which this page calls the sales workspace. Nobody signs in to it, and no agency address opens it:
+`api/src/modules/platform-console/sales/door.ts` holds the only way in. What an agency may see of its own sale is listed in `bridge.ts` beside it.
+
 ## 1. Settings of the app's server
 
 | Setting | Needed | What it does |
@@ -43,23 +47,23 @@ DEMO_HOURS=<email>,<email>; America/Los_Angeles; mon-fri 09:00-12:00,13:00-17:00
 - `OPERATOR_GRANT` adds that account as an Operator, or widens the one who is there, once. It only ever adds, and lifts an
   agency limit and an end date. The list above is every permission of the console. The log says `OPERATOR_GRANT: widened`
   (or `added`). It cannot make an administrator.
-- `DEMO_HOURS` names who gives demos (accounts that exist), a time zone and weekly hours: a day or a span of days, then up
+- `DEMO_HOURS` names who gives demos (Operators with `sales.work`), a time zone and weekly hours: a day or a span of days, then up
   to four times, parts separated by `;`. It makes the sales workspace when there is none, gives each person a place in it,
   and sets the hours. **Visitors can book from this moment.** The log says `DEMO_HOURS: set`. It does nothing when somebody
   has already set demo hours (`hours_exist`, `done_before`): change them on **Console > Demo hours**. A setting with any
-  part wrong changes nothing (`not_valid`, `no_account`).
+  part wrong changes nothing (`not_valid`, `no_account`, `not_in_sales`).
 - `OPERATOR_REMOVE=<email>` takes one Operator off, once, and never the last administrator. **It is not used for this release:**
   the owner's account keeps its console access.
 - Each writes to the console's audit trail. `server-settings.db.test.ts` and `server-operator.db.test.ts` hold the rules.
 
 ### In the console
 
-1. **Console > Create sales workspace** (the button at the top; needs `sales.settings`), when there is none yet.
+1. **Console > Sales > Set up Sales** (needs `sales.work` and `sales.settings`), when there is none yet.
    It makes the demo page with two kinds of visit, and working hours of Monday to Friday, 9 to 5, for whoever made it.
    **Visitors can book from this moment**, so go straight to step 3.
 2. Who may run demos: an Operator of role administrator already may. Anybody else needs `sales.work` (run demos) and
    `sales.settings` (set hours) on the **Operators** page. If no Operator can sign in, `OPERATOR_GRANT` in the server's
-   settings adds one or widens one, once. Each person opens **Console > Demos** once; that gives them their place in the sales workspace,
+   settings adds one or widens one, once. Each person opens **Console > Sales** once; that gives them their place in it,
    and from then on they can be chosen under **Who gives demos**.
 3. **Console > Demo hours**: choose **Who gives demos**, each person's hours, the length, the notice and the days off, then save.
    Times are in the time zone of the sales workspace, which the page names. To stop bookings, turn off **Visitors can book**.

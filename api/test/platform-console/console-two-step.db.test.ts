@@ -58,11 +58,15 @@ describe.skipIf(!url)('an Operator when two-step verification becomes required',
     expect((await send(next, 'POST', '/api/auth/two-factor/verify-totp', { code: await code() })).s).toBe(200);
     expect((await send(next, 'GET', '/api/console/me')).b.twoStep.missing).toBeNull();
     expect((await send(next, 'GET', '/api/console/operators')).s).toBe(200);
-    // What opens the console opens our own sales workspace too: the app needs no passkey there.
+    // What opens the console opens our own sales too: the app needs no passkey there. As an agency, our sales open to nobody.
     if (!place.startsWith('no')) {
+      const aside = await db.query<{ id: string }>(`update agency set settings = settings #- '{platform,company}' where settings->'platform'->>'company' = 'true' returning id`);
       await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{platform}', '{"kind":"production","company":true}') where id = $1`, [home.id]);
-      const ours = await send(next, 'GET', '/api/meta'); expect(ours.s, JSON.stringify(ours.b)).toBe(200);
-      await db.query(`update agency set settings = settings #- '{platform,kind}' where id = $1`, [home.id]);
+      const open = await send(next, 'POST', '/api/console/sales/open', {}); expect([open.s, open.b.id], JSON.stringify(open.b)).toEqual([200, home.id]);
+      const ours = await send(next, 'GET', `/api/meta?agency=${home.id}`); expect(ours.s, JSON.stringify(ours.b)).toBe(200);
+      expect((await send(next, 'GET', '/api/meta')).s).toBe(403);
+      await db.query(`update agency set settings = settings #- '{platform,kind}' #- '{platform,company}' where id = $1`, [home.id]);
+      for (const a of aside) await db.query(`update agency set settings = jsonb_set(settings, '{platform,company}', 'true') where id = $1`, [a.id]);
     }
   }, 60_000);
 });

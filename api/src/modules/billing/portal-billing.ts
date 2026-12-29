@@ -12,7 +12,7 @@ import { OPENING_FOR_MEMBER } from './opening-balances.js';
 import { memberServiceNames } from './member-names.js';
 import { receiptPdf, superbillPdf, websiteStatementPdf, type Paper } from './member-papers.js';
 import { addMethod, createPlan, endPlan, memberPaymentSetup, planConsentText, planCourse, processorFor, startPayment, type Frequency } from './processor.js';
-import { superbill, type StatementContent } from './statements.js';
+import { isKept, superbill } from './statements.js';
 import { isoDate, n, rows, today } from './store.js';
 
 /** Staff context to read with: the system, given the right to see accounts and nothing else. */
@@ -75,8 +75,8 @@ export async function portalStatement(view: View, id: string) {
   if (!memberBillingSettings(ctx).on) throw notFound('That statement');
   await assertAllowed(view, { scope: 'billing' }, 'bills and payments');
   const [s] = await rows(ctx, 'member_statement', `t.id = $2 and t.member_id = $3 and t.status = 'sent' and t.deliveries @> '[{"how":"portal"}]'::jsonb`, [id, view.member.id]);
-  if (!s || (await byEpisode(view)).partial) throw notFound('That statement');
-  const c = s.content as StatementContent;
+  if (!s || !isKept(s.content) || (await byEpisode(view)).partial) throw notFound('That statement');
+  const c = s.content;
   return {
     number: s.number, date: c.statement_date, agency: c.agency, message: c.message, payment_options: c.payment_options, amount_due: Math.max(0, c.balance), credit: c.credit,
     charges: c.charges.map((l) => ({ date: l.service_date, what: (view.lang === 'es' && l.description_es) || l.description, you_paid: l.you_paid, you_owe: l.you_owe })), payments: c.payments,

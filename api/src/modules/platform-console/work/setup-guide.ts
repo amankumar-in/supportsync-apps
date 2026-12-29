@@ -36,7 +36,7 @@ export async function setupGuideRoutes(app: FastifyInstance): Promise<void> {
     await maker(request); const byCounty = await plansByCounty();
     return { today: today(), drafts: (await openDrafts()).map(shown), questions: { kinds: AGENCY_KINDS, counties: counties().map((c) => ({ value: c.key, label: c.short })), programs: STARTER_PROGRAMS.map((p) => ({ value: p.type, label: p.name })), plans: PLANS.map((p) => ({ value: p.id, label: p.shortName })), plansByCounty: byCounty, staff: STAFF_SIZE_OPTIONS, records: RECORDS_TODAY, billing: WHO_BILLS } };
   });
-  app.post('/api/console/guided-setup', async (request, reply) => { const o = await maker(request); reply.code(201); return shown(await startDraft(o, z.object({ answers: z.unknown() }).parse(request.body ?? {}).answers)); });
+  app.post('/api/console/guided-setup', async (request, reply) => { const o = await maker(request); reply.code(201); const b = z.object({ answers: z.unknown().optional(), requestId: z.uuid().nullish() }).parse(request.body ?? {}); return shown(await startDraft(o, b.answers, b.requestId)); });
   app.get<P>('/api/console/guided-setup/:id', async (request) => { await maker(request); return shown(await getDraft(request.params.id)); });
   app.put<P>('/api/console/guided-setup/:id', async (request) => { const o = await maker(request); const b = save.parse(request.body); return shown(await saveDraft(request.params.id, o, b)); });
   app.delete<P>('/api/console/guided-setup/:id', async (request) => { const o = await maker(request); await dropDraft(request.params.id, o); return { ok: true }; });

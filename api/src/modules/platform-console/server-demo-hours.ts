@@ -10,8 +10,9 @@ import { isValidTimeZone } from '../scheduling/tz.js';
 import { consoleAudit, OPERATOR_KEYS, type Operator } from './access.js';
 import { companyAgency, ensureCompanyWorkspace, joinCompany } from './sales/company.js';
 import type { Hours } from './sales/demos.js';
+import { onlySales } from './sales/door.js';
 
-export type DemoHoursResult = 'none' | 'set' | 'done_before' | 'hours_exist' | 'no_account' | 'not_valid';
+export type DemoHoursResult = 'none' | 'set' | 'done_before' | 'hours_exist' | 'no_account' | 'not_in_sales' | 'not_valid';
 const ACTION = 'sales.server_demo_hours';
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -47,6 +48,8 @@ export async function demoHoursFromServer(setting = env.DEMO_HOURS): Promise<Dem
     if (!u) { console.error('DEMO_HOURS names an account that does not exist. Nothing was set.'); return 'no_account'; }
     people.push(u);
   }
+  // Demos are part of our own sales: the setting names who gives them, and never lets anybody in.
+  if ((await onlySales(people)).length < people.length) { console.error('DEMO_HOURS names an account without the sales permission of the console. Give it on the Operators page or with OPERATOR_GRANT. Nothing was set.'); return 'not_in_sales'; }
   if (before && (await inAgency(before.id, () => query<{ hours: unknown }>(`select hours from o_staff_availability where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active'`, [before.id]))).some((r) => !automatic(r.hours))) return 'hours_exist';
 
   const first = people[0]!;

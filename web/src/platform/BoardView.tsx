@@ -55,13 +55,14 @@ function Column({ option, count, money, folded, onFold, children }: { option: Pi
   );
 }
 
-export function BoardView({ def, params, boardField, onBoardField, fields: onCards }: { def: ObjectDef; params: ListParams; boardField: string; onBoardField?: (key: string) => void; /** The fields the person chose for the cards; left out, the list's first ones. */ fields?: string[] }) {
+export function BoardView({ def, params, boardField, onBoardField, fields: onCards, fixed }: { /** What the page limits its list to: a process it leaves out is not offered. */ fixed?: ListParams['filters']; def: ObjectDef; params: ListParams; boardField: string; onBoardField?: (key: string) => void; /** The fields the person chose for the cards; left out, the list's first ones. */ fields?: string[] }) {
   const { picklist, can } = useMeta(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const canEdit = can(`${def.key}.edit`); const store = `ss-board:${def.key}`;
   const [folded, setFolded] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(store) ?? '[]') as string[]; } catch { return []; } });
   const fold = (value: string) => { const next = folded.includes(value) ? folded.filter((x) => x !== value) : [...folded, value]; setFolded(next); localStorage.setItem(store, JSON.stringify(next)); };
-  const { processField, processes, stagesFor } = useStages(def); const staged = boardField === def.stageField; const field = def.fields.find((f) => f.key === boardField)!;
+  const { processField, processes: every, stagesFor } = useStages(def); const staged = boardField === def.stageField; const field = def.fields.find((f) => f.key === boardField)!;
+  const only = processField && fixed?.find((f) => f.field === processField.key && Array.isArray(f.value) && (f.op === 'in' || f.op === 'not_in')); const processes = only ? every.filter((p) => (only.value as unknown[]).includes(p.value) === (only.op === 'in')) : every;
   // A record type with processes shows one at a time, each with its own stages.
-  const [chosen, setChosen] = useState<string | null>(null); const process = staged && processField && processes.length > 1 ? chosen ?? processes[0]!.value : null;
+  const [chosen, setChosen] = useState<string | null>(null); const process = staged && processField && every.length > 1 && processes.length ? chosen ?? processes[0]!.value : null;
   const options = staged ? stagesFor(process) : (picklist(field.picklist)?.options ?? []).filter((o) => o.active !== false);
   const { data, isLoading, error, refetch } = useRecords(def.key, { ...params, ...(process ? { match: 'and' as const, filters: [{ field: processField!.key, op: 'in' as const, value: [process] }], within: [{ filters: params.filters ?? [], match: params.match, within: params.within }] } : {}), page: 1, pageSize: 300 });
   const ids = useMemo(() => (data?.records ?? []).map((r) => r.id), [data]);
@@ -77,7 +78,7 @@ export function BoardView({ def, params, boardField, onBoardField, fields: onCar
   const groupable = def.fields.filter((f) => f.type === 'picklist' && f.picklist && !f.readOnly && !f.locked && (picklist(f.picklist)?.options.length ?? 0) <= 20);
   const bar = (
     <div className="bd-bar">
-      {process && <Choose label={processField!.label} value={process} onChange={(v) => { setChosen(v); setColumn(null); }} options={processes.map((p) => ({ value: p.value, label: p.label }))} />}
+      {process && processes.length > 1 && <Choose label={processField!.label} value={process} onChange={(v) => { setChosen(v); setColumn(null); }} options={processes.map((p) => ({ value: p.value, label: p.label }))} />}
       {onBoardField && groupable.length > 1 && <label className="im-inline">Columns <Select popupMatchSelectWidth={false} aria-label="Columns" value={boardField} onChange={(v) => { onBoardField(v); setColumn(null); }} showSearch={groupable.length > 7 ? { optionFilterProp: 'label' } : false} options={groupable.map((f) => ({ value: f.key, label: f.label }))} /></label>}
       {amount && data && staged && <span className="bd-sum">{(() => { const open = data.records.filter((r) => !options.find((o) => o.value === r[boardField])?.closed); const all = open.reduce((s, r) => s + Number(r[amount.key] ?? 0), 0); const weighted = open.reduce((s, r) => s + Number(r[amount.key] ?? 0) * Number(r.probability ?? 0) / 100, 0); return <>Open <b>{formatDollars(all)}</b>{chance && <> Weighted <b>{formatDollars(weighted)}</b></>}</>; })()}</span>}
     </div>
