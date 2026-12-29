@@ -1,4 +1,4 @@
-// Whom the member asked us not to share with. It stands above everything that allows sharing, because it wins over all of it (api/src/modules/compliance/limits.ts).
+// Whom the member asked us not to share with. It stands first on the member's documents, because it wins over all of it (api/src/modules/compliance/limits.ts).
 // Precedent: the restriction banner in Epic's release of information; the words are those of the model privacy notice of HHS.
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Form, Input } from 'antd';
@@ -8,7 +8,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { RecordForm } from '../../../platform/RecordForm';
 import { Rows, type RowItem } from '../../../ui/Cards';
-import { MoreActions, Status } from '../../../ui/Page';
+import { MoreActions, Panel, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { Ask } from '../../programs/Ask';
 import { usePickLabel } from '../shared';
@@ -36,13 +36,13 @@ export function Limits({ limits }: { limits: ConsentPanel['limits'] }) {
     };
   };
   return (
-    <>
+    <Panel className="mpp-rows" title="Limits on sharing" count={limits.list.length}>
       <Rows label="Limits on sharing" items={limits.list.map(row)} />
       {aside && <Ask title={`Allow ${aside.name ?? 'this recipient'} for 24 hours`} ok="Allow for 24 hours" done="Allowed for 24 hours. The privacy officer was told." onClose={() => setAside(null)} run={(v) => act('set_limit_aside', { limit_id: aside.id, reason: v.reason })}>
         <p className="mpp-intro">Only for emergency treatment. Ask them not to share it further.</p>
         <Form.Item name="reason" label="What is the emergency, and who treats the member?" rules={[{ required: true, whitespace: true, message: 'Say what the emergency is.' }, { min: 5, message: 'Say a little more.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
       </Ask>}
-    </>
+    </Panel>
   );
 }
 
