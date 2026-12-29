@@ -2,7 +2,7 @@
 // goes back to its place (lib/belongs.ts), so nobody lands on the overview after reading a consent. An address names a place with ?tab=.
 export const MEMBER_PLACES = {
   overview: 'Overview',
-  assessments: 'Assessments', 'care-plan': 'Care plan', notes: 'Notes', calls: 'Calls and contacts', tasks: 'Tasks', referrals: 'Referrals out', visits: 'Visits', messages: 'Messages',
+  assessments: 'Assessments', 'care-plan': 'Care plan', notes: 'Notes and contacts', calls: 'Calls and contacts', tasks: 'Tasks', visits: 'Visits', referrals: 'Referrals out', messages: 'Messages',
   health: 'Health record', medicines: 'Medicines', orders: 'Orders and results',
   coverage: 'Coverage', authorization: 'Authorization', charges: 'Charges and payments',
   documents: 'Documents', person: 'Details and family', story: 'Case and history',

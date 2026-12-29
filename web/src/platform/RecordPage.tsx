@@ -286,7 +286,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const asksFor = placed && tabKey ? layout!.find((g) => g.key === tabKey || g.tabs.includes(tabKey)) : undefined; const shut = asksFor && !places.some((p) => p.key === asksFor.key) ? asksFor : undefined;
   const stands = placed ? placeAsked(places, tabKey, sub) : null; const nameNow = own?.title || String(record._name ?? ''); const listAbove = { to: listPath(def), label: def.plural }; const home = { to: `/o/${object}/${id}`, label: nameNow };
   // Up from a part to its place, from the place to the overview, from there to the list.
-  const back = !stands ? belongsTo(record, can, object) ?? listAbove : stands.alone ? { to: object === 'member' ? memberAddress(id, stands.place.key as Parameters<typeof memberAddress>[1]) : `/o/${object}/${id}?tab=${stands.place.key}`, label: stands.place.label, above: [listAbove, home] } : shut || stands.place !== places[0] ? { ...home, above: [listAbove] } : { ...listAbove, above: [] };
+  // A person's own places all lead back to the list: their name stands on the card right below.
+  const back = !stands ? belongsTo(record, can, object) ?? listAbove : object === 'member' && !stands.alone ? { ...listAbove, above: [] } : stands.alone ? { to: object === 'member' ? memberAddress(id, stands.place.key as Parameters<typeof memberAddress>[1]) : `/o/${object}/${id}?tab=${stands.place.key}`, label: stands.place.label, above: [listAbove, home] } : shut || stands.place !== places[0] ? { ...home, above: [listAbove] } : { ...listAbove, above: [] };
   const menu: NonNullable<MenuProps['items']> = [
     ...(mayAsk && (placed || searchParams.get('edit') !== '1') ? [{ key: 'correct', icon: <Icon name="edit" />, label: 'Ask for a correction', onClick: () => setCorrecting(true) }] : []),
     ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),

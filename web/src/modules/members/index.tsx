@@ -84,19 +84,19 @@ registerMovedTabs('member', {
 // The places of a person (lib/member-places.ts has their names and what else belongs to each; docs/design-rules.md, "A person"): eighteen, always in view at the left with a word on how each stands,
 // so nobody has to guess which of eight tabs holds a thing. A part named in `show` stands on its place; the others are rows at its end.
 const place = (key: MemberPlace, icon: IconName, tabs: string[], show: NonNullable<RecordGroup['show']>, labels: Record<string, string> = {}, section?: string): RecordGroup => ({ key, label: MEMBER_PLACES[key], icon, tabs, show, labels, section });
-const CARE = 'Care'; const HEALTH = 'Health'; const MONEY = 'Coverage and money'; const PAPERS = 'Person and papers';
+const CARE = 'Care'; const HEALTH = 'Health'; const MONEY = 'Coverage'; const PAPERS = 'Person';
 registerRecordLayout('member', [
   place('overview', 'home', ['case'], { case: 'bare' }),
   place('assessments', 'assessment', ['chart-assessments'], { 'chart-assessments': 'bare' }, {}, CARE),
   place('care-plan', 'target', ['chart-care-plan', 'care-gaps'], { 'chart-care-plan': 'bare', 'care-gaps': 'bare' }, { 'care-gaps': 'Care gaps' }, CARE),
   place('notes', 'note', ['chart-notes'], { 'chart-notes': 'bare' }, {}, CARE),
-  place('calls', 'phone', ['calls', 'rel-outreach_attempt-member_id'], { calls: 'bare' }, { 'rel-outreach_attempt-member_id': 'Full list with filters' }, CARE),
+  { ...place('calls', 'phone', ['calls', 'rel-outreach_attempt-member_id'], { calls: 'bare' }, { 'rel-outreach_attempt-member_id': 'Full list with filters' }, CARE), under: 'notes' },
   place('tasks', 'tasks', ['tasks', 'rel-task-member_id'], { tasks: 'bare' }, { 'rel-task-member_id': 'Full list with filters' }, CARE),
-  place('referrals', 'referrals', ['chart-referrals'], { 'chart-referrals': 'bare' }, {}, CARE),
   place('visits', 'calendar', ['appointments'], { appointments: 'bare' }, {}, CARE),
-  place('messages', 'chat', ['messages'], { messages: 'bare' }, {}, CARE),
+  place('referrals', 'referrals', ['chart-referrals'], { 'chart-referrals': 'bare' }, {}, CARE),
+  { ...place('messages', 'chat', ['messages'], { messages: 'bare' }, {}, CARE), under: 'notes' },
   { ...place('health', 'heart', ['chart-health', 'outside-records', 'chart-summary'], { 'chart-health': 'bare' }, { 'outside-records': 'Records from other places', 'chart-summary': 'One-page health summary' }, HEALTH), leads: true },
-  place('medicines', 'pill', ['med-record'], { 'med-record': 'bare' }, {}, HEALTH),
+  { ...place('medicines', 'pill', ['med-record'], { 'med-record': 'bare' }, {}, HEALTH), under: 'health' },
   place('orders', 'flask', ['orders'], { orders: 'bare' }, {}, HEALTH),
   place('coverage', 'shield', ['eligibility'], { eligibility: 'bare' }, {}, MONEY),
   place('authorization', 'seal', ['case-authorization', 'case-forms', 'rel-authorization-member_id'], { 'case-authorization': 'bare', 'case-forms': 'bare' }, { 'rel-authorization-member_id': 'Full list with filters', 'case-forms': 'Forms of the health plan' }, MONEY),

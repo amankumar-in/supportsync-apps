@@ -45,7 +45,9 @@ export function useSpeaks(member: RecordRow): string | null {
   const { option } = useMeta(); const language = member.spoken_language ? option('language', member.spoken_language)?.label ?? String(member.spoken_language) : null;
   return language || member.interpreter_needed ? [language, member.interpreter_needed ? 'interpreter needed' : null].filter(Boolean).join(', ') : null;
 }
-export const allergyLine = (chart: ReturnType<typeof useMemberChart>, show = 3): string | null => (chart ? (chart.allergies.list.length ? allergyWords(chart.allergies.list, show) : chart.allergies.noKnownAllergies ? 'None known' : 'Not asked yet') : null);
+/** Only the first word of the line is capitalized; a name in capital letters stays as it is. */
+const inOneLine = (words: string): string => words.replace(/, ([A-Z])(?=[a-z])/g, (_, c: string) => `, ${c.toLowerCase()}`);
+export const allergyLine = (chart: ReturnType<typeof useMemberChart>, show = 3): string | null => (chart ? (chart.allergies.list.length ? inOneLine(allergyWords(chart.allergies.list, show)) : chart.allergies.noKnownAllergies ? 'None known' : 'Not asked yet') : null);
 export const medicineLine = (chart: ReturnType<typeof useMemberChart>): string | null => (chart ? (chart.medications.active.length ? String(chart.medications.active.length) : chart.medications.none ? 'Takes none' : 'Not asked yet') : null);
 
 /** What else must not be missed, the heaviest first. The allergies have a line of their own, a safety hold and alert notes a bar over the page. While the bar of a person in danger stands, this waits. */
@@ -78,7 +80,7 @@ function Reach({ member, name, onWrite, words }: { member: RecordRow; name: stri
     : !dial ? <Drop end title="No phone number" done="Close" content={<div className="mt-know"><p>Nobody has written down a number for {name}.</p>{fix}</div>}>{callSign}</Drop>
       : never ? <Drop end title={`${name} asked not to be called`} done="Close" content={<div className="mt-know"><p>{formatPhone(dial)}</p>{fix}</div>}>{callSign}</Drop>
         : phone && !know.length ? <Button shape={words ? undefined : 'circle'} href={tel} data-dial={id} icon={<Sign icon="phone" />} aria-label={`Call ${name}`}>{words ? 'Call' : undefined}</Button>
-          : <Drop end title={`Call ${name}`} done="Close" content={<div className="mt-know">{know.length > 0 && <ul>{know.map((k) => <li key={k}>{k}</li>)}</ul>}<Button type="primary" href={tel} data-dial={id} icon={<Icon name="phone" />}>{formatPhone(dial)}</Button><small>After the call, write it down with Add, Log a call.</small></div>}>{callSign}</Drop>;
+          : <Drop end title={`Call ${name}`} done="Close" content={<div className="mt-know">{know.length > 0 && <ul>{know.map((k) => <li key={k}>{k}</li>)}</ul>}<Button type="primary" href={tel} data-dial={id} icon={<Icon name="phone" />}>{formatPhone(dial)}</Button><small>After the call, write it down with Log a call or contact.</small></div>}>{callSign}</Drop>;
   const noText = member.unsafe_to_text === true ? 'A text can put this person in danger' : member.ok_text === false ? `${name} asked for no texts` : null;
   const quiet = typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' ? `No messages from ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}.` : null;
   const write = !can('conversation.view') ? null : noText
@@ -88,7 +90,7 @@ function Reach({ member, name, onWrite, words }: { member: RecordRow; name: stri
 }
 
 /** Everything about the person that does not have to be seen all the time, and what is done with the record as a whole. */
-function WhoSheet({ member, at, name, onClose }: { member: RecordRow; at: RecordTop; name: string; onClose: () => void }) {
+function WhoSheet({ member, at, name, onClose, add }: { member: RecordRow; at: RecordTop; name: string; onClose: () => void; /** On a computer everything that can be added stands here; a phone has it beside the title. */ add?: ReactNode }) {
   const { option, can, personName } = useMeta(); const id = String(member.id); const [, setAsked] = useSearchParams(); const chart = useMemberChart(member); const speaks = useSpeaks(member); const ep = useCase(member.id).data?.episode; const money = useMoneyFacts(member);
   const star = useContext(TitleMark); const [more, setMore] = useState(false); const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null); const program = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data?._labels?.program_id;
   const safety = (member.safety_flags as string[] | null | undefined) ?? []; const rules = reachRules(member); const harm: Array<[string, ReactNode]> = [
@@ -112,6 +114,7 @@ function WhoSheet({ member, at, name, onClose }: { member: RecordRow; at: Record
     <div className="mt-sheet">
       <dl>{facts.map(([k, v, look]) => <div key={k}><dt>{k}</dt><dd className={look}>{v}</dd></div>)}</dl>
       <div className="mt-acts">
+        {add}
         {link('person', 'All details', memberAddress(id, 'person'))}
         {act('search', 'Search the record', () => setAsked((was) => { const next = new URLSearchParams(was); next.set('find', '1'); return next; }, { replace: true }))}
         {star && <div className="mt-act">{star(String(member._name ?? name))}Favorite</div>}
@@ -136,10 +139,10 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
   const close = () => { setOwn(null); for (const k of ['contact', 'add']) if (asked.has(k)) drop(k); }; const done = () => { close(); void client.invalidateQueries({ queryKey: ['case', member.id] }); }; const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
   const chart = useMemberChart(member); const allergies = allergyLine(chart, 3);
   const allergy = allergies && <button type="button" className={chart!.allergies.list.length ? 'mc-allergy is-bad' : allergies === 'Not asked yet' ? 'mc-allergy is-warn' : 'mc-allergy'} onClick={() => at.onSheet('who')}>
-    {(chart!.allergies.list.length > 0 || allergies === 'Not asked yet') && <Icon name="warning" />}{chart!.allergies.list.length ? allergies : allergies === 'Not asked yet' ? 'Allergies not asked yet' : 'No known allergies'}</button>;
-  const sheet = <WhoSheet member={member} at={at} name={name} onClose={() => at.onSheet(null)} />;
+    {chart!.allergies.list.length > 0 ? <Icon name="warning" /> : allergies === 'Not asked yet' && <Icon name="error" on />}{chart!.allergies.list.length ? allergies : allergies === 'Not asked yet' ? 'Allergies not asked yet' : 'No known allergies'}</button>;
+  const sheet = <WhoSheet member={member} at={at} name={name} onClose={() => at.onSheet(null)} add={phone ? undefined : <AddMenu member={member} name={first} on={(what) => { at.onSheet(null); setOwn(what); }}><button type="button" className="mt-act"><Icon name="plus" size={20} />Add</button></AddMenu>} />;
   const says = (standing || warnings.length > 0) && <div className="mc-says">{standing && <span>{standing}</span>}{warnings.length > 0 && <button type="button" className="mc-allergy is-bad" onClick={() => at.onSheet('who')}><Icon name="warning" />{warnings.slice(0, 2).join('. ')}{warnings.length > 2 ? ` and ${count(warnings.length - 2, 'more warning', 'more warnings')}` : ''}</button>}</div>;
-  const add = <AddMenu member={member} name={first} on={setOwn}><Button shape={phone ? undefined : 'circle'} className="mc-add" icon={<Icon name="plus" size={16} />} aria-label={`Add for ${first}`}>{phone ? 'Add' : undefined}</Button></AddMenu>;
+  const add = <AddMenu member={member} name={first} on={setOwn}><Button className="mc-add" icon={<Icon name="plus" size={16} />} aria-label={`Add for ${first}`}>Add</Button></AddMenu>;
   return (
     <>
       {phone ? (
@@ -168,7 +171,7 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
           </div>
           {allergy}
           {says}
-          <div className="mc-do"><Reach member={member} name={first} onWrite={() => setOwn('message')} words />{add}</div>
+          <div className="mc-do"><Reach member={member} name={first} onWrite={() => setOwn('message')} words /></div>
         </header>
       )}
       {phone && <Drawer placement="bottom" size="large" className="mt-drawer" title={<>{name}<small>{line}</small></>} open={who} onClose={() => at.onSheet(null)}>{sheet}</Drawer>}

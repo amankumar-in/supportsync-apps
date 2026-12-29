@@ -69,13 +69,13 @@ const State = ({ s }: { s?: PlaceState }) => (s ? <em className={s.tone ? `is-${
 
 function List({ places, at, states, href, onGo, name }: { places: Place[]; at: Place | null; states: Record<string, PlaceState | undefined>; href: (p: Place) => string; onGo?: () => void; name: string }) {
   /* On a quiet page only what is late has a word beside its name. */ const quiet = useContext(Quiet);
-  const groups = places.reduce<Array<{ title: string; places: Place[] }>>((all, p) => { const title = p.section ?? ''; const last = all.at(-1); if (last && last.title === title) last.places.push(p); else all.push({ title, places: [p] }); return all; }, []);
+  const groups = places.filter((p) => !p.under).reduce<Array<{ title: string; places: Place[] }>>((all, p) => { const title = p.section ?? ''; const last = all.at(-1); if (last && last.title === title) last.places.push(p); else all.push({ title, places: [p] }); return all; }, []);
   return (
     <nav className="plc-list" aria-label={`Places of ${name}`}>
       {groups.map((g) => (
         <section key={g.title || 'first'}>
           {g.title && <h3>{g.title}</h3>}
-          <ul>{g.places.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p.key === at?.key ? 'page' : undefined} onClick={onGo}><Icon name={p.icon ?? 'file'} size={16} on={p.key === at?.key} /><span>{p.label}</span><State s={quiet && states[p.key]?.tone !== 'late' ? undefined : states[p.key]} /></Link></li>)}</ul>
+          <ul>{g.places.map((p) => <li key={p.key}><Link to={href(p)} aria-current={p.key === (at?.under ?? at?.key) ? 'page' : undefined} onClick={onGo}><Icon name={p.icon ?? 'file'} size={16} on={p.key === (at?.under ?? at?.key)} /><span>{p.label}</span><State s={quiet && states[p.key]?.tone !== 'late' ? undefined : states[p.key]} /></Link></li>)}</ul>
         </section>
       ))}
     </nav>
@@ -150,7 +150,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
       <div className={alone && !shut ? 'plc-main is-alone' : 'plc-main'}>
         <header className={first && !alone && !(ownTop && small) ? 'plc-head is-first' : 'plc-head'}>
           <h2 ref={title} tabIndex={-1}>{ownTop && small ? <button type="button" className="plc-title" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>{label}<span><Icon name="down" size={12} /></span></button> : label}</h2>
-          {!alone && !first && !shut && !(ownTop && small) && <PlaceHelp object={object} place={place.key} />}
+          {!alone && !first && !shut && !ownTop && <PlaceHelp object={object} place={place.key} />}
           <div ref={setSlot} className={signs && !ownTop ? 'plc-do is-signs' : 'plc-do'} />
         </header>
         {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length === 1 && place.items.length > 1 && !place.leads ? <Link className="plc-more" to={href(place, rest[0]!.key)}>{rest[0]!.label}</Link> : rest.length > 0 && !place.leads && <Panel title={place.items.length > rest.length ? 'More here' : undefined}>{((list) => (place.key === 'health' ? <Tiles items={list} /> : <Rows items={list} />))(rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) })))}</Panel>}</div>}

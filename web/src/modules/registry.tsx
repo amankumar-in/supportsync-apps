@@ -83,7 +83,7 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */
 export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string>;
-  /** The first part of the place leads to the others itself (useParts in platform/Places.tsx): no list of them at its end. */ leads?: boolean;
+  /** Not in the list of places: it is reached from a page of the place named here, whose entry is lit while it is open. */ under?: string; /** The first part of the place leads to the others itself (useParts in platform/Places.tsx): no list of them at its end. */ leads?: boolean;
   /** The group is a place in the list at the left of the record (platform/Places.tsx): its sign, the heading it stands under, and which of its parts stand on it: `bare` draws its own cards, `card` gets one with the part's name. The other parts are rows at its end that open alone, in one card; `own` ones draw their own cards there. */ icon?: IconName; section?: string; show?: Record<string, 'bare' | 'card' | 'own'> }
 const recordLayouts = new Map<string, RecordGroup[]>();
 /** Around each general list of related records on a record page: a choice above it and more filters (the member's lists follow the chosen case). */

@@ -5,7 +5,9 @@ import { Button } from 'antd';
 import { Link } from 'react-router';
 import type { ReactNode } from 'react';
 import { Icon } from '../../../ui/Icon';
-import { formatDate } from '../../../lib/format';
+import { conditionName } from '../../../lib/condition-names';
+import { agencyToday, formatDate } from '../../../lib/format';
+import { medicineWords } from '../../../lib/medicine-words';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { useSize } from '../../../ui/size';
@@ -21,7 +23,11 @@ export interface GridCard {
 }
 const TITLE: Record<GridPart, string> = { allergies: 'Allergies', medications: 'Medicines', problems: 'Conditions', vitals: 'Vital signs', stays: 'Hospital stays', immunizations: 'Vaccines', procedure: 'Surgeries', family: HISTORY.family.title, social: HISTORY.social.title, pregnancy: 'Pregnancy' };
 const ORDER: GridPart[] = ['problems', 'vitals', 'stays', 'immunizations', 'procedure', 'social', 'pregnancy'];
-const SHOWN = 4;
+// The measurements that stand on the card, in this order; any other stands there only when it is outside its range.
+const VITALS = ['systolic', 'weight_lb', 'oxygen_saturation', 'pulse'];
+const bare = (value: string) => value.replace(/ mm Hg$/, '').replace(/ %$/, '%');
+/** In one sentence only the first name is capitalized; a name in capital letters stays. */
+const sentence = (words: string[]) => words.map((w, i) => (i && /^[A-Z][a-z]/.test(w) && !/^[A-Z]\w*-/.test(w) ? w.charAt(0).toLowerCase() + w.slice(1) : w)).join(', ');
 const day = (v: unknown) => String(v ?? '').slice(0, 10);
 
 export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: { chart: ChartView; pregnancies: RecordRow[]; cards: GridCard[]; /** The name the member goes by. */ first: string; /** Nothing else on the page holds the one solid button. */ solid: boolean; onOpen: (part: GridPart, record: RecordRow) => void }) {
@@ -35,8 +41,16 @@ export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: 
     switch (part) {
       case 'allergies': return chart.allergies.list.map((r) => entry(part)(r, r.allergen, text(r.reaction, r.severity && r.severity !== 'unknown' ? word('allergy_severity', r.severity)?.toLowerCase() : null), undefined, String(r.severity) === 'life_threatening'));
       case 'medications': return chart.medications.active.map((r) => entry(part)(r, r.name, text(r.dose, r.frequency)));
-      case 'problems': return chart.problems.active.map((r) => entry(part)(r, r.description, r.onset_date || r.diagnosed_on ? `Since ${String(r.onset_date ?? r.diagnosed_on).slice(0, 4)}` : ''));
-      case 'vitals': return readingLines(chart).map((l) => ({ key: l.key, name: l.label, said: `${l.label} ${l.value}`, fact: l.flag ? <span className="hg-warn">{`${l.value}, ${l.flag}`}</span> : l.value }));
+      // Illnesses first, then housing and other social needs (the Z codes).
+      case 'problems': return [...chart.problems.active].sort((a, b) => Number(/^Z/i.test(String(a.code ?? ''))) - Number(/^Z/i.test(String(b.code ?? '')))).map((r) => entry(part)(r, conditionName(String(r.description ?? ''), r.code ? String(r.code) : null), r.onset_date || r.diagnosed_on ? `Since ${String(r.onset_date ?? r.diagnosed_on).slice(0, 4)}` : ''));
+      case 'vitals': {
+        const order = (key: string) => (VITALS.indexOf(key) + 1 || VITALS.length + 1);
+        const all = readingLines(chart); const usual = all.filter((l) => VITALS.includes(l.key) || l.flag);
+        return (usual.length ? usual : all).sort((a, b) => order(a.key) - order(b.key)).map((l) => ({
+          key: l.key, name: l.label, said: l.key === 'pulse' ? `pulse ${l.value.replace(/ per minute$/, '')}` : l.key === 'oxygen_saturation' ? `oxygen ${bare(l.value)}` : bare(l.value),
+          fact: <>{bare(l.value)}{l.flag && <span className="hg-warn"> {l.flag === 'high' ? 'High' : 'Low'}</span>}</>,
+        }));
+      }
       case 'stays': return chart.transitions.map((r) => entry(part)(r, r.facility || word('transition_type', r.type), text(r.discharge_date ? `${r.admit_date && day(r.admit_date) !== day(r.discharge_date) ? `${formatDate(r.admit_date)} to ` : ''}${formatDate(r.discharge_date)}` : r.admit_date ? `Since ${formatDate(r.admit_date)}` : null, r.reason)));
       case 'immunizations': return chart.immunizations.map((r) => entry(part)(r, r.vaccine, r.given_on ? formatDate(r.given_on) : r.status === 'declined' ? 'Declined' : 'Due', undefined, r.status !== 'given' && r.status !== 'reported'));
       case 'pregnancy': return pregnancies.map((r) => entry(part)(r, r.ended_on ? option('pregnancy_outcome', r.outcome)?.label ?? 'Pregnancy ended' : r.due_date ? `Due ${formatDate(r.due_date)}` : 'Pregnant'));
@@ -64,24 +78,28 @@ export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: 
     const c = by.get(part); if (!c) return null;
     const lines = linesOf(part); const none = lines.length ? null : noneOf(part); const unasked = !lines.length && !none; const nothing = part === 'vitals' ? 'Not measured yet' : part === 'pregnancy' ? 'Nothing yet' : 'Not asked yet';
     const warn = part === 'allergies' && unasked; // An allergy nobody asked about can harm: it is said in amber and asked for first.
-    const said = warn ? <span className="hg-ask"><Icon name="warning" size={16} />{nothing}</span> : nothing;
+    const said = warn ? <span className="hg-ask"><Icon name="error" on size={16} />{nothing}</span> : nothing;
     const act = c.may && <Button type={warn && solid ? 'primary' : 'default'} aria-label={`${unasked ? 'Add' : 'Edit'}: ${TITLE[part]}`} onClick={unasked ? c.add : c.edit}>{unasked ? 'Add' : 'Edit'}</Button>;
-    const shown = lines.slice(0, SHOWN);
+    const measured = part === 'vitals' && chart.vitals.latest ? formatDate(chart.vitals.latest.taken_at).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '') : null;
+    // A phone says the answer in words under the name of the part; the medicines, a row each, have a card of their own.
+    const inWords = part === 'allergies' ? chart.allergies.list.map((r) => [r.allergen, r.severity && r.severity !== 'unknown' ? word('allergy_severity', r.severity)?.toLowerCase() : null].filter(Boolean).join(', ')).join('. ')
+      : part === 'vitals' ? lines.map((l) => l.said).join(', ')
+      : part === 'family' ? chart.histories.filter((h) => h.kind === 'family').map((r) => [word('family_relationship', r.relationship), r.name ? String(r.name).toLowerCase() : null].filter(Boolean).join(', ')).join('. ')
+      : part === 'problems' ? sentence(lines.map((l) => l.name)) : lines.map((l) => l.name).join(', ');
     return (
       <section key={part} className={`pg-panel hg-card hg-${part}`} aria-label={TITLE[part]}>
         <header><h2>{c.to && !unasked ? <Link to={c.to}>{TITLE[part]}</Link> : TITLE[part]}</h2>{act}</header>
-        {phone ? <p className="hg-said">{none ? none.words : unasked ? said : text(...lines.slice(0, 3).map((l) => l.said ?? l.name))}{lines.length > 3 ? ` and ${lines.length - 3} more` : ''}</p>
+        {phone && part !== 'medications' ? <p className={unasked ? 'hg-said is-open' : 'hg-said'}>{none ? none.words : unasked ? said : inWords}{!unasked && measured && <small>{measured}</small>}</p>
           : none ? <p className="hg-none">{none.words}<small>{none.by}</small></p>
-          : unasked ? <p className="hg-said">{said}</p>
+          : unasked ? <p className="hg-said is-open">{said}</p>
           : part === 'medications' ? (
-            <table className="hg-meds"><tbody>{chart.medications.active.map((r) => { const before = was(r); return (
-              <tr key={r.id}><td><button type="button" onClick={() => onOpen(part, r)}><b>{String(r.name)}</b></button>{r.dose ? <span> {String(r.dose)}</span> : null}{Boolean(r.allergy_warning) && <small className="hg-bad">Allergy</small>}</td><td>{String(r.indication ?? '')}</td><td>{String(r.frequency ?? '')}{before && <small className="hg-warn">{before}</small>}</td></tr>
+            <table className="hg-meds"><tbody>{chart.medications.active.map((r) => { const before = was(r); const m = medicineWords(String(r.name ?? ''), r.dose ? String(r.dose) : null, r.frequency ? String(r.frequency) : null); return (
+              <tr key={r.id}><td><button type="button" onClick={() => onOpen(part, r)}><b>{m.name}</b></button>{m.strength && <span> {m.strength}</span>}{Boolean(r.allergy_warning) && <small className="hg-bad">Allergy</small>}{phone && m.often && <small className="is-often">{m.often}</small>}{phone && before && <small className="hg-warn">{before}</small>}</td>{!phone && <><td>{String(r.indication ?? '')}</td><td>{m.often}{before && <small className="hg-warn">{before}</small>}</td></>}</tr>
             ); })}</tbody></table>
           ) : (
             <ul className={part === 'vitals' ? 'hg-lines is-facts' : 'hg-lines'}>
-              {shown.map((l) => <li key={l.key}>{l.open ? <button type="button" onClick={l.open}>{l.name}</button> : <span>{l.name}</span>}{l.under && <small className={l.bad ? 'hg-bad' : undefined}>{l.under}</small>}{l.fact && <b>{l.fact}</b>}</li>)}
-              {lines.length > SHOWN && <li><small>and {lines.length - SHOWN} more</small></li>}
-              {part === 'vitals' && chart.vitals.latest && <li><small>{formatDate(chart.vitals.latest.taken_at)}</small></li>}
+              {lines.map((l) => <li key={l.key}>{l.open ? <button type="button" onClick={l.open}>{l.name}</button> : <span>{l.name}</span>}{l.under && <small className={l.bad ? 'hg-bad' : undefined}>{l.under}</small>}{l.fact && <b>{l.fact}</b>}</li>)}
+              {measured && <li><small>{measured}</small></li>}
             </ul>
           )}
       </section>
@@ -89,12 +107,13 @@ export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: 
   };
   if (phone) {
     // What nobody asked about an allergy stands by itself on top; else the lines keep their one order, the unanswered before the answered when nothing much is on file.
-    const order: GridPart[] = ['medications', 'allergies', 'problems', 'vitals', 'stays', 'immunizations', 'procedure', 'family', 'social', 'pregnancy'];
-    const first = !linesOf('allergies').length && !noneOf('allergies');
+    const order: GridPart[] = ['allergies', 'problems', 'vitals', 'stays', 'family', 'social', 'immunizations', 'procedure', 'pregnancy'];
+    const ask = !linesOf('allergies').length && !noneOf('allergies'); const medicines = linesOf('medications').length > 0;
     return (
       <div className="hg">
-        {first && <div className="hg-one">{card('allergies')}</div>}
-        <div className="hg-one">{order.filter((p) => !(first && p === 'allergies')).map(card)}</div>
+        {ask && <div className="hg-one">{card('allergies')}</div>}
+        {medicines && card('medications')}
+        <div className="hg-one">{(medicines ? order : (['medications', ...order] as GridPart[])).filter((p) => !(ask && p === 'allergies')).map(card)}</div>
       </div>
     );
   }

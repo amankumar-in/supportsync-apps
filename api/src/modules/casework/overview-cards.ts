@@ -71,9 +71,11 @@ export async function overviewCards(ctx: Ctx, memberId: string) {
 
   const recent = addDays(today, -30); const flagged = results.find((r) => String(r.flag) !== 'normal' && (day(r.collected_on) ?? '') >= addDays(today, -365));
   const health = ctx.can('diagnosis.view') || ctx.can('medication.view') || ctx.can('lab_result.view') ? {
-    conditions: ctx.can('diagnosis.view') ? diagnoses.map((d) => String(d.description ?? d.code ?? '')).filter(Boolean) : null,
+    // Illnesses first, then housing and other social needs (the Z codes).
+    conditions: ctx.can('diagnosis.view') ? [...diagnoses].sort((a, b) => Number(/^Z/i.test(String(a.code ?? ''))) - Number(/^Z/i.test(String(b.code ?? '')))).map((d) => ({ name: String(d.description ?? d.code ?? ''), code: d.code ? String(d.code) : null })).filter((d) => d.name) : null,
     medicines: ctx.can('medication.view') ? { count: medicines.length, changed: day(medicines.find((m) => (day(m.start_date) ?? '') >= recent)?.start_date) } : null,
-    result: flagged ? { name: String(flagged.test_name ?? 'Result'), value: [flagged.value, flagged.unit].filter(Boolean).join(flagged.unit === '%' ? '' : ' '), flag: String(flagged.flag), on: day(flagged.collected_on) } : null,
+    result: flagged ? { name: String(flagged.test_name ?? 'Result'), // The unit and how it was taken stand with the result on Orders and results; a percent sign stays, it is part of the number.
+      value: flagged.unit === '%' ? `${String(flagged.value ?? '')}%` : String(flagged.value ?? ''), flag: String(flagged.flag), on: day(flagged.collected_on) } : null,
   } : null;
 
   return {
