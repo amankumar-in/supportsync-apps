@@ -43,7 +43,7 @@ export function StartSession({ v, set, onClose, onConsent }: Pick<Tools, 'v' | '
   return (
     <Ask title={v.place === 'phone' ? 'Start phone visit' : 'Start session'} ok={v.place === 'phone' ? 'Start phone visit' : 'Start session'} wide start={{ people: expected(v) }} onClose={onClose}
       onOk={async (x: { people?: Person[] }) => { try { set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people })); } catch (e) { if (isConsentStop(e)) { window.setTimeout(() => onConsent(async () => set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people, ask_consent: true }))), 0); return; } throw e; } }}>
-      {v.place === 'phone' && <><p>Call <CallNumber v={v} /></p><p>{v.line && v.line.mode !== 'off' ? 'Use Call member to call from the agency line, or your own phone.' : 'Use your own phone. Agency phone line: Not connected.'}</p></>}
+      {v.place === 'phone' && <><p>Call <CallNumber v={v} /></p><p>{v.line && v.line.mode !== 'off' ? 'Use Call member to call from the agency line, or your own phone.' : 'The agency line isn’t connected, so call from your own phone.'}</p></>}
       <Form.Item label="Participants" required><PeopleFields /></Form.Item>
     </Ask>
   );

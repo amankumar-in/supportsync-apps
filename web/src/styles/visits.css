@@ -155,6 +155,8 @@ p.vv-late { margin: 0; }
 .vv-says li > span { flex: 1 1 160px; }
 .vv-says b { font-weight: var(--ss-weight-medium); }
 .vv-says small { display: block; color: var(--vv-dim); }
+/* The number to call is what matters when somebody has not arrived: read at a glance, and seen to be pressable. */
+.vv-says small .vv-call a { color: var(--vv-text); font-size: var(--ss-text-body); text-decoration: underline; }
 .vv-says .ant-btn-text { color: var(--vv-text); } /* own: a quiet button on the dark ground of the room */
 .vv-stage { position: relative; flex: 1 1 0; display: grid; gap: var(--ss-8); padding: var(--ss-8) var(--ss-16); min-height: 0; grid-auto-rows: minmax(0, 1fr); grid-template-columns: repeat(var(--vv-cols, 1), minmax(0, 1fr)); } /* own: as many pictures side by side as people in the call */
 .vv-stage:is([data-count='2'], [data-count='3'], [data-count='4']) { --vv-cols: 2; }
@@ -194,7 +196,8 @@ p.vv-late { margin: 0; }
 .vv-control:disabled { opacity: 0.45; cursor: not-allowed; }
 .vv-control:focus-visible, .vv-tile-menu:focus-visible, .vv-pages button:focus-visible { outline: 2px solid var(--ss-focus-on-dark); outline-offset: -2px; }
 .vv-control.is-on { background: var(--vv-raised); }
-.vv-control.is-off { color: var(--vv-red); }
+/* Off is said by the red sign beside words that stay bright: red words on black read as a button that cannot be pressed. */
+.vv-control.is-off > :first-child { color: var(--vv-red); }
 .vv-control.is-leave { background: var(--vv-red-fill); }
 .vv-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--ss-surface); color: var(--ss-ink); }
 .vv-panel > header { display: flex; justify-content: space-between; align-items: center; padding: var(--ss-8) var(--ss-8) var(--ss-8) var(--ss-16); border-bottom: 1px solid var(--ss-line); }
@@ -258,7 +261,7 @@ p.vv-late { margin: 0; }
   .vv-stage.vv-focused { grid-template-columns: var(--ss-cols-one); grid-template-rows: minmax(0, 1fr) 96px; }
   .vv-strip { grid-auto-flow: column; grid-auto-columns: 132px; grid-auto-rows: 92px; overflow: auto hidden; }
   .vv-controls { gap: 0; justify-content: space-between; padding-inline: var(--ss-4); }
-  .vv-control { flex: 1; min-width: 0; padding-inline: var(--ss-4); font-size: var(--ss-text-tag); }
+  .vv-control { flex: 1 1 auto; min-width: 0; padding-inline: var(--ss-2); font-size: var(--ss-text-tag); }
   .vv-control > span:last-child { white-space: normal; }
   .vv-public > header { font-size: var(--ss-text-small); line-height: 1.3; }
   .vv-top:empty { display: none; }
@@ -267,6 +270,7 @@ p.vv-late { margin: 0; }
   .vv-half { grid-template-columns: var(--ss-cols-one); gap: 0; }
   .vv-people-fields > div:has(.ant-form-item) { grid-template-columns: var(--ss-cols-text-end); }
   .vv-people-fields > div > :nth-child(2) { grid-row: 2; }
+  .vv-people-fields > div:has(.ant-form-item) > .ant-btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 }
 
 /* Shared whiteboard: the drawing fills the main stage; people sit in the strip beside it. */

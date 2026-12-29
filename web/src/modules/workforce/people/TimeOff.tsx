@@ -47,10 +47,8 @@ export function TimeOff() {
   const asked = params.get('state') ?? 'mine'; const state = states.some((x) => x.value === asked) ? asked : 'mine';
   return (
     <>
-      <div className="ss-list-toolbar">
-        <States value={state} options={states} go={(x) => { refresh(); setParams((now) => { const next = new URLSearchParams(now); if (x === 'mine') next.delete('state'); else next.set('state', x); return next; }, { replace: true }); }} />
-      </div>
-      {state === 'balances' ? <TeamBalances /> : state === 'decide' && d ? <Decide rows={d.toDecide} /> : <Loading query={data}>{(o) => (state === 'calendar' ? <TeamCalendar overview={o} /> : state === 'all' ? <AllRequests rows={o.all} /> : <Mine overview={o} onAsk={() => setAsking(true)} />)}</Loading>}
+      <States value={state} options={states} go={(x) => { refresh(); setParams((now) => { const next = new URLSearchParams(now); if (x === 'mine') next.delete('state'); else next.set('state', x); return next; }, { replace: true }); }} />
+      <section className="pg-sheet">{state === 'balances' ? <TeamBalances /> : state === 'decide' && d ? <Decide rows={d.toDecide} /> : <Loading query={data}>{(o) => (state === 'calendar' ? <TeamCalendar overview={o} /> : state === 'all' ? <AllRequests rows={o.all} /> : <Mine overview={o} onAsk={() => setAsking(true)} />)}</Loading>}</section>
       {asking && <RequestDialog manage={can('workforce.manage')} needsApproval={d?.needsApproval ?? true} onClose={() => setAsking(false)} onDone={refresh} />}
     </>
   );

@@ -56,7 +56,7 @@ export function LiveVisit({ seat, media, now, onDone, onBack, onSpoken, ...tools
     { key: 'invite', label: 'Link and guests', icon: 'link', content: <Invite {...tools} onLocked={(on) => room.actions.tellLocked(on)} /> },
     ...(v.settings.features.recording ? [{ key: 'recordings', label: 'Recording and transcript', icon: 'sound' as const, content: <div className="vv-stack"><RecordingRows {...tools} /><LiveWords v={v} live /></div> }] : []), { key: 'log', label: 'Visit log', icon: 'history', content: <VisitLog {...tools} /> },
   ];
-  const toPhone = <Button size="small" onClick={() => void run(() => setModality(v.id, 'audio_only').then(set), 'Switched to audio only')}>Continue by phone</Button>; const logCall = <Button size="small" onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button>;
+  const toPhone = <Button onClick={() => void run(() => setModality(v.id, 'audio_only').then(set), 'Switched to audio only')}>Continue by phone</Button>; const logCall = <Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button>;
   const unreachable = (p: RoomPeer) => ({ title: `${p.name} can’t be reached by video`, text: p.role === 'member' ? <>Call <CallNumber v={v} call={v.group?.members.find((m) => m.as === p.name)?.call} /></> : undefined, actions: <>{logCall}{toPhone}</> });
   // Whoever took part and has not agreed yet is named before the visit is ended for everyone: afterwards they are gone.
   const noConsent = v.group ? v.group.members.filter((m) => (m.inside || m.came) && m.consent === 'missing').map((m) => m.name) : v.checks.consent.missing.filter((m) => !m.waiting).map((m) => m.name);
@@ -65,8 +65,8 @@ export function LiveVisit({ seat, media, now, onDone, onBack, onSpoken, ...tools
   if (room.status === 'removed' || room.status === 'invalid') return <Page><Nothing title="You left the visit" action={<Button onClick={onDone}>Back to the visit</Button>} /></Page>;
   return (
     <RoomView backgrounds={v.settings.backgrounds} room={room} media={media} t={t} lang="en" features={v.settings.features} staff visitId={v.id} member={v.member} ticket={seat.ticket} tabs={tabs} quickReplies={v.settings.quickReplies} unreachable={unreachable} noConsent={noConsent} onLeave={onDone}
-      dropped={room.dropped ? { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button size="small" type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }
-        : v.late && v.can.host && v.member && !waiting ? { title: `${v.member.name} has not arrived`, text: <>Call <CallNumber v={v} /></>, actions: <><SendLinkAgain {...tools} />{logCall}</> } : null}
+      dropped={room.dropped ? { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }
+        : v.late && v.can.host && v.member && !waiting ? { title: `${v.member.name} has not joined`, text: <>Call <CallNumber v={v} /></>, actions: <><SendLinkAgain {...tools} />{logCall}</> } : null}
       recorder={{ level: sound.on ? sound.level : null, quiet: sound.quiet > 15, saving: sound.saving, problem: sound.problem, retry: sound.retry }}
       header={<><b>{v.member?.name ?? v.appointment.title}</b><span>{minutes} min</span>{v.modality === 'audio_only' && <Status tone="info">Audio only</Status>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Status tone={endsIn <= 0 ? 'bad' : 'warn'}>{endsIn > 0 ? `${endsIn} min left` : 'Past scheduled end'}</Status>}</>} />
   );

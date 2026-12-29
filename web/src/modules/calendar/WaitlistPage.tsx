@@ -157,16 +157,16 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
     } catch (e) { void message.error(errorText(e)); }
   };
   return (
-    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden extra={<Select placeholder="Offer channel" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
+    <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden extra={<Select placeholder="Offer by" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
       <MemberContact memberId={entry.member_id} />
-      <Space wrap className="ss-gap-bottom">
-        {!entry.appointment_type_id && <Select className="calf-staff-select" placeholder="Appointment type" aria-label="Appointment type" value={typeId ?? undefined} onChange={(v) => { setTypeId(v); setPicked(null); }} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />}
-        <Select allowClear className="calf-staff-select" placeholder="Location" aria-label="Location" value={where ?? undefined} onChange={(v) => setWhere(v ?? null)} options={(picklist('event_location_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
-      </Space>
+      <div className="l-grid l-g8 ss-gap-bottom">
+        {!entry.appointment_type_id && <Select className="ss-full" placeholder="Appointment type" aria-label="Appointment type" value={typeId ?? undefined} onChange={(v) => { setTypeId(v); setPicked(null); }} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />}
+        <Select allowClear className="ss-full" placeholder="Location" aria-label="Location" value={where ?? undefined} onChange={(v) => setWhere(v ?? null)} options={(picklist('event_location_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
+      </div>
       {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff have ${option('language', slots.data.language)?.label ?? slots.data.language} listed on their profile, so everyone is shown. Arrange an interpreter.`} />}
       {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : !withTimes.length ? (slots.data?.no_hours ? <Empty description="No staff have working hours set"><Link to="/calendar/availability"><Button type="primary">Set working hours</Button></Link></Empty> : <Empty description="No open times in the next 45 days" />) : (
         <>
-          <Space className="ss-gap-bottom" wrap><StaffAvatar person={staffById.get(staffId!)} size={24} /><Select aria-label="Staff" className="calf-staff" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></Space>
+          <div className="l-flex l-mid l-g8 ss-gap-bottom"><StaffAvatar person={staffById.get(staffId!)} size={24} /><Select aria-label="Staff" className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></div>
           <SlotPicker key={staffId} queryKey={['cal', 'waitlist', 'open-times', entry.id, staffId]} load={load} tz={tz} format={format} windowDays={120} picked={picked} onPick={setPicked}
             action={<><Button icon={<SendOutlined />} disabled={!picked} onClick={() => void offer(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Offer</Button><Button type="primary" disabled={!picked} onClick={() => void book(staffId!, { start_at: picked!.start, end_at: picked!.end })}>Book</Button></>} />
         </>

@@ -6,7 +6,7 @@ import { App, Button, Skeleton } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError, isMissing } from '../../lib/api';
-import { agencyToday, formatClock, formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { agencyToday, formatClock, formatDate, formatDateTime } from '../../lib/format';
 import { useSize } from '../../ui/size';
 import { CallNumber } from './CallNumber';
 import { useMeta } from '../../lib/meta';
@@ -141,7 +141,7 @@ function Visit({ id }: { id: string }) {
   return (
     <Page cards parts className="vv-visit">{head}{hold}
       <Columns side={side}>
-        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
+        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} ${video ? 'has not joined' : 'has not arrived'}`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>Scheduled for {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
         {video ? <Section title="Camera and audio"><Precall quiet backgrounds={v.settings.backgrounds} media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} first={here ? <>{v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}{v.member && <VisitToday visitId={v.id} memberId={v.member.id} />}</> : undefined} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
@@ -158,10 +158,12 @@ function Visit({ id }: { id: string }) {
 
 /** Before a visit in person: where it is and how to reach the member. The address is the appointment's, else the home on file, never a confidential one. */
 function Where({ v, open }: { v: VisitView; open: number }) {
-  const m = v.member; const w = v.appointment.where; const home = v.appointment.kind === 'home visit' && m?.homeOnFile ? [m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ') : null;
+  const m = v.member; const w = v.appointment.where; const atHome = v.appointment.kind === 'home visit';
+  // Only a home visit is held at the member's address: an office visit never says that theirs is missing.
+  const home = atHome && m?.homeOnFile ? [m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ') : null;
   return (
     <Section title="Where">
-      <Facts items={[['Address', w?.address ?? home ?? 'Not on file'], w?.notes && ['Location notes', w.notes], m && ['Number to call', <CallNumber key="c" v={v} />], m && ['Language', <MemberLanguage key="l" v={v} />], ...(m?.emergencyContacts ?? []).map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]), open > 0 && ['Visit checks', `${open} open, confirm ${open === 1 ? 'it' : 'them'} during the visit`]]} />
+      <Facts items={[atHome ? ['Address', w?.address ?? home ?? 'Not on file'] : ['Place', w?.address ?? (v.appointment.kind === 'office visit' ? 'Office, no room on the appointment' : 'Not set on the appointment')], w?.notes && ['Location notes', w.notes], m && ['Number to call', <CallNumber key="c" v={v} />], open > 0 && ['Visit checks', `${open} open, confirm ${open === 1 ? 'it' : 'them'} during the visit`]]} />
     </Section>
   );
 }
