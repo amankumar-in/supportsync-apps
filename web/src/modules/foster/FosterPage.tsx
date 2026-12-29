@@ -1,7 +1,7 @@
 // Foster care: who is placed, who needs a home, the homes, what is due, payments and reports. Precedent: Binti's work lists; the
 // one title with the views beside it and a state row over one sheet, after Zillow Rental Manager's Properties.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Skeleton, Tag } from 'antd';
+import { App, Button, Input, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -13,8 +13,9 @@ import { PartsFrame } from '../../platform/PartsFrame';
 import { Stopped } from '../../platform/Stopped';
 import { States, useViews, type ViewDef } from '../../platform/Views';
 import { Icon } from '../../ui/Icon';
+import { useSize } from '../../ui/size';
 import { NewButton } from '../../ui/ListBar';
-import { Nothing, Section, Status } from '../../ui/Page';
+import { Nothing, Status } from '../../ui/Page';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { RecordForm } from '../../platform/RecordForm';
 import { StepDialog } from '../compliance/StepDialog';
@@ -48,22 +49,24 @@ function Homes({ all, loading, show, add }: { all: Home[]; loading: boolean; sho
 
 /** What is due, grouped by whose it is, so that a child or family is named once. The group with the earliest date comes first. */
 function DueList({ items, loading }: { items: Due[]; loading: boolean }) {
-  const today = agencyToday();
+  const today = agencyToday(); const phone = useSize() === 'phone';
   if (!loading && !items.length) return <Nothing sign="check" title="Nothing due in the next 60 days">Requirements of homes and placements show here before their date.</Nothing>;
-  if (loading) return <Skeleton active />;
+  // Whose it is stands once, on the first line of its group; the group with the earliest date comes first.
   const groups = new Map<string, Due[]>(); for (const i of items) groups.set(`${i.kind}:${i.about}`, [...(groups.get(`${i.kind}:${i.about}`) ?? []), i]);
+  const rows = [...groups.values()].flat(); const first = new Set([...groups.values()].map((g) => g[0]!.key));
   const due = (i: Due) => {
     if (!i.due_on) return <span className="l-quiet">No date</span>;
     const days = Math.round((Date.parse(i.due_on.slice(0, 10)) - Date.parse(today)) / 86400000);
     if (days > 7) return formatDate(i.due_on);
     const words = days < 0 ? `${count(-days, 'day')} late` : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
-    return <><Status tone={days < 0 ? 'bad' : 'warn'}>{words}</Status> <span className="l-quiet">{formatDate(i.due_on)}</span></>;
+    return <>{formatDate(i.due_on)} <Status tone={days < 0 ? 'bad' : 'warn'}>{words}</Status></>;
   };
-  return <>{[...groups].map(([key, rows]) => <Section key={key} title={rows[0]!.about} extra={<span className="l-quiet">{[rows[0]!.kind, rows.find((r) => r.worker)?.worker].filter(Boolean).join(' · ')}</span>}>
-    <DataTable<Due> rowKey="key" size="small" dataSource={rows} opens={{ to: (i) => i.path }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Due']} columns={[
-      { title: 'Requirement', dataIndex: 'what', render: (v: string) => <strong>{v}</strong> }, { title: 'Due', width: 220, render: (_, i) => due(i) },
-    ]} />
-  </Section>)}</>;
+  const whose = { title: 'For', render: (_: unknown, i: Due) => (phone || first.has(i.key) ? <><strong>{i.about}</strong><div className="l-quiet l-small">{i.kind}</div></> : null) };
+  const what = { title: 'Requirement', dataIndex: 'what' };
+  return <DataTable<Due> rowKey="key" loading={loading} dataSource={rows} opens={{ to: (i) => i.path }} pagination={false} cards={['For', 'Due']} columns={[
+    ...(phone ? [{ ...what, render: (v: string) => <strong>{v}</strong> }, { title: 'For', render: (_: unknown, i: Due) => i.about }] : [whose, what]),
+    { title: 'Due', render: (_: unknown, i: Due) => due(i) }, ...(phone ? [] : [{ title: 'Social worker', dataIndex: 'worker' }]),
+  ]} />;
 }
 
 export function FosterPage() {
@@ -101,7 +104,7 @@ export function FosterPage() {
           : kind ? <ObjectListPage key={view} object="foster_statement" embedded noCreate fixedFilters={[{ field: 'kind', op: 'eq', value: kind }]} empty={{ says: 'Each month’s statement is prepared from the placements of that month.', action: can('foster.pay') ? <Button type="primary" onClick={() => setPreparing(true)}>Prepare statements</Button> : undefined }} />
             : view === 'reports' ? <Reports /> : null;
   return (
-    <PartsFrame title="Foster care" by="tab" className="cp-page pg-rows" views={views} count={{ due: due.data?.items.length }} actions={actions} between={between} bare={view === 'reports' || (view === 'due' && Boolean(due.data?.items.length))}>
+    <PartsFrame title="Foster care" by="tab" className="cp-page pg-rows" views={views} count={{ due: due.data?.items.length }} actions={actions} between={between} bare={view === 'reports'}>
       {content}
       {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} onSaved={(r) => { setAdding(null); if (adding === 'foster_home') void navigate(`${PATHS.foster_home}/${r.id}?tab=people`); else if (adding === 'foster_request') void navigate(`${PATHS.foster_request}/${r.id}`); }} />}
       {preparing && <StepDialog step={{ label: 'Prepare statements', asks: [{ key: 'month', label: 'Month', type: 'picklist', options: months, required: true, initial: months[0]!.value }], run: prepare }} onClose={() => setPreparing(false)} />}

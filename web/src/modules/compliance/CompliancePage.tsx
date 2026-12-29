@@ -71,7 +71,7 @@ function Items() {
   return (
     <>
       <ComplianceFrame at={tab}
-        actions={phone ? <MoreActions items={[{ key: 'concern', label: 'Report a concern', onClick: () => setReporting(true) }]} /> : <Button onClick={() => setReporting(true)}>Report a concern</Button>}
+        actions={phone ? register ? null : <MoreActions items={[{ key: 'concern', label: 'Report a concern', onClick: () => setReporting(true) }]} /> : <Button onClick={() => setReporting(true)}>Report a concern</Button>}
         notice={!(lacking?.length && (tab === 'open' || tab === 'grievances')) ? undefined : phone ? <p className="l-flex l-mid l-g8 ss-gap-bottom"><Icon name="warning" /><Link to="/admin/compliance">Items get no due date. Finish settings</Link></p>
           : <Notice of={[{ tone: 'warn', title: 'Items get no due date or owner', why: `No ${lacking.join(' or ')} set.`, action: <Link to="/admin/compliance"><Button>Finish settings</Button></Link> }]} />}>
         {body}
