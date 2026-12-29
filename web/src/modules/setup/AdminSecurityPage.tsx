@@ -60,7 +60,7 @@ function PeopleTab() {
     onOk: async () => { await api(`/api/admin/users/${p.id}/reset-two-step`, { json: {} }); void message.success('Sign-in reset'); void refetch(); } });
   return (
     <div className="ss-list ss-list-embedded">
-      <DataTable opens={{ to: (p) => `/workforce/staff/${p.id}?tab=access` }} rowKey="id" dataSource={rows} pagination={false} columns={[
+      <DataTable className="pg-rows" opens={{ to: (p) => `/workforce/staff/${p.id}?tab=access` }} rowKey="id" dataSource={rows} pagination={false} columns={[
         { title: 'User', key: 'n', render: (_, p) => <Link className="ss-row-link" to={`/workforce/staff/${p.id}?tab=access`}>{p.name}</Link> },
         { title: 'Signs in with', key: 't', render: (_, p) => { const second = p.passkeys ? 'passkey' : p.two_factor_enabled ? 'authenticator app' : ''; return p.sso ? <Status tone="good">{second ? `Single sign-on, ${second}` : 'Single sign-on'}</Status> : second ? <Status tone="good">{second === 'passkey' ? 'Passkey' : 'Authenticator app'}</Status> : <Status tone="none">Password only</Status>; } },
         { title: 'Status', key: 's', render: (_, p) => (p.locked_until ? <Status tone="bad">Locked until {when(p.locked_until)}</Status> : phone ? null : 'Can sign in') },
@@ -95,7 +95,7 @@ function HistoryTab() {
       </Space>
       {error ? <Alert type="error" showIcon title="Could not load sign-in history." /> : (
         <div className="ss-list ss-list-embedded">
-          <DataTable opens={null} rowKey="id" loading={isPending} showHeader={!phone} locale={{ emptyText: 'No sign-ins' }} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phone ? [
+          <DataTable className="pg-rows" opens={null} rowKey="id" loading={isPending} showHeader={!phone} locale={{ emptyText: 'No sign-ins' }} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phone ? [
             { title: 'User', key: 'u', render: (_, e) => <div className="l-flex l-between l-mid l-g8"><div className="l-min0"><div className="l-strong">{whoOf(e)}</div><div className="l-quiet l-small">{when(e.at)} · {methodWords(e)}{e.detail && e.outcome === 'failed' ? ` · ${e.detail}` : ''}</div></div>{outcomeTag(e)}</div> },
           ] : [
             { title: 'User', key: 'u', render: (_, e) => <strong>{whoOf(e)}</strong> },
@@ -119,7 +119,7 @@ function AfterHoursTab() {
   if (data && data.uses.length === 0) return <Nothing title="No after-hours access">When access hours under Policy ask for a reason, each use outside them is listed here with who, when and why.</Nothing>;
   return (
     <div className="ss-list ss-list-embedded">
-      <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([
+      <DataTable className="pg-rows" opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([
         { title: 'User', key: 'u', render: (_, r) => <strong>{r.user_name}</strong> }, { title: 'Started', key: 'a', render: (_, r) => formatDateTime(r.at) }, { title: 'Reason', dataIndex: 'reason' }, { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) },
       ])} />
     </div>
