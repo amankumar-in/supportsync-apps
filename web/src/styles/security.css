@@ -20,3 +20,8 @@
 .sec-add { display: flex; align-items: flex-start; gap: var(--ant-margin-xs); margin-top: var(--ant-margin); }
 .sec-add .ant-form-item { flex: 1; margin: 0; }
 .sec-add > .ant-btn { margin-top: calc(var(--ant-control-height) - var(--ss-2)); }
+.sec-row { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-4) var(--ss-16); align-items: center; padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.pg-section > header + .sec-row, .pg-section form > .sec-row:first-child { border-top: 0; }
+.sec-row-value { display: grid; justify-items: end; min-width: 0; }
+.sec-row ~ .ant-btn-primary { margin-top: var(--ss-12); }
+@media (max-width: 600px) { .sec-row.is-wide { grid-template-columns: var(--ss-cols-one); } .sec-row.is-wide .sec-row-value { justify-items: start; } }

@@ -6,7 +6,6 @@ import { LogoutOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { Link, useSearchParams } from 'react-router';
-import { PartTabs } from '../../platform/Views';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { phoneCells } from '../../lib/phoneTable';
@@ -16,7 +15,7 @@ import { act } from '../cards/data';
 import { SingleSignOn } from './SingleSignOn';
 import { ProgramAccess } from './ProgramAccess';
 import { PolicyTab, useSecurity } from './SecurityPolicy';
-import { Head, Page } from '../../ui/Page';
+import { PartsFrame } from '../../platform/PartsFrame';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/security.css';
 
@@ -30,21 +29,18 @@ const device = (ua: string | null) => {
 };
 
 export function AdminSecurityPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams();
+  const { can } = useMeta(); const [params] = useSearchParams();
   if (!can('setup.customize') && !can('setup.users')) return <Stopped kind="refused" />;
-  return (
-    <Page cards parts>
-      <Head title="Security" tab="Security" />
-      <PartTabs activeKey={params.get('tab') ?? 'policy'} onChange={(t) => setParams(t === 'policy' ? {} : { tab: t }, { replace: true })} items={[
-        { key: 'policy', label: 'Policy', children: <PolicyTab /> },
-        { key: 'single-sign-on', label: 'Single sign-on', children: <SingleSignOn /> },
-        ...(can('setup.users') ? [{ key: 'member-access', label: 'Member access', children: <ProgramAccess /> }] : []),
-        { key: 'people', label: 'Users', children: <PeopleTab /> },
-        { key: 'history', label: 'Sign-in history', children: <HistoryTab /> },
-        { key: 'after-hours', label: 'After-hours access', children: <AfterHoursTab /> },
-      ]} />
-    </Page>
-  );
+  const views = [
+    { key: 'policy', label: 'Policy', content: <PolicyTab /> },
+    { key: 'single-sign-on', label: 'Single sign-on', content: <SingleSignOn /> },
+    ...(can('setup.users') ? [{ key: 'member-access', label: 'Member access', content: <ProgramAccess /> }] : []),
+    { key: 'people', label: 'Users', content: <section className="pg-sheet"><PeopleTab /></section> },
+    { key: 'history', label: 'Sign-in history', content: <section className="pg-sheet"><HistoryTab /></section> },
+    { key: 'after-hours', label: 'After-hours access', content: <section className="pg-sheet"><AfterHoursTab /></section> },
+  ];
+  const open = views.find((v) => v.key === params.get('tab')) ?? views[0]!;
+  return <PartsFrame title="Security" by="tab" views={views.map(({ key, label }) => ({ key, label }))} bare>{open.content}</PartsFrame>;
 }
 
 function PeopleTab() {
@@ -62,7 +58,7 @@ function PeopleTab() {
     onOk: async () => { await api(`/api/admin/users/${p.id}/reset-two-step`, { json: {} }); void message.success('Sign-in reset'); void refetch(); } });
   return (
     <div className="ss-list ss-list-embedded">
-      <DataTable className="pg-rows" opens={{ to: (p) => `/workforce/staff/${p.id}?tab=access` }} rowKey="id" dataSource={rows} pagination={false} columns={phoneCells<typeof rows[number]>([
+      <DataTable opens={{ to: (p) => `/workforce/staff/${p.id}?tab=access` }} rowKey="id" dataSource={rows} pagination={false} columns={phoneCells<typeof rows[number]>([
         { title: 'User', key: 'n', render: (_, p) => <span><Link className="ss-row-link" to={`/workforce/staff/${p.id}?tab=access`}>{p.name}</Link><Typography.Text type="secondary"> · {p.email}</Typography.Text></span> },
         { title: 'Signs in with', key: 't', render: (_, p) => (p.sso ? <Tag color="green" icon={<SafetyCertificateOutlined />}>{p.passkeys ? 'Single sign-on, passkey' : 'Single sign-on'}</Tag> : p.passkeys || p.two_factor_enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>{p.passkeys ? 'Passkey' : 'Authenticator app'}</Tag> : <Tag>Password only</Tag>) },
         { title: 'Sign-in', key: 's', render: (_, p) => (p.locked_until ? <Tag color="red">Locked until {when(p.locked_until)}</Tag> : 'Allowed') },
@@ -94,7 +90,7 @@ function HistoryTab() {
       </Space>
       {error ? <Alert type="error" showIcon title="Could not load sign-in history." /> : (
         <div className="ss-list ss-list-embedded">
-          <DataTable className="pg-rows" opens={null} rowKey="id" loading={isPending} locale={{ emptyText: 'No sign-ins' }} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
+          <DataTable opens={null} rowKey="id" loading={isPending} locale={{ emptyText: 'No sign-ins' }} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'User', key: 'u', render: (_, e) => e.user_name ?? e.email ?? '—' },
             { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <><Tag color="red">Failed</Tag>{e.detail && <div className="sec-note">{e.detail}</div>}</> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : e.outcome === 'signed_out' ? <Tag>Signed out</Tag> : <Tag color="gold">Pending code</Tag>) },
@@ -115,7 +111,7 @@ function AfterHoursTab() {
   if (error) return <Alert type="error" showIcon title="Could not load after-hours access." />;
   return (
     <div className="ss-list ss-list-embedded">
-      <DataTable className="pg-rows" opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([
+      <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([
         { title: 'User', key: 'u', render: (_, r) => <strong>{r.user_name}</strong> }, { title: 'Started', key: 'a', render: (_, r) => formatDateTime(r.at) }, { title: 'Reason', dataIndex: 'reason' }, { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) },
       ])} />
     </div>
