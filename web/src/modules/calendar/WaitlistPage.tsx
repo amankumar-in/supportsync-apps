@@ -1,6 +1,7 @@
 // The waitlist: members who want an earlier or currently unavailable time. Each entry can be matched
 // to open times (next available that fits their preferences), booked directly, or offered a time by
 // text or email; the first to accept gets it.
+import { Status } from '../../ui/Page';
 import { MoreFilters } from '../../platform/Views';
 import { MoreActions } from '../../ui/Page';
 import { ListSearch, NewButton } from '../../ui/ListBar';
@@ -163,7 +164,8 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
         {!entry.appointment_type_id && <Select className="ss-full" placeholder="Appointment type" aria-label="Appointment type" value={typeId ?? undefined} onChange={(v) => { setTypeId(v); setPicked(null); }} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />}
         <Select allowClear className="ss-full" placeholder="Location" aria-label="Location" value={where ?? undefined} onChange={(v) => setWhere(v ?? null)} options={(picklist('event_location_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
       </div>
-      {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff have ${option('language', slots.data.language)?.label ?? slots.data.language} listed on their profile, so everyone is shown. Arrange an interpreter.`} />}
+      {slots.data?.language && (slots.data.language_matched ? <p className="l-small l-quiet ss-gap-bottom">Showing staff who speak {option('language', slots.data.language)?.label ?? slots.data.language}.</p>
+        : <p className="ss-gap-bottom"><Status tone="warn">No staff list {option('language', slots.data.language)?.label ?? slots.data.language}. Arrange an interpreter.</Status></p>)}
       {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : !withTimes.length ? (slots.data?.no_hours ? <Empty description="No staff have working hours set"><Link to="/calendar/availability"><Button type="primary">Set working hours</Button></Link></Empty> : <Empty description="No open times in the next 45 days" />) : (
         <>
           <div className="ss-gap-bottom"><Select aria-label="Staff" className="ss-full" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></div>
