@@ -28,6 +28,12 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 const WORKWEEK: Range[] = DAYS.map((_, i) => (i > 0 && i < 6 ? { from: '07:00', to: '19:00' } : null));
 
+/** Cancel and Save, side by side at the foot of a group. They are not there while the group is read. */
+function Foot({ cancel, saving, wrong }: { cancel: () => void; saving: boolean; wrong?: boolean }) {
+  if (useReading()) return null;
+  return <div className="l-flex l-end l-g8 ss-gap-top"><Button type="text" onClick={cancel}>Cancel</Button><Button type="primary" htmlType="submit" loading={saving} disabled={wrong}>Save</Button></div>;
+}
+
 /** One setting: what it is and why on the left, what is set on the right. A wide one takes its own line on a phone. */
 function SetRow({ label, help, wide, children }: { label: ReactNode; help?: ReactNode; wide?: boolean; children: ReactNode }) {
   return <div className={wide ? 'sec-row is-wide' : 'sec-row'}><div className="l-min0"><div className="l-strong">{label}</div>{help && <div className="l-quiet l-small">{help}</div>}</div><div className="sec-row-value">{children}</div></div>;
@@ -59,10 +65,10 @@ export function PolicyTab() {
   const initial = { ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 };
   // Each group reads as words and has one Edit (ui/reading.tsx); it saves its own settings and no others.
   const group = (part: string, title: string, rows: ReactNode) => (
-    <Section key={`${part}-${drawn[part] ?? 0}`} title={title} cancel={data.canEdit ? () => again(part) : undefined}>
+    <Section key={`${part}-${drawn[part] ?? 0}`} title={title} ownFoot>
       <Form disabled={!data.canEdit} initialValues={initial} onFinish={({ expires, passwordExpiryDays, ...v }: Partial<Policy> & { expires?: boolean }) => void save(part, { ...v, ...(expires === undefined ? {} : { passwordExpiryDays: expires ? passwordExpiryDays : null }) })}>
         {rows}
-        {data.canEdit && <Button type="primary" htmlType="submit" loading={saving === part}>Save</Button>}
+        {data.canEdit && <Foot cancel={() => again(part)} saving={saving === part} />}
       </Form>
     </Section>
   );
@@ -109,7 +115,7 @@ function HoursCard({ hours, roles, canEdit, saving, save, cancel }: { cancel: ()
   const set = (i: number, value: Range) => setDays(days.map((d, n) => (n === i ? value : d)));
   const wrong = mode !== 'off' && days.some((d) => d && (!d.from || !d.to || d.from === d.to));
   return (
-    <Section title="Access hours" cancel={canEdit ? cancel : undefined}>
+    <Section title="Access hours" ownFoot>
       <Form disabled={!canEdit} onFinish={() => save(mode === 'off' ? null : { mode, days, exemptRoles, exemptUsers })}>
         <SetRow wide label="Outside these hours"><Radio.Group optionType="button" buttonStyle="solid" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: 'off', label: 'No limit' }, { value: 'reason', label: 'Ask for a reason' }, { value: 'block', label: 'No access' }]} /></SetRow>
         {mode !== 'off' && <>
@@ -119,7 +125,7 @@ function HoursCard({ hours, roles, canEdit, saving, save, cancel }: { cancel: ()
           <SetRow wide label="Roles with no limit" help="Administrators never have a limit."><Select aria-label="Roles with no limit" mode="multiple" className="ss-full" value={exemptRoles} onChange={setRoles} placeholder="None" showSearch={{ optionFilterProp: 'label' }} options={roles.filter((r) => !r.admin).map((r) => ({ value: r.id, label: r.name }))} /></SetRow>
           <SetRow wide label="Users with no limit"><UserInput multiple value={exemptUsers} onChange={(v) => setUsers((v as string[] | null) ?? [])} /></SetRow>
         </>}
-        {canEdit && <Button type="primary" htmlType="submit" loading={saving} disabled={wrong}>Save</Button>}
+        {canEdit && <Foot cancel={cancel} saving={saving} wrong={wrong} />}
       </Form>
     </Section>
   );

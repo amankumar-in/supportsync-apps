@@ -102,8 +102,8 @@ function HistoryTab() {
             { title: 'Outcome', key: 'o', render: (_, e) => <>{outcomeTag(e)}{e.outcome === 'failed' && e.detail && <div className="l-quiet l-small">{e.detail}</div>}</> },
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'Method', key: 'm', render: (_, e) => methodWords(e) },
-            { title: 'Location', key: 'p', render: (_, e) => e.place ?? 'Not known' },
-            { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) || 'Not known' },
+            ...(data?.events.some((e) => e.place) ? [{ title: 'Location', key: 'p', render: (_: unknown, e: SignIn) => e.place ?? 'Not known' }] : []),
+            ...(data?.events.some((e) => e.ip) ? [{ title: 'IP address', key: 'ip', render: (_: unknown, e: SignIn) => formatIp(e.ip) || 'Not known' }] : []),
             { title: 'Device', key: 'd', render: (_, e) => device(e.user_agent) },
           ]} />
         </div>
@@ -116,7 +116,7 @@ interface AfterHours { id: string; user_name: string | null; at: string; until: 
 function AfterHoursTab() {
   const { data, isPending, error } = useQuery({ queryKey: ['admin', 'after-hours'], queryFn: () => act<{ uses: AfterHours[] }>('list_after_hours_access', {}) });
   if (error) return <Alert type="error" showIcon title="Could not load after-hours access." />;
-  if (data && data.uses.length === 0) return <Nothing title="No after-hours access">When access hours under Policy ask for a reason, each use outside them is listed here with who, when and why.</Nothing>;
+  if (data && data.uses.length === 0) return <Nothing sign="clock" title="No after-hours access" action={<Link to="/admin/security">Open Policy</Link>}>When access hours under Policy ask for a reason, each use outside them is listed here with who, when and why.</Nothing>;
   return (
     <div className="ss-list ss-list-embedded">
       <DataTable className="pg-rows" opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([

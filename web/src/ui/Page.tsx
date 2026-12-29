@@ -126,7 +126,7 @@ export function Side({ title, extra, children }: { title: ReactNode; extra?: Rea
 const FIXED = ':disabled, [aria-disabled="true"], .ant-select-disabled, .ant-radio-wrapper-disabled, .ant-radio-button-wrapper-disabled, .ant-checkbox-wrapper-disabled, .ant-segmented-disabled, .ant-input-number-disabled, .ant-picker-disabled, .ant-slider-disabled, .ant-upload-disabled';
 const CONTROLS = 'input, textarea, button, [role="switch"], .ant-select, .ant-radio-wrapper, .ant-radio-button-wrapper, .ant-checkbox-wrapper, .ant-segmented, .ant-input-number, .ant-picker, .ant-slider, .ant-upload';
 /** A section of the page: a heading over a line. */
-export function Section({ title, count, extra, children, className, edits, cancel }: { title: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string; /** A group of settings: see `ui/reading.tsx`. Inside `GroupsEdit` every section is one unless it says `false`. */ edits?: boolean; /** The group has its own Save: the way out of editing is then Cancel, which puts back what was there. */ cancel?: () => void }) {
+export function Section({ title, count, extra, children, className, edits, ownFoot }: { title: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string; /** A group of settings: see `ui/reading.tsx`. Inside `GroupsEdit` every section is one unless it says `false`. */ edits?: boolean; /** The group ends in its own Cancel beside Save, so its head offers no second way out. */ ownFoot?: boolean }) {
   const all = useContext(GroupsEdit); const [editing, setEditing] = useState(false); const group = edits ?? all; const reading = group && !editing;
   // While the group is read, its controls cannot be pressed or reached with Tab; links in it stay links. A control that
   // arrives later (a row that loads) is caught at the next drawing.
@@ -142,7 +142,7 @@ export function Section({ title, count, extra, children, className, edits, cance
   }, [reading]);
   return (
     <section className={['pg-section', group && 'pg-group', reading && 'is-read', className].filter(Boolean).join(' ')}>
-      <header><h2>{title}{count !== undefined && <Count n={count} />}</h2>{extra}{group && (any || editing) && <Button type="link" size="small" aria-label={typeof title === 'string' ? `${editing ? (cancel ? 'Cancel editing' : 'Done editing') : 'Edit'}: ${title}` : undefined} aria-pressed={editing} onClick={() => { setEditing(!editing); if (editing) cancel?.(); }}>{editing ? (cancel ? 'Cancel' : 'Done') : 'Edit'}</Button>}</header>
+      <header><h2>{title}{count !== undefined && <Count n={count} />}</h2>{extra}{group && (any || editing) && !(editing && ownFoot) && <Button type="link" size="small" aria-label={typeof title === 'string' ? `${editing ? 'Done editing' : 'Edit'}: ${title}` : undefined} aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit'}</Button>}</header>
       {group ? <div ref={body} className={reading ? 'pg-reads' : undefined}><Reading value={reading}>{children}</Reading></div> : children}
     </section>
   );

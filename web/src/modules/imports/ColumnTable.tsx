@@ -40,7 +40,7 @@ export function ColumnTable({ columns, fields, options, rows, busy, readOnly, re
     return <Button type="link" className="im-values" icon={shown ? <Icon name="down" /> : <Icon name="right" />} onClick={() => setOpen((o) => [...o.filter((x) => x !== c.column && x !== `-${c.column}`), shown ? `-${c.column}` : c.column])}>{left ? <Tag tone="warn">{left} to match</Tag> : `${c.words.length} matched`}</Button>;
   };
   return (
-    <DataTable<MatchColumn> rowKey="column" size="middle" pagination={false} loading={busy} opens={null} dataSource={columns} expandable={{ showExpandColumn: false, expandedRowKeys: columns.filter(isShown).map((c) => c.column), expandedRowRender: words }} columns={[
+    <DataTable<MatchColumn> rowKey="column" size="middle" pagination={false} loading={busy} opens={null} showHeader={wide} dataSource={columns} expandable={{ showExpandColumn: false, expandedRowKeys: columns.filter(isShown).map((c) => c.column), expandedRowRender: words }} columns={[
       { title: 'Column', render: (_, c) => <><strong>{c.column}</strong><div className="im-sample">{c.samples.join(', ') || 'Empty'}</div>{!wide && <div className="im-stack">{fieldOf(c)}{formatOf(c)}</div>}</> },
       ...(wide ? [{ title: '', width: 32, render: () => <Icon name="next" className="im-arrow" /> }, { title: 'Field', width: 300, render: (_: unknown, c: MatchColumn) => fieldOf(c) }, { title: 'Format and values', width: 300, render: (_: unknown, c: MatchColumn) => formatOf(c) }] : []),
       { title: 'Filled', align: 'right', width: 90, responsive: ['md'], render: (_, c) => <Tooltip title={`${c.distinct} different`}>{rows ? `${Math.round((100 * c.filled) / rows)}%` : ''}</Tooltip> },

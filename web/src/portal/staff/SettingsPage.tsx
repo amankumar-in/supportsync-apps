@@ -34,15 +34,14 @@ export function MemberAppSettingsPage() {
       views={[{ key: 'see', label: 'What members see' }, { key: 'notes', label: 'Notes and scores' }, { key: 'todo', label: 'To-dos and check-in' }, { key: 'words', label: 'Messages and notices' }, { key: 'sign', label: 'Sign-in and safety' }, { key: 'helpers', label: 'Family and helpers' }]}
       notice={<Notice of={data.spanish.waiting ? [{ tone: 'warn' as const, title: 'Spanish text pending approval', why: `Members who read Spanish see the standard text until a second person approves yours${data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.`, action: data.spanish.mine ? undefined : <Button data-saves loading={busy} onClick={() => void approve()}>Approve Spanish text</Button> }] : []} />}>
       {/* A div of its own: a form that stands on the page by itself is drawn as one card, and each part here has its own. */}
-      <div><Form form={form} layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
+      <div><Form form={form} layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, note_delay_days: data.settings.note_delay_days ?? 0, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
         {([
           { key: 'see', children: <>
           <Section title="Sections">
-          <p className="l-quiet"><>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</></p>
           <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="l-grid l-g8" options={data.parts.filter((p) => !p.note).map(({ value, label }) => ({ value, label }))} /></Form.Item>
           </Section>
           <Section title="Section names">
-          <DataTable opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.parts.filter((x) => !x.note)} cards={['English name', 'Spanish name']} columns={[
+          <DataTable className="pa-table" opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.parts.filter((x) => !x.note)} cards={['English name', 'Spanish name']} columns={[
             { title: 'Section', render: (_, p) => <strong>{p.label}</strong> },
             { title: 'English name', render: (_, p) => <Form.Item name={['labels', p.value, 'en']} noStyle><Input maxLength={30} aria-label={`${p.label}, English name`} placeholder="Standard name" /></Form.Item> },
             { title: 'Spanish name', render: (_, p) => <Form.Item name={['labels', p.value, 'es']} noStyle><Input maxLength={30} lang="es" aria-label={`${p.label}, Spanish name`} placeholder="Standard name" /></Form.Item> },
@@ -60,7 +59,7 @@ export function MemberAppSettingsPage() {
           { key: 'notes', children: <>
           <Section title="Notes">
           <Form.Item name="show_notes" valuePropName="checked"><Checkbox>Members can read signed notes</Checkbox></Form.Item>
-          <Form.Item name="notes_off_types" label="Hidden note types" extra="A clinician can hide a single note from that note."><Select mode="multiple" placeholder="None hidden" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
+          <Form.Item name="notes_off_types" label="Hidden note types" extra="A clinician can also hide one note from the note itself."><Select mode="multiple" placeholder="None hidden" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
           <Form.Item name="notes_off_programs" label="Hidden notes by program"><Select mode="multiple" placeholder="None hidden" showSearch optionFilterProp="label" options={data.programs} /></Form.Item>
           <Form.Item name="note_delay_days" label="Delay after signing" extra="0 = immediately."><InputNumber min={0} max={30} precision={0} suffix="days" placeholder="0" /></Form.Item>
           <details className="ps-why"><summary>Delay by note type</summary>
@@ -69,7 +68,7 @@ export function MemberAppSettingsPage() {
           <details className="ps-why"><summary>Delay by program</summary>
             {data.programs.map((x) => <Form.Item key={x.value} name={['note_delay_programs', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} placeholder="Same" /></Form.Item>)}
           </details>
-          <Form.Item name="notes_off_reason" label="Reason for hiding or delaying notes" extra="Required if any notes are hidden or delayed."><Input maxLength={500} /></Form.Item>
+          <Form.Item className="ss-gap-top" name="notes_off_reason" label="Reason for hiding or delaying notes" extra="Required if any notes are hidden or delayed."><Input maxLength={500} /></Form.Item>
           </Section>
           <Section title="Scores members see">
           <Form.List name="score_forms">
@@ -90,10 +89,10 @@ export function MemberAppSettingsPage() {
           { key: 'todo', children: <>
           <Section title="To-dos">
           <Form.Item name="todo_templates_only" valuePropName="checked"><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
-          <p>Edit templates in Message templates.</p>
+          <p>Without a number of days, a to-do has no due date. <Link to="/messages/templates?tab=todo">Edit templates</Link></p>
           {data.templates.length > 0 && <DataTable className="pa-table" opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.templates} cards={['Due in', 'Roles']} columns={[
             { title: 'Template', render: (_, x) => <strong>{x.label}</strong> },
-            { title: 'Due in', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'due_days']} noStyle><InputNumber min={1} max={365} suffix="days" placeholder="No date" aria-label={`${x.label}: due in days`} /></Form.Item> },
+            { title: 'Due in', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'due_days']} noStyle><InputNumber min={1} max={365} suffix="days" aria-label={`${x.label}: due in days`} /></Form.Item> },
             { title: 'Roles', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'roles']} noStyle><Select className="ss-full" mode="multiple" placeholder="Every role" optionFilterProp="label" options={data.roles} aria-label={`${x.label}: roles that may send it`} /></Form.Item> },
           ]} />}
           </Section>
@@ -140,6 +139,7 @@ export function MemberAppSettingsPage() {
           </> },
           { key: 'helpers', children: <>
           <Section title="Family and helper access">
+          <p className="l-quiet"><>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</></p>
           <Form.Item name="two_people" valuePropName="checked" extra="A second person approves each helper’s access. Without this, one person may do both while nobody else who can approve is on duty. The audit log says so."><Checkbox>Always wait for the second person</Checkbox></Form.Item>
           <Form.Item name="grant_reminder_days" label={unsure('Remind staff before access ends')} rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
           <div className="pa-two">

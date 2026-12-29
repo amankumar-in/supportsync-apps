@@ -50,3 +50,4 @@
   .im-actions { position: static; flex-wrap: wrap; }
   .im-missing { flex-basis: 100%; order: -1; text-align: left; }
 }
+@media (max-width: 600px) { .im-bar > .ss-toolbar-spacer { display: none; } .im-bar > .ant-btn { padding-inline: 0; } }

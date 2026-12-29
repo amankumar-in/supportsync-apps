@@ -17,7 +17,7 @@ import { RunsTab } from './RunsTab';
 import { SetupTab } from './SetupTab';
 import { SignOffTab } from './SignOffTab';
 import '../../styles/imports.css';
-import { Head, Nothing, Page, Stages, Status as Tag } from '../../ui/Page';
+import { Head, Page, Stages, Status as Tag } from '../../ui/Page';
 
 export function MigrationPage() {
   const { id = '' } = useParams();const { can } = useMeta(); const { step, problem } = useMigration(id); const [params, setParams] = useSearchParams();
@@ -35,9 +35,9 @@ export function MigrationPage() {
       <Head back={{ to: '/migrations', label: 'Prior system migration' }} title={p.name} status={p.kind === 'fictional' ? <Tag tone="none">Fictional data</Tag> : undefined} about={[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')} />
       <section className="pg-sheet">
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
+      {!v.inside && <Alert type="warning" showIcon className="ss-gap-bottom" title="You cannot open its files yet" description="The privacy approver grants access to the staging area." />}
       <Stages label="Stage" at={p.stage === 'closed' ? v.stages.length : Math.max(0, place)} items={v.stages.map((s) => ({ key: s.key, label: s.label, onPick: lead && s.key !== p.stage && v.stage_choices.includes(s.key) ? () => void step('set_migration_stage', { stage: s.key }) : undefined }))} />
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} />
-      {!v.inside && <Nothing title="You’re not assigned to this migration">The privacy approver grants access to the staging area.</Nothing>}
       </section>
     </Page>
   );

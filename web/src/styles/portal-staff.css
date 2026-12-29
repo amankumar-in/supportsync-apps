@@ -32,3 +32,11 @@
 .pa-pair { display: grid; grid-template-columns: var(--ss-cols-fit-l); gap: 0 var(--ss-16); }
 .pa-table .ant-select { min-width: 16em; }
 .pa-table .ss-number { width: var(--ss-w-140); }
+
+/* On a phone a row is a short form: the name of the thing, then each box under its own name, all as wide as the card. */
+@media (max-width: 600px) {
+  .pa-table.ss-stack tbody > tr > td[data-place='value'][data-label] { display: block; flex-basis: 100%; }
+  .pa-table.ss-stack tbody > tr > td[data-place='value']::before { display: block; }
+  .pa-table .ant-input, .pa-table .ant-select, .pa-table .ss-number { width: 100%; min-width: 0; }
+  .pa-table.ss-stack tbody > tr > td[data-place='value'][data-label] > * { margin-inline-start: 0; }
+}
