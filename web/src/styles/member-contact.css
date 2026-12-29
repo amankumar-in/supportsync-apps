@@ -44,16 +44,9 @@
   .mc-row { gap: var(--ss-12); }
 }
 
-/* The rows of these places have buttons of their own. On a phone a button in words takes the line under the row, and so does a state; the dots stay at the end of it. */
-@media (max-width: 600px) {
-  .mc-place .cd-row { flex-wrap: wrap; }
-  .mc-place .cd-row-words { flex: 1 1 0; }
-  .mc-place .cd-row-end:has(.pg-tag) { order: 3; flex: 0 0 100%; max-width: none; box-sizing: border-box; padding-inline-start: var(--ss-48); text-align: start; }
-}
-
 /* Calls and contacts. */
 .mc-place .cd-row-words > small { min-width: 0; }
-.mc-place .cd-row-words > small > span { display: block; }
+.mc-place .cd-row-words > small > span:not(.ss-nowrap) { display: block; }
 .mc-place .cd-row-words > small > .mc-said, .mc-said { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ss-ink); }
 .mc-off { color: var(--ant-color-text-secondary); text-decoration: line-through; }
 .mc-words { margin: 0; padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-coral-tint); color: var(--ss-ink); font-size: var(--ss-text-section); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -101,6 +101,10 @@
   .nt:not(.is-inside) > .pg-head { flex-wrap: nowrap; padding-inline-end: 0; }
   .nt:not(.is-inside) > .pg-head > .pg-head-main { flex: 1 1 0; min-width: 0; }
   .nt:not(.is-inside) > .pg-head > .pg-actions { flex: none; width: auto; align-self: flex-start; }
+  /* A group's name and time need the whole width: its button stands under them. */
+  .nt:has(> .nt-group) > .pg-head.pg-head { position: relative; flex-wrap: wrap; }
+  .nt:has(> .nt-group) > .pg-head.pg-head > .pg-head-main { flex: 1 1 100%; }
+  .nt:has(> .nt-group) > .pg-head h1 { padding-inline-end: var(--ss-touch); }
   .nt:not(.is-inside) > .pg-head .pg-who .mb-card-open { display: none; }
   .nt:not(.is-inside) > .pg-head .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-8); }
   .nt:not(.is-inside) > .pg-head .pg-who .pg-who { display: contents; }

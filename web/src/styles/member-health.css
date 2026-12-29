@@ -8,6 +8,7 @@
 .mhl-none { margin: 0; padding: var(--ss-8) 0; color: var(--ant-color-text-secondary); }
 .mhl-more { margin: var(--ss-8) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .mhl-more.is-first { margin: 0; }
+.mhl-only ul { margin: var(--ss-4) 0 0; padding-inline-start: var(--ss-20); }
 .mhl-bad { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .mhl-unit { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }
 .mhl-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }

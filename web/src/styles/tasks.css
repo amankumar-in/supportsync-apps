@@ -289,7 +289,7 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
 .tk-face { display: grid; place-items: center; } .tk-mark { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); } .tk-mark.is-warm { background: var(--ss-coral-tint); color: var(--ss-coral-text); }
 .tk-who { color: var(--ss-ink); }
 /* The day with, under it, how late it is: plain red words, so that the task stays the loudest thing in its row. */
-.tk-day { display: grid; justify-items: end; } .tk-day > small { padding-inline: var(--ss-4); color: var(--ss-bad); font-size: var(--ss-text-small); }
+.tk-day { display: grid; justify-items: end; } .tk-day .tk-due.ant-picker input { text-align: end; } .tk-day > small { padding-inline: var(--ss-4); color: var(--ss-bad); font-size: var(--ss-text-small); }
 .tk-card-who { display: inline-flex; align-items: center; gap: var(--ss-8); }
 @media (min-width: 601px) {
   .tk-page .tk-row-my { grid-template-columns: var(--ss-cols-work); gap: var(--ss-12); min-height: 64px; }

@@ -70,7 +70,7 @@
 .plc.is-one .plc-page .pg-notice:is(.is-warn, .is-info) { background: var(--ss-surface-sunken); }
 /* Rows without lines between them: their distance tells them apart. */
 .plc.is-one :is(.cd-rows, .cd-path) > li + li::before { content: none; }
-.plc.is-one .cd-row { gap: var(--ss-16); min-height: var(--ss-48); }
+.plc.is-one .cd-row { --cd-gap: var(--ss-16); gap: var(--ss-16); min-height: var(--ss-48); }
 .plc.is-one .cd-row-words > b { font-weight: var(--ss-weight-medium); }
 .plc.is-one .cd-path > li.is-now { background: none; }
 .plc.is-one .cd-path > li.is-now > .cd-row:hover { background: var(--ss-hover); }

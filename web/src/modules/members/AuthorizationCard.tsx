@@ -55,7 +55,7 @@ function Standing({ a, called }: { a: RecordRow; called: string }) {
   const warnings: RowItem[] = u ? [
     ...(u.coverage_ended_on ? [{ key: 'coverage', icon: 'warning' as const, tone: 'none' as const, title: `The coverage behind it ended ${formatDate(u.coverage_ended_on)}`, note: `Check what covers ${called} now`, to: memberAddress(String(a.member_id), 'coverage') }] : []),
     ...u.overlaps.map((o) => ({ key: o.id, icon: 'warning' as const, tone: 'none' as const, title: `Overlaps with ${o.number} for the same service`, to: `/o/authorization/${o.id}` })),
-    ...(u.flags.length ? [{ key: 'flags', icon: 'link' as const, tone: 'none' as const, title: `${count(u.flags.length, 'service')} without an authorization could go on this one`, note: 'Open it to link them', to: page }] : []),
+    ...(u.flags.length ? [{ key: 'flags', icon: 'link' as const, tone: 'none' as const, title: `${count(u.flags.length, 'service')} without an authorization could go on this one`, note: `Open it to link ${u.flags.length === 1 ? 'it' : 'them'}`, to: page }] : []),
   ] : [];
   const behind = u && [u.services.length > 0 && `${count(u.services.length, 'service')} counted`, u.visits.length > 0 && `${count(u.visits.length, 'visit')} booked on it`].filter(Boolean).join(', ');
   return (
@@ -71,7 +71,7 @@ function Standing({ a, called }: { a: RecordRow; called: string }) {
         ['Health plan', String(a._labels?.payer_id ?? 'Not named')], [given ? 'Plan number' : 'Confirmation', String((given ? a.plan_reference : a.request_reference ?? a.plan_reference) ?? 'Not recorded')], Boolean(code) && ['Service code', code],
       ]} />
       {q.error && <p className="mm-line">What is left could not be loaded. <button type="button" className="mm-link" onClick={() => void q.refetch()}>Try again</button></p>}
-      <Rows label="About this authorization" items={[...warnings, { key: 'page', title: String(a.number), note: behind ? `${behind}, and every step` : 'Every step and version', to: page }]} />
+      <Rows label="About this authorization" items={[...warnings, { key: 'page', title: `Everything about ${String(a.number)}`, note: behind || 'Steps and versions', to: page }]} />
     </>
   );
 }

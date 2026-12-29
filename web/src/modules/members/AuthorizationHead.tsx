@@ -65,7 +65,7 @@ export function AuthorizationFacts({ a, called }: { a: RecordRow; called: string
   ];
   const limits = u && [u.limits.day !== null && `${u.limits.day} a day`, u.limits.week !== null && `${u.limits.week} a week`, u.limits.month !== null && `${u.limits.month} a month`, u.limits.amount !== null && `${formatMoney(u.limits.amount)} in all`].filter(Boolean).join(', '); const early = u?.runs_out && a.end_date && u.runs_out < String(a.end_date).slice(0, 10) && u.state !== 'used_up' ? u.runs_out : null;
   const lines: RowItem[] = u ? [
-    ...(u.flags.length ? [{ key: 'flags', icon: 'link' as const, tone: 'warn' as const, title: `${n(u.flags.length, 'service')} without an authorization could go on this one`, note: 'Open it to link them.', to: `/o/authorization/${a.id}` }] : []),
+    ...(u.flags.length ? [{ key: 'flags', icon: 'link' as const, tone: 'warn' as const, title: `${n(u.flags.length, 'service')} without an authorization could go on this one`, note: `Open it to link ${u.flags.length === 1 ? 'it' : 'them'}.`, to: `/o/authorization/${a.id}` }] : []),
     ...(u.services.length ? [{ key: 'used', icon: 'billing' as const, tone: 'none' as const, title: `${n(u.services.length, 'service')} counted`, onClick: () => setList('used') }] : []), ...(u.visits.length ? [{ key: 'booked', icon: 'calendar' as const, tone: 'none' as const, title: `${n(u.visits.length, 'visit')} booked on it`, onClick: () => setList('booked') }] : []),
     { key: 'page', icon: 'seal', tone: 'none', title: String(a.number), note: 'Every step, version and detail', to: `/o/authorization/${a.id}` },
   ] : [];

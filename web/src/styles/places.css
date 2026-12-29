@@ -129,6 +129,7 @@
   .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) { min-height: 0; justify-content: space-between; }
   .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) > h2 { position: static; width: auto; height: auto; clip-path: none; font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:not(:empty) { width: auto; margin: 0; padding: 0; background: none; flex-wrap: wrap; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:has(> .ant-btn-icon-only) { gap: 0; }
 }
 /* On a phone the line about a note or a plan has the whole width, under its title and the buttons. */
 @media (max-width: 600px) { .pp-head:has(.pp-about):has(.pp-do) { display: grid; grid-template-columns: var(--ss-cols-text-end); } .pp-head:has(.pp-about):has(.pp-do) > div:first-child { display: contents; } .pp-head:has(.pp-do) .pp-about { grid-row: 2; grid-column: 1 / -1; margin-top: 0; } }

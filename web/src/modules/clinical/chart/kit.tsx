@@ -2,11 +2,12 @@
 // drop-down list, how a person is called, and what is read again after a change.
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { Rows, type RowItem } from '../../../ui/Cards';
 import { Status, type Tone } from '../../../ui/Page';
+import { whole } from '../../../ui/whole';
 import { useRefreshClinical } from '../api';
 import '../../../styles/member-health.css';
 
@@ -42,7 +43,7 @@ export const ADHERENCE: Record<string, string> = { no: 'Not taking it', sometime
 export const stayWord = (type: unknown) => (type === 'ed_visit' ? 'emergency visit' : ['hospital_admission', 'psychiatric_admission'].includes(String(type)) ? 'hospital stay' : 'stay');
 
 /** A line of facts, without the empty ones. */
-export const line = (...parts: unknown[]): ReactNode => { const said = parts.filter((p) => p !== null && p !== undefined && p !== false && p !== '') as ReactNode[]; return said.length ? said.map((p, i) => <span key={i}>{i > 0 && ' · '}{p}</span>) : undefined; };
+export const line = (...parts: unknown[]): ReactNode => { const said = parts.filter((p) => p !== null && p !== undefined && p !== false && p !== '') as ReactNode[]; return said.length ? said.map((p, i) => <Fragment key={i}><span>{whole(p)}</span>{i < said.length - 1 && '\u00a0· '}</Fragment>) : undefined; };
 
 /** After a change: the chart, the lists that show the same rows, the orders, and the word beside the name of the place. */
 export function useHealthChanged() {

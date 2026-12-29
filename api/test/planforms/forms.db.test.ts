@@ -227,7 +227,7 @@ describe.skipIf(!filesFor('plan forms', [path.join(blanks, 'REF-ADULT.pdf'), pat
     });
     it('leaves the boxes blank while the authority is unchecked, and the one task closes once it is checked', async () => {
       const c = await child(); const parent = await kin(c.member, { authority_verified_on: null }); const id = await start(c);
-      const v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/has not been checked/) });
+      const v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/has not been checked/), fix: { label: 'Open family and helpers', path: `/o/member/${c.member}?tab=relationships` } });
       expect(await tasks(c.member)).toMatchObject([{ subject: `Check the authority of Zzpat Parent to act for ${c.name}` }]);
       await db.query(`update o_member_contact set authority_verified_on = '2026-01-02' where id = $1`, [parent.id]); await forms.save(intake, id, { text: {} });
       expect(texts(await forms.view(intake, id))[0]).toBe('Zzpat Parent'); expect((await tasks(c.member)).every((t) => ['done', 'completed', 'cancelled'].includes(t.status))).toBe(true);
@@ -235,7 +235,7 @@ describe.skipIf(!filesFor('plan forms', [path.join(blanks, 'REF-ADULT.pdf'), pat
     it('never names a parent for care a minor agreed to alone, on any form that has such a box', async () => {
       const c = await child(); await kin(c.member); await kin(c.member, { first_name: 'Zzcara', is_guardian: false, may_sign: false, is_primary_contact: true, may_discuss: true }); const id = await start(c);
       await db.query(`update o_member set is_minor_consent = true where id = $1`, [c.member]);
-      const v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/agreed to this care alone/) });
+      const v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/agreed to this care alone/), fix: { label: 'Open family and helpers', path: `/o/member/${c.member}?tab=relationships` } });
       const subject = await facts.loadSubject(intake, { referralId: String(c.referral.id) });
       for (const [path, fact] of Object.entries(subject.facts)) if (/^(representative|caregiver)\./.test(path)) expect(fact.ok, path).toBe(false);
       const asks = maps.formSet('cencal_ecm')!.forms.filter((f) => f.controls.some((x) => x.source?.startsWith('representative.'))); expect(asks.length).toBeGreaterThan(3);
@@ -244,11 +244,11 @@ describe.skipIf(!filesFor('plan forms', [path.join(blanks, 'REF-ADULT.pdf'), pat
     it('names nobody under a safety hold or once the authority ended, and says why', async () => {
       const c = await child(); const parent = await kin(c.member); const id = await start(c);
       await db.query(`update o_member set safety_hold = true where id = $1`, [c.member]);
-      let v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/safety hold/i) });
+      let v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/safety hold/i), fix: { label: 'Open family and helpers', path: `/o/member/${c.member}?tab=relationships` } });
       await db.query(`update o_member set safety_hold = false where id = $1`, [c.member]);
       for (const ended of [`valid_until = '2026-02-01'`, `valid_until = null, revoked_on = '2026-02-01'`]) {
         await db.query(`update o_member_contact set ${ended} where id = $1`, [parent.id]);
-        v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/has ended/) });
+        v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/has ended/), fix: { label: 'Open family and helpers', path: `/o/member/${c.member}?tab=relationships` } });
       }
     });
     it('stops a finalized form that names someone who may not be named any more', async () => {

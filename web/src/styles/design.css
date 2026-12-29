@@ -1079,6 +1079,9 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-facts { display: grid; margin: 0; }
 .pg-facts > div { display: grid; grid-template-columns: var(--ss-cols-two-three); gap: var(--ss-12); padding: 5px 0; }
 .pg-facts dt { color: var(--ant-color-text-tertiary); }
+/* A value that opens a choice stands on the line of its label and at the edge of the other values. */
+.pg-facts > div:has(> dd > .pl-chip) { align-items: baseline; }
+.pg-facts dd > .pl-chip { margin-inline-start: calc(var(--ss-4) * -1); }
 .pg-facts dd small { display: block; font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 .pg-facts dd :is(.ant-tag, .ant-typography) { max-width: 100%; white-space: normal; }
 .pg-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: var(--ss-weight-medium); }
@@ -1138,6 +1141,7 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
   .pg-lead-do > .ant-btn-icon-only { flex: none; }
   .pg-lead-do > a > .ant-btn { width: 100%; }
   .pg-fold > button b { width: auto; }
+  .pg-fold > button span:not(.ss-icon) { padding-block: var(--ss-8); white-space: normal; }
   .pg-stages { gap: var(--ss-4); padding-bottom: 28px; position: relative; }
   .pg-stages li::before { inset: 0 0 auto; height: 4px; border-radius: 2px; }
   .pg-stages li:last-child::before { display: block; }
@@ -2483,3 +2487,6 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss
   :root .cr-do.is-task > .cr-call.ant-btn, :root .cr-do.is-task > .ant-btn-primary { background: var(--ss-ink); }
   :root .cr-do.is-task > .cr-wrong.ant-btn { background: none; }
 }
+
+/* The day of a task and how late it is end at the same edge. */
+:root .tk-day .tk-due.ant-picker.ant-picker { padding-inline: var(--ss-4); }

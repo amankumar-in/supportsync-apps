@@ -7,6 +7,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { Panel } from '../../ui/Page';
+import { whole } from '../../ui/whole';
 import { ConfidentialAddressActions } from './ConfidentialAddress';
 import { formatClockTime, holdWays } from './Head';
 import { useSpeaks } from './Top';
@@ -14,7 +15,7 @@ import { useSpeaks } from './Top';
 export type Fact = [string, ReactNode, ReactNode?, 'is-late'?];
 /** Label and value on one line, a small line under the value. */
 export const FactList = ({ of }: { of: Array<Fact | false | null | undefined> }) => (
-  <dl className="pg-facts mp-facts">{of.filter((f): f is Fact => Boolean(f)).map(([label, value, note, look]) => <div key={label}><dt>{label}</dt><dd className={look}>{value}{note && <small>{note}</small>}</dd></div>)}</dl>
+  <dl className="pg-facts mp-facts">{of.filter((f): f is Fact => Boolean(f)).map(([label, value, note, look]) => <div key={label}><dt>{label}</dt><dd className={look}>{whole(value)}{note && <small>{whole(note)}</small>}</dd></div>)}</dl>
 );
 const NONE = <span className="mp-none">Not asked yet</span>;
 const and = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0]);

@@ -225,12 +225,13 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   /* One short step stands beside the words, at the right. */
 .pg-cards .cd-band :is(a, button):focus-visible { outline-color: var(--ss-focus); }
   .pg-cards .cd-finished .cd-band.is-calm { margin-inline: 0; border-radius: var(--ss-radius-card); }
-  /* A tag at the end of a row would squeeze the words beside it: it stands under them. */
-  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) { display: grid; grid-template-columns: var(--ss-cols-sign-text-end); gap: var(--ss-4) var(--ss-12); }
-  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > :is(.cd-mark, .cd-leaf, .ss-face, .cd-step-mark) { grid-row: 1 / span 2; align-self: start; }
-  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-row-words { grid-column: 2; }
-  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-row-end { grid-area: 2 / 2; max-width: none; text-align: start; }
-  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-go { grid-area: 1 / 3 / span 2; }
+  /* A state at the end of a row would squeeze the words beside it: it stands right under them, at their left edge, also in a row without a sign. */
+  :is(.cd-rows, .cd-path) > li > .cd-row.cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-2) var(--cd-gap, var(--ss-12)); align-content: center; }
+  :is(.cd-rows, .cd-path) > li > .cd-row.cd-row:not(:is(.mo, .mpn-left) *):has(> :is(.cd-mark, .cd-leaf, .ss-face, .cd-step-mark, .cd-sign)):has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) { grid-template-columns: var(--ss-cols-sign-text-end); }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > :is(.cd-mark, .cd-leaf, .ss-face, .cd-step-mark, .cd-sign) { grid-area: 1 / 1 / span 2; align-self: start; }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-row-words { grid-area: 1 / -3; }
+  .cd-row.cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-row-end { grid-area: 2 / -3; max-width: none; padding: 0; text-align: start; }
+  .cd-row:has(> .cd-row-end.is-late, > .cd-row-end .pg-tag) > .cd-go { grid-area: 1 / -2 / span 2; }
   .cd-chips { overflow-x: auto; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); padding-block: var(--ss-2); scrollbar-width: none; }
   .cd-chips::-webkit-scrollbar { display: none; }
   .cd-chips ul { flex: none; flex-wrap: nowrap; }
@@ -266,15 +267,20 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-menu p { margin: 0; grid-column: 1 / -1; color: var(--ant-color-text-secondary); }
 @media (max-width: 900px) { .cd-menu { width: 100%; } .cd-menu li > :is(a, button) { min-height: var(--ss-48); } }
 @media (max-width: 600px) { .cd-menu-groups { grid-template-columns: var(--ss-cols-one); } }
-/* On a phone one short button stays at the end of its row; what does not fit there goes under the words, to the same end. Only a menu of dots never moves. */
+/* On a phone the button of a row stays at the end of its row, beside the words, and the dots after it. What stood at the end goes under the words. Only two buttons in words, or one
+   that would leave the words too little room, take a line of their own, at the left edge of the words. */
 @media (max-width: 600px) {
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; row-gap: 0; }
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex: 1 1 17rem; }
-  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
-  /* Under words that end in a tag, the button shares the line of the tag. */
-  .mpn-left .cd-rows.cd-rows > li.has-acts.has-acts:has(> .cd-row-acts > :only-child) { flex-wrap: nowrap; }
-  .mpn-left .cd-rows.cd-rows > li.has-acts.has-acts:has(> .cd-row-acts > :only-child) > .cd-row { flex: 1 1 0; }
-  .cd-rows > li.has-acts:has(> .cd-row .cd-row-end > .pg-tag):has(> .cd-row-acts > :only-child):not(:has(> .cd-row-acts .ant-btn-icon-only)) > .cd-row-acts { align-self: flex-end; margin-top: calc(var(--ss-touch) * -1); }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) { flex-wrap: wrap; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row { flex: 1000 1 11.5rem; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row:has(> .cd-row-end:not(.is-late)):not(:has(> .cd-row-end .pg-tag)) { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-2) var(--cd-gap, var(--ss-12)); align-content: center; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row:not(:is(.mo, .mpn-left) *):has(> :is(.cd-mark, .cd-leaf, .ss-face, .cd-sign)):has(> .cd-row-end:not(.is-late)):not(:has(> .cd-row-end .pg-tag)) { grid-template-columns: var(--ss-cols-sign-text); }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row > .cd-row-end:not(.is-late, :has(.pg-tag)) { grid-column: -2; max-width: none; text-align: start; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 1 0 auto; box-sizing: border-box; max-width: 100%; }
+  .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon)) > .cd-row { padding-inline-end: var(--ss-8); }
+  .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon)) > .cd-row-acts { padding-inline: var(--ss-12) var(--ss-4); }
+  /* On a line of their own they begin where the words begin: this grows only when the line is theirs alone. */
+  .cd-rows > li.has-acts:has(> .cd-row > .cd-sign):not(:is(.mo, .mpn-left) *) > .cd-row-acts::before { content: ''; flex: 1 1 0; max-width: calc(var(--ss-20) + var(--ss-16)); margin-inline-end: calc(var(--ss-4) * -1); }
+  .cd-rows > li.has-acts:has(> .cd-row > :is(.cd-mark, .cd-leaf, .ss-face)) > .cd-row-acts::before { content: ''; flex: 1 1 0; max-width: calc(var(--ss-face) + var(--ss-12)); margin-inline-end: calc(var(--ss-4) * -1); }
 }
 /* A head whose buttons stand in the bar is as high as its title. */
 @media (min-width: 601px) { .pg-cards:not(.rc-placed) > .pg-head:not(:has(> .pg-actions > *)) { min-height: 0; margin-bottom: var(--ss-20); } }

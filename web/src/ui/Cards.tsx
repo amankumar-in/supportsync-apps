@@ -6,6 +6,7 @@ import { createContext, useContext, useId, type MouseEvent, type ReactNode } fro
 import { Link } from 'react-router';
 import { Face } from './Face';
 import { Icon, type IconName } from './Icon';
+import { whole } from './whole';
 import '../styles/page-cards.css';
 
 /** How far something is: so many of so many, as a ring with the figure in it. `on` is for a colored ground. */
@@ -26,14 +27,14 @@ export function Band({ mark, title, children, actions, calm, id, over, to, foot,
   const own = useId(); const name = id ?? own; const quiet = useContext(Quiet);
   if (quiet) return (
     <section className={slim ? 'cd-now is-slim' : 'cd-now'} aria-labelledby={name}>
-      <div className="cd-now-words">{over && <small>{over}</small>}<h2 id={name}>{to ? <Link to={to}>{title}<Icon name="right" size={16} /></Link> : title}</h2>{children && <div>{children}</div>}{foot && <p>{foot}</p>}</div>
+      <div className="cd-now-words">{over && <small>{over}</small>}<h2 id={name}>{to ? <Link to={to}>{whole(title)}<Icon name="right" size={16} /></Link> : whole(title)}</h2>{children && <div>{whole(children)}</div>}{foot && <p>{foot}</p>}</div>
       {actions && <div className="cd-now-do">{actions}</div>}
     </section>
   );
   return (
     <section className={calm ? 'cd-band is-calm' : 'cd-band'} aria-labelledby={name}>
       {mark && <span className="cd-band-mark">{mark}</span>}
-      <div className="cd-band-words"><h2 id={name}>{title}</h2>{(over || children) && <div>{over && <>{over}. </>}{children}</div>}</div>
+      <div className="cd-band-words"><h2 id={name}>{whole(title)}</h2>{(over || children) && <div>{over && <>{over}. </>}{whole(children)}</div>}</div>
       {actions && <div className="cd-band-do">{actions}</div>}
     </section>
   );
@@ -61,8 +62,8 @@ function RowLine({ r }: { r: RowItem }) {
   const quiet = useContext(Quiet); const inside = (
     <>
       {r.day && !quiet ? <Leaf day={r.day} past={r.past} /> : r.face ? <Face name={r.face} /> : r.icon && <span className={quiet ? `cd-sign is-${r.tone ?? 'none'}` : `cd-mark is-${r.tone ?? 'coral'}`}><Icon name={r.icon} size={20} /></span>}
-      <span className="cd-row-words"><b>{r.title}</b>{r.note && <small>{r.note}</small>}</span>
-      {r.end !== undefined && r.end !== null && r.end !== false && <span className={r.late ? 'cd-row-end is-late' : 'cd-row-end'}>{r.end}</span>}
+      <span className="cd-row-words"><b>{whole(r.title)}</b>{r.note && <small>{whole(r.note)}</small>}</span>
+      {r.end !== undefined && r.end !== null && r.end !== false && <span className={r.late ? 'cd-row-end is-late' : 'cd-row-end'}>{whole(r.end)}</span>}
     </>
   );
   const opens = r.to || r.onClick; const arrow = opens && <Icon name="right" size={16} className="cd-go" />;

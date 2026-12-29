@@ -115,7 +115,7 @@ function GroupCard({ group: g, live, matched, busy, decide, onOpen, memberId }: 
         note: <>{line(i.detail, i.date && g.kind !== 'stay' ? (g.kind === 'appointment' ? formatDateTime(i.data.starts_at) : formatDate(i.date)) : null)}{matched && g.object && <span className="mhl-beside">{i.match ? <>In the chart: {[i.match.name, i.match.detail].filter(Boolean).join(', ')}{i.standing === 'different' && i.state === 'open' && <b>Differs: {i.differences.map((x) => labelOf(x.field).toLowerCase()).join(', ')}</b>}</> : i.order ? `Answers order ${i.order.number}` : i.state === 'open' ? 'Not in the chart' : null}</span>}</>,
         onClick: g.object ? () => onOpen(i) : undefined, actions: matched ? actions(i) : undefined,
       }))} /></div>
-      {g.only_here.length > 0 && <p className="mhl-more"><b>In the chart, not on this record:</b> {g.only_here.map((x) => x.name).join(', ')}</p>}
+      {g.only_here.length > 0 && <div className="mhl-more mhl-only"><b>In the chart, not on this record</b><ul>{g.only_here.map((x, i) => <li key={i}>{x.name}</li>)}</ul></div>}
     </Panel>
   );
 }

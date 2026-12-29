@@ -1,7 +1,6 @@
 /* The care plan as a document (modules/clinical/careplan). The editor's own page is in document.css. */
 .pl { --pl-who: 132px; --pl-by: 112px; --pl-status: 116px; --pl-more: 28px; }
 .pl-lock { display: flex; align-items: center; gap: var(--ss-8); min-height: 44px; margin: 0 0 var(--ss-16); border-block: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
-}
 .pl-lock > .ss-icon { flex: none; }
 /* A second line of a short text. */
 .pl-line { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }

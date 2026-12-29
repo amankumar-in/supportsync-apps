@@ -9,6 +9,7 @@ import { setPageTitle } from '../lib/title';
 import { named, type Crumb } from '../lib/trail';
 import { ActsSlot, Back, Kept } from './Frame';
 import { useHeadingLevel } from './heading';
+import { whole } from './whole';
 import { Icon, type IconName } from './Icon';
 import { useSize } from './size';
 import { GroupsEdit, Reading } from './reading';
@@ -68,8 +69,8 @@ function WholeHead({ title: given, status, about, actions, back, photo, tab, rea
       <div className="pg-head-main">
         {photo}
         <div className="pg-head-words">
-          <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}{typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}</div>
-          {about && <div className="pg-about">{about}</div>}
+          <div className="pg-title"><h1 className="ss-page-title">{typeof title === 'string' ? <span>{whole(title)}</span> : title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}{typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}</div>
+          {about && <div className="pg-about">{whole(about)}</div>}
         </div>
       </div>
       {reach && bar.phone && !own && createPortal(<div className="pg-actions is-bar is-reach">{reach}</div>, bar.phone)}
@@ -178,7 +179,7 @@ export function Fold({ title, summary, children, open: first = false }: { title:
 export const Folds = ({ children }: { children: ReactNode }) => <div className="pg-folds">{children}</div>;
 
 /** Facts as name and value. */
-export const Facts = ({ items }: { items: Array<[ReactNode, ReactNode] | null | false | undefined | ''> }) => <dl className="pg-facts">{items.filter((x): x is [ReactNode, ReactNode] => Boolean(x)).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+export const Facts = ({ items }: { items: Array<[ReactNode, ReactNode] | null | false | undefined | ''> }) => <dl className="pg-facts">{items.filter((x): x is [ReactNode, ReactNode] => Boolean(x)).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{whole(v)}</dd></div>)}</dl>;
 
 /** A few figures in one row, each with its name over it and what it opens: a link (`to`) or a part of the page (`onPick`, `on` while open). On a phone two to a row. */
 export interface Figure { key: string; label: ReactNode; value: ReactNode; note?: ReactNode; late?: boolean; to?: string; onPick?: () => void; on?: boolean }
