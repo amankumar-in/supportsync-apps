@@ -49,7 +49,7 @@ const uncovered = (p: Pick<Proposal, 'goals' | 'no_need'>) => { const have = new
 // ---------- From the signed assessment ----------
 
 /** Each area of the assessment, the plan area it belongs to, and the library goal that fits best. */
-const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => string }> = {
+export const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => string }> = {
   physical: { domain: 'physical_developmental', name: 'Physical health', goal: (a) => (yes(a.er_past_6_months) ? 'avoid_ed' : a.physical_conditions ? 'chronic_condition' : 'primary_care') }, behavioral: { domain: 'mental_health', name: 'Behavioral health', goal: () => 'mental_health_care' },
   oral: { domain: 'oral_health', name: 'Oral health', goal: () => 'dental' }, substance: { domain: 'substance_use', name: 'Substance use', goal: () => 'sud_treatment' }, medications: { domain: 'medications', name: 'Medications', goal: () => 'medicines' }, cognitive: { domain: 'dementia', name: 'Memory and thinking', goal: (a) => (yes(a.dementia_diagnosis) ? 'dementia_support' : 'memory_evaluation') },
   palliative: { domain: 'palliative', name: 'Serious illness and palliative needs', goal: () => 'palliative_care' }, housing: { domain: 'housing', name: 'Housing', goal: (a) => (/stable/i.test(String(a.housing_situation ?? '')) || /at_risk|at risk/i.test(String(a.housing_situation ?? '')) ? 'keep_housing' : 'find_housing') },
@@ -59,7 +59,7 @@ const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => st
 const yes = (v: unknown) => v === true || v === 'yes'; const no = (v: unknown) => v === false || v === 'no';
 interface Assessed { answers: Row; label: string; path: string; mayRead: boolean; /** May read restricted answers too. */ reads: boolean; /** The whole form is restricted. */ closed?: boolean; /** Words for the AI, without the parts only people with access to sensitive information read. */ text: string; /** Our own assessment: what the answers showed (own-assessment.ts). */ found?: { list: FiredFinding[]; clear: Set<string>; minor: boolean; /** Strengths, small steps and what gets in the way. */ notes?: PlanNotes } }
 /** The member's assessment: the plan's own form once it is final, where the plan has one, else the agency's signed assessment. */
-async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Promise<Assessed | null> {
+export async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Promise<Assessed | null> {
   if ((await assessmentSource(ctx.agency.id, { episodeId: String(episode.id) })).source === 'plan') {
     const f = await finalPlanAssessment(ctx.agency.id, String(episode.id)); if (!f || !ctx.can('plan_form.view')) return null; const a = await planAssessmentAnswers(ctx.agency.id, f.id);
     return { answers: a.answers, label: `Assessment form ${a.number}${a.day ? ` of ${longDay(a.day, ctx.agency.timezone)}` : ''}`, path: `/plan-forms/${f.id}`, mayRead: true, reads: readsAnswers(ctx), text: a.text.split('\n').filter((l) => !SENSITIVE.test(l.split(':')[0]!)).join('\n') };

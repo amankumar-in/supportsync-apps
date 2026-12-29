@@ -281,3 +281,6 @@
 .pl-who-when + .pl-who-when { margin-top: var(--ss-8); }
 @media (max-width: 600px) { .iv .pl-write .cl-choices.is-4 { display: grid; grid-template-columns: var(--ss-cols-two); width: 100%; } }
 @media (max-width: 600px) { .pl-lines:not(.is-actions) > li { grid-template-columns: var(--ss-cols-sign-text-end); } .pl-lines:not(.is-actions) > li > .pl-date { grid-area: 2 / 2; } }
+/* The phone has no floating assistant button on this page (it would cover Back and Continue): it stands on the title's line. */
+.iv-top:has(.pl-ask-top) > button:not(.pl-ask-top) { width: calc(100% - var(--ss-48)); }
+.iv-top .pl-ask-top { position: absolute; top: var(--ss-8); right: var(--ss-12); width: var(--ss-40); justify-content: center; }

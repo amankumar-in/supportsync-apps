@@ -1,0 +1,24 @@
+// A value the AI proposes for a field: what, why, from where, and Use or Dismiss. The words can be changed before they are used, and nothing is
+// written until Use is pressed. Any form can show it beside its field. Precedent: Lightfield's suggested update (proposed value, why, source).
+import { Button, Input } from 'antd';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { Spark } from '../modules/assistant/Panel';
+import '../styles/suggested.css';
+
+export interface SuggestedSource { label: string; path: string | null; quote: string }
+
+export function Suggested({ label, value, why, sources, onUse, onDismiss, fixed, children }: { /** What it is for, such as “Suggested reason”. */ label: string; value: string; why: string; sources: SuggestedSource[]; onUse: (value: string) => Promise<unknown> | void; onDismiss: () => Promise<unknown> | void; /** A date or a choice: shown, not typed over. */ fixed?: boolean; children?: ReactNode }) {
+  const [text, setText] = useState(value); const [busy, setBusy] = useState(false);
+  const go = async (work: () => Promise<unknown> | void) => { setBusy(true); try { await work(); } finally { setBusy(false); } };
+  return (
+    <div className="sg" role="group" aria-label={label}>
+      <p className="sg-head"><Spark />{label}</p>
+      {fixed ? <p className="sg-value">{value}</p> : <Input.TextArea aria-label={label} autoSize={{ minRows: 1, maxRows: 8 }} value={text} onChange={(e) => setText(e.target.value)} />}
+      {children}
+      <p className="sg-why">{why}</p>
+      <ul className="sg-from">{sources.map((s, i) => <li key={i}>{s.path ? <Link to={s.path}>{s.label}</Link> : <span>{s.label}</span>}<q>{s.quote}</q></li>)}</ul>
+      <div className="l-flex l-g8"><Button disabled={!fixed && !text.trim()} loading={busy} onClick={() => void go(() => onUse(fixed ? value : text.trim()))}>Use</Button><Button type="text" disabled={busy} onClick={() => void go(onDismiss)}>Dismiss</Button></div>
+    </div>
+  );
+}

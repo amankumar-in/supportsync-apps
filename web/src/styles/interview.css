@@ -1,5 +1,7 @@
 /* An assessment held as a conversation (modules/clinical/interview): the topics at the left, one part of the questions in the middle, what was heard at the right. */
 .iv { display: grid; grid-template-columns: 208px minmax(0, 640px) minmax(0, 272px); justify-content: space-between; gap: var(--ss-32); align-items: start; } /* own: a conversation keeps its questions at reading width between the topics and what was heard */
+/* With the assistant docked beside the page there is room for the topics and the question; what was heard waits until it is closed. */
+@media (min-width: 901px) and (max-width: 1600px) { :root:has(.as-panel) .iv { grid-template-columns: 208px minmax(0, 640px); } :root:has(.as-panel) .iv-right { display: none; } } /* own: the same columns as above without the third */
 .iv-left, .iv-right { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100dvh - var(--ss-top) - var(--ss-32)); }
 .iv-left { overflow-y: auto; }
 .iv-right { display: flex; }

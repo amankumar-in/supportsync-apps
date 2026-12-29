@@ -3,7 +3,9 @@
 import { Button, Drawer } from 'antd';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Icon } from '../../../ui/Icon';
+import { Spark } from '../../assistant/Panel';
 import { useSize } from '../../../ui/size';
+import { openAsk } from '../../../platform/ask-focus';
 import { goalNamed } from './PlanSide';
 import { gathered, type PlanView } from './data';
 import '../../../styles/interview.css';
@@ -11,22 +13,22 @@ import '../../../styles/interview.css';
 export interface Topic { key: string; label: string; title: string; missing: number; full?: boolean }
 /** Where each line of what is missing is put right. */
 export const topicOf = (view: PlanView, words: string) => { const goal = goalNamed(view, words); return goal ? `goal:${goal.id}` : /at least one goal/i.test(words) ? 'goals' : /area/i.test(words) ? 'team' : 'finish'; };
-export function topicsOf(view: PlanView, blockers: string[]): Topic[] {
+export function topicsOf(view: PlanView, blockers: string[], /** How many new goals are suggested. */ suggested = 0): Topic[] {
   const missing = (key: string) => blockers.filter((b) => topicOf(view, b) === key).length;
   const goals = view.goals.length ? view.goals.map((g, i) => ({ key: `goal:${g.id}`, label: g.goal || `Goal ${i + 1}`, title: `Goal ${i + 1}`, full: Boolean(g.goal && g.interventions.length && (!view.levels.objective.shown || g.objectives?.length)) })) : [{ key: 'goals', label: 'Goals', title: 'Goals' }];
-  return [...goals, { key: 'about', label: 'About the member', title: 'About the member' }, { key: 'team', label: 'Care areas and team', title: 'Care areas and team' }, { key: 'finish', label: 'Sign and submit', title: 'Sign and submit' }].map((t) => ({ ...t, missing: missing(t.key) }));
+  return [...goals, ...(suggested ? [{ key: 'suggested', label: `Suggested goals (${suggested})`, title: 'Suggested goals' }] : []), { key: 'about', label: 'About the member', title: 'About the member' }, { key: 'team', label: 'Care areas and team', title: 'Care areas and team' }, { key: 'finish', label: 'Sign and submit', title: 'Sign and submit' }].map((t) => ({ ...t, missing: missing(t.key) }));
 }
 const many = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 
-export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, submit, saved, opening, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What the member said, over the fields, as each topic of the assessment opens. */ opening?: ReactNode; children: ReactNode }) {
-  const narrow = useSize() !== 'web'; const [list, setList] = useState(false); const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
+export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, ask, submit, saved, opening, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The assistant is on. */ ask?: boolean; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What the member said, over the fields, as each topic of the assessment opens. */ opening?: ReactNode; children: ReactNode }) {
+  const size = useSize(); const narrow = size !== 'web'; const [list, setList] = useState(false); const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
   const to = (key: string) => { setList(false); go(key); };
   const rail = (
-    <nav className="iv-topics" aria-label="Parts of the plan"><ol>{topics.map((t, n) => { const done = t.full && !t.missing && t.key !== step.key; const goal = t.key === 'goals' || t.key.startsWith('goal:'); return (
+    <nav className="iv-topics" aria-label="Parts of the plan"><ol>{topics.map((t, n) => { const done = t.full && !t.missing && t.key !== step.key; const goal = t.key === 'goals' || t.key.startsWith('goal:') || t.key === 'suggested'; return (
       <Fragment key={t.key}>
         <li className={t.key === step.key ? 'is-here' : undefined}><button type="button" aria-current={t.key === step.key ? 'step' : undefined} onClick={() => to(t.key)}><span className={`iv-dot${done ? ' is-full' : ''}`}>{done ? <Icon name="check" size={12} /> : n + 1}</span><span><span className="l-clamp">{t.label}</span>{t.missing > 0 && <span className="pl-left">{t.missing} left</span>}</span></button></li>
         {/* A new goal is added where it will stand: under the last one. */}
-        {onAddGoal && goal && topics[n + 1]?.key === 'about' && <li><Button type="text" icon={<Icon name="plus" />} onClick={() => { setList(false); onAddGoal(); }}>Add goal</Button></li>}
+        {onAddGoal && goal && topics[n + 1]?.key === 'about' && <li className="l-grid l-left"><Button type="text" icon={<Icon name="plus" />} onClick={() => { setList(false); onAddGoal(); }}>Add goal</Button>{suggest}</li>}
       </Fragment>); })}</ol></nav>
   );
   const sofar = view.goals.length > 0 && (
@@ -39,7 +41,7 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, submit, s
     <div className="iv">
       {!narrow && <aside className="iv-left">{rail}</aside>}
       <div className="iv-main">
-        {narrow && <div className="iv-top"><button type="button" onClick={() => setList(true)}><strong>{step.title}</strong><span>{i + 1} of {topics.length}<Icon name="down" size={12} /></span></button><div className="iv-bars" aria-hidden>{topics.map((t, n) => <i key={t.key} className={n < i ? 'is-past' : n === i ? 'is-here' : undefined} />)}</div></div>}
+        {narrow && <div className="iv-top">{ask && size === 'phone' && <Button shape="circle" type="text" icon={<Spark />} aria-label="Ask the assistant" className="pl-ask-top" onClick={openAsk} />}<button type="button" onClick={() => setList(true)}><strong>{step.title}</strong><span>{i + 1} of {topics.length}<Icon name="down" size={12} /></span></button><div className="iv-bars" aria-hidden>{topics.map((t, n) => <i key={t.key} className={n < i ? 'is-past' : n === i ? 'is-here' : undefined} />)}</div></div>}
         {opening}
         <section className="iv-card ss-box" aria-label={step.title}>{children}</section>
         <footer className="iv-foot">

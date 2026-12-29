@@ -1,0 +1,65 @@
+// What the AI may plan from: everything on file about one member that this person may open, gathered once for every place that drafts a plan.
+// Precedent: the patient summary that Epic's and Abridge's drafting read before they write. Each entry keeps where it came from, so that
+// a proposal can show its source. It is read with the person's own rights; inside `closedToAi` a restricted record is not there at all.
+// Words the person wrote for a member to read, addresses, phone numbers and payer numbers are not part of it.
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import { ifRefused } from '../../lib/errors.js';
+import { listRecords } from '../../platform/engine.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { readAbout } from './gate.js';
+
+type Row = Record<string, any>;
+export interface Entry { key: string; kind: string; label: string; path: string | null; text: string }
+
+interface Source { kind: string; object: string; name: string; fields: string[]; date: string[]; most: number; path?: (r: Row) => string | null }
+// In the order they matter: when the whole is too long, what stands last is left out first.
+const SOURCES: Source[] = [
+  { kind: 'note', object: 'note', name: 'Note', fields: ['type', 'contact_method', 'narrative', 'member_response', 'plan', 'next_steps', 'content'], date: ['service_date'], most: 15, path: (r) => `/notes/${r.id}` },
+  { kind: 'contact', object: 'outreach_attempt', name: 'Contact', fields: ['method', 'outcome', 'took_place', 'comment', 'next_attempt_on'], date: ['attempted_at'], most: 12 },
+  { kind: 'task', object: 'task', name: 'Task due', fields: ['subject', 'status', 'due_date', 'outcome', 'description'], date: ['due_date', 'created_at'], most: 30, path: (r) => `/tasks?task=${r.id}` },
+  { kind: 'visit', object: 'calendar_event', name: 'Visit', fields: ['title', 'status', 'cancel_reason', 'no_show_reason', 'transportation_needed', 'interpreter_needed'], date: ['start_at', 'start_date'], most: 20 },
+  { kind: 'referral', object: 'referral_out', name: 'Referral', fields: ['service', 'organization_name', 'reason', 'status', 'loop_status', 'follow_up_date', 'outcome', 'outcome_notes'], date: ['sent_on', 'created_at'], most: 15, path: (r) => `/o/referral_out/${r.id}` },
+  { kind: 'need', object: 'identified_need', name: 'Need', fields: ['domain', 'detail', 'status', 'dismiss_reason'], date: ['found_on'], most: 20 },
+  { kind: 'diagnosis', object: 'diagnosis', name: 'Diagnosis', fields: ['code', 'description', 'status'], date: ['diagnosed_on', 'onset_date'], most: 25 },
+  { kind: 'medication', object: 'medication', name: 'Medicine', fields: ['name', 'dose', 'frequency', 'indication', 'status', 'adherence', 'stop_reason'], date: ['start_date'], most: 30 },
+  { kind: 'allergy', object: 'allergy', name: 'Allergy', fields: ['allergen', 'reaction', 'severity', 'status'], date: ['reviewed_on'], most: 15 },
+  { kind: 'history', object: 'health_history', name: 'Health history', fields: ['kind', 'name', 'relationship', 'status', 'detail', 'happened_text'], date: ['happened_on'], most: 20 },
+  { kind: 'order', object: 'clinical_order', name: 'Order', fields: ['type', 'status', 'summary', 'reason'], date: ['ordered_on'], most: 10 },
+  { kind: 'result', object: 'lab_result', name: 'Result', fields: ['test_name', 'value', 'unit', 'flag', 'result_status'], date: ['resulted_on', 'collected_on'], most: 15 },
+  { kind: 'authorization', object: 'authorization', name: 'Authorization', fields: ['type', 'status', 'service_code', 'start_date', 'end_date', 'units_authorized', 'units_used', 'denial_reason'], date: ['requested_on', 'created_at'], most: 8 },
+  { kind: 'coverage', object: 'coverage', name: 'Coverage', fields: ['plan_name', 'status', 'effective_date', 'end_date'], date: ['effective_date'], most: 4 },
+  { kind: 'plan', object: 'care_plan', name: 'Earlier care plan', fields: ['status', 'change_reason', 'summary', 'strengths', 'barriers', 'member_words', 'preferences', 'culture', 'graduation'], date: ['approved_at', 'created_at'], most: 4, path: (r) => `/care-plans/${r.id}` },
+];
+const NAMES: Record<string, string> = { note: 'notes', contact: 'contacts', task: 'tasks', visit: 'visits', referral: 'referrals', need: 'needs', diagnosis: 'diagnoses', medication: 'medicines', allergy: 'allergies', history: 'health history', order: 'orders', result: 'results', authorization: 'authorizations', coverage: 'coverage', plan: 'care plans', goal: 'goals', assessment: 'assessment', transcript: 'transcripts' };
+
+const longDay = (ctx: Ctx, v: unknown): string => { if (!v) return ''; const d = v instanceof Date ? v : new Date(String(v)); if (Number.isNaN(d.getTime())) return ''; const day = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : dayIn(ctx.agency.timezone, d); return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`)); };
+const words = (v: unknown): string => (v == null || v === false || v === '' || (Array.isArray(v) && !v.length) ? '' : v === true ? 'yes' : typeof v === 'string' ? (/^[a-z]+(_[a-z]+)+$/.test(v) ? v.replaceAll('_', ' ') : v) : v instanceof Date ? v.toISOString().slice(0, 10) : JSON.stringify(v));
+const EACH = 1_500; const ALL = 40_000;
+
+/** Everything on file about the member that this person may open, newest first within its kind. `plan` leaves that plan itself out of the earlier ones. */
+export async function memberPicture(ctx: Ctx, memberId: string, o: { plan?: string | null; assessment?: { label: string; path: string | null; text: string } | null } = {}): Promise<{ entries: Entry[]; made_from: string }> {
+  readAbout(memberId); const out: Entry[] = []; const push = (kind: string, label: string, path: string | null, text: string) => { if (text.trim()) out.push({ key: `R${out.length + 1}`, kind, label, path, text: text.slice(0, kind === 'assessment' || kind === 'transcript' ? 12_000 : EACH) }); };
+  if (o.assessment) push('assessment', o.assessment.label, o.assessment.path, o.assessment.text);
+  const { sessionWords } = await import('../visits/recordings.js');
+  for (const t of await sessionWords(ctx, memberId, 3)) push('transcript', `Transcript of ${longDay(ctx, t.started_at)}`, null, t.text);
+  for (const s of SOURCES) {
+    if (!ctx.can(`${s.object}.view`)) continue;
+    const found = await listRecords(ctx, s.object, { filters: [{ field: 'member_id', op: 'eq', value: memberId }, ...(s.object === 'note' ? [{ field: 'status', op: 'in' as const, value: ['signed', 'amended'] }] : [])], pageSize: s.most * 3 }).catch(ifRefused({ records: [] as Row[] }));
+    const when = (r: Row) => s.date.map((d) => r[d]).find(Boolean);
+    const rows = (found.records as Row[]).filter((r) => !(s.object === 'care_plan' && r.id === o.plan)).sort((a, b) => new Date(String(when(b) ?? 0)).getTime() - new Date(String(when(a) ?? 0)).getTime()).slice(0, s.most);
+    for (const r of rows) {
+      const text = s.fields.map((f) => [f, words(r._labels?.[f] ?? r[f])] as const).filter(([, v]) => v).map(([f, v]) => `${f.replaceAll('_', ' ')}: ${v}`).join('\n');
+      const day = longDay(ctx, when(r)); push(s.kind, day ? `${s.name}${s.kind === 'task' ? '' : ' of'} ${day}` : s.name, s.path?.(r) ?? null, text);
+    }
+  }
+  // Secure messages and texts with the member, as far as this person may open the conversation.
+  if (ctx.can('conversation.view')) {
+    const talks = (await listRecords(ctx, 'conversation', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 5 }).catch(ifRefused({ records: [] as Row[] }))).records as Row[];
+    const lines = talks.length ? await query<Row>(`select direction, channel, body, created_at from msg_message where agency_id = $1 and thread_id::text = any($2::text[]) and deleted_at is null and channel <> 'note' order by created_at desc limit 20`, [ctx.agency.id, talks.map((t) => t.id)]) : [];
+    for (const m of lines) push('contact', `Message of ${longDay(ctx, m.created_at)}`, null, `${m.direction === 'in' ? 'from the member' : 'from staff'} by ${m.channel}: ${m.body}`);
+  }
+  let size = 0; const kept = out.filter((e) => (size += e.text.length) <= ALL);
+  const kinds = [...new Set(kept.map((e) => e.kind))];
+  return { entries: kept, made_from: kinds.map((k) => NAMES[k] ?? k).join(', ') };
+}

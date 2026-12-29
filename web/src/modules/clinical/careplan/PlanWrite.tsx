@@ -12,6 +12,7 @@ import { useToday } from '../api';
 import { saveRow, type ActionRow, type GoalRow, type PlanRow } from './data';
 import { fromPlain, keyOf } from './plan-doc';
 import { GoalMore, useTools } from './Slots';
+import { SuggestButton, Waiting, type SuggestField } from './suggest';
 import type { useWords } from './useWords';
 
 type Words = ReturnType<typeof useWords>;
@@ -24,7 +25,15 @@ function Text({ words, at, value, label, rows = 1, hint, disabled }: { words: Wo
   return <Input.TextArea aria-label={label} data-part={at} autoFocus={at.startsWith('new:')} autoSize={{ minRows: rows, maxRows: 12 }} placeholder={hint} disabled={disabled} value={text}
     onChange={(e) => { setText(e.target.value); words.onChange({ type: 'doc', content: [{ type: 'part', attrs: { key: at }, content: fromPlain(e.target.value) }] }); }} />;
 }
-const Ask = ({ label, children }: { label: string; children: ReactNode }) => <div><p className="cl-ff-label ss-gap-bottom">{label}</p>{children}</div>;
+/** A field with its name, the button that asks the AI for it, and what waits for it. */
+function Ask({ label, goal, field, children }: { label: string; goal?: GoalRow; field?: SuggestField; children: ReactNode }) {
+  const t = useTools(); const mark = goal && field ? `plan=${t.view.plan.id};goal=${goal.id};field=${field}` : undefined;
+  return <div data-ask={mark}>
+    <div className="l-flex l-mid l-between l-g8 ss-gap-bottom"><p className="cl-ff-label l-m0">{label}</p>{goal && field && <SuggestButton goal={goal.id} field={field} name={`Suggest: ${label}`} />}</div>
+    {children}
+    {goal && field && <Waiting goal={goal} field={field} />}
+  </div>;
+}
 
 const SPANS = [[1, '1 month'], [3, '3 months'], [6, '6 months']] as const;
 function DueDate({ goal }: { goal: GoalRow }) {
@@ -32,7 +41,7 @@ function DueDate({ goal }: { goal: GoalRow }) {
   const day = (months: number): string => dayjs(today).add(months, 'month').format('YYYY-MM-DD');
   const picked = SPANS.find(([m]) => day(m) === value)?.[0] ?? (value ? 0 : undefined); const [other, setOther] = useState(false);
   const save = (target_date: string | null) => void t.run(() => saveRow('care_plan_goal', goal.id, { target_date }));
-  return <Ask label="Due date">
+  return <Ask label="Due date" goal={goal} field="due_date">
     <Radio.Group aria-label="Due date" className="cl-choices is-4" disabled={!t.edit} value={other ? 0 : picked} onChange={(e) => { const m = Number(e.target.value); setOther(m === 0); if (m) save(day(m)); }}>
       {SPANS.map(([m, w]) => <Radio key={m} value={m} className="cl-choice">{w}</Radio>)}
       <Radio value={0} className="cl-choice">{picked === 0 && !other ? formatDate(value) : 'Another date'}</Radio>
@@ -47,7 +56,7 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
   const t = useTools(); const list = goal.objectives ?? [];
   const set = (i: number, target_date: string | null) => void t.run(() => saveRow('care_plan_goal', goal.id, { objectives: list.map((o, j) => (j === i ? { ...o, target_date } : o)) }));
   const rows: Array<{ at: string; text: string; date?: string | null; i: number; id: string }> = [...list.map((o, i) => ({ at: keyOf('care_plan_goal', goal.id, `objectives.${i}`), text: o.text, date: o.target_date, i, id: '' })), ...fresh.map((f) => ({ at: `new:${f.id}:objective/${goal.id}`, text: '', date: null, i: -1, id: f.id }))];
-  return <Ask label="Steps">
+  return <Ask label="Steps" goal={goal} field="step">
     <ol className="pl-lines">{rows.map((r, n) => (
       <li key={words.was(r.at) ?? r.at}>
         <span className="pl-n">{n + 1}</span>
@@ -64,7 +73,7 @@ function ActionList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh
   const rows = [...goal.interventions.filter((a) => a.status !== 'cancelled').map((a) => ({ at: keyOf('care_plan_intervention', a.id, 'description'), a: a as ActionRow | null, id: a.id })), ...fresh.map((f) => ({ at: `new:${f.id}:action/${goal.id}`, a: null, id: f.id }))];
   const assign = (a: ActionRow, v: string) => { if (v === 'other') { t.actionForm(a); return; } void t.run(() => saveRow('care_plan_intervention', a.id, v === 'member' ? { responsible_type: 'member', responsible_user_id: null, responsible_name: null, care_team_member_id: null } : { responsible_type: 'staff', responsible_user_id: v, responsible_name: null, care_team_member_id: null })); };
   const who = (a: ActionRow) => (a.responsible_type === 'member' ? 'member' : a.responsible_user_id ? String(a.responsible_user_id) : a.responsible_name ? 'other' : undefined);
-  return <Ask label="Actions">
+  return <Ask label="Actions" goal={goal} field="action">
     <ul className="pl-lines is-actions">{rows.map(({ at, a, id }, n) => (
       <li key={words.was(at) ?? at}>
         <Text words={words} at={at} value={a?.description ?? ''} label={`Action ${n + 1}`} disabled={!t.edit} />
@@ -72,6 +81,7 @@ function ActionList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh
           <label><span>Assigned to</span><Select disabled={!t.edit} showSearch={{ optionFilterProp: 'label' }} placeholder="Choose" value={who(a)} onChange={(v) => assign(a, v)} options={[{ value: 'member', label: 'The member' }, ...meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name })), { value: 'other', label: a.responsible_name ? String(a.responsible_name) : 'Someone else' }]} /></label>
           <label><span>{a.frequency && !a.due_date ? `Due date (${a.frequency.toLowerCase()})` : 'Due date'}</span><DateInput aria-label={`Action ${n + 1}: due date`} disabled={!t.edit} value={a.due_date ?? undefined} onChange={(v) => void t.run(() => saveRow('care_plan_intervention', a.id, { due_date: (v as string | null) ?? null }))} /></label>
         </div>}
+        {a && <Waiting goal={goal} field="assignee" action={a.id} />}
         {t.edit && <Remove label={`Remove action ${n + 1}`} onClick={() => (a ? t.remove({ action: a }) : t.drop(id))} />}
       </li>))}</ul>
     {t.edit && <Button type="text" icon={<Icon name="plus" />} onClick={() => t.add('action', goal.id)}>Add action</Button>}
@@ -85,11 +95,15 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
   const mine = (kind: 'objective' | 'action') => fresh.filter((f) => f.after === goal.id && f.kind === kind);
   const found = goal.found_in ?? [];
   return (
-    <div className="pl-write">
+    <div className="pl-write" data-ask={`plan=${t.view.plan.id};goal=${goal.id}`}>
       {t.edit && goal.steps_to_review && <Notice of={[{ tone: 'warn', title: `The steps and actions were made for “${goal.steps_for}”`, action: <Button size="small" onClick={() => t.steps(goal)}>Review</Button> }]} />}
       {/* The heading above says which goal this is. */}
-      <Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} rows={2} disabled={!t.edit} />
-      {levels.need.shown && <Ask label="Reason"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'problem')} value={goal.problem ?? ''} label="Reason" rows={2} disabled={!t.edit} /></Ask>}
+      <div data-ask={`plan=${t.view.plan.id};goal=${goal.id};field=goal`}>
+        <Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} rows={2} disabled={!t.edit} />
+        <div className="l-flex l-end"><SuggestButton goal={goal.id} field="goal" name="Suggest: Goal" /></div>
+        <Waiting goal={goal} field="goal" />
+      </div>
+      {levels.need.shown && <Ask label="Reason" goal={goal} field="reason"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'problem')} value={goal.problem ?? ''} label="Reason" rows={2} disabled={!t.edit} /></Ask>}
       <DueDate goal={goal} />
       {levels.objective.shown && <StepList goal={goal} words={words} fresh={mine('objective')} />}
       <ActionList goal={goal} words={words} fresh={mine('action')} />

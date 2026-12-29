@@ -1,3 +1,4 @@
+import { ASK } from '../platform/ask-focus';
 import { recordPath } from '../platform/FieldValue';
 import { emptyHere } from '../lib/device-drafts';
 import { Stopped } from '../platform/Stopped';
@@ -92,6 +93,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
+  // A page's own button (a phone page without the floating one).
+  useEffect(() => { const open = () => showAssistant(true); window.addEventListener(ASK, open); return () => window.removeEventListener(ASK, open); }, []);
   // Ctrl or Cmd with the full stop opens the assistant and puts the cursor in its question box, from any screen (TELE-183).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

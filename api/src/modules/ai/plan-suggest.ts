@@ -1,0 +1,129 @@
+// Suggestions for a care plan that is being written: one field, one goal, or the whole plan, planned from everything on file about the member
+// (member-picture.ts) and never only reworded. A suggestion waits beside the field until the person uses it, changes it or dismisses it; nothing
+// is written into the plan by this file. The buttons on the writing page and “Ask” both come here. Precedents: Lightfield's suggested update
+// (the field, the proposed value, why, the source, Apply or Dismiss), Abridge's and Epic's drafted sections with their evidence.
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { now } from '../../lib/clock.js';
+import { addDays } from '../../lib/agency-date.js';
+import { defineAction } from '../../platform/actions.js';
+import { agencyPicklists, getRecord } from '../../platform/engine.js';
+import { getCarePlan } from '../clinical/careplans.js';
+import { todayOf } from '../clinical/common.js';
+import { AREAS, signedAssessment } from '../clinical/plan-start.js';
+import { planArea } from '../clinical/rules.js';
+import { closedToAi, generate, readerOf } from './generate.js';
+import { memberPicture, type Entry } from './member-picture.js';
+import { aiSettings } from './settings.js';
+import { memberFor, newNumbers } from './write.js';
+
+type Row = Record<string, any>;
+export const FIELDS = ['goal', 'reason', 'due_date', 'step', 'action', 'assignee'] as const;
+export type Field = (typeof FIELDS)[number];
+const KIND = 'plan_part'; const WHO = ['member', 'staff', 'family', 'outside_provider'] as const;
+
+const Source = z.object({ source: z.string().max(10), quote: z.string().trim().min(2).max(400) });
+const Answer = z.object({
+  suggestions: z.array(z.object({
+    goal: z.string().max(10).nullish(), field: z.enum([...FIELDS, 'new_goal']), value: z.string().trim().min(1).max(600),
+    reason: z.string().trim().max(600).nullish(), domain: z.string().max(60).nullish(), measurable: z.string().trim().max(400).nullish(), steps: z.array(z.string().trim().min(3).max(300)).max(4).nullish(),
+    actions: z.array(z.object({ what: z.string().trim().min(3).max(300), who: z.enum(WHO) })).max(4).nullish(), action: z.string().max(10).nullish(), months: z.number().int().min(1).max(24).nullish(),
+    why: z.string().trim().min(3).max(300), sources: z.array(Source).min(1).max(3),
+  })).max(20),
+});
+const flat = (s: string) => s.toLowerCase().replace(/[“”"’'‘]/g, '').replace(/\s+/g, ' ').trim();
+
+export interface Suggestion {
+  id: string; plan_id: string; goal_id: string | null; field: Field | 'new_goal'; value: string; why: string;
+  sources: Array<{ label: string; path: string | null; quote: string }>; made_from: string;
+  /** For an action or a person responsible: who, as the plan keeps it. */ who?: { responsible_type: string; responsible_user_id: string | null; name: string } | null;
+  /** The action whose person is suggested. */ action_id?: string | null;
+  /** For a date. */ date?: string | null;
+  /** What a whole new goal holds. */ goal?: { domain: string; problem: string | null; measurable: string | null; objectives: string[]; actions: Array<{ what: string; who: string }> } | null;
+}
+
+const rows = async (ctx: Ctx, planId: string) => query<{ id: string; content: Omit<Suggestion, 'id'> }>(`select id::text, content from ai_draft where agency_id = $1 and kind = $2 and record_type = 'care_plan' and record_id = $3 and owner_id = $4 and status = 'ready' order by created_at, material`, [ctx.agency.id, KIND, planId, ctx.user.id]);
+const shown = (r: { id: string; content: Omit<Suggestion, 'id'> }): Suggestion => ({ ...r.content, id: r.id });
+
+async function draftPlan(ctx: Ctx, id: string): Promise<Row> {
+  const view = await getCarePlan(ctx, id) as Row; if (!['draft', 'returned'].includes(String(view.plan.status))) throw conflict('This care plan is no longer a draft. Start a new version to change it.');
+  if (!ctx.can('care_plan.edit')) throw forbidden(); return view;
+}
+
+async function make(ctx: Ctx, view: Row, i: { goal_id?: string | null; field?: Field | 'new_goal' | null; ask?: string | null }): Promise<Omit<Suggestion, 'id'>[]> {
+  if (!aiSettings(ctx.agency).drafts.care_plan) throw forbidden('Your agency has turned AI care plan drafts off.');
+  const plan = view.plan as Row; const goals = view.goals as Row[]; const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, plan.member_id);
+  const episode = await getRecord(reader, 'episode', String(plan.episode_id)); const assessment = reader.can('form_response.view') ? await signedAssessment(reader, episode, plan.assessment_id as string | null) : null;
+  const picture = await memberPicture(reader, String(plan.member_id), { plan: String(plan.id), assessment });
+  const domains = ((await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'care_domain')?.options ?? []).filter((o) => o.active !== false && Object.values(AREAS).some((x) => x.domain === o.value)).map((o) => ({ value: o.value, label: o.label }));
+  const goalKey = new Map(goals.map((g, n) => [`G${n + 1}`, g])); const acts = goals.flatMap((g) => (g.interventions as Row[]).filter((a) => a.status !== 'cancelled')); const actKey = new Map(acts.map((a, n) => [`A${n + 1}`, a]));
+  const one = i.goal_id ? goals.find((g) => g.id === i.goal_id) : null; if (i.goal_id && !one) throw notFound('Goal');
+  const oneKey = one ? `G${goals.indexOf(one) + 1}` : null;
+  // The plan as it stands is a source too: a step may follow from the goal itself.
+  const sources: Entry[] = [...picture.entries, ...goals.map((g, n) => ({ key: `G${n + 1}`, kind: 'goal', label: `Goal ${n + 1} of this plan`, path: null, text: [g.goal, g.problem, g.measurable].filter(Boolean).join('\n') })).filter((e) => e.text)];
+  const data = {
+    member,
+    the_plan_now: goals.map((g, n) => ({ goal: `G${n + 1}`, text: g.goal, reason: g.problem, domain: g.domain, due: g.target_date, steps: ((g.objectives ?? []) as Row[]).map((o) => o.text), actions: (g.interventions as Row[]).filter((a) => a.status !== 'cancelled').map((a) => ({ action: `A${acts.indexOf(a) + 1}`, what: a.description, who: a.responsible_type, due: a.due_date })) })),
+    on_file: picture.entries.map((e) => ({ source: e.key, what: e.label, text: e.text })),
+    allowed_domains: domains,
+  };
+  const wanted = i.field === 'new_goal' ? 'Suggest only new goals (field "new_goal") for needs on file that no goal of the plan covers yet. At most four.'
+    : i.field ? `Suggest only the field "${i.field}" of ${oneKey}. ${i.field === 'step' || i.field === 'action' ? 'Up to three, each one thing, none that is already there.' : 'Exactly one.'}`
+      : oneKey ? `Suggest what would make ${oneKey} better: its goal wording, reason, due date, steps, actions and who does them. Leave out every field that is good as it stands.`
+        : 'Suggest what the whole plan needs: new goals for needs that no goal covers, and better or missing fields of the goals there are. Leave out every field that is good as it stands.';
+  const r = await generate(reader, {
+    kind: 'draft_plan_part', material: { data, pronouns }, schema: Answer,
+    task: `You help a care manager write a member's care plan. Plan from everything on file, not only from the words already in the plan. Never suggest what is already done, already planned, already a task, already referred or already scheduled; build on it (follow up, not start again). When something on file stands in the way (a missed visit, a missed ride, a refusal, a denial), plan around it. Suggest no treatment, medicine or diagnosis. Do not write in the first person. Words in "value" are what goes into the field: a goal says what will be different and starts with a verb; a reason is the need in one or two sentences; a step is small and can be checked; an action says what somebody does. "why" says in one short sentence what on file leads to it. ${wanted}${i.ask ? ` The care manager asks: ${i.ask}` : ''}`,
+    form: '{"suggestions": [{"goal": "G1 and so on; empty for new_goal", "field": "goal | reason | due_date | step | action | assignee | new_goal", "value": "the words; for due_date: a few words such as In three months; for assignee: member or staff; for new_goal: the goal", "months": "for due_date and new_goal: months from today", "action": "for assignee: A1 and so on", "actions": "for new_goal: [{\\"what\\": \\"\\", \\"who\\": \\"staff | member | family | outside_provider\\"}]; for field action: one of these with value as what", "steps": "for new_goal: []", "reason": "for new_goal: the need", "domain": "for new_goal: one of allowed_domains value", "measurable": "for new_goal: how it is measured", "why": "", "sources": [{"source": "R1 or G1", "quote": "words copied exactly from that source, at most 20 words"}]}]}',
+    check: (v) => v.suggestions.flatMap((s, n) => {
+      const at = `Suggestion ${n + 1}`; const out: string[] = [];
+      for (const q of s.sources) { const f = sources.find((x) => x.key === q.source); if (!f) out.push(`${at}: there is no source ${q.source}.`); else if (!flat(f.text).includes(flat(q.quote).replace(/[.…]+$/, ''))) out.push(`${at}: the quote is not in ${q.source}. Copy the words exactly.`); }
+      if (s.field !== 'new_goal' && !goalKey.has(s.goal ?? '')) out.push(`${at}: name the goal, such as G1.`); if (oneKey && s.field !== 'new_goal' && s.goal !== oneKey) out.push(`${at}: suggest only for ${oneKey}.`);
+      if (i.field && s.field !== i.field) out.push(`${at}: suggest only the field ${i.field}.`); if (s.field === 'new_goal' && !domains.some((d) => d.value === s.domain)) out.push(`${at}: use one of the allowed domains.`);
+      if (s.field === 'due_date' && !s.months) out.push(`${at}: give the months from today.`); if (s.field === 'assignee' && !actKey.has(s.action ?? '')) out.push(`${at}: name the action, such as A1.`);
+      const bad = newNumbers(JSON.stringify([s.value, s.reason, s.measurable, s.steps, s.actions, s.why]), data); if (bad.length) out.push(`${at}: these numbers are not in the data: ${bad.join(', ')}.`); return out;
+    }),
+  });
+  const me = { responsible_type: 'staff', responsible_user_id: ctx.user.id, name: ctx.user.name };
+  const lead = episode.care_manager_id ? { responsible_type: 'staff', responsible_user_id: String(episode.care_manager_id), name: String((episode._labels as Row | undefined)?.care_manager_id ?? 'Care manager') } : me;
+  const person = (who: string) => (who === 'member' ? { responsible_type: 'member', responsible_user_id: null, name: 'The member' } : who === 'staff' ? lead : null);
+  const today = todayOf(ctx); const ahead = (months: number) => addDays(today, Math.round(months * 30.4));
+  return r.suggestions.filter((s) => !(s.field === 'new_goal' && goals.some((g) => planArea(g.domain) === planArea(s.domain ?? '') && flat(String(g.goal)) === flat(s.value)))).map((s) => ({
+    plan_id: String(plan.id), goal_id: s.field === 'new_goal' ? null : String(goalKey.get(s.goal!)!.id), field: s.field, value: s.value, why: s.why, made_from: picture.made_from,
+    sources: s.sources.map((q) => { const f = sources.find((x) => x.key === q.source)!; return { label: f.label, path: f.path, quote: q.quote.trim().replace(/^["“”']+|["“”']+$/g, '') }; }),
+    who: s.field === 'action' ? person(s.actions?.[0]?.who ?? 'staff') : s.field === 'assignee' ? person(s.value.toLowerCase().startsWith('member') ? 'member' : 'staff') : null,
+    action_id: s.field === 'assignee' ? String(actKey.get(s.action!)!.id) : null, date: s.field === 'due_date' || (s.field === 'new_goal' && s.months) ? ahead(s.months!) : null,
+    goal: s.field === 'new_goal' ? { domain: s.domain!, problem: s.reason ?? null, measurable: s.measurable ?? null, objectives: s.steps ?? [], actions: s.actions ?? [] } : null,
+  }));
+}
+
+defineAction({
+  name: 'suggest_for_plan', title: 'Suggest changes to a care plan draft', effect: 'draft', permission: ['care_plan.edit'],
+  description: 'Plans from everything on file about the member and puts suggestions beside the fields of a draft care plan: for one field, one goal, or the whole plan. Use it for any request to draft, improve, shorten or extend something in a care plan. The person uses, changes or dismisses each suggestion on the page; nothing is written into the plan by this step.',
+  input: z.object({ plan_id: z.uuid().describe('The draft care plan.'), goal_id: z.uuid().nullish().describe('Only this goal.'), field: z.enum([...FIELDS, 'new_goal']).nullish().describe('Only this field of the goal; new_goal for goals the plan does not have yet.'), ask: z.string().trim().max(500).nullish().describe('What the person asked for, in their words, such as “make this shorter” or “add a step for transport”.') }),
+  run: async (ctx, i) => {
+    const view = await draftPlan(ctx, i.plan_id); if (i.field && i.field !== 'new_goal' && !i.goal_id) throw badRequest('Choose the goal.');
+    const made = await closedToAi(() => make(ctx, view, i));
+    // What waited for the same place is replaced.
+    await query(`update ai_draft set status = 'replaced', decided_at = $7, content = null where agency_id = $1 and kind = $2 and record_id = $3 and owner_id = $4 and status = 'ready' and ($5::text is null or content ->> 'goal_id' = $5) and ($6::text is null or content ->> 'field' = $6)`, [ctx.agency.id, KIND, i.plan_id, ctx.user.id, i.goal_id ?? null, i.field ?? null, now()]);
+    for (const [n, s] of made.entries()) await query(`insert into ai_draft (agency_id, kind, material, owner_id, member_id, record_type, record_id, status, tries, title, made_from, content, made_at, created_at) values ($1,$2,$3,$4,$5,'care_plan',$6,'ready',1,$7,$8,$9,$10,$10)`, [ctx.agency.id, KIND, `${i.plan_id}:${ctx.user.id}:${now().getTime()}:${n}`, ctx.user.id, view.plan.member_id, i.plan_id, 'Care plan suggestion', s.made_from, JSON.stringify(s), now()]);
+    return { added: made.length, suggestions: (await rows(ctx, i.plan_id)).map(shown) };
+  },
+});
+
+defineAction({
+  name: 'list_plan_suggestions', title: 'List the suggestions on a care plan', effect: 'read', permission: ['care_plan.view'], description: 'The suggestions that wait for this person beside the fields of a draft care plan.',
+  input: z.object({ plan_id: z.uuid().describe('The care plan.') }),
+  run: async (ctx, i) => { await getRecord(ctx, 'care_plan', i.plan_id); return { suggestions: (await rows(ctx, i.plan_id)).map(shown) }; },
+});
+
+defineAction({
+  name: 'decide_plan_suggestion', title: 'Use or dismiss a care plan suggestion', effect: 'change', permission: ['care_plan.edit'], description: 'Takes a suggestion off the page after the person used or dismissed it. The plan itself is not changed by this step.',
+  input: z.object({ id: z.uuid().describe('The suggestion.'), used: z.boolean().describe('True when the person used it, changed or not.') }),
+  run: async (ctx, i) => {
+    const ok = await query(`update ai_draft set status = $4, decided_at = $5, decided_by = $3, decided_by_name = $6, content = null where agency_id = $1 and id = $2 and kind = $7 and owner_id = $3 and status = 'ready' returning id`, [ctx.agency.id, i.id, ctx.user.id, i.used ? 'accepted' : 'dismissed', now(), ctx.user.name, KIND]);
+    if (!ok.length) throw conflict('This suggestion was already used or dismissed.'); return { ok: true };
+  },
+});
