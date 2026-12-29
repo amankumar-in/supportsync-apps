@@ -262,37 +262,21 @@
 .pl-more-box .pl-foot > section:first-child h2 { margin-top: 0; }
 @media (max-width: 1220px) { .pl-read { grid-template-columns: var(--ss-cols-one); grid-template-areas: 'now' 'main' 'rest'; grid-template-rows: none; } }
 
-/* A draft, one topic at a time (PlanSteps). The frame is the interview's (interview.css): topics, a card, Back and Continue. */
-.pl-run { display: grid; grid-template-columns: 208px minmax(0, 1040px); gap: var(--ss-24); align-items: start; margin-top: var(--ss-12); } /* own: the topics, and one topic at a width that is pleasant to write in */
-.pl-topics { display: grid; gap: var(--ss-8); justify-items: start; position: sticky; top: calc(var(--ss-top) + var(--ss-16)); }
-.pl-topics ol { width: 100%; }
-.pl-topics > .ant-btn { padding-inline: var(--ss-8); } /* own: a topic's long name gets the room */
-.pl-pick { display: flex; justify-content: flex-start; gap: var(--ss-8); text-align: start; }
-.pl-card > h2 { font-size: var(--ss-text-title); }
-.pl.is-steps .dc { min-height: 0; }
-/* On a wide screen a step and its date share one line. */
-@media (max-width: 1220px) { .pl.is-steps .dc.is-parts .dc-words > :is(.dc-part.is-objective, .dc-slot.is-objective) { grid-column: 1 / -1; margin-top: var(--ss-8); } }
-/* What stands under a step's last line stays clear of the bar with Back and Continue. */
-.pl-card { padding-bottom: var(--ss-32); }
-@media (min-width: 1221px) { .pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-objective { align-self: center; } }
-.pl.is-steps .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; }
-/* One heading over each group of fields, and one quiet word for what a part still lacks. */
-.pl.is-steps .dc .pl-label { margin: var(--ss-16) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
-.pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-label + .dc-part { margin-top: var(--ss-8); }
-.pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-label:first-child .pl-label { margin-top: 0; }
+/* A draft, one topic at a time (PlanSteps, PlanWrite), in the interview's frame (interview.css). */
 .pl-left { display: block; color: var(--ss-bad); font-size: var(--ss-text-small); }
-/* The foot ends the page's own content, so that it never cuts through a row or stacks on the phone's menu. */
-.pl-run .iv-main > .iv-foot { position: static; margin-top: var(--ss-16); padding-block: 0; background: none; border: 0; }
-/* The dots of a single line are black and bold without a ring: seen at once, and not the loudest thing on the page. The goal's own keep the ring. */
-:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn { border-color: transparent; background: none; color: var(--ss-ink); } /* own: nine ringed buttons were the loudest thing on the page */
-:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn:is(:hover, :focus-visible, .ant-dropdown-open) { background: var(--ss-surface-sunken); } /* own: what the line answers with when pointed at */
-.pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-head { margin-top: var(--ss-24); }
-.pl.is-steps .pl-cells.is-head .pl-cell.is-action { color: var(--ss-ink); font-size: var(--ss-text-body); }
-/* On a phone the lines carry their own names, and only the heading of the group stays. */
-@media (max-width: 600px) { .pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-head { display: block; } .pl.is-steps .pl-cells.is-head > .pl-cell:not(.is-action) { display: none; } }
-/* What can be written stands in a field, so that it is seen where to write. */
-.pl.is-steps .dc.is-parts .dc-words[contenteditable='true'] > .dc-part:is(.is-title, .is-own, .is-text, .is-objective) { padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
-.pl.is-steps .dc.is-parts .dc-words[contenteditable='true'] > .dc-part:is(.is-title, .is-own, .is-text, .is-objective):focus-within { border-color: var(--ss-ink); }
-.pl.is-steps .dc.is-parts .dc-words > .is-title { margin-top: 0; }
-@media (max-width: 600px) { .pl.is-steps .dc-part.is-objective[data-before] { flex-direction: column; align-items: stretch; } }
-@media (max-width: 600px) { .pl-run { grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); } }
+.pl-write { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-32); }
+.pl-write .cl-ff-label { margin-top: 0; }
+.pl-lines { display: grid; gap: var(--ss-12); margin: 0 0 var(--ss-8); padding: 0; list-style: none; }
+.pl-lines > li { display: grid; grid-template-columns: var(--ss-cols-sign-text-ends); gap: var(--ss-8); align-items: center; }
+.pl-lines > li > textarea { min-width: 0; }
+.pl-date { grid-column: 3; }
+.pl-n { min-width: var(--ss-16); color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-strong); }
+.pl-lines.is-actions > li { grid-template-columns: var(--ss-cols-text-end); align-items: start; }
+.pl-lines.is-actions { gap: var(--ss-24); }
+.pl-lines.is-actions > li > .pl-who-when { grid-column: 1; }
+.pl-lines.is-actions > li > .ant-btn { grid-area: 1 / 2; }
+.pl-who-when { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-12); }
+.pl-who-when label { display: grid; gap: var(--ss-4); min-width: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pl-who-when + .pl-who-when { margin-top: var(--ss-8); }
+@media (max-width: 600px) { .iv .pl-write .cl-choices.is-4 { display: grid; grid-template-columns: var(--ss-cols-two); width: 100%; } }
+@media (max-width: 600px) { .pl-lines:not(.is-actions) > li { grid-template-columns: var(--ss-cols-sign-text-end); } .pl-lines:not(.is-actions) > li > .pl-date { grid-area: 2 / 2; } }

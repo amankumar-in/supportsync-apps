@@ -1,4 +1,4 @@
-// A plan that is not being written is read at a glance: each goal a card, side by side, with its steps and who does what. What comes next, with its button,
+// A plan that is not being written is read at a glance: each goal a card, side by side, with its steps and actions. What comes next, with its button,
 // stands beside them; who agreed and who is in the team follow underneath. Precedents on Mobbin (2026-12-29): Asana's and Lattice's goal overviews.
 import { Button, Progress } from 'antd';
 import type { ReactNode } from 'react';
@@ -10,22 +10,21 @@ import { useToday } from '../api';
 import { usePickLabel } from '../shared';
 import { isOpenGoal, OBJECTIVE_STATUS, overdue, responsibleText, type GoalRow, type PlanView } from './data';
 
-const WORDS = [['member_words', 'In their own words'], ['summary', 'Summary'], ['preferences', 'Preferences'], ['culture', 'Culture, language and beliefs'], ['strengths', 'Strengths'], ['barriers', 'Barriers'], ['graduation', 'Ready to leave the program when']] as const;
+const WORDS = [['member_words', 'Member’s words'], ['summary', 'Summary'], ['preferences', 'Preferences'], ['culture', 'Culture, language and beliefs'], ['strengths', 'Strengths'], ['barriers', 'Barriers'], ['graduation', 'Graduation criteria']] as const;
 
 function Goal({ view, goal, n, onRecord }: { view: PlanView; goal: GoalRow; n: number; onRecord?: (goal: GoalRow) => void }) {
   const label = usePickLabel(); const { personName } = useMeta(); const today = useToday(); const late = isOpenGoal(goal) && overdue(goal.target_date, today); const pct = Math.round(Number(goal.progress_pct ?? 0));
-  // One name for each person or party, with all they do under it.
-  const who = new Map<string, typeof goal.interventions>(); for (const a of goal.interventions.filter((x) => x.status !== 'cancelled')) { const name = responsibleText(a, personName, (v) => label('responsible_type', v)); who.set(name, [...(who.get(name) ?? []), a]); }
+  const actions = goal.interventions.filter((x) => x.status !== 'cancelled');
   const steps = view.levels.objective.shown ? goal.objectives ?? [] : [];
   return (
     <article className="ss-box pl-goalcard" data-part={`care_plan_goal:${goal.id}:goal`}>
       <p className="pl-over"><span>{view.levels.goal.label} {n}, {label('care_domain', goal.domain)}</span>{(['active', 'superseded', 'closed'].includes(view.plan.status) || goal.status !== 'not_started') && <Status tone={goal.status === 'met' ? 'good' : goal.status === 'not_started' ? 'none' : 'info'}>{label('goal_status', goal.status)}</Status>}</p>
       <h3>{goal.goal}</h3>
       {goal.member_words && <p className="pl-said">“{goal.member_words}”</p>}
-      <p className={late ? 'pl-late' : 'l-quiet l-m0'}>{late && <Icon name="late" />}{goal.target_date ? `Target ${formatDate(goal.target_date)}` : 'No target date'}</p>
+      <p className={late ? 'pl-late' : 'l-quiet l-m0'}>{late && <Icon name="late" />}{goal.target_date ? `Due ${formatDate(goal.target_date)}` : 'No due date'}</p>
       {pct > 0 && <Progress percent={pct} size="small" aria-label={`${pct} percent`} />}
       {steps.length > 0 && <><h4>Steps</h4><ul>{steps.map((o, i) => <li key={i} className={o.status === 'met' ? 'is-met' : undefined}><Icon name={o.status === 'met' ? 'ok' : 'todo'} /><span>{o.text}<small>{[o.target_date && `By ${formatDate(o.target_date)}`, o.status && o.status !== 'not_started' && OBJECTIVE_STATUS.find((s) => s.value === o.status)?.label].filter(Boolean).join(', ')}</small></span></li>)}</ul></>}
-      {who.size > 0 && <><h4>Who does what</h4><dl>{[...who].map(([name, all]) => <div key={name}><dt>{name}</dt>{all.map((a) => <dd key={a.id}>{a.description}{(a.frequency || a.due_date) && <small>{[a.frequency, a.due_date && `by ${formatDate(a.due_date)}`].filter(Boolean).join(', ')}</small>}</dd>)}</div>)}</dl></>}
+      {actions.length > 0 && <><h4>Actions</h4><ul>{actions.map((a) => <li key={a.id}>{a.status === 'done' ? <Icon name="ok" /> : <span aria-hidden>•</span>}<span>{a.description}<small>{[responsibleText(a, personName, (v) => label('responsible_type', v)), a.frequency, a.due_date && `due ${formatDate(a.due_date)}`].filter(Boolean).join(', ')}</small></span></li>)}</ul></>}
       {onRecord && <Button className="pl-record" onClick={() => onRecord(goal)}>Record progress</Button>}
     </article>
   );

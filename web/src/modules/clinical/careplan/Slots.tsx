@@ -22,7 +22,7 @@ export interface PlanTools {
   /** Objectives and actions made for an earlier wording of the goal. */ steps: (goal: GoalRow) => void; rate: (goal: GoalRow, objective: number) => void; move: (goal: GoalRow, by: -1 | 1) => void; remove: (what: { goal: GoalRow } | { action: ActionRow } | { goal: GoalRow; objective: number }) => void; task: (action: ActionRow) => void; library: () => void;
 }
 export const PlanToolsContext = createContext<PlanTools | null>(null);
-const useTools = () => useContext(PlanToolsContext)!;
+export const useTools = () => useContext(PlanToolsContext)!;
 /** A draft has nothing to report yet: where something stands is said from approval on, or once somebody set it. */
 const standing = (view: PlanView, status: string | null | undefined) => ['active', 'superseded', 'closed'].includes(view.plan.status) || !['not_started', 'planned'].includes(status ?? 'not_started');
 
@@ -108,7 +108,7 @@ function ActionCells({ action }: { action: ActionRow }) {
   );
 }
 /** What is known about a goal beyond the page: how it was made measurable, how it went, and which notes worked on it. */
-function GoalMore({ goal }: { goal: GoalRow }) {
+export function GoalMore({ goal }: { goal: GoalRow }) {
   const label = usePickLabel(); const smart = ([['Specific', goal.specific], ['Measurable', goal.measurable], ['Achievable', goal.achievable], ['Relevant', goal.relevant], ['Time-bound', goal.time_bound], ['Strengths', goal.strengths], ['Barriers', goal.barriers]] as Array<[string, string | null]>).filter(([, v]) => v);
   const log = [...(goal.progress_log ?? [])].reverse(); const notes = goal.notes ?? []; const services = goal.core_services ?? []; const about = [...smart, ...(goal.diagnosis_id ? [['Diagnosis', goal._labels?.diagnosis_id ?? 'On the problem list'] as [string, string]] : []), ...(services.length ? [['ECM core services', services.map((s) => label('ecm_core_service', s)).join(', ')] as [string, string]] : [])];
   const { personName } = useMeta(); if (goal.owner_id) about.unshift(['Responsible', personName(goal.owner_id)]); if (goal.need_status && goal.need_status !== 'open') about.unshift(['Need', label('need_status', goal.need_status)]);
@@ -133,14 +133,13 @@ function SlotBody({ kind, id }: { kind: string; id: string }): ReactNode {
   const change = t.proposals.changes.find((c) => c.key === id); const taken = change && t.proposals.chosen[change.key];
   switch (kind) {
     case 'h': return <h2>{id}</h2>;
-    case 'label': return <h3 className="pl-label">{id}</h3>;
     case 'none': return <p className="pl-none">{id}</p>;
     case 'noGoals': return <p className="pl-none">No goals yet</p>;
     case 'noRows': return <p className="pl-none">No actions for this goal</p>;
     case 'goal': return goal ? <GoalLine goal={goal} /> : null;
     case 'steps': return goal ? <p className="pl-steps"><Icon name="warning" /><span>The objectives and actions were made for “{goal.steps_for}”</span><Button size="small" onClick={() => t.steps(goal)}>Review</Button></p> : null;
     case 'objective': return <ObjectiveLine id={id} />;
-    case 'head': return <div className="pl-cells is-head" aria-hidden><span className="pl-cell is-action">Who does what</span><span className="pl-cell">Responsible party</span><span className="pl-cell">By</span><span className="pl-cell">{t.view.goals.some((g) => g.interventions.some((a) => standing(t.view, a.status))) ? 'Status' : ''}</span></div>;
+    case 'head': return <div className="pl-cells is-head" aria-hidden><span className="pl-cell is-action">{t.view.levels.action.label}</span><span className="pl-cell">Responsible party</span><span className="pl-cell">By</span><span className="pl-cell">{t.view.goals.some((g) => g.interventions.some((a) => standing(t.view, a.status))) ? 'Status' : ''}</span></div>;
     case 'row': { const a = t.view.goals.flatMap((g) => g.interventions).find((x) => x.id === id); return a ? <ActionCells action={a} /> : null; }
     case 'fresh': return <div className="pl-cells"><span className="pl-cell pl-none">New</span><span className="pl-cell" /><span className="pl-cell" /><Button type="text" size="small" className="pl-more" icon={<Icon name="close" />} aria-label="Remove this line" onClick={() => t.drop(id)} /></div>;
     case 'add': return <div className="pl-add"><Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('action', id)}>{t.view.levels.action.label}</Button>{t.view.levels.objective.shown && <Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('objective', id)}>{t.view.levels.objective.label}</Button>}</div>;
