@@ -73,7 +73,7 @@
 .pg-cards .pg-panel-body > .pg-notice:not(:last-child) { margin-bottom: var(--ss-12); }
 .pg-cards .pg-notice.is-bad { background: var(--ss-bad-bg); }
 /* Lines that open inside a card are its lines: no gap over them and no line at its end. */
-.pg-cards .pg-panel-body > .pg-folds { margin-top: 0; border-top: 0; } .pg-cards .pg-panel-body > .pg-folds > .pg-fold:last-child { border-bottom: 0; }
+.pg-cards .pg-panel-body > .pg-folds { margin-top: 0; border-top: 0; } .pg-cards :is(.pg-panel-body > .pg-folds, .pg-section) > .pg-fold:last-child { border-bottom: 0; }
 .pg-cards .pg-notice.is-info { background: var(--ss-surface-raised); }
 
 /* What to do now on a quiet page (a member, a record that draws its own first line): a gray block on a computer and a white card on a phone, a small line, the title, one gray line, one button. */

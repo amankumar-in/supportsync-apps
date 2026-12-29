@@ -25,9 +25,9 @@ export function StarterPackagesPage() {
     <Head title="Starter packages" tab="Starter packages" />
     <Notice of={[q.error && { tone: 'bad', title: q.error.message, action: <Button onClick={() => void q.refetch()}>Try again</Button> }, ...(q.data?.refused ?? []).map((name) => ({ tone: 'warn' as const, title: `${name} cannot be shown`, why: 'Ask SupportSync to repair this package.' }))]} />
     <DataTable<Pack> className="pg-rows" rowKey="id" loading={q.isLoading} pagination={false} dataSource={q.data?.packages ?? []} opens={{ to: (p) => `/setup/packages/${p.id}` }} cards={['Status']} locale={{ emptyText: 'No starter packages' }} columns={[
-      { title: 'Package', key: 'name', render: (_, p) => <><strong>{p.name}</strong><div className="st-about">{p.holds.map((h) => `${h.count} ${h.count === 1 ? one(lower(h.label)) : lower(h.label)}`).join(', ')}</div></> },
+      { title: 'Package', key: 'name', render: (_, p) => <><strong>{p.name}</strong><div className="st-about">{p.holds.map((h) => `${h.count}\u00a0${h.count === 1 ? one(lower(h.label)) : lower(h.label)}`).join(', ')}</div></> },
       ...(phone ? [] : [{ title: 'Items', key: 'items', width: 90, align: 'right' as const, render: (_: unknown, p: Pack) => p.holds.reduce((n, h) => n + h.count, 0) }]),
-      { title: 'Status', key: 'state', width: 210, render: (_, p) => <>{p.update ? <Status tone="warn">{`Version ${p.version} available`}</Status> : p.installed ? <Status tone="good">Installed</Status> : <Status tone="none">Not installed</Status>}{p.installed && <div className="st-about">{`Version ${p.installed.version}, ${formatDate(p.installed.at)}`}</div>}</> },
+      { title: 'Status', key: 'state', width: 210, render: (_, p) => <>{p.update ? <Status tone="warn">{`Version ${p.version} available`}</Status> : p.installed ? <Status tone="good">Installed</Status> : phone ? null : <Status tone="none">Not installed</Status>}{p.installed && <div className="st-about">{`Version ${p.installed.version}, ${formatDate(p.installed.at)}`}</div>}</> },
     ]} />
   </Page>;
 }

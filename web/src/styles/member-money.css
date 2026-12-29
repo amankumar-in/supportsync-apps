@@ -14,7 +14,7 @@
 .mm-stack .pg-panel-body > * + .pg-fold + .pg-fold { margin-top: 0; border-top: 0; }
 .mm-cover .cd-rows { margin-top: var(--ss-12); }
 @media (max-width: 900px) { .mm-stack { gap: var(--ss-16); } }
-@media (max-width: 600px) { .mm-sum.has-acts .pg-facts dd { padding-inline-end: var(--ss-48); } }
+@media (max-width: 600px) { .mm-sum.has-acts .pg-facts dd { padding-inline-end: var(--ss-56); } }
 /* The answer of a payer: one sentence with its next step, and the dots beside it. */
 .mm-verdict { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-8); align-items: start; }
 .mm-verdict > :last-child:not(.cd-band) { margin-top: var(--ss-4); }
@@ -40,3 +40,5 @@
 /* A plan form: how many questions are answered, over the pages that have open ones. */
 .mm-count { display: flex; align-items: center; gap: var(--ss-12); padding-block: var(--ss-8); }
 .mm-count p { margin: 0; font-weight: var(--ss-weight-strong); }
+/* The amounts of an account are read as one sum: one size, one color, one edge, on the line of the row's own menu. */
+.mm-stack .has-acts .cd-row-end { align-self: center; color: var(--ss-ink); font-size: var(--ss-text-body); }

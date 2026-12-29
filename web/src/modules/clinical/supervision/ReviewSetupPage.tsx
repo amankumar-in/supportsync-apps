@@ -11,6 +11,7 @@ import { findRecords } from '../../../lib/lookup';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { UserInput } from '../../../platform/FieldInput';
+import { Rows } from '../../../ui/Cards';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Head, Notice, Page, Section, Status } from '../../../ui/Page';
@@ -18,6 +19,7 @@ import { act } from '../../cards/data';
 import { Ask } from '../../programs/Ask';
 import { cPatch, errorText, useClinicalSettings, useRefreshClinical } from '../api';
 import { LoadError } from '../shared';
+import '../../../styles/setup.css';
 import '../../../styles/supervision.css';
 
 interface Line { type: string; program_id?: string | null; who: 'person' | 'role'; user_id?: string | null; role_id?: string | null }
@@ -44,6 +46,7 @@ function Review({ values, onDirty }: { values: Values; onDirty: (on: boolean) =>
   const programs = useQuery({ queryKey: ['lookup', 'program', ''], queryFn: () => findRecords('program', {}) }).data?.options ?? [];
   const roles = (useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; key: string; name: string; permissions?: string[] }> }>('/api/setup/roles') }).data?.roles ?? []).filter((r) => r.permissions?.includes('notes.cosign'));
   const types = (picklist('review_item_type')?.options ?? []).filter((o) => o.active !== false); const options = types.map((o) => ({ value: o.value, label: o.label })); const lines = Form.useWatch('reviewers', form) as Line[] | undefined;
+  const [added, setAdded] = useState<string[]>([]); const [fresh, setFresh] = useState<string | null>(null); const written = types.filter((t) => added.includes(t.value) || values.reviewChecklists[t.value]?.length);
   const finish = (v: { reviewers?: Line[]; checks: Record<string, string> }) => save({
     reviewers: (v.reviewers ?? []).map((r) => ({ type: r.type, program_id: r.program_id ?? null, user_id: r.who === 'role' ? null : r.user_id, role_id: r.who === 'role' ? r.role_id : null })),
     reviewChecklists: Object.fromEntries(Object.entries(v.checks ?? {}).map(([k, text]) => [k, (text ?? '').split('\n').map((x) => x.trim()).filter(Boolean)]).filter(([, l]) => l!.length)),
@@ -67,8 +70,9 @@ function Review({ values, onDirty }: { values: Values; onDirty: (on: boolean) =>
           <div className="sv-add"><Button icon={<Icon name="plus" />} onClick={() => add({ who: 'person' })}>Add reviewer</Button></div></div>)}</Form.List>
       </Section>
       <Section title="Checklists">
-        <p>Optional. The reviewer ticks every line before approving.</p>
-        <div className="pg-asks is-all-optional">{types.map((t) => <Form.Item key={t.value} name={['checks', t.value]} label={t.label}><Input.TextArea placeholder="One thing to check on each line" autoSize={{ minRows: 1, maxRows: 12 }} maxLength={4000} /></Form.Item>)}</div>
+        <p>The reviewer ticks every line before approving.</p>
+        {written.length > 0 && <div className="pg-asks is-all-optional">{written.map((t) => <Form.Item key={t.value} name={['checks', t.value]} label={t.label} extra="One thing to check on each line."><Input.TextArea autoFocus={t.value === fresh} autoSize={{ minRows: 3, maxRows: 12 }} maxLength={4000} /></Form.Item>)}</div>}
+        {written.length < types.length && <Rows label="Without a checklist" items={types.filter((t) => !written.includes(t)).map((t) => ({ key: t.value, title: t.label, end: <Button type="link" className="st-link" aria-label={`Add checklist: ${t.label}`} onClick={() => { setAdded((a) => [...a, t.value]); setFresh(t.value); }}>Add checklist</Button> }))} />}
       </Section>
     </Form>
   );

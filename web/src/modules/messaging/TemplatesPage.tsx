@@ -9,7 +9,7 @@ import { useSaveRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { MoreFilters, States } from '../../platform/Views';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Page, Status } from '../../ui/Page';
+import { Head, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { errorText, useBootstrap, useRefreshMessaging } from './data';
 import { StandardWords, type Automatic } from './StandardWords';
 import { TemplateForm, type FormStart } from './TemplateForm';
@@ -44,10 +44,13 @@ export function TemplatesPage() {
   // One status for all languages: the one that needs the most attention.
   const worst = (t: TemplateRow) => versions(t).find((v) => ['Waiting for approval', 'Returned', 'Not approved'].includes(standing(v, overview.data).label)) ?? t;
 
+  // When every template waits for the same thing, it is said once over the list and not in each row.
+  const said = new Set(own.map((t) => { const w = worst(t); const s = standing(w, overview.data).label; return ['In use', 'Approved', 'Not in use'].includes(s) ? '' : w.variant_of_id ? `${language(w.language)}: ${s}` : s; })); const same = own.length > 2 && said.size === 1 && !said.has('') && tab !== 'waiting' ? worst(own[0]!) : null;
   return (
     <Page cards parts className="msg-ground">
       <Head title="Message templates" tab="Message templates" actions={can('message_template.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({ values: { channel: tab === 'todo' ? 'todo' : tab === 'email' ? 'email' : tab === 'secure' ? 'secure' : 'sms', purpose: 'operational' } })}>New template</Button>} />
       <States value={tab} go={(key) => setParams(key === 'all' ? {} : { tab: key }, { replace: true })} options={([['all', 'All', own.length], ['waiting', 'Waiting for approval', inTab.waiting.length], ['sms', 'Texts', inTab.sms.length], ['email', 'Email', inTab.email.length], ['secure', 'Secure messages', inTab.secure.length], ['appointments', 'Automatic messages', messages.length], ['todo', 'Member to-dos', inTab.todo.length]] as Array<[Tab, string, number | null]>).map(([value, label, n]) => ({ value, label, count: n ?? undefined }))} />
+      <Notice of={[same && tab !== 'appointments' && { tone: 'warn', title: `${same.variant_of_id ? `${language(same.language)} wording` : 'Wording'} of all ${own.length} templates is ${standing(same, overview.data).label.toLowerCase()}`, why: 'Each one is approved on its own page.' }]} />
       {tab === 'appointments' ? (
         <DataTable<Automatic[]> opens={{ run: (m) => openAutomatic(m.find((a) => !a.own) ?? m[0]!) }} rowKey={(m) => m[0]!.used_for} dataSource={messages} pagination={false} scroll={{ x: 'max-content' }} cards={['Goes by', 'Wording']} columns={[
           { title: 'Message', render: (_, m) => <strong>{m[0]!.label}</strong> },
@@ -63,7 +66,7 @@ export function TemplatesPage() {
             ...(tab === 'todo' ? [{ title: 'Type', dataIndex: 'todo_kind', render: (v: string | null) => option('todo_kind', v ?? '')?.label ?? 'Not set' }] : ['all', 'waiting'].includes(tab) ? [{ title: 'Channel', dataIndex: 'channel', render: (v: string) => CHANNEL_NAME[v] }] : []),
             { title: 'Message', dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{plainWords(v, fields)}</span> },
             { title: 'Languages', render: (_, t) => versions(t).map((v) => language(v.language)).join(', ') },
-            { title: 'Status', render: (_, t) => status(worst(t)) },
+            ...(same ? [] : [{ title: 'Status', render: (_: unknown, t: TemplateRow) => status(worst(t)) }]),
             ...(phone ? [] : origin),
             { title: 'Used', dataIndex: 'use_count', align: 'right', render: (v: number | null) => v ?? 0 },
             ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Retire', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),

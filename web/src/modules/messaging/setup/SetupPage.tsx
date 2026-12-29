@@ -28,10 +28,10 @@ export function MessagingSetupPage() {
   if (error) return <Page cards parts><Nothing title="Texting and email could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing></Page>;
   if (!data) return <Page cards parts><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   const said = (text: string) => void message.success(text); const saved = async () => { await refetch(); void refresh(); };
-  const add = tab === 'inboxes' && can('message_queue.create') ? 'New team inbox' : tab === 'numbers' && data.canManage ? 'New number' : tab === 'assignment' && can('setup.customize') ? 'New rule' : null;
+  const add = tab === 'inboxes' && can('message_queue.create') ? 'New team inbox' : tab === 'numbers' && data.canManage ? 'Add number' : tab === 'assignment' && can('setup.customize') ? 'New rule' : null;
   return (
     <Page cards parts>
-      <Head title="Texting and email" tab="Texting and email" actions={add && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{add}</Button>} />
+      <Head title="Texting and email" tab="Texting and email" actions={add && !(tab === 'numbers' && !data.numbers.length) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{add}</Button>} />
       <PartTabs activeKey={tab} onChange={(key) => { setAdding(false); setParams(key === 'connections' ? {} : { tab: key }, { replace: true }); }} destroyOnHidden items={[
         { key: 'connections', label: 'Connections', children: <Connections data={data} onSaved={saved} /> },
         { key: 'numbers', label: 'Numbers', children: <Numbers data={data} adding={adding} onAdded={() => setAdding(false)} onAdd={add ? () => setAdding(true) : undefined} onSaved={saved} said={said} /> },
