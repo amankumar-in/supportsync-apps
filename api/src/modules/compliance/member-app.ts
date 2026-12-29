@@ -35,8 +35,8 @@ export async function listRecordsRequests(view: View) {
   // A helper needs the documents scope, sees only what they asked for, and gets nothing for a member who consents alone.
   await assertAllowed(view, { scope: 'documents' }, 'records_requests');
   const s = await settingsFor(view.agency.id);
-  const rows = await query<{ id: string; number: string; kind: string; format: string | null; status: string; received_on: string; due_on: string | null; completed_on: string | null; some_withheld: boolean | null; second_review_on: string | null; second_decision: string | null; delivery: string | null; requester: string; limit_decision: string | null; limit_ended_on: string | null; decision: string | null; answered: boolean; sent: string[] | null }>(
-    `select id, number, kind, format, status, received_on::text as received_on, due_on::text as due_on, completed_on::text as completed_on, some_withheld, second_review_on::text as second_review_on, second_decision, delivery, requester, limit_decision, limit_ended_on::text as limit_ended_on, amendment_decision as decision, (disagreement is not null or amend_attach is true) as answered, (select array_agg(l ->> 'delivery') from jsonb_array_elements(case when jsonb_typeof(letters) = 'array' then letters else '[]'::jsonb end) l) as sent
+  const rows = await query<{ id: string; number: string; kind: string; format: string | null; status: string; received_on: string; due_on: string | null; completed_on: string | null; some_withheld: boolean | null; second_review_on: string | null; second_decision: string | null; delivery: string | null; requester: string; request_note: string | null; limit_decision: string | null; limit_ended_on: string | null; decision: string | null; answered: boolean; sent: string[] | null }>(
+    `select id, number, kind, format, status, received_on::text as received_on, due_on::text as due_on, completed_on::text as completed_on, some_withheld, second_review_on::text as second_review_on, second_decision, delivery, requester, request_note, limit_decision, limit_ended_on::text as limit_ended_on, amendment_decision as decision, (disagreement is not null or amend_attach is true) as answered, (select array_agg(l ->> 'delivery') from jsonb_array_elements(case when jsonb_typeof(letters) = 'array' then letters else '[]'::jsonb end) l) as sent
        from o_records_request where agency_id = $1 and member_id = $2 and deleted_at is null and ${view.self ? `requester = 'member'` : `portal_account_id = $3`} order by received_on desc, created_at desc`,
     view.self ? [view.agency.id, view.member.id] : [view.agency.id, view.member.id, view.account?.id ?? null]);
   return {
@@ -48,6 +48,7 @@ export async function listRecordsRequests(view: View) {
         in_documents: (stage === 'done' && r.delivery === 'member_app') || (r.sent ?? []).includes('member_app'),
         // A denied correction: the member may write why they disagree, or have the request and the answer sent along (45 CFR 164.526(d)).
         correction: r.decision === 'denied' ? (r.answered ? 'answered' : 'can_disagree') : r.decision === 'accepted' ? 'accepted' : null,
+        asked: r.kind === 'limit' ? r.request_note : null,
         limit: r.kind !== 'limit' || !r.limit_decision ? null : r.limit_ended_on ? 'ended' : r.limit_decision === 'agreed' ? 'agreed' : 'declined',
         some_withheld: view.self && ['done', 'denied'].includes(stage) && r.some_withheld === true,
         second_review: r.second_decision ? 'decided' : r.second_review_on ? 'asked' : ['done', 'denied'].includes(stage) && r.some_withheld === true && view.self ? 'can_ask' : null,
