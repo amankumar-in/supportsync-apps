@@ -40,7 +40,6 @@ import { PlanSteps, topicOf, topicsOf } from './PlanSteps';
 import { AboutWrite, GoalWrite } from './PlanWrite';
 import { PlanRead } from './PlanRead';
 import { TopicArt } from '../interview/TopicArt';
-import { quoted } from '../../../lib/quote';
 import { RateModal } from './PlanWork';
 import { PlanSlot, PlanToolsContext, type PlanTools } from './Slots';
 import { useWords } from './useWords';
@@ -182,7 +181,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
       <PlanToolsContext value={tools}>
         {shape === 'document' ? doc
           : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} saved={state}
-            opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{quoted(g.member_words)}</blockquote></div>)}
+            opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{g.member_words}</blockquote></div>)}
             submit={<Button size="large" type="primary" disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button>}>
             <h2>{topics.find((t) => t.key === topic)!.title}</h2>
             {topic.startsWith('goal:') ? (() => { const goal = view.goals.find((g) => `goal:${g.id}` === topic)!; return <GoalWrite key={goal.id} goal={goal} words={words} fresh={fresh} />; })()

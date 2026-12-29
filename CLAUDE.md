@@ -80,6 +80,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - **A page of the member website** is made of the parts in `portal/parts.tsx`: `Split` (what is read at the left, short lists and who to call beside it), `Card`, `Drawn` for a page with nothing on it yet; rows say the words first and hold one thing to press at the end (`.pt-facts`, `.pt-reach`).
 - **What is in the way** is `Notice` (`ui/Page.tsx`): on a redesigned page a white card under its head, with a round sign in its color, what it is, one line why, and at the right what to do. A line about somebody in danger is never folded away.
 
+- **A care plan** is written and read on two different pages: writing works like the assessment interview (its frame and classes, `careplan/PlanSteps.tsx`, `PlanWrite.tsx`: plain labels Goal, Reason, Due date, Steps, Actions, Assigned to; rare things under More); reading is goal cards with no fields and one Edit (`PlanRead.tsx`).
+
 ## Tables and lists
 - Short things with little to say stand side by side as `Tiles` (`ui/Cards.tsx`), words and button together; a list to scan by date is `Rows lined`. Something asked and recorded reads one way everywhere: “Not asked yet” with Add; Add offers “there is none” first (`AnswerDialog`), or the entry; then the answer as text with Edit. What fits in a window or side panel opens where the person is.
 - Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record
