@@ -39,7 +39,7 @@ export function Facts({ def, record, more = [] }: { def: ObjectDef; record: Reco
 }
 
 const DONE: Record<string, string> = { submit: 'Sent for approval', send_back: 'Sent back', take_back: 'Payment taken back' };
-interface Parts { title?: ReactNode; /** The title says what kind of record it is: the line under it gives the number only. */ named?: boolean; /** What belongs beside the title, such as the home of a placement. */ sub?: string | null; tabs: NonNullable<TabsProps['items']>; side: ReactNode; banner?: ReactNode; actions?: MenuProps['items']; more?: Array<{ label: string; fields: string[] }>; noEdit?: boolean; files?: boolean; /** What stands first at the right: what still has to be done. */ first?: { title: string; body: ReactNode } | false; /** The next step waits for something on the page: until then it stands among More actions. */ later?: boolean; /** Its own tabs bring a card for each of their parts. */ open?: boolean }
+interface Parts { /** Where the way back leads, when it follows from the record. */ back?: string; title?: ReactNode; /** The title says what kind of record it is: the line under it gives the number only. */ named?: boolean; /** What belongs beside the title, such as the home of a placement. */ sub?: string | null; tabs: NonNullable<TabsProps['items']>; side: ReactNode; banner?: ReactNode; actions?: MenuProps['items']; more?: Array<{ label: string; fields: string[] }>; noEdit?: boolean; files?: boolean; /** What stands first at the right: what still has to be done. */ first?: { title: string; body: ReactNode } | false; /** The next step waits for something on the page: until then it stands among More actions. */ later?: boolean; /** Its own tabs bring a card for each of their parts. */ open?: boolean }
 /** Another area that works its items the same way says where its items are read, where their steps go and what its home is called. */
 interface Base { record: RecordRow; steps: OpenStep[]; can_edit?: boolean }
 export interface Area { path: (id: string) => string; home: string; homeName: string }
@@ -73,7 +73,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, backName, are
   const own = parts.tabs.some((t) => t.key === tab);
   return (
     <Page cards parts>
-      <Head title={parts.title ?? number} back={{ to: back, label: backName ?? def.plural }} status={<StatusTag list={status?.picklist ?? ''} value={r.status} />}
+      <Head title={parts.title ?? number} back={{ to: parts.back ?? back, label: backName ?? def.plural }} status={<StatusTag list={status?.picklist ?? ''} value={r.status} />}
         about={<><span>{parts.named ? number : `${def.label}${parts.title ? ` ${number}` : ''}`}</span>{parts.sub && <span>{parts.sub}</span>}</>}
         actions={<><MoreActions items={menu} />{main && stands && <Button type={leads ? 'primary' : 'default'} className={leads ? undefined : 'pg-later'} onClick={() => start(main)}>{main.label}</Button>}</>} />
       {parts.banner}

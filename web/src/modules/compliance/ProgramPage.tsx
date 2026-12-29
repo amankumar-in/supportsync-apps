@@ -28,6 +28,8 @@ export function ProgramPage() {
   // Where no period is confirmed yet, the status would say the same in every row: it is said once, above the list.
   const periods = useQuery({ queryKey: ['records', 'retention_rule', 'all'], enabled: params.get('tab') === 'retention', queryFn: () => listRecords('retention_rule', { pageSize: 200 }) });
   const unconfirmed = Boolean(periods.data?.records.length) && periods.data!.records.every((r) => r.status === 'unconfirmed' && !r.reviewed_on);
+  // With no audit yet the way to start one stands under the words; once there are audits it stands in the head. Never both.
+  const audits = useQuery({ queryKey: ['records', 'chart_audit', 'first'], enabled: params.get('tab') === 'audits', queryFn: () => listRecords('chart_audit', { pageSize: 1 }) });
   const start = () => { setBusy(true); void api<{ id: string }>('/api/compliance/access-reviews', { json: {} }).then((r) => navigate(recordPath('access_review', r.id))).catch((e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Could not start the review. Try again.')).finally(() => setBusy(false)); };
   const lists = useLists().filter((l) => l.to.includes('view=program'));
   // The single corrective actions had a tab of their own before there were plans.
@@ -35,7 +37,7 @@ export function ProgramPage() {
   const part = (options: typeof AUDITS) => options.find((o) => o.value === (params.get('tab') === 'actions' ? 'actions' : params.get('show')))?.value ?? options[0]!.value;
   const choose = (options: typeof AUDITS) => <div className="cp-bar"><Narrow label="Show" value={part(options)} onChange={(v) => setParams((now) => { const next = new URLSearchParams(now); next.set('tab', tab!); if (v === options[0]!.value) next.delete('show'); else next.set('show', String(v)); return next; }, { replace: true })} options={options} /></div>;
   const body = (key: string, object: string): ReactNode => key === 'calendar' ? <ComplianceCalendar adding={adding} onAdded={() => setAdding(false)} />
-    : key === 'auditors' ? <Auditors adding={adding} onAdded={() => setAdding(false)} /> : key === 'agreements' ? <Agreements /> : key === 'downtime' ? <Downtime /> : key === 'audits' ? <>{manages && choose(AUDITS)}{!manages || part(AUDITS) === 'audits' ? <ObjectListPage object="chart_audit" embedded noCreate empty={{ says: 'A chart audit checks a sample of member charts against a checklist.', action: manages ? <Button type={phone ? 'primary' : 'link'} onClick={() => setStarting(true)}>Start chart audit</Button> : undefined }} /> : part(AUDITS) === 'checklists' ? <ObjectListPage object="chart_checklist" embedded /> : <AuditResults />}</>
+    : key === 'auditors' ? <Auditors adding={adding} onAdded={() => setAdding(false)} /> : key === 'agreements' ? <Agreements /> : key === 'downtime' ? <Downtime /> : key === 'audits' ? <>{manages && choose(AUDITS)}{!manages || part(AUDITS) === 'audits' ? <ObjectListPage object="chart_audit" embedded noCreate empty={{ says: 'A chart audit checks a sample of member charts against a checklist.', action: manages ? <Button type="primary" onClick={() => setStarting(true)}>Start chart audit</Button> : undefined }} /> : part(AUDITS) === 'checklists' ? <ObjectListPage object="chart_checklist" embedded /> : <AuditResults />}</>
       : key === 'plans' ? <>{choose(PLANS)}<ObjectListPage key={part(PLANS)} object={part(PLANS) === 'plans' ? 'corrective_plan' : 'corrective_action'} embedded openCreated={part(PLANS) === 'plans'} empty={{ says: part(PLANS) === 'plans' ? 'A corrective action plan says what to fix, who does it and by when.' : 'A corrective action is one step of a plan, with a person and a date.' }} /></>
         : <>
           {key === 'retention' && unconfirmed && <p className="cp-quiet">No period is confirmed yet. Open one to confirm it.</p>}
@@ -43,7 +45,7 @@ export function ProgramPage() {
             onPhone={key === 'access' ? ['number'] : undefined} />
           {key === 'retention' && <p className="cp-quiet">SupportSync does not store card numbers, bank account numbers or staff pay rates. The Social Security number field on the member is off unless your agency turns it on, and its values are stored encrypted.</p>}
         </>;
-  const action = tab === 'access' ? <NewButton words="Start access review" loading={busy} onClick={start} /> : tab === 'audits' && manages && part(AUDITS) === 'audits' ? <NewButton words="Start chart audit" onClick={() => setStarting(true)} /> : tab === 'auditors' ? <NewButton words="Approve an auditor" onClick={() => setAdding(true)} />
+  const action = tab === 'access' ? <NewButton words="Start access review" loading={busy} onClick={start} /> : tab === 'audits' && manages && part(AUDITS) === 'audits' && Boolean(audits.data?.records.length) ? <NewButton words="Start chart audit" onClick={() => setStarting(true)} /> : tab === 'auditors' ? <NewButton words="Approve an auditor" onClick={() => setAdding(true)} />
     : tab === 'calendar' ? (phone ? <MoreActions items={[{ key: 'standard', label: 'Add standard duties', onClick: () => setAdding(true) }]} /> : <Button onClick={() => setAdding(true)}>Add standard duties</Button>) : undefined;
   return (
     <>

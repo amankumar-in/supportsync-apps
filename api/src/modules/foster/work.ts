@@ -1,7 +1,8 @@
 // What foster care does by itself (tasks and calendar entries after a save, the daily check) and the lists around it.
 import { stateNumber } from '../../lib/state-values.js';
 import { ageOn } from './rules.js';
-import { fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
+import { z } from 'zod';
 import { count } from '../../lib/words.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
@@ -9,11 +10,11 @@ import { openTags, inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { forbidden, logFailure } from '../../lib/errors.js';
+import { badRequest, forbidden, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { listRecords, onRecordEvent, registerSaveCheck } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask, sysUpdate } from '../clinical/common.js';
+import { closeTask, createTask, sysUpdate } from '../clinical/common.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
 import { cancelEvent, createEvent, updateEvent } from '../scheduling/actions.js';
 import { systemCtx } from '../workflow/store.js';
@@ -83,6 +84,23 @@ async function onIncidentInCare(ctx: Ctx, r: RecordRow): Promise<void> {
   await createTask(ctx, { ...base, subject: `Send the written report of ${r.number} to licensing`, due_date: addDays(at, 7), source_key: `incident_report:${r.id}:licensing_written`, priority: 'high' });
 }
 
+// ---------- The monthly log of families ----------
+const logKey = (month: string) => `foster_log:${month}:send`;
+/** The task of one month's log, open or done. A done one says that a person sent the log, and on which day. */
+async function logTask(agencyId: string, month: string) {
+  return (await query<{ status: string; on: string | null }>(`select status, agency_day(agency_id, completed_at)::text as on from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status <> 'cancelled' order by (status = 'done') desc limit 1`, [agencyId, logKey(month)]))[0] ?? null;
+}
+const logSent = async (agencyId: string, month: string) => { const t = await logTask(agencyId, month); return t?.status === 'done' ? t.on : null; };
+defineAction({
+  name: 'record_family_log_sent', title: 'Record the family log as sent', effect: 'change', permission: ['foster.manage'], description: 'Says that the family log of one month was sent to the Department. A person sends it; this records that they did.',
+  input: z.object({ month: z.string().regex(/^\d{4}-\d{2}-01$/).describe('The first day of the month the log is about.') }),
+  run: async (ctx, i) => {
+    const A = ctx.agency.id; if (!(await fosterSettings(A)).on) throw badRequest('Foster care is off for this agency.'); if (i.month >= monthOf(agencyToday(ctx)).from) throw badRequest('This month has not ended.');
+    if ((await logTask(A, i.month))?.status !== 'done') { await createTask(ctx, { subject: `Send the family log for ${i.month.slice(5, 7)}/${i.month.slice(0, 4)} to the Department`, assignee_id: ctx.user.id, source: 'Foster care', source_key: logKey(i.month) }); await closeTask(ctx, logKey(i.month)); }
+    return { done: true };
+  },
+});
+
 // ---------- Daily ----------
 /** Tasks for what comes due, one per item. Safe to run again. */
 export async function runFosterDay(agencyId: string): Promise<number> {
@@ -110,7 +128,7 @@ export async function runFosterDay(agencyId: string): Promise<number> {
     const next = addDays(h.last, s.home_visit_days); if (next <= addDays(today, 7)) await give(`foster_home:${h.id}:visit:${next}`, `Visit home ${h.number}`, h.worker_id, next);
   }
   // The monthly log of families is due by the 10th.
-  const last = monthOf(addDays(`${today.slice(0, 7)}-01`, -1)); if (Number(today.slice(8)) <= 20) await give(`foster_log:${last.from}:send`, `Send the family log for ${last.from.slice(5, 7)}/${last.from.slice(0, 4)} to the Department`, boss, `${today.slice(0, 7)}-${LAW.monthly_log_day}`);
+  const last = monthOf(addDays(`${today.slice(0, 7)}-01`, -1)); if (Number(today.slice(8)) <= 20 && !(await logTask(agencyId, last.from))) await give(`foster_log:${last.from}:send`, `Send the family log for ${last.from.slice(5, 7)}/${last.from.slice(0, 4)} to the Department`, boss, `${today.slice(0, 7)}-${LAW.monthly_log_day}`);
   await query(`insert into foster_run (agency_id, ran_on) values ($1, $2::date) on conflict (agency_id) do update set ran_on = excluded.ran_on`, [agencyId, today]);
   return made;
 }
@@ -170,7 +188,7 @@ export async function reports(ctx: Ctx, from: string, to: string) {
   const requests = await query<{ urgency: string; received: number; placed: number; not_placed: number; days: number | null }>(`select q.urgency, count(*)::int as received, count(*) filter (where q.status = 'placed')::int as placed, count(*) filter (where q.status = 'not_placed')::int as not_placed, round(avg(p.start_on - agency_day(q.agency_id, q.received_at)) filter (where q.status = 'placed'), 1)::float8 as days from o_foster_request q left join o_foster_placement p on p.request_id = q.id and p.deleted_at is null and p.status <> 'cancelled' where q.agency_id = $1 and q.deleted_at is null and agency_day(q.agency_id, q.received_at) between $2::date and $3::date group by 1`, [A, from, to]);
   const siblings = (await query<{ yes: number; no: number }>(`select count(*) filter (where s.together = 'yes')::int as yes, count(*) filter (where s.together = 'no')::int as no from o_foster_sibling s where s.agency_id = $1 and s.deleted_at is null and exists (select 1 from o_foster_placement p where p.member_id = s.member_id and p.deleted_at is null and p.status = 'placed')`, [A]))[0]!;
   const list = await homeList(ctx); const approved = list.filter((h) => h.status === 'approved');
-  return { from, to, today, limit: s.children_per_worker, log, log_due: `${addDays(monthOf(to).to, 1).slice(0, 7)}-${LAW.monthly_log_day}`, workers: workers.filter((w) => w.child_count || w.homes), placements: p, ends, requests, siblings, capacity: { homes: approved.length, capacity: approved.reduce((n, h) => n + (h.capacity ?? 0), 0), placed: approved.reduce((n, h) => n + h.placed + h.planned, 0), open: approved.filter((h) => !h.on_hold_until || h.on_hold_until < today).reduce((n, h) => n + h.open_beds, 0) } };
+  return { from, to, today, limit: s.children_per_worker, log, log_due: `${addDays(monthOf(to).to, 1).slice(0, 7)}-${LAW.monthly_log_day}`, log_month: monthOf(to).from, log_sent: await logSent(A, monthOf(to).from), may_record: manages(ctx) && monthOf(to).to < today, workers: workers.filter((w) => w.child_count || w.homes), placements: p, ends, requests, siblings, capacity: { homes: approved.length, capacity: approved.reduce((n, h) => n + (h.capacity ?? 0), 0), placed: approved.reduce((n, h) => n + h.placed + h.planned, 0), open: approved.filter((h) => !h.on_hold_until || h.on_hold_until < today).reduce((n, h) => n + h.open_beds, 0) } };
 }
 
 const csv = (rows: unknown[][]) => Buffer.from(`\ufeff${rows.map((r) => r.map((v) => { const t = v === null || v === undefined ? '' : String(v); const safe = /^[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t) ? `'${t}` : t; return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; }).join(',')).join('\r\n')}`, 'utf8');

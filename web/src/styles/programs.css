@@ -1,7 +1,7 @@
 /* A program's page: rules by plan, contracted services, capacity. */
 .pr-sub { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .pr-filters > .ant-select { flex: 0 1 280px; }
-.pr-add.ant-btn { padding-inline: 0; }
+.pr-add.ant-btn { padding-inline: 0; } /* own: a word button that starts where the text above it does */
 .pr-pair { display: grid; grid-template-columns: var(--ss-cols-pair); gap: 0 var(--ss-16); }
 .pr-lead { margin: 0 0 var(--ss-16); }
 .pr-foot > span { flex: 1; }

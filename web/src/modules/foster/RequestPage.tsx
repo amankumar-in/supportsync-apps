@@ -9,6 +9,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { FieldValue } from '../../platform/FieldValue';
+import { Notice } from '../../ui/Page';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { Ask } from '../compliance/types';
 import { CaseFrame, Side, StatusTag } from './CaseFrame';
@@ -22,16 +23,21 @@ function Matches({ id, canAsk, manages, asked }: { id: string; canAsk: boolean; 
   const why = [...rows.flatMap((m) => m.stops).reduce((n, x) => n.set(x, (n.get(x) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 3);
   const none = <div className="fc-none"><strong>{rows.length ? 'No home can take the child now' : 'No homes on file'}</strong>{why.map(([x, n]) => <div key={x}>{x}: {n} {n === 1 ? 'home' : 'homes'}</div>)}<Link to={rows.length ? '/foster-care?tab=homes' : '/foster-care?tab=homes&new=1'}>{rows.length ? 'Open homes' : 'Add a home'}</Link></div>;
   const ask = (m: Match) => setDialog({ label: `Contact ${m.name}`, warning: m.conflicts.length ? `Does not match: ${m.conflicts.join('; ')}.` : null, asks: [{ key: 'reason', label: m.conflicts.length ? 'Reason for asking this home' : 'Note', type: 'textarea', required: m.conflicts.length > 0 }], run: async (v) => { await api(`/api/foster/requests/${id}/ask`, { json: { home_id: m.home_id, reason: v.reason ?? null } }); void message.success(`${m.name} added to calls`); } });
+  // A home that does not match stands apart, and asking it says so on the button.
+  const listed = all ? rows : possible; const matching = listed.filter((m) => !m.stops.length && !m.conflicts.length); const other = listed.filter((m) => m.stops.length || m.conflicts.length);
+  const table = (data: Match[]) => <DataTable<Match> rowKey="home_id" loading={q.isLoading} dataSource={data} opens={{ to: (m) => `${PATHS.foster_home}/${m.home_id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['How it fits']} locale={{ emptyText: none }} columns={[
+    { title: 'Home', dataIndex: 'name', render: (v: string, m) => <><strong>{v}</strong><div className="l-quiet l-small">{[m.county ? option('county_ca', m.county)?.label ?? m.county : null, `${m.open_beds} open ${m.open_beds === 1 ? 'bed' : 'beds'}`].filter(Boolean).join(' · ')}</div></> },
+    { title: 'How it fits', render: (_, m) => <div className="fc-tags">{m.stops.map((x) => <Tag key={x} color="red">{x}</Tag>)}{m.conflicts.map((x) => <Tag key={x} color="gold">{x}</Tag>)}{m.fits.map((x) => <Tag key={x} color="green">{x}</Tag>)}{!m.stops.length && !m.conflicts.length && !m.fits.length && <span className="l-quiet">Nothing on file for or against</span>}</div> },
+    ...(canAsk ? [{ key: 'ask', align: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? (asked.some((o) => o.home_id === m.home_id && o.status === 'accepted') ? <Tag color="green">Accepted</Tag> : <Space><Tag>Asked</Tag><Link to="?tab=calls">Record the answer</Link></Space>) : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor must approve a home that doesn’t match.' : undefined} onClick={() => ask(m)}>{m.conflicts.length ? 'Ask anyway' : 'Send request'}</Button>) }] : []),
+  ]} />;
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <>
       {rows.length > possible.length && <div className="cp-bar"><label className="cp-inline"><Switch size="small" checked={all} onChange={setAll} /> Show homes that cannot take the child ({rows.length - possible.length})</label></div>}
-      <DataTable<Match> rowKey="home_id" loading={q.isLoading} dataSource={all ? rows : possible} opens={{ to: (m) => `${PATHS.foster_home}/${m.home_id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: none }} columns={[
-        { title: 'Home', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'County', dataIndex: 'county', render: (v: string | null) => option('county_ca', v)?.label ?? v }, { title: 'Open beds', dataIndex: 'open_beds', align: 'right' },
-        { title: 'Matches', render: (_, m) => <div className="fc-tags">{m.fits.map((x) => <Tag key={x}>{x}</Tag>)}</div> },
-        { title: 'Does not match', render: (_, m) => <div className="fc-tags">{m.stops.map((x) => <Tag key={x} color="red">{x}</Tag>)}{m.conflicts.map((x) => <Tag key={x} color="gold">{x}</Tag>)}</div> },
-        ...(canAsk ? [{ key: 'ask', fixed: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? (asked.some((o) => o.home_id === m.home_id && o.status === 'accepted') ? <Tag color="green">Accepted</Tag> : <Space><Tag>Asked</Tag><Link to="?tab=calls">Record the answer</Link></Space>) : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor must approve a home that doesn’t match.' : undefined} onClick={() => ask(m)}>Send request</Button>) }] : []),
-      ]} />
+      {!matching.length && other.length > 0 && <Notice of={[{ tone: 'warn', title: 'No home on file matches this request', why: manages ? 'Ask one of these only with your reason, or add a home that matches.' : 'A supervisor must decide on any of these.' }]} />}
+      {(matching.length > 0 || !other.length) && table(matching)}
+      {matching.length > 0 && other.length > 0 && <h3 className="ss-gap-top">Do not match this request</h3>}
+      {other.length > 0 && table(other)}
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
     </>
   );
@@ -61,6 +67,7 @@ export function RequestPage() {
       const r = d.record; const open = ['open', 'accepted'].includes(String(r.status)); const offers = d.offers ?? [];
       return {
         title: d.child?.name ? `${d.child.name}${d.child.age === null ? '' : `, age ${d.child.age}`}` : undefined,
+        sub: open && r.urgency === 'emergency' ? `Emergency${r.needed_by ? `, needed ${formatDate(r.needed_by)}` : ''}` : null,
         banner: d.placement ? <Alert type="info" showIcon className="ss-gap-bottom" title={<>Placed: <Link to={`${PATHS.foster_placement}/${d.placement.id}`}>{d.placement.number}</Link></>} /> : null,
         tabs: [...(open ? [{ key: 'matches', label: 'Matches', children: <Matches id={id!} canAsk={r.status === 'open' && can('foster_request.edit')} manages={d.manages} asked={offers} /> }] : []), { key: 'calls', label: `Calls${offers.length ? ` (${offers.length})` : ''}`, children: <Calls offers={offers} open={open} canEdit={can('foster_request.edit')} /> }],
         side: <>
