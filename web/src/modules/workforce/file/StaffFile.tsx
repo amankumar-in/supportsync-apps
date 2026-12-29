@@ -65,7 +65,6 @@ export function StaffFile({ file: f, screenings = [] }: { file: StaffFileData; /
         </Section>
       )}
       {f.earlier.length > 0 && <Fold title="Earlier versions" summary={String(f.earlier.length)}><Rows label="Earlier versions" items={f.earlier.map((i) => ({ ...row(i), late: false }))} /></Fold>}
-      {f.sees.openings && <Openings userId={id} />}
       {mine && <AddItem wanted={mine === true ? undefined : mine} onClose={() => { setMine(null); refresh(); }} />}
       {open && <ItemPanel item={open} file={f} onClose={() => setOpen(null)} onAdd={() => { setMine(wantedOf(open) ?? true); setOpen(null); }} onEdit={() => { setEditing(open); setOpen(null); }} />}
       {adding && <RecordForm object={adding.object} open onClose={() => setAdding(null)} defaults={adding.defaults} onSaved={() => { setAdding(null); refresh(); }} />}
@@ -80,7 +79,7 @@ function EditItem({ item, onClose, onSaved }: { item: FileItem; onClose: () => v
 }
 
 /** Who opened this file and its papers. Read only when somebody asks for it. */
-function Openings({ userId }: { userId: string }) {
+export function Openings({ userId }: { userId: string }) {
   return <Fold title="Who opened this file"><OpeningList userId={userId} /></Fold>;
 }
 function OpeningList({ userId }: { userId: string }) {
