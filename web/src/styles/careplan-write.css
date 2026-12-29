@@ -83,7 +83,10 @@ button.cpw-day { cursor: pointer; }
 .cpw-who { display: flex; flex: none; align-items: center; gap: var(--ss-8); width: 12em; min-width: 0; }
 .cpw-who .ant-select { flex: 1; min-width: 0; }
 .cpw-nobody { display: grid; flex: none; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
-.cpw-forstep.ant-select { min-width: 10em; font-size: var(--ss-text-small); }
+.cpw-forstep.ant-select { flex: none; width: 8em; font-size: var(--ss-text-small); }
+:root:root:root .cpw-action .cpw-forstep { padding-inline: 0; }
+/* The words take their own line; who, when and which step stand together under them. */
+@media (min-width: 601px) { .cpw-action:has(.cpw-forstep) > :first-child { flex-basis: 100%; } .cpw-action:has(.cpw-forstep) .cpw-x { margin-inline-start: auto; } }
 .cpw-loose { padding-top: var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cpw-x.ant-btn { flex: none; color: var(--ss-ink); }
 .cpw-more.ant-btn { justify-self: start; min-height: 48px; padding-inline: var(--ss-20); font-weight: var(--ss-weight-strong); }
@@ -228,7 +231,11 @@ button.cpw-day { cursor: pointer; }
   .cpw-step .cpw-action { padding-inline-start: var(--ss-20); }
   :root:root:root .cpw-step .cpw-action textarea.ant-input { font-size: var(--ss-text-body); }
   .cpw-action:not(:focus-within) .cpw-x { visibility: hidden; transition: visibility 0s 0.3s; } /* own: the delay keeps it there for the tap on it */
-  .cpw-action .cpw-forstep { order: 4; flex-basis: 100%; }
+  .cpw-action .cpw-forstep { order: 4; width: 6.5em; }
+  .cpw-action:has(.cpw-forstep) { column-gap: var(--ss-4); }
+  .cpw-action:has(.cpw-forstep) .cpw-who { flex: 1 0 auto; }
+  :root:root:root .cpw-action .cpw-forstep { padding-inline: 0; }
+  .cpw-action:has(.cpw-forstep) :is(.cpw-who, .cpw-day) { gap: var(--ss-4); font-size: var(--ss-text-small); }
   .cpw-write .l-flex > .cpw-more, .cpw-write .cpw-step + .cpw-more { padding-inline-start: 0; }
   .cpw-write > div:last-child { padding-bottom: var(--ss-16); }
   .cpw-decide { position: sticky; bottom: var(--ss-bottom); z-index: var(--ss-layer-5); margin-inline: calc(-1 * var(--ss-16)); padding: var(--ss-12) var(--ss-16) calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ss-line); background: var(--ss-surface); }
@@ -267,19 +274,28 @@ button.cpw-day { cursor: pointer; }
 /* The line that somebody else writes: its title on a line of its own, Take over under the words. */
 .cpw .pg-notice b { display: block; }
 .cpw .pg-notice li { align-items: start; row-gap: 0; }
-:root:root .cpw .pg-notice-do .ant-btn { padding-inline: 0; }
-/* The step of an action that names none is a thing to press. */
-.cpw-forstep.ant-select { border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); }
-:root:root:root .cpw-forstep .ant-select-placeholder { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+/* The step of an action that names none: small, quiet words on the line of who and when. */
+:root:root:root .cpw-forstep .ant-select-placeholder { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-strong); }
+.cpw-action .cpw-x { order: 1; }
+.cpw-action:has(.cpw-forstep) .cpw-who { width: auto; }
+.cpw-day.is-none { color: var(--ant-color-text-secondary); }
+.cpw-day.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.cpw-late { margin: var(--ss-8) 0 0; }
+/* Locked: words to read, without the frames of fields. */
+.cpw-read { font-size: var(--ss-text-section); color: var(--ss-ink); }
+:root:root:root:root .cpw.is-locked .cpw-write textarea.ant-input:disabled { padding-inline: 0; border-color: transparent; background: none; box-shadow: none; cursor: default; resize: none; }
+/* Written elsewhere: the notice stands out, with its one black button. */
+.cpw.is-locked .pg-notice { align-self: stretch; box-sizing: border-box; width: 100%; border: 1px solid var(--ss-ink); border-radius: var(--ss-radius-panel); padding: var(--ss-12) var(--ss-16); }
 /* An action’s date that is its step’s own shows once the action is opened. */
 .cpw-action.is-same:not(:focus-within, :has(.ant-popover-open)) .cpw-day { visibility: hidden; transition: visibility 0s 0.3s; } /* own: the delay keeps it there for the tap on it */
 @media (max-width: 600px) {
   /* One left edge for the step, its date, the actions, who does them and Add action. */
   .cpw-step .cpw-action { padding-inline-start: 0; }
   :root:root:root .cpw-step .cpw-who .ant-select { padding-inline-start: 0; }
-  .cpw-action .cpw-forstep { flex: 0 0 70%; margin-inline-end: 30%; }
   /* The goal stays whole under the head while its steps scroll, so that no half of it shows there. */
-  .cpw-write > h2.cpw-goal { position: sticky; top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); z-index: var(--ss-layer-5); margin-block: calc(-1 * var(--ss-8)); padding-block: var(--ss-8); background: var(--ss-surface); }
+  .cpw-write > h2.cpw-goal { position: sticky; top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); z-index: var(--ss-layer-5); margin-block: calc(-1 * var(--ss-8)); padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
+  /* Nothing of a card shows between the progress line and the goal. */
+  .cpw-write > h2.cpw-goal::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--ss-16); background: var(--ss-surface); }
   .cpw:has(.cpw-write > h2.cpw-goal) .cpw-top::before { content: none; }
   /* The sign, then title, words and button on one edge. */
   .cpw-check { display: grid; grid-template-columns: auto 1fr; align-items: start; }
@@ -308,3 +324,18 @@ button.cpw-day { cursor: pointer; }
 .cpw-write .pl-add .ant-btn { margin: 0; }
 .cpw-write .pl-foot .pl-chip:not(:disabled) { min-height: var(--ss-32); padding-inline: var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .cpw-write .pl-foot .pl-chip > .ss-icon:last-child { position: static; color: inherit; opacity: 1; }
+
+/* Sign: one card holds what is open. Signatures: who at the left, how it stands and the one button at the right. */
+.cpw-before { display: grid; gap: var(--ss-8); padding: var(--ss-16) var(--ss-20); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel); }
+.cpw-before h3 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
+.cpw-before ul { margin: 0; padding: 0; list-style: none; }
+.cpw-before li { border-bottom: 1px solid var(--ss-line); }
+.cpw-before li:last-child { border-bottom: 0; }
+.cpw-before li > :is(button, a) { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: 52px; padding: var(--ss-8) 0; border: 0; background: none; color: var(--ss-ink); font: inherit; font-weight: var(--ss-weight-strong); text-align: start; cursor: pointer; }
+.cpw-before > .cpw-open { margin: 0; padding: var(--ss-12) 0 0; border-top: 1px solid var(--ss-line); }
+.cpw-write .pl-signatures > div > .pl-box { grid-template-columns: var(--ss-cols-text-end); align-items: center; justify-items: stretch; column-gap: var(--ss-12); }
+.cpw-write .pl-signatures .pl-box > div { display: grid; justify-items: start; min-width: 0; }
+.cpw-write .pl-signatures .pl-box > div:last-child { justify-items: end; gap: var(--ss-4); text-align: end; }
+@media (max-width: 600px) { .cpw-bars > i.is-here { background: var(--ss-coral); } }
+@media (max-width: 600px) { .cpw-write .pl-foot p > .pl-chip { display: flex; width: fit-content; margin: var(--ss-12) 0 0; } }
+@media (min-width: 601px) { .cpw-write .pl-signatures .pl-box > div:last-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: var(--ss-16); } }

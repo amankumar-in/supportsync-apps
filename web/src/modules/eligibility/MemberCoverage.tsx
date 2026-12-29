@@ -64,7 +64,9 @@ function useCoverageCheck(memberId: string, memberName: string) {
     if (list.length === 1) { await check(list[0]!); return; }
     const asked = list.filter((c) => !payerOf(c)?.manual); const byHand = list.filter((c) => payerOf(c)?.manual); setBusyId('all'); const failed: string[] = []; const reasons = new Map<string, Refusal>();
     try { for (const c of asked) { try { await runCheck({ memberId, coverageId: c.id }); } catch (error) { if (error instanceof ApiError && error.code === 'manual_check') { byHand.push(c); reasons.set(c.id, refusalOf(error)); } else failed.push(`${coverageName(c)}: ${errorText(error, 'the check did not run')}`); } } } finally { setBusyId(null); refresh(); }
-    if (failed.length) message.error(failed.join(' ')); else if (asked.length) message.success(`${asked.length} checked`); if (byHand[0]) setManual(byHand[0], reasons.get(byHand[0].id));
+    // One that turned out to need a look-up by hand (it stands in `reasons`) was not checked.
+    const done = asked.length - reasons.size - failed.length;
+    if (failed.length) message.error(failed.join(' ')); else if (done) message.success(`${done} checked`); if (byHand[0]) setManual(byHand[0], reasons.get(byHand[0].id));
   };
 
   const portal: ReactNode = (

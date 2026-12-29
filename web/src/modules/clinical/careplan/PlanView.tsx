@@ -4,8 +4,8 @@
 // words need a new version. AI proposals stand in the text with their source beside them. The owner approved the pictures of this page on 2026-12-23.
 import { filesItem, historyItem } from '../../../platform/FieldValue';
 import type { Editor as Core } from '@tiptap/react';
-import { App, Button, ConfigProvider, Drawer, Segmented } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { App, Button, ConfigProvider, Drawer, Segmented, type ButtonProps } from 'antd';
+import { cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
 import { openAsk } from '../../../platform/ask-focus';
@@ -31,16 +31,16 @@ import { useProposals } from './ai';
 import { TemplateDrawer } from './Compare';
 import { ActionDrawer, DatesModal, GoalDrawer, TeamDrawer } from './Editors';
 import { GoalSteps, type StepObjective } from './GoalSteps';
-import { gathered, lastPlace, PLAN_TONE, removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
+import { lastPlace, PLAN_TONE, removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
 import { usePlanActs, type PlanDone } from './PlanActs';
 import { planDoc, plainParts, splitKey, type Ghosts } from './plan-doc';
 import { PlanFinished } from './PlanFinished';
 import { PlanFoot } from './PlanFoot';
-import { PlanNext, PlanRest, short } from './PlanSide';
+import { PlanNext, PlanRest } from './PlanSide';
 import { quoted } from '../../../lib/quote';
-import { PlanSteps, topicOf, topicsOf } from './PlanSteps';
-import { SuggestButton, StillOpen, SuggestedPlan, useSuggestions, type SuggestField } from './suggest';
-import { AboutWrite, GoalWrite } from './PlanWrite';
+import { PlanSteps, topicsOf } from './PlanSteps';
+import { SuggestButton, SuggestedPlan, useSuggestions, type SuggestField } from './suggest';
+import { AboutWrite, BeforeSubmit, GoalWrite } from './PlanWrite';
 import { PlanRead } from './PlanRead';
 import { PlaceActions } from '../../../platform/Places';
 import { TopicArt } from '../interview/TopicArt';
@@ -149,7 +149,8 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   ];
   const actions = (
     <>
-      {shape === 'steps' && view.can.edit && !inPlace && !narrow && <Button onClick={() => void words.flush().then((ok) => { if (ok) void navigate(back.to); })}>Save and finish later</Button>}
+      {/* Held elsewhere the dots are alone: with this empty mark they still stand in the head’s line. */ shape === 'steps' && pen.state === 'other' && !narrow && <span />}
+      {shape === 'steps' && view.can.edit && pen.state !== 'other' && !inPlace && !narrow && <Button onClick={() => void words.flush().then((ok) => { if (ok) void navigate(back.to); })}>Save and finish later</Button>}
       {shape === 'read' && (may.version || (view.can.edit && reads)) && <Button loading={acts.busy} onClick={() => (may.version ? void acts.newVersion() : setHelps(true))}>Edit</Button>}
       <MoreActions items={menu} />
       {inError.dialog}
@@ -162,9 +163,9 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   const comments = view.words.comments.map((c) => ({ id: c.id, by: c.by, at: formatDateTime(c.at), text: c.words, mayResolve: c.mayResolve, replies: c.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) })); const root = { object: 'care_plan', record_id: plan.id };
   const standing = plan.status === 'active' && plan.start_date && String(plan.start_date).slice(0, 10) > agencyToday() ? `Approved, starts ${formatDate(plan.start_date)}` : label('care_plan_status', plan.status);
   const when = plan.approved_at ? (narrow && active ? `locked ${formatDate(plan.approved_at)}` : `approved ${formatDate(plan.approved_at)}${active ? ', locked' : ''}`) : plan.start_date ? `starts ${formatDate(plan.start_date)}` : null;
-  const state_ = <Status tone={PLAN_TONE[plan.status] ?? 'none'}>{standing}</Status>; const version = `Version ${plan.version}${when ? `, ${when}` : ''}`;
+  const state_ = <Status key="st" tone={PLAN_TONE[plan.status] ?? 'none'}>{standing}</Status>; const version = `Version ${plan.version}${when ? `, ${when}` : ''}`;
   const signsNext = active && may.sign && !view.review.overdue && !acts.soon && !proposals.accepted;
-  const foot = (only?: 'team' | 'finish') => <ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot only={only} view={view} run={run} asked={/* Offered once: by the next step when that is what it says. */ signsNext ? { ...acts.signature, mayAsk: false } : acts.signature} onAsk={() => acts.open('ask-signature')} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => acts.open('record-signature')} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>;
+  const foot = (only?: 'team' | 'finish') => <ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot only={only} listed={only === 'finish' && blockers.some((b) => /^Member participation/i.test(b))} view={view} run={run} asked={/* Offered once: by the next step when that is what it says. */ signsNext ? { ...acts.signature, mayAsk: false } : acts.signature} onAsk={() => acts.open('ask-signature')} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => acts.open('record-signature')} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>;
   const next = <PlanNext act={(sendBack || main) && <>{sendBack}{main}</>} waitsFor={reads ? personName(plan.submitted_by ?? plan.author_id) : null} view={view} blockers={blockers} soon={acts.soon} asks={proposals.asks} onGoal={(goal) => setGoalEdit({ goal })} />;
   const rest = <><OwnFields object="care_plan" record={plan as unknown as RecordRow} onSave={edit ? async (patch) => { if (!(await run(() => api(`/api/o/care_plan/${plan.id}`, { method: 'PATCH', json: patch }), 'Fields saved'))) throw new Error('Not saved'); } : undefined} /><PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => acts.open('compare')} onRecord={acts.progress} onSend={() => acts.open('summary')} /></>;
   const doc = <DocumentEditor
@@ -236,7 +237,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
     </div>
   );
   const openAreas = blockers.flatMap((b) => /^For each area,.*?: (.+?)\.?$/s.exec(b)?.[1]?.split(', ') ?? []);
-  const above = <>{notices}<Notice of={[penNow && { ...penNow, why: pen.holder?.id === meta.user.id ? 'Select Take over to write here.' : 'You can read along here.' }]} />{lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}</>;
+  const above = <>{notices}<Notice of={[penNow && { ...penNow, action: isValidElement<ButtonProps>(penNow.action) ? cloneElement(penNow.action, { type: 'primary', size: 'large', shape: 'round' }) : penNow.action, why: pen.holder?.id === meta.user.id ? 'Select Take over to write here.' : 'You can read along here.' }]} />{lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}</>;
   const page = shape === 'read' ? <PlanToolsContext value={tools}>{read}{windows}</PlanToolsContext> : (
     <div className={`pl is-${shape}`}>
       {inPlace ? <div className="l-flex l-wrap l-mid l-g12 ss-gap-bottom">{state_}<span className="l-quiet">{version}</span>{actions}</div>
@@ -245,7 +246,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
       {shape !== 'steps' && above}
       <PlanToolsContext value={tools}>
         {shape === 'document' ? doc
-          : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} suggest={<SuggestButton row after={() => go('suggested')}>Suggest the whole plan</SuggestButton>} saved={state} notice={above} allRef={sureRef} onAll={setUseAllWords}
+          : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} suggest={<SuggestButton row after={() => go('suggested')}>Suggest the whole plan</SuggestButton>} saved={state} notice={above} held={pen.state === 'other'} allRef={sureRef} onAll={setUseAllWords}
             opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{g.member_words}</blockquote></div>)}
             submit={<Button size="large" type="primary" disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button>}>
             <div className="l-flex l-mid l-between l-wrap l-g8 cpw-title">{/* A phone says where one is in its head already: there the heading is only read out. */}<h2 className={narrow && topic !== 'suggested' && topic !== 'goals' ? 'ss-sr-only' : undefined}>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
@@ -255,9 +256,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
               : <div className="cpw-write">
                 {topic === 'goals' && <p className="l-quiet">No goals yet.</p>}
                 {topic === 'goals' && edit && <div className="l-flex l-wrap l-g8"><SuggestButton after={() => go('suggested')}>Suggest the whole plan</SuggestButton><Button onClick={() => setGoalEdit({})}>Add goal</Button><Button type="text" onClick={() => setLibraryOpen(true)}>Add from library</Button></div>}
-                {topic === 'finish' && <StillOpen open={openAreas} />}
-                {/* What member participation lacks is said once, by its own part below. */}
-                {topic === 'finish' && (blockers.length ? blockers.some((x) => !/^Member participation/i.test(x)) && <ul className="pl-todo">{gathered(blockers).filter((b) => !/^Member participation/i.test(b.first)).map((b) => <li key={b.words}><button type="button" onClick={() => go(topicOf(view, b.first))}>{short(b.words)}<Icon name="right" /></button></li>)}</ul> : <p className="l-quiet">Everything needed is there.</p>)}
+                {topic === 'finish' && <BeforeSubmit blockers={blockers} open={openAreas} go={go} />}
                 {(topic === 'finish' || topic === 'team') && foot(topic)}
               </div>}
             {(view.words.comments.length > 0 || view.words.suggestions.length > 0 || proposals.changes.length > 0) && <p className="ss-gap-top"><Button onClick={() => asShape('document')}>Comments and suggestions</Button></p>}

@@ -8,13 +8,18 @@ import { Face } from '../../../ui/Face';
 import { Icon } from '../../../ui/Icon';
 import { Fold, Folds, Notice } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
+import { Link } from 'react-router';
+import { memberAddress } from '../../../lib/member-places';
+import { useAssessmentState } from './assessment-state';
+import { useParticipation } from './PlanFoot';
+import { goalNamed, short } from './PlanSide';
 import { saveRow, underSteps, type ActionRow, type GoalRow, type PlanRow, stepId } from './data';
 import { Day, Remove, Spans } from './fields';
 import { fromPlain, keyOf } from './plan-doc';
-import { PartContext } from './PlanSteps';
+import { PartContext, topicOf, useGoalNames } from './PlanSteps';
 import { GoalMore, useTools } from './Slots';
 import { usePickLabel } from '../shared';
-import { Making, SuggestButton, useWriting, Waiting, type SuggestField } from './suggest';
+import { Making, StillOpen, SuggestButton, useWriting, Waiting, type SuggestField } from './suggest';
 import type { useWords } from './useWords';
 
 type Words = ReturnType<typeof useWords>;
@@ -24,7 +29,7 @@ export interface NewLine { after: string; id: string; kind: 'objective' | 'actio
 function Text({ words, at, value, label, rows = 1, hint, disabled }: { words: Words; at: string; value: string; label: string; rows?: number; hint?: string; disabled: boolean }) {
   const [text, setText] = useState(value); const mine = words.mine(at);
   useEffect(() => { if (!mine) setText(value); }, [value, mine]);
-  return <Input.TextArea aria-label={label} data-part={at} autoFocus={at.startsWith('new:')} autoSize={{ minRows: rows, maxRows: 12 }} placeholder={hint} disabled={disabled} value={text}
+  return <Input.TextArea key={disabled ? 'read' : 'write'} aria-label={label} data-part={at} autoFocus={at.startsWith('new:')} autoSize={{ minRows: rows, maxRows: 12 }} placeholder={disabled ? 'Not recorded' : hint} disabled={disabled} value={text}
     onChange={(e) => { setText(e.target.value); words.onChange({ type: 'doc', content: [{ type: 'part', attrs: { key: at }, content: fromPlain(e.target.value) }] }); }} />;
 }
 /** A field of the goal that the document does not hold: saved a moment after the typing stops, and at once when it is left. */
@@ -34,7 +39,7 @@ function Saved({ goal, field, label, disabled }: { goal: GoalRow; field: 'measur
   const save = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; if (!dirty.current) return; const words = latest.current; dirty.current = false; void t.run(() => saveRow('care_plan_goal', goal.id, { [field]: words.trim() || null })).then((ok) => { if (!ok && latest.current === words) dirty.current = true; }); };
   const now = useRef(save); useEffect(() => { now.current = save; });
   useEffect(() => () => now.current(), []);
-  return <Input.TextArea aria-label={label} autoSize={{ minRows: 1, maxRows: 8 }} disabled={disabled} value={text} onBlur={save}
+  return <Input.TextArea key={disabled ? 'read' : 'write'} aria-label={label} placeholder={disabled ? 'Not recorded' : undefined} autoSize={{ minRows: 1, maxRows: 8 }} disabled={disabled} value={text} onBlur={save}
     onChange={(e) => { setText(e.target.value); latest.current = e.target.value; dirty.current = true; if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => now.current(), 1500); }} />;
 }
 /** A field with its name, the button that asks the AI for it, and what waits for it. */
@@ -64,7 +69,7 @@ function Who({ action, label }: { action: ActionRow; label: string }) {
   const other = who ? undefined : action.responsible_name ? String(action.responsible_name) : action.responsible_type && action.responsible_type !== 'staff' ? action.responsible_type === 'family' ? 'Family or helper' : 'Outside provider' : undefined;
   const name = who === 'member' ? member : who ? meta.people.find((p) => p.id === who)?.name ?? action.responsible_user_name ?? '' : other;
   return <span className="cpw-who">{name ? <Face name={name} size="small" /> : <span className="cpw-nobody" aria-hidden><Icon name="staff" /></span>}
-    <Select aria-label={`${label}: assigned to`} variant="borderless" popupMatchSelectWidth={false} disabled={!t.edit} showSearch={{ optionFilterProp: 'label' }} placeholder="Choose who" value={who ?? (other ? 'other' : undefined)} onChange={assign} suffixIcon={null}
+    <Select aria-label={`${label}: assigned to`} variant="borderless" popupMatchSelectWidth={false} disabled={!t.edit} showSearch={{ optionFilterProp: 'label' }} placeholder="Choose who" value={who ?? (other ? 'other' : undefined)} onChange={assign} suffix={null}
       options={[{ value: 'member', label: member }, ...meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name })), { value: 'other', label: other ?? 'Someone else' }]} />
   </span>;
 }
@@ -93,7 +98,7 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
       {a ? <Who action={a} label={label} /> : <span className="cpw-who" />}
       {a ? <Day label={`${label}: due date`} on={t.edit} value={a.due_date} save={(due_date) => void t.run(() => saveRow('care_plan_intervention', a.id, { due_date }))} /> : <span />}
       {t.edit && <Remove label={`Remove ${label.toLowerCase()}`} onClick={() => (a ? t.remove({ action: a }) : t.drop(id))} />}
-      {a && t.edit && Boolean(list.length) && !list.some((o) => o.id && o.id === a.step_id) && <Select className="cpw-forstep" variant="borderless" popupMatchSelectWidth={false} allowClear placeholder="For which step" aria-label={`${label}: for step`} onChange={(n: number | undefined) => { if (n) void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, n - 1) })); }} options={list.map((o, k) => ({ value: k + 1, label: `Step ${k + 1}: ${o.text}` }))} />}
+      {a && t.edit && Boolean(list.length) && !list.some((o) => o.id && o.id === a.step_id) && <Select className="cpw-forstep" variant="borderless" popupMatchSelectWidth={false} allowClear placeholder="Choose step" suffix={null} aria-label={`${label}: for step`} onChange={(n: number | undefined) => { if (n) void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, n - 1) })); }} options={list.map((o, k) => ({ value: k + 1, label: `Step ${k + 1}: ${o.text}` }))} />}
       {a && <Waiting goal={goal} field="assignee" action={a.id} />}
     </li>);
   const lineOf = (a: ActionRow): Line => ({ at: keyOf('care_plan_intervention', a.id, 'description'), a, id: a.id });
@@ -178,8 +183,35 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
   );
 }
 
-const ABOUT: Array<[keyof PlanRow & string, string]> = [['member_words', 'Member’s words'], ['summary', 'Summary'], ['preferences', 'Preferences'], ['culture', 'Culture, language and beliefs'], ['strengths', 'Strengths'], ['barriers', 'Barriers'], ['graduation', 'Graduation criteria']];
+// Each box is named and says in gray what goes in it, so that the member’s own words and the writer’s summary are not mistaken for each other.
+const ABOUT: Array<[keyof PlanRow & string, string, string]> = [['member_words', 'Member’s words', 'What they said, as they said it'], ['summary', 'Summary', 'Your short picture of them now'], ['preferences', 'Preferences', 'How, when and where to meet'],
+  ['culture', 'Culture, language and beliefs', 'What care should respect'], ['strengths', 'Strengths', 'What helps them, and who'], ['barriers', 'Barriers', 'What gets in the way'], ['graduation', 'Graduation criteria', 'When they no longer need this program']];
 export function AboutWrite({ words }: { words: Words }) {
   const t = useTools();
-  return <div className="cpw-write">{ABOUT.map(([field, label]) => <Ask key={field} label={label}><Text words={words} at={keyOf('care_plan', t.view.plan.id, field)} value={String(t.view.plan[field] ?? '')} label={label} rows={2} disabled={!t.edit} /></Ask>)}</div>;
+  return <div className="cpw-write">{ABOUT.map(([field, label, hint]) => <Ask key={field} label={label}><Text words={words} at={keyOf('care_plan', t.view.plan.id, field)} value={String(t.view.plan[field] ?? '')} label={label} hint={t.edit ? hint : undefined} disabled={!t.edit} /></Ask>)}</div>;
+}
+
+/** What a line about one goal says after the goal’s name. */
+const OF_GOAL: Array<[RegExp, string]> = [[/target date is before/i, 'the due date is before the plan starts'], [/at least one ECM core service/i, 'no ECM core service is chosen'], [/choose the area of need/i, 'the area of need is not chosen'], [/add at least one action/i, 'there is no action yet']];
+/** Everything open at Sign, once: first what stops submitting, each line leading to where it is put right, then what to look at, which stops nothing. */
+export function BeforeSubmit({ blockers, open, go }: { blockers: string[]; open: string[]; go: (key: string) => void }) {
+  const t = useTools(); const { view } = t; const name = useGoalNames(view); const took = useParticipation(view, t.run);
+  const waits = blockers.some((b) => /assessment/i.test(b)); const assessment = useAssessmentState(waits ? { id: String(view.plan.episode_id), member_id: view.plan.member_id } : undefined, view.head.member ?? 'the member').missing;
+  // The assessment is one thing to do, however many rules ask for it.
+  const list = blockers.filter((b, i) => !/assessment/i.test(b) || blockers.findIndex((x) => /assessment/i.test(x)) === i);
+  const row = (words: string) => {
+    const inner = (said: string) => <><span>{said}</span><Icon name="right" /></>;
+    if (/^Member participation/i.test(words)) return <button type="button" disabled={!t.edit} onClick={took.record}>{inner('Member participation is not recorded')}</button>;
+    if (/assessment/i.test(words)) return <Link to={assessment?.to ?? memberAddress(String(view.plan.member_id), 'assessments')}>{inner(assessment ? `${assessment.title}. ${assessment.why}` : short(words))}</Link>;
+    const goal = goalNamed(view, words); const tail = /^“.*”: (.+)$/s.exec(words)?.[1];
+    return <button type="button" onClick={() => go(topicOf(view, words))}>{inner(goal && tail ? `${name(goal)}: ${OF_GOAL.find(([is]) => is.test(tail))?.[1] ?? tail.replace(/\.$/, '')}` : short(words))}</button>;
+  };
+  return (
+    <div className="cpw-before ss-box">
+      <h3>Before you submit</h3>
+      {list.length ? <ul>{list.map((words) => <li key={words}>{row(words)}</li>)}</ul> : <p className="l-quiet">Everything needed is there.</p>}
+      <StillOpen open={open.length && !blockers.some((b) => /area/i.test(b)) ? open : []} title="Also look at" />
+      {took.dialog}
+    </div>
+  );
 }

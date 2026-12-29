@@ -21,7 +21,7 @@ function Field({ label, of, field, draft, change, children }: { label: string; o
 }
 
 const Words = ({ label, value, onChange, hint, focus, disabled }: { label: string; value: string; onChange: (v: string) => void; hint?: string; focus?: boolean; disabled: boolean }) =>
-  <Input.TextArea aria-label={label} autoSize={{ minRows: 1, maxRows: 12 }} value={value} placeholder={hint} autoFocus={focus} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
+  <Input.TextArea key={disabled ? 'read' : 'write'} aria-label={label} autoSize={{ minRows: 1, maxRows: 12 }} value={value} placeholder={disabled ? 'Not recorded' : hint} autoFocus={focus} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
 
 export function DraftWrite({ x, area, number, part, draft, change }: { x: Suggestion; /** Its topic, as the list names it. */ area: string; number: number; part: Part; draft: Draft; change: (d: Partial<Draft>) => void }) {
   const t = useTools(); const phone = useSize() === 'phone'; const name = useWhoName(); const levels = t.view.levels; const off = !t.edit;
@@ -34,7 +34,7 @@ export function DraftWrite({ x, area, number, part, draft, change }: { x: Sugges
   const line = (a: Draft['actions'][number], i: number) => <li key={i} className={a.date && a.date === draft.steps[(a.step ?? 0) - 1]?.date ? 'cpw-action is-same' : 'cpw-action'}>
     <Words label={`Action ${i + 1}`} value={a.what} hint="What is done" focus={!a.what} disabled={off} onChange={(what) => act(i, { what })} />
     <span className="cpw-who">{a.who === 'outside_provider' ? <span className="cpw-nobody" aria-hidden><Icon name="office" /></span> : <Face name={name(a.who)} size="small" />}
-      <Select aria-label={`Action ${i + 1}: assigned to`} variant="borderless" popupMatchSelectWidth={false} suffixIcon={null} disabled={off} value={a.who} options={WHO.map((w) => ({ value: w.value, label: name(w.value) }))} onChange={(who) => act(i, { who })} /></span>
+      <Select aria-label={`Action ${i + 1}: assigned to`} variant="borderless" popupMatchSelectWidth={false} suffix={null} disabled={off} value={a.who} options={WHO.map((w) => ({ value: w.value, label: name(w.value) }))} onChange={(who) => act(i, { who })} /></span>
     <Day label={`Action ${i + 1}: due date`} on={!off} value={a.date} save={(date) => act(i, { date })} />
     {!off && <Remove label={`Remove action ${i + 1}`} onClick={() => drop(i)} />}
   </li>;

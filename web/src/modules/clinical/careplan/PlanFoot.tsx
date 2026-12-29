@@ -49,17 +49,21 @@ function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal
 }
 
 function Team({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: (p: TeamRow) => void; onAdd: () => void }) {
-  const { can, meta } = useMeta(); const { modal } = App.useApp(); const label = usePickLabel(); const edit = can('care_team_member.edit'); const [calling, setCalling] = useState<TeamRow | null>(null);
+  const { can } = useMeta(); const { modal } = App.useApp(); const label = usePickLabel(); const edit = can('care_team_member.edit'); const [calling, setCalling] = useState<TeamRow | null>(null);
+  // Why information may be shared is said once when it is the same for several people; a person’s own line stays only where it differs.
+  const shared = (t: TeamRow) => `${label('sharing_basis', t.sharing_basis) || 'No sharing basis'}${t.consent_status ? `, consent ${label('consent_status', t.consent_status).toLowerCase()}${t.consent_expires_on ? ` until ${formatDate(t.consent_expires_on)}` : ''}` : ''}`;
+  const all = view.team.map(shared); const common = all.find((x, i) => all.indexOf(x) !== i);
   const remove = (t: TeamRow) => modal.confirm({ title: `Remove ${t.name} from care team?`, content: 'The history is kept.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_team_member', t.id, { active: false, end_date: agencyToday() }), 'Removed from care team') });
   return (
     <section>
       <h2>Care team</h2>
       {!view.team.length && <p className="pl-none">No care team members</p>}
+      {common && <p className="l-quiet l-small">Sharing basis: {common}{all.some((x) => x !== common) && ', unless a person’s line says otherwise'}</p>}
       <ul className="pl-team">{[...view.team].sort((a, b) => Number(b.kind === 'internal') - Number(a.kind === 'internal')).map((t) => (
         <li key={t.id}>
-          <div><b>{t.name}</b><span>{[label('care_team_role', t.role), t.is_primary && 'primary', t.kind === 'internal' ? meta.agency.name : t.organization_name || t._labels?.organization_id].filter(Boolean).join(', ')}</span></div>
+          <div><b>{t.name}</b><span>{[label('care_team_role', t.role), t.is_primary && 'primary', t.kind === 'internal' ? null : t.organization_name || t._labels?.organization_id].filter(Boolean).join(', ')}</span></div>
           <div>{t.phone && <a href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>}{t.fax && <span>Fax {formatPhone(t.fax)}</span>}{t.email && <a href={`mailto:${t.email}`}>{t.email}</a>}</div>
-          <div className="pl-share"><span>{label('sharing_basis', t.sharing_basis) || 'No sharing basis'}{t.consent_status && `, consent ${label('consent_status', t.consent_status).toLowerCase()}${t.consent_expires_on ? ` until ${formatDate(t.consent_expires_on)}` : ''}`}</span>{t.sharing_note && <span>{t.sharing_note}</span>}</div>
+          {(shared(t) !== common || t.sharing_note) && <div className="pl-share">{shared(t) !== common && <span>{shared(t)}</span>}{t.sharing_note && <span>{t.sharing_note}</span>}</div>}
           {(edit || t.kind === 'outside') && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [...(t.kind === 'outside' ? [{ key: 'c', label: 'Log call', onClick: () => setCalling(t) }] : []), ...(edit ? [{ key: 'e', label: 'Edit', onClick: () => onEdit(t) }, { key: 'x', label: 'Remove from care team', danger: true, onClick: () => remove(t) }] : [])] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown>}
         </li>
       ))}</ul>
@@ -91,8 +95,9 @@ export function useParticipation(view: PlanView, run: Run) {
   );
   return { known, words: words && `${words}${plan.participants ? `, with ${plan.participants}` : ''}`, record: edit, dialog };
 }
-function Participation({ view, run }: { view: PlanView; run: Run }) {
+function Participation({ view, run, listed }: { view: PlanView; run: Run; /** “Before you submit” already says that it is not recorded and records it. */ listed?: boolean }) {
   const { known, words, record, dialog } = useParticipation(view, run);
+  if (listed && !known) return null;
   return (
     <section className="is-participation">
       <h2>Participation</h2>
@@ -104,13 +109,17 @@ function Participation({ view, run }: { view: PlanView; run: Run }) {
 
 function Signatures({ view, onSign, asked, onAsk }: { view: PlanView; onSign: () => void; asked: Asked; onAsk: () => void }) {
   const { plan, head } = view; const { can, personName } = useMeta(); const label = usePickLabel(); const maySign = !['superseded', 'closed'].includes(plan.status) && can('care_plan.edit') && !plan.member_signed_at;
-  const box = (name: string | null, role: string, how: string | null, extra?: React.ReactNode) => <div className={how ? 'is-signed' : undefined}><b>{name}</b><span>{role}</span>{how && <span>{how}</span>}{extra}</div>;
+  const box = (name: string | null, role: string, how: string | null, extra?: React.ReactNode) => <div className={how ? 'pl-box is-signed' : 'pl-box'}><div><b>{name}</b><span>{role}</span></div><div>{how && <span>{how}</span>}{extra}</div></div>;
+  // One button; where the member can be asked, the paper or spoken way stands under “…”.
+  const sign = maySign && (asked.mayAsk
+    ? <span className="l-flex l-mid l-g4"><Button size="small" onClick={onAsk}>Ask for signature</Button><Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [{ key: 'paper', label: 'Record paper or spoken signature', onClick: onSign }] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label="Other ways to sign" /></Dropdown></span>
+    : <Button size="small" onClick={onSign}>Record signature</Button>);
   return (
     <section className="pl-signatures">
       <h2>Signatures</h2>
       <div>
         {plan.member_signed_at ? box(plan.member_signer_name, plan.member_signer_relationship ? `For the member (${label('relationship', plan.member_signer_relationship).toLowerCase()})` : 'Member', `Signed ${plan.member_signed_on ? formatDate(plan.member_signed_on) : formatDateTime(plan.member_signed_at)}, ${plan.member_signature_method === 'written' ? 'on paper' : plan.member_signature_method === 'verbal' ? 'spoken' : label('consent_method', plan.member_signature_method).toLowerCase()}`, <>{plan.member_signed_on && <span>Recorded {formatDateTime(plan.member_signed_at)}</span>}{plan.member_signature_file_id && <Link to={`/o/document/${plan.member_signature_file_id}`}>Signed paper</Link>}{plan.member_signature_method === 'written' && !plan.member_signature_file_id && <span>No scan on file</span>}{plan.member_signature_note && <span>{plan.member_signature_note}</span>}</>)
-          : box(head.member, 'Member', plan.member_declined_signature ? label('signature_decline_reason', plan.member_decline_reason) || 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{maySign && asked.mayAsk && <Button size="small" onClick={onAsk}>Ask for signature</Button>}{maySign && <Button data-saves size="small" onClick={onSign}>Record paper or spoken signature</Button>}</>)}
+          : box(head.member, 'Member', plan.member_declined_signature ? label('signature_decline_reason', plan.member_decline_reason) || 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{sign}</>)}
         {!plan.member_signed_at && asked.waiting && <SignatureLines lines={[asked.waiting]} may={maySign} />}
         {box(personName(plan.submitted_by ?? plan.author_id), 'Prepared by', plan.submitted_at ? `Signed and submitted ${formatDateTime(plan.submitted_at)}` : null, !plan.submitted_at && <span>Not submitted</span>)}
         {plan.approved_at ? box(`${plan.approver_name ?? personName(plan.approved_by)}${plan.approver_credentials ? `, ${plan.approver_credentials}` : ''}`, 'Approved by', `Signed and approved ${formatDateTime(plan.approved_at)}`) : box(plan.reviewer_id ? personName(plan.reviewer_id) : 'Supervisor', 'Approver', null, <span>Not approved</span>)}
@@ -119,11 +128,11 @@ function Signatures({ view, onSign, asked, onAsk }: { view: PlanView; onSign: ()
   );
 }
 
-export function PlanFoot(p: { /** One half of it, for the steps of a draft. */ only?: 'team' | 'finish'; view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; asked: Asked; onAsk: () => void; onTeam: (person?: TeamRow) => void }) {
+export function PlanFoot(p: { /** One half of it, for the steps of a draft. */ only?: 'team' | 'finish'; listed?: boolean; view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; asked: Asked; onAsk: () => void; onTeam: (person?: TeamRow) => void }) {
   return (
     <div className="pl-foot">
       {p.only !== 'finish' && <><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /></>}
-      {p.only !== 'team' && <Participation view={p.view} run={p.run} />}
+      {p.only !== 'team' && <Participation view={p.view} run={p.run} listed={p.listed} />}
       {p.only !== 'finish' && <Funds view={p.view} run={p.run} />}
       {p.only !== 'team' && <Signatures view={p.view} onSign={p.onSign} asked={p.asked} onAsk={p.onAsk} />}
     </div>

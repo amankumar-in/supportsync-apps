@@ -101,7 +101,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if ((props.object ?? params.object) === 'plan_form' && params.id) return <Navigate to={`/plan-forms/${params.id}`} replace />;
   const own = CASE_PAGES[(props.object ?? params.object) ?? ''];
   if (own && params.id) return <Navigate to={`${own}/${params.id}`} replace />;
-  return <RecordPageInner {...props} />;
+  // Keyed by the record: going from one record to another (a member to their authorization) starts a new page, whose own parts have their own order of hooks.
+  return <RecordPageInner key={`${props.object ?? params.object}/${params.id ?? ''}`} {...props} />;
 }
 /** Reads which account a staff profile is for and goes to that person's page. A profile without one stays on the general page. */
 function StaffPageOf({ id, children }: { id: string; children: ReactNode }) {

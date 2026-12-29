@@ -179,7 +179,8 @@ export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof
 
 /** 8. Whether something was typed here since the last save. Fields that only search count for nothing. */
 let letGo = false;
-const TYPED = "form :is(input:not([type='search'], [role='combobox'], [readonly]), textarea, [contenteditable='true']), textarea, [contenteditable='true']";
+// A form drawn without a `form` element (`component="div"`) is a form all the same.
+const TYPED = ":is(form, .ant-form) :is(input:not([type='search'], [role='combobox'], [readonly]), textarea, [contenteditable='true']), textarea, [contenteditable='true']";
 /** A panel that holds something a field cannot show as typed (a chosen file, rows that were added) marks it with `data-unsaved`. */
 const HELD = ':is(.ant-drawer-open, .ant-modal-wrap) [data-unsaved]';
 /** Also for a part of a page that is changed for another one, as the open task beside its list. */

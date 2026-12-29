@@ -265,13 +265,13 @@ function NewGoal({ x, draft, change }: { x: Suggestion; draft: Draft; change: (d
 }
 
 /** What no goal and no suggestion covers. It is about the whole plan, so it stands at Sign, or where nothing waits, never under one goal. */
-export function StillOpen({ open = [] }: { /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
+export function StillOpen({ open = [], title = 'Still open' }: { title?: string; /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
   const t = useTools(); const s = useSuggestions(t.view.plan.id); const label = usePickLabel();
   const covered = new Set(s.list.map((x) => (x.goal ? label('care_domain', x.goal.area ?? x.goal.domain) : ''))); const left = open.filter((a) => !covered.has(a));
   const lines: string[] = s.uncovered.length ? s.uncovered.map((u) => `${u.label}. ${u.why}`)
     : left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return `${area}: ${seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no goal covers it yet.` : 'nothing on file.'}`; });
   if (!lines.length || s.working.length) return null;
-  return <div className="cpw-open"><b><Icon name="error" on />Still open</b><ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>{!s.uncovered.length && <p>Add a goal, or record “No need identified” where there is none.</p>}</div>;
+  return <div className="cpw-open"><b><Icon name="error" on />{title}</b><ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>{!s.uncovered.length && <p>Add a goal, or record “No need identified” where there is none.</p>}</div>;
 }
 
 /** The page of what waits: one new goal at a time, or what would change in one goal. Somebody who only reads along sees the same, with nothing to press. */

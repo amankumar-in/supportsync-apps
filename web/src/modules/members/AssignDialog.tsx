@@ -21,7 +21,8 @@ interface Person { user_id: string; name: string; title: string | null; language
 interface Goes { tasks: Array<{ id: string; subject: string; due: string | null; assessment: boolean }>; visits: Array<{ id: string; title: string; start_at: string }> }
 interface Choices { people: Person[]; lead: string | null; backup: string | null; goes?: Goes; planned?: { on: string; role: 'lead' | 'backup'; name: string } | null }
 interface Values { role: 'lead' | 'backup'; user_id: string; from_date: string | null; note?: string }
-const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+/** A subject in the middle of a list starts small; one that starts with a short form in capitals stays. */
+const lower = (words: string) => (/^[A-Z]{2}/.test(words) ? words : words.charAt(0).toLowerCase() + words.slice(1));
 
 export function AssignDialog({ episodeId, member, onClose }: { episodeId: string; member: string; onClose: (changed: boolean) => void }) {
   const { message, modal } = App.useApp(); const { option, meta, personName } = useMeta(); const client = useQueryClient(); const phone = useSize() === 'phone';

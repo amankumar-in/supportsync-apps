@@ -64,7 +64,7 @@ function Heard({ view, at, waiting }: { view: PlanView; at: string; /** The sugg
   );
 }
 
-export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, submit, saved, notice, allRef, onAll, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What is in the way of the page: it stands under its head. */ notice?: ReactNode; /** Using every sure suggestion stands in the page’s “…”. */ allRef: { current: () => void }; onAll: (words: string | null) => void; /** What the member said; it stands at the right here. */ opening?: ReactNode; children: ReactNode }) {
+export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, submit, saved, notice, held, allRef, onAll, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What is in the way of the page: it stands under its head. */ notice?: ReactNode; /** Another window writes: Take over in the notice is the one way on. */ held?: boolean; /** Using every sure suggestion stands in the page’s “…”. */ allRef: { current: () => void }; onAll: (words: string | null) => void; /** What the member said; it stands at the right here. */ opening?: ReactNode; children: ReactNode }) {
   const locked = !useTools().edit; // Somebody else writes, or this person may only read: nothing looks ready to be done.
   const size = useSize(); const narrow = size !== 'web'; const phone = size === 'phone'; const navigate = useNavigate(); const [list, setList] = useState(false);
   const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
@@ -103,9 +103,9 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
   const dot = (content: ReactNode, full = false) => <span className={`iv-dot${full ? ' is-full' : ''}`}>{full ? <Icon name="check" size={12} /> : content}</span>;
   const row = (key: string, mark: ReactNode, words: ReactNode, here: boolean, press: () => void, left: number | string = 0) => (
     <li key={key} className={here ? 'is-here' : undefined}><button type="button" aria-current={here ? 'step' : undefined} onClick={press}>{mark}<span><span className="l-clamp">{words}</span>{Boolean(left) && <span className="pl-left">{typeof left === 'string' ? left : `${left} left`}</span>}</span></button></li>);
-  const finishRows = (from: number, icons?: boolean) => finish.map((t, k) => { const done = Boolean(t.full) && !t.missing; const here = !suggested && t.key === step.key;
-    // At Sign, what is left is said: a count there would not tell what it is.
-    const left = t.key === 'finish' && t.missing ? blockers.filter((b) => topicOf(view, b) === 'finish').map((b) => b.replace(/ is required\.$/, ' is missing').replace(/\.$/, '')).join('. ') : t.missing;
+  const finishRows = (from: number, icons?: boolean) => finish.map((t, k) => { const here = !suggested && t.key === step.key; const done = !t.missing && topics.indexOf(t) < i; // A step that is behind and lacks nothing carries the tick.
+    // What Sign lacks stands on its page, under “Before you submit”.
+    const left = t.key === 'finish' ? 0 : t.missing;
     return row(t.key, dot(icons ? <Icon name={t.key === 'finish' ? 'edit' : t.key === 'team' ? 'members' : 'quote'} size={12} /> : from + k, done), t.label, here, () => to(t.key), left); });
 
   const rail = suggested ? (
@@ -152,20 +152,22 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
   const of = goals.length + items.length;
   const position = suggested ? goals.length + Math.max(0, items.findIndex((x) => x.id === current?.id)) + 1 : n + 1;
   const title = writing ? 'Writing the plan' : changing ? `Goal ${position} of ${of}${changing === 'steps' ? ', steps' : ''}` : suggested ? (current ? `Suggested goal ${position} of ${of}` : 'Suggestions') : isGoal ? `Goal ${n + 1} of ${goals.length}${part === 'steps' ? ', steps' : ''}` : step.title;
-  const bars = writing ? 0 : suggested ? of : goals.length;
-  const filled = (k: number) => (suggested ? k < position : isGoal ? k === n : true);
+  // After the goals the line shows the three closing steps: the ones behind in black, the one that is open in color.
+  const closing = finish.findIndex((t) => t.key === step.key);
+  const bars = writing ? 0 : suggested ? of : closing >= 0 ? finish.length : goals.length;
+  const filled = (k: number) => (suggested ? k < position : isGoal ? k === n : k < closing);
   const who = view.head.member ? `${view.head.member}’s care plan` : 'Care plan';
   const own = changing && current ? { name: current.label, number: position, words: current.list[0]!.member_words?.text } : undefined;
   const side = !suggested || writing || changing ? <Heard view={view} at={step.key} waiting={own} /> : <SuggestedSide />;
   return (
     <SuggestedContext value={{ items, current, choose, drafts, all, changing, change }}>
       <PartContext value={part}>
-        <div className={`iv cpw${suggested ? ' is-suggested' : ''}${writing ? ' is-writing' : ''}`}>
+        <div className={`iv cpw${suggested ? ' is-suggested' : ''}${writing ? ' is-writing' : ''}${locked ? ' is-locked' : ''}`}>
           {!phone && <WriteHead view={view} />}
           {phone && <header className="cpw-top">
             <Button type="text" icon={<Icon name="close" />} aria-label="Save and finish later" onClick={() => void navigate(memberAddress(String(view.plan.member_id), 'care-plan'))} />
             <button type="button" onClick={() => setList(true)}><strong>{title}</strong><span>{who}</span></button>
-            {bars > 0 && <div className="cpw-bars" aria-hidden>{Array.from({ length: bars }, (_, k) => <i key={k} className={filled(k) ? 'is-past' : undefined} />)}</div>}
+            {bars > 0 && <div className="cpw-bars" aria-hidden>{Array.from({ length: bars }, (_, k) => <i key={k} className={!suggested && k === closing ? 'is-here' : filled(k) ? 'is-past' : undefined} />)}</div>}
           </header>}
           {phone && notice}
           {!narrow && <aside className="iv-left">{rail}</aside>}
@@ -181,10 +183,10 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
               <span className="iv-saved">Not on the plan yet</span>
               <Button size="large" type="primary" shape="round" onClick={() => change(changing === 'goal' && draftPages ? 'steps' : null)}>Continue</Button>
             </footer>}
-            {!suggested && <footer className="iv-foot cpw-foot">
+            {!suggested && !(held && i === 0 && part === 'goal') && <footer className="iv-foot cpw-foot">
               {i === 0 && part === 'goal' ? <span /> : <Button size="large" type="text" shape="round" onClick={back}>Back</Button>}
               <span className="iv-saved">{locked ? '' : typeof saved === 'string' && saved.startsWith('Saved ') ? 'Saved' : saved}</span>
-              {last && !(twoPages && part === 'goal') ? submit : <Button size="large" type={locked ? 'default' : 'primary'} className={locked ? 'cpw-gray' : undefined} shape="round" onClick={next}>Continue</Button>}
+              {held ? <span /> : last && !(twoPages && part === 'goal') ? submit : <Button size="large" type={locked ? 'default' : 'primary'} className={locked ? 'cpw-gray' : undefined} shape="round" onClick={next}>Continue</Button>}
             </footer>}
           </div>
           {!narrow && <aside className="cpw-right">{side}</aside>}
