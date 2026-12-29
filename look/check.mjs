@@ -1,8 +1,8 @@
-// Puts a change online. A change of the pages (web/) only with the yes of the judge thread, or the owner's own, to exactly this change. Run it in the repository, on the branch with the finished commit:
+// Puts a change online. A change of the pages (web/) only with the yes of the judge thread to exactly this change. Run it in the repository, on the branch with the finished commit:
 //   node look/check.mjs            looks for the yes, seals exactly this version, pushes it and has GitHub put it online
 //   node look/check.mjs <branch>   the same for a branch that stands on GitHub
 //   HOLD=1 node look/check.mjs     seals and pushes nothing
-// Nothing is built, photographed or judged here. The judge thread looks at the pictures (judge.md), and its yes is a file with the fingerprint of the change (fingerprint.mjs, README.md). The owner's own yes is another file in another folder, and the check says which of the two it was.
+// Nothing is built, photographed or judged here. The judge thread looks at the pictures (judge.md), and its yes is a file with the fingerprint of the change (fingerprint.mjs, README.md).
 // It is always main's own copy that decides (~/.look/lock), never the one of the branch. It needs git, node, gh signed in, and ~/.look/seal, which signs a version (`signers` holds its public half).
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
@@ -22,16 +22,9 @@ if (fileURLToPath(import.meta.url) !== path.join(fs.realpathSync(HOME), 'lock', 
 
 /** What is wrong with the yes to this fingerprint, or null. */
 function missing(print) {
-  const file = at('yes', `${print}.json`); if (!fs.existsSync(file)) return own(print);
+  const file = at('yes', `${print}.json`); if (!fs.existsSync(file)) return 'The judge thread has not said yes to this version.';
   try { const y = JSON.parse(fs.readFileSync(file, 'utf8')); if (y.fingerprint === print && y.area && Array.isArray(y.pictures) && y.pictures.length && !Number.isNaN(Date.parse(y.time))) { console.log(`The judge thread said yes to ${y.area} on ${y.time}, after ${y.pictures.length} pictures.`); return null; } } catch { /* not a file of the judge thread */ }
   return `The yes to this version cannot be read: ${file}`;
-}
-
-/** Without the judge's yes the owner's own counts: a record of the message in which the owner said yes to this change. It is never the judge's, and never counts for another version. */
-function own(print) {
-  const file = at('owner-yes', `${print}.json`); if (!fs.existsSync(file)) return 'The judge thread has not said yes to this version, and there is no yes of the owner to it.';
-  try { const y = JSON.parse(fs.readFileSync(file, 'utf8')); if (y.fingerprint === print && y.area && y.asked && y.words && /^cmsg_\w+$/.test(y.message) && !Number.isNaN(Date.parse(y.time))) { console.log(`The owner's own yes to ${y.area}, on ${y.time}: "${y.words}" (message ${y.message}). The judge thread did not say yes to this version.`); return null; } } catch { /* not a record of the owner's yes */ }
-  return `The owner's yes to this version cannot be read: ${file}`;
 }
 
 async function main() {
