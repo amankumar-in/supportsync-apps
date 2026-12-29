@@ -138,11 +138,11 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
 
   return (
     <div className="mm-stack plc-stack">
-      <PlaceActions><MoreActions items={more} />{can('authorization.create') && (now || d.episode) && !mayAsk && <Button onClick={() => setAnother(true)}>Add authorization</Button>}</PlaceActions>
+      <PlaceActions><MoreActions items={more} folded={now && <AuthorizationMenu authorization={now} />} />{can('authorization.create') && (now || d.episode) && !mayAsk && <Button onClick={() => setAnother(true)}>Add authorization</Button>}</PlaceActions>
       {lead}
       {[problem, renewing.problem].filter(Boolean).map((x) => <p key={x} role="alert" className="mpp-told is-stop">{x}</p>)}
       {p && !(a && GIVEN.includes(a.status)) && <Panel title="Until the plan decides"><Rows label="Until the plan decides" items={[{ key: 'presumptive', title: `Services can go on without an authorization until ${formatDate(p.ends_on)}`, note: <>{called} agreed on {formatDate(p.engaged_on)}.{d.streamlined && <> The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</>}{p.plan_by && !p.requested && ` By the plan’s guide the request can go until ${formatDate(p.plan_by)}.`}{p.task_by && !p.requested && ` Its task is due ${formatDate(p.task_by)}, after the plan’s day.`} <Said words={p.source}>Where this comes from</Said></>, actions: d.canEdit && !d.streamlined ? <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${id}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button> : undefined }]} /></Panel>}
-      {now && <Panel title={String(now._labels?.program_id ?? option('auth_type', String(now.type ?? 'initial'))?.label ?? 'Authorization')} extra={<MoreActions label={`Actions for ${String(now.number)}`} items={a && d.canEdit ? [{ key: 'packet', label: 'Make the request packet', onClick: () => setPacket(a.id) }] : []} folded={<AuthorizationMenu authorization={now} />} />}><Standing a={now} called={called} /></Panel>}
+      {now && <Panel title={String(now._labels?.program_id ?? option('auth_type', String(now.type ?? 'initial'))?.label ?? 'Authorization')}><Standing a={now} called={called} /></Panel>}
       {renewing.on && r && <RenewalPath r={r} ready={must.every((i) => i.key === 'still_needs')} />}
       {renewing.on && r && <RenewalNeed called={called} memberId={id} r={r} canEdit={d.canEdit} renewing={renewing} />}
       {items.length > 0 && !out && (!renewing.on || r?.draft_id) && (

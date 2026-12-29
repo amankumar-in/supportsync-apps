@@ -55,7 +55,9 @@ function WholeHead({ title: given, status, about, actions, back, photo, tab, rea
   const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
   useLayoutEffect(() => { setOwn(Boolean(self.current?.closest('.ant-drawer, .ant-modal'))); }, []);
   useEffect(() => { setTight(0); }, [bar.width]);
-  const up = Boolean(actions && bar.el && !own && !stay && tight < 2);
+  // Dots by themselves stay with the title of the page: alone in the bar over it they belong to nothing.
+  const alone = Boolean(actions) && flat(actions).every((c) => isValidElement(c) && c.type === MoreActions);
+  const up = Boolean(actions && bar.el && !own && !stay && !alone && tight < 2);
   // What does not fit beside the search: first the buttons that are not the main one go into the dots, and only if that is not enough
   // do the actions go back to the page, until the bar changes its width.
   useLayoutEffect(() => {

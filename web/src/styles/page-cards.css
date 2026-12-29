@@ -278,6 +278,9 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-rows > li.has-acts:has(> .cd-row-acts :is(a > .ant-btn, .ant-btn:not(.ant-btn-icon-only))) > .cd-row-acts { flex: 1 0 auto; box-sizing: border-box; max-width: 100%; }
   .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon)) > .cd-row { padding-inline-end: var(--ss-8); }
   .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon)) > .cd-row-acts { padding-inline: var(--ss-12) var(--ss-4); }
+  /* The dots of a row stand at its right edge: on the line of its name, or at the end of the line of its button. */
+  .cd-rows > li.has-acts:not(:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon))) { align-items: flex-start; }
+  .cd-rows > li.has-acts > .cd-row-acts > .ant-btn-icon-only:last-child:not(:only-child) { margin-inline-start: auto; }
   /* On a line of their own they begin where the words begin: this grows only when the line is theirs alone. */
   .cd-rows > li.has-acts:has(> .cd-row > .cd-sign):not(:is(.mo, .mpn-left) *) > .cd-row-acts::before { content: ''; flex: 1 1 0; max-width: calc(var(--ss-20) + var(--ss-16)); margin-inline-end: calc(var(--ss-4) * -1); }
   .cd-rows > li.has-acts:has(> .cd-row > :is(.cd-mark, .cd-leaf, .ss-face)) > .cd-row-acts::before { content: ''; flex: 1 1 0; max-width: calc(var(--ss-face) + var(--ss-12)); margin-inline-end: calc(var(--ss-4) * -1); }
