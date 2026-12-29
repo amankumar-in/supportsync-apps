@@ -11,7 +11,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { readAbout } from './gate.js';
 
 type Row = Record<string, any>;
-export interface Entry { key: string; kind: string; label: string; path: string | null; text: string }
+export interface Entry { key: string; kind: string; label: string; path: string | null; text: string; /** For a booked visit: its day and what it is called. */ booked?: { on: string; title: string }; /** The agency\u2019s own work on the case, such as a step of the program\u2019s workflow: not a fact about the member\u2019s life. */ staff?: boolean }
 
 interface Source { kind: string; object: string; name: string; fields: string[]; date: string[]; most: number; path?: (r: Row) => string | null }
 // In the order they matter: when the whole is too long, what stands last is left out first.
@@ -59,6 +59,8 @@ export async function memberPicture(ctx: Ctx, memberId: string, o: { plan?: stri
       const pairs = s.fields.filter((f) => !(s.object === 'task' && f === 'description' && r.source && r.source !== 'manual')).map((f) => [f, words(r._labels?.[f] ?? said(f, r[f]))] as const).filter(([, v]) => v);
       const text = s.kind === 'visit' ? [r.title, VISIT[String(r.status)], ...pairs.filter(([f]) => f !== 'title' && f !== 'status').map(line)].filter(Boolean).join('\n') : pairs.map(line).join('\n');
       const day = longDay(ctx, when(r)); push(s.kind, day ? `${s.name}${s.kind === 'task' ? '' : ' of'} ${day}` : s.name, s.path?.(r) ?? null, text);
+      if (s.kind === 'task' && r.source && r.source !== 'manual') { const last = out.at(-1); if (last) last.staff = true; }
+      if (s.kind === 'visit' && ['scheduled', 'confirmed'].includes(String(r.status))) { const last = out.at(-1); const at = when(r); if (last && at) last.booked = { on: /^\d{4}-\d{2}-\d{2}$/.test(String(at)) ? String(at) : dayIn(ctx.agency.timezone, new Date(at as string)), title: String(r.title ?? '') }; }
     }
   }
   // Secure messages and texts with the member, as far as this person may open the conversation.

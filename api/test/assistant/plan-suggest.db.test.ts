@@ -31,16 +31,18 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
     return { m, plan };
   };
   const goal = (over: object = {}) => ({ field: 'new_goal', value: 'Get to clinic visits without missing them', domain: 'physical_developmental', months: 3, why: 'He misses the bus.', steps: ['He has a ride for each visit'], actions: [{ what: 'Book his rides', who: 'staff', days: 7 }], covers: [], sources: [{ source: 'R1', quote: 'Misses the bus to the clinic' }], ...over });
+  /** What the record names with no diagnosis, and which goal deals with the one need here. */
+  const NAMED = '{"matters": []}'; const matched = (goal: number) => JSON.stringify({ needs: [{ item: 'N1', goal }] });
   const said_ = (...suggestions: object[]) => JSON.stringify({ suggestions });
 
   it('keeps a goal that only says he or his, drops one whose quote is nowhere, and names the diagnosis that got no goal', async () => {
     const { plan } = await draft('Trial');
     // The first answer, then what was asked to be worded again (the stand-in says “he” again), then the need that was passed over.
-    answers = [said_(goal(), goal({ value: 'Sleep through the night', why: 'Poor sleep.', steps: ['Sleeps six hours'], actions: [], sources: [{ source: 'R1', quote: 'awake all night long' }] })), said_(goal()), JSON.stringify({ suggestions: [], open: [] })];
+    answers = [NAMED, said_(goal(), goal({ value: 'Sleep through the night', why: 'Poor sleep.', steps: ['Sleeps six hours'], actions: [], sources: [{ source: 'R1', quote: 'awake all night long' }] })), said_(goal()), matched(0), JSON.stringify({ suggestions: [], open: [] }), matched(0)];
     const r = await act('ana', 'suggest_for_plan', { plan_id: plan.id }); expect(r.s).toBe(200);
     expect(r.b.suggestions).toHaveLength(1); const [kept] = r.b.suggestions;
     expect(kept.value).toBe('Get to clinic visits without missing them'); expect(JSON.stringify([kept.why, kept.goal])).not.toMatch(/\b(he|his|him)\b/i); expect(kept.why).toContain('ZZTEST');
-    expect(sent).toHaveLength(3); expect(JSON.stringify(sent[2].messages)).toContain('which have no goal yet');
+    expect(sent).toHaveLength(6); expect(JSON.stringify(sent[4].messages)).toContain('which have no goal yet');
     const list = (await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b; expect(list.open).toEqual([{ label: 'Heart failure', why: 'No suggestion covers it.' }]); expect(list.left).toBe(1);
     const [log] = await db.query<{ error: string }>(`select error from assistant_run where agency_id = $1 and kind = 'draft_plan_part' and error is not null order by started_at desc limit 1`, [agencyId]);
     expect(log!.error).toContain('no_source_on_file'); expect(log!.error).not.toMatch(/sleep|night|clinic/i);
@@ -49,7 +51,7 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
   it('asks again for the need passed over, and it is no longer open once a goal deals with it', async () => {
     const { plan } = await draft('Second');
     const heart = goal({ value: 'Breathe easier and know when to call', why: 'Heart failure is on file.', steps: ['Knows which signs mean a call'], actions: [], covers: ['N1'], sources: [{ source: 'R2', quote: 'Heart failure' }] });
-    answers = [said_(goal({ why: 'Misses the bus.', steps: [], actions: [] })), said_(heart)];
+    answers = [NAMED, said_(goal({ why: 'Misses the bus.', steps: [], actions: [] })), matched(0), said_(heart), matched(2)];
     const r = await act('ana', 'suggest_for_plan', { plan_id: plan.id }); expect(r.b.suggestions.map((s: any) => s.value)).toContain('Breathe easier and know when to call');
     expect((await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b.open).toEqual([]);
     // Dismissed, it is open again.

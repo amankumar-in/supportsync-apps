@@ -9,7 +9,7 @@ export type ChatMessage =
   | { role: 'system' | 'user'; content: string }
   | { role: 'assistant'; content: string | null; reasoning_content?: string | null; tool_calls?: ToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
-export interface ToolSpec { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }
+export interface ToolSpec { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown>; strict?: boolean } }
 export interface Usage { input: number; cached: number; output: number }
 export interface Reply { message: Extract<ChatMessage, { role: 'assistant' }>; usage: Usage; model: string; finish: string | null }
 
@@ -23,7 +23,7 @@ type Fetch = typeof fetch; let send: Fetch = (...a) => fetch(...a);
 /** Tests put their own model here. */
 export const setProviderFetch = (f: Fetch | null): void => { forgetAway(); send = f ?? ((...a) => fetch(...a)); };
 
-export async function complete(input: { agencyId: string; /** What the call is for: each feature has its own switch. */ feature: AiFeature; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void; /** False for a draft that has to come quickly: the model answers at once, as a JSON object, without thinking first. */ think?: boolean }): Promise<Reply> {
+export async function complete(input: { agencyId: string; /** What the call is for: each feature has its own switch. */ feature: AiFeature; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void; /** The tool whose arguments are the answer itself. */ answerTool?: string; /** False for a draft that has to come quickly: the model answers at once, as a JSON object, without thinking first. */ think?: boolean }): Promise<Reply> {
   await assertAiOn(input.agencyId, input.feature);
   // Away: nobody asks but `askWhetherBack` (away.ts).
   if (aiAway()) throw new ProviderError('The AI service is away.', false);
@@ -49,9 +49,9 @@ async function once(input: Parameters<typeof complete>[0]): Promise<Reply> {
   // Silence for 90 seconds means the answer is not coming.
   const quiet = new AbortController(); let timer = setTimeout(() => quiet.abort(), 90_000); const alive = () => { clearTimeout(timer); timer = setTimeout(() => quiet.abort(), 90_000); };
   try {
-    const response = await send(`${env.DEEPSEEK_BASE_URL}/chat/completions`, {
+    const response = await send(`${env.DEEPSEEK_BASE_URL}${input.tools.some((t) => t.function.strict) ? '/beta' : ''}/chat/completions`, {
       method: 'POST', signal: AbortSignal.any([input.signal, quiet.signal]), headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ model: env.ASSISTANT_MODEL, messages: input.messages, tools: input.tools, stream: true, stream_options: { include_usage: true }, ...(input.think === false ? { thinking: { type: 'disabled' }, response_format: { type: 'json_object' } } : { thinking: { type: 'enabled' }, reasoning_effort: 'low' }), user_id: input.userKey }),
+      body: JSON.stringify({ model: env.ASSISTANT_MODEL, messages: input.messages, tools: input.tools, stream: true, stream_options: { include_usage: true }, ...(input.think === false ? { thinking: { type: 'disabled' }, ...(input.answerTool ? { tool_choice: { type: 'function', function: { name: input.answerTool } } } : { response_format: { type: 'json_object' } }) } : { thinking: { type: 'enabled' }, reasoning_effort: 'low' }), user_id: input.userKey }),
     });
     if (!response.ok || !response.body) { const text = (await response.text().catch(() => '')).slice(0, 300); throw new ProviderError(`The AI service answered ${response.status}: ${text}`, response.status === 429 || response.status >= 500, response.status); }
     const out: Reply = { message: { role: 'assistant', content: '', reasoning_content: '' }, usage: { input: 0, cached: 0, output: 0 }, model: env.ASSISTANT_MODEL, finish: null }; const calls: ToolCall[] = [];
@@ -64,7 +64,7 @@ async function once(input: Parameters<typeof complete>[0]): Promise<Reply> {
         if (part.model) out.model = part.model; if (part.usage) out.usage = { input: part.usage.prompt_tokens ?? 0, cached: part.usage.prompt_cache_hit_tokens ?? 0, output: part.usage.completion_tokens ?? 0 };
         const choice = part.choices?.[0]; if (!choice) continue; if (choice.finish_reason) out.finish = choice.finish_reason;
         if (choice.delta?.reasoning_content) out.message.reasoning_content += choice.delta.reasoning_content; if (choice.delta?.content) { out.message.content += choice.delta.content; input.onText?.(choice.delta.content); }
-        for (const t of choice.delta?.tool_calls ?? []) { const c = (calls[t.index] ??= { id: '', type: 'function', function: { name: '', arguments: '' } }); if (t.id) c.id = t.id; if (t.function?.name) c.function.name += t.function.name; if (t.function?.arguments) c.function.arguments += t.function.arguments; }
+        for (const t of choice.delta?.tool_calls ?? []) { const c = (calls[t.index] ??= { id: '', type: 'function', function: { name: '', arguments: '' } }); if (t.id) c.id = t.id; if (t.function?.name) c.function.name += t.function.name; if (t.function?.arguments) { c.function.arguments += t.function.arguments; if (input.answerTool && c.function.name === input.answerTool) input.onText?.(t.function.arguments); } }
       }
     }
     if (!out.finish) throw new ProviderError('The AI service stopped in the middle of an answer.', true);

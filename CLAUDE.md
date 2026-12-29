@@ -646,3 +646,5 @@ Someone who booked online and is no member is emailed when staff move or cancel 
 - `site/` is the public website (`site/README.md`). It goes online the same way, when something in `site/` changes. Its settings stand in Coolify only.
 - With a tested backup first: `python3 server/release.py release`. `… back` is the way back. Then open the live screens.
 - Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.
+
+- Care plan suggestions: the answer is held to a strict tool form and read whatever its shape; what the record names with no diagnosis is found first; which goal deals with a need is judged by a second, short call, never taken from the writer; goals speak to the member as "you" (`ai/plan-suggest.ts`).

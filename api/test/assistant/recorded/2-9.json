@@ -1,0 +1,103 @@
+{
+  "suggestions": [
+    {
+      "field": "new_goal",
+      "goal": "Secure a stable place to live",
+      "value": "Secure a stable place to live",
+      "months": 3,
+      "domain": "housing",
+      "core_services": ["outreach", "family_supports", "community_referral"],
+      "findings": ["F2", "F3"],
+      "member_words": ["M1"],
+      "reason": "The assessment of December 11, 2026 shows the member is staying in temporary places since autumn and is at risk of losing the home.",
+      "measurable": "The member has a stable place to live.",
+      "why": "The housing findings and the member's priority to keep the home.",
+      "sources": [
+        {"source": "R1", "quote": "Staying in temporary places since autumn."},
+        {"source": "R1", "quote": "manage my health and keep my home."}
+      ],
+      "steps": [
+        "The member has housing papers gathered for the housing application.",
+        "The member has a connection to a housing program."
+      ],
+      "step_days": [14, 30],
+      "actions": [
+        {"what": "Help the member gather the housing papers.", "who": "staff", "days": 7},
+        {"what": "Connect the member to a housing program.", "who": "staff", "days": 21}
+      ]
+    },
+    {
+      "field": "new_goal",
+      "goal": "Get help arranging behavioral health services",
+      "value": "Get help arranging behavioral health services",
+      "months": 3,
+      "domain": "mental_health",
+      "core_services": ["assessment", "coordination", "community_referral"],
+      "findings": ["F1"],
+      "member_words": [],
+      "reason": "The assessment of December 11, 2026 notes the member needs help arranging behavioral health services.",
+      "measurable": "The member has behavioral health services arranged.",
+      "why": "The behavioral health finding needs help arranging.",
+      "sources": [
+        {"source": "R1", "quote": "Needs help arranging this."}
+      ],
+      "steps": [
+        "The member has a behavioral health appointment scheduled."
+      ],
+      "step_days": [21],
+      "actions": [
+        {"what": "Decide whether the member needs the mental health screening.", "who": "staff", "days": 7},
+        {"what": "Help the member arrange a behavioral health appointment.", "who": "staff", "days": 14}
+      ]
+    },
+    {
+      "field": "new_goal",
+      "goal": "Get help arranging social supports",
+      "value": "Get help arranging social supports",
+      "months": 3,
+      "domain": "social_supports",
+      "core_services": ["family_supports", "community_referral"],
+      "findings": ["F4"],
+      "member_words": [],
+      "reason": "The assessment of December 11, 2026 notes the member needs help arranging social supports.",
+      "measurable": "The member has social supports arranged.",
+      "why": "The social supports finding needs help arranging.",
+      "sources": [
+        {"source": "R1", "quote": "Needs help arranging this."}
+      ],
+      "steps": [
+        "The member has a connection to a social support service."
+      ],
+      "step_days": [21],
+      "actions": [
+        {"what": "Help the member arrange a social support service.", "who": "staff", "days": 14}
+      ]
+    },
+    {
+      "field": "new_goal",
+      "goal": "Manage health and keep clinic appointments",
+      "value": "Manage health and keep clinic appointments",
+      "months": 3,
+      "domain": "transportation",
+      "core_services": ["coordination", "health_promotion", "transitional"],
+      "findings": ["F2", "F3"],
+      "member_words": ["M1"],
+      "reason": "The assessment of December 11, 2026 shows frequent hospital stays for heart failure and trouble getting to the clinic, and the member keeps appointments when a ride is arranged.",
+      "measurable": "The member attends clinic appointments with a ride arranged.",
+      "why": "The member's priority to manage health and the trouble getting to the clinic.",
+      "sources": [
+        {"source": "R1", "quote": "Manage my health and keep my home."},
+        {"source": "R1", "quote": "Keeps appointments when a ride is arranged."}
+      ],
+      "steps": [
+        "The member has a ride arranged for the clinic appointment.",
+        "The member attends the clinic appointment."
+      ],
+      "step_days": [14, 30],
+      "actions": [
+        {"what": "Arrange a ride for the member to the clinic appointment.", "who": "staff", "days": 7},
+        {"what": "Book a clinic appointment for the member.", "who": "staff", "days": 7}
+      ]
+    }
+  ]
+}

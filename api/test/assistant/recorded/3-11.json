@@ -1,0 +1,218 @@
+{
+  "suggestions": [
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Keep Kenji's current home and move from temporary places into stable housing.",
+      "months": 3,
+      "actions": [
+        {
+          "what": "At the scheduled December 28 phone check-in, set a new home visit time with Kenji and review what kept the December 25 home visit from happening.",
+          "who": "staff",
+          "days": 2
+        },
+        {
+          "what": "Follow up on the housing papers from the December 7 home visit and help Kenji submit them to the housing program.",
+          "who": "staff",
+          "days": 20
+        },
+        {
+          "what": "Check with Kenji and the housing program on the housing application or housing plan and address any missing items.",
+          "who": "staff",
+          "days": 45
+        },
+        {
+          "what": "Housing program reviews Kenji's housing application or housing plan and gives a decision.",
+          "who": "outside_provider",
+          "days": 75
+        }
+      ],
+      "step_days": [2, 20, 45, 80],
+      "steps": [
+        "Kenji has a new home visit time that works for Kenji.",
+        "Kenji has the housing papers from the December 7 home visit reviewed and ready to submit.",
+        "Kenji has a housing application or housing plan submitted with the housing program.",
+        "Kenji has a stable place to live or a written plan to keep the current home."
+      ],
+      "reason": "Kenji is staying in temporary places since autumn and is at risk of losing the home. Kenji's stated priority is to keep the home.",
+      "domain": "housing",
+      "core_services": "coordination, community_referral",
+      "findings": "F2, F3",
+      "member_words": "M1",
+      "measurable": "Kenji has a stable housing plan and reports keeping the current home at review.",
+      "covers": "N2",
+      "why": "The December 11 assessment and the missed December 25 home visit show this need.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "Staying in temporary places since autumn."
+        },
+        {
+          "source": "R1",
+          "quote": "own_or_rent_at_risk_of_losing_it"
+        },
+        {
+          "source": "R1",
+          "quote": "Manage my health and keep my home."
+        },
+        {
+          "source": "R2",
+          "quote": "Book a clinic appointment and gather housing papers."
+        },
+        {
+          "source": "R24",
+          "quote": "The member did not come."
+        },
+        {
+          "source": "R23",
+          "quote": "Phone check-in"
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Stay out of the hospital and get to scheduled clinic visits with a ride.",
+      "months": 3,
+      "actions": [
+        {
+          "what": "After the clinic appointment from the December 7 home visit is booked, arrange a ride for Kenji.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Confirm the ride with Kenji the day before the clinic visit and help with any change.",
+          "who": "staff",
+          "days": 30
+        },
+        {
+          "what": "Review with Kenji whether the ride made the clinic visit possible and arrange rides for the next clinic visits.",
+          "who": "staff",
+          "days": 60
+        }
+      ],
+      "step_days": [20, 45],
+      "steps": [
+        "Kenji has a ride arranged for each booked clinic visit.",
+        "Kenji attends the clinic visit with the arranged ride."
+      ],
+      "reason": "Assessment notes frequent hospital stays for heart failure and trouble getting to the clinic. Kenji keeps appointments when a ride is arranged.",
+      "domain": "physical_developmental",
+      "core_services": "health_promotion, coordination",
+      "findings": "",
+      "member_words": "",
+      "measurable": "Kenji has a ride for each booked clinic visit and attends the visit.",
+      "covers": "",
+      "why": "The December 11 assessment records hospital stays and trouble getting to the clinic.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "Frequent hospital stays for heart failure and trouble getting to the clinic."
+        },
+        {
+          "source": "R1",
+          "quote": "Keeps appointments when a ride is arranged."
+        },
+        {
+          "source": "R2",
+          "quote": "Book a clinic appointment and gather housing papers."
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Connect Kenji with behavioral health support that Kenji chooses.",
+      "months": 3,
+      "actions": [
+        {
+          "what": "At the scheduled December 28 phone check-in, ask Kenji what behavioral health support Kenji wants.",
+          "who": "staff",
+          "days": 2
+        },
+        {
+          "what": "Follow up on the mental health screening decision due December 18 and help Kenji arrange the next behavioral health contact.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Check that Kenji has the behavioral health contact and help with any barrier.",
+          "who": "staff",
+          "days": 40
+        }
+      ],
+      "step_days": [20, 50],
+      "steps": [
+        "Kenji has a behavioral health contact arranged.",
+        "Kenji attends the first behavioral health visit or call."
+      ],
+      "reason": "Assessment says Kenji needs help arranging behavioral health support.",
+      "domain": "mental_health",
+      "core_services": "coordination, community_referral",
+      "findings": "F1",
+      "member_words": "",
+      "measurable": "Kenji has a behavioral health contact arranged and attends the first contact.",
+      "covers": "N1",
+      "why": "The December 11 assessment records that Kenji needs help arranging behavioral health support.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "behavioral summary: Needs help arranging this."
+        },
+        {
+          "source": "R23",
+          "quote": "Phone check-in"
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Build social supports that help Kenji manage health and keep home.",
+      "months": 3,
+      "actions": [
+        {
+          "what": "At the scheduled December 28 phone check-in, ask Kenji what social supports Kenji wants and what has helped before.",
+          "who": "staff",
+          "days": 2
+        },
+        {
+          "what": "Connect Kenji with the community social support Kenji chooses and help with the first contact.",
+          "who": "staff",
+          "days": 21
+        },
+        {
+          "what": "Check with Kenji whether the social support contact is working and adjust the plan.",
+          "who": "staff",
+          "days": 50
+        }
+      ],
+      "step_days": [14, 40, 75],
+      "steps": [
+        "Kenji has identified social supports that Kenji wants.",
+        "Kenji has a community social support contact arranged.",
+        "Kenji has used at least one social support contact."
+      ],
+      "reason": "Assessment says Kenji needs help arranging social supports.",
+      "domain": "social_supports",
+      "core_services": "family_supports, community_referral",
+      "findings": "F4",
+      "member_words": "",
+      "measurable": "Kenji has at least one community social support contact arranged and used.",
+      "covers": "N3",
+      "why": "The December 11 assessment records that Kenji needs help arranging social supports.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "social summary: Needs help arranging this."
+        },
+        {
+          "source": "R23",
+          "quote": "Phone check-in"
+        }
+      ]
+    }
+  ],
+  "covered_by_plan": [],
+  "open": []
+}

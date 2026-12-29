@@ -21,7 +21,7 @@ export interface Suggestion {
   id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: SuggestedSource[]; made_from: string; date?: string | null; action_id?: string | null;
   who?: { responsible_type: string; responsible_user_id: string | null; name: string } | null;
   core_services?: Array<{ value: string; label: string }>; member_words?: { text: string; from: string } | null; findings?: Array<{ label: string; quote: string | null; path: string | null }>;
-  goal?: { domain: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null }> } | null;
+  goal?: { domain: string; area?: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null }> } | null;
 }
 const HEADS: Record<SuggestField, string> = { goal: 'Suggested goal', reason: 'Suggested reason', due_date: 'Suggested due date', step: 'Suggested step', action: 'Suggested action', assignee: 'Suggested person', new_goal: 'Suggested new goal', core_services: 'ECM core services', member_words: 'What the member said', found: 'What the assessment found' };
 /** Taken as they stand: they are words and facts of the record. */
@@ -159,7 +159,7 @@ export function SuggestedPlan({ open = [] }: { /** The areas the plan has neithe
   const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts(); const today = useToday(); const [busy, setBusy] = useState(false); const label = usePickLabel();
   if (!t.edit) return null;
   const goalOf = (x: Suggestion) => t.view.goals.find((g) => g.id === x.goal_id);
-  const covered = new Set(s.list.map((x) => (x.goal ? label('care_domain', x.goal.domain) : ''))); const left = open.filter((a) => !covered.has(a));
+  const covered = new Set(s.list.map((x) => (x.goal ? label('care_domain', x.goal.area ?? x.goal.domain) : ''))); const left = open.filter((a) => !covered.has(a));
   const fresh = s.list.filter((x) => x.field === 'new_goal');
   const changed = t.view.goals.map((g, n) => ({ g, n, list: s.list.filter((x) => x.field !== 'new_goal' && x.goal_id === g.id) })).filter((c) => c.list.length);
   const ordered = [...fresh, ...changed.flatMap((c) => c.list)];

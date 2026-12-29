@@ -7,7 +7,7 @@ import { closedTags, openedTags, scopeNow, tagsOf } from '../../db/scope.js';
 import { forbidden, HttpError } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { SENSITIVE_TAGS } from '../../platform/sensitive.js';
-import { complete, processor, ProviderError, type ChatMessage } from '../assistant/provider.js';
+import { complete, processor, ProviderError, type ChatMessage , type Reply } from '../assistant/provider.js';
 import { CLOSED_TO_ASSISTANT } from '../assistant/scope.js';
 import { isAway } from '../assistant/away.js';
 import { assertAssistant } from '../assistant/settings.js';
@@ -45,6 +45,8 @@ const RULES = `You write for staff of a California community care agency inside 
 export interface Material { /** What is sent, by name. */ data: Record<string, unknown>; /** False when a member in it has no pronouns on the record. */ pronouns: boolean; /** Used to pick a stable user key for the provider. */ zone?: string }
 const jsonIn = (text: string): unknown => { const a = text.indexOf('{'); const b = text.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('no JSON'); return JSON.parse(text.slice(a, b + 1)); };
 const LIMIT = 60_000;
+/** Where the answer stands: in the form's tool call, or in words. */
+const answerOf = (reply: Reply): string => reply.message.tool_calls?.[0]?.function.arguments || reply.message.content || '';
 
 /** Reads one list out of an answer while it is still arriving: each object of `"<key>": [ … ]` is handed over the moment it closes. */
 export function objectsOf(key: string, take: (json: string) => void): (delta: string) => void {
@@ -63,7 +65,7 @@ export function objectsOf(key: string, take: (json: string) => void): (delta: st
 const TRANSLATES = new Set(['translate_in_conversation', 'scribe_summary_es']);
 
 /** Asks once, checks the shape and the wording, and sends it back once or twice when something is wrong. `check` names problems in plain words for the model. */
-export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal; /** The record the text is for. */ about?: ForRecord | null; /** False where the person waits and the form carries the care: no thinking first. */ think?: boolean;
+export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal; /** A form the model is held to: its answer arrives as the arguments of this strict tool call. */ answerAs?: { name: string; schema: Record<string, unknown> }; /** The record the text is for. */ about?: ForRecord | null; /** False where the person waits and the form carries the care: no thinking first. */ think?: boolean;
   /** For a list that is wanted one by one. Each item is checked like a whole answer and handed over as soon as it is complete; one that fails is left out and counted, and the rest is not asked again. */
   each?: { key: string; schema: z.ZodType<unknown>; take: (item: unknown) => Promise<void>; /** Told of each item that is left out, with the reason. */ left: (fault: Fault, item: unknown) => void; /** The model has begun to answer. */ began: () => void;
     /** Takes out of an item what does not belong to it, so that the rest stands. */ mend: (item: unknown) => void; check: (item: unknown) => Fault[]; /** The words the model wrote itself, which the wording rules are for: never a quotation from a record. */ own: (item: unknown) => unknown; /** Puts wording right without the model, for what a rewrite left. */ fix: (item: unknown) => void;
@@ -110,7 +112,7 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
         });
         handed.catch(() => {});
       });
-      const reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000), think: i.think, ...(read ? { onText: (d: string) => { each.began(); read(d); } } : {}) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
+      const reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: i.answerAs ? [{ type: 'function', function: { name: i.answerAs.name, description: 'Gives the answer. Call it exactly once with the whole answer.', parameters: i.answerAs.schema, strict: true } }] : [], answerTool: i.answerAs?.name, userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000), think: i.think, ...(read ? { onText: (d: string) => { each.began(); read(d); } } : {}) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       await handed;
       // Only the wording is wrong: those are asked again, once, and what still says it afterwards is put right here. None is lost for its wording.
       if (each && rewrite.length) {
@@ -126,8 +128,8 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
           if (left) drop({ ...left, kind: 'fact' }, item); else { await each.take(item); taken += 1; }
         }
       }
-      if (taken) { try { each!.answer?.(jsonIn(reply.message.content ?? '')); } catch { /* what arrived is kept */ } status = 'done'; outcome = 'answered'; return { [each!.key]: [] } as T; }
-      const text = reply.message.content ?? ''; let wrong: string[]; let value: T | null = null;
+      if (taken) { try { each!.answer?.(jsonIn(answerOf(reply))); } catch { /* what arrived is kept */ } status = 'done'; outcome = 'answered'; return { [each!.key]: [] } as T; }
+      const text = answerOf(reply); let wrong: string[]; let value: T | null = null;
       try { const p = i.schema.safeParse(noDashes(jsonIn(text))); if (p.success) { value = p.data; wrong = problems(p.data, turn === 0); } else wrong = p.error.issues.slice(0, 5).map((x) => `${x.path.join('.')}: ${x.message}`); } catch { wrong = ['It is not valid JSON.']; }
       if (!wrong.length && value !== null) { each?.answer?.(value); status = 'done'; outcome = 'answered'; return value; }
       if (turn >= 2) throw new HttpError(502, 'ai_failed', aiText('writing_failed'));
