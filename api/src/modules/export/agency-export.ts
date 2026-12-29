@@ -1,6 +1,7 @@
 // The agency's whole record as files: every record type as a spreadsheet, the documents, and health records as FHIR. Asked for
 // by one person, approved by another, made in the background, and gone after seven days. The bulk FHIR export that a
 // connected system asks for uses the same line. Precedent: Salesforce Data Export; HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
+import { dayIn } from '../../lib/agency-date.js';
 import { wordsOf } from '../../platform/audit-words.js';
 import { parseCsv } from '../exchange/table.js';
 import { htmlWords } from '../../lib/safe-html.js';
@@ -216,7 +217,7 @@ export async function runExport(id: string): Promise<void> {
       files.push(await keep(ctx, 'manifest.json', 'What is in this export', files.length, Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), 'application/json'), await keep(ctx, 'format.json', 'What each file and column is', format.files.length, Buffer.from(JSON.stringify(format, null, 2), 'utf8'), 'application/json'));
     }
     const done = await query(`update data_export set state = 'ready', files = $2, progress = null, finished_at = $3, expires_at = $4 where id = $1 and state = 'running' returning 1`, [id, JSON.stringify(files.map(({ holds: _, ...f }) => f)), now(), new Date(now().getTime() + KEEP_DAYS * 86_400_000)]); if (!done.length) throw new Error('cancelled');
-    for (const to of new Set([row.requested_by, ...(scopeOf(row).recipients ?? [])])) if (to) await notify(ctx, to, 'A data export is ready', `Download it within ${KEEP_DAYS} days.`, '/admin/data-export');
+    for (const to of new Set([row.requested_by, ...(scopeOf(row).recipients ?? [])])) if (to) await notify(ctx, to, 'A data export is ready', `Download it by ${usDay(dayIn(ctx.agency.timezone, new Date(now().getTime() + KEEP_DAYS * 86_400_000)))}.`, '/admin/data-export');
   } catch (e) { for (const f of files) await dropBuffer(row.agency_id, f.sha256); if ((e as Error).message !== 'cancelled') { await query(`update data_export set state = 'failed', problem = $2, finished_at = $3 where id = $1`, [id, 'The export stopped before it was finished. Start it again.', now()]); console.error('Data export failed', id, e); if (row.requested_by) await notify(ctx, row.requested_by, 'Your data export stopped', 'Start it again.', '/admin/data-export'); } }
 }
 /** Reads the finished files again: each opens, has the fingerprint it was written with, and each CSV file has the columns of the published format. */

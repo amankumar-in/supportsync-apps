@@ -16,7 +16,7 @@ import { createTask, notify, settingsOf, supervisorOf, sysUpdate, todayOf } from
 import { allFields, displayValue, isEmpty, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { addDays, toDay } from './rules.js';
 import { frozenMessage } from './note-guard.js';
-import { count } from '../../lib/words.js';
+import { count, usDay } from '../../lib/words.js';
 import { authorGone } from './note-corrections.js';
 
 type Row = Record<string, unknown>;
@@ -282,7 +282,7 @@ export async function warnBeforeFreezing(ctx: Ctx): Promise<number> {
     if (who) by.set(who, [...(by.get(who) ?? []), n]);
   }
   for (const [who, notes] of by) {
-    await notify(ctx, who, `${count(notes.length, 'unsigned note')} will be frozen soon`, `Sign within ${FREEZE_WARNING_DAYS} days: ${notes.map((n) => n.number).join(', ')}`.slice(0, 1500), notes.length === 1 ? `/notes/${notes[0]!.id}` : '/notes');
+    await notify(ctx, who, `${count(notes.length, 'unsigned note')} will be frozen soon`, `Sign by ${usDay(addDays(todayOf(ctx), FREEZE_WARNING_DAYS))}: ${notes.map((n) => n.number).join(', ')}`.slice(0, 1500), notes.length === 1 ? `/notes/${notes[0]!.id}` : '/notes');
     await query(`update o_note set freeze_warned_at = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, notes.map((n) => n.id), now()]);
   }
   return rows.length;

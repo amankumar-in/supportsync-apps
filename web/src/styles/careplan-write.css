@@ -395,3 +395,10 @@ button.cpw-day { cursor: pointer; }
 @media (max-width: 600px) { .cpw-step .cpw-action { row-gap: 0; } }
 /* What stands beside Add step takes its space above too, so that the two stay level. */
 .cpw-write .cpw-addstep + .ant-btn { margin-top: var(--ss-8); }
+
+@media (max-width: 600px) {
+  /* The date that is chosen stands whole above the button at the foot: the parts stand closer. */
+  .cpw-write { gap: var(--ss-16); }
+  .cpw .cpw-title h2 { font-size: var(--ss-text-lead); }
+  .cpw:not(.is-suggested) .cpw-title:not(:has(> .ss-sr-only)) + .cpw-write { margin-top: var(--ss-16); }
+}

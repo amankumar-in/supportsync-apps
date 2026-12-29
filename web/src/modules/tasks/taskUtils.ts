@@ -33,6 +33,12 @@ export function dueGroup(due: string | null, today: string): string {
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 /** Somebody may be in danger (crisis/rule.ts on the server). It stands above everything else, whatever the dates. */
 export const isSafety = (t: { source?: unknown }) => t.source === 'Safety check';
+/** One danger asks several people to call, a task each. A list of a member says it in one row: this person's own where they have one. Who has a task and who is told stays as it is. */
+export function oneCallPerDanger<T extends { source?: unknown; source_key?: unknown; subject?: unknown; assignee_id?: string | null }>(rows: T[], userId: string): T[] {
+  const danger = (t: T) => String(t.source_key ?? t.subject).replace(/:[^:]*$/, ''); const kept = new Map<string, T>();
+  for (const t of rows.filter(isSafety)) if (!kept.has(danger(t)) || t.assignee_id === userId) kept.set(danger(t), t);
+  return rows.filter((t) => !isSafety(t) || kept.get(danger(t)) === t);
+}
 /** Who may close one (api platform/alarm.ts). The server decides; the screen leaves out what it would refuse. */
 export const endsAlarm = (can: (permission: string) => boolean) => can('notes.sign') || can('safety.lift_hold');
 /** A message that nobody has checked for danger yet. It stands right below, above all late work. */

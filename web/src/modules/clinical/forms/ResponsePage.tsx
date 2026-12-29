@@ -308,6 +308,8 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>{asksSignature && can('notes.sign') ? 'Finish, then sign' : 'Finish'}</Button>
       : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
+  // While most of a form is still open, answering comes first: on a phone the way to what is missing is the count in the line of progress, not a solid button.
+  const early = narrow && step === 'missing' && done * 2 < total;
   const mark = (name: 'signature' | 'person' | 'clock' | 'next' | 'target') => <Icon name={name} size={24} />;
   const takeUp = async () => { try { await api('/api/actions/put_away_form', { json: { response_id: r.id, away: false } }); window.location.reload(); } catch (e) { void message.error(errorText(e)); } };
   const band = putAway ? <Band calm mark={mark('clock')} title="This form was put away" actions={can('form_response.edit') && !reading && <Button onClick={() => void takeUp()}>Take it up again</Button>}>{(r as Assessed).put_away_by === meta.user.id ? 'You' : personName(String((r as Assessed).put_away_by ?? '')) || 'Staff'} put it away {formatDate(putAway)}, before it was finished. {(r as Assessed).put_away_reason ? `Reason: ${(r as Assessed).put_away_reason}` : 'Its answers are kept.'}</Band>
@@ -386,8 +388,8 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
       <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
       {crisisButton}
       {correcting && <b>Correcting answers</b>}
-      {drafting && needed.length > 0 && <b>{missing === needed.length ? `${count(needed.length, 'required answer')} missing` : `${answers_(needed.length)} to correct or add`}</b>}
-      <span className="rs-count">{done} of {total} answered</span>
+      {drafting && needed.length > 0 && (early ? <button type="button" className="rs-next" onClick={nextMissing}>{needed.length} missing</button> : <b>{missing === needed.length ? `${count(needed.length, 'required answer')} missing` : `${answers_(needed.length)} to correct or add`}</b>)}
+      <span className="rs-count">{done} of {total}{narrow ? <span className="ss-sr-only"> answered</span> : ' answered'}</span>
       <span className="rs-bar-end">
         {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small" type="text" icon={<Icon name="list" />}>Sections</Button></Dropdown>}
         {drafting && saveWords}
@@ -481,11 +483,11 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     );
   }
   return (
-    <MemberPaper memberId={r.member_id} place="assessments" className="rs">
+    <MemberPaper bar memberId={r.member_id} place="assessments" className="rs">
       {asking}{inError.dialog}
-      <Head title={headTitle} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
+      <Head title={headTitle} tab={title} status={narrow && drafting ? undefined : <ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
         about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName ? `${memberName}’s record` : undefined} /><MemberFacts id={r.member_id} /></span>}
-        actions={<><MoreActions items={[...menu, ...(r.status === 'draft' ? [] : inError.items)]}>{correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{narrow ? null : main}</>} reach={narrow && main ? main : undefined} />
+        actions={<><MoreActions items={[...menu, ...(r.status === 'draft' ? [] : inError.items)]}>{correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{narrow ? null : main}</>} reach={narrow && main && !early ? main : undefined} />
       <div className="rs-top"><Notice of={notices} />{!correcting && band}</div>{sensitive.dialog}
       <Columns side={side}>
         {r.status !== 'draft' && !correcting && result}

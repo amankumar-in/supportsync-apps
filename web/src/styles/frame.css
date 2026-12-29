@@ -247,10 +247,14 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .bl-list button:hover { background: var(--ss-surface-sunken); }
 .bl-list b { font-weight: var(--ss-weight-plain); }
 .bl-list .is-new b { font-weight: var(--ss-weight-strong); }
+/* Unread is told from read at a glance: a dot at the end of the row, and a read title steps back. */
+.bl-list li:not(.is-new) b { color: var(--ant-color-text-secondary); }
+.bl-list > li.is-new > button { position: relative; padding-inline-end: var(--ss-20); }
+.bl-list > li.is-new > button::after { content: ''; position: absolute; top: var(--ss-8); right: var(--ss-2); width: var(--ss-8); height: var(--ss-8); border-radius: 50%; background: var(--ss-coral); }
 .bl-list small, .bl-list details { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .bl-list details { padding: 0 var(--ss-4); }
 .bl-list summary { min-height: 24px; cursor: pointer; }
-.bl-foot { padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
+.bl-foot { position: sticky; bottom: 0; padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); background: var(--ss-surface-raised); }
 .sh-viewers { display: inline-flex; align-items: center; min-height: 28px; margin-inline-start: var(--ss-8); padding: 0; border: 0; background: none; cursor: pointer; }
 .sh-viewers .ant-avatar + .ant-avatar { margin-inline-start: calc(var(--ss-4) * -1); }
 .sh-viewers .is-editing { outline: 2px solid var(--ant-color-primary); }

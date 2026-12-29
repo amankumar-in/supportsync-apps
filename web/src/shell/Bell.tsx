@@ -21,6 +21,18 @@ import { DangerRows, inDanger, seeDanger, SosSign, useDanger } from './SosBell';
 export interface BellItem { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string; member?: string; more?: Array<{ id: string; title: string; created_at: string; read_at: string | null }> }
 const FILTERS = [{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread' }, { value: 'mentions', label: 'Mentions' }, { value: 'assigned', label: 'Assigned' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }];
 
+/** The panel ends after a whole entry, never through a line of one. */
+function whole(panel: HTMLDivElement | null) {
+  if (!panel) return;
+  requestAnimationFrame(() => {
+    panel.style.removeProperty('max-height'); const all = panel.clientHeight; if (panel.scrollHeight <= all) return;
+    // The way to all of them stays at the foot, and the entries end right over it.
+    const foot = panel.querySelector<HTMLElement>('.bl-foot')?.offsetHeight ?? 0; const room = all - foot;
+    const ends = [...panel.querySelectorAll<HTMLElement>('.sos-list > li, .bl-list > li')].map((li) => li.offsetTop + li.offsetHeight).filter((end) => end <= room);
+    if (ends.length) panel.style.maxHeight = `${Math.max(...ends) + foot}px`;
+  });
+}
+
 export function Bell() {
   const client = useQueryClient(); const navigate = useNavigate(); const [open, setOpen] = useState(false); const [filter, setFilter] = useState('all'); const [sound] = usePreference<boolean>('notice_sound'); const [privacy] = usePrivacy();
   const all = useQuery({ queryKey: ['notifications', 'all'], queryFn: () => api<{ items: BellItem[]; unread: number }>('/api/notifications'), refetchInterval: 60_000 });
@@ -37,7 +49,7 @@ export function Bell() {
   const show = (now: boolean) => { setOpen(now); if (now) seeDanger(danger.unseen, () => void refresh()); };
   const openItem = (n: BellItem) => { const ids = [n, ...(n.more ?? [])].filter((x) => !x.read_at).map((x) => x.id); if (ids.length) void read(ids); if (n.link) { setOpen(false); void navigate(n.link); } };
   const content = (
-    <div className="ss-notifications">
+    <div className="ss-notifications" ref={whole}>
       <DangerRows dangers={danger.open} onGo={() => setOpen(false)} />
       <div className="bl-head"><Choose view label="Show" value={filter} onChange={setFilter} options={FILTERS} />{unread > 0 && <Button type="link" size="small" onClick={() => void read()}>Mark all read</Button>}</div>
       {isLoading ? <Skeleton active /> : !listed.length ? <p className="ss-quiet">No notifications</p> : (
@@ -55,7 +67,7 @@ export function Bell() {
     </div>
   );
   return (
-    <><AiJobs items={all.data?.items} /><Drop end title="Notifications" open={open} onOpen={show} content={content}>
+    <><AiJobs items={all.data?.items} /><Drop end title="Notifications" done={null} open={open} onOpen={show} content={content}>
       <Button type="text" icon={<span className={sos ? 'sos-wrap is-on' : 'sos-wrap'}><Badge key={newest ?? ''} dot={unread > 0 && !sos} offset={[-2, 2]} className="ss-new-dot"><Icon name="bell" size={20} /></Badge><SosSign on={sos} ringing={danger.unseen.length > 0} count={danger.active.length} /></span>}
         aria-label={`Notifications${sos ? `. ${inDanger(danger.active)}` : ''}${unread ? `, ${unread} unread` : ''}`} className={sos ? 'fr-named ss-sos' : 'fr-named'}><span className="fr-tool-word">Notifications</span></Button>
     </Drop>

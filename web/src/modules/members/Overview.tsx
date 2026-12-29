@@ -24,7 +24,7 @@ import { act } from '../cards/data';
 import { useOpenCrisis } from '../crisis/CrisisMark';
 import { CareGaps } from '../quality/CareGaps';
 import { useTaskActions } from '../tasks/TaskRowView';
-import type { TaskRow } from '../tasks/taskUtils';
+import { isSafety, oneCallPerDanger, type TaskRow } from '../tasks/taskUtils';
 import { useCase, type Overview } from './case';
 import { CaseChoice } from './CaseChoice';
 import { StickyNotes } from './ChartNotes';
@@ -149,11 +149,12 @@ const plainSubject = (s: string) => s.replace(/ (on )?referral REF-\d+/g, (_, on
 const factOf = (t: TaskRow) => { const line = String(t.description ?? '').split('\n')[0]!.replace(/^[A-Z]{2,5}-\d+\.\s*/, '').replace(/<[^>]+>/g, '').trim(); return line.length <= 48 && /\d/.test(line) && !/[.…]$/.test(line) ? line : null; };
 /** The open tasks of the member, the latest first. */
 function useOpenTasks(id: string) {
-  const { can } = useMeta();
+  const { can, meta } = useMeta();
   const q = useRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 100 }, can('task.view'));
   const safety = (t: TaskRow) => t.source === 'Safety check';
   const all = [...(((q.data?.records ?? []) as unknown as TaskRow[]))].sort((a, b) => Number(safety(b)) - Number(safety(a)));
-  return { all, total: q.data?.total ?? 0, loading: q.isLoading };
+  const one = oneCallPerDanger(all, meta.user.id);
+  return { all: one, /** Every call of a danger, also the ones the one row stands for. */ calls: new Set(all.filter(isSafety).map((t) => t.id)), total: (q.data?.total ?? 0) - (all.length - one.length), loading: q.isLoading };
 }
 
 /** Everything to be done for the member in one list: the open tasks, each with the circle that finishes it, and what else stands in the way, each with the sign of the place that solves it. */
@@ -162,14 +163,15 @@ function ToDo({ member, tasks, total, first }: { member: RecordRow; tasks: TaskR
   const [mine, setMine] = useState(false); const [all, setAll] = useState(false); const actions = useTaskActions((task) => void navigate(taskHere(id, `/tasks?task=${task}`)));
   const notices = useMemberNotices(useMeta().object('member')!, member);
   const open = tasks.filter((t) => t.id !== first); const own = open.filter((t) => t.assignee_id === meta.user.id); const late = (t: TaskRow) => t.source === 'Safety check' || Boolean(t.due_date && t.due_date < today);
-  const other = mine ? [] : notices.of;
+  // What has a task in this list is that task, and is not said a second time.
+  const asTask = new Set(tasks.map((t) => String((t as { source_key?: unknown }).source_key))); const unsaid = notices.of.filter((x) => !x.task || !asTask.has(x.task)); const other = mine ? [] : unsaid;
   const rows = [
     ...(mine ? own : open).filter(late).map((t) => ({ task: t })), ...other.filter((x) => x.tone === 'bad').map((said) => ({ said })),
     ...(mine ? own : open).filter((t) => !late(t)).map((t) => ({ task: t })), ...other.filter((x) => x.tone !== 'bad').map((said) => ({ said })),
   ] as Array<{ task?: TaskRow; said?: (typeof other)[number] }>;
   const overdue = rows.filter((r) => (r.task ? late(r.task) : r.said!.tone === 'bad')).length; const shown = all ? rows : rows.slice(0, Math.max(FEW, overdue));
-  const count = open.length + notices.of.length + Math.max(0, total - tasks.length);
-  if (!can('task.view') && !notices.of.length) return <>{notices.windows}</>;
+  const count = open.length + unsaid.length + Math.max(0, total - tasks.length);
+  if (!can('task.view') && !unsaid.length) return <>{notices.windows}</>;
   return (
     <section className="pg-panel mo-todo" aria-label="To do">
       <header><h2>To do</h2>
@@ -329,9 +331,15 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   if (q.error || cards.error || !q.data || !cards.data) return <Alert type="error" showIcon title="The case could not be loaded." action={<Button size="small" onClick={() => { void q.refetch(); void cards.refetch(); }}>Retry</Button>} />;
   const d = q.data; const c = cards.data; const ep = d.episode;
   // What matters most now: something that happened to the member, else the most urgent late thing, else the next step of the case. The task said on top is not said again in the list.
-  const today = d.today; const urgent = c.stay ? undefined : tasks.all.find((t) => t.source === 'Safety check') ?? tasks.all.find((t) => t.due_date && t.due_date < today);
-  const first = urgent?.id ?? (c.stay ? undefined : /[?&]task=([0-9a-f-]+)/.exec(d.lead?.link ?? '')?.[1]);
-  const top = <>{ep && <CaseChoice cases={d.cases} value={ep.id} />}{c.stay ? <StayNow cards={c} /> : urgent ? <TaskNow member={member} task={urgent} /> : ep ? <StepNow d={d} /> : <NoCaseNow member={member} />}{ep && <VisitPrepared memberId={d.member.id} short />}</>;
+  const today = d.today;
+  // While a danger is open the red card over the page is the only call to act: this card says the member's ordinary next step, or nothing.
+  const open = Boolean(danger.data?.crisis); const ordinary = open ? tasks.all.filter((t) => !isSafety(t)) : tasks.all;
+  const urgent = c.stay ? undefined : ordinary.find(isSafety) ?? ordinary.find((t) => t.due_date && t.due_date < today);
+  const leads = c.stay ? undefined : /[?&]task=([0-9a-f-]+)/.exec(d.lead?.link ?? '')?.[1];
+  // The next step of the case may itself be the call of the open danger: then this card says nothing.
+  const said = open && !urgent && !c.stay && Boolean(leads && tasks.calls.has(leads));
+  const first = urgent?.id ?? (said ? undefined : leads);
+  const top = <>{ep && <CaseChoice cases={d.cases} value={ep.id} />}{c.stay ? <StayNow cards={c} /> : urgent ? <TaskNow member={member} task={urgent} /> : said ? null : ep ? <StepNow d={d} /> : <NoCaseNow member={member} />}{ep && <VisitPrepared memberId={d.member.id} short />}</>;
   const work = <><ToDo member={member} tasks={tasks.all} total={tasks.total} first={first} /><Latest member={member} cards={c} /></>;
   const know = <><Health member={member} cards={c} /><Coverage member={member} /><People member={member} cards={c} />{beside}</>;
   const slips = <StickyNotes memberId={id} only="slip" />; const gaps = <CareGaps memberId={id} beside />;

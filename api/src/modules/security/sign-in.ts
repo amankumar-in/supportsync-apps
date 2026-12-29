@@ -10,7 +10,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
-import { count } from '../../lib/words.js';
+import { count, usDay } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { notify } from '../clinical/common.js';
@@ -66,7 +66,7 @@ export async function passwordReminders(agency: Ctx['agency']): Promise<number> 
     const step = [1, 7, EXPIRY_WARNING_DAYS].find((d) => left <= d); if (left < 1 || !step) continue;
     const [first] = await query(`insert into startup_step (key, agency_id) values ($1, $2) on conflict do nothing returning 1`, [`password_expiry:${userId}:${dayIn(agency.timezone, due)}:${step}`, agency.id]);
     if (!first) continue;
-    await notify(ctx, userId, `Your password expires in ${count(left, 'day')}`, 'Change it in Settings before then.', '/settings/security'); sent += 1;
+    await notify(ctx, userId, `Your password expires on ${usDay(dayIn(agency.timezone, due))}`, 'Change it in Settings before then.', '/settings/security'); sent += 1;
   }
   return sent;
 }

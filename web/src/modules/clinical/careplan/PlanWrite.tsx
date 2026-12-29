@@ -166,7 +166,7 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
   return (
     <div className="cpw-write" data-ask={`plan=${t.view.plan.id};goal=${goal.id}`}>
       {review}
-      <div className="cpw-title"><h2>Goal {index + 1}{area && `: ${area}`}</h2>{!phone && suggest}</div>
+      <div className="cpw-title"><h2>{phone && area ? area : `Goal ${index + 1}${area ? `: ${area}` : ''}`}</h2>{!phone && suggest}</div>
       <Making place={{ goal_id: goal.id }} />
       <Ask label={levels.goal.label} goal={goal} field="goal"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} disabled={!t.edit} /></Ask>
       {levels.need.shown && <Ask label="Reason" goal={goal} field="reason"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'problem')} value={goal.problem ?? ''} label="Reason" disabled={!t.edit} /></Ask>}

@@ -57,7 +57,7 @@ export function DraftWrite({ x, area, number, part, draft, change }: { x: Sugges
     </Field>
   </div>;
   return <div className="cpw-write">
-    <div className="cpw-title"><h2>Goal {number}{area && `: ${area}`}</h2>{!phone && <SuggestButton pill goal={x.id}>Suggest this goal</SuggestButton>}</div>
+    <div className="cpw-title"><h2>{phone && area ? area : `Goal ${number}${area ? `: ${area}` : ''}`}</h2>{!phone && <SuggestButton pill goal={x.id}>Suggest this goal</SuggestButton>}</div>
     <Making place={{ goal_id: x.id }} />
     <Field label={levels.goal.label} field="goal" {...put}><Words label={levels.goal.label} value={draft.value} disabled={off} onChange={(value) => change({ value })} /></Field>
     {levels.need.shown && <Field label="Reason" field="reason" {...put}><Words label="Reason" value={draft.reason} disabled={off} onChange={(reason) => change({ reason })} /></Field>}

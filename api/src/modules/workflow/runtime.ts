@@ -1717,7 +1717,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
         // Marking first makes a second run in the same minute a no-op.
         const marked = await query(`update wf_step set reminders_sent = $2, updated_at = $3 where id = $1 and reminders_sent = $4::jsonb returning id`, [row.id, JSON.stringify([...sent, ...dueLeads]), now(), JSON.stringify(row.reminders_sent ?? [])]);
         if (marked.length && row.owner_id) {
-          await notify(row.agency_id, row.owner_id, { title: `${daysLeft === 0 ? 'Due today' : daysLeft === 1 ? 'Due tomorrow' : `Due in ${count(daysLeft, 'day')}`}: ${row.title}${about}`, body: row.deadline.text || null, link, kind: 'reminder' });
+          await notify(row.agency_id, row.owner_id, { title: `Due ${usDay(row.due_date)}: ${row.title}${about}`, body: row.deadline.text || null, link, kind: 'reminder' });
           await query(`insert into wf_event (agency_id, instance_id, step_key, type, actor_id, actor_name, at, detail) values ($1,$2,$3,'reminder_sent',$4,$5,$6,$7)`, [row.agency_id, row.instance_id, row.step_key, SYSTEM_USER_ID, SYSTEM_USER_NAME, now(), JSON.stringify({ to: row.owner_id, leads: dueLeads, due: row.due_date })]);
           result.reminders += 1;
         }

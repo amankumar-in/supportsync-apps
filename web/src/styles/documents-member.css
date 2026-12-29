@@ -57,7 +57,7 @@
 
 @media (max-width: 600px) {
   .dm, .dm-main, .dm-side { gap: var(--ss-8); }
-  .dm-open { grid-template-columns: var(--ss-cols-sign-text); }
+  .dm-open { grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-12); }
   .dm-sign > li { gap: var(--ss-12); }
   .dm-sign > li > .ant-btn-icon-only { display: none; }
   .dm-tools { gap: var(--ss-8); }

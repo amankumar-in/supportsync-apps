@@ -11,6 +11,7 @@
 .rs-bar > b { color: var(--ss-warn); }
 .rs-bar.is-bad > .ss-icon, .rs-bar.is-bad > b { color: var(--ss-bad); }
 .rs-count { color: var(--ant-color-text-secondary); }
+.rs-next { padding: var(--ss-4) 0; border: 0; background: none; color: var(--ss-warn); font: inherit; font-weight: var(--ss-weight-strong); cursor: pointer; }
 .rs-bar-end { display: flex; align-items: center; gap: var(--ss-12); margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .rs-jump { max-height: 60dvh; overflow-y: auto; }
 .rs-jump-row { display: flex; justify-content: space-between; gap: var(--ss-24); }
@@ -103,3 +104,11 @@
 
 .rs-codes { max-width: calc(100vw - 32px); }
 .rs-codes .ant-select-item-option-content { white-space: normal; }
+
+/* The member's name stands in the bar of a phone, so the form does not ask it a second time there. */
+@media (max-width: 600px) {
+  .ss-page.is-paper .rs-paper [data-field='member_name'] { display: none; }
+  /* How far the form is stands on one line under the title. */
+  .ss-page.is-paper .rs-bar { flex-wrap: nowrap; gap: var(--ss-8); padding-inline: var(--ss-12); white-space: nowrap; }
+  .ss-page.is-paper .rs-bar-end { gap: var(--ss-8); }
+}

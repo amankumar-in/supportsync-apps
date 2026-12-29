@@ -297,7 +297,7 @@ export async function housekeeping(): Promise<void> {
     if (t.notified_for === t.waiting_key && (t.notified === sla.state || t.notified === 'breached')) return;
     await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('sla_notified', $2::text, 'sla_notified_for', waiting_since::text) where id = $1`, [t.id, sla.state]);
     const who = t.assignee_id ? [t.assignee_id] : t.queue_id ? ((await query<{ member_ids: string[] | null }>(`select member_ids from o_message_queue where id = $1`, [t.queue_id]))[0]?.member_ids ?? []) : [];
-    await notifyMany(t.agency_id, who, { event: 'message.sla', kind: 'message', urgent: sla.state === 'breached', title: sla.state === 'breached' ? 'A reply is overdue' : `Reply due in ${Math.max(1, sla.minutesLeft ?? 0)} min`, link: `/inbox?c=${t.id}` });
+    await notifyMany(t.agency_id, who, { event: 'message.sla', kind: 'message', urgent: sla.state === 'breached', title: sla.state === 'breached' ? 'A reply is overdue' : 'A reply is due soon', link: `/inbox?c=${t.id}` });
     if (sla.state !== 'breached') return;
     // A member who waits past the target is the supervisor's concern too: of the person it is assigned to, else of the agency.
     const boss = t.member_id ? await supervisorFor(t.agency_id, t.assignee_id ?? (await query<{ cm: string | null }>(`select care_manager_id as cm from o_member where id = $1`, [t.member_id]))[0]?.cm) : null;

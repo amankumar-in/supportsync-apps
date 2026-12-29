@@ -7,7 +7,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, ifMissing, notFound } from '../../lib/errors.js';
-import { count } from '../../lib/words.js';
+import { count, usDay } from '../../lib/words.js';
 import { fieldError, runAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerNotificationEvent } from '../messaging/notify.js';
@@ -315,7 +315,7 @@ export async function decideField(ctx: Ctx, id: string, i: { n: number; confirm:
 export async function tendDrafts(): Promise<void> {
   await draftsDue();
   const { notify } = await import('../messaging/notify.js');
-  for (const d of await query<DraftRow>(`update visit_scribe set warned_at = $1 where status = 'ready' and warned_at is null and expires_at > $1 and expires_at <= $1::timestamptz + interval '2 days' returning *`, [now()])) await notify(d.agency_id, d.owner_id, { event: 'visit.draft', kind: 'task', title: 'A note draft will be deleted soon', body: `Approve it within ${count(Math.max(1, Math.ceil((new Date(d.expires_at!).getTime() - now().getTime()) / DAY)), 'day')}, or it is deleted.`, link: d.visit_id ? `/visits/${d.visit_id}?tab=note` : `/dictations/${d.dictation_id}` }).catch(() => undefined);
+  for (const d of await query<DraftRow>(`update visit_scribe set warned_at = $1 where status = 'ready' and warned_at is null and expires_at > $1 and expires_at <= $1::timestamptz + interval '2 days' returning *`, [now()])) await notify(d.agency_id, d.owner_id, { event: 'visit.draft', kind: 'task', title: 'A note draft will be deleted soon', body: `Approve it by ${usDay(new Date(d.expires_at!).toISOString().slice(0, 10))}, or it is deleted.`, link: d.visit_id ? `/visits/${d.visit_id}?tab=note` : `/dictations/${d.dictation_id}` }).catch(() => undefined);
   await query(`update visit_scribe set status = 'expired', sealed = null, decided_at = $1 where status = 'ready' and expires_at <= $1`, [now()]);
   await query(`update visit_scribe set status = 'failed', stage = null, problem = 'The draft was interrupted. Try again.' where status = 'making' and created_at < $1::timestamptz - interval '15 minutes'`, [now()]);
   // An approved draft keeps its passages only as long as the transcript they come from.

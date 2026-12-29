@@ -18,7 +18,7 @@ import { Nothing, Panel } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { TaskDrawer } from '../tasks/TaskDrawer';
 import { useTaskActions } from '../tasks/TaskRowView';
-import { addDaysIso, compareTasks, endsAlarm, isSafety, type TaskRow } from '../tasks/taskUtils';
+import { addDaysIso, compareTasks, endsAlarm, isSafety, oneCallPerDanger, type TaskRow } from '../tasks/taskUtils';
 import { useCase } from './case';
 import { saidName } from './Head';
 import { NewTask } from './NewTask';
@@ -49,7 +49,7 @@ export function MemberTasks({ member }: { member: RecordRow }) {
 
   const all = [...((open.data?.records ?? []) as unknown as TaskRow[])].sort(compareTasks);
   const theirs = (t: TaskRow) => !who || (who === 'nobody' ? !t.assignee_id : t.assignee_id === who);
-  const rows = all.filter(theirs); const finished = ((done.data?.records ?? []) as unknown as TaskRow[]).filter(theirs);
+  const rows = oneCallPerDanger(all.filter(theirs), meta.user.id); const finished = ((done.data?.records ?? []) as unknown as TaskRow[]).filter(theirs);
   const completed = (t: TaskRow) => String(t.completed_at ?? '').slice(0, 10); const thisMonth = finished.filter((t) => completed(t).slice(0, 7) === today.slice(0, 7)).slice(0, 4);
   const people = [...new Set([...all, ...finished].map((t) => t.assignee_id).filter((x): x is string => Boolean(x)))];
   const mayAdd = can('task.create'); const values = { member_id: id, type: 'to_do', ...(ep && ep.stage !== 'closed' ? { episode_id: ep.id } : {}) };
@@ -84,7 +84,7 @@ export function MemberTasks({ member }: { member: RecordRow }) {
   const list = (
     <section className="pg-panel mt-card" aria-label="Tasks">
       <div className="mt-tools">
-        <div className="mo-seg" role="group" aria-label="What to show">{(['open', 'done'] as const).map((k) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{k === 'open' ? `Open ${all.filter(theirs).length}` : `Done ${count}`}</button>)}</div>
+        <div className="mo-seg" role="group" aria-label="What to show">{(['open', 'done'] as const).map((k) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}>{k === 'open' ? `Open ${rows.length}` : `Done ${count}`}</button>)}</div>
         <Select aria-label="Whose tasks" variant="borderless" popupMatchSelectWidth={false} value={who} onChange={setWho} options={[{ value: '', label: 'Everyone' }, ...people.map((p) => ({ value: p, label: p === meta.user.id ? 'You' : personName(p) })), ...(all.some((t) => !t.assignee_id) ? [{ value: 'nobody', label: 'Unassigned' }] : [])]} />
       </div>
       {tab === 'open' ? <>

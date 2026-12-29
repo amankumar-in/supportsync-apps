@@ -2708,12 +2708,12 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 @property --mn-edge { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --mn-cut { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --mn-up { syntax: '<length>'; inherits: false; initial-value: 0px; }
-:root { --ss-dots: 2px dotted var(--ss-ink); --ss-kit-step: 38px; --ss-fade: 28px; --ss-motion-open: 0.24s; --ss-motion-close: 0.18s; --ss-motion-after: 0.06s; --ss-motion-back: 0.1s; }
+:root { --ss-dots: 1px dotted var(--ss-control-edge); --ss-kit-step: 38px; --ss-fade: 28px; --ss-motion-open: 0.24s; --ss-motion-close: 0.18s; --ss-motion-after: 0.06s; --ss-motion-back: 0.1s; }
 .fr-kit { display: contents; }
 .fr-person, .fr-reach { display: none; }
 @media (max-width: 600px) {
-  :root:root .plc-title { border-bottom: var(--ss-dots); padding-bottom: var(--ss-2); }
-  :root:root .fr-top:has(.fr-person > *) { gap: var(--ss-4); padding-inline: 0 var(--ss-2); border-bottom: 0; background: var(--ss-canvas); }
+  :root:root .plc-title { border-bottom: var(--ss-dots); padding-bottom: 0; }
+  :root:root .fr-top:has(.fr-person > *) { gap: var(--ss-8); padding-inline: 0 var(--ss-member-edge); border-bottom: 0; background: var(--ss-canvas); }
   :root:root .fr-top:has(.fr-person > *):not(.is-looking) > :is(.fr-fold, .fr-top-mark, .fr-slot, .fr-where, .fr-name-slot, .fr-kept-place, .fr-search, .fr-gap, .fr-create) { display: none; }
   .fr-top:not(.is-looking) > .fr-person:has(> *) { display: flex; flex: 1; min-width: 0; align-self: stretch; }
   .fr-top:has(.fr-person > *):not(.is-looking) .fr-kit { display: flex; align-items: center; flex: none; position: relative; }
@@ -2726,9 +2726,11 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
   .fr-top:has(.fr-person > *) :is(.fr-kit > .fr-look, .fr-tools > :not(.fr-ask), .fr-reach), .fr-top:has(.fr-person > *) .fr-kit::before { transition: opacity var(--ss-motion-quick) ease-out var(--ss-motion-back), transform var(--ss-motion-quick) ease-out var(--ss-motion-back); }
   .fr-top[data-named] :is(.fr-kit > .fr-look, .fr-tools > :not(.fr-ask, .ss-sos, :has(.ss-sos)), .fr-reach), .fr-top[data-named] .fr-kit::before { opacity: 0; transform: translateX(var(--ss-8)); transition-delay: 0s; pointer-events: none; }
 
-  :root:root:root .fr-person > .mc-bar.is-top { position: static; flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; gap: var(--ss-2); background: none; }
+  :root:root:root .fr-person > .mc-bar.is-top { position: static; flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; gap: var(--ss-8); background: none; }
   .fr-person > .mc-bar.is-top::after { content: none; }
-  .mc-bar.is-top .mc-back { position: relative; z-index: var(--ss-layer-1); margin-inline-end: calc(var(--ss-16) * -1); }
+  .mc-bar.is-top .mc-back { position: relative; z-index: var(--ss-layer-1); }
+  /* The arrow takes only what it draws and a little, so that it stands a small, even gap from the face, as the name does from the pill. */
+  :root:root:root:root:root .fr-person .mc-bar.is-top .mc-back > *, :root:root:root:root:root .fr-body .mc-bar:not(.is-top) .mc-back > * { width: var(--ss-32); min-width: var(--ss-32); margin-inline-end: 0; padding: 0; }
   .mn-face { flex: none; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
   .mc-bar .mn-face .ss-face.is-head, .mc-bar .mn-face .mb-photo img { width: var(--ss-face); height: var(--ss-face); }
   .mc-bar.is-top .mn { position: relative; align-self: center; height: var(--ss-touch); }

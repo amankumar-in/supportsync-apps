@@ -108,7 +108,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
       for (const userId of staff) {
         if (!(await claim(agency.id, row.id, occurrence, tag, `user:${userId}`, 'handled'))) continue;
         if (reminder.channel === 'in_app') {
-          await notifyUsers(agency.id, [userId], { kind: 'reminder', title: `${titleOutside(row)} · ${when.time === 'all day' ? when.date : when.time}`, body: reminder.minutes ? `Starts ${reminder.minutes >= 1440 ? when.text : `in ${count(reminder.minutes, 'minute')}`}` : 'Starting now', link: eventLink({ id: row.id, start_at: instance.start }, agency.timezone) });
+          await notifyUsers(agency.id, [userId], { kind: 'reminder', title: `${titleOutside(row)} · ${when.time === 'all day' ? when.date : when.time}`, body: when.time === 'all day' ? `On ${when.date}` : `Starts ${reminder.minutes >= 1440 ? when.text : `at ${when.time}`}`, link: eventLink({ id: row.id, start_at: instance.start }, agency.timezone) });
           run.in_app++;
         } else {
           if (!emails.has(userId)) { const [u] = await query<{ name: string; email: string }>(`select u.name, u.email from "user" u join membership m on m.user_id = u.id and m.agency_id = $2 and m.status = 'active' where u.id = $1`, [userId, agency.id]); if (u) emails.set(userId, u); }

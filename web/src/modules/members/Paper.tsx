@@ -16,7 +16,7 @@ import '../../styles/member.css';
 import '../../styles/places.css';
 
 /** `memberId` is empty on a page that is about nobody (a group's note): then, and for whoever may not open the member, the page stands by itself as before. */
-export function MemberPaper({ memberId, place, className, children }: { memberId: string | null | undefined; place: MemberPlace; className?: string; children: ReactNode }) {
+export function MemberPaper({ memberId, place, className, bar, children }: { memberId: string | null | undefined; place: MemberPlace; className?: string; /** A form that is filled in keeps the member's bar of the app on a phone, with search and the bell, as the member's other pages do. */ bar?: boolean; children: ReactNode }) {
   const { object, can } = useMeta(); const q = useRecord('member', memberId && can('member.view') ? String(memberId) : undefined); const member = q.data; const def = object('member'); const leftOut = useTabsLeftOut('member', member);
   // The places that this person's role opens, as on the member's own page.
   const places = useMemo(() => {
@@ -28,7 +28,7 @@ export function MemberPaper({ memberId, place, className, children }: { memberId
   return (
     <div className={['ss-page pg-open pg-cards rc-placed is-paper', className].filter(Boolean).join(' ')}>
       <PlacesAround object="member" record={member} places={places} at={place} name={name}
-        top={(at) => (member ? <MemberTop paper member={member} at={{ ...at, place: MEMBER_PLACES[place], first: false, back, menu: [] }} /> : <Skeleton active avatar paragraph={{ rows: 1 }} title={false} />)}
+        top={(at) => (member ? <MemberTop paper={!bar} member={member} at={{ ...at, place: MEMBER_PLACES[place], first: false, back, menu: [] }} /> : <Skeleton active avatar paragraph={{ rows: 1 }} title={false} />)}
         banner={member && <MemberCrisis memberId={member.id} name={String(member.preferred_name || member.first_name || '')} hold={member.safety_hold ? holdWays(member) : null} />}>
         <InPaper value>{children}</InPaper>
       </PlacesAround>

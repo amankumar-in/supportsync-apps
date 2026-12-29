@@ -2,6 +2,7 @@
 // appeal), counted only from rules on the signed contract: a rule that is not entered stays "not entered", never a
 // guess. Each dispute or appeal sent is a dated step with the payer's acknowledgment and decision. An item closes only
 // with an outcome the records support, and a person names the root cause. Nothing here signs or sends to a payer.
+import { addDays } from '../../lib/agency-date.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { count, usDay, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -383,7 +384,7 @@ export async function filingAlerts(ctx: Ctx): Promise<number> {
   for (const l of due) { const key = `${l.contract_id}|${l.payer_id}|${l.program_id}`; if (!cache.has(key)) cache.set(key, await billingPeople(ctx, { contractId: l.contract_id, payerId: l.payer_id, programId: l.program_id })); for (const who of new Set([...cache.get(key)!, ...supervisors])) perPerson.set(who, [...(perPerson.get(who) ?? []), l]); }
   for (const [who, list] of perPerson) {
     const past = list.filter((l) => l.left < 0).length; const open = list.length - past; const least = Math.min(...list.filter((l) => l.left >= 0).map((l) => l.left));
-    await notify(ctx.agency.id, who, { title: open ? `${count(open, 'charge')} not on a claim: ${least === 0 ? 'today is the last day to file' : `${count(least, 'day')} left to file`}` : `${count(past, 'charge')} not on a claim: the last day to file has passed`, body: open && past ? `For ${count(past, 'other charge')} the last day to file has passed.` : 'Clear the holds and build the claims.', link: '/billing/charges?tab=all&sort=filing_deadline', kind: 'action' });
+    await notify(ctx.agency.id, who, { title: open ? `${count(open, 'charge')} not on a claim: ${least === 0 ? `the last day to file is ${usDay(day)}` : `file by ${usDay(addDays(day, least))}`}` : `${count(past, 'charge')} not on a claim: the last day to file has passed`, body: open && past ? `For ${count(past, 'other charge')} the last day to file has passed.` : 'Clear the holds and build the claims.', link: '/billing/charges?tab=all&sort=filing_deadline', kind: 'action' });
   }
   for (const stage of [1, 2, 3]) { const ids = due.filter((l) => l.now === stage).map((l) => l.id); if (ids.length) await query(`update o_service_line set deadline_alert_stage = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids, stage]); }
   return due.length;

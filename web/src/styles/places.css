@@ -187,8 +187,11 @@
   .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:not(:empty) { width: auto; margin: 0 0 0 auto; padding: 0; background: none; flex-wrap: wrap; justify-content: flex-end; }
   .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:has(> .ant-btn-icon-only) { gap: var(--ss-4); }
   .al { padding: var(--ss-12) var(--ss-16); }
-  .al-words { flex-basis: calc(100% - var(--ss-face) - var(--ss-16)); }
-  .al-who { flex-basis: 100%; }
+  /* The sign stands beside what it is; the words, how it stands and the buttons start on the sign's own edge. */
+  .al { display: grid; grid-template-columns: var(--ss-cols-sign-text); }
+  .al-words { display: contents; }
+  .al-title { align-self: center; }
+  .al-said, .al-who, .al-do { grid-column: 1 / -1; }
   .al-do { width: 100%; }
 }
 .mc-bar .mc-allergy { white-space: nowrap; }

@@ -134,7 +134,7 @@ describe.skipIf(!url)('billing setup rules', () => {
   it('tells the owner of the contract and the supervisors before the last day to file, once per stage', async () => {
     const { filingAlerts } = await import('../../src/modules/billing/denials.js'); const { addDays } = await import('../../src/lib/agency-date.js'); const { today } = await import('../../src/modules/billing/store.js');
     await patch('payer_contract', t.contract.id, { billing_owner_id: t.approver.user.id }); const m = await t.member(); const { line } = await t.signedNote(m.member.id); await t.sql(`update o_service_line set filing_deadline = $2 where id = $1`, [line!.id, addDays(today(t.ctx), 2)]);
-    const told = async () => (await t.sql(`select title from notification where user_id = $1 and title like '%left to file%'`, [t.approver.user.id])).length;
+    const told = async () => (await t.sql(`select title from notification where user_id = $1 and title like '%file by%'`, [t.approver.user.id])).length;
     expect(await filingAlerts(t.ctx)).toBeGreaterThan(0); expect(await told()).toBe(1); expect(await filingAlerts(t.ctx)).toBe(0);
   });
 
