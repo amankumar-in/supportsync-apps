@@ -54,7 +54,7 @@ const PARTS: Record<string, Array<{ label: string; fields: string[] }>> = {
   ],
   corrective_plan: [{ label: 'Result', fields: ['closed_on', 'closed_by', 'close_note'] }], chart_audit: [{ label: 'Result', fields: ['completed_on', 'score', 'summary'] }],
   records_request: [
-    { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note'] }, { label: 'Denial', fields: ['denial_ground', 'denial_reason'] },
+    { label: 'Answer', fields: ['limit_decision', 'limit_since', 'limit_reason', 'limit_lifted_until', 'limit_lifted_reason', 'limit_ended_on', 'limit_end_how', 'limit_end_note'] }, { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note'] }, { label: 'Denial', fields: ['denial_ground', 'denial_reason'] },
     { label: 'Correction', fields: ['amendment_decision', 'amendment_ground', 'amend_document_id', 'amend_attach', 'amendment_reason', 'disagreement_on', 'disagreement', 'rebuttal'] }, { label: 'Extension', fields: ['extended_on', 'extension_reason'] }, { label: 'Authority', fields: ['consent_id', 'legal_basis', 'basis_by'] }, { label: 'Papers', fields: ['written_request_id', 'benefits_proof_id'] },
   ],
 };
@@ -73,7 +73,7 @@ function stagesOf(object: string, r: Record<string, unknown>, all: Array<{ value
   // The health plan's way and the agency's own way pass through different stages.
   if (object === 'grievance') { if (r.outcome === 'withdrawn') return null; const plan = r.handled_by === 'plan'; const beyond = value === 'next_level' || ((r.levels as unknown[] | null)?.length ?? 0) > 1; out = all.filter((o) => (plan ? !['acknowledged', 'under_review'].includes(o.value) && (o.value !== 'next_level' || beyond) : !['with_plan', 'next_level'].includes(o.value))); }
   if (object === 'incident_report') { out = all.filter((o) => o.value !== 'returned'); if (value === 'returned') value = 'draft'; }
-  if (object === 'records_request') { if (['denied', 'withdrawn'].includes(value) || ['amendment', 'accounting'].includes(String(r.kind))) return null; out = all.filter((o) => !['denied', 'withdrawn'].includes(o.value)); }
+  if (object === 'records_request') { if (['denied', 'withdrawn'].includes(value) || ['amendment', 'accounting', 'limit'].includes(String(r.kind))) return null; out = all.filter((o) => !['denied', 'withdrawn'].includes(o.value)); }
   const at = out.findIndex((o) => o.value === value); if (at < 0) return null;
   return { items: out.map((o) => ({ key: o.value, label: o.label })), at: at === out.length - 1 ? out.length : at };
 }
@@ -164,7 +164,7 @@ export function CasePage() {
           { title: 'Level', dataIndex: 'level', render: (v: string) => <strong>{option('appeal_level', v)?.label ?? v}</strong> }, { title: 'Asked for', dataIndex: 'filed_on', render: formatDate }, { title: 'Reference', dataIndex: 'reference' },
           { title: 'Decided', dataIndex: 'decided_on', render: (v: string | null) => (v ? formatDate(v) : 'Not yet') }, { title: 'Outcome', dataIndex: 'outcome', render: (v: string | null) => <StatusOf list="grievance_outcome" value={v} /> },
         ]} /></Section>}
-        {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && r.kind === 'amendment')).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
+        {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && ['amendment', 'limit'].includes(String(r.kind)))).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
       </>}
       {object === 'incident_report' && <OutsideReports detail={d} step={step} />}
       {(object === 'legal_hold' || object === 'retention_rule') && <ProgramParts object={object} detail={d} />}

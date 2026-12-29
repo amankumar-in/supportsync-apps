@@ -29,7 +29,7 @@ export const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 /** The case a contact counts for: one this person works on, so that work in one program never lands on another program's case (PROG-038). */
-async function openCase(ctx: Ctx, memberId: string) {
+export async function openCase(ctx: Ctx, memberId: string) {
   const agencyId = ctx.agency.id; const params: unknown[] = [agencyId, memberId];
   const [episode] = await query<RecordRow>(
     `select e.* from o_episode e where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and ${openSql(ctx, 'episode', 'e.id', (v) => `$${params.push(v)}`)} order by (e.stage in ('referral', 'outreach')) desc, e.created_at desc limit 1`, params);

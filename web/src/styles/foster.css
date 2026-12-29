@@ -3,8 +3,8 @@
 .fc-tags .ant-tag, .fc-wrap.ant-tag { margin: 0; white-space: normal; }
 .fc-wrap.ant-tag { max-width: var(--ss-w-300); }
 .fc-name { min-width: var(--ss-w-180); max-width: var(--ss-w-320); white-space: normal; }
-.fc-note { max-width: var(--ss-w-280); white-space: normal; overflow-wrap: anywhere; }
+.fc-note { min-width: var(--ss-w-110); max-width: var(--ss-w-280); white-space: normal; overflow-wrap: anywhere; }
 .fc-total { display: flex; justify-content: flex-end; gap: var(--ss-24); }
 .fc-tools .cp-filter { max-width: var(--ss-w-280); }
-.fc-problems { margin: 0; padding-inline-start: 18px; }
+.fc-problems { margin: 0; padding-inline-start: var(--ss-20); }
 .fc-none { display: grid; gap: var(--ss-4); justify-items: center; padding: var(--ss-12) 0; }

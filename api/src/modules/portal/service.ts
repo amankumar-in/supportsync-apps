@@ -57,6 +57,7 @@ import { takeForMessage } from './uploads.js';
 import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, sentAlready, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
 import './tables.js';
 import { canDisclose } from '../clinical/consents.js';
+import { helperLimitedSql, isAbout, limitsOf } from '../compliance/limits.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
 import { approveAsked, askForApproval, mayApprove, mayDoBoth, withdrawApproval } from '../members/grant-approval.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
@@ -131,7 +132,7 @@ const fullName = (c: { first_name: string; last_name: string }) => `${c.first_na
 
 /** Has the member signed permission for this helper to receive this kind of information? A release naming the helper, in force today. */
 async function permits(ctx: Ctx, memberId: string, contact: ContactRow, category: DisclosureCategory): Promise<boolean> {
-  const answer = await canDisclose(ctx, { memberId, category, recipientName: fullName(contact), purpose: 'patient_request' });
+  const answer = await canDisclose(ctx, { memberId, category, recipientName: fullName(contact), recipientContactId: contact.id, purpose: 'patient_request' });
   return answer.allowed && answer.basis === 'release_of_information';
 }
 
@@ -146,6 +147,7 @@ export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string,
   const today = todayIn(ctx.agency.timezone);
   const contacts = await query<ContactRow & { emergency: boolean | null; verified_on: string | null; outside_safety_hold: boolean | null; authority_covers: string | null }>(`select ${CONTACT_COLUMNS}, authority_covers, outside_safety_hold, is_emergency as emergency, to_char(authority_verified_on, 'YYYY-MM-DD') as verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
   const [birth] = await query<{ adult: boolean }>(`select coalesce(date_of_birth <= ($3::date - interval '18 years'), true) as adult from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId, today]);
+  const limits = await limitsOf(ctx.agency.id, memberId);
   for (const contact of contacts) {
     const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: (birth?.adult ?? true) || Boolean(emancipatedOf(member, today)) };
     const answer = mayDiscussCare({ ...contact, authority_verified_on: contact.verified_on }, facts, today, await permits(ctx, memberId, contact, 'general_medical'));
@@ -153,6 +155,8 @@ export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string,
     let words = `May discuss care: ${answer.yes ? 'yes' : 'no'}, ${answer.why}.`;
     const held = Boolean(member.safety_hold) && !contact.outside_safety_hold;
     if (!answer.yes && contact.may_schedule && !held && !contactProblem(contact, today)) words += ' May make appointments.';
+    // A limit on some topics only: the topics stand with the member's documents, because naming them here would tell what they are.
+    if (answer.yes && limits.some((l) => isAbout(l, { contactId: contact.id, name: fullName(contact) }))) words += ' The member asked us not to share some topics with them: see Documents.';
     // Calling somebody in an emergency needs no permission; it is said first, and is no warning.
     if (contact.emergency && !answer.yes && !held) { basis = 'emergency'; words = `Call in an emergency. ${words}`; }
     out.set(contact.id, { basis, words });
@@ -193,7 +197,7 @@ export async function loadMember(agencyId: string, id: string): Promise<MemberRo
 export const displayName = (member: Pick<MemberRow, 'first_name' | 'last_name' | 'preferred_name'>) => `${member.preferred_name?.trim() || member.first_name} ${member.last_name}`.trim();
 
 const CONTACT_COLUMNS = `id, member_id, first_name, last_name, relationship, email, coalesce(is_guardian, false) as is_guardian, coalesce(may_discuss, false) as may_discuss, coalesce(may_schedule, false) as may_schedule,
-  coalesce(may_receive_messages, false) as may_receive_messages, coalesce(may_sign, false) as may_sign, authority_basis, valid_from::text as valid_from, valid_until::text as valid_until, revoked_on::text as revoked_on, (deleted_at is not null) as deleted`;
+  coalesce(may_receive_messages, false) as may_receive_messages, coalesce(may_sign, false) as may_sign, authority_basis, valid_from::text as valid_from, valid_until::text as valid_until, revoked_on::text as revoked_on, (deleted_at is not null) as deleted, ${helperLimitedSql('o_member_contact')} as limited`;
 export interface ContactRow extends ContactFacts { first_name: string; last_name: string; relationship: string | null; email: string | null; authority_basis: string | null }
 
 const GRANT_COLUMNS = `g.id, g.member_id, g.contact_id, g.account_id, g.scopes, g.basis, g.starts_on::text as starts_on, g.expires_on::text as expires_on, g.revoked_at, g.revoked_by_name, g.revoked_reason, g.created_by_name, g.created_at,

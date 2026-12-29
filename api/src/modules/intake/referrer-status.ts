@@ -20,6 +20,7 @@ import { referralSettings } from '../partners/settings.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { queueOutbox } from '../scheduling/tables.js';
 import { crmSettings } from '../crm/settings.js';
+import { anyLimit } from '../compliance/limits.js';
 
 registerDdl(`create table if not exists referrer_status_send (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, referral_id uuid not null, sent_to text not null, token_hash text not null,
@@ -88,12 +89,13 @@ defineAction({
 /** What the link shows. No sign-in: the long random link is the key, and it expires. */
 export async function referrerStatusPage(token: string) {
   if (!/^[A-Za-z0-9_-]{32}$/.test(token)) throw notFound('Page');
-  const [send] = await queryAs<{ id: string; agency_id: string; referral_id: string; expires_at: Date }>('public', `select id, agency_id, referral_id, expires_at from referrer_status_send where token_hash = $1`, [hash(token)]);
+  const [send] = await queryAs<{ id: string; agency_id: string; referral_id: string; expires_at: Date; sent_to: string }>('public', `select id, agency_id, referral_id, expires_at, sent_to from referrer_status_send where token_hash = $1`, [hash(token)]);
   if (!send || send.expires_at < now()) throw notFound('Page');
   enterTagsBy('own link'); enterAgency(send.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [send.agency_id]);
-  const [r] = await query<RecordRow>(`select id, number, status, loop_closure_reason, decline_reason, received_at, sensitive_tags, status_date from o_referral where agency_id = $1 and id = $2 and deleted_at is null`, [send.agency_id, send.referral_id]);
+  const [r] = await query<RecordRow>(`select id, number, status, loop_closure_reason, decline_reason, received_at, sensitive_tags, status_date, member_id, referrer_name, source_organization_id from o_referral where agency_id = $1 and id = $2 and deleted_at is null`, [send.agency_id, send.referral_id]);
   if (!agency || !r || !crmSettings(agency.settings).referrer_updates || (r.sensitive_tags as unknown[] | null)?.length) throw notFound('Page');
+  if (r.member_id && await anyLimit(send.agency_id, String(r.member_id), { name: (r.referrer_name as string | null) || send.sent_to, organizationId: r.source_organization_id as string | null })) throw notFound('Page');
   await query(`update referrer_status_send set opened_at = coalesce(opened_at, $3) where agency_id = $1 and id = $2`, [send.agency_id, send.id, now()]);
   return { agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, reference: String(r.number ?? ''), received_at: r.received_at, status: referrerStatusWords(r) };
 }

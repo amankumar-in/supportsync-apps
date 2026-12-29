@@ -32,6 +32,7 @@ import { serviceTypeLabel } from './codes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
 import { every, once, type Job, inBackground } from '../../lib/jobs.js';
+import { assertPlanMayKnow } from '../compliance/limits.js';
 
 type Row = Record<string, unknown>;
 const str = (value: unknown) => (value == null ? '' : String(value).trim());
@@ -352,7 +353,7 @@ const ROUTES = { to: '/billing/setup/routes', label: 'Open the routes', may: 'pa
 
 /** Everything that must be true before a payer is asked on the line about this person. Gives back the approved route, or null where the built-in stand-in answers. */
 export async function mayAsk(ctx: Ctx, payer: Row, transport: TransportName, settings: EligibilitySettings, memberId: string): Promise<RecordRow | null> {
-  const payerName = str(payer.short_name) || str(payer.name); let route: RecordRow | null = null;
+  const payerName = str(payer.short_name) || str(payer.name); let route: RecordRow | null = null; await assertPlanMayKnow(ctx, memberId, String(payer.id));
   if (transport === 'manual') {
     throw byHand(`${payerName} has no electronic check. Check eligibility on the payer’s portal${str(payer.provider_portal_url) ? ` (${str(payer.provider_portal_url)})` : ''} and record the result.`);
   }

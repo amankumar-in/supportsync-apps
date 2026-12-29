@@ -28,6 +28,11 @@ export const formatDate = (value: unknown) => {
   if (Number.isNaN(moment.getTime())) return '';
   return dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: displayZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(moment));
 };
+/** Two days as people write them: the month and the year are said once where they are the same ("Dec 1–31, 2026"). */
+export const formatSpan = (from: string, to: string): string => {
+  const [a, b] = [formatDate(from), formatDate(to)]; if (from.slice(0, 10) === to.slice(0, 10)) return a; if (dateLook !== 'words' || from.slice(0, 4) !== to.slice(0, 4)) return `${a} – ${b}`;
+  const start = a.replace(/, \d{4}$/, ''); return from.slice(0, 7) === to.slice(0, 7) ? `${start}–${b.replace(/^\D+/, '')}` : `${start} – ${b}`;
+};
 /** Times are shown in the agency's time zone everywhere (set once the agency is known), so the same visit reads the same on every screen. */
 let displayZone: string | undefined;
 /** Where people in different places compare times (the console), each time names its zone. */

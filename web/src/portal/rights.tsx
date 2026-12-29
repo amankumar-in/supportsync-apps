@@ -22,12 +22,13 @@ function useRights() {
 export function RecordsCard() {
   const { t, lang, note: english } = useRights(); const { message, modal } = App.useApp();
   const q = useQuery({ queryKey: ['portal-requests'], queryFn: () => papi<{ requests: RecordsRequest[]; inspect_days: number; copies_days: number }>('/api/portal/records-requests') });
-  const [want, setWant] = useState<'inspect' | 'copies' | 'amendment'>('copies');
+  const [want, setWant] = useState<'inspect' | 'copies' | 'amendment' | 'limit'>('copies');
+  /** These two are about words, not about files: the member has to say what, and nothing is copied. */ const says = want === 'amendment' || want === 'limit';
   const [format, setFormat] = useState<'electronic' | 'paper'>('electronic');
   const [claim, setClaim] = useState(false); const [note, setNote] = useState(''); useTyped('records-note', note, setNote); const [busy, setBusy] = useState(false);
   const send = async () => {
     setBusy(true);
-    try { await papi('/api/portal/records-requests', { json: { want, format: want === 'copies' ? format : null, for_benefits_claim: claim, note } }); void message.success(t.recordsSent); setNote(''); setClaim(false); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
+    try { await papi('/api/portal/records-requests', { json: { want, format: want === 'copies' ? format : null, for_benefits_claim: !says && claim, note } }); void message.success(t.recordsSent); setNote(''); setClaim(false); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
   const [disagreeing, setDisagreeing] = useState<string | null>(null); const [why, setWhy] = useState(''); useTyped('disagree', why, setWhy);
   const answer = async (r: RecordsRequest, words: string | null) => {
@@ -35,17 +36,17 @@ export function RecordsCard() {
   };
   const along = (r: RecordsRequest) => modal.confirm({ title: t.sendAlong, content: t.sendAlongSure, okText: t.send, cancelText: t.cancel, onOk: () => answer(r, null) });
   const review = (r: RecordsRequest) => modal.confirm({ title: t.secondReview, content: t.secondReviewSure, okText: t.send, cancelText: t.cancel, onOk: () => papi(`/api/portal/records-requests/${r.id}/second-review`, { json: {} }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))) });
-  const name = (r: RecordsRequest) => ({ inspect: t.look, copies: t.copies, accounting: t.recordsAccounting, amendment: t.recordsAmend } as Record<string, string>)[r.kind] ?? t.records;
+  const name = (r: RecordsRequest) => ({ inspect: t.look, copies: t.copies, accounting: t.recordsAccounting, amendment: t.recordsAmend, limit: t.recordsLimit } as Record<string, string>)[r.kind] ?? t.records;
   return (
     <Card title={t.records}>
       {english}
       {q.data && <p className="pt-quiet">{t.recordsClock(q.data.inspect_days, q.data.copies_days)}</p>}
-      <fieldset className="pt-ask"><legend>{t.wantWhat}</legend><Radio.Group value={want} onChange={(e) => setWant(e.target.value as 'inspect' | 'copies' | 'amendment')} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }, { value: 'amendment', label: t.recordsAmend }]} className="pt-choices" /></fieldset>
+      <fieldset className="pt-ask"><legend>{t.wantWhat}</legend><Radio.Group value={want} onChange={(e) => setWant(e.target.value as typeof want)} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }, { value: 'amendment', label: t.recordsAmend }, { value: 'limit', label: t.recordsLimit }]} className="pt-choices" /></fieldset>
       {want === 'copies' && <fieldset className="pt-ask"><legend>{t.wantHow}</legend><Radio.Group value={format} onChange={(e) => setFormat(e.target.value as 'electronic' | 'paper')} options={[{ value: 'electronic', label: t.electronic }, { value: 'paper', label: t.paper }]} className="pt-choices" /></fieldset>}
-      {want !== 'amendment' && <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>}
-      <label className="pt-label" htmlFor="pt-records-note">{want === 'amendment' ? t.amendWhat : t.noteOptional}</label>
+      {!says && <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>}
+      <label className="pt-label" htmlFor="pt-records-note">{want === 'amendment' ? t.amendWhat : want === 'limit' ? t.limitWhat : t.noteOptional}</label>
       <Input.TextArea id="pt-records-note" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
-      <Button type="primary" size="large" loading={busy} disabled={want === 'amendment' && !note.trim()} onClick={() => void send()}>{t.askRecords}</Button>
+      <Button type="primary" size="large" loading={busy} disabled={says && !note.trim()} onClick={() => void send()}>{t.askRecords}</Button>
       {(q.data?.requests.length ?? 0) > 0 && (
         <>
           <h3 className="pt-sub">{t.recordsPast}</h3>
@@ -58,6 +59,7 @@ export function RecordsCard() {
                 {r.second_review === 'asked' && <span className="pt-meta">{t.secondReviewAsked}</span>}
                 {r.second_review === 'decided' && <span className="pt-meta">{t.secondReviewDone}</span>}
                 {r.in_documents && <Link to="/my/documents">{t.inDocuments}</Link>}
+                {r.limit && <span>{{ agreed: t.limitAgreed, declined: t.limitDeclined, ended: t.limitEnded }[r.limit]}</span>}
                 {r.correction === 'accepted' && <span>{t.correctionMade}</span>}
                 {r.correction === 'answered' && <span className="pt-meta">{t.correctionGoesAlong}</span>}
                 {r.correction === 'can_disagree' && (disagreeing === r.id ? (

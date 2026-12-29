@@ -1,7 +1,7 @@
 // Coverage changes: the list of open decisions, and one page per change with what differs, what it touches and the steps. Precedent:
 // athenahealth's coverage discovery (the payer's details beside the record's, taken one by one).
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Skeleton, Timeline, Typography } from 'antd';
+import { App, Button, Dropdown, Skeleton, Timeline, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -63,7 +63,7 @@ export function CoverageChangePage() {
       <Head tab={`Coverage change ${number}`} back={{ to: '/eligibility?tab=changes', label: 'Coverage changes' }} title={((r.kinds as string[] | null) ?? []).map((k) => option('coverage_change_kind', k)?.label ?? '').filter(Boolean).join(', ') || label(r, 'payer_id') || number} status={<PickTag list="coverage_change_status" value={r.status} />}
         about={<span className="pg-who"><MemberLink id={String(r.member_id)} name={label(r, 'member_id')} /><span>{label(r, 'payer_id')}</span><span>Found {formatDate(r.found_on)}</span><span>{number}</span></span>} />
       <Notice of={[open && !r.owner_user_id && { tone: 'warn', title: 'Unassigned' }, Boolean(r.escalated_at) && open && { tone: 'warn', title: `Escalated ${formatDateTime(r.escalated_at)}` }]} />
-      <Band calm mark={<Icon name={open ? 'warning' : 'ok'} size={24} className={open ? undefined : 'is-good'} />} title={words[0] ?? <Kinds value={r.kinds} />} actions={decisions.length > 0 || again ? <>{rest.map((x) => <Button key={x.key} onClick={() => start(x)}>{x.label}</Button>)}{lead && <Button type="primary" onClick={() => start(lead)}>{lead.label}</Button>}</> : undefined}>{(words.length > 1 || d.needs_supervisor) && <>{words.slice(1).map((x) => <div key={x}>{x}</div>)}{d.needs_supervisor && 'A supervisor decides whether to end the coverage or confirm a new plan.'}</>}</Band>
+      <Band calm mark={<Icon name={open ? 'warning' : 'ok'} size={24} className={open ? undefined : 'is-good'} />} title={words[0] ?? <Kinds value={r.kinds} />} actions={decisions.length > 0 || again ? <>{rest.length > 2 ? <Dropdown trigger={['click']} menu={{ items: rest.map((x) => ({ key: x.key, label: x.label, onClick: () => start(x) })) }}><Button>Other steps<Icon name="down" size={12} /></Button></Dropdown> : rest.map((x) => <Button key={x.key} onClick={() => start(x)}>{x.label}</Button>)}{lead && <Button type="primary" onClick={() => start(lead)}>{lead.label}</Button>}</> : undefined}>{(words.length > 1 || d.needs_supervisor) && <>{words.slice(1).map((x) => <div key={x}>{x}</div>)}{d.needs_supervisor && 'A supervisor decides whether to end the coverage or confirm a new plan.'}</>}</Band>
       <Columns side={<>
         <Side title="About"><Facts items={[
           ['Source', option('coverage_change_source', r.source)?.label], Boolean(r.service_date) && ['Date asked about', formatDate(r.service_date)], Boolean(r.ended_on) && !String(r.summary ?? '').includes(formatDate(r.ended_on) as string) && ['Coverage ended', formatDate(r.ended_on)], Boolean(r.new_plan_name) && ['Plan reported by source', String(r.new_plan_name)],

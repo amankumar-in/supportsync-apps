@@ -33,6 +33,7 @@ import { assertPlanFilesOpen, dropSends, sendWhenMade } from './send.js';
 import { keepFile } from './store.js';
 import { validateRows, type Problem, type Row } from './validate.js';
 import { createHash } from 'node:crypto';
+import { limitsAbout, planLimitWords } from '../compliance/limits.js';
 
 /** The file left the agency; what the plan said comes after. */
 export const SENT = ['sent', 'acknowledged', 'accepted', 'rejected'];
@@ -429,9 +430,14 @@ export function checkRow(kind: OutboundKind, row: { values: Row; overrides?: Sto
   return [...unique, ...row.notes.filter((n) => !n.column || !overridden.has(n.column))].map((p) => ({ ...p, row: 0 }));
 }
 
+/** Members who asked us to tell this plan nothing at all, with the reason: their rows stay out of its files. A limit on care of some days holds the claims of that care and leaves the monthly row. */
+async function limitedRows(ctx: Ctx, fileId: string): Promise<Map<string, string>> {
+  const [f] = await query<{ payer_id: string | null }>(`select payer_id from o_exchange_file where agency_id = $1 and id = $2`, [ctx.agency.id, fileId]); if (!f?.payer_id) return new Map();
+  return new Map((await limitsAbout(ctx.agency.id, { payerId: f.payer_id })).filter((l) => l.who === 'health_plan' && !l.care_from && !l.care_to).map((l) => [l.member_id, planLimitWords(l)]));
+}
 async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, version: string, built: Built[], plan: FilePackaging | undefined, keep: Map<string, { overrides: StoredRow['overrides']; excluded: boolean; excluded_reason: string | null }> = new Map()) {
   await query(`delete from exchange_file_row where file_id = $1`, [fileId]);
-  let index = 0; const known = new Set(columnsOf(kind, version).map((c) => c.id));
+  let index = 0; const known = new Set(columnsOf(kind, version).map((c) => c.id)); const limited = await limitedRows(ctx, fileId);
   for (const row of built) {
     // What a later edition of the layout no longer asks for is not sent.
     for (const id of Object.keys(row.values)) if (!known.has(id)) delete row.values[id];
@@ -440,12 +446,13 @@ async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, version: 
     const stale = Boolean(was?.overrides[HELD]) && was!.overrides[HELD]!.fingerprint !== row.held;
     const kept = was && stale ? { ...was, overrides: {} } : was;
     // So does one about a population nobody had recorded: once the record says yes or no, the record counts.
+    const quiet = row.memberId ? limited.get(row.memberId) : undefined;
     if (kept) kept.overrides = Object.fromEntries(Object.entries(kept.overrides).filter(([id, o]) => o.fingerprint !== UNKNOWN_FLAG || !row.values[id]));
     const problems = checkRow(kind, { ...row, overrides: kept?.overrides }, version, plan);
     await query(
       `insert into exchange_file_row (agency_id, file_id, row_index, "values", extras, problems, row_key, member_id, member_label, overrides, links, excluded, excluded_reason, result, levels)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [ctx.agency.id, fileId, index, sealedJson(ctx.agency.id, row.values), sealedJson(ctx.agency.id, row.extras), sealedJson(ctx.agency.id, problems), row.key, row.memberId, row.memberLabel, sealedJson(ctx.agency.id, kept?.overrides ?? {}), JSON.stringify(row.links), kept?.excluded ?? false, kept?.excluded_reason ?? null, JSON.stringify({ hints: row.hints, notes: row.notes, entries: row.entries ?? [], held: row.held ?? null }), levelsOf(problems)],
+      [ctx.agency.id, fileId, index, sealedJson(ctx.agency.id, row.values), sealedJson(ctx.agency.id, row.extras), sealedJson(ctx.agency.id, problems), row.key, row.memberId, row.memberLabel, sealedJson(ctx.agency.id, kept?.overrides ?? {}), JSON.stringify(row.links), quiet ? true : kept?.excluded ?? false, quiet ?? kept?.excluded_reason ?? null, JSON.stringify({ hints: row.hints, notes: row.notes, entries: row.entries ?? [], held: row.held ?? null }), levelsOf(problems)],
     );
     index += 1;
   }
@@ -572,6 +579,7 @@ export async function editRow(ctx: Ctx, rowId: string, input: { reason?: string;
   let excludedReason = row.excluded_reason;
   if (input.excluded !== undefined && input.excluded !== row.excluded) {
     if (input.excluded && !input.reason?.trim()) throw badRequest('Reason for excluding the row is required.');
+    const quiet = !input.excluded && row.member_id ? (await limitedRows(ctx, file.id)).get(row.member_id) : undefined; if (quiet) throw badRequest(`${quiet} The row stays out.`);
     excluded = input.excluded; excludedReason = input.excluded ? input.reason!.trim() : null;
     await logEvent(ctx, file.id, input.excluded ? 'row_left_out' : 'row_put_back', `Row ${row.row_index + 1} (${row.member_label ?? ''}) ${input.excluded ? `left out. Reason: ${excludedReason}` : 'put back in'}.`, { rowId });
   }
@@ -657,6 +665,7 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
   const problems = checkProfile({ ...profile, status: 'not_confirmed' });
   if (problems.length) throw badRequest(`This plan’s file setup has a problem: ${problems[0]}`);
   const rows = await query<StoredRow>(`select * from exchange_file_row where file_id = $1 and excluded = false order by row_index`, [fileId]);
+  const quiet = await limitedRows(ctx, fileId); const late = rows.filter((r) => r.member_id && quiet.has(r.member_id)); if (late.length) throw conflict(`${count(late.length, 'member')} in this file asked us not to share with the plan. Send the file back to the preparer and build the rows again.`);
   if (rows.some((r) => r.problems.some((p) => p.level === 'error'))) throw badRequest('Some rows still have problems. Send the file back to the preparer.');
   const practice = isPractice(profile); if (!practice) await assertPlanFilesOpen(ctx);
   const { buffer, contentType } = await writePlanFile(profile, kind, rows.map((r) => { const values = effective(r); for (const id of producedColumns(kind)) if (values[id] && !r.overrides?.[id]) values[id] = isoToStatewide(todayIn(ctx.agency.timezone)); return values; }), rows.map((r) => r.extras ?? {}));

@@ -1,7 +1,8 @@
 // Admin, Workflows: the agency's workflows, the ready-made ones to start from, and what holds for all of them. Precedent: the workflow library of the leading CRM.
 import { useMutation } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Select, Skeleton, Switch, Tabs, Upload } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Select, Skeleton, Switch, Upload } from 'antd';
 import { lazy, Suspense, useState } from 'react';
+import { PartTabs } from '../../../platform/Views';
 import { Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { count } from '../../../lib/format';
@@ -75,7 +76,7 @@ function Library() {
   const kind = (t: TemplateSummary) => (t.status === 'full' ? 'Complete' : 'Outline'); const doubts = (t: TemplateSummary) => [t.unconfirmedSteps && count(t.unconfirmedSteps, 'step'), t.unconfirmedClocks && count(t.unconfirmedClocks, 'deadline')].filter(Boolean).join(' and ');
   return (
     <>
-      <DataTable<TemplateSummary> opens={{ run: setOpen }} rowKey="key" dataSource={templates.data?.templates ?? []} pagination={false} cards={['kind', 'installed']} locale={{ emptyText: <Nothing title="No workflows in the library" /> }} columns={[
+      <DataTable<TemplateSummary> className="pg-rows" opens={{ run: setOpen }} rowKey="key" dataSource={templates.data?.templates ?? []} pagination={false} cards={['kind', 'installed']} locale={{ emptyText: <Nothing title="No workflows in the library" /> }} columns={[
         { title: 'Workflow', key: 'name', width: '34%', render: (_, t) => <b>{t.name}</b> },
         { title: 'Record type', key: 'type', render: (_, t) => words.typeName(t.subject) },
         { title: 'Health plan', key: 'plan', render: (_, t) => t.payerName ?? 'Any' },
@@ -107,9 +108,9 @@ function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType
   if (query.error) return <Nothing title="The workflows could not be loaded" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{errorText(query.error)}</Nothing>;
   return (
     <>
-      <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search workflows" aria-label="Search workflows" value={search} onChange={(e) => setSearch(e.target.value)} />{gone > 0 && <Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)}>Show archived ({gone})</Checkbox>}</div>
-      <DataTable<DefinitionRow> opens={{ to: (r) => `/setup/workflows/${r.id}` }} rowKey="id" pagination={false} cards={['status', 'running']} dataSource={rows.filter((d) => (archived || d.status !== 'archived') && (!term || `${d.name} ${d.program_name ?? ''} ${d.payer_name ?? ''}`.toLowerCase().includes(term)))} locale={{ emptyText: <Nothing title={term ? 'No workflows found' : 'No workflows'} /> }} columns={[
-        { title: 'Workflow', key: 'name', width: '30%', render: (_, r) => <b>{r.name}</b> },
+      <section className="pg-sheet"><div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search workflows" aria-label="Search workflows" value={search} onChange={(e) => setSearch(e.target.value)} />{gone > 0 && <Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)}>Show archived ({gone})</Checkbox>}</div>
+      <DataTable<DefinitionRow> className="pg-rows" opens={{ to: (r) => `/setup/workflows/${r.id}` }} rowKey="id" pagination={false} cards={['status', 'running']} dataSource={rows.filter((d) => (archived || d.status !== 'archived') && (!term || `${d.name} ${d.program_name ?? ''} ${d.payer_name ?? ''}`.toLowerCase().includes(term)))} locale={{ emptyText: <Nothing title={term ? 'No workflows found' : 'No workflows'} /> }} columns={[
+        { title: 'Workflow', key: 'name', render: (_, r) => <b className="wf-name">{r.name}</b> },
         { title: 'Record type', key: 'type', render: (_, r) => words.typeName(r.subject_object) },
         { title: 'Program', key: 'program', render: (_, r) => r.program_name ?? 'All' },
         { title: 'Health plan', key: 'plan', render: (_, r) => r.payer_name ?? 'All' },
@@ -121,7 +122,7 @@ function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType
           { key: 'copy', label: 'Copy', onClick: () => onNew({ mode: 'copy', source: r }) }, { key: 'export', label: 'Export', onClick: () => void save(r) }, { type: 'divider' },
           r.status === 'archived' ? { key: 'restore', label: 'Restore', onClick: () => patch.mutate({ row: r, json: { status: 'active' }, done: 'Workflow restored' }) } : { key: 'archive', label: 'Archive', onClick: () => archive(r) },
         ] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown> },
-      ]} />
+      ]} /></section>
     </>
   );
 }
@@ -132,9 +133,9 @@ function Home() {
   const pick = async (file: File) => { try { setCreating({ mode: 'import', file: await readWorkflowFile(file) }); } catch (e) { message.error(errorText(e)); } return false; };
   const starter = () => modal.confirm({ title: 'Install the starter set?', content: 'It has the ECM workflow, outlines of other workflows as drafts, and starter automation rules and approvals. What is installed already stays as it is.', okText: 'Install starter set', onOk: async () => { try { await api('/api/workflow/starter', { json: {} }); message.success('Starter set installed'); await refresh(); } catch (e) { message.error(errorText(e)); } } });
   return (
-    <Page>
+    <Page cards parts>
       <Head title="Workflows" actions={<><MoreActions items={[{ key: 'import', label: <Upload accept=".json,application/json" showUploadList={false} beforeUpload={pick}><span>Import workflow</span></Upload> }, { key: 'starter', label: 'Install starter set', onClick: starter }]} />{tab !== 'settings' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setCreating({ mode: 'blank' })}>New workflow</Button>}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
+      <PartTabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
         { key: 'mine', label: <>Your workflows{query.data ? <Count n={rows.filter((d) => d.status !== 'archived').length} /> : null}</>, children: <Mine rows={rows} query={query} onNew={setCreating} /> },
         { key: 'library', label: 'Library', children: <Library /> }, { key: 'settings', label: 'Settings', children: <WorkflowSettings /> },
       ]} />
@@ -145,6 +146,6 @@ function Home() {
 
 export function WorkflowsSetup() {
   const { can } = useMeta();
-  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page"><AskAdmin /></Nothing></Page>;
-  return <Suspense fallback={<Page><Head title="Workflows" /><Skeleton active paragraph={{ rows: 8 }} /></Page>}><Routes><Route index element={<Home />} /><Route path=":id" element={<DefinitionEditor />} /><Route path="*" element={<Home />} /></Routes></Suspense>;
+  if (!can('setup.customize')) return <Page cards parts><Head title="Workflows" /><Nothing title="You cannot open this page"><AskAdmin /></Nothing></Page>;
+  return <Suspense fallback={<Page cards parts><Head title="Workflows" /><Skeleton active paragraph={{ rows: 8 }} /></Page>}><Routes><Route index element={<Home />} /><Route path=":id" element={<DefinitionEditor />} /><Route path="*" element={<Home />} /></Routes></Suspense>;
 }

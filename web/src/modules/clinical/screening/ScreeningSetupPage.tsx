@@ -2,8 +2,9 @@
 // answers that are picked by name; what is stored is the flag, or form.question=answer, as the server reads it. Precedent: Epic's rule builder (pick the
 // question and the answer, never its code).
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Tabs, type FormInstance } from 'antd';
+import { App, Button, Form, Input, InputNumber, Modal, Select, type FormInstance } from 'antd';
 import { useState, type ReactNode } from 'react';
+import { PartTabs } from '../../../platform/Views';
 import { useSearchParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -14,7 +15,7 @@ import { FieldValue } from '../../../platform/FieldValue';
 import { RecordForm } from '../../../platform/RecordForm';
 import { searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Head, Page, Status } from '../../../ui/Page';
+import { Head, Notice, Page, Section, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { cPatch, errorText, useClinical, useClinicalSettings, useRefreshClinical, type ClinicalSettings } from '../api';
 import { WhichAssessment } from '../interview/WhichAssessment';
@@ -40,40 +41,43 @@ export function ScreeningSetupPage() {
   const settings = useClinicalSettings();
   const setup = useClinical<SetupView>(['screening-setup'], '/screening-setup');
   const [screening] = Form.useForm<ClinicalSettings>(); const [risk] = Form.useForm<Formula>();
-  const [adding, setAdding] = useState(false); const [saving, setSaving] = useState(false);
+  const [adding, setAdding] = useState(false); const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false); const typed = () => setDirty(true);
   const { message } = App.useApp(); const refresh = useRefreshClinical();
-  const save = async (patch: Partial<ClinicalSettings>) => { setSaving(true); try { await cPatch('/settings', patch); refresh(); void message.success('Settings saved'); } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); } };
+  const save = async (patch: Partial<ClinicalSettings>) => { setSaving(true); try { await cPatch('/settings', patch); setDirty(false); refresh(); void message.success('Settings saved'); } catch (e) { void message.error(errorText(e)); } finally { setSaving(false); } };
   const action: ReactNode = tab === 'which' ? null : tab === 'screening' || tab === 'risk'
-    ? can('setup.customize') && <Button type="primary" loading={saving} disabled={!settings.data || !setup.data} onClick={() => (tab === 'risk' ? risk : screening).submit()}>{tab === 'risk' ? 'Save formula' : 'Save settings'}</Button>
-    : can(`${ADD[tab]![0]}.create`) && <Button type="primary" onClick={() => setAdding(true)}>{ADD[tab]![1]}</Button>;
+    ? dirty && can('setup.customize') && <Button type="primary" loading={saving} disabled={!settings.data || !setup.data} onClick={() => (tab === 'risk' ? risk : screening).submit()}>{tab === 'risk' ? 'Save formula' : 'Save settings'}</Button>
+    : can(`${ADD[tab]![0]}.create`) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{ADD[tab]![1]}</Button>;
   return (
-    <Page>
+    <Page cards parts>
       <Head title="Screening and assessment" actions={action || undefined} />
-      <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams({ tab: key }, { replace: true }); }} items={tabs} />
+      <PartTabs activeKey={tab} onChange={(key) => { setAdding(false); setDirty(false); setParams({ tab: key }, { replace: true }); }} items={tabs} />
       {tab === 'which' ? <WhichAssessment /> : tab === 'templates' ? <Records object="assessment_template" adding={adding} onAdded={() => setAdding(false)} empty="No assessment templates" columns={[['program_id', 'Program'], ['form_id', 'Assessment form'], ['reassess_months', 'Reassessment (months)'], ['source_label', 'Schedule source']]} />
         : tab === 'rules' ? <DocumentationRules adding={adding} onAdded={() => setAdding(false)} />
         : tab === 'destinations' ? <Destinations adding={adding} onAdded={() => setAdding(false)} />
-          : <Loadable query={settings}>{(s) => <Loadable query={setup}>{(d) => (tab === 'risk' ? <Risk form={risk} settings={s.settings} setup={d} onSave={save} /> : <Screening form={screening} settings={s.settings} setup={d} onSave={save} />)}</Loadable>}</Loadable>}
+          : <Loadable query={settings}>{(s) => <Loadable query={setup}>{(d) => (tab === 'risk' ? <Risk form={risk} settings={s.settings} setup={d} onSave={save} onTyped={typed} /> : <Screening form={screening} settings={s.settings} setup={d} onSave={save} onTyped={typed} />)}</Loadable>}</Loadable>}
     </Page>
   );
 }
 
-function Screening({ form, settings, setup, onSave }: { form: FormInstance<ClinicalSettings>; settings: ClinicalSettings; setup: SetupView; onSave: (patch: Partial<ClinicalSettings>) => void }) {
+function Screening({ form, settings, setup, onSave, onTyped }: { onTyped: () => void; form: FormInstance<ClinicalSettings>; settings: ClinicalSettings; setup: SetupView; onSave: (patch: Partial<ClinicalSettings>) => void }) {
   const { meta, can } = useMeta();
   const roles = setup.roles.map((r) => ({ value: r.key, label: r.name }));
   return (
-    <Form form={form} className="rs-setup" layout="vertical" disabled={!can('setup.customize')} initialValues={settings} onFinish={(v: ClinicalSettings) => onSave({ crisisProtocol: v.crisisProtocol ?? '', crisisPhone: v.crisisPhone?.trim() || null, flagTaskRoles: Object.fromEntries(Object.entries(v.flagTaskRoles ?? {}).filter(([, role]) => role)), under21AssessmentReminderDays: v.under21AssessmentReminderDays ?? null, assessmentFormDeciderId: v.assessmentFormDeciderId || null })}>
-      {!settings.crisisProtocol?.trim() && <Alert className="ss-gap-bottom" type="warning" showIcon title="No crisis protocol is recorded" description="When a member reports thoughts of self-harm, staff are shown only the 988 and 911 numbers. Write the steps your agency follows and who to call." />}
+    <Form form={form} layout="vertical" disabled={!can('setup.customize')} initialValues={settings} onValuesChange={onTyped} onFinish={(v: ClinicalSettings) => onSave({ crisisProtocol: v.crisisProtocol ?? '', crisisPhone: v.crisisPhone?.trim() || null, flagTaskRoles: Object.fromEntries(Object.entries(v.flagTaskRoles ?? {}).filter(([, role]) => role)), under21AssessmentReminderDays: v.under21AssessmentReminderDays ?? null, assessmentFormDeciderId: v.assessmentFormDeciderId || null })}>
+      {!settings.crisisProtocol?.trim() && <Notice of={[{ tone: 'warn', title: 'No crisis protocol is recorded', why: 'When a member reports thoughts of self-harm, staff are shown only the 988 and 911 numbers. Write the steps your agency follows and who to call.' }]} />}
+      <Section title="Crisis and age"><div className="pg-asks">
       <Form.Item name="crisisProtocol" label="Crisis protocol" extra="Shown when a screening stops for an emergency or a member reports thoughts of self-harm."><Input.TextArea maxLength={4000} autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
       <Form.Item name="crisisPhone" label="Crisis line of your agency" extra="Shown to a member beside 988 and 911 when a message or answer may mean danger. Only a number that is answered day and night."><Input className="rs-phone" maxLength={30} /></Form.Item>
       <Form.Item name="under21AssessmentReminderDays" label="Reminder for a member under 21 (days after the authorization decision)" extra="A reminder, not a deadline."><InputNumber min={1} max={365} precision={0} /></Form.Item>
       <Form.Item name="assessmentFormDeciderId" label="Who decides the form when a member turns 21"><Select allowClear showSearch={searchBox(meta.people.length)} placeholder="Supervisor" options={meta.people.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-      <h2>Role for a flagged answer</h2>
-      <DataTable<Named> rowKey="key" size="small" opens={null} pagination={false} dataSource={setup.instruments} locale={{ emptyText: 'No screening tools' }}
+      </div></Section>
+      <Section title="Role for a flagged answer">
+      <DataTable<Named> className="pg-rows" rowKey="key" size="small" opens={null} pagination={false} dataSource={setup.instruments} locale={{ emptyText: 'No screening tools' }}
         columns={[
           { title: 'Tool', key: 't', render: (_, i) => <strong>{i.name}</strong> },
           { title: 'Role', key: 'r', width: '16rem', render: (_, i) => <Form.Item noStyle name={['flagTaskRoles', i.key]}><Select className="ss-full" allowClear placeholder="Per form instructions" aria-label={`Role for ${i.name}`} showSearch={searchBox(roles.length)} options={roles} /></Form.Item> },
         ]} />
+      </Section>
     </Form>
   );
 }
@@ -99,12 +103,12 @@ function Match({ kind, value, onChange, setup }: { kind: 'flag' | 'answer'; valu
   );
 }
 
-function Risk({ form, settings, setup, onSave }: { form: FormInstance<Formula>; settings: ClinicalSettings; setup: SetupView; onSave: (patch: Partial<ClinicalSettings>) => void }) {
+function Risk({ form, settings, setup, onSave, onTyped }: { onTyped: () => void; form: FormInstance<Formula>; settings: ClinicalSettings; setup: SetupView; onSave: (patch: Partial<ClinicalSettings>) => void }) {
   const { can } = useMeta(); const may = can('setup.customize');
   return (
-    <Form form={form} className="rs-setup is-wide" layout="vertical" disabled={!may} initialValues={settings.riskFormula ?? { inputs: [], levels: [] }} onFinish={(v: Formula) => onSave({ riskFormula: v.inputs?.length && v.levels?.length ? v : null })}>
+    <Form form={form} layout="vertical" disabled={!may} onValuesChange={onTyped} initialValues={settings.riskFormula ?? { inputs: [], levels: [] }} onFinish={(v: Formula) => onSave({ riskFormula: v.inputs?.length && v.levels?.length ? v : null })}>
       {!settings.riskFormula && <p className="rs-quiet">Not confirmed: no formula is set up, so no risk level is computed.</p>}
-      <h2>Inputs</h2>
+      <Section title="Inputs">
       <Form.List name="inputs">{(fields, { add, remove }) => <>
         {fields.map((f) => (
           <div key={f.key} className="rs-row is-input">
@@ -122,7 +126,8 @@ function Risk({ form, settings, setup, onSave }: { form: FormInstance<Formula>; 
         ))}
         {may && <Button icon={<Icon name="plus" />} onClick={() => add({ points: 1 })}>Add input</Button>}
       </>}</Form.List>
-      <h2>Levels</h2>
+      </Section>
+      <Section title="Levels">
       <Form.List name="levels">{(fields, { add, remove }) => <>
         {fields.map((f) => (
           <div key={f.key} className="rs-row is-level">
@@ -132,7 +137,7 @@ function Risk({ form, settings, setup, onSave }: { form: FormInstance<Formula>; 
           </div>
         ))}
         {may && <Button icon={<Icon name="plus" />} onClick={() => add()}>Add level</Button>}
-      </>}</Form.List>
+      </>}</Form.List></Section>
     </Form>
   );
 }
@@ -146,7 +151,7 @@ function Records({ object, adding, onAdded, empty, columns, extra, state = 'Veri
   const close = () => { setEditing(null); onAdded(); };
   return (
     <>
-      <DataTable opens={can(`${object}.edit`) ? { run: (r: RecordRow) => setEditing(r) } : null} rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: empty }}
+      <DataTable className="pg-rows" opens={can(`${object}.edit`) ? { run: (r: RecordRow) => setEditing(r) } : null} rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: empty }}
         columns={[...columns.map(([key, title], i) => ({ title, key, render: (_: unknown, r: RecordRow) => (i === 0 ? <strong>{shown(r, key)}</strong> : shown(r, key)) })), ...(extra ? [{ title: state, key: 'verify', render: (_: unknown, r: RecordRow) => extra(r) }] : [])]} />
       {(editing || adding) && <RecordForm object={object} open record={editing ?? undefined} onClose={close} onSaved={() => { close(); void q.refetch(); }} />}
     </>

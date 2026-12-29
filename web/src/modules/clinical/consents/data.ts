@@ -16,6 +16,8 @@ export interface AscmiPanel {
   id?: string; type?: string; formNumber?: string | null; status: string; signedOn?: string | null; expiresOn?: string | null; choices?: Record<string, string>; contactChoice?: string | null;
   signers?: string[]; revocationEffectiveOn?: string | null; message?: string;
 }
+/** `kinds` is empty for everything. */
+export interface SharingLimit { id: string; number: string; state: 'agreed' | 'waiting'; who: 'organization' | 'contact' | 'person' | 'health_plan' | null; name: string | null; since: string; kinds: string[]; care_from: string | null; care_to: string | null; aside_until: string | null }
 export interface ConsentPanel {
   /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null };
   member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null; under_own_age: boolean; adult_age: number; own_age: number };
@@ -25,6 +27,7 @@ export interface ConsentPanel {
   consents: ConsentRow[]; /** Consents about the whole member whose words closed them with a restricted case: only that there is one, and its dates. */ restricted?: Array<{ status: string; signed_on: string | null; declined_on: string | null; expires_on: string | null; ended_on: string | null }>;
   medications?: Array<{ id: string; medication: string; authorization: string; on: string | null; expires: string | null; order_status: string; state: 'active' | 'expired' | 'stopped'; document_id: string | null }>;
   /** Every two programs with an open case, and the basis on which they share. */ programs?: Array<{ a: { id: string; name: string }; b: { id: string; name: string }; basis: string | null; detail: string | null; by: string | null; at: string | null }>;
+  /** Whom the member asked us not to share with: agreed, or waiting for an answer. `open`: whether this person may open the requests. */ limits: { list: SharingLimit[]; open: boolean };
   /** Where a signed permission for substance use information is not in force, and why. */ sud_notes: Record<string, string>;
 }
 export const useConsentPanel = (memberId: string | undefined) => useClinical<ConsentPanel>(['consents', memberId], memberId ? `/members/${memberId}/consents` : null);
@@ -35,7 +38,7 @@ export interface AscmiForm {
 }
 export const loadAscmiForm = (criteria: { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean }) => cPost<AscmiForm>('/consents/ascmi-form', criteria);
 
-export interface ShareDecision { category: string; allowed: boolean; reason: string; basis: string; consent_id: string | null; next: 'offer_consent' | 'privacy_review' | null; on?: string }
+export interface ShareDecision { category: string; allowed: boolean; reason: string; basis: string; consent_id: string | null; next: 'offer_consent' | 'privacy_review' | 'limited' | null; limit_id?: string; on?: string }
 export interface ShareCheck { allowed: boolean; decisions: ShareDecision[] }
 export interface ShareQuestion { memberId: string; categories: string[]; recipientName?: string | null; recipientOrganizationId?: string | null; purpose?: string; on?: string; outOfState?: boolean }
 export const checkSharing = (question: ShareQuestion) => cPost<ShareCheck>('/disclosures/check', question);
@@ -64,7 +67,7 @@ export const BASIS_LABEL: Record<string, string> = {
   ascmi_permission: 'Permission on the ASCMI form', ab133: 'AB 133 (no extra consent needed)', treatment_payment_operations: 'Treatment, payment, operations and care coordination',
   release_of_information: 'Signed release of information', required_by_law: 'Required by law', none: 'No basis',
 };
-export const NEXT_LABEL: Record<string, string> = { offer_consent: 'Offer the member a consent form, or leave this information out.', privacy_review: 'Ask the privacy officer before sharing.' };
+export const NEXT_LABEL: Record<string, string> = { offer_consent: 'Offer the member a consent form, or leave this information out.', privacy_review: 'Ask the privacy officer before sharing.', limited: 'Leave it out. Only the member can end this limit.' };
 
 /** Whole days from today until a date (negative when past). */
 export const daysUntil = (day: string | null | undefined, today: string) => (day ? dayjs(String(day).slice(0, 10)).diff(dayjs(today), 'day') : null);

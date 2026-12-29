@@ -43,6 +43,7 @@ export interface ContactFacts {
   valid_until: string | null;
   revoked_on: string | null;
   deleted: boolean;
+  /** The member asked us not to share with them, and we agreed (modules/compliance/limits.ts). */ limited?: boolean | null;
 }
 
 /** The recorded permission for one helper account to act for one member. */
@@ -79,7 +80,7 @@ export interface Item {
   episodeSensitive?: boolean;
 }
 
-export type DenyReason = 'not_this_member' | 'minor_consent' | 'safety_hold' | 'no_grant' | 'grant_revoked' | 'grant_not_started' | 'grant_expired' | 'turned_18' | 'authority_ended' | 'outside_scope' | 'outside_episode' | 'not_approved' | 'sensitive' | 'not_shown';
+export type DenyReason = 'not_this_member' | 'minor_consent' | 'safety_hold' | 'no_grant' | 'grant_revoked' | 'grant_not_started' | 'grant_expired' | 'turned_18' | 'authority_ended' | 'outside_scope' | 'outside_episode' | 'not_approved' | 'sensitive' | 'not_shown' | 'member_limit';
 export type Decision = { allow: true; reason: 'own_record' | 'grant' | 'on_file' } | { allow: false; reason: DenyReason };
 
 const day = (value: string | Date | null | undefined): string | null => {
@@ -117,6 +118,7 @@ export function scopeCeiling(contact: Pick<ContactFacts, 'may_discuss' | 'may_sc
 /** Is the helper's authority on the member record in force on this day? */
 export function contactProblem(contact: ContactFacts | null, today: string): DenyReason | null {
   if (!contact || contact.deleted) return 'no_grant';
+  if (contact.limited) return 'member_limit';
   const revoked = day(contact.revoked_on);
   if (revoked && revoked <= today) return 'authority_ended';
   const from = day(contact.valid_from);
@@ -136,6 +138,7 @@ export function mayDiscussCare(contact: ContactFacts & { relationship?: string |
   if (member.safety_hold && !contact.outside_safety_hold) return no('a safety hold is on this member');
   if (member.is_minor_consent) return no('the member consents to their own care');
   const ended = contactProblem(contact, today);
+  if (ended === 'member_limit') return no('the member asked us not to share with them');
   if (ended) return no(ended === 'grant_not_started' ? 'their permission has not started yet' : 'their permission has ended');
   if (released) return { yes: true, basis: 'consent', why: 'the member signed a release' };
   if (!contact.is_guardian && !contact.may_sign) return no('no signed release or legal authority is on file');

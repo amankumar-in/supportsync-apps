@@ -1,14 +1,15 @@
 // The agency's defaults on one page: the value now, the value SupportSync ships and the way back to it; and how record numbers look. Precedent: Google Workspace Admin, "Inherited" and "Overridden".
 import { useQuery } from '@tanstack/react-query';
-import { Button, Form, Input, InputNumber, Modal, Select, Skeleton, Switch, Tabs } from 'antd';
+import { Button, Form, Input, InputNumber, Modal, Select, Skeleton, Switch } from 'antd';
 import { useState } from 'react';
+import { PartTabs } from '../../platform/Views';
 import { Link, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/setup.css';
-import { Head, Notice, Page, Section, Status } from '../../ui/Page';
+import { Head, MoreActions, Notice, Page, Section, Status } from '../../ui/Page';
 import { useSaved } from './home/saved';
 
 type Value = string | number | boolean | null;
@@ -20,16 +21,16 @@ const said = (e: unknown) => (e instanceof Error ? e.message : 'Could not save.'
 export function DefaultsPage() {
   const [params, setParams] = useSearchParams(); const q = useQuery({ queryKey: ['agency-defaults'], queryFn: () => act<Answer>('list_agency_defaults') }); const { refresh } = useMeta(); const saved = useSaved(); const [problem, setProblem] = useState<{ key: string; text: string } | null>(null); const [busy, setBusy] = useState<string | null>(null); const [number, setNumber] = useState<Numbers | null>(null); const d = q.data;
   const save = async (x: Default, input: { value?: Value; shipped?: boolean }) => { setBusy(x.key); setProblem(null); try { await act('save_agency_default', { key: x.key, ...input }); await Promise.all([q.refetch(), refresh()]); saved(`${x.label} saved`); } catch (e) { setProblem({ key: x.key, text: said(e) }); await q.refetch(); } finally { setBusy(null); } };
-  return <Page>
-    <Head title="Agency defaults" tab="Agency defaults" actions={<Link to="/setup/history?kind=setting"><Button>History</Button></Link>} />
+  return <Page cards parts>
+    <Head title="Agency defaults" tab="Agency defaults" actions={<MoreActions items={[]}><Link to="/setup/history?kind=setting"><Button>History</Button></Link></MoreActions>} />
     <Notice of={[q.error && { tone: 'bad', title: q.error.message, action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} />
-    {!d ? !q.error && <Skeleton active /> : <Tabs activeKey={params.get('tab') ?? 'defaults'} onChange={(t) => setParams(t === 'defaults' ? {} : { tab: t }, { replace: true })} items={[
+    {!d ? !q.error && <Skeleton active /> : <PartTabs activeKey={params.get('tab') ?? 'defaults'} onChange={(t) => setParams(t === 'defaults' ? {} : { tab: t }, { replace: true })} items={[
       { key: 'defaults', label: 'Defaults', children: [...new Set(d.defaults.map((x) => x.group))].map((g) => <Section key={g} title={g}><ul className="st-defaults">{d.defaults.filter((x) => x.group === g).map((x) => <li key={x.key}>
         <div><label htmlFor={`df-${x.key}`}>{x.label}</label><small>{x.help}</small>{problem?.key === x.key && <small className="st-wrong" role="alert">{problem.text}</small>}</div>
         <div className="st-value"><Editor key={`${x.key}${String(x.value)}`} x={x} busy={busy === x.key} save={(value) => void save(x, { value })} /></div>
-        <div className="st-origin">{x.changed ? <><Status tone="info">Changed by your agency</Status>{x.can_edit && <Button type="link" size="small" disabled={busy === x.key} onClick={() => void save(x, { shipped: true })} aria-label={`Reset ${x.label} to ${x.shipped_words}`}>Reset to {x.shipped_words}</Button>}</> : <Status tone="none">Shipped</Status>}</div>
+        <div className="st-origin">{x.changed ? <><Status tone="info">Changed</Status>{x.can_edit && <Button type="link" size="small" disabled={busy === x.key} onClick={() => void save(x, { shipped: true })} aria-label={`Reset ${x.label} to ${x.shipped_words}`}>Reset to {x.shipped_words}</Button>}</> : null}</div>
       </li>)}</ul></Section>) },
-      { key: 'numbers', label: 'Record numbers', children: <DataTable<Numbers> rowKey="object" pagination={false} dataSource={d.numbers} opens={d.can_number ? { run: setNumber } : null} cards={['Next number']} columns={[{ title: 'Record', key: 'label', render: (_, r) => <strong>{r.label}</strong> }, { title: 'Next number', dataIndex: 'example' }, { title: 'Version', key: 'c', render: (_, r) => <Status tone={r.changed ? 'info' : 'none'}>{r.changed ? 'Changed by your agency' : 'Shipped'}</Status> }]} /> },
+      { key: 'numbers', label: 'Record numbers', children: <DataTable<Numbers> className="pg-rows" rowKey="object" pagination={false} dataSource={d.numbers} opens={d.can_number ? { run: setNumber } : null} cards={['Next number']} columns={[{ title: 'Record', key: 'label', render: (_, r) => <strong>{r.label}</strong> }, { title: 'Next number', dataIndex: 'example' }, { title: 'Version', key: 'c', render: (_, r) => r.changed ? <Status tone="info">Changed</Status> : <span className="l-quiet">Shipped</span> }]} /> },
     ]} />}
     {number && <NumberDialog n={number} onClose={() => setNumber(null)} onSaved={async () => { setNumber(null); await q.refetch(); saved('Numbering saved'); }} />}
   </Page>;

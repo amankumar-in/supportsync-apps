@@ -26,6 +26,8 @@ import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, 
 import { assertItemsOpen, addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { complaintText, deliveryProblem, denialDraft, extensionDraft, letterAsks, onWebsite, refusalDraft, REFUSALS, reviewDraft, rightsContact, sendLetter, type LetterSent, FOR_REPRESENTATIVE, GROUNDS } from './letters.js';
 import { amendmentSteps } from './amendments.js';
+import { limitSteps } from './limit-steps.js';
+import { limitsOf, isAbout, limitWords } from './limits.js';
 import { MINOR_REASON, MINOR_SELF_REASON } from './packet-sources.js';
 import { LAW, recordsClock } from './rules.js';
 import { finish, isRecords, memberOf, nameOf, O, open, outsider, who, works } from './request-base.js';
@@ -48,6 +50,8 @@ export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string |
   if (r.consent_id && outsider(r)) {
     const c = await getRecord(ctx, 'consent', String(r.consent_id), { system: true }).catch(ifMissing(null));
     if (!c || c.member_id !== r.member_id || c.type !== 'release_of_information' || !c.signed_on || !['active', 'expiring'].includes(String(c.status))) return 'The signed release is not in force.';
+    const kept = (await limitsOf(ctx.agency.id, String(r.member_id))).find((l) => !l.kinds.length && isAbout(l, { name: r.requester_name as string | null, organizationId: r.requester_organization_id as string | null }));
+    if (kept) return `${limitWords(kept, r.requester_name as string | null)} If the member now wants this, end that limit first.`;
     const named = ((c.categories as DisclosureCategory[] | null) ?? []); if (!named.length) return 'The signed release does not say which kinds of information may be shared.';
     if (!(await covered(ctx, r, named)).some(Boolean)) return `The signed release names ${c.recipient_name || (c._labels as Record<string, string> | undefined)?.recipient_organization_id || 'no recipient'}, not ${r.requester_name || 'this requester'}. Records go only to the person or organization on the release.`;
   }
@@ -132,7 +136,7 @@ const releaseAsks = async (r: RecordRow, ctx: Ctx): Promise<Ask[]> => {
 
 export const requestSteps: Step[] = [
   {
-    key: 'basis', label: 'Record legal basis', primary: true, open: (r, ctx) => open(r) && r.kind !== 'amendment' && outsider(r) && !r.consent_id && !r.legal_basis && manages(ctx),
+    key: 'basis', label: 'Record legal basis', primary: true, open: (r, ctx) => open(r) && !['amendment', 'limit'].includes(String(r.kind)) && outsider(r) && !r.consent_id && !r.legal_basis && manages(ctx),
     asks: () => [{ ...ref('consent_id', 'Signed release', 'consent'), either: 'legal_basis' }, { ...text('legal_basis', 'Other legal basis', { help: 'Law, subpoena or order, with its number.' }), either: 'consent_id' }],
     run: async (ctx, r, v) => {
       if (!v.consent_id && !v.legal_basis) throw badRequest('Choose the signed release or enter the legal basis.');
@@ -207,6 +211,7 @@ export const requestSteps: Step[] = [
     },
   },
   ...amendmentSteps,
+  ...limitSteps,
   {
     key: 'second', label: 'Assign second review', primary: (r) => Boolean(r.second_review_on), open: (r, ctx) => ['completed', 'denied'].includes(String(r.status)) && r.some_withheld === true && !r.second_reviewer && works(r, ctx), asks: () => [user('second_reviewer', 'Licensed reviewer', { required: true })],
     run: async (ctx, r, v) => { await secondReviewer(ctx, r, String(v.second_reviewer)); await endTask(ctx, O, r.id, 'second_ask'); return { patch: { second_review_on: r.second_review_on ?? agencyToday(ctx), second_reviewer: v.second_reviewer } }; },
@@ -408,7 +413,7 @@ export async function onRecordsRequest(ctx: Ctx, r: RecordRow, isNew: boolean): 
   const patch: Record<string, unknown> = { due_on: clock.due, outer_due_on: clock.outer, due_basis: clock.basis };
   if (isNew && !r.assigned_to) { patch.assigned_to = await officerFor(ctx.agency.id, [r.subject_user_id as string]); if (patch.assigned_to) patch.owner_id = patch.assigned_to; }
   if (Object.entries(patch).some(([k, v]) => String(r[k] ?? '').slice(0, 200) !== String(v ?? '').slice(0, 200))) await sysUpdate(ctx, O, r.id, patch);
-  if (isNew) { const to = (patch.assigned_to ?? r.assigned_to) as string | null; await giveTask(ctx, O, r, 'work', r.requester === 'court' ? 'Review subpoena or court order' : 'Complete records request', to, clock.due, 'high'); await tell(ctx, to, O, r.id); }
+  if (isNew) { const to = (patch.assigned_to ?? r.assigned_to) as string | null; await giveTask(ctx, O, r, 'work', r.requester === 'court' ? 'Review subpoena or court order' : r.kind === 'limit' ? 'Answer request to limit sharing' : 'Complete records request', to, clock.due, 'high'); await tell(ctx, to, O, r.id); }
 }
 /** Shown on the request: who withheld what is for staff only. */
 export const requestExtras = async (ctx: Ctx, r: RecordRow) => ({ items: await itemsOf(ctx, r.id), problem: open(r) ? (await requesterProblem(ctx, r)) ?? (r.status === 'ready' && withheldBy(await itemsOf(ctx, r.id)).has(ctx.user.id) ? 'You withheld records from this request, so another person must release it.' : null) : null, released_by_name: await personName(r.released_by) });

@@ -3,7 +3,7 @@ import { recordPath } from '../../platform/FieldValue';
 import { Typography } from 'antd';
 import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatSpan } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
 import { Facts, Status, type Tone } from '../../ui/Page';
 import { PickTag } from '../billing/shared';
@@ -37,14 +37,27 @@ export function sharedIssues(rows: Array<{ problems: Problem[] }>): Set<string> 
   const [first, ...rest] = rows; if (!first || !rest.length) return new Set();
   return new Set(first.problems.map(issueOf).filter((x) => rest.every((r) => r.problems.some((p) => issueOf(p) === x))));
 }
-/** The same fault in several columns is one line: “Missing: Referring Organization Name, Referring Individual Name”. */
-export function SharedIssues({ of }: { of: Set<string> }) {
-  if (!of.size) return null;
-  const by = new Map<string, string[]>(); for (const x of of) { const at = x.indexOf(': '); const said = (at > 0 ? x.slice(at + 2) : x).replace(/\.$/, ''); by.set(said, [...(by.get(said) ?? []), ...(at > 0 ? [x.slice(0, at).replace(/ \(MM\/DD\/YYYY\)$/, '')] : [])]); }
-  return <div className="exch-shared"><b>In every row</b><ul>{[...by].map(([said, labels]) => <li key={said}>{[said, labels.join(', ')].filter(Boolean).join(': ')}</li>)}</ul></div>;
+export interface FileIssue { row: number; member: string | null; column: string | null; column_id: string | null; level: 'error' | 'warning'; rule: string; message: string; page: number | string | null }
+export interface IssueGroup { key: string; level: 'error' | 'warning'; title: string; about: string; rows: number }
+const bare = (x: string) => x.replace(/ \(MM\/DD\/YYYY\)$/, ''); const short = (x: string) => x.replace(/\s*\([^)]*\)/g, '').replace(/^([^.]*)\..*$/s, '$1').trim();
+/** Every issue of a whole file as a few lines: the same fault in several columns, or worded for each person, is one, with the number of rows it stands in. */
+export function groupsOf(issues: FileIssue[]): IssueGroup[] {
+  const by = new Map<string, { level: IssueGroup['level']; rule: string; column: string; said: Set<string>; rows: Set<number> }>();
+  for (const i of issues) { const key = [i.level, i.rule, i.column ?? ''].join('|'); const g = by.get(key) ?? { level: i.level, rule: i.rule, column: bare(i.column ?? ''), said: new Set<string>(), rows: new Set<number>() }; g.said.add(short(i.message)); g.rows.add(i.row); by.set(key, g); }
+  const out = new Map<string, IssueGroup & { columns: string[] }>();
+  for (const [key, g] of by) {
+    const [first = ''] = g.said; const own = g.said.size > 1 || /^\d/.test(first) || first.length > 70;
+    // A message that differs from row to row is told by its column, or by the rule when it has none.
+    if (own) { const several = g.said.size > 1; out.set(key, { key, level: g.level, title: several && !/^\d/.test(first) || !g.column ? g.rule : g.column, about: several ? /^\d/.test(first) ? first.replace(/^\d+ (\w)/, (_, c: string) => c.toUpperCase()) : g.column : first.replace(/^\d+ (\w)/, (_, c: string) => c.toUpperCase()), rows: g.rows.size, columns: [] }); continue; }
+    const same = `${g.level}|${first}|${g.rows.size}`; const was = out.get(same);
+    if (was) was.columns.push(g.column); else out.set(same, { key: same, level: g.level, title: first === 'Missing' ? 'Missing values' : first, about: '', rows: g.rows.size, columns: g.column ? [g.column] : [] });
+  }
+  return [...out.values()].map(({ columns, ...g }) => ({ ...g, about: g.about || columns.join(', ') })).sort((a, b) => (a.level === b.level ? b.rows - a.rows : a.level === 'error' ? -1 : 1));
 }
+/** The issues of a list on screen, for `groupsOf`. */
+export const issuesIn = (rows: Array<{ row_index: number; member_label: string | null; problems: Problem[] }>): FileIssue[] => rows.flatMap((r) => r.problems.map((p) => ({ row: r.row_index, member: r.member_label, column: p.label ?? null, column_id: p.column ?? null, level: p.level as FileIssue['level'], rule: p.code, message: p.message, page: null })));
 export const isLastFor = (kind: FileKind) => ['ECM_RTF', 'OUTREACH', 'CS_RTF'].includes(kind);
-export const period = (from: string | null | undefined, to: string | null | undefined) => (from && to ? `${formatDate(from)} – ${formatDate(to)}` : from ? formatDate(from) : '');
+export const period = (from: string | null | undefined, to: string | null | undefined) => (from && to ? formatSpan(from, to) : from ? formatDate(from) : '');
 export const bytes = (n: number | null | undefined) => (n === null || n === undefined ? '' : n < 1024 ? `${n} bytes` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`);
 
 /** The public document a setting comes from. A setting nobody confirmed always says so beside it. */

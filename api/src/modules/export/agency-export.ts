@@ -35,6 +35,8 @@ import { exportMessages } from '../messaging/transfer.js';
 import { systemCtx } from '../workflow/store.js';
 import { fileBytes } from '../messaging/files.js';
 import { every, type Job } from '../../lib/jobs.js';
+import { limitsAbout } from '../compliance/limits.js';
+import { count } from '../../lib/words.js';
 
 registerDdl(
   `create table if not exists data_export (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, kind text not null, state text not null, parts text[] not null default '{}', group_id uuid, reason text, app_id uuid, options jsonb not null default '{}', requested_by text, requested_name text, requested_at timestamptz not null, decided_by text, decided_name text, decided_at timestamptz, decline_reason text, progress text, files jsonb not null default '[]', problem text, started_at timestamptz, finished_at timestamptz, expires_at timestamptz)`,
@@ -231,6 +233,11 @@ async function compare(ctx: Ctx, files: ExportFile[], inside?: Map<string, NonNu
   }
   return out;
 }
+/** Nobody who asked us not to share with the recipient is in an export for them. */
+async function refuseLimited(ctx: Ctx, row: ExportRow): Promise<void> {
+  const to = scopeOf(row).sent_to; if (!to) return; const kept = new Set((await limitsAbout(ctx.agency.id, { name: to.name })).filter((l) => !l.kinds.length || l.kinds.some((k) => ['general_medical', 'health_insurance'].includes(k))).map((l) => l.member_id)); if (!kept.size) return;
+  const n = (await memberIds(ctx, row)).filter((id) => kept.has(id)).length; if (n) throw conflict(n === 1 && scopeOf(row).member_id ? `This member asked us not to share with ${to.name}, and we agreed.` : `${count(n, 'member')} of this export asked us not to share with ${to.name}, and we agreed. Export a member group without them.`);
+}
 /** One entry in the disclosure log for each member of an export that somebody outside received (45 CFR 164.528). Goes on where it stopped. */
 async function logRecipients(row: ExportRow): Promise<void> {
   const s = scopeOf(row); if (!s.sent_to || !s.left_at) return; const ctx = await systemCtx(row.agency_id); const ids = [...await memberIds(ctx, row)].sort(); const [who] = await query<{ by: string }>(`select options ->> 'left_by' as by from data_export where id = $1`, [row.id]);
@@ -279,7 +286,7 @@ defineAction({
   name: 'export_member_record', title: 'Export one member’s health information', effect: 'final', permission: [HEALTH], description: 'Makes files with everything the agency holds about one member: records as CSV, documents and health records as FHIR. Records with a sensitive tag come in a file of their own for people approved to open them, and never for a recipient outside.',
   input: z.object({ member_id: z.uuid().describe('The member.'), reason: z.string().trim().min(5, 'Reason is required.').max(500).describe('Why it is needed.'), sent_to: SENT_TO.nullable().optional().describe('Whoever gets it outside the agency. Left out, it stays in the agency.') }),
   run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id);
+    await getRecord(ctx, 'member', i.member_id); await refuseLimited(ctx, { options: { member_id: i.member_id, sent_to: i.sent_to ?? undefined } } as unknown as ExportRow);
     const [r] = await query<ExportRow>(`insert into data_export (agency_id, kind, state, parts, reason, options, requested_by, requested_name, requested_at) values ($1,'agency','queued',$2,$3,$4,$5,$6,$7) returning *`, [ctx.agency.id, ['records', 'documents', 'health'], i.reason, optionsOf({ member_id: i.member_id, sent_to: i.sent_to ?? undefined }), ctx.user.id, ctx.user.name, now()]);
     await audit({ rows: 1, agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: i.member_id, summary: 'Exported the member’s health information', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { export_id: r!.id, state: r!.state };
   },
@@ -302,6 +309,7 @@ defineAction({
     if (i.from && i.to && i.to < i.from) throw fieldError('to', 'To: choose a day after the first one.'); await assertRecipients(ctx, i.recipient_ids);
     if (i.program_id) { const p = await getRecord(ctx, 'program', i.program_id); if (p.record_tag && !(await mayOpenTags(ctx, [String(p.record_tag)]))) throw fieldError('program_id', 'Program: you may not open this program’s records.'); }
     const options: Scope = { program_id: i.program_id ?? undefined, site_id: i.site_id ?? undefined, from: i.from ?? undefined, to: i.to ?? undefined, recipients: i.recipient_ids, sent_to: i.sent_to ?? undefined }; const some = Boolean(i.group_id || i.program_id || i.site_id || i.from || i.to); if (some && i.parts.every((p) => p === 'audit')) throw fieldError('parts', 'The audit log covers the whole agency. Choose other contents.');
+    await refuseLimited(ctx, { group_id: i.group_id ?? null, options } as unknown as ExportRow);
     const [r] = await query<ExportRow>(`insert into data_export (agency_id, kind, state, parts, group_id, reason, requested_by, requested_name, requested_at, options) values ($1,'agency','waiting',$2,$3,$4,$5,$6,$7,$8) returning *`, [ctx.agency.id, some ? i.parts.filter((p) => p !== 'audit') : i.parts, i.group_id ?? null, i.reason, ctx.user.id, ctx.user.name, now(), optionsOf(options)]); await note(ctx, r!.id, `Asked for a data export: ${r!.parts.map((p) => PARTS[p]).join(', ')}`, i.reason);
     const system = await systemCtx(ctx.agency.id); const officer = await officerFor(ctx.agency.id, [ctx.user.id]); if (officer) { await createTask(system, { subject: 'Approve or decline a data export', assignee_id: officer, due_date: null, source: 'Data export', source_key: `data_export:${r!.id}:decide`, priority: 'high' }); await notify(system, officer, `${ctx.user.name} asked for a data export`, 'Open it to approve or decline.', '/admin/data-export'); }
     return { export_id: r!.id, state: r!.state };
@@ -312,6 +320,7 @@ defineAction({
   run: async (ctx, i) => {
     if (!decides(ctx)) throw forbidden(); const r = await exportOf(ctx, i.export_id); if (r.state !== 'waiting') throw conflict('This export was already decided.'); if (r.requested_by === ctx.user.id) throw forbidden('Another person must approve an export you asked for.');
     if (r.kind === 'api' && (await query(`select 1 from api_key where id = $1 and created_by = $2`, [r.app_id, ctx.user.id])).length) throw forbidden('Another person must approve an extract for a key that you made.');
+    if (i.approve) await refuseLimited(await systemCtx(ctx.agency.id), r);
     await query(`update data_export set state = $2, decided_by = $3, decided_name = $4, decided_at = $5, decline_reason = $6 where id = $1`, [r.id, i.approve ? 'queued' : 'declined', ctx.user.id, ctx.user.name, now(), i.approve ? null : i.reason ?? null]); await note(ctx, r.id, i.approve ? 'Approved a data export' : 'Declined a data export', i.reason); await closeTask(await systemCtx(ctx.agency.id), `data_export:${r.id}:decide`); if (r.requested_by) await notify(ctx, r.requested_by, i.approve ? 'Your data export was approved' : 'Your data export was declined', i.approve ? 'We’ll notify you when it’s ready.' : 'Open it to see why.', '/admin/data-export'); return { state: i.approve ? 'queued' : 'declined' };
   },
 });

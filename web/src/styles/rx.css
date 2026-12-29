@@ -18,10 +18,11 @@
 .rx-when { display: grid; gap: var(--ss-4); min-width: 0; color: var(--ant-color-text-secondary); } .rx-when > .rx-date { flex: none; width: 100%; }
 @media (min-width: 601px) { :root .rx-access :is(th, td:first-child, td:first-child strong) { white-space: nowrap; } }
 @media (max-width: 600px) {
-  .rx-when { flex: 1 1 0; }
+  .rx-when { flex: 1 1 0; } .rx-when:has(> .ant-select) { flex: 1 0 100%; }
   /* What a prescriber still needs, one fact to a line: its name at the left, how it stands beside it; the button has the whole width. */
   .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='value'] { display: grid; grid-template-columns: var(--ss-cols-two-three); width: 100%; padding-block: var(--ss-4); }
   .rx-access td[data-place='value'] > * { justify-self: start; }
+  .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='value'] > * { margin-inline-start: 0; }
   .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='act'] { margin-top: var(--ss-12); }
   .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='act'], .rx-access td[data-place='act'] :is(.pg-line-do, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
 }

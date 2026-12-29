@@ -64,6 +64,7 @@ import { assertOffered } from '../setup/offered.js';
 import { assertWordingApproved, getTemplate } from './templates.js';
 import { dropEmptyOptional, emptyParts, emptySentence, renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
+import { helperLimitedSql } from '../compliance/limits.js';
 
 // ---------- Settings ----------
 
@@ -263,6 +264,7 @@ export async function signerProblem(ctx: Ctx, memberId: string | null, signer: {
   // Under a hold, only the child's court or county person can get past this, and helperProblem decides.
   if (member.safety_hold && !(authority.held && signer.kind === 'helper' && signer.role !== 'copy')) return 'This member has a safety hold. Only the member may sign.';
   if (authority.memberOnly) return authority.why;
+  if (signer.kind === 'helper' && signer.contact_id && (await query(`select 1 from o_member_contact h where h.agency_id = $1 and h.id = $2 and ${helperLimitedSql('h')}`, [ctx.agency.id, signer.contact_id])).length) return 'The member asked us not to share with this person, and we agreed. End that limit first.';
   if (signer.kind !== 'helper' || signer.role === 'copy') return null;
   const [helper] = await query<Parameters<typeof helperProblem>[0]>(`select may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where id = $1 and agency_id = $2 and member_id = $3 and deleted_at is null`, [signer.contact_id, ctx.agency.id, memberId]);
   if (!helper) return 'This helper is no longer on the member’s record.';

@@ -158,8 +158,6 @@
 .tk-cal-add:hover { color: var(--ant-color-primary-text); text-decoration: underline; }
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: var(--ss-cols-whole); }  /* own: the list and the open task stand side by side from 992 px */
 }
-.todo-due { display: grid; grid-template-columns: var(--ss-cols-fit-s); gap: 0 var(--ss-16); max-width: var(--ss-w-880); }
-.todo-due .ss-number { width: 100%; }
 .tk-detail { grid-template-columns: var(--ss-cols-one); }
 .tk-detail .pg-fold > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-copy-checks .ant-checkbox-wrapper { display: flex; margin-bottom: var(--ant-margin-xs); }

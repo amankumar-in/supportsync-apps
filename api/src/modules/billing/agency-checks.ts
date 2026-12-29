@@ -11,6 +11,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError } from './access.js';
 import { agencyPicklists } from '../../platform/engine.js';
 import { canDisclose } from '../clinical/consents.js';
+import { planLimit, planLimitWords } from '../compliance/limits.js';
 import { categoryOf } from '../health-exchange/sensitivity.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
 import {
@@ -58,12 +59,14 @@ async function privacy(ctx: Ctx, line: Row, note: Row | null, payerName: string 
 /** Everything these checks say about one charge, and its diagnosis codes that only people with access to restricted records may read. */
 export async function agencyFindings(ctx: Ctx, line: Row, o: { note: Row | null; payerName: string | null; diagnoses: string[] }): Promise<{ findings: ExtraFinding[]; restricted: string[]; tags: string[] }> {
   const day = today(ctx); const date = String(isoDate(line.service_date));
-  const [rules, holds, [member], hidden] = await Promise.all([publishedRules(ctx), loadHolds(ctx), rows(ctx, 'member', 't.id = $2', [line.member_id], 'limit 1'), privacy(ctx, line, o.note, o.payerName, o.diagnoses)]);
+  const [rules, holds, [member], hidden, limit] = await Promise.all([publishedRules(ctx), loadHolds(ctx), rows(ctx, 'member', 't.id = $2', [line.member_id], 'limit 1'), privacy(ctx, line, o.note, o.payerName, o.diagnoses),
+    line.payer_id && line.member_id ? planLimit(ctx.agency.id, String(line.member_id), String(line.payer_id), { from: date }) : null]);
   return {
     restricted: hidden.restricted, tags: hidden.tags,
     findings: [
       ...groupHoldFindings(holds, { payer: line.payer_id ?? null, program: line.program_id ?? null, staff: line.rendering_user_id ?? null, member: line.member_id ?? null, code: line.service_code ?? line.revenue_code ?? null }, day),
-      ...await placeCheck(ctx, line, member, o.payerName), ...hidden.findings, ...ruleFindings(rules.filter((r) => r.applies.includes('charge')), ruleFactsOf(line, day, member?.date_of_birth), date),
+      ...await placeCheck(ctx, line, member, o.payerName), ...hidden.findings,
+      ...(limit ? [{ code: 'sharing_limit', level: 'hold' as const, reason: 'sharing_limit', owner: RULE_OWNERS.privacy, message: `${planLimitWords(limit)} Bill the member instead, or end the limit if the member changed their mind.` }] : []), ...ruleFindings(rules.filter((r) => r.applies.includes('charge')), ruleFactsOf(line, day, member?.date_of_birth), date),
       ...homelessFinding(HOMELESS.includes(String(member?.housing_status ?? '')) || member?.no_fixed_address === true, o.diagnoses), ...memberFitFindings(o.diagnoses, (member?.sex_at_birth as string) ?? null, ageOn(isoDate(member?.date_of_birth), date)),
     ],
   };

@@ -1,7 +1,8 @@
 // Admin › Assistant: each AI feature on or off and for which health plans, for whom, how much, and what it did. Precedent: Microsoft 365 admin center, Copilot settings and usage.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Descriptions, Form, InputNumber, Modal, Progress, Select, Switch, Tabs, Tag } from 'antd';
+import { App, Button, Checkbox, Descriptions, Form, InputNumber, Modal, Progress, Select, Switch, Tag } from 'antd';
 import { useState } from 'react';
+import { PartTabs } from '../../platform/Views';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -9,6 +10,7 @@ import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { LeftOut } from '../../platform/LeftOut';
 import { searchBox } from '../../ui/Choose';
+import { useSize } from '../../ui/size';
 import { Head, Notice, Page, Section, Status } from '../../ui/Page';
 import { useAiSettings } from '../ai/WriteWithAi';
 import { act } from '../cards/data';
@@ -27,7 +29,7 @@ const STEP: Record<string, { label: string; color?: string }> = { done: { label:
 export function AssistantAdminPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const setup = can('setup.agency'); const log = can('audit.view'); const tab = params.get('tab') === 'activity' && log ? 'activity' : setup ? 'settings' : 'activity';
   const items = [...(setup ? [{ key: 'settings', label: 'Settings', children: <SettingsTab /> }] : []), ...(log ? [{ key: 'activity', label: 'Activity', children: <ActivityTab /> }] : [])];
-  return <Page><Head title="Assistant" /><Tabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></Page>;
+  return <Page cards parts><Head title="Assistant" /><PartTabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></Page>;
 }
 
 function SettingsTab() {
@@ -37,19 +39,18 @@ function SettingsTab() {
   const s = data.settings; const share = Math.min(100, Math.round((data.used / s.monthly_tokens) * 100)); const cell = (c: string) => data.cells.find((x) => x.value === c)?.label ?? c;
   const save = async (v: { on: boolean; roles: string[]; millions: number }) => { setBusy(true); try { await act('save_assistant_settings', { on: v.on, roles_off: data.roles.map((r) => r.key).filter((k) => !v.roles.includes(k)), monthly_tokens: Math.round(v.millions * 1_000_000) }); await client.invalidateQueries({ queryKey: ['assistant'] }); message.success('Assistant settings saved'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   return (
-    <div className="as-admin">
+    <>
       {data.problem && s.on && <Notice of={[{ tone: 'warn', title: data.problem }]} />}
       <Section title="Use">
-        <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: s.on, roles: data.roles.map((r) => r.key).filter((k) => !s.roles_off.includes(k)), millions: s.monthly_tokens / 1_000_000 }}>
+        <Form form={form} layout="vertical" className="pg-asks" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: s.on, roles: data.roles.map((r) => r.key).filter((k) => !s.roles_off.includes(k)), millions: s.monthly_tokens / 1_000_000 }}>
           <Form.Item name="on" label="All AI features" valuePropName="checked" extra="When off, messages from members are checked for danger by their words only. Hints without clear words are not found. Such a message says “Not read for danger by AI” in the inbox until someone opens it."><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
           <Form.Item name="roles" label="Roles that can use them"><Checkbox.Group className="as-roles" options={data.roles.map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>
-          <Form.Item name="millions" label="Monthly limit" rules={[{ required: true, message: 'Monthly limit is required.' }]} extra="Prepared drafts stop at 90% of the limit, writing with AI at 95%, everything else at 100%."><InputNumber min={1} max={5000} precision={0} suffix="million tokens" className="as-limit" /></Form.Item>
-          <p className="ss-quiet">Used this month: {millions(data.used)} tokens</p><Progress percent={share} status={share >= 80 ? 'exception' : 'normal'} size="small" aria-label="Share of the monthly limit used" />
-          <Button type="primary" htmlType="submit" loading={busy} className="ss-gap-top">Save</Button>
+          <Form.Item name="millions" label="Monthly limit" rules={[{ required: true, message: 'Monthly limit is required.' }]} extra={<>Prepared drafts stop at 90% of the limit, writing with AI at 95%, everything else at 100%.<span className="as-used">{millions(data.used)} tokens used this month<Progress percent={share} status={share >= 80 ? 'exception' : 'normal'} size="small" aria-label="Share of the monthly limit used" /></span></>}><InputNumber min={1} max={5000} precision={0} suffix="million tokens" className="as-limit" /></Form.Item>
+          <div className="pg-asks-end"><Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
         </Form>
       </Section>
       <Section title="AI features">
-        <DataTable<Feature> cards={['State', 'Off for']} opens={{ run: setOpen }} rowKey="key" dataSource={data.features} pagination={false} scroll={{ x: 'max-content' }} columns={[
+        <DataTable<Feature> className="pg-rows" cards={['State', 'Off for']} opens={{ run: setOpen }} rowKey="key" dataSource={data.features} pagination={false} scroll={{ x: 'max-content' }} columns={[
           { title: 'Feature', render: (_, f) => <strong>{f.name}</strong> }, { title: 'State', render: (_, f) => (f.paused ? <Status tone="warn">Paused by SupportSync</Status> : <Status tone={f.on && s.on ? 'good' : 'none'}>{f.on && s.on ? 'On' : 'Off'}</Status>) },
           ...(data.features.some((f) => f.off_cells.length + f.paused_cells.length) ? [{ title: 'Off for', render: (_: unknown, f: Feature) => [...new Set([...f.off_cells, ...f.paused_cells])].map(cell).join('; ') }] : []), { title: 'Requests this month', align: 'right', render: (_, f) => f.requests || '' }, { title: 'Tokens', align: 'right', render: (_, f) => (f.tokens ? millions(f.tokens) : '') }]} />
       </Section>
@@ -59,8 +60,8 @@ function SettingsTab() {
         {!data.provider.approvedForMemberData && <p className="ss-quiet">Without an agreement, the assistant works only for agencies that hold fictional records.</p>}
         <p className="ss-quiet">Social Security numbers are never sent. Restricted records are sent only for tags where the privacy officer allows AI.</p>
       </Section>
-      {data.people.length > 0 && <Section title="Use this month by staff"><DataTable opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Section>}
-    </div>
+      {data.people.length > 0 && <Section title="Use this month by staff"><DataTable className="pg-rows" opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Section>}
+    </>
   );
 }
 
@@ -83,19 +84,22 @@ function FeatureDialog({ f, cells, onClose }: { f: Feature; cells: Setup['cells'
   );
 }
 
+/** A request that failed made no draft that anybody could decide on. */
+const draft = (r: Run) => (r.outcome === 'failed' ? '' : r.draft?.status ?? '');
+const changes = (r: Run) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length;
 function ActivityTab() {
-  const [page, setPage] = useState(1); const [days, setDays] = useState(30); const [user, setUser] = useState<string | null>(null);
+  const [page, setPage] = useState(1); const [days, setDays] = useState(30); const [user, setUser] = useState<string | null>(null); const phone = useSize() === 'phone';
   const { data, error, refetch, isPending } = useQuery({ queryKey: ['assistant', 'activity', page, days, user], queryFn: () => act<{ runs: Run[]; total: number }>('get_assistant_activity', { page, days, user_id: user }) });
-  if (error) return <LoadError error={error} onRetry={() => void refetch()} />;
+  if (error) return <LoadError error={error} onRetry={() => void refetch()} />; const runs = data?.runs ?? [];
   return (
     <>
-      <div className="as-filters l-flex l-wrap l-g8 l-mb12"><UserInput value={user ?? undefined} onChange={(v) => { setUser((v as string) ?? null); setPage(1); }} placeholder="Staff" /><Select value={days} aria-label="Period" onChange={(v) => { setDays(v); setPage(1); }} options={[{ value: 7, label: 'Last 7 days' }, { value: 30, label: 'Last 30 days' }, { value: 90, label: 'Last 90 days' }, { value: 365, label: 'Last year' }]} /></div>
-      <DataTable<Run>
-        cards={['Time', 'Used for', 'Member', 'Result']} opens={null} rowKey="id" size="middle" loading={isPending} dataSource={data?.runs ?? []} locale={{ emptyText: 'No assistant activity' }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+      <section className="pg-sheet"><div className="ss-list-toolbar as-who"><UserInput value={user ?? undefined} onChange={(v) => { setUser((v as string) ?? null); setPage(1); }} placeholder="Staff" /><Select value={days} aria-label="Period" onChange={(v) => { setDays(v); setPage(1); }} options={[{ value: 7, label: 'Last 7 days' }, { value: 30, label: 'Last 30 days' }, { value: 90, label: 'Last 90 days' }, { value: 365, label: 'Last year' }]} /></div>
+      <DataTable<Run> className="pg-rows"
+        cards={['Member', 'Result']} opens={null} rowKey="id" size="middle" loading={isPending} dataSource={runs} locale={{ emptyText: 'No assistant activity' }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
         expandable={{ expandedRowRender: (r) => <Details r={r} /> }}
-        columns={[{ title: 'Staff', render: (_, r) => <strong>{r.person ?? 'Former user'}</strong> }, { title: 'Role', render: (_, r) => r.role ?? '' }, { title: 'Time', render: (_, r) => formatDateTime(r.started_at) }, { title: 'Used for', dataIndex: 'used_for' }, { title: 'Member', render: (_, r) => (r.restricted ? 'Restricted' : r.member ? <Link to={`/o/member/${r.member.id}`}>{r.member.name}</Link> : r.members ? `${r.members} members` : '') }, { title: 'Result', render: (_, r) => <Status tone={ENDED[r.outcome]?.tone ?? 'none'}>{ENDED[r.outcome]?.label ?? r.outcome}</Status> }, { title: 'Draft', render: (_, r) => r.draft?.status ?? '' }, { title: 'Changes', align: 'right', render: (_, r) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length || '' }]}
+        columns={[{ title: 'Staff', render: (_, r) => <><strong>{r.person ?? 'Former user'}</strong>{phone && <small className="l-quiet l-block">{r.used_for} · {formatDateTime(r.started_at)}</small>}</> }, ...(phone ? [] : [{ title: 'Role', render: (_: unknown, r: Run) => r.role ?? '' }, { title: 'Time', render: (_: unknown, r: Run) => formatDateTime(r.started_at) }, { title: 'Used for', dataIndex: 'used_for' }]), { title: 'Member', render: (_, r) => (r.restricted ? 'Restricted' : r.member ? <Link to={`/o/member/${r.member.id}`}>{r.member.name}</Link> : r.members ? `${r.members} members` : '') }, { title: 'Result', render: (_, r) => <Status tone={ENDED[r.outcome]?.tone ?? 'none'}>{ENDED[r.outcome]?.label ?? r.outcome}</Status> }, ...(runs.some(draft) ? [{ title: 'Draft', render: (_: unknown, r: Run) => draft(r) }] : []), ...(runs.some(changes) ? [{ title: 'Changes', align: 'right' as const, render: (_: unknown, r: Run) => changes(r) || '' }] : [])]}
       />
-      <LeftOut what="Requests about members you can’t open aren’t shown." />
+      <LeftOut what="Requests about members you can’t open aren’t shown." /></section>
     </>
   );
 }
@@ -105,8 +109,8 @@ function Details({ r }: { r: Run }) {
       <Descriptions column={{ xs: 1, md: 2 }} size="small" items={[
         ...(r.cells.length ? [{ key: 'c', label: 'Health plan and program', children: r.cells.map((c) => `${c.plan}, ${c.program}`).join('; ') }] : []), ...(r.draft?.by ? [{ key: 'd', label: 'Draft', children: `${r.draft.status}, ${r.draft.by}` }] : []),
         { key: 'm', label: 'Model', children: r.model ?? 'Not recorded' }, { key: 'v', label: 'Version', children: r.config ?? 'Not recorded' }, ...(r.knowledge ? [{ key: 'k', label: 'Guidance library of', children: formatDate(r.knowledge) }] : [])]} />
-      {r.sources.length > 0 && <ul className="as-steps l-list l-grid l-g6 ss-gap-top">{r.sources.map((s, i) => <li key={i}><span>{s.title}{s.page ? `, p. ${s.page}` : ''}</span><Tag>{s.cited ? 'Cited' : 'Read'}</Tag></li>)}</ul>}
-      {r.steps.length > 0 && <ul className="as-steps l-list l-grid l-g6 ss-gap-top">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul>}
+      {r.sources.length > 0 && <ul className="l-list l-grid l-g6 ss-gap-top">{r.sources.map((s, i) => <li key={i}><span>{s.title}{s.page ? `, p. ${s.page}` : ''}</span><Tag>{s.cited ? 'Cited' : 'Read'}</Tag></li>)}</ul>}
+      {r.steps.length > 0 && <ul className="l-list l-grid l-g6 ss-gap-top">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul>}
     </>
   );
 }

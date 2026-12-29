@@ -30,7 +30,7 @@ function Card({ step, index, total }: { step: StepDef; index: number; total: num
   const shift = (by: number) => { const target = inPhase[index + by]; if (target) void editor.saveBody(moveStep(body, step.key, step.phase, by < 0 ? target.key : inPhase[index + 2]?.key ?? null)); };
   return (
     <li ref={dropRef} className={isOver ? 'is-over' : undefined}>
-      <div ref={dragRef} className={`wfb-card${isDragging ? ' is-dragged' : ''}`}>
+      <div ref={dragRef} className={`wfb-item${isDragging ? ' is-dragged' : ''}`}>
         <button type="button" {...listeners} onClick={() => editor.openStep(step.key)}><b>{step.title}</b><span>{[KIND_WORDS[step.kind], who, first && 'First step'].filter(Boolean).join(' · ')}</span>{!step.source.confirmed && <Status tone="warn">Not confirmed</Status>}</button>
         {!readOnly && <Dropdown trigger={['click']} menu={{ items: [
           { key: 'up', label: 'Move up', disabled: index === 0, onClick: () => shift(-1) }, { key: 'down', label: 'Move down', disabled: index >= total - 1, onClick: () => shift(1) },

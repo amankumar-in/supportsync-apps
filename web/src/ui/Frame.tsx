@@ -210,7 +210,7 @@ function PlaceTabs({ menu }: { menu: Menu }) {
 function Whereabouts({ menu }: { menu: Menu }) {
   const area = menu.areas.find((a) => a.key === menu.area);
   if (!area) return null;
-  return <span className="fr-where"><span>{area.label}</span></span>;
+  return <span className={`fr-where${area.label.length > 18 ? ' is-long' : ''}`}><span>{area.label}</span></span>;
 }
 
 export interface FrameProps {

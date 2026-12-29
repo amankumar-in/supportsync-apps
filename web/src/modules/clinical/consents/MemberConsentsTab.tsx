@@ -26,6 +26,7 @@ import { ConsentDetail } from './ConsentDetail';
 import { EndDialog, RevokeDialog } from './ConsentDialogs';
 import { ConsentWizard } from './ConsentWizard';
 import { PERMISSION_LABEL, useConsentPanel, type ConsentPanel, type ConsentRow } from './data';
+import { Limits, NewLimit } from './Limits';
 import { DisclosureLog, NewDisclosureDrawer, type DisclosurePreset } from './DisclosureLog';
 import { MissingPapers, unsigned, WaitingPapers } from './MissingPapers';
 import { ShareCheckTool } from './ShareCheck';
@@ -64,7 +65,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
   const [asking, stopAsking, askNow] = useAsked('consent');
   const [wizard, setWizard] = useState<{ type: string | null } | null>(null); const [sending, setSending] = useState<{ type: string | null } | null>(null); const [withdrawing, setWithdrawing] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null); const [revoking, setRevoking] = useState<ConsentRow | null>(null); const [ending, setEnding] = useState<ConsentRow | null>(null); const [pair, setPair] = useState<Pair | null>(null);
-  const [copying, setCopying] = useState<ConsentRow | null>(null); const [checking, setChecking] = useState(false); const [disclosure, setDisclosure] = useState<DisclosurePreset | null | false>(false); const [older, setOlder] = useState(false);
+  const [copying, setCopying] = useState<ConsentRow | null>(null); const [checking, setChecking] = useState(false); const [limiting, setLimiting] = useState(false); const [disclosure, setDisclosure] = useState<DisclosurePreset | null | false>(false); const [older, setOlder] = useState(false);
   const waiting = options?.waiting ?? []; const asked = new Set((options?.forms ?? []).filter((f) => f.waiting).flatMap((f) => f.types)); const missing = unsigned(panel, options?.forms ?? []); 
   /** What one press can send: the forms the agency's program expects, that are ready to be sent. The window opens with exactly these ticked. */
   const sendable = (options?.forms ?? []).filter((f) => f.expected && !f.on_file && !f.waiting && ready(f));
@@ -93,6 +94,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
         <MoreActions label="More actions for documents" items={[
           ...(canCreate && band ? [{ key: 'ask', label: 'Ask for another signature', onClick: askNow }] : []),
           ...(canCreate && canSend ? [{ key: 'paper', label: 'Record a signed paper', onClick: () => setWizard({ type: null }) }] : []), { key: 'check', label: 'Check what may be shared', onClick: () => setChecking(true) },
+          ...(can('records_request.create') ? [{ key: 'limit', label: 'Record a request to limit sharing', onClick: () => setLimiting(true) }] : []),
           ...(can('disclosure.create') ? [{ key: 'log', label: 'Log a disclosure', onClick: () => setDisclosure(null) }] : []),
           ...(canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && isLive(c)) ? [{ key: 'withdraw', label: 'Record that the member wants paper', onClick: () => setWithdrawing(true) }] : []),
         ]} />
@@ -110,6 +112,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
       {(panel.medications ?? []).length > 0 && <Panel title="Medication authorizations" count={panel.medications!.length}><Medications rows={panel.medications!} /></Panel>}
 
       <Panel className="mpp-rows" title="What may be shared" extra={<Button type="link" onClick={() => setChecking(true)}>Check before you share</Button>}>
+        <Limits limits={panel.limits} />
         {ascmi?.choices ? <p className="mpp-intro">What {called} said on the <Term of="ascmi" /> form, signed {formatDate(ascmi.signed_on)}:</p> : <p className="mpp-intro">{kept ? panel.ascmi.message : <>Without an <Term of="ascmi" /> form or a <Term of="release">release of information</Term>, ask first what the law allows: press Check before you share.</>}</p>}
         {ascmi?.choices && <Rows label="Answers on the ASCMI form" items={Object.entries(ascmi.choices).map(([k, v]) => ({ key: k, title: PERMISSION_LABEL[k] ?? k, end: <PermissionAnswer value={panel.ascmi.status === 'revoked' ? 'No (revoked)' : isLive(ascmi) ? v : `${v}, not in effect`} /> }))} />}
         <Rows label="Sharing" items={[
@@ -131,6 +134,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
       <RevokeDialog consent={revoking} onClose={() => setRevoking(null)} />
       <EndDialog consent={ending} onClose={() => setEnding(null)} />
       {pair && <PairDialog memberId={id} pair={pair} onClose={() => setPair(null)} />}
+      {limiting && <NewLimit memberId={id} memberName={panel.member.name} onClose={() => setLimiting(false)} />}
       {copying && <ShareDialog target={{ type: 'file', id: copying.document_id!, name: `${nameOf(copying.type)}, signed copy` }} onClose={() => setCopying(null)} />}
       <NewDisclosureDrawer open={disclosure !== false} onClose={() => setDisclosure(false)} memberId={id} preset={disclosure || null} />
     </div>

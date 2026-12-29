@@ -5,7 +5,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Facts, MoreActions, Notice, Section, Status, type Tone } from '../../ui/Page';
+import { Facts, MoreActions, Nothing, Notice, Section, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Ask } from '../programs/Ask';
 import { errorText } from '../visits/Ask';
@@ -18,17 +18,17 @@ const stateOf = (k: ApiKey): [string, Tone] => (k.state === 'waiting' ? ['Waitin
 /** “12 record types, 3 can be changed”: what a key reaches, in the list. */
 export const reachWords = (s: Scopes): string => { const all = Object.values(s.records); const write = all.filter((r) => r === 'write').length; return [`${all.length} ${all.length === 1 ? 'record type' : 'record types'}`, write ? `${write === all.length ? 'all' : write} can be changed` : 'read only'].join(', '); };
 
-export function Keys({ api, loading, open, onOpen, onSecret }: { api: Api | undefined; loading: boolean; open: string | null; onOpen: (id: string | null) => void; onSecret: (s: Shown) => void }) {
+export function Keys({ api, loading, open, onOpen, onAdd, onSecret }: { api: Api | undefined; loading: boolean; open: string | null; onOpen: (id: string | null) => void; onAdd?: () => void; onSecret: (s: Shown) => void }) {
   const [old, setOld] = useState(false); const all = api?.keys ?? []; const gone = all.filter((k) => ['ended', 'declined'].includes(k.state)); const rows = old ? gone : all.filter((k) => !gone.includes(k)); const mine = all.filter((k) => k.may_decide); const k = all.find((x) => x.id === open);
   return (
     <>
       <Notice of={mine.length ? [{ tone: 'warn', title: mine.length === 1 ? `“${mine[0]!.name}” waits for your approval` : `${mine.length} keys wait for your approval`, action: <Button onClick={() => onOpen(mine[0]!.id)}>Review</Button> }] : []} />
-      {gone.length > 0 && <div className="ss-gap-bottom"><Choose view label="Which keys" value={old ? 'old' : 'now'} onChange={(v) => setOld(v === 'old')} options={[{ value: 'now', label: 'In use' }, { value: 'old', label: 'Ended' }]} /></div>}
-      <DataTable<ApiKey> rowKey="id" loading={loading} dataSource={rows} pagination={false} opens={{ run: (x) => onOpen(x.id) }} cards={['Status', 'Access', 'Last used']} locale={{ emptyText: old ? 'No ended keys' : 'No API keys' }}
+      <section className="pg-sheet">{gone.length > 0 && <div className="ss-list-toolbar"><Choose view label="Which keys" value={old ? 'old' : 'now'} onChange={(v) => setOld(v === 'old')} options={[{ value: 'now', label: 'In use' }, { value: 'old', label: 'Ended' }]} /></div>}
+      <DataTable<ApiKey> className="pg-rows" rowKey="id" loading={loading} dataSource={rows} pagination={false} opens={{ run: (x) => onOpen(x.id) }} cards={['Status', 'Access', 'Last used']} locale={{ emptyText: old ? 'No ended keys' : <Nothing sign="lock" title="No API keys" action={onAdd && <Button onClick={onAdd}>Create key</Button>}>A key lets another system read or change records of this agency.</Nothing> }}
         columns={[
           { title: 'Name', key: 'name', render: (_, x) => <><b>{x.name}</b><div className="dv-small l-quiet l-small l-any">{x.purpose}</div></> }, { title: 'Run by', key: 'by', width: 190, render: (_, x) => x.organization ?? 'Your agency' }, { title: 'Access', key: 'access', width: 230, render: (_, x) => reachWords(x.scopes) },
           { title: 'Status', key: 'state', width: 180, render: (_, x) => <><Status tone={stateOf(x)[1]}>{stateOf(x)[0]}</Status>{x.asked && x.state === 'active' && <div className="dv-small l-quiet l-small l-any">More access asked for</div>}</> }, { title: 'Last used', key: 'used', width: 180, render: (_, x) => (x.last_used_at ? formatDateTime(x.last_used_at) : 'Never') }, { title: 'Expires', key: 'ends', width: 130, render: (_, x) => formatDate(x.expires_on) },
-        ]} />
+        ]} /></section>
       {k && api && <KeyDrawer api={api} k={k} onClose={() => onOpen(null)} onSecret={onSecret} />}
     </>
   );
@@ -37,7 +37,7 @@ export function Keys({ api, loading, open, onOpen, onSecret }: { api: Api | unde
 function Reaches({ scopes, before, types }: { scopes: Scopes; before?: Scopes; types: RecordType[] }) {
   const rows = types.filter((t) => scopes.records[t.key]); const fresh = (t: RecordType) => before && before.records[t.key] !== scopes.records[t.key];
   const extra = [scopes.load && 'Can load many records in one job', scopes.extract && 'Can request complete extracts', scopes.amounts && 'Can see rates and billed amounts'].filter(Boolean) as string[];
-  return <><DataTable<RecordType> rowKey="key" opens={null} dataSource={rows} pagination={rows.length > 12 ? { pageSize: 12 } : false} cards={['Access']} columns={[{ title: 'Record type', key: 'n', render: (_, t) => <><b>{t.plural}</b>{fresh(t) && <> <Status tone="warn">New</Status></>}{t.member && <div className="dv-small l-quiet l-small l-any">About members</div>}</> }, { title: 'Access', key: 'a', width: 170, render: (_, t) => (scopes.records[t.key] === 'write' ? 'Read and change' : 'Read') }]} />
+  return <><DataTable<RecordType> className="pg-rows" rowKey="key" opens={null} dataSource={rows} pagination={rows.length > 12 ? { pageSize: 12 } : false} cards={['Access']} columns={[{ title: 'Record type', key: 'n', render: (_, t) => <><b>{t.plural}</b>{fresh(t) && <> <Status tone="warn">New</Status></>}{t.member && <div className="dv-small l-quiet l-small l-any">About members</div>}</> }, { title: 'Access', key: 'a', width: 170, render: (_, t) => (scopes.records[t.key] === 'write' ? 'Read and change' : 'Read') }]} />
     {extra.length > 0 && <ul className="dv-list">{extra.map((x) => <li key={x}>{x}</li>)}</ul>}</>;
 }
 

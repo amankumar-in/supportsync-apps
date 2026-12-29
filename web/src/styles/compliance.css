@@ -122,5 +122,11 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-page .ss-short.ss-stack tbody > tr > td[data-place='under'] a { color: inherit; text-decoration: none; }
 .cp-page .ss-short.ss-stack tbody > tr > td[data-place='first'].ss-has-card-title a.ss-row-link { font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 /* A word at the right of a part ends where the button above it does. */
-.cp-page .cp-flat.ant-btn { padding-inline: 0; } /* own: a word button at the right of a part ends where the button above it does */
+.cp-page .cp-flat.ant-btn, .cp-page .pg-nothing .ant-btn-link { padding-inline: 0; } /* own: a word button at the right of a part ends where the button above it does */
 .cp-page .ss-short.ss-stack tbody > tr > td[data-place='first'].ss-has-card-title a.ss-row-link .ss-cell-text { font-size: inherit; color: inherit; }
+table.cp-figures { width: 100%; border-collapse: collapse; }
+.cp-figures :is(th, td) { padding: var(--ss-8) 0 var(--ss-8) var(--ss-8); border-bottom: 1px solid var(--ss-line); text-align: right; vertical-align: bottom; font-variant-numeric: tabular-nums; }
+.cp-figures thead th { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
+.cp-figures :is(th, td):first-child { padding-inline-start: 0; text-align: left; }
+.cp-figures tbody th { font-weight: var(--ss-weight-plain); }
+.cp-figures tbody tr:first-child :is(th, td) { font-weight: var(--ss-weight-strong); }

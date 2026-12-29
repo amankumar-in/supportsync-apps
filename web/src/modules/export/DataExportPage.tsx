@@ -8,7 +8,8 @@ import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, UserInput } from '../../platform/FieldInput';
-import { Facts, Head, Page, Status, type Tone } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
+import { Facts, Head, MoreActions, Nothing, Page, Status, type Tone } from '../../ui/Page';
 import { LoadError } from '../clinical/shared';
 import { fetchBytes, formatBytes, saveBytes } from '../documents/api';
 import { Ask } from '../programs/Ask';
@@ -26,10 +27,10 @@ export function DataExportPage() {
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   const contents = (r: ExportRow) => (r.kind === 'api' ? 'Extract through the API' : r.kind === 'bulk' ? `Bulk health records, ${r.app_name ?? 'connected system'}` : r.parts.map((p) => data?.parts.find((x) => x.value === p)?.label ?? p).join(', ')); const row = data?.exports.find((x) => x.id === open);
   return (
-    <Page>
-      <Head title="Data export" tab="Data export" actions={<><Button href="/export-format" target="_blank" rel="noopener">File format</Button>{data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}</>} />
+    <Page cards parts>
+      <Head title="Data export" tab="Data export" actions={<><MoreActions items={[]}><Button href="/export-format" target="_blank" rel="noopener">File format</Button></MoreActions>{data?.can_ask && data.exports.length > 0 && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsking(true)}>New export</Button>}</>} />
       <AgreementEnd />
-      <DataTable<ExportRow> rowKey="id" loading={isLoading} dataSource={data?.exports ?? []} opens={{ run: (r) => setOpen(r.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No data exports' }} cards={['members', 'state']} columns={[
+      <DataTable<ExportRow> className="pg-rows" rowKey="id" loading={isLoading} dataSource={data?.exports ?? []} opens={{ run: (r) => setOpen(r.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="download" title="No data exports" action={data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}>Members’ records, documents or the audit trail as files. A second person approves each export.</Nothing> }} cards={['members', 'state']} columns={[
         { title: 'Contents', key: 'contents', render: (_, r) => <strong>{contents(r)}</strong> }, { title: 'Members', key: 'members', render: (_, r) => r.audience ?? 'All' }, { title: 'Requested by', key: 'by', render: (_, r) => r.requested_name ?? r.app_name }, { title: 'Requested', key: 'at', render: (_, r) => formatDateTime(r.requested_at) },
         { title: 'Status', key: 'state', render: (_, r) => <><Status tone={STATE[r.state][1]}>{STATE[r.state][0]}</Status>{r.state === 'running' && r.progress}</> },
       ]} />
@@ -83,7 +84,7 @@ function ExportDialog({ row: r, title, onClose }: { row: ExportRow; title: strin
       {r.problem && <Alert type="error" showIcon title={r.problem} />}
       {checked && <Alert className="ss-gap-bottom" type={checked.problems.length ? 'error' : 'success'} showIcon title={checked.problems.length ? 'Some files differ' : `All ${checked.files} files match their fingerprints and format ${checked.format}`} description={checked.problems.length ? <ul className="de-list">{checked.problems.map((p) => <li key={p}>{p}</li>)}</ul> : undefined} />}
       {r.can_decide && <Form layout="vertical"><Form.Item label="Reason for declining (optional)"><Input.TextArea rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>}
-      {r.state === 'ready' && r.kind === 'agency' && <DataTable size="small" rowKey="name" dataSource={r.files ?? []} opens={null} pagination={false} columns={[{ title: 'File', render: (_, f) => <><strong>{f.name}</strong><br /><Typography.Text type="secondary">{f.type}</Typography.Text></> }, { title: 'Entries', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, f) => formatBytes(f.size) }, { title: '', key: 'd', render: (_, f) => <Button size="small" onClick={() => setFile(f.name)}>Download</Button> }]} />}
+      {r.state === 'ready' && r.kind === 'agency' && <DataTable className="pg-rows" size="small" rowKey="name" dataSource={r.files ?? []} opens={null} pagination={false} columns={[{ title: 'File', render: (_, f) => <><strong>{f.name}</strong><br /><Typography.Text type="secondary">{f.type}</Typography.Text></> }, { title: 'Entries', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, f) => formatBytes(f.size) }, { title: '', key: 'd', render: (_, f) => <Button size="small" onClick={() => setFile(f.name)}>Download</Button> }]} />}
       {file && (
         <Ask title={`Download ${file}`} ok="Download" done="File downloaded" onClose={() => setFile(null)} run={async (v) => { const f = await fetchBytes(`/api/data-exports/${r.id}/files/${encodeURIComponent(file)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: v.password }) }); saveBytes(f.data, f.type, f.name); }}>
           <Form.Item name="password" label="Password to open the file" extra="We do not keep it. Tell the recipient the password by phone, not in the same email as the file." rules={[{ required: true, min: 12, message: 'Use at least 12 characters.' }]}><Input.Password autoComplete="new-password" maxLength={128} /></Form.Item>

@@ -73,8 +73,8 @@ function Due({ data, options, open }: { data: Overview; options: Options; open: 
   return <>
     <Notice of={[!data.calendar.length && !options.profiles.some((p) => p.payer_id) && { tone: 'info', title: 'No health plan has a file setup', action: options.can.createSetup && <Button size="small" onClick={() => void navigate(paths.setup)}>Set up files</Button> }]} />
     <div className="ss-list-toolbar">
-      <Select aria-label="Status" value={show} onChange={(v) => set('show', v === 'all' ? v : null)} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} />
-      <FilterFold active={[payer, kind].filter(Boolean).length}>
+      <FilterFold active={[payer, kind, show === 'all'].filter(Boolean).length}>
+        <Select aria-label="Status" value={show} onChange={(v) => set('show', v === 'all' ? v : null)} options={[{ value: 'open', label: 'Open files' }, { value: 'all', label: 'All files' }]} />
         {plans.length > 1 && <Select allowClear aria-label="Health plan" placeholder="Health plan" value={payer ?? undefined} onChange={(v) => set('payer', v)} showSearch={searchBox(plans.length)} options={plans.map(([value, label]) => ({ value, label }))} />}
         <Select allowClear aria-label="File type" placeholder="File type" value={kind ?? undefined} onChange={(v) => set('kind', v)} options={options.files.map((f) => ({ value: f.id, label: f.name }))} />
       </FilterFold>
@@ -85,7 +85,7 @@ function Due({ data, options, open }: { data: Overview; options: Options; open: 
       columns={[
         { title: 'File', key: 'f', render: (_, i) => <><b>{i.kindName}</b><span className="bl-under">{i.direction === 'inbound' ? 'From the plan' : 'To the plan'}{i.file ? `, ${i.file.number}` : ''}</span></> },
         { title: 'Health plan', key: 'p', render: (_, i) => i.payerName },
-        { title: 'Due', key: 'd', render: (_, i) => <><span className="bl-nowrap"><span className="exch-due">Due </span>{i.windowStart && i.windowStart !== i.due ? `${formatDate(i.windowStart)} – ` : ''}{formatDate(i.due)}</span>{!i.timingConfirmed && !unsure && <span className="bl-under">Due date not confirmed</span>}</> },
+        { title: 'Due', key: 'd', render: (_, i) => <><span className="bl-nowrap"><span className="exch-due">Due </span>{period(i.windowStart ?? i.due, i.due)}</span>{!i.timingConfirmed && !unsure && <span className="bl-under">Due date not confirmed</span>}</> },
         { title: 'Period', key: 'r', render: (_, i) => <span className="bl-nowrap">{period(i.periodStart, i.periodEnd)}</span> },
         { title: 'Status', key: 's', render: (_, i) => stageTag(i) },
       ]} />

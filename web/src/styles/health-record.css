@@ -11,7 +11,7 @@
 .hr-history p { margin: 0; overflow-wrap: anywhere; }
 .hr-history small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .hr-material li { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
-.hr-material a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.hr-material a { display: inline-flex; align-items: center; gap: var(--ss-8); font-weight: var(--ss-weight-strong); }
 .hr-material div > span { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 .hr-rec { margin-bottom: var(--ss-12); border-top: 1px solid var(--ss-line); }
@@ -20,21 +20,21 @@
 .hr-rec-what span { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .hr-rec-more { grid-column: 1 / -1; display: flex; gap: var(--ss-8); }
 /* An allergy that meets a medication can harm: it is not said in the gray of a note. */
-.hr-rec-allergy { display: flex; align-items: center; gap: var(--ss-4); color: var(--ss-bad); font-size: var(--ss-text-small); font-weight: 600; }
-.hr-rec-wrong { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ss-bad); font-size: var(--ss-text-small); }
+.hr-rec-allergy { display: flex; align-items: center; gap: var(--ss-4); color: var(--ss-bad); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.hr-rec-wrong { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--ss-8); margin: 0; color: var(--ss-bad); font-size: var(--ss-text-small); }
 .hr-checks { display: grid; gap: var(--ss-8); margin-top: var(--ss-16); }
 @media (max-width: 600px) {
-  .hr-rec li { grid-template-columns: minmax(0, 1fr); }
+  .hr-rec li { grid-template-columns: var(--ss-cols-one); }
   .hr-rec-more { flex-direction: column; }
 }
 
 /* Admin, Health record */
 .hr-hint { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
-.hr-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--ss-4) var(--ss-16); }
+.hr-parts { display: grid; grid-template-columns: var(--ss-cols-fill-m); gap: var(--ss-4) var(--ss-16); }
 .hr-ranges { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
-.hr-ranges li { display: grid; grid-template-columns: minmax(190px, 1.4fr) 170px 170px 84px 84px minmax(160px, 2fr) 40px; align-items: start; gap: 0 var(--ss-12); padding: var(--ss-12) 0 0; border-bottom: 1px solid var(--ss-line); }
-.hr-ranges li > .ant-btn { margin-top: 30px; }
+.hr-ranges li { display: grid; grid-template-columns: minmax(190px, 1.4fr) 170px 170px 84px 84px minmax(160px, 2fr) 40px; align-items: start; gap: 0 var(--ss-12); padding: var(--ss-12) 0 0; border-bottom: 1px solid var(--ss-line); } /* own: one line of a range: a name, two ages, two limits, a note and its remove button */
+.hr-ranges li > .ant-btn { margin-top: 30px; } /* own: level with the fields under their labels */
 .hr-ranges .ss-number { width: 100%; }
-.hr-age { display: grid; grid-template-columns: 1fr 1.2fr; gap: var(--ss-4); }
+.hr-age { display: grid; grid-template-columns: var(--ss-cols-pair); gap: var(--ss-4); }
 .hr-acts.is-start { justify-content: flex-start; }
-@media (max-width: 1220px) { .hr-ranges li { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hr-ranges li > :nth-child(6) { grid-column: 1 / -1; } .hr-ranges li > .ant-btn { grid-column: 2; justify-self: end; margin: 0 0 var(--ss-8); } }
+@media (max-width: 1220px) { .hr-ranges li { grid-template-columns: var(--ss-cols-two); } .hr-ranges li > :nth-child(6) { grid-column: 1 / -1; } .hr-ranges li > .ant-btn { grid-column: 2; justify-self: end; margin: 0 0 var(--ss-8); } }

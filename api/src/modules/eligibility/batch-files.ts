@@ -21,6 +21,7 @@ import { nextControlNumber, prepare, served, settle, todayIn, eligibilitySetting
 import { simulate271 } from './simulator.js';
 import { parseX12, el, type Segment } from './x12.js';
 import { x12Incomplete } from '../billing/x12.js';
+import { planLimit, planLimitWords } from '../compliance/limits.js';
 
 type Row = Record<string, unknown>;
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
@@ -174,6 +175,7 @@ async function buildAndSend(ctx: Ctx, batch: Row, items: BatchItem[], payerId: s
   for (const m of members) {
     const { member, coverage, payer, serviceDate, serviceTypes } = m.prepared;
     if (!simulated && partner.route !== 'manual' && !(await served(ctx.agency.id, str(member.id)))) { await skip(ctx, batchId, items, m.index, 'This person has no referral, case, appointment or service at the agency. A payer is asked only about people the agency serves.'); continue; }
+    const kept = await planLimit(ctx.agency.id, str(member.id), str(payer.id)); if (kept) { await skip(ctx, batchId, items, m.index, planLimitWords(kept)); continue; }
     const st = String(bodies.length + 1).padStart(4, '0');
     const check = await createRecord(ctx, 'eligibility_check', {
       member_id: member.id, payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_type: serviceTypes.join(','), status: 'pending', method: 'batch_file',

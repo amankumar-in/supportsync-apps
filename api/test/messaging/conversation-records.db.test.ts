@@ -66,6 +66,22 @@ describe.skipIf(!url)('conversation records', () => {
     const log = await svc.communicationLog(await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId), 'member', m.id); expect(log.calls.map((c: any) => c.direction).sort()).toEqual(['in', 'out']);
   });
 
+  it('counts an answered call from the member as a contact, once, and no call that did not reach anybody', async () => {
+    const m = await member({ ok_call: true }); const program = (await post('/api/o/program', { name: `ZZTEST calls ${n}`, type: 'ecm' })).body.id; const engine = await import('../../src/platform/engine.js'); const ctx = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
+    const e = (await engine.createRecord(ctx, 'episode', { member_id: m.id, program_id: program, stage: 'enrolled' }, { system: true, skipHooks: true })).id; const id = (await started(m)).id; const base = { thread_id: id, minutes: 6, number: m.phone, note: 'ZZTEST', direction: 'in' };
+    const last = async () => (await db.query<{ d: string | null }>(`select last_contact_on::text as d from o_episode where id = $1`, [e]))[0]!.d;
+    for (const outcome of ['no_answer', 'wrong_number']) { const r = await act('log_conversation_call', { ...base, outcome, at: '2026-12-22T17:30:00Z' }); expect(r.code, JSON.stringify(r.body)).toBe(200); expect(r.body.contact).toBe(false); } expect(await last()).toBeNull();
+    const r = await act('log_conversation_call', { ...base, outcome: 'reached', at: '2026-12-22T17:30:00Z' }); expect(r.body, JSON.stringify(r.body)).toMatchObject({ contact: true, attempt_id: null }); expect(await last()).toBe('2026-12-22');
+    expect(await db.query(`select 1 from o_outreach_attempt where member_id = $1`, [m.id])).toHaveLength(0); expect(await db.query(`select 1 from o_service_line where member_id = $1`, [m.id])).toHaveLength(0);
+    // Somebody who only helps is not the member; a guardian speaks for the member.
+    const helper = async (more: object) => { const c = await post('/api/o/member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: 'Helper', relationship: 'friend', phone: `+1805555${8000 + (n += 1)}`, ...more }); expect(c.code, JSON.stringify(c.body)).toBe(201); const t = await post('/api/messaging/threads', { person: { object: 'member_contact', id: c.body.id }, subject: 'ZZTEST' }); expect(t.code, JSON.stringify(t.body)).toBeLessThan(300); return t.body.id; };
+    expect((await act('log_conversation_call', { ...base, thread_id: await helper({}), outcome: 'reached', at: '2026-12-23T16:00:00Z' })).body.contact).toBe(false); expect(await last()).toBe('2026-12-22');
+    expect((await act('log_conversation_call', { ...base, thread_id: await helper({ is_guardian: true }), outcome: 'reached', at: '2026-12-23T16:00:00Z' })).body.contact).toBe(true); expect(await last()).toBe('2026-12-23');
+    // The link of the conversation moves to another case: its call goes along.
+    const other = (await engine.createRecord(ctx, 'episode', { member_id: m.id, program_id: (await post('/api/o/program', { name: `ZZTEST calls b${n}`, type: 'cs' })).body.id, stage: 'enrolled' }, { system: true, skipHooks: true })).id;
+    expect((await patch(id, { episodeId: other })).code).toBe(200); expect((await db.query<{ d: string }>(`select last_contact_on::text as d from o_episode where id = $1`, [other]))[0]!.d).toBe('2026-12-22');
+  });
+
   it('shows a sensitive secure reply nowhere but inside the conversation, and keeps the notice to “Please call us”', async () => {
     const m = await member(); const id = (await started(m)).id;
     const sent = await post(`/api/messaging/threads/${id}/messages`, { channel: 'secure', body: 'ZZTEST private words', purpose: 'sensitive' });

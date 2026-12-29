@@ -53,6 +53,7 @@ import { numberFor } from './numbers.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import './tables.js';
 import { calledNameSql } from '../../platform/member-name.js';
+import { anyLimit, limitWords } from '../compliance/limits.js';
 
 const T = 'o_conversation';
 
@@ -844,6 +845,13 @@ export interface SendResult {
   outside: Decided['outside']; /** Until when the message can be taken back. */ undoUntil?: Date | null; sendAt: Date | null; simulated: boolean; missing: string[]; usedFallbackLanguage: boolean; prompt?: SendResult | null; /** Why nobody was told by text or email (promptBy 'auto'). */ noNotice?: string[];
 }
 
+/** Nothing about a member goes to somebody they asked us not to share with (compliance/limits.ts): family, helpers, partners and people without a record. An outside care team member has a check of their own. */
+async function refuseLimited(ctx: Ctx, thread: Parameters<typeof aboutMember>[0], person: Person | null, name: string | null): Promise<void> {
+  const about = aboutMember(thread, person); if (!about || person?.object === 'member' || person?.object === 'care_team_member') return;
+  const [c] = person?.object === 'contact' ? await query<{ organization_id: string | null }>(`select organization_id from o_contact where agency_id = $1 and id = $2`, [ctx.agency.id, person.id]) : [];
+  const kept = await anyLimit(ctx.agency.id, about, { name: person?.name ?? name, contactId: person?.object === 'member_contact' ? person.id : null }) ?? (c?.organization_id ? await anyLimit(ctx.agency.id, about, { organizationId: c.organization_id }) : null);
+  if (kept) throw badRequest(`This message cannot be sent. ${limitWords(kept, person?.name ?? name)}`);
+}
 export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBody): Promise<SendResult> {
   const thread = await threadFor(ctx, threadId, 'edit');
   if (thread.merged_into_id) throw badRequest('This conversation was merged into another one. Reply there.');
@@ -855,6 +863,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const participant = input.channel === 'note' ? null : (input.participantId ? participants.find((p) => p.id === input.participantId) : participants.find((p) => p.kind !== 'staff' && p.is_primary) ?? participants.find((p) => p.kind !== 'staff')) ?? null;
   if (input.channel !== 'note' && !participant) throw badRequest('Add the person this conversation is with before replying.');
   const person = participant?.ref_object && participant.ref_id ? await loadPerson(ctx.agency.id, participant.ref_object, participant.ref_id) : null;
+  if (input.channel !== 'note' && participant) await refuseLimited(ctx, thread, person, participant.name);
   const mine = await userSetting(ctx.agency.id, ctx.user.id);
 
   let doc = input.channel === 'email' && input.doc ? cleanDoc(input.doc) : null;
@@ -1128,6 +1137,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
   if (patch.episodeId !== undefined && patch.episodeId !== (thread.episode_id ?? null)) {
     if (patch.episodeId) await linkThread(ctx, id, 'episode', patch.episodeId);
     if (thread.episode_id) await unlinkThread(ctx, id, 'episode', thread.episode_id);
+    if (patch.episodeId) await (await import('./calls.js')).moveCalls(ctx, id, patch.episodeId);
   }
   if (sets.length) { set('updated_at', at); set('updated_by', ctx.user.id); await query(`update ${T} set ${sets.join(', ')} where id = $1`, params); }
   if (patch.assigneeId !== undefined || patch.queueId !== undefined) {

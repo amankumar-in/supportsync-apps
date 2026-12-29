@@ -38,11 +38,15 @@ await across('jobs', () => app.ready());
 startClockSync(app.log);
 
 // The host replaces this server (SIGTERM): it leaves slowly. Ctrl+C on a developer's computer ends it at once.
-const stop = (times?: { answer: number; finish: number }) => void leave(() => closeServer(app), () => pool.end(), times).finally(() => process.exit(0));
+const stop = (times?: { answer: number; finish: number }) => {
+  const began = Date.now();
+  void leave(() => closeServer(app), () => pool.end(), times).finally(() => { app.log.info(`Leaving: done after ${Date.now() - began} ms`); process.exit(0); });
+};
 // Both can arrive for one release. Only the first counts: a second call would end the process at once, in the middle of the work the first waits for.
-const replaced = () => { if (!leaving()) stop(); };
-process.on('SIGTERM', replaced);
-if (process.env.RENDER) watchStartScript(() => { if (leaving()) return; app.log.info('The start script has ended: leaving'); replaced(); });
+// Each writes its line, also when it comes second, so that the host's log shows which of the two reached this server.
+const replaced = (heard: string) => { app.log.info(`Leaving: ${heard}`); if (!leaving()) stop(); };
+process.on('SIGTERM', () => replaced('the host asked this server to stop'));
+if (process.env.RENDER) watchStartScript(() => replaced('the start script has ended'));
 process.on('SIGINT', () => stop({ answer: 0, finish: 2_000 }));
 
 await app.listen({ port: env.PORT, host: env.HOST });

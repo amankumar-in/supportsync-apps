@@ -29,6 +29,7 @@
   /* A panel lies on the page: a hairline and almost no shadow. */
   --ss-shadow-card: 0 1px 2px rgba(24, 33, 47, 0.04); --ss-shadow-lift: 0 1px 2px rgba(24, 33, 47, 0.05), 0 8px 24px rgba(24, 33, 47, 0.07);
   /* Text: the eight sizes (see the top of this file) and, until their pages are redesigned, a few older ones */
+  --ss-font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ss-font: 'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-greeting: 30px; --ss-text-hero: 44px; --ss-line-greeting: 38px; --ss-text-title: 26px; --ss-line-title: 34px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
   /* Spaces */
@@ -134,6 +135,9 @@
   --ss-cols-main-two: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); --ss-cols-five-four: minmax(0, 5fr) minmax(0, 4fr); --ss-cols-five-fours: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr);
   --ss-cols-mark-text-do: var(--ss-24) minmax(0, 1fr) var(--ss-32); --ss-cols-mark-goal-work: var(--ss-24) minmax(0, 5fr) var(--ss-32) minmax(0, 6fr);
   --ss-ring-field: 0 0 0 4px var(--ss-surface-sunken); --ss-line-changed: inset 0 -2px 0 var(--ss-coral-soft); --ss-line-comment: inset 0 -2px 0 var(--ss-warn); --ss-line-comment-open: inset 0 -3px 0 var(--ss-warn); --ss-ring-chosen: 0 0 0 1px var(--ant-color-primary); --ss-line-missing: inset 3px 0 0 var(--ant-color-error); --ss-shadow-paper: 0 1px 3px color-mix(in srgb, var(--ss-ink) 8%, transparent);
+  --ss-cols-main-panel: minmax(0, 1fr) var(--ss-panel);
+  --ss-cols-areas: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  --ss-cols-set: minmax(0, 1fr) auto minmax(0, 1.6fr) auto;
   --ss-cols-know: minmax(0, 1fr) var(--ss-menu-card); --ss-cols-two-one: minmax(0, 2fr) minmax(0, 1fr); --ss-cols-label-pick: minmax(0, 1fr) 176px; --ss-cols-halves-sign: minmax(0, 1fr) minmax(0, 1fr) var(--ss-touch); --ss-cols-two-three-sign: minmax(0, 2fr) minmax(0, 3fr) var(--ss-touch); --ss-cols-places: var(--ss-places) minmax(0, 1fr); --ss-cols-beside: minmax(0, 1fr) minmax(0, var(--ss-beside)); --ss-cols-fill: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); --ss-cols-fit: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); --ss-cols-fill-wide: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); --ss-cols-fit-side: repeat(auto-fit, minmax(min(100%, var(--ss-side)), 1fr)); --ss-cols-fit-panel: repeat(auto-fit, minmax(min(100%, var(--ss-panel)), 1fr));
   /* Colors that do not change with the look: shades and lights over pictures and video, paper that is printed, the hues of file kinds and signers, pens */
   --ss-shade-4: rgba(0, 0, 0, 0.04); --ss-shade-6: rgba(0, 0, 0, 0.06); --ss-shade-8: rgba(0, 0, 0, 0.08); --ss-shade-45: rgba(0, 0, 0, 0.45); --ss-shade-65: rgb(0 0 0 / 65%); --ss-shade-96: rgba(0, 0, 0, 0.96); --ss-light-16: rgba(255, 255, 255, 0.16); --ss-light-35: rgba(255, 255, 255, 0.35); --ss-light-72: rgba(255, 255, 255, 0.72); --ss-light-80: rgba(255, 255, 255, 0.8); --ss-mark-gold: rgba(250, 173, 20, 0.28); --ss-mark-green: rgba(82, 196, 26, 0.1); --ss-paper-ink: #111; --ss-paper-text: #333; --ss-paper-rule: #999; --ss-paper-edge: #bbb; --ss-paper-fill: #eef1f5; --ss-paper-line: #c9d1dc; --ss-paper-quiet: #5b6b80; --ss-paper-marked: #fff7e6; --ss-paper-off: #f5f5f5; --ss-paper-off-line: #e6e6e6; --ss-paper-off-edge: #bfbfbf; --ss-hue-gray-7: #595959; --ss-hue-gray-6: #8c8c8c; --ss-hue-red-7: #cf1322; --ss-hue-magenta-7: #c41d7f; --ss-hue-magenta-8: #9e1068; --ss-hue-magenta-6: #eb2f96; --ss-hue-purple-7: #531dab; --ss-hue-purple-8: #391085; --ss-hue-purple-6: #722ed1; --ss-hue-blue-7: #0958d9; --ss-hue-blue-8: #003eb3; --ss-hue-blue-6: #1677ff; --ss-hue-green-7: #389e0d; --ss-hue-green-8: #237804; --ss-hue-green-6: #52c41a; --ss-hue-volcano-7: #d4380d; --ss-hue-gold-7: #d48806; --ss-hue-gold-9: #613400; --ss-hue-orange-7: #d46b08; --ss-hue-orange-8: #ad4e00; --ss-hue-orange-6: #fa8c16; --ss-hue-cyan-7: #08979c; --ss-hue-cyan-8: #006d75; --ss-hue-cyan-6: #13c2c2; --ss-signature-ink: #0b1a5c; --ss-alarm-red: #b42318; --ss-pen-ink: #1f2937; --ss-pen-blue: #1d4ed8; --ss-pen-red: #b91c1c; --ss-pen-green: #15803d; --ss-pen-amber: #b45309; --ss-pen-purple: #7e22ce;
@@ -428,6 +432,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort] { color: var(--ant-color-text); }
 .ant-table-wrapper .ant-table-thead > tr > th:last-child .ant-table-filter-trigger { margin-inline-end: 0; }
+/* The filter of a column stands beside its name, not at the far end of the column. */
+.ant-table-wrapper .ant-table-filter-column { justify-content: flex-start; } .ant-table-wrapper .ant-table-filter-column > .ant-table-column-title { flex: none; }
 .ant-table-wrapper .ant-table-thead th.ant-table-column-sort { background: transparent; }
 .ant-table-wrapper .ant-table-tbody td.ant-table-column-sort { background: transparent; }
 
@@ -613,13 +619,19 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack thead > tr { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); }
 .ss-stack thead > tr > th { display: none; padding: var(--ss-4) 0 !important; border: 0 !important; background: none !important; }
 .ss-stack thead > tr > th:has(.ant-table-filter-trigger) { display: block; }
+/* What a column can be filtered by is a pill over the rows of a phone, like every other filter; how the list is sorted stands on the same line. */
+.ss-stack thead > tr:has(.ant-table-filter-trigger) { gap: var(--ss-8); }
+.ss-stack .ant-table-filter-column { position: relative; align-items: center; gap: var(--ss-4); min-height: var(--ss-32); padding-inline: var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); }
+.ss-stack .ant-table-filter-column .ant-table-filter-trigger { position: static; margin: 0; }
+.ss-stack .ant-table-filter-column .ant-table-filter-trigger::before { content: ''; position: absolute; inset: calc(var(--ss-4) * -1) 0; }
+.ss-sort:has(+ .ant-table-wrapper .ant-table-filter-trigger) { position: relative; z-index: var(--ss-layer-1); width: fit-content; margin-inline-start: auto; margin-bottom: calc(-1 * var(--ss-40)); }
 .ss-stack tfoot { border-top: 1px solid var(--ss-ink); }
 .ss-stack tfoot > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-2) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
 .ss-stack tfoot > tr > td { display: block; height: auto !important; padding: 0 !important; border: 0 !important; background: none !important; text-align: start !important; font-weight: var(--ss-weight-strong); }
 .ss-stack tfoot > tr > td:first-child { flex: 1 0 100%; }
 .ss-stack tfoot > tr > td:empty { display: none; }
 .ss-stack tfoot > tr > td[data-label]::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
-.ss-sort { display: flex; justify-content: flex-end; }
+.ss-sort { display: flex; justify-content: flex-end; } .ss-sort > .ant-btn.ant-btn { height: var(--ss-40); min-height: 0; }
 .ss-sort-line { display: flex; justify-content: space-between; gap: var(--ss-16); }
 .ss-sort-line > small { color: var(--ant-color-text-secondary); }
 .ss-stack thead > tr > th::before { display: none; }
@@ -662,7 +674,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-dropdown .ant-dropdown-menu { max-height: min(480px, calc(100dvh - 96px)); overflow-y: auto; }
 
 /* A switch, a tick box and a row of buttons always hold an answer: there is nothing optional to say. A long label keeps the word beside it. */
-.ant-form-item:has(.ant-switch, .ant-radio-group, .ant-checkbox-wrapper) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
+.ant-form-item:has(.ant-switch, .ant-radio-group, .ant-checkbox-wrapper) > .ant-row > .ant-form-item-label .ant-form-item-optional, .is-all-optional .ant-form-item-optional { display: none; }
 .ant-form-item .ant-form-item-label > label, .ant-form-large .ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; min-height: 0; }
 /* The room the library keeps for a colon that is never shown sends a label that just fits to a second line. */
 .ant-form-vertical .ant-form-item-label > label::after { display: none; }
@@ -1729,7 +1741,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice b { font-size: var(--ss-text-section); }
 :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do .ant-btn-sm { height: var(--ss-face); padding-inline: var(--ss-16); font-size: var(--ss-text-body); }
 @media (max-width: 1100px) { :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li:has(> .pg-notice-do) { flex-wrap: wrap; } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li:has(> .pg-notice-do) > div:first-of-type { flex-basis: 60%; } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do { padding-inline-start: calc(var(--ss-face) + var(--ss-16)); } }
-@media (max-width: 600px) { :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice, :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li > .pg-notice-do { margin: var(--ss-8) 0 0; padding: 0; } }
+@media (max-width: 600px) { :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice, :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice.is-bad { padding: var(--ss-4) var(--ss-16); } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li { align-items: start; gap: var(--ss-4) var(--ss-12); } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice li > .pg-notice-do { grid-column: 1 / -1; margin: var(--ss-8) 0 0; padding: 0; } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do > .ant-btn { flex: 1 1 auto; } :is(.hm-page, .tk-page, .pg-cards.is-parts) > .pg-notice .pg-notice-do > .ant-btn-primary { order: -1; } }
 
 /* ==== 3. The soft finish ==== */
 /* The soft finish of the shared parts (FINISH in theme.ts; follows Linear's phone and desktop apps). Every rule begins with the mark
@@ -2208,6 +2220,8 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 .l-medium { font-weight: var(--ss-weight-medium); }
 .l-plain { font-weight: var(--ss-weight-plain); }
 .l-any { overflow-wrap: anywhere; }
+/* Words of any length in a cell or a row: two lines, then a dot dot dot. */
+.l-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .l-nowrap { white-space: nowrap; }
 .l-pre { white-space: pre-wrap; }
 .l-preline { white-space: pre-line; }
@@ -2500,3 +2514,30 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss
 .clp-list-card { width: 100%; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-fill-quaternary); }
 .clp-compare-select.ant-select { min-width: var(--ss-w-200); }
 .cln-dx > .ant-select { flex: 1; min-width: 0; }
+
+/* Settings (Homerun's and Clay's settings, looked at on Mobbin): each question is a line of its card, what is asked at the left, the answer with its help at the right; on a phone one under the other. */
+.pg-asks .ant-form-item { margin: 0; padding: var(--ss-16) 0; border-bottom: 1px solid var(--ss-line); }
+.pg-asks .ant-form-item:first-of-type { padding-top: var(--ss-4); }
+.pg-asks .ant-form-item .ant-form-item { padding: 0; border: 0; }
+.pg-asks > .ant-form-item:last-child, .pg-section.pg-section > .pg-asks > .ant-form-item:last-of-type:not(:has(~ .pg-asks-end)) { border-bottom: 0; padding-bottom: 0; }
+.pg-asks-end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); padding-top: var(--ss-16); }
+@media (min-width: 901px) {
+  .pg-asks .ant-form-item > .ant-form-item-row { display: grid; grid-template-columns: var(--ss-cols-two-three); gap: 0 var(--ss-32); align-items: start; }
+  .pg-asks .ant-form-item > .ant-form-item-row > .ant-form-item-label { padding: var(--ss-8) 0 0; white-space: normal; }
+  /* A tick names itself: it has the whole line, as nothing is asked at its left. */
+  .pg-asks .ant-form-item > .ant-form-item-row > .ant-form-item-control:only-child { grid-column: 1 / -1; }
+}
+/* The words under a tick stand under its name, not under its box. */
+.pg-asks .ant-form-item-control:has(> .ant-form-item-control-input .ant-checkbox-wrapper:only-child) > .ant-form-item-control-input { min-height: 0; } .pg-asks .ant-form-item-control:has(> .ant-form-item-control-input .ant-checkbox-wrapper:only-child) > :not(.ant-form-item-control-input) { padding-inline-start: var(--ss-24); }
+@media (max-width: 600px) { .pg-asks-end > .ant-btn { flex: 1; } }
+@media (max-width: 600px) {
+  /* A long name of an area is written smaller in the bar of a phone, never cut off. */
+  :root[data-finish='soft'] .fr-where.is-long.is-long { max-width: 56vw; font-size: var(--ss-text-section); }
+  :root[data-finish='soft'] .fr-top .fr-back { max-width: 60vw; }
+  .pg-cards.is-parts.is-parts.is-parts.is-parts > .pg-head:has(> .pg-actions > .ant-btn-primary [data-icon='plus']) > .pg-head-main { padding-inline-end: 0; }
+  /* Adding stands on the line of the title as a round plus, as on every list; the words are for who cannot see the sign. */
+  .pg-cards.is-parts > .pg-head:has(> .pg-actions > .ant-btn-primary [data-icon='plus']) { flex-wrap: nowrap; align-items: center; gap: var(--ss-4); } .pg-cards.is-parts > .pg-head:has(> .pg-actions > .ant-btn-primary [data-icon='plus']) > .pg-head-main { flex: 1 1 0; }
+  .pg-cards.is-parts > .pg-head > .pg-actions:has(> .ant-btn-primary [data-icon='plus']) { flex: none; flex-wrap: nowrap; gap: 0; width: auto; margin-block: 0; }
+  .pg-cards.is-parts.is-parts > .pg-head > .pg-actions:has(> .ant-btn-primary [data-icon='plus']) > .ant-btn[aria-label='More actions'] { position: static; }
+  .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) { flex: none; width: var(--ss-touch); padding-inline: 0; } .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

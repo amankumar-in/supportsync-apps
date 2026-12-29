@@ -1178,6 +1178,10 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       // The fixes go with the case to whoever leads it now.
       if (type !== 'created' && (changes.care_manager_id || changes.supervisor_id)) await recheckWhere(ctx, `t.episode_id = $2 and t.status = 'held'`, [record.id]);
       break;
+    // An answer to a request to limit sharing holds the charges of that care, and its end frees them.
+    case 'records_request':
+      if (record.member_id && record.limit_payer_id && (changes.limit_decision || changes.limit_ended_on)) await recheckWhere(ctx, 't.member_id = $2', [record.member_id]);
+      break;
     case 'consent': case 'diagnosis':
       if (record.member_id) await recheckWhere(ctx, object === 'consent' ? "t.member_id = $2 and t.hold_reasons @> array['sensitive_disclosure']" : 't.member_id = $2', [record.member_id]);
       break;

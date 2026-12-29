@@ -13,6 +13,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { Notice, Status, MoreActions } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
 import { EmergencyAccessTab } from '../security/EmergencyAccess';
 import { PrivacySignals } from '../security/PrivacySignals';
 import { RestrictedAccessTab } from '../security/RestrictedAccess';
@@ -70,8 +71,9 @@ function Items() {
   return (
     <>
       <ComplianceFrame at={tab}
-        actions={phone ? <MoreActions items={[{ key: 'concern', label: 'Report a concern', onClick: () => setReporting(true) }]} /> : <Button onClick={() => setReporting(true)}>Report a concern</Button>}
-        notice={<Notice of={[lacking?.length && (tab === 'open' || tab === 'grievances') ? { tone: 'warn', title: 'Compliance settings not finished', why: phone ? undefined : `No ${lacking.join(' or ')} set: some grievances get no due date, and new items are assigned to no one.`, action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />}>
+        actions={phone ? register ? null : <MoreActions items={[{ key: 'concern', label: 'Report a concern', onClick: () => setReporting(true) }]} /> : <Button onClick={() => setReporting(true)}>Report a concern</Button>}
+        notice={!(lacking?.length && (tab === 'open' || tab === 'grievances')) ? undefined : phone ? <p className="l-flex l-mid l-g8 ss-gap-bottom"><Icon name="warning" /><Link to="/admin/compliance">Items get no due date. Finish settings</Link></p>
+          : <Notice of={[{ tone: 'warn', title: 'Items get no due date or owner', why: `No ${lacking.join(' or ')} set.`, action: <Link to="/admin/compliance"><Button>Finish settings</Button></Link> }]} />}>
         {body}
       </ComplianceFrame>
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}
