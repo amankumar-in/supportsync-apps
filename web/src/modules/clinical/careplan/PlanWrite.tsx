@@ -1,7 +1,7 @@
 // Writing one goal of a care plan, laid out as our own assessment interview (../interview): first what the goal is, on a page of its own, then its steps,
 // each with what gets it done. Large labels, one column of calm width, answers to pick or one place to write. What is typed is saved by itself (useWords).
 // Precedents: our assessment interview; the owner approved the drawings of these pages.
-import { Button, Checkbox, Input, Radio, Select } from 'antd';
+import { Button, Checkbox, Dropdown, Input, Radio, Select } from 'antd';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { Face } from '../../../ui/Face';
@@ -97,8 +97,12 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
       <Text words={words} at={at} value={a?.description ?? ''} label={label} hint="What is done" disabled={!t.edit} />
       {a ? <Who action={a} label={label} /> : <span className="cpw-who" />}
       {a ? <Day label={`${label}: due date`} on={t.edit} value={a.due_date} save={(due_date) => void t.run(() => saveRow('care_plan_intervention', a.id, { due_date }))} /> : <span />}
-      {t.edit && <Remove label={`Remove ${label.toLowerCase()}`} onClick={() => (a ? t.remove({ action: a }) : t.drop(id))} />}
-      {a && t.edit && Boolean(list.length) && !list.some((o) => o.id && o.id === a.step_id) && <Select className="cpw-forstep" variant="borderless" popupMatchSelectWidth={false} allowClear placeholder="Choose step" suffix={null} aria-label={`${label}: for step`} onChange={(n: number | undefined) => { if (n) void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, n - 1) })); }} options={list.map((o, k) => ({ value: k + 1, label: `Step ${k + 1}: ${o.text}` }))} />}
+      {/* An action that names no step: its menu chooses one or removes it. */}
+      {a && t.edit && list.length > 0 && !list.some((o) => o.id && o.id === a.step_id) ? <Dropdown trigger={['click']} placement="bottomRight" rootClassName="cpw-stepmenu" menu={{ items: [
+        { key: 'for', type: 'group', label: 'Choose step', children: list.map((o, k) => ({ key: `step-${k}`, label: `Step ${k + 1}: ${o.text}`, onClick: () => void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, k) })) })) },
+        { type: 'divider' }, { key: 'remove', danger: true, label: 'Remove action', onClick: () => t.remove({ action: a }) },
+      ] }}><Button type="text" size="small" className="cpw-x cpw-menu" icon={<Icon name="more" />} aria-label={`More actions for ${label.toLowerCase()}`} /></Dropdown>
+        : t.edit && <Remove label={`Remove ${label.toLowerCase()}`} onClick={() => (a ? t.remove({ action: a }) : t.drop(id))} />}
       {a && <Waiting goal={goal} field="assignee" action={a.id} />}
     </li>);
   const lineOf = (a: ActionRow): Line => ({ at: keyOf('care_plan_intervention', a.id, 'description'), a, id: a.id });
@@ -125,7 +129,7 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
     </div>}
     {stepped && <Waiting goal={goal} field="action" />}
     {stepped && <Making place={{ goal_id: goal.id, field: 'action' }} />}
-    {t.edit && stepped && <div className="l-flex l-mid l-wrap l-g8"><Button type="text" className="cpw-more" icon={<Icon name="plus" />} onClick={() => t.add('objective', goal.id)}>Add step</Button><Button type="text" icon={<Icon name="idea" />} onClick={() => t.steps(goal)}>Ideas</Button></div>}
+    {t.edit && stepped && <div className="l-flex l-mid l-wrap l-g8"><Button className="cpw-addstep" shape="round" icon={<Icon name="plus" />} onClick={() => t.add('objective', goal.id)}>Add step</Button><Button type="text" icon={<Icon name="idea" />} onClick={() => t.steps(goal)}>Ideas</Button></div>}
   </Ask>;
 }
 
@@ -200,7 +204,7 @@ export function BeforeSubmit({ blockers, open, go }: { blockers: string[]; open:
   // The assessment is one thing to do, however many rules ask for it.
   const list = blockers.filter((b, i) => !/assessment/i.test(b) || blockers.findIndex((x) => /assessment/i.test(x)) === i);
   const row = (words: string) => {
-    const inner = (said: string) => <><span>{said}</span><Icon name="right" /></>;
+    const inner = (said: string) => <><Icon name="warning" /><span>{said}</span><Icon name="right" /></>;
     if (/^Member participation/i.test(words)) return <button type="button" disabled={!t.edit} onClick={took.record}>{inner('Member participation is not recorded')}</button>;
     if (/assessment/i.test(words)) return <Link to={assessment?.to ?? memberAddress(String(view.plan.member_id), 'assessments')}>{inner(assessment ? `${assessment.title}. ${assessment.why}` : short(words))}</Link>;
     const goal = goalNamed(view, words); const tail = /^“.*”: (.+)$/s.exec(words)?.[1];

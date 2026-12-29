@@ -152,7 +152,7 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
   const of = goals.length + items.length;
   const position = suggested ? goals.length + Math.max(0, items.findIndex((x) => x.id === current?.id)) + 1 : n + 1;
   const title = writing ? 'Writing the plan' : changing ? `Goal ${position} of ${of}${changing === 'steps' ? ', steps' : ''}` : suggested ? (current ? `Suggested goal ${position} of ${of}` : 'Suggestions') : isGoal ? `Goal ${n + 1} of ${goals.length}${part === 'steps' ? ', steps' : ''}` : step.title;
-  // The line shows the goals, and after them the three closing steps: the ones behind in black, the one that is open in color.
+  // The line shows the goals, and after them the three closing steps: the one that is open and the ones behind in black, the coming ones in gray.
   const closing = finish.findIndex((t) => t.key === step.key);
   const bars = writing ? 0 : suggested ? of : closing >= 0 ? finish.length : goals.length;
   const here = suggested ? position - 1 : closing >= 0 ? closing : n;
@@ -183,10 +183,10 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
               <span className="iv-saved">Not on the plan yet</span>
               <Button size="large" type="primary" shape="round" onClick={() => change(changing === 'goal' && draftPages ? 'steps' : null)}>Continue</Button>
             </footer>}
-            {!suggested && !(held && i === 0 && part === 'goal') && <footer className="iv-foot cpw-foot">
+            {!suggested && <footer className="iv-foot cpw-foot">
               {i === 0 && part === 'goal' ? <span /> : <Button size="large" type="text" shape="round" onClick={back}>Back</Button>}
               <span className="iv-saved">{locked ? '' : typeof saved === 'string' && saved.startsWith('Saved ') ? 'Saved' : saved}</span>
-              {held ? <span /> : last && !(twoPages && part === 'goal') ? submit : <Button size="large" type={locked ? 'default' : 'primary'} className={locked ? 'cpw-gray' : undefined} shape="round" onClick={next}>Continue</Button>}
+              {last && !(twoPages && part === 'goal') ? (held ? <span /> : submit) : <Button size="large" type={locked ? 'default' : 'primary'} className={locked ? 'cpw-gray' : undefined} shape="round" onClick={next}>{held ? 'Next' : 'Continue'}</Button>}
             </footer>}
           </div>
           {!narrow && <aside className="cpw-right">{side}</aside>}
