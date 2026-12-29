@@ -150,7 +150,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             : mine && open ? <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { setSigning((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>
             : request.signed_document_id ? <Button type="primary" onClick={() => void navigate(`/documents?doc=${request.signed_document_id}`)}>Open signed copy</Button>
               : nothingWent && manage && first ? <>
-                {first.kind === 'member' && request.member_id && /agreed to text/i.test(first.not_sent ?? '') && <Button data-saves onClick={() => void navigate(`/o/member/${request.member_id}?tab=messages`)}>Get text agreement</Button>}
+                {first.kind === 'member' && request.member_id && /agreed to text/i.test(first.not_sent ?? '') && <Button data-saves onClick={() => void navigate(`/o/member/${request.member_id}?tab=notes`)}>Get text agreement</Button>}
                 <Button type="primary" loading={busy === 'here'} onClick={() => askHandOver(first)}>Sign in person</Button>
               </>
               : open && manage && !nothingWent && !waiting.some((s) => detail.paper_only.includes(s.id)) ? <Button data-saves loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}

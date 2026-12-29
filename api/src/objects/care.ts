@@ -909,6 +909,8 @@ defineObject({
     pick('encounter_status', 'Encounter status', 'encounter_status', { default: 'completed' }),
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
     area('shared_section', 'Shared group section'), ref('group_session_id', 'Group session', 'group_session', { readOnly: true }),
+    // The logged contact that this note is about, when it was written from it: the two are then shown as one.
+    ref('contact_id', 'Contact', 'outreach_attempt'),
     ref('from_task_id', 'From task', 'task'), ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
     { key: 'ai_origin', label: 'Drafted with AI', type: 'json', readOnly: true },
     { key: 'goal_links', label: 'Care plan goals', type: 'json' }, { key: 'next_steps', label: 'Next steps', type: 'json' }, { key: 'attached', label: 'Attached to the note', type: 'json' }, text('words_hash', 'Signature hash of the formatting', { readOnly: true }),

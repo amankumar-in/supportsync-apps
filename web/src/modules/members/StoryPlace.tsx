@@ -40,8 +40,8 @@ function Now({ member, d }: { member: RecordRow; d: Overview }) {
     <Panel title={program}>
       <Stages label="Where the case stands" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label, note: note(s.key) }))} />
       <FactList of={[
-        ['enrolled'].includes(ep.stage) && ['Contacts', go(contacts[0], 'calls'), contacts[1]],
-        ep.stage === 'outreach' && ['Tries', go(`${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''} made`, 'calls'), ep.outreach_period ? `Until ${day(ep.outreach_period.ends)}` : undefined],
+        ['enrolled'].includes(ep.stage) && ['Contacts', go(contacts[0], 'notes'), contacts[1]],
+        ep.stage === 'outreach' && ['Tries', go(`${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''} made`, 'notes'), ep.outreach_period ? `Until ${day(ep.outreach_period.ends)}` : undefined],
         ep.assessment_done ? ['Assessment', go(`Done ${day(ep.assessment_done)}`, 'assessments')] : ep.assessment_due ? ['Assessment', go(said(ep.assessment_due), 'assessments'), step('assessed'), late(ep.assessment_due) ? 'is-late' : undefined] : null,
         ep.care_plan_done ? ['Care plan', go(`Approved ${day(ep.care_plan_done)}`, 'care-plan')] : ep.care_plan_due ? ['Care plan', go(said(ep.care_plan_due), 'care-plan'), step('planned'), late(ep.care_plan_due) ? 'is-late' : undefined] : null,
         ['Authorization', go(service?.end_date ? `Until ${day(service.end_date)}` : service ? 'No end date' : 'None on file', 'authorization'), service?.units_authorized ? `${service.units_used ?? 0} of ${service.units_authorized} units used` : undefined],

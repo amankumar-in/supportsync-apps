@@ -2,7 +2,7 @@
 // goes back to its place (lib/belongs.ts), so nobody lands on the overview after reading a consent. An address names a place with ?tab=.
 export const MEMBER_PLACES = {
   overview: 'Overview',
-  assessments: 'Assessments', 'care-plan': 'Care plan', notes: 'Notes and contacts', calls: 'Calls and contacts', tasks: 'Tasks', visits: 'Visits', referrals: 'Referrals out', messages: 'Messages',
+  assessments: 'Assessments', 'care-plan': 'Care plan', notes: 'Notes and contacts', tasks: 'Tasks', visits: 'Visits', referrals: 'Referrals out',
   health: 'Health record', medicines: 'Medicines', orders: 'Orders and results',
   coverage: 'Coverage', authorization: 'Authorization', charges: 'Charges and payments',
   documents: 'Documents', person: 'Details and family', story: 'Case and history',
@@ -13,12 +13,10 @@ export type MemberPlace = keyof typeof MEMBER_PLACES;
 const HOLDS: Record<Exclude<MemberPlace, 'overview'>, string[]> = {
   assessments: ['form_response', 'form_assignment', 'risk_level', 'measure_assignment', 'identified_need', 'transition_decision', 'reassessment_offer'],
   'care-plan': ['care_plan', 'care_plan_goal', 'care_plan_intervention', 'flex_fund', 'review_item'],
-  notes: ['note', 'group_session', 'service_delivery'],
-  calls: ['outreach_attempt', 'schedule_contact'],
+  notes: ['note', 'group_session', 'service_delivery', 'outreach_attempt', 'schedule_contact', 'conversation'],
   tasks: ['task'],
   referrals: ['referral_out', 'resource_share'],
   visits: ['calendar_event', 'waitlist_entry', 'recall', 'appointment_request', 'visit_feedback'],
-  messages: ['conversation'],
   health: ['diagnosis', 'allergy', 'vital_sign', 'immunization', 'health_history', 'transition_event', 'pregnancy', 'transition_contact', 'outside_record'],
   medicines: ['medication', 'medication_reconciliation', 'med_order', 'med_dose', 'med_supply', 'med_movement', 'prescription', 'rx_member_pharmacy', 'rx_request'],
   orders: ['clinical_order', 'lab_result'],

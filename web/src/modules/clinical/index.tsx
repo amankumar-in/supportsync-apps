@@ -15,7 +15,7 @@ const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, n
 const SummaryTab = later(() => import('./chart/SummaryTab'), 'SummaryTab');
 const HealthRecordTab = later(() => import('./chart/HealthRecordTab'), 'HealthRecordTab');
 const MemberAssessmentsTab = later(() => import('./forms/MemberAssessmentsTab'), 'MemberAssessmentsTab');
-const MemberNotesTab = later(() => import('./notes/MemberNotesTab'), 'MemberNotesTab');
+const NotesAndContacts = later(() => import('../members/NotesAndContacts'), 'NotesAndContacts');
 const MemberCarePlanTab = later(() => import('./careplan/MemberCarePlanTab'), 'MemberCarePlanTab');
 const MemberConsentsTab = later(() => import('./consents/MemberConsentsTab'), 'MemberConsentsTab');
 const MemberReferralsTab = later(() => import('./referrals/MemberReferralsTab'), 'MemberReferralsTab');
@@ -25,7 +25,7 @@ registerRecordExtras('member', (record) => ({
   actions: <TraineeHoldAccess member={record} />,
   tabs: [
     { key: 'chart-summary', label: 'Summary', children: <SummaryTab member={record} /> },
-    { key: 'chart-notes', label: 'Notes', children: <MemberNotesTab member={record} /> },
+    { key: 'chart-notes', label: 'Notes and contacts', children: <NotesAndContacts member={record} /> },
     { key: 'chart-assessments', label: 'Assessments and screenings', children: <MemberAssessmentsTab member={record} /> },
     { key: 'chart-care-plan', label: 'Care plan', children: <MemberCarePlanTab member={record} /> },
     { key: 'chart-health', label: 'Health record', children: <HealthRecordTab member={record} /> },

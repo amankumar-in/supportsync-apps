@@ -98,7 +98,7 @@ export function MemberForms({ memberId, called, rows, main, chosen, places }: { 
       {q.isError && <p className="mb-none">What was sent to {called} could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
       {lines.length > 0 && <Rows label="Forms" items={list} />}
       {picked.length > list.length && <Button type="link" className="ma-all" onClick={() => setWhole(true)}>Show all {picked.length}</Button>}
-      <Modal title={`Remind ${called} about ${link?.name ?? 'the form'}`} open={Boolean(link)} onCancel={() => setLink(null)} footer={<><Button onClick={() => setLink(null)}>Close</Button><Link to={`${memberAddress(memberId, 'messages')}&add=message`}><Button type="primary">Write a message</Button></Link></>} destroyOnHidden>{link && <><p>Copy this new link, then paste it into a message. The last link stops working.</p><LinkBox made={link.made} /></>}</Modal>
+      <Modal title={`Remind ${called} about ${link?.name ?? 'the form'}`} open={Boolean(link)} onCancel={() => setLink(null)} footer={<><Button onClick={() => setLink(null)}>Close</Button><Link to={`${memberAddress(memberId, 'notes')}&add=message`}><Button type="primary">Write a message</Button></Link></>} destroyOnHidden>{link && <><p>Copy this new link, then paste it into a message. The last link stops working.</p><LinkBox made={link.made} /></>}</Modal>
       {sending && <SendDialog responseId={sending} onClose={() => { setSending(null); refresh(); }} />}
     </Panel>
   );

@@ -165,7 +165,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
             <ClosedWays options={options} />
           )}
           {outside && !template && option?.ownWords && !secure && recipient && (
-            <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {recipient.object === 'member' && <Link to={`/o/member/${recipient.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
+            <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {recipient.object === 'member' && <Link to={`/o/member/${recipient.id}?tab=notes&msg=permissions`}>Open Permissions</Link>}</span></div>
           )}
           {outside && option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
           {outside && option?.note && option.holdUntil && <div className="msg-hint msg-hint-info"><span>{option.note}</span></div>}

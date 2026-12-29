@@ -194,7 +194,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       )}
       {outside && !noWay && !template && option?.ownWords && !(channel === 'email' && secure) && (
         <div className="l-grid l-g4">
-          <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {detail.person?.object === 'member' && <Link to={`/o/member/${detail.person.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
+          <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {detail.person?.object === 'member' && <Link to={`/o/member/${detail.person.id}?tab=notes&msg=permissions`}>Open Permissions</Link>}</span></div>
         </div>
       )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (

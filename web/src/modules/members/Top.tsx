@@ -80,11 +80,11 @@ function Reach({ member, name, onWrite, words }: { member: RecordRow; name: stri
     : !dial ? <Drop end title="No phone number" done="Close" content={<div className="mt-know"><p>Nobody has written down a number for {name}.</p>{fix}</div>}>{callSign}</Drop>
       : never ? <Drop end title={`${name} asked not to be called`} done="Close" content={<div className="mt-know"><p>{formatPhone(dial)}</p>{fix}</div>}>{callSign}</Drop>
         : phone && !know.length ? <Button shape={words ? undefined : 'circle'} href={tel} data-dial={id} icon={<Sign icon="phone" />} aria-label={`Call ${name}`}>{words ? 'Call' : undefined}</Button>
-          : <Drop end title={`Call ${name}`} done="Close" content={<div className="mt-know">{know.length > 0 && <ul>{know.map((k) => <li key={k}>{k}</li>)}</ul>}<Button type="primary" href={tel} data-dial={id} icon={<Icon name="phone" />}>{formatPhone(dial)}</Button><small>After the call, write it down with Log a call or contact.</small></div>}>{callSign}</Drop>;
+          : <Drop end title={`Call ${name}`} done="Close" content={<div className="mt-know">{know.length > 0 && <ul>{know.map((k) => <li key={k}>{k}</li>)}</ul>}<Button type="primary" href={tel} data-dial={id} icon={<Icon name="phone" />}>{formatPhone(dial)}</Button><small>After the call, write it down in Notes and contacts.</small></div>}>{callSign}</Drop>;
   const noText = member.unsafe_to_text === true ? 'A text can put this person in danger' : member.ok_text === false ? `${name} asked for no texts` : null;
   const quiet = typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' ? `No messages from ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}.` : null;
   const write = !can('conversation.view') ? null : noText
-    ? <Drop end title={noText} done="Close" content={<div className="mt-know">{quiet && <p>{quiet}</p>}<Link to={memberAddress(id, 'messages')}>Open the messages so far</Link></div>}><Button shape={words ? undefined : 'circle'} icon={<Sign icon="chat" off />} aria-label={`Message: ${noText}`}>{words ? 'Message' : undefined}</Button></Drop>
+    ? <Drop end title={noText} done="Close" content={<div className="mt-know">{quiet && <p>{quiet}</p>}<Link to={memberAddress(id, 'notes')}>Open the messages so far</Link></div>}><Button shape={words ? undefined : 'circle'} icon={<Sign icon="chat" off />} aria-label={`Message: ${noText}`}>{words ? 'Message' : undefined}</Button></Drop>
     : <Button shape={words ? undefined : 'circle'} icon={<Sign icon="chat" />} aria-label={`Write to ${name}`} title={`Write to ${name}`} onClick={onWrite}>{words ? 'Message' : undefined}</Button>;
   return <>{call}{write}</>;
 }

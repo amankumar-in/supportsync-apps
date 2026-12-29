@@ -101,7 +101,7 @@ export function ContactPermissions({ object, id, canEdit, onChanged }: { object:
   const r = data.rules; const labelOf = (list: string, v: string | null) => (v ? meta.picklists.find((p) => p.key === list)?.options.find((o) => o.value === v)?.label ?? v : 'Not recorded');
   return (
     <>
-      {r && <Section title="Contact rules" extra={object === 'member' && can('member.edit') && <Link to={`${memberAddress(id, 'messages')}&edit=1&field=ok_voicemail`}>Edit voicemail, quiet hours and languages</Link>}>
+      {r && <Section title="Contact rules" extra={object === 'member' && can('member.edit') && <Link to={`${memberAddress(id, 'notes')}&edit=1&field=ok_voicemail`}>Edit voicemail, quiet hours and languages</Link>}>
         <Facts items={[
           ['Safe phone number', r.safe_phone ? shownAddress('sms', r.safe_phone) : 'None on file'],
           ['Voicemail', r.ok_voicemail ? 'Voicemail allowed' : 'Do not leave voicemail'],

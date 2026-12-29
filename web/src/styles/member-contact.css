@@ -1,8 +1,14 @@
 /* Contact with a member (classes start "mc-"): the panel that logs a contact, the places Calls and contacts, Tasks, Visits, Messages and Referrals out. Cards and rows are styles/page-cards.css;
-   the answers as pills come from the comprehensive assessment (.cl-choices in styles/interview.css). */
+   the answers as tiles come from the comprehensive assessment (.cl-choices in styles/interview.css). */
 
 /* The panel that logs a contact. */
 .mc { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-24); }
+/* A new contact: the questions at the left, how to reach the person and what is on file beside them. */
+.mc.is-two { grid-template-columns: var(--ss-cols-beside); grid-template-rows: max-content 1fr; grid-template-areas: "form safe" "form more"; align-items: start; }
+.mc.is-two > .mc-safe { grid-area: safe; }
+.mc.is-two > .mc-form, .mc.is-two > .pg-notice { grid-area: form; }
+.mc.is-two > :last-child { grid-area: more; }
+@media (max-width: 900px) { .mc.is-two { grid-template-columns: var(--ss-cols-one); grid-template-rows: none; grid-template-areas: "safe" "form" "more"; } }
 .mc-top { scroll-margin-top: var(--ss-24); }
 .mc-foot { display: flex; justify-content: flex-end; gap: var(--ss-8); }
 .mc-foot > span:first-child { margin-inline-end: auto; }
@@ -26,10 +32,6 @@
 .mc-used b { color: var(--ss-ink); }
 .mc-next { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-coral-tint); }
 .mc-next h3 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-title); }
-/* An answer is a pill, whichever it is; the chosen one is coral. Wins over the joined buttons of the library. */
-.mc-pills.ant-radio-group { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
-.mc-pills.ant-radio-group .ant-radio-button-wrapper::before { display: none; }
-.mc-pills.ant-radio-group .ant-radio-button-wrapper > .ant-radio-button-label { display: inline-flex; align-items: center; gap: var(--ss-8); }
 .mc-utr { display: grid; justify-items: start; gap: var(--ss-12); }
 .mc-utr p { margin: 0; }
 .mc-utr .ant-input { width: 100%; }
@@ -47,6 +49,7 @@
 /* Calls and contacts. */
 .mc-place .cd-row-words > small { min-width: 0; }
 .mc-place .cd-row-words > small > span:not(.ss-nowrap) { display: block; }
+.mc-place .cd-row-words > small > span.mpn-lines { display: grid; }
 .mc-place .cd-row-words > small > .mc-said, .mc-said { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ss-ink); }
 .mc-off { color: var(--ant-color-text-secondary); text-decoration: line-through; }
 .mc-words { margin: 0; padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-coral-tint); color: var(--ss-ink); font-size: var(--ss-text-section); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,12 +1,13 @@
 // One contact with a member, or one try, in one panel (flow c_plan, c_attempt, c_log). On top, before anybody dials: how it is safe to reach this person. Then few questions in the order of a
-// call: how, what happened, when, what was said, what comes next. Once it is saved the panel says what usually follows (the note, the consent, a visit) and offers it once.
+// call: how, what happened, when, what was said, what comes next. Somebody who was reached goes straight on into the note, which starts with these words; a try that reached nobody is
+// finished with one press. Once it is saved without a note the panel says what usually follows (the consent, a visit, the note) and offers it once.
 // Every contact logged here is the same record that the outreach count, the clocks, the workflow and billing read.
-// Precedents: call logging in a CRM (HubSpot's call outcome, looked at on Mobbin), with the outreach rules on top; the answers as pills of the comprehensive assessment.
+// Precedents: call logging in a CRM (HubSpot's call outcome, looked at on Mobbin), with the outreach rules on top; the answers as tiles of the comprehensive assessment.
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Radio, Select, Skeleton } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api } from '../../lib/api';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyDay, count, formatDate, formatDateTime, formatPhone, formatTime, nearDays } from '../../lib/format';
@@ -19,9 +20,11 @@ import { DatePicker } from '../../platform/pickers';
 import { Finished, Rows, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
 import { Fold, Folds, Nothing, Notice, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { AiTextItem } from '../ai/AiTextItem';
 import { FITS, isInPerson, isOutreach, NOT_REACHED, OUTCOMES, REACHED, useContactChanged, useContactContext, useNoteFrom, WAY_ICON, WAYS, type Attempt, type ContactContext } from './contact';
 import '../../styles/member-contact.css';
+import '../../styles/interview.css';
 
 interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; mobileTeam?: boolean; startPrograms?: string[]; startReason?: string; tookPlace?: string; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 interface Logged { attempt: Attempt; next: Array<{ label: string; path: string }> }
@@ -113,7 +116,7 @@ function After({ logged, d, memberId, onClose, onAgain }: { logged: Logged; d: C
   const first = consent ? consent.path : ['declined', 'wrong_number', 'deceased'].includes(a.outcome) && served[0] ? served[0].path : !reached && d.unableToReach.eligible ? 'utr' : a.outcome === 'booked' && visit ? 'visit' : reached ? 'note' : null;
   const lead = steps.find((s) => s.key === first); const others = steps.filter((s) => s !== lead); const e = d.episode;
   return (
-    <Finished title={a.corrects_id ? 'Correction saved' : 'Contact logged'} next={asking ? <section className="mc-asking"><UnableToReach memberId={memberId} state={d.unableToReach} canLog open onDone={onClose} /></section> : lead && <Button type="primary" size="large" loading={note.busy !== null} onClick={lead.onClick}>{lead.title}</Button>} others={others} back={<Button type="link" onClick={onAgain}>Log another contact</Button>}>
+    <Finished title={a.corrects_id ? 'Correction saved' : 'Contact saved'} next={asking ? <section className="mc-asking"><UnableToReach memberId={memberId} state={d.unableToReach} canLog open onDone={onClose} /></section> : lead && <Button type="primary" size="large" loading={note.busy !== null} onClick={lead.onClick}>{lead.title}</Button>} others={others} back={<Button type="link" onClick={onAgain}>Add another contact</Button>}>
       {label('outreach_method', a.method)}, {label('outreach_outcome', a.outcome_own ?? a.outcome).toLowerCase()}, {nearDays(formatDateTime(a.attempted_at))}{a.duration_minutes ? `, ${count(a.duration_minutes, 'minute')}` : ''}.
       {outreach && e?.required && !a.corrects_id ? ` ${e.attempts} of ${e.required} tries made.` : ''}{a.next_attempt_on ? ` Next ${outreach || NOT_REACHED.includes(a.outcome) ? 'try' : 'contact'} ${formatDate(a.next_attempt_on)}.` : ''}
     </Finished>
@@ -121,7 +124,7 @@ function After({ logged, d, memberId, onClose, onAgain }: { logged: Logged; d: C
 }
 
 export function ContactDialog({ memberId, method, correct, onClose }: { memberId: string; method?: string; /** The entry that is put right: the new one names it, and both stay on record. */ correct?: string; onClose: (logged: boolean) => void }) {
-  const { option, picklist } = useMeta(); const q = useContactContext(memberId); const changed = useContactChanged(memberId); const [form] = Form.useForm<Values>(); const top = useRef<HTMLDivElement>(null);
+  const { option, picklist, can } = useMeta(); const phone = useSize() === 'phone'; const note = useNoteFrom(memberId); const q = useContactContext(memberId); const changed = useContactChanged(memberId); const [form] = Form.useForm<Values>(); const top = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [saved, setSaved] = useState(false); const [after, setAfter] = useState<Logged | null>(null); const [again, setAgain] = useState<string | null>(null);
   const [happened, setHappened] = useState(false); const [correcting, setCorrecting] = useState<string | null>(null); const [wide, setWide] = useState(false); const [other, setOther] = useState(false); const [refer, setRefer] = useState(false);
   const declinedBy = Form.useWatch('declinedBy', form); const agreed = Form.useWatch('agreed', form); const way = Form.useWatch('method', form); const picked = Form.useWatch('outcome', form); const used = Form.useWatch('contactUsed', form); const programs = Form.useWatch('startPrograms', form);
@@ -176,7 +179,9 @@ export function ContactDialog({ memberId, method, correct, onClose }: { memberId
   const lines = numbers.filter((n, i, list) => (way === 'email') === n.value.includes('@') && list.findIndex((x) => x.value === n.value) === i);
   const usesLine = !way || ['phone', 'text', 'email', 'video', 'collateral'].includes(String(way));
 
-  const save = async (another: boolean) => {
+  // Somebody who was reached is written up at once: the note starts with what is typed here, so it is said once.
+  const toNote = Boolean(outcome && REACHED.includes(outcome) && can('note.create') && !correcting);
+  const save = async (then: 'close' | 'again' | 'note') => {
     let v: Values; try { v = await form.validateFields(); } catch (e) { const at = (e as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0]?.name; if (at) form.scrollToField(at as never, { block: 'center' }); return; }
     setBusy(true); setProblem(null); const means = meaningOf(v.outcome);
     try {
@@ -186,28 +191,34 @@ export function ContactDialog({ memberId, method, correct, onClose }: { memberId
         nextAttemptOn: v.nextAttemptOn ? v.nextAttemptOn.format('YYYY-MM-DD') : null, comment: v.comment?.trim() || null, source: 'quick_capture', correctsId: correcting, declinedBy: means === 'declined' ? v.declinedBy ?? 'member' : null, declinedContactId: v.declinedBy === 'representative' ? v.declinedContactId ?? null : null, wantsOtherPrograms: means === 'declined' ? v.wantsOtherPrograms ?? false : null, consentException: gap ? v.consentException?.trim() || null : null,
       } });
       await changed(); setSaved(true); setCorrecting(null);
-      if (another) { setAgain(`${label('outreach_method', v.method)}, ${label('outreach_outcome', v.outcome).toLowerCase()}`); form.resetFields(['outcome', 'minutes', 'comment', 'nextAttemptOn', 'consentException', 'agreed', 'consentBasis']); form.setFieldValue('attemptedAt', new Date().toISOString()); top.current?.scrollIntoView({ block: 'start' }); } else setAfter(result);
+      if (then === 'note') { if (!(await note.start(result.attempt, d?.episode ?? null))) setAfter(result); return; }
+      if (then === 'again') { setAgain(`${label('outreach_method', v.method)}, ${label('outreach_outcome', v.outcome).toLowerCase()}`); form.resetFields(['outcome', 'minutes', 'comment', 'nextAttemptOn', 'consentException', 'agreed', 'consentBasis']); form.setFieldValue('attemptedAt', new Date().toISOString()); top.current?.scrollIntoView({ block: 'start' }); } else setAfter(result);
     } catch (e) { setProblem(e instanceof Error ? e.message : 'The contact could not be saved. Try again.'); } finally { setBusy(false); }
   };
-  const close = () => onClose(saved); const title = `${correcting ? 'Correct a contact' : 'Log a contact'}${d ? ` with ${d.member.name}` : ''}`;
-  const pills = (options: Array<{ value: string; label: string; disabled?: boolean; icon?: ReactNode }>) => <Radio.Group className="mc-pills" optionType="button" options={options.map((o) => ({ value: o.value, disabled: o.disabled, label: o.icon ? <>{o.icon}{o.label}</> : o.label }))} />;
+  const close = () => onClose(saved); const title = `${correcting ? 'Correct a contact' : 'Add a contact'}${d ? ` with ${d.member.name}` : ''}`;
+  const tiles = (options: Array<{ value: string; label: string; disabled?: boolean; icon?: ReactNode }>, columns = phone ? 2 : 3) => <Radio.Group className={`cl-choices is-${columns}`}>{options.map((o) => <Radio key={o.value} value={o.value} disabled={o.disabled} className="cl-choice"><span className="l-flex l-mid l-g8">{o.icon}{o.label}</span></Radio>)}</Radio.Group>;
   return (
-    <Drawer open size={640} title={title} rootClassName="mc-drawer" onClose={close} destroyOnHidden
-      footer={after ? <div className="mc-foot"><Button onClick={close}>Close</Button></div> : d?.canLog ? <div className="mc-foot"><span><Button data-saves loading={busy} onClick={() => void save(true)}>Save and log another</Button></span><Button onClick={close}>{saved ? 'Close' : 'Cancel'}</Button><Button type="primary" loading={busy} onClick={() => void save(false)}>{correcting ? 'Save correction' : 'Save contact'}</Button></div> : <div className="mc-foot"><Button onClick={close}>Close</Button></div>}>
+    <Drawer open size={after ? 640 : 960} title={title} rootClassName="mc-drawer" onClose={close} destroyOnHidden
+      footer={after || !d?.canLog ? <div className="mc-foot"><Button onClick={close}>Close</Button></div> : <div className="mc-foot">
+        <span>{toNote ? <Button data-saves loading={busy} onClick={() => void save('close')}>Save without a note</Button> : <Button data-saves loading={busy} onClick={() => void save('again')}>Save and add another</Button>}</span>
+        <Button onClick={close}>{saved ? 'Close' : 'Cancel'}</Button>
+        <Button type="primary" loading={busy || note.busy !== null} onClick={() => void save(toNote ? 'note' : 'close')}>{correcting ? 'Save correction' : toNote ? 'Save and write note' : 'Save'}</Button>
+      </div>}>
       <div ref={top} className="mc-top" />
       {q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : q.error || !d ? <Nothing title="The contact details could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing>
         : after ? <After logged={after} d={d} memberId={memberId} onClose={() => onClose(true)} onAgain={() => { setAfter(null); form.resetFields(); form.setFieldValue('attemptedAt', new Date().toISOString()); }} /> : (
-          <div className="mc">
+          <div className="mc is-two">
             <HowSafe d={d} memberId={memberId} />
             {d.canLog && (
-              <Form form={form} layout="vertical" className="mc-form" initialValues={{ method: first, attemptedAt: new Date().toISOString(), contactUsed: numbers[0]?.value }}>
-                <Notice of={[problem && { tone: 'bad', title: problem }, correcting && { tone: 'info', title: 'You are correcting an earlier entry', why: 'Both stay on record. This one is counted.', action: <Button size="small" onClick={() => { setCorrecting(null); setHappened(false); form.resetFields(); }}>Log a new one instead</Button> }]} />
-                {again && !problem && <p className="mc-done" role="status"><Icon name="ok" />Logged: {again}. Now the next one.</p>}
+              <Form form={form} layout="vertical" className="mc-form iv-tool" initialValues={{ method: first, attemptedAt: new Date().toISOString(), contactUsed: numbers[0]?.value }}>
+                <Notice of={[problem && { tone: 'bad', title: problem }, correcting && { tone: 'info', title: 'You are correcting an earlier entry', why: 'Both stay on record. This one is counted.', action: <Button size="small" onClick={() => { setCorrecting(null); setHappened(false); form.resetFields(); }}>Add a new one instead</Button> }]} />
+                {again && !problem && <p className="mc-done" role="status"><Icon name="ok" />Saved: {again}. Now the next one.</p>}
+                {can('note.create') && !correcting && <p className="mc-used">Nobody contacted? <Link to={`/notes/new?member=${memberId}${d.episode ? `&episode=${d.episode.id}` : ''}`}>Write only a note</Link></p>}
                 <Form.Item name="method" label="How" extra={!happened && Object.keys(closed).length ? Object.values(closed).join(' ') : undefined} rules={[{ required: true, message: 'Choose how you made contact.' }]}>
-                  {pills(WAYS.map((value) => ({ value, disabled: !happened && Boolean(closed[value]), label: label('outreach_method', value), icon: <Icon name={WAY_ICON[value]!} /> })))}
+                  {tiles(WAYS.map((value) => ({ value, disabled: !happened && Boolean(closed[value]), label: label('outreach_method', value), icon: <Icon name={WAY_ICON[value]!} /> })))}
                 </Form.Item>
-                {way === 'collateral' && <Form.Item name="tookPlace" label="How did you talk with them" rules={[{ required: true, message: 'Choose how you talked with them.' }]}>{pills((picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label })))}</Form.Item>}
-                <Form.Item name="outcome" label="What happened" extra={!happened && noVoicemail ? 'A message cannot be chosen: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Choose what happened.' }]}>{pills(shown)}</Form.Item>
+                {way === 'collateral' && <Form.Item name="tookPlace" label="How did you talk with them" rules={[{ required: true, message: 'Choose how you talked with them.' }]}>{tiles((picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label })))}</Form.Item>}
+                <Form.Item name="outcome" label="What happened" extra={!happened && noVoicemail ? 'A message cannot be chosen: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Choose what happened.' }]}>{tiles(shown)}</Form.Item>
                 {shown.length === usual.length && seldom.length > 0 && <Button type="link" className="mc-more" onClick={() => setWide(true)}>More answers</Button>}
                 {cannot && <Form.Item className="mc-tight"><Checkbox checked={happened} onChange={(e) => { setHappened(e.target.checked); if (!e.target.checked) { if (closed[String(way)]) form.setFieldValue('method', first); if (noVoicemail && outcome === 'left_message') form.setFieldValue('outcome', undefined); } }}>Record a contact that already took place</Checkbox></Form.Item>}
                 {gap && <>
@@ -218,22 +229,22 @@ export function ContactDialog({ memberId, method, correct, onClose }: { memberId
                   <Form.Item name="attemptedAt" label="When" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput max="today" showTime /></Form.Item>
                   <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="ss-full" /></Form.Item>
                 </div>
-                {usesLine && (lines.length > 1 && !other ? <Form.Item name="contactUsed" label={way === 'email' ? 'Address used' : 'Number used'}>{pills(lines)}</Form.Item>
+                {usesLine && (lines.length > 1 && !other ? <Form.Item name="contactUsed" label={way === 'email' ? 'Address used' : 'Number used'}>{tiles(lines)}</Form.Item>
                   : used && !other ? <><Form.Item name="contactUsed" hidden><Input /></Form.Item><p className="mc-used">{way === 'email' ? 'Address used' : 'Number used'}: <b>{used}</b> <Button type="link" size="small" onClick={() => setOther(true)}>Change</Button></p></>
                     : <Form.Item name="contactUsed" label={way === 'email' ? 'Address used' : 'Number used'}><Input /></Form.Item>)}
                 {inPerson && <>
                   <Form.Item name="placeOfService" label="Where you met" rules={[{ required: true, message: 'Choose where you met.' }]}><Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={(picklist('place_of_service')?.options ?? []).filter((o) => o.active !== false && !['02', '10'].includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
                   <Form.Item name="mobileTeam" valuePropName="checked" className="mc-tight"><Checkbox onChange={(e) => { if (e.target.checked && !form.getFieldValue('placeOfService')) form.setFieldValue('placeOfService', '15'); }}>A mobile team went to the member</Checkbox></Form.Item>
                 </>}
-                <AiTextItem name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : reachedWords(outcome)} memberId={memberId} rows={3} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]} maxLength={4000} />
+                <AiTextItem name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : toNote ? 'What was said. It starts the note.' : reachedWords(outcome)} memberId={memberId} rows={3} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]} maxLength={4000} />
                 <section className="mc-next">
                   <h3>What comes next</h3>
                   {outcome === 'declined' && <>
-                    <Form.Item name="declinedBy" label="Who decided" initialValue="member">{pills([{ value: 'member', label: 'The member' }, { value: 'representative', label: 'An authorized representative' }])}</Form.Item>
-                    {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra={d.helpers.length ? 'Only people whose legal authority has been verified.' : 'Nobody is on file. Add the person under Details and family.'}>{pills(d.helpers.map((h) => ({ value: h.id, label: nameOf(h) })))}</Form.Item>}
+                    <Form.Item name="declinedBy" label="Who decided" initialValue="member">{tiles([{ value: 'member', label: 'The member' }, { value: 'representative', label: 'An authorized representative' }])}</Form.Item>
+                    {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra={d.helpers.length ? 'Only people whose legal authority has been verified.' : 'Nobody is on file. Add the person under Details and family.'}>{tiles(d.helpers.map((h) => ({ value: h.id, label: nameOf(h) })))}</Form.Item>}
                     <Form.Item name="wantsOtherPrograms" valuePropName="checked" className="mc-tight"><Checkbox>Wants to hear about other programs</Checkbox></Form.Item>
                   </>}
-                  {askAgreed && <Form.Item name="agreed" label="Did they agree to take part" rules={[{ required: true, message: 'Choose whether they agreed.' }]} extra="“Agreed” sets the case to Accepted from this day.">{pills([{ value: 'yes', label: 'Agreed' }, { value: 'not_yet', label: 'Not yet' }])}</Form.Item>}
+                  {askAgreed && <Form.Item name="agreed" label="Did they agree to take part" rules={[{ required: true, message: 'Choose whether they agreed.' }]} extra="“Agreed” sets the case to Accepted from this day.">{tiles([{ value: 'yes', label: 'Agreed' }, { value: 'not_yet', label: 'Not yet' }])}</Form.Item>}
                   {askAgreed && agreed === 'yes' && <Form.Item name="consentBasis" label="Who agreed" extra="If blank, an adult member is recorded as having agreed."><Select allowClear placeholder="The adult member" options={(picklist('participation_basis')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
                   <Form.Item name="nextAttemptOn" label={missed || !enrolled ? 'Next try' : 'Next contact'} extra={missed ? 'Set to two working days from now. Change it if you like.' : undefined}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="ss-full" /></Form.Item>
                   {inPerson && (d.startable?.length ?? 0) > 0 && (refer || programs?.length ? <>
@@ -243,7 +254,7 @@ export function ContactDialog({ memberId, method, correct, onClose }: { memberId
                 </section>
               </Form>
             )}
-            {!d.canLog && <Notice of={[{ tone: 'info', title: 'Your role cannot log contacts', why: 'An administrator can change that.' }]} />}
+            {!d.canLog && <Notice of={[{ tone: 'info', title: 'Your role cannot add contacts', why: 'An administrator can change that.' }]} />}
             <More d={d} memberId={memberId} onCorrect={fix} />
           </div>
         )}

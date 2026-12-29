@@ -5,8 +5,8 @@ import { registerModule, registerRecordExtras } from '../registry';
 
 const RecordMessages = lazy(() => import('./RecordMessages').then((m) => ({ default: m.RecordMessages })));
 
-// A "Messages" tab on the records conversations can be about.
-for (const object of ['member', 'member_contact', 'lead', 'contact', 'organization', 'referral', 'claim']) {
+// A "Messages" tab on the records conversations can be about. A member's conversations stand with their notes and contacts (modules/members/NotesAndContacts.tsx).
+for (const object of ['member_contact', 'lead', 'contact', 'organization', 'referral', 'claim']) {
   registerRecordExtras(object, (record, def) => ({ tabs: [{ key: 'messages', label: 'Messages', children: <Suspense fallback={<Skeleton active />}><RecordMessages record={record} def={def} /></Suspense> }] }));
 }
 

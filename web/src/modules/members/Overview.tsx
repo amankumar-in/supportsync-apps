@@ -1,5 +1,6 @@
 // The first place of a member says, in this order: is anything wrong (the line of a person in danger stands over it, modules/crisis/CrisisMark.tsx), what is going on and what to do now,
 // what is to be done, what happened last, and beside it what to know. Drawn from design/member-pages (Attio's and HubSpot's page of one person on a computer and a phone).
+import { useBootstrap } from '../calendar/api';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Skeleton } from 'antd';
 import dayjs from 'dayjs';
@@ -240,7 +241,7 @@ function Latest({ member, cards }: { member: RecordRow; cards: Cards }) {
 }
 
 function NextVisit({ cards }: { cards: Cards }) {
-  const { boot, personName, meta } = useMeta(); const v = cards.visit; const phone = useSize() === 'phone'; if (!v) return null;
+  const { personName, meta } = useMeta(); const boot = useBootstrap().data; const v = cards.visit; const phone = useSize() === 'phone'; if (!v) return null;
   const at = zoned(v.start_at); const on = at.format('YYYY-MM-DD'); const soon = when(on, cards.today); const near = ['Today', 'Tomorrow', 'Yesterday'].includes(soon) ? soon : at.format('dddd');
   const second = v.where ?? (v.staff_id && v.staff_id !== meta.user.id ? `With ${personName(v.staff_id)}` : null);
   const map = Boolean(v.where) && Boolean(boot?.agency_settings.map_links);

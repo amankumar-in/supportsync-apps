@@ -84,7 +84,7 @@ export function useLookAt(member: RecordRow): Situation[] {
   const stay = chart?.transitions.find((t) => !t.follow_up_done_on && t.discharge_date);
   return [
     ...(current?.alerts ?? []).map((a) => ({ tone: 'warn' as const, title: `${a.text}${a.on ? ` ${formatDate(a.on)}` : ''}`, to: a.path })),
-    ...(Number(member.contact_overdue_days) > 0 ? [{ tone: 'warn' as const, title: `Contact ${count(Number(member.contact_overdue_days), 'day')} late`, to: memberAddress(String(member.id), 'calls') }] : []),
+    ...(Number(member.contact_overdue_days) > 0 ? [{ tone: 'warn' as const, title: `Contact ${count(Number(member.contact_overdue_days), 'day')} late`, to: memberAddress(String(member.id), 'notes') }] : []),
     ...(stay ? [{ tone: 'warn' as const, title: `Hospital follow-up due${stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}`, to: memberAddress(String(member.id), 'health') }] : []),
     ...(chart?.flags ?? []).filter((f) => !harms(f)).map((f) => ({ tone: 'warn' as const, title: f.label ?? (f.flag === 'ltss_follow_up' ? 'Arrange the follow-up on long-term services' : flagWords(f.flag ?? f.key ?? '')), why: f.message ?? f.form_name ?? (f.from ? `${String(f.from)}${f.on ? `, ${formatDate(f.on)}` : ''}` : undefined), to: can('form_response.view') ? (f.response_id ? `/forms/responses/${f.response_id}` : memberAddress(String(member.id), 'assessments')) : undefined })),
   ];

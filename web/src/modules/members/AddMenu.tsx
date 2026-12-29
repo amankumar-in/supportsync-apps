@@ -13,7 +13,7 @@ export function AddMenu({ member, name, on, children }: { /** The button that op
   return (
     <ActionMenu title={`Add for ${name}`} ask={`What do you want to do with ${name}?`} groups={[
       { title: 'Talk', items: [
-        can('outreach_attempt.create') && { key: 'contact', icon: 'note', label: 'Log a call or contact', words: 'outreach attempt reached voicemail text email', run: () => on('contact') },
+        can('outreach_attempt.create') && { key: 'contact', icon: 'note', label: 'Add a note or contact', words: 'outreach attempt reached voicemail text email', run: () => on('contact') },
         can('conversation.view') && { key: 'message', icon: 'chat', label: 'Send a message', words: 'text sms email write', run: () => on('message') },
         can('calendar_event.create') && { key: 'visit', icon: 'calendar', label: 'Book visit', words: 'appointment schedule home video', run: () => on('visit') },
       ] },

@@ -358,7 +358,7 @@ function fixOf(channel: 'secure' | 'sms' | 'email', code: string | null, person:
   if (!code || !person?.id) return null;
   const at = `/o/${person.object}/${person.id}`; const edit = (label: string, field: string) => ({ label, to: `${at}?edit=1&field=${field}`, may: `${person.object}.edit` });
   if (code === 'address') return channel !== 'secure' ? edit(channel === 'sms' ? 'Add phone number' : 'Add email', channel === 'sms' ? 'phone' : 'email') : person.kind === 'member' ? { label: 'Invite to the member website', to: `${at}?tab=member-app`, may: 'member.edit' } : null;
-  if (['permission', 'agreement', 'own_choice', 'opt_out', 'ownership'].includes(code)) return person.kind === 'member' ? { label: code === 'ownership' ? `Confirm ${channel === 'sms' ? 'the number' : 'the email'}` : 'Open Permissions', to: `${at}?tab=messages&msg=permissions`, may: 'member.view' } : code === 'permission' ? { label: 'Open record', to: at, may: `${person.object}.view` } : null;
+  if (['permission', 'agreement', 'own_choice', 'opt_out', 'ownership'].includes(code)) return person.kind === 'member' ? { label: code === 'ownership' ? `Confirm ${channel === 'sms' ? 'the number' : 'the email'}` : 'Open Permissions', to: `${at}?tab=${person.kind === 'member' ? 'notes' : 'messages'}&msg=permissions`, may: 'member.view' } : code === 'permission' ? { label: 'Open record', to: at, may: `${person.object}.view` } : null;
   return code === 'helper_scope' ? { label: 'Open record', to: at, may: `${person.object}.view` } : null;
 }
 

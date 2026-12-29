@@ -109,7 +109,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: WayBack }) {
   const title = main ? TITLE[main.key] ?? main.label : status === 'completed' ? (HAS_RESULT.includes(type) ? 'The result was read' : 'This order is done') : DONE.includes(status) ? 'Waiting for a provider' : status === 'unsigned' ? 'Waiting for the signature' : 'Waiting';
   // Something was read or done: the next likely steps, instead of a page without one.
   const after: RowItem[] = status === 'completed' ? [
-    ...(shared.length === 0 && can('outreach_attempt.create') ? [{ key: 'call', icon: 'phone' as const, title: 'Tell the member', note: 'Log the call about the result', to: `${memberAddress(String(r.member_id), 'calls')}&add=contact` }] : []),
+    ...(shared.length === 0 && can('outreach_attempt.create') ? [{ key: 'call', icon: 'phone' as const, title: 'Tell the member', note: 'Call about the result and write it down', to: `${memberAddress(String(r.member_id), 'notes')}&add=contact` }] : []),
     ...(current[0] && HAS_RESULT.includes(type) && type !== 'imaging' ? [{ key: 'trend', icon: 'reports' as const, title: `${current[0].test_name} over time`, onClick: () => setTrend(current[0]!.test_name) }] : []),
     ...(can('clinical_order.create') ? [{ key: 'again', icon: 'repeat' as const, title: 'Order it again', note: 'A new order with the same tests', onClick: () => setAgain(true) }] : []),
   ] : [];

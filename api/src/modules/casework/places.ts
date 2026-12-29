@@ -54,12 +54,12 @@ export async function memberPlaces(ctx: Ctx, memberId: string, episodeId?: strin
     const words = { done: 'Active', review: 'In review', returned: 'Returned', signed: 'Signed', draft: 'Draft', none: 'Not started' }[plan.state];
     say('care-plan', words, plan.state === 'done' ? undefined : enrolled && past(episode!.care_plan_due) ? 'late' : ['returned', 'draft'].includes(plan.state) ? 'new' : undefined);
   }
-  if (drafts?.n) say('notes', count(drafts.n, 'draft'), 'new');
-  if (episode && stage !== 'closed') { if (past(episode.next_contact_due) && (!last || last < day(episode.next_contact_due)!)) say('calls', 'Late', 'late'); else if (last) say('calls', last === today ? 'Today' : short(last, today)); }
+  // One place holds notes, contacts and messages, so one word says what waits most there: a late contact, an unread message, a draft, else the last contact.
+  const open = episode && stage !== 'closed'; const lateContact = Boolean(open && past(episode!.next_contact_due) && (!last || last < day(episode!.next_contact_due)!));
+  if (lateContact) say('notes', 'Late', 'late'); else if (waiting?.n) say('notes', `${waiting.n} new`, 'new'); else if (drafts?.n) say('notes', count(drafts.n, 'draft'), 'new'); else if (open && last) say('notes', last === today ? 'Today' : short(last, today));
   if (lateTasks?.n) say('tasks', `${lateTasks.n} late`, 'late'); else if (tasks?.n) say('tasks', String(tasks.n));
   if (referrals?.n) say('referrals', `${referrals.n} open`);
   if (visit?.rows[0]) { const on = day(await agencyDay(ctx, visit.rows[0].start_at))!; say('visits', on === today ? 'Today' : short(on, today), on === today ? 'new' : undefined); }
-  if (waiting?.n) say('messages', `${waiting.n} new`, 'new');
   // “No known allergies” is an entry of its own: with nothing at all on file nobody has asked.
   if (allergies && !allergies.n) say('health', 'To fill in', 'warn');
   if (meds?.n) say('medicines', String(meds.n));
@@ -77,12 +77,12 @@ export async function memberPlaces(ctx: Ctx, memberId: string, episodeId?: strin
   if (episode && rules?.planClocks && stage !== 'closed') {
     const agreed = episode.engagement_status === 'accepted' || Boolean(episode.enrolled_on); const covered = coverage === undefined ? Boolean(live || episode.enrolled_on) : coverage?.active === true && (!auths || Boolean(live) || !rules.ecm);
     const add = (key: string, title: string, done: boolean, note: string | null, place: string, part?: string) => path.push({ key, title, note, state: done ? 'done' : 'todo', place, ...(part ? { part } : {}) });
-    add('reached', 'Reached and agreed', agreed, agreed ? (day(episode.engagement_status_date) ? `Agreed ${short(day(episode.engagement_status_date)!, today)}` : null) : last ? `Last try ${short(last, today)}` : 'Nobody has reached them yet', 'calls');
+    add('reached', 'Reached and agreed', agreed, agreed ? (day(episode.engagement_status_date) ? `Agreed ${short(day(episode.engagement_status_date)!, today)}` : null) : last ? `Last try ${short(last, today)}` : 'Nobody has reached them yet', 'notes');
     add('covered', 'Coverage and authorization', covered, coverage === null ? 'Coverage not checked yet' : coverage && coverage.active !== true ? 'Coverage needs a look' : live?.end_date ? `Authorized until ${short(day(live.end_date)!, today)}` : pending ? 'Sent to the plan' : auths && !live && rules.ecm ? 'No authorization yet' : null, coverage === null || (coverage && coverage.active !== true) ? 'coverage' : 'authorization');
     add('enrolled', 'Enrolled', Boolean(episode.enrolled_on), day(episode.enrolled_on) ? `Since ${short(day(episode.enrolled_on)!, today)}` : null, 'story');
     add('assessed', 'Assessment', assessment!.state === 'done', assessment!.state === 'done' ? (assessment!.on ? `Signed ${short(assessment!.on, today)}` : null) : due(episode.assessment_due, today) ?? (assessment!.state === 'none' ? null : places.assessments?.words ?? null), 'assessments');
     add('planned', 'Care plan', plan!.state === 'done', plan!.state === 'done' ? (plan!.on ? `Approved ${short(plan!.on, today)}` : null) : due(episode.care_plan_due, today), 'care-plan');
-    const fresh = enrolled && Boolean(last && last.slice(0, 7) === today.slice(0, 7)); add('monthly', 'Contact every month', fresh, last ? `Last ${last === today ? 'today' : short(last, today)}${episode.next_contact_due && !fresh ? `, next by ${short(day(episode.next_contact_due)!, today)}` : ''}` : 'None yet', 'calls');
+    const fresh = enrolled && Boolean(last && last.slice(0, 7) === today.slice(0, 7)); add('monthly', 'Contact every month', fresh, last ? `Last ${last === today ? 'today' : short(last, today)}${episode.next_contact_due && !fresh ? `, next by ${short(day(episode.next_contact_due)!, today)}` : ''}` : 'None yet', 'notes');
     const now = path.find((p) => p.state === 'todo'); if (now) now.state = 'now';
   }
   return { places, path };

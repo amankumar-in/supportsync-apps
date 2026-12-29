@@ -21,9 +21,9 @@ export function NoteFinished({ view, done, onRead }: { view: NoteView; done: Not
   const others: RowItem[] = [
     ...(id && mine && can('care_plan.view') ? [{ key: 'plan', icon: 'target' as const, title: 'Update the care plan', note: note.goal_links?.length ? 'The progress you wrote is on its goals' : 'Record how far the goals are', to: memberAddress(id, 'care-plan') }] : []),
     ...(visit && next ? [{ key: 'visit', icon: 'calendar' as const, title: 'Book the next visit', to: visit }] : []),
-    ...(id && mine && can('outreach_attempt.create') ? [{ key: 'contact', icon: 'phone' as const, title: 'Log a call or contact', to: `${memberAddress(id, 'notes')}&contact=1` }] : []),
+    ...(id && mine && can('outreach_attempt.create') ? [{ key: 'contact', icon: 'phone' as const, title: 'Add another note or contact', to: `${memberAddress(id, 'notes')}&contact=1` }] : []),
     ...(id && done.steps ? [{ key: 'tasks', icon: 'tasks' as const, title: done.steps === 1 ? '1 task was made from the next steps' : `${done.steps} tasks were made from the next steps`, to: memberAddress(id, 'tasks') }] : id && mine && can('task.create') ? [{ key: 'task', icon: 'tasks' as const, title: 'Add a task', to: `${memberAddress(id, 'tasks')}&add=task` }] : []),
-    ...(id && mine && can('note.create') ? [{ key: 'note', icon: 'note' as const, title: 'Write another note', to: `/notes/new?${about}` }] : []),
+    ...(id && mine && can('note.create') && !can('outreach_attempt.create') ? [{ key: 'note', icon: 'note' as const, title: 'Write another note', to: `/notes/new?${about}` }] : []),
     { key: 'read', icon: 'file' as const, title: mine ? 'Read the signed note' : 'Read the note', onClick: onRead },
   ];
   const step = next ? <Link to={`/notes/${next.id}`}><Button type="primary">{mine ? `Finish the note of ${formatDate(next.service_date)}` : 'Co-sign the next note'}</Button></Link> : visit ? <Link to={visit}><Button type="primary">Book the next visit</Button></Link> : undefined;

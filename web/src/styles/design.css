@@ -2614,6 +2614,7 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 .fr-body:has(.mc, .mc-bar) > .fr-top .fr-ask .ss-icon { color: var(--ss-ink); }
 .fr-body:has(.mc, .mc-bar) > .fr-top .fr-ask-word { font-weight: var(--ss-weight-strong); }
 :root:root .fr-body:has(.mc) > .fr-top .fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: var(--ss-edge); background: var(--ss-surface-raised); }
+:root:root .nc-find .ant-input-affix-wrapper:not(:focus-within), :root:root .nc-finding .ant-input-affix-wrapper:not(:focus-within) { border-color: var(--ss-edge); background: var(--ss-surface-raised); }
 :root:root:root:root:root:root:root:root:root:root .fr-body:has(.mc, .mc-bar) .plc.is-one .plc-head .ant-btn-icon-only { border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); box-shadow: none; }
 @media (max-width: 600px) {
   :root:root .fr-body:has(.mc-bar) .rc-placed.ss-page { padding-inline: var(--ss-member-edge); }

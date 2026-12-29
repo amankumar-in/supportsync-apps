@@ -113,13 +113,13 @@ function Reach({ member, name, can, noText }: { member: string; name: string; ca
   return (
     <>
       {can('outreach_attempt.create') && <Button type="text" icon={<Icon name="phone" />} aria-label={`Call ${name}`} title="Call or log a contact" onClick={() => setOpen(true)} />}
-      {can('conversation.view') && !noText && !phone && <Link to={`${memberAddress(member, 'messages')}&add=message`} aria-label={`Message ${name}`} title="Write a message" className="ant-btn ant-btn-text ant-btn-icon-only lk-link"><Icon name="chat" /></Link>}
+      {can('conversation.view') && !noText && !phone && <Link to={`${memberAddress(member, 'notes')}&add=message`} aria-label={`Message ${name}`} title="Write a message" className="ant-btn ant-btn-text ant-btn-icon-only lk-link"><Icon name="chat" /></Link>}
       {open && <ContactDialog memberId={member} onClose={(logged) => { setOpen(false); if (logged) invalidate(); }} />}
     </>
   );
 }
 const menuOf = (id: string, noText: boolean, can: (p: string) => boolean) => [
-  can('conversation.view') && !noText && { key: 'message', label: 'Write a message', icon: <Icon name="chat" />, to: `${memberAddress(id, 'messages')}&add=message` },
+  can('conversation.view') && !noText && { key: 'message', label: 'Write a message', icon: <Icon name="chat" />, to: `${memberAddress(id, 'notes')}&add=message` },
   can('note.create') && { key: 'note', label: 'Write note', icon: <Icon name="note" />, to: `/notes/new?member=${id}` },
   can('calendar_event.create') && { key: 'visit', label: 'Book visit', icon: <Icon name="calendar" />, to: `${memberAddress(id, 'visits')}&add=visit` },
   can('task.create') && { key: 'task', label: 'Add a task', icon: <Icon name="tasks" />, to: `${memberAddress(id, 'tasks')}&add=task` },

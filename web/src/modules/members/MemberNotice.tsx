@@ -30,5 +30,5 @@ export function useMemberNotices(def: ObjectDef, member: RecordRow): { of: Situa
   return { of, windows: <>{coverage.window}{duplicates.window}</> };
 }
 /** The sign of a row is the sign of the place that it opens, so that it never looks like a box to tick. */
-const SIGNS: Array<[RegExp, IconName]> = [[/^\/forms\/|tab=assessments/, 'assessment'], [/care-plan/, 'target'], [/^\/notes|tab=notes/, 'note'], [/tab=calls/, 'phone'], [/task/, 'tasks'], [/tab=visits|^\/calendar/, 'calendar'], [/tab=(health|medicines|orders)/, 'heart'], [/tab=(coverage|eligibility)/, 'shield'], [/authorization|case-forms|^\/plan-forms/, 'seal'], [/tab=documents/, 'documents']];
+const SIGNS: Array<[RegExp, IconName]> = [[/^\/forms\/|tab=assessments/, 'assessment'], [/care-plan/, 'target'], [/add=contact|contact=1/, 'phone'], [/^\/notes|tab=notes/, 'note'], [/task/, 'tasks'], [/tab=visits|^\/calendar/, 'calendar'], [/tab=(health|medicines|orders)/, 'heart'], [/tab=(coverage|eligibility)/, 'shield'], [/authorization|case-forms|^\/plan-forms/, 'seal'], [/tab=documents/, 'documents']];
 export const signOf = (x: Situation): IconName => (x.to ? SIGNS.find(([is]) => is.test(x.to!))?.[1] ?? 'person' : /eligib|coverage|plan/i.test(String(x.title)) ? 'shield' : 'info');

@@ -1,4 +1,4 @@
-// What the window that logs a contact (ContactDialog.tsx) and the place "Calls and contacts" (Calls.tsx) share: how it is safe to reach the member and what was tried, which outcomes fit
+// What the window that logs a contact (ContactDialog.tsx) and the place "Notes and contacts" (NotesAndContacts.tsx) share: how it is safe to reach the member and what was tried, which outcomes fit
 // a way of making contact, and the note that a contact becomes with its words.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -53,10 +53,12 @@ export const FITS: Record<string, { usual: string[]; more: string[] }> = {
   collateral: { usual: ['reached_helper', 'reached', 'left_message', 'no_answer'], more: [...REST, 'wrong_number'] },
 };
 
-export interface NoteOf { id: string; service_date?: unknown; contact_method?: unknown; start_time?: unknown }
+export interface NoteOf { id: string; contact_id?: unknown; service_date?: unknown; contact_method?: unknown; start_time?: unknown }
 /** Which contact each note is about: the same day and way, and the same time where the note has one. The two records do not name each other, so one note stands for one contact at most. */
 export function pairNotes<T extends NoteOf>(attempts: Attempt[], notes: T[]): Map<string, T> {
   const of = new Map<string, T>(); const taken = new Set<string>();
+  // A note written from a contact names it. The others are matched by day, way and time.
+  for (const n of notes) { const id = n.contact_id ? String(n.contact_id) : ''; if (id && !of.has(id) && attempts.some((a) => a.id === id)) { of.set(id, n); taken.add(n.id); } }
   for (const timed of [true, false]) for (const n of notes) {
     if (Boolean(n.start_time) !== timed || taken.has(n.id)) continue; const [h, m] = String(n.start_time ?? '0:0').split(':').map(Number); const day = String(n.service_date).slice(0, 10);
     const off = (a: Attempt) => { const at = zoned(a.attempted_at); return Math.abs(at.hour() * 60 + at.minute() - (h! * 60 + m!)); };
@@ -73,7 +75,7 @@ export function useNoteFrom(memberId: string) {
   const start = async (a: Attempt, episode: { id: string; stage: string } | null): Promise<boolean> => {
     setBusy(a.id); const at = zoned(a.attempted_at); const outreach = isOutreach(episode?.stage); const met = REACHED.includes(a.outcome); const end = a.duration_minutes ? at.add(a.duration_minutes, 'minute') : null;
     const values = {
-      member_id: memberId, episode_id: a.episode_id ?? episode?.id, type: outreach ? (met ? 'successful_outreach' : 'outreach') : TYPE[a.method] ?? (a.place_of_service === '12' ? 'home_visit' : 'member_engagement'), service_date: at.format('YYYY-MM-DD'), contact_method: a.method, place_of_service: a.place_of_service, mobile_team: a.mobile_team || undefined,
+      member_id: memberId, episode_id: a.episode_id ?? episode?.id, contact_id: a.id, type: outreach ? (met ? 'successful_outreach' : 'outreach') : TYPE[a.method] ?? (a.place_of_service === '12' ? 'home_visit' : 'member_engagement'), service_date: at.format('YYYY-MM-DD'), contact_method: a.method, place_of_service: a.place_of_service, mobile_team: a.mobile_team || undefined,
       encounter_status: met ? 'completed' : 'attempted', ...(met ? { start_time: at.format('HH:mm'), ...(end && end.isSame(at, 'day') ? { end_time: end.format('HH:mm'), duration_minutes: a.duration_minutes } : {}) } : { billable: false }), narrative: a.comment?.trim() || undefined,
     };
     try {

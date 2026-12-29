@@ -41,7 +41,7 @@ export function TodoQueuePage() {
   };
   const row = (i: Item): RowItem => {
     const due = dueWords(i.due_on, today); const at = i.bucket === 'overdue' ? due.words || formatDate(i.due_on) : i.bucket === 'call' ? i.call_requested_at && `Asked ${formatDateTime(i.call_requested_at)}` : i.responded_at && `${i.bucket === 'paper' ? 'Asked' : 'Sent'} ${formatDateTime(i.responded_at)}`;
-    const act = SENT.includes(i.bucket) ? <Button onClick={() => setOpen(i)}>Review</Button> : i.bucket === 'call' && can('outreach_attempt.create') ? <Button icon={<Icon name="phone" />} onClick={() => setCalling(i.member_id)}>Call</Button> : i.bucket === 'overdue' && can('conversation.view') ? <Link to={`${memberAddress(i.member_id, 'messages')}&add=message`}><Button>Remind</Button></Link> : undefined;
+    const act = SENT.includes(i.bucket) ? <Button onClick={() => setOpen(i)}>Review</Button> : i.bucket === 'call' && can('outreach_attempt.create') ? <Button icon={<Icon name="phone" />} onClick={() => setCalling(i.member_id)}>Call</Button> : i.bucket === 'overdue' && can('conversation.view') ? <Link to={`${memberAddress(i.member_id, 'notes')}&add=message`}><Button>Remind</Button></Link> : undefined;
     return { key: `${i.type}:${i.id}`, face: i.member_name, title: i.member_name, note: note(i), end: at || undefined, late: i.bucket === 'overdue', actions: act, ...(SENT.includes(i.bucket) ? { onClick: () => setOpen(i) } : { to: i.to }) };
   };
   return (

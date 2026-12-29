@@ -183,3 +183,24 @@
   .mo-tick { width: var(--ss-24); height: var(--ss-24); }
   .mo .mo-todo > header { justify-content: space-between; }
 }
+
+/* Notes and contacts: the tabs with the search beside them, one row for each thing that happened, and at the side the month and how to reach the person. */
+.nc-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-bottom: var(--ss-8); }
+.nc-find, .nc-finding { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); }
+.nc-finding { margin-bottom: var(--ss-8); }
+.mo-events.nc-rows > li { padding-block: var(--ss-16); }
+.mo-events.nc-rows > li + li { border-top: 1px solid var(--ss-line); }
+.nc-rows .mo-event-sign { width: var(--ss-48); height: var(--ss-48); }
+.nc-rows .mo-words { gap: var(--ss-4); }
+.nc-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.mo-events .mo-words > small.nc-text { color: var(--ss-ink); font-size: var(--ss-text-body); }
+.nc-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); }
+.nc-meta > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.nc-meta > span.mb-acts { display: inline-flex; align-items: center; gap: var(--ss-4); padding: 0; }
+.nc-meta b { color: var(--ss-warn); }
+.nc-meta b.is-late { color: var(--ss-bad); }
+.mo .pg-panel.nc-count h2 { margin-bottom: var(--ss-4); }
+.nc-count p { margin: 0; color: var(--ant-color-text-secondary); }
+.nc-count p.nc-figure { color: var(--ss-ink); font-size: var(--ss-text-title); font-weight: var(--ss-weight-title); }
+.nc-count .ant-btn { margin-top: var(--ss-12); }
+.nc-plain { color: inherit; text-decoration: none; }

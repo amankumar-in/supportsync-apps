@@ -63,7 +63,7 @@ export function Documentation() {
   const notes = (unsigned.data?.notes ?? []).filter((n) => (!author || n.author_id === author) && (!bucket || (bucket === 'pending_cosign' ? n.status === 'pending_cosign' : bucket === 'returned' ? Boolean(n.returned_at) && n.status === 'draft' : n.aging?.bucket === bucket)));
   const open = (r: Owed) => {
     if (r.waiting_id) void navigate(r.what === 'note' ? `/notes/${r.waiting_id}` : r.what === 'form' ? `/forms/responses/${r.waiting_id}` : `/care-plans/${r.waiting_id}`);
-    else if (r.what === 'form') setStart(r); else void navigate(r.what === 'note' ? `/o/member/${r.member_id}?tab=chart-notes` : `/o/member/${r.member_id}?tab=chart-care-plan`);
+    else if (r.what === 'form') setStart(r); else void navigate(r.what === 'note' ? `/o/member/${r.member_id}?tab=notes` : `/o/member/${r.member_id}?tab=chart-care-plan`);
   };
   const page = { pageSize: 25, hideOnSinglePage: true };
   return (
