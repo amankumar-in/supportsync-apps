@@ -1,7 +1,7 @@
 // Foster care: who is placed, who needs a home, the homes, what is due, payments and reports. Precedent: Binti's work lists; the
 // one title with the views beside it and a state row over one sheet, after Zillow Rental Manager's Properties.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Tag } from 'antd';
+import { App, Button, Input, Skeleton, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -14,13 +14,14 @@ import { Stopped } from '../../platform/Stopped';
 import { States, useViews, type ViewDef } from '../../platform/Views';
 import { Icon } from '../../ui/Icon';
 import { NewButton } from '../../ui/ListBar';
-import { Nothing, Status } from '../../ui/Page';
+import { Nothing, Section, Status } from '../../ui/Page';
 import { ObjectListPage } from '../../platform/ObjectListPage';
 import { RecordForm } from '../../platform/RecordForm';
 import { StepDialog } from '../compliance/StepDialog';
 import { StatusTag } from './CaseFrame';
 import { Reports } from './Reports';
 import { PATHS } from './types';
+import { count } from '../../lib/format';
 
 interface Home { id: string; number: string; name: string; status: string; home_type: string; county: string | null; city: string | null; capacity: number | null; placed: number; planned: number; open_beds: number; needed: number; blocking: number; overdue: number; update_due: string | null; on_hold_until: string | null; worker: string | null }
 interface Due { key: string; kind: string; what: string; about: string; due_on: string | null; overdue: boolean; worker: string | null; path: string }
@@ -45,27 +46,38 @@ function Homes({ all, loading, show, add }: { all: Home[]; loading: boolean; sho
   );
 }
 
+/** What is due, grouped by whose it is, so that a child or family is named once. The group with the earliest date comes first. */
 function DueList({ items, loading }: { items: Due[]; loading: boolean }) {
+  const today = agencyToday();
   if (!loading && !items.length) return <Nothing sign="check" title="Nothing due in the next 60 days">Requirements of homes and placements show here before their date.</Nothing>;
-  return <DataTable<Due> rowKey="key" loading={loading} dataSource={items} opens={{ to: (i) => i.path }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['For']} when={(i) => (i.due_on ? formatDate(i.due_on) : 'No date')} columns={[
-    { title: 'Requirement', dataIndex: 'what', render: (v: string) => <strong>{v}</strong> }, { title: 'For', dataIndex: 'about' }, { title: 'Type', dataIndex: 'kind' }, { title: 'Due date', dataIndex: 'due_on', render: (v: string | null, i) => (!v ? <Status tone="warn">No date</Status> : i.overdue ? <Status tone="bad">{formatDate(v)}</Status> : formatDate(v)) }, { title: 'Social worker', dataIndex: 'worker' },
-  ]} />;
+  if (loading) return <Skeleton active />;
+  const groups = new Map<string, Due[]>(); for (const i of items) groups.set(`${i.kind}:${i.about}`, [...(groups.get(`${i.kind}:${i.about}`) ?? []), i]);
+  const due = (i: Due) => {
+    if (!i.due_on) return <span className="l-quiet">No date</span>;
+    const days = Math.round((Date.parse(i.due_on.slice(0, 10)) - Date.parse(today)) / 86400000);
+    if (days > 7) return formatDate(i.due_on);
+    const words = days < 0 ? `${count(-days, 'day')} late` : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
+    return <><Status tone={days < 0 ? 'bad' : 'warn'}>{words}</Status> <span className="l-quiet">{formatDate(i.due_on)}</span></>;
+  };
+  return <>{[...groups].map(([key, rows]) => <Section key={key} title={rows[0]!.about} extra={<span className="l-quiet">{[rows[0]!.kind, rows.find((r) => r.worker)?.worker].filter(Boolean).join(' · ')}</span>}>
+    <DataTable<Due> rowKey="key" size="small" dataSource={rows} opens={{ to: (i) => i.path }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Due']} columns={[
+      { title: 'Requirement', dataIndex: 'what', render: (v: string) => <strong>{v}</strong> }, { title: 'Due', width: 220, render: (_, i) => due(i) },
+    ]} />
+  </Section>)}</>;
 }
 
-type Money = 'counties' | 'families' | 'rates';
-
 export function FosterPage() {
-  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const on = can('feature.foster_care');
-  const views: Array<ViewDef<'placements' | 'requests' | 'homes' | 'due' | 'payments' | 'reports'>> = [
-    { key: 'placements', label: 'Placements', may: 'foster_placement.view' }, { key: 'requests', label: 'Placement requests', may: 'foster_request.view' }, { key: 'homes', label: 'Homes', may: 'foster_home.view' }, { key: 'due', label: 'Due', may: 'foster_home.view' }, { key: 'payments', label: 'Payments', may: ['foster.pay', 'foster.manage'] }, { key: 'reports', label: 'Reports', may: ['foster.pay', 'foster.manage'] },
+  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const [params] = useSearchParams(); const on = can('feature.foster_care');
+  const views: Array<ViewDef<'placements' | 'requests' | 'homes' | 'due' | 'payments' | 'family_payments' | 'rates' | 'reports'>> = [
+    { key: 'placements', label: 'Placements', may: 'foster_placement.view' }, { key: 'requests', label: 'Placement requests', may: 'foster_request.view' }, { key: 'homes', label: 'Homes', may: 'foster_home.view' }, { key: 'due', label: 'Due', may: 'foster_home.view' }, { key: 'payments', label: 'County payments', may: ['foster.pay', 'foster.manage'] }, { key: 'family_payments', label: 'Family payments', may: ['foster.pay', 'foster.manage'] }, { key: 'rates', label: 'Rates', may: ['foster.pay', 'foster.manage'] }, { key: 'reports', label: 'Reports', may: ['foster.pay', 'foster.manage'] },
   ];
   const { view } = useViews(views, 'tab'); const homes = can('foster_home.view');
   const due = useQuery({ queryKey: ['foster', 'due'], queryFn: () => api<{ items: Due[] }>('/api/foster/due'), enabled: on && homes });
   const homeList = useQuery({ queryKey: ['foster', 'homes'], queryFn: () => api<{ homes: Home[] }>('/api/foster/homes'), enabled: on && view === 'homes' });
   // Whether there is anything yet: an empty view offers its one button in the middle, not also in the head.
-  const money: Money = (['families', 'rates'] as const).find((v) => v === params.get('view')) ?? 'counties';
-  const object = view === 'requests' ? 'foster_request' : view === 'payments' ? (money === 'rates' ? 'foster_rate' : 'foster_statement') : null;
-  const some = useQuery({ queryKey: ['foster', 'some', object, money], enabled: on && Boolean(object), queryFn: () => listRecords(object!, { pageSize: 1, filters: object === 'foster_statement' ? [{ field: 'kind', op: 'eq', value: money === 'counties' ? 'county' : 'family' }] : [] }) });
+  const kind = view === 'payments' ? 'county' : view === 'family_payments' ? 'family' : null;
+  const object = view === 'requests' ? 'foster_request' : view === 'rates' ? 'foster_rate' : kind ? 'foster_statement' : null;
+  const some = useQuery({ queryKey: ['foster', 'some', object, kind], enabled: on && Boolean(object), queryFn: () => listRecords(object!, { pageSize: 1, filters: kind ? [{ field: 'kind', op: 'eq', value: kind }] : [] }) });
   const any = Boolean(some.data?.total);
   const [show, setShow] = useState<State>('current'); const [adding, setAdding] = useState<string | null>(params.get('new') === '1' && can('foster_home.create') ? 'foster_home' : null); const [preparing, setPreparing] = useState(false); const today = agencyToday();
   if (!on) return <Stopped kind="refused" title="Foster care is off" why="An administrator can turn it on in Admin, under Foster care settings." />;
@@ -78,19 +90,18 @@ export function FosterPage() {
   const newRequest = can('foster_request.create') ? () => setAdding('foster_request') : null; const newHome = can('foster_home.create') ? () => setAdding('foster_home') : null; const newRate = can('foster_rate.create') ? () => setAdding('foster_rate') : null;
   const actions = view === 'requests' ? (any && newRequest ? <NewButton words="New placement request" onClick={newRequest} /> : null)
     : view === 'homes' ? (homeList.data?.homes.length && newHome ? <NewButton words="New home" onClick={newHome} /> : null)
-      : view === 'payments' ? (money === 'rates' ? (any && newRate ? <NewButton words="New rate" onClick={newRate} /> : null) : any && can('foster.pay') ? <Button type="primary" onClick={() => setPreparing(true)}>Prepare statements</Button> : null) : null;
-  const between = view === 'homes' && homeList.data?.homes.length ? <States value={show} go={setShow} keeps options={[{ value: 'current', label: 'Current' }, { value: 'beds', label: 'Open beds' }, { value: 'applicant', label: 'Applicants' }, { value: 'ended', label: 'Ended' }]} />
-    : view === 'payments' ? <States value={money} go={(v) => setParams(v === 'counties' ? { tab: 'payments' } : { tab: 'payments', view: v }, { replace: true })} options={[{ value: 'counties', label: 'From counties' }, { value: 'families', label: 'To families' }, { value: 'rates', label: 'Rates' }]} /> : null;
+      : view === 'rates' ? (any && newRate ? <NewButton words="New rate" onClick={newRate} /> : null)
+        : kind && any && can('foster.pay') ? <Button type="primary" onClick={() => setPreparing(true)}>Prepare statements</Button> : null;
+  const between = view === 'homes' && homeList.data?.homes.length ? <States value={show} go={setShow} keeps options={[{ value: 'current', label: 'Current' }, { value: 'beds', label: 'Open beds' }, { value: 'applicant', label: 'Applicants' }, { value: 'ended', label: 'Ended' }]} /> : null;
   const content = view === 'placements' ? <ObjectListPage object="foster_placement" embedded noCreate empty={{ says: 'A placement starts from a placement request.', action: can('foster_request.view') ? <Link to="/foster-care?tab=requests"><Button>Open placement requests</Button></Link> : undefined }} />
     : view === 'requests' ? <ObjectListPage object="foster_request" embedded openCreated noCreate empty={{ says: 'A child who needs a home is added here and matched with an approved home.', action: newRequest ? <Button type="primary" onClick={newRequest}>New placement request</Button> : undefined }} />
       : view === 'homes' ? <Homes all={homeList.data?.homes ?? []} loading={homeList.isLoading} show={show} add={newHome} />
         : view === 'due' ? <DueList items={due.data?.items ?? []} loading={due.isLoading} />
-          : view === 'payments' ? (money === 'rates'
-            ? <ObjectListPage key={money} object="foster_rate" embedded openCreated noCreate empty={{ says: 'What a county pays and what a family receives, by day or month.', action: newRate ? <Button type="primary" onClick={newRate}>New rate</Button> : undefined }} />
-            : <ObjectListPage key={money} object="foster_statement" embedded noCreate fixedFilters={[{ field: 'kind', op: 'eq', value: money === 'counties' ? 'county' : 'family' }]} empty={{ says: money === 'counties' ? 'Each month’s statement is prepared from the placements of that month.' : 'Each month’s statement is prepared from the placements of that month.', action: can('foster.pay') ? <Button type="primary" onClick={() => setPreparing(true)}>Prepare statements</Button> : undefined }} />)
+          : view === 'rates' ? <ObjectListPage key={view} object="foster_rate" embedded openCreated noCreate empty={{ says: 'What a county pays and what a family receives, by day or month.', action: newRate ? <Button type="primary" onClick={newRate}>New rate</Button> : undefined }} />
+          : kind ? <ObjectListPage key={view} object="foster_statement" embedded noCreate fixedFilters={[{ field: 'kind', op: 'eq', value: kind }]} empty={{ says: 'Each month’s statement is prepared from the placements of that month.', action: can('foster.pay') ? <Button type="primary" onClick={() => setPreparing(true)}>Prepare statements</Button> : undefined }} />
             : view === 'reports' ? <Reports /> : null;
   return (
-    <PartsFrame title="Foster care" by="tab" className="cp-page pg-rows" views={views} count={{ due: due.data?.items.length }} actions={actions} between={between} bare={view === 'reports'}>
+    <PartsFrame title="Foster care" by="tab" className="cp-page pg-rows" views={views} count={{ due: due.data?.items.length }} actions={actions} between={between} bare={view === 'reports' || (view === 'due' && Boolean(due.data?.items.length))}>
       {content}
       {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} onSaved={(r) => { setAdding(null); if (adding === 'foster_home') void navigate(`${PATHS.foster_home}/${r.id}?tab=people`); else if (adding === 'foster_request') void navigate(`${PATHS.foster_request}/${r.id}`); }} />}
       {preparing && <StepDialog step={{ label: 'Prepare statements', asks: [{ key: 'month', label: 'Month', type: 'picklist', options: months, required: true, initial: months[0]!.value }], run: prepare }} onClose={() => setPreparing(false)} />}

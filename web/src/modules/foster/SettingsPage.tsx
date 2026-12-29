@@ -56,7 +56,7 @@ export function SettingsPage() {
   const actions = view === 'general' ? (d.can_edit ? <><Button onClick={turnOff}>Turn off</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></> : null) : any && add ? <NewButton words={word} onClick={add} /> : null;
   return (
     <PartsFrame title="Foster care settings" by="tab" views={views} className="cp-page pg-rows" actions={actions} bare={view === 'general'}>
-      {view === 'general' ? general : <ObjectListPage key={view} object={object!} embedded openCreated noCreate empty={{ says: object === 'foster_rate' ? 'What a county pays and what a family receives, by day or month.' : 'A rule of the agency’s own is asked of homes or placements beside the state’s.', action: add ? <Button type="primary" onClick={add}>{word}</Button> : undefined }} />}
+      {view === 'general' ? general : <ObjectListPage key={view} object={object!} embedded openCreated noCreate empty={{ says: object === 'foster_rate' ? 'What a county pays and what a family receives, by day or month.' : 'Add your agency’s own rules for homes or placements, on top of the state’s.', action: add ? <Button type="primary" onClick={add}>{word}</Button> : undefined }} />}
       {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} onSaved={() => setAdding(null)} />}
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
     </PartsFrame>

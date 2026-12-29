@@ -24,10 +24,10 @@ export function Reports() {
   const q = useQuery({ queryKey: ['foster', 'reports', from, to], queryFn: () => api<Data>(`/api/foster/reports?from=${from}&to=${to}`), enabled: Boolean(from && to && from <= to) }); const d = q.data;
   const col = (title: string, key: string, show?: Column['show']): Column => ({ title, read: (r) => (key.endsWith('_on') || key === 'on' ? formatDate(r[key]) : r[key] ?? null), show });
   const num = (title: string, key: string, show?: Column['show']): Column => ({ ...col(title, key, show), number: true });
-  const block = (title: string, rows: Row[], columns: Column[], opens: ((r: Row) => string) | null = null, foot?: string) => (
+  const block = (title: string, rows: Row[], columns: Column[], opens: ((r: Row) => string) | null = null, lead?: React.ReactNode, empty: { title: string; says?: string } = { title: 'Nothing in this period' }) => (
     <Section title={title} extra={save && rows.length ? <Button type="text" icon={<DownloadOutlined />} onClick={() => save(`${title} ${from} to ${to}`, columns.map((c) => c.title), rows.map((r) => columns.map((c) => c.read(r))))}>Export</Button> : null}>
-      {rows.length ? <DataTable<Row> size="small" rowKey={(r) => JSON.stringify(r)} dataSource={rows} opens={opens ? { to: opens } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} columns={columns.map((c, i) => ({ title: c.title, align: i && c.number ? 'right' as const : undefined, render: (_: unknown, r: Row) => (c.show ? c.show(r) : i ? c.read(r) : <strong>{c.read(r)}</strong>) }))} /> : <Nothing title="Nothing in this period" />}
-      {foot && <p className="cp-quiet">{foot}</p>}
+      {rows.length ? lead : null}
+      {rows.length ? <DataTable<Row> size="small" rowKey={(r) => JSON.stringify(r)} dataSource={rows} opens={opens ? { to: opens } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} columns={columns.map((c, i) => ({ title: c.title, align: i && c.number ? 'right' as const : undefined, render: (_: unknown, r: Row) => (c.show ? c.show(r) : i ? c.read(r) : <strong>{c.read(r)}</strong>) }))} /> : <Nothing title={empty.title}>{empty.says}</Nothing>}
     </Section>
   );
   const figures: Row[] = d ? [
@@ -36,9 +36,9 @@ export function Reports() {
   ] : [];
   return (
     <>
-      <div className="cp-range l-flex l-wrap l-g16"><label className="cp-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="cp-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></div>
+      <div className="cp-range l-flex l-wrap l-g16 ss-gap-bottom"><label className="cp-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="cp-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></div>
       {!d ? <Skeleton active /> : <>
-        {block('Family log', d.log, [col('Family', 'name'), col('Number', 'number'), col('Address', 'address'), col('Change', 'event'), col('Date', 'on')], null, `Send the log to the Department by ${formatDate(d.log_due)}. State system: Not connected.`)}
+        {block('Family log', d.log, [col('Family', 'name'), col('Number', 'number'), col('Address', 'address'), col('Change', 'event'), col('Date', 'on')], null, <p className="ss-gap-bottom"><Status tone="warn">Send to the Department by {formatDate(d.log_due)}</Status> <span className="l-quiet">State system: Not connected</span></p>, { title: 'No changes to report in this period', says: `The log is due to the Department by ${formatDate(d.log_due)}. State system: Not connected.` })}
         {block('Placements and capacity', figures, [col('Measure', 'measure'), num('Total', 'value')])}
         {block('Caseloads', d.workers as unknown as Row[], [col('Social worker', 'name'), num('Children', 'child_count', (r) => <>{r.child_count} {Number(r.child_count) >= d.limit && <Status tone="warn">At the limit of {d.limit}</Status>}</>), num('Homes', 'homes')])}
         {block('Placement requests', d.requests as unknown as Row[], [{ title: 'Urgency', read: (r) => option('foster_urgency', r.urgency)?.label ?? r.urgency! }, num('Received', 'received'), num('Placed', 'placed'), num('Not placed', 'not_placed'), num('Average days to placement', 'days')])}

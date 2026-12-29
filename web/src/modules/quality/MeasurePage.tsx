@@ -11,7 +11,8 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { States } from '../../platform/Views';
-import { Head, Nothing, Page, Section, Sums } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Page, Section, Sums } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { DateInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
@@ -24,7 +25,7 @@ import { ScopeBar, useScope } from './Filters';
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Not saved.');
 const cell = (v: string) => { const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function MeasurePage() {
-  const { key = '' } = useParams(); const [params, setParams] = useSearchParams(); const [scope, set, search] = useScope(); const { can } = useMeta();
+  const { key = '' } = useParams(); const [params, setParams] = useSearchParams(); const [scope, set, search] = useScope(); const { can } = useMeta(); const phone = useSize() === 'phone';
   const { data, error, refetch } = useMeasure(key, scope); const [picked, setPicked] = useState<string[]>([]); const [grouping, setGrouping] = useState(false); const [closing, setClosing] = useState<{ line: Line; way: Close } | null>(null); const [seeing, setSeeing] = useState<Line | null>(null);
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   if (!data) return <Page cards><Skeleton active /></Page>;
@@ -36,7 +37,7 @@ export function MeasurePage() {
   const rate = (r: number | null) => (r === null ? '—' : `${r}%`);
   return (
     <Page cards parts>
-      <Head title={m.name} tab={m.name} back={{ to: `/reports?view=quality&${search.slice(1)}`, label: 'Quality measures' }} about={m.about} actions={can('data.export') ? <Button onClick={csv}>Export CSV</Button> : null} />
+      <Head title={m.name} tab={m.name} back={{ to: `/reports?view=quality&${search.slice(1)}`, label: 'Quality measures' }} about={phone ? undefined : m.about} actions={!can('data.export') ? null : phone ? <MoreActions items={[{ key: 'csv', label: 'Export CSV', onClick: csv }]} /> : <Button onClick={csv}>Export CSV</Button>} />
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
       <Sums of={[['Rate', rate(data.rate), 'main'], data.target !== null && ['Target', `${m.higher ? '' : 'up to '}${data.target}%`], ...data.parts.map((p): [string, string] => [p.label, rate(p.rate)]), ['Counted', data.met + data.gap]]} />
@@ -49,7 +50,7 @@ export function MeasurePage() {
         ...(data.can_record && m.closes.length ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, l: (typeof lines)[number]) => <Dropdown trigger={['click']} menu={{ items: [...m.closes.map((c) => ({ key: c.kind, label: c.label, onClick: () => setClosing({ line: l, way: c }) })), { type: 'divider' as const }, { key: 'see', label: 'Entries', onClick: () => setSeeing(l) }] }}><Button data-saves size="small">Record <DownOutlined /></Button></Dropdown> }] : []),
       ]} />}
       </section>
-      <Section title="How it is calculated"><How m={m} /></Section>
+      <Section title="How it is calculated">{phone && <p>{m.about}</p>}<How m={m} /></Section>
       {grouping && <AddToGroup ids={ids} onClose={(done) => { setGrouping(false); if (done) setPicked([]); }} />}
       {closing && <RecordDialog measure={m} {...closing} onClose={() => setClosing(null)} />}
       {seeing && <EntriesDialog measure={m} line={seeing} onClose={() => setSeeing(null)} />}
