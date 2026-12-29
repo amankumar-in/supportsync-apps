@@ -2,6 +2,8 @@
 .sg { display: grid; gap: var(--ss-8); margin-top: var(--ss-8); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-panel); background: var(--ss-coral-tint); }
 .sg p { margin: 0; }
 .sg-head { display: flex; align-items: center; gap: var(--ss-8); color: var(--ss-coral-text); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.sg-taken { display: flex; align-items: center; gap: var(--ss-4); color: var(--ss-good); font-weight: var(--ss-weight-strong); }
+.sg-value { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .sg-why { font-size: var(--ss-text-small); }
 .sg-from { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .sg-from li { display: flex; flex-wrap: wrap; column-gap: var(--ss-8); }

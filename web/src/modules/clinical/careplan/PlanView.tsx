@@ -198,7 +198,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
               </>}
             {(view.words.comments.length > 0 || view.words.suggestions.length > 0 || proposals.changes.length > 0) && <p className="ss-gap-top"><Button onClick={() => asShape('document')}>Comments and suggestions</Button></p>}
           </PlanSteps>
-            : <PlanRead view={view} onRecord={may.progress ? acts.progress : undefined} next={next} foot={foot()} rest={rest} />}
+            : <PlanRead view={view} onRecord={may.progress ? acts.progress : undefined} next={next} foot={foot()} rest={rest} proposals={proposals} />}
       </PlanToolsContext>
 
       {proposals.dialog}
