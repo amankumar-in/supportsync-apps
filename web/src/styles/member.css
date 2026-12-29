@@ -204,3 +204,40 @@
 .nc-count p.nc-figure { color: var(--ss-ink); font-size: var(--ss-text-title); font-weight: var(--ss-weight-title); }
 .nc-count .ant-btn { margin-top: var(--ss-12); }
 .nc-plain { color: inherit; text-decoration: none; }
+
+/* Tasks of a member (modules/members/Tasks.tsx): the list, and at its right the open task. */
+.mt-two { display: grid; grid-template-columns: var(--ss-cols-beside); gap: var(--ss-24); align-items: start; }
+.mt-two.is-one { grid-template-columns: var(--ss-cols-one); }
+.mt-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); margin-bottom: var(--ss-12); }
+.mt-card h3 { margin: var(--ss-16) 0 var(--ss-4); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
+.mt-card h3.is-late { color: var(--ss-bad); }
+.mt-card ul { margin: 0; padding: 0; list-style: none; }
+.mt-card li { display: flex; align-items: center; gap: var(--ss-16); padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.mt-card li:first-child { border-top: 0; }
+.mt-card li.is-open { margin-inline: calc(var(--ss-12) * -1); padding-inline: var(--ss-12); border-top-color: transparent; border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); }
+.mt-card li.is-open + li { border-top-color: transparent; }
+.mt-check { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--ss-24); height: var(--ss-24); padding: 0; border: 2px solid var(--ss-edge); border-radius: 50%; background: none; color: var(--ss-good); cursor: pointer; }
+.mt-check.is-on { border-color: transparent; background: var(--ss-good-bg); }
+.mt-check.is-none { border-color: transparent; cursor: default; }
+.mt-open { display: grid; flex: 1; min-width: 0; gap: var(--ss-2); padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.mt-open b { font-weight: var(--ss-weight-strong); }
+.mt-open small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mt-open small.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.mt-card li.is-done .mt-open, .mt-card li.is-done time { color: var(--ant-color-text-secondary); }
+.mt-who { flex: none; width: var(--ss-32); }
+.mt-card time { flex: none; min-width: var(--ss-48); text-align: end; }
+.mt-card time.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.mt-none { margin: var(--ss-16) 0; color: var(--ant-color-text-secondary); }
+
+/* The open task, in the order of its drawing. */
+.mt-facts { display: grid; gap: var(--ss-8); margin: 0; padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+.mt-facts > div { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); }
+.mt-facts dt { color: var(--ant-color-text-secondary); }
+.mt-facts dd { margin: 0; text-align: end; }
+.mt-happened h3 { margin: 0 0 var(--ss-12); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
+.mt-happened ul { display: grid; gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
+.mt-happened li { display: flex; gap: var(--ss-16); }
+.mt-happened li > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
+.mt-happened small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+@media (max-width: 600px) { .mt-card li { gap: var(--ss-12); } }
+@media (max-width: 600px) { .plc.is-one .plc-now { padding-inline-start: var(--ss-8); } }

@@ -60,7 +60,7 @@ export async function overviewCards(ctx: Ctx, memberId: string) {
     ...attempts.map((a) => ({ kind: 'attempt' as const, id: String(a.id), at: stamp(a.attempted_at), method: (a.method as string | null) ?? null, type: (a.outcome as string | null) ?? null, by: (a.staff_id as string | null) ?? null, words: plain(a.comment), title: null, to: `/o/member/${memberId}?tab=calls` })),
     ...talks.map((c) => ({ kind: 'message' as const, id: String(c.id), at: stamp(c.last_message_at), method: (c.channel as string | null) ?? null, type: null, by: null, words: plain(c.last_preview), title: c.subject ? String(c.subject) : null, to: `/inbox?thread=${String(c.id)}` })),
     // The locked copy that the product makes of a finished record is that record again, not a paper that came.
-    ...papers.filter((d) => d.kind !== 'record_copy').map((d) => ({ kind: 'paper' as const, id: String(d.id), at: stamp(d.created_at), method: null, type: (d.category as string | null) ?? null, by: null, words: '', title: String(d.name ?? 'Document'), to: `/o/member/${memberId}?tab=documents` })),
+    ...papers.filter((d) => d.kind !== 'record_copy').map((d) => ({ kind: 'paper' as const, id: String(d.id), at: stamp(d.created_at), method: null, type: (d.category as string | null) ?? null, by: null, words: '', title: String(d.name ?? 'Document').replace(/\.(json|xml|hl7|txt|pdf|docx?|xlsx?|csv|jpe?g|png|heic|tiff?)$/i, ''), to: `/o/member/${memberId}?tab=documents` })),
   ].filter((x) => x.at).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 3);
 
   const visit = visits[0] ? (() => {

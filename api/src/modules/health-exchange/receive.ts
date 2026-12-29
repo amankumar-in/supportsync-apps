@@ -168,8 +168,10 @@ export async function confirmMember(ctx: Ctx, id: string, memberId: string, how:
     if (all) { await logEvent(ctx, RECORD, after, 'update', `Results filed with their orders: ${how}`); return after; }
     Object.assign(saved, after);
   }
+  // Named by who sent it, never by a number. A record with something restricted in it names nobody.
+  const from = r.sender && !file.sensitive ? ` from ${String(r.sender)}` : '';
   const stay = await query(`select 1 from outside_item where agency_id = $1 and record_id = $2 and kind = 'stay' limit 1`, [ctx.agency.id, id]); const urgent = stay.length > 0 && r.format === 'hl7';
-  await createTask(ctx, { subject: urgent ? `Review the hospital notice ${r.number}` : !Number(saved.to_review) ? `Read outside record ${r.number}` : `Review outside record ${r.number}: ${count(Number(saved.to_review), 'entry', 'entries')}`, priority: urgent ? 'high' : 'normal', assignee_id: owner, due_date: todayOf(ctx), member_id: memberId, source: 'Outside records', source_key: `${RECORD}:${id}:review` });
+  await createTask(ctx, { subject: urgent ? `Review the hospital notice${from}` : `${Number(saved.to_review) ? 'Review' : 'Read'} the record${from || ' from outside'}`, priority: urgent ? 'high' : 'normal', assignee_id: owner, due_date: todayOf(ctx), member_id: memberId, source: 'Outside records', source_key: `${RECORD}:${id}:review` });
   if (urgent) await notify(ctx, owner, 'A hospital notice arrived', 'Open it to see what is needed.', `/clinical/outside-records/${id}`);
   await logEvent(ctx, RECORD, saved, 'update', bySystem ? `Matched to the member: ${how}` : 'Member confirmed by staff');
   return saved;

@@ -8,6 +8,8 @@ import { useAsked } from '../../../lib/asked';
 import { agencyToday, dueWords, formatDate } from '../../../lib/format';
 import { memberAddress } from '../../../lib/member-places';
 import { useMeta } from '../../../lib/meta';
+import { useSize } from '../../../ui/size';
+import { count } from '../../../lib/format';
 import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { PlaceActions } from '../../../platform/Places';
@@ -41,10 +43,11 @@ function useIncoming(memberId: string): RecordRow[] {
   return useRecords('outside_record', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['review', 'unmatched'] }], sort: [{ field: 'received_at', dir: 'desc' }], pageSize: 3 }, can('outside_record.view')).data?.records ?? [];
 }
 function Incoming({ rows }: { rows: RecordRow[] }) {
+  const phone = useSize() === 'phone';
   return <>{rows.map((r) => (
     <section key={r.id} className="pg-panel hg-came" aria-label="Record from another place">
       <span aria-hidden><Icon name="file" size={20} /></span>
-      <p><b>{r.sender ? `Record from ${String(r.sender)}` : String(r.title || r.number)}</b><small>{Number(r.to_review) > 0 ? `${Number(r.to_review)} ${Number(r.to_review) === 1 ? 'entry is' : 'entries are'} not in this health record yet` : 'Not reviewed yet'}</small></p>
+      <p><b>{r.sender ? `Record from ${String(r.sender)}` : String(r.title || r.number)}</b><small>{Number(r.to_review) > 0 ? phone ? `${count(Number(r.to_review), 'entry', 'entries')} to add` : `${Number(r.to_review)} ${Number(r.to_review) === 1 ? 'entry is' : 'entries are'} not in this health record yet` : 'Not reviewed yet'}</small></p>
       <Link to={`/clinical/outside-records/${r.id}`}><Button type="primary">Review</Button></Link>
     </section>
   ))}</>;

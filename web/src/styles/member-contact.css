@@ -62,7 +62,6 @@
 .mc-list > li + li { border-top: 1px solid var(--ss-line); }
 .mc-list .tk-row.tk-row-my { min-height: var(--ss-row-two); margin-inline: calc(var(--ss-12) * -1); padding-inline: var(--ss-12); border: 0; border-radius: var(--ss-radius); }
 .mc-list .tk-subject { font-weight: var(--ss-weight-strong); white-space: normal; }
-.mc-tasks .pg-panel.is-late > header h2 { color: var(--ss-bad); }
 .mc-fold { width: calc(100% + var(--ss-24)); margin-inline: calc(var(--ss-12) * -1); }
 @media (max-width: 600px) {
   .mc-list .tk-row.tk-row-my { grid-template-columns: var(--ss-cols-sign-text-end); grid-template-areas: "chk main more"; align-items: start; padding-block: var(--ss-8); }

@@ -232,7 +232,7 @@ export function NotesAndContacts({ member }: { member?: RecordRow }) {
   // A note that no logged contact stands for: a visit written straight into a note, or work without the member (a review, coordination).
   const noteLines = written.filter((n) => !paired.has(n.id) && (status ? n.status === status : !NOT_IN_CHART.includes(String(n.status)))).map((n): Line => {
     const day = String(n.service_date).slice(0, 10); const time = n.start_time ? String(n.start_time).slice(0, 5) : null; const said = firstWords(n); const kindName = pickLabel('note_type', n.type) || 'Note';
-    const met = !n.encounter_status || n.encounter_status === 'completed'; const method = n.contact_method ? String(n.contact_method) : null;
+    const met = !n.encounter_status || n.encounter_status === 'completed'; const method = n.type === 'phone_contact' ? 'phone' : n.contact_method ? String(n.contact_method) : null;
     return {
       key: `n-${n.id}`, at: dayjs(`${day}T${time ?? '12:00'}`).toISOString(), day, time: false, clock: time, kinds: ['notes', ...kindsOf(method)], by: (n.author_id as string | null) ?? null, type: String(n.type ?? ''), status: String(n.status), missed: !met,
       find: `${said ?? ''} ${kindName}`.toLowerCase(), icon: method === 'in_person' ? 'home' : method === 'phone' ? 'phone' : 'edit', title: method ? titleOf(method, n.place_of_service, met, false) : kindName, text: said ?? 'Nothing is written yet',

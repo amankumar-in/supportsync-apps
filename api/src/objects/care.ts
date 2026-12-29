@@ -1026,6 +1026,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { quickAdd: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
+    /** The goal of the member's care plan the work serves. */ ref('goal_id', 'Goal in the care plan', 'care_plan_goal'),
     area('description', 'Details', { withCase: true, inAlarm: true }), json('description_rich', 'Formatted details', { withCase: true, inAlarm: true }), { key: 'checklist', label: 'Checklist', type: 'json', withCase: true, inAlarm: true }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)', { min: 0, max: 2400 }),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
@@ -1036,7 +1037,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
-    { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'authorization_id', 'claim_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
+    { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'authorization_id', 'claim_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id', 'goal_id'] },
     { key: 'detail', label: 'Details', columns: 1, fields: ['description', 'labels'] },
     { key: 'done', label: 'Completion', columns: 2, fields: ['outcome', 'completed_at', 'completed_by', 'source', 'due_date_basis'] },
   ],

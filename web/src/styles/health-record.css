@@ -79,3 +79,4 @@
   .hg-one > .pg-panel > header .ant-btn { grid-column: 2; grid-row: 1 / span 2; }
   .hg-one > .pg-panel > .hg-said { grid-column: 1; grid-row: 2; font-size: var(--ss-text-small); }
 }
+.hg-card .hg-lines li.hg-sub { margin-top: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }

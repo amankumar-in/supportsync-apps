@@ -3,7 +3,7 @@
 // lines of one card. Drawn from design/member-pages (after Epic's storyboard and athenaOne's chart).
 import { Button } from 'antd';
 import { Link } from 'react-router';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Icon } from '../../../ui/Icon';
 import { conditionName } from '../../../lib/condition-names';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -33,7 +33,7 @@ const day = (v: unknown) => String(v ?? '').slice(0, 10);
 export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: { chart: ChartView; pregnancies: RecordRow[]; cards: GridCard[]; /** The name the member goes by. */ first: string; /** Nothing else on the page holds the one solid button. */ solid: boolean; onOpen: (part: GridPart, record: RecordRow) => void }) {
   const { option, picklist, personName } = useMeta(); const phone = useSize() === 'phone';
   const sources = picklist('med_source')?.options ?? [];
-  type Line = { key: string; name: string; under?: string; fact?: ReactNode; said?: string; bad?: boolean; open?: () => void };
+  type Line = { key: string; /** A social need (a Z code): no illness, so it stands under a heading of its own. */ social?: boolean; name: string; under?: string; fact?: ReactNode; said?: string; bad?: boolean; open?: () => void };
   const entry = (part: GridPart) => (r: RecordRow, name: unknown, under?: string, fact?: ReactNode, bad?: boolean): Line => ({ key: r.id, name: String(name ?? ''), under: under || undefined, fact, bad, open: () => onOpen(part, r) });
   const text = (...v: unknown[]) => v.filter(Boolean).map(String).join(', ');
   const word = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
@@ -42,7 +42,7 @@ export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: 
       case 'allergies': return chart.allergies.list.map((r) => entry(part)(r, r.allergen, text(r.reaction, r.severity && r.severity !== 'unknown' ? word('allergy_severity', r.severity)?.toLowerCase() : null), undefined, String(r.severity) === 'life_threatening'));
       case 'medications': return chart.medications.active.map((r) => entry(part)(r, r.name, text(r.dose, r.frequency)));
       // Illnesses first, then housing and other social needs (the Z codes).
-      case 'problems': return [...chart.problems.active].sort((a, b) => Number(/^Z/i.test(String(a.code ?? ''))) - Number(/^Z/i.test(String(b.code ?? '')))).map((r) => entry(part)(r, conditionName(String(r.description ?? ''), r.code ? String(r.code) : null), r.onset_date || r.diagnosed_on ? `Since ${String(r.onset_date ?? r.diagnosed_on).slice(0, 4)}` : ''));
+      case 'problems': return [...chart.problems.active].sort((a, b) => Number(/^Z/i.test(String(a.code ?? ''))) - Number(/^Z/i.test(String(b.code ?? '')))).map((r) => ({ ...entry(part)(r, conditionName(String(r.description ?? ''), r.code ? String(r.code) : null), r.onset_date || r.diagnosed_on ? `Since ${String(r.onset_date ?? r.diagnosed_on).slice(0, 4)}` : ''), social: /^Z/i.test(String(r.code ?? '')) }));
       case 'vitals': {
         const order = (key: string) => (VITALS.indexOf(key) + 1 || VITALS.length + 1);
         const all = readingLines(chart); const usual = all.filter((l) => VITALS.includes(l.key) || l.flag);
@@ -52,9 +52,9 @@ export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: 
         }));
       }
       case 'stays': return chart.transitions.map((r) => entry(part)(r, r.facility || word('transition_type', r.type), text(r.discharge_date ? `${r.admit_date && day(r.admit_date) !== day(r.discharge_date) ? `${formatDate(r.admit_date)} to ` : ''}${formatDate(r.discharge_date)}` : r.admit_date ? `Since ${formatDate(r.admit_date)}` : null, r.reason)));
-      case 'immunizations': return chart.immunizations.map((r) => entry(part)(r, r.vaccine, r.given_on ? formatDate(r.given_on) : r.status === 'declined' ? 'Declined' : 'Due', undefined, r.status !== 'given' && r.status !== 'reported'));
+      case 'immunizations': return chart.immunizations.map((r) => entry(part)(r, /^influenza/i.test(String(r.vaccine)) ? 'Flu' : r.vaccine, r.given_on ? formatDate(r.given_on) : r.status === 'declined' ? 'Declined' : 'Due', undefined, r.status !== 'given' && r.status !== 'reported'));
       case 'pregnancy': return pregnancies.map((r) => entry(part)(r, r.ended_on ? option('pregnancy_outcome', r.outcome)?.label ?? 'Pregnancy ended' : r.due_date ? `Due ${formatDate(r.due_date)}` : 'Pregnant'));
-      case 'family': return chart.histories.filter((h) => h.kind === part).map((r) => entry(part)(r, word('family_relationship', r.relationship) ?? r.name, text(r.relationship ? r.name : null, r.age_at_onset ? `from about ${String(r.age_at_onset)}` : null, r.deceased ? 'has died' : null, r.detail)));
+      case 'family': return chart.histories.filter((h) => h.kind === part).map((r) => entry(part)(r, word('family_relationship', r.relationship) ?? r.name, [[r.relationship ? r.name : null, r.age_at_onset ? `at about ${String(r.age_at_onset)}` : null].filter(Boolean).join(' '), r.detail, r.deceased ? 'Died' : null].filter(Boolean).join('. ')));
       default: return chart.histories.filter((h) => h.kind === part).map((r) => entry(part)(r, r.name, text(r.happened_on ? formatDate(r.happened_on) : r.happened_text, r.detail)));
     }
   };
@@ -85,11 +85,11 @@ export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: 
     const inWords = part === 'allergies' ? chart.allergies.list.map((r) => [r.allergen, r.severity && r.severity !== 'unknown' ? word('allergy_severity', r.severity)?.toLowerCase() : null].filter(Boolean).join(', ')).join('. ')
       : part === 'vitals' ? lines.map((l) => l.said).join(', ')
       : part === 'family' ? chart.histories.filter((h) => h.kind === 'family').map((r) => [word('family_relationship', r.relationship), r.name ? String(r.name).toLowerCase() : null].filter(Boolean).join(', ')).join('. ')
-      : part === 'problems' ? sentence(lines.map((l) => l.name)) : lines.map((l) => l.name).join(', ');
+      : part === 'problems' ? [sentence(lines.filter((l) => !l.social).map((l) => l.name)), lines.some((l) => l.social) ? `Social needs: ${sentence(lines.filter((l) => l.social).map((l) => l.name)).replace(/^./, (c) => c.toLowerCase())}` : ''].filter(Boolean).join('. ') : lines.map((l) => l.name).join(', ');
     return (
       <section key={part} className={`pg-panel hg-card hg-${part}`} aria-label={TITLE[part]}>
         <header><h2>{c.to && !unasked ? <Link to={c.to}>{TITLE[part]}</Link> : TITLE[part]}</h2>{act}</header>
-        {phone && part !== 'medications' ? <p className={unasked ? 'hg-said is-open' : 'hg-said'}>{none ? none.words : unasked ? said : inWords}{!unasked && measured && <small>{measured}</small>}</p>
+        {phone && part !== 'medications' ? <p className={unasked ? 'hg-said is-open' : 'hg-said'}>{none ? none.words : unasked ? said : inWords}{!unasked && measured && <small>Measured {measured}</small>}</p>
           : none ? <p className="hg-none">{none.words}<small>{none.by}</small></p>
           : unasked ? <p className="hg-said is-open">{said}</p>
           : part === 'medications' ? (
@@ -98,8 +98,8 @@ export function HealthGrid({ chart, pregnancies, cards, first, solid, onOpen }: 
             ); })}</tbody></table>
           ) : (
             <ul className={part === 'vitals' ? 'hg-lines is-facts' : 'hg-lines'}>
-              {lines.map((l) => <li key={l.key}>{l.open ? <button type="button" onClick={l.open}>{l.name}</button> : <span>{l.name}</span>}{l.under && <small className={l.bad ? 'hg-bad' : undefined}>{l.under}</small>}{l.fact && <b>{l.fact}</b>}</li>)}
-              {measured && <li><small>{measured}</small></li>}
+              {lines.map((l, i) => <Fragment key={l.key}>{l.social && !lines[i - 1]?.social && <li className="hg-sub">Social needs</li>}<li>{l.open ? <button type="button" onClick={l.open}>{l.name}</button> : <span>{l.name}</span>}{l.under && <small className={l.bad ? 'hg-bad' : undefined}>{l.under}</small>}{l.fact && <b>{l.fact}</b>}</li></Fragment>)}
+              {measured && <li><small>Measured {measured}</small></li>}
             </ul>
           )}
       </section>

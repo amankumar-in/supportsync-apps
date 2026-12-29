@@ -50,9 +50,9 @@ const when = (d: string, today: string) => { const n = dayjs(d.slice(0, 10)).dif
 
 interface Stop { key: string; title: string; short: string; note: string | null; state: 'done' | 'late' | 'now' | 'todo'; to?: string }
 /** Where something stands, step by step, from left to right; on a phone one bar to a step, and one line in words under more than four. Once every step is done, one line says so. */
-function Way({ label, stops, last }: { label: string; stops: Stop[]; /** The day of the last contact, said once all steps are done. */ last?: string | null }) {
+function Way({ label, stops }: { label: string; stops: Stop[] }) {
   const phone = useSize() === 'phone'; const done = stops.filter((s) => s.state === 'done').length;
-  if (done === stops.length) return <p className="mo-way-line">All {stops.length} steps done{last ? `, last contact ${last}` : ''}</p>;
+  if (done === stops.length) return null;
   const at = stops.findIndex((s) => s.state !== 'done');
   return (
     <>
@@ -68,12 +68,12 @@ function Way({ label, stops, last }: { label: string; stops: Stop[]; /** The day
 }
 
 /** The card on top of the page: what matters most now, the steps of the program, and the one button that carries it on. */
-function Now({ title, said, short, way, last, label, action, next }: { title: string; said?: ReactNode; /** What a phone says beside the button. */ short?: ReactNode; way: Stop[]; last?: string | null; label: string; action?: ReactNode; /** The step that the button is for, said beside it on a phone. */ next?: Stop }) {
+function Now({ title, said, short, way, label, action, next }: { title: string; said?: ReactNode; /** What a phone says beside the button. */ short?: ReactNode; way: Stop[]; label: string; action?: ReactNode; /** The step that the button is for, said beside it on a phone. */ next?: Stop }) {
   const phone = useSize() === 'phone';
   return (
     <section className="pg-panel mo-now" aria-label={title}>
       <header><div className="mo-now-words"><h2>{title}</h2>{said && !phone && <p>{said}</p>}</div>{!phone && action}</header>
-      {way.length > 0 && <Way label={label} stops={way} last={last} />}
+      {way.length > 0 && <Way label={label} stops={way} />}
       {phone && (action || short || said) && <div className="mo-now-next"><div>{short ?? (next ? <><b>{next.title}</b>{next.note && <span className={next.state === 'late' ? 'is-late' : undefined}>{next.note}</span>}</> : <span>{said}</span>)}</div>{action}</div>}
     </section>
   );
@@ -98,14 +98,14 @@ function StayNow({ cards }: { cards: Cards }) {
 const SHORT: Record<string, string> = { reached: 'Agreed', covered: 'Authorized', enrolled: 'Enrolled', assessed: 'Assessment', planned: 'Care plan', monthly: 'Contact' };
 const DATE = /[A-Z][a-z]{2} \d{1,2}(, \d{4})?/;
 /** The way through the program, each step one or two words and one short day; a step that is past its day says since when. */
-function useWay(memberId: string): { stops: Stop[]; last: string | null } {
+function useWay(memberId: string): { stops: Stop[] } {
   const path = usePath(memberId); const current = path.find((p) => p.state !== 'done')?.key;
   const stops = path.map((p): Stop => {
     const note = typeof p.note === 'string' ? p.note : ''; const on = DATE.exec(note)?.[0] ?? (/today/i.test(note) ? 'Today' : null); const late = p.state !== 'done' && note.startsWith('Was due ');
     const name = SHORT[p.key] ?? String(p.title);
     return { key: p.key, title: name, short: name, to: p.to, note: late ? `Late since ${on}` : on, state: p.state === 'done' ? 'done' : late ? 'late' : p.key === current ? 'now' : 'todo' };
   });
-  return { stops, last: stops.find((x) => x.key === 'monthly')?.note ?? null };
+  return { stops };
 }
 
 /** A safety check or a task past its day: it matters more than the next step of the case. */
@@ -114,7 +114,7 @@ function TaskNow({ member, task }: { member: RecordRow; task: TaskRow }) {
   const since = safety ? 'Now' : `Late since ${when(task.due_date!, agencyToday()).replace(/^Yesterday$/, 'yesterday')}`;
   const who = task.assignee_id ? (task.assignee_id === meta.user.id ? 'The task is yours.' : `${personName(task.assignee_id)} has the task.`) : 'Nobody has the task.';
   return <Now label="Steps of the program" title={plainSubject(task.subject)} said={<><b className="is-late">{since}.</b> {who}</>}
-    short={<><b className="is-late">{since}</b><span>{task.assignee_id ? personName(task.assignee_id) : 'Nobody has it'}</span></>} way={way.stops} last={way.last}
+    short={<><b className="is-late">{since}</b><span>{task.assignee_id ? personName(task.assignee_id) : 'Nobody has it'}</span></>} way={way.stops}
     action={<Link to={taskHere(id, `/tasks?task=${task.id}`)}><Button type="primary">Open task</Button></Link>} />;
 }
 
@@ -123,10 +123,10 @@ function StepNow({ d }: { d: Overview }) {
   const { can } = useMeta(); const id = d.member.id; const ep = d.episode!; const s = d.lead; const topics = useTopics(s?.link); const [enrolling, setEnrolling] = useState(false); const way = useWay(id);
   const stops = way.stops;
   const tries = ep.stage === 'outreach' ? `Tries: ${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}${ep.outreach_period ? `, until ${day(ep.outreach_period.ends)}` : ''}.` : null;
-  if (!s) return ep.stage === 'closed' ? <Now label="Steps of the program" title="The case is closed" way={[]} /> : <Now label="Steps of the program" title="Nothing waits for you here" said={ep.next_contact_due ? `Next contact by ${day(ep.next_contact_due)}.` : 'The case is up to date.'} way={stops} last={way.last} />;
+  if (!s) return ep.stage === 'closed' ? <Now label="Steps of the program" title="The case is closed" way={[]} /> : <Now label="Steps of the program" title="Nothing waits for you here" said={ep.next_contact_due ? `Next contact by ${day(ep.next_contact_due)}.` : 'The case is up to date.'} way={stops} />;
   const address = s.link?.startsWith('#') ? (s.link === '#plan-forms' ? memberAddress(id, 'authorization', 'case-forms') : s.link === '#authorization' ? memberAddress(id, 'authorization') : memberAddress(id, 'story', 'case-details')) : s.link ? taskHere(id, s.link) : null;
   const action = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" onClick={() => setEnrolling(true)}>Confirm enrollment</Button> : address && s.action && <span className="mo-acts">{s.also && <Link to={s.also.link}><Button>{s.also.action}</Button></Link>}<Link to={address}><Button type="primary">{topics && topics.done > 0 ? 'Continue' : s.action}</Button></Link></span>;
-  return <><Now label="Steps of the program" title={s.title} said={<>{topics ? `${topics.done} of ${topics.total} parts done. ` : ''}{saidOf(s, d.today)}{tries && ` ${tries}`}{s.rule && <Why rule={s.rule} />}</>} way={stops} last={way.last} action={action} />{enrolling && <Enroll episode={ep} onClose={() => setEnrolling(false)} />}</>;
+  return <><Now label="Steps of the program" title={s.title} said={<>{topics ? `${topics.done} of ${topics.total} parts done. ` : ''}{saidOf(s, d.today)}{tries && ` ${tries}`}{s.rule && <Why rule={s.rule} />}</>} way={stops} action={action} />{enrolling && <Enroll episode={ep} onClose={() => setEnrolling(false)} />}</>;
 }
 
 /** A member without a case still has a next step when work waits (a referral to decide, a task): the same one the members list shows. */
@@ -214,7 +214,7 @@ function Latest({ member, cards }: { member: RecordRow; cards: Cards }) {
     if (x.kind === 'paper') return x.title!;
     if (x.kind === 'message') return `Messages with ${first}`;
     if (x.kind === 'attempt') return `${who(x.by)} tried to reach ${first}`;
-    if (x.method === 'phone') return `${who(x.by)} called ${first}`;
+    if (x.method === 'phone' || x.type === 'phone_contact') return `${who(x.by)} called ${first}`;
     if (x.method === 'in_person') return `${who(x.by)} saw ${first}`;
     if (x.method === 'video') return `${who(x.by)} had a video call with ${first}`;
     return `${option('note_type', x.type)?.label ?? 'Note'} note`;

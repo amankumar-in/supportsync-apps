@@ -2,7 +2,7 @@
 // fields, one more below, who said so, and Cancel beside Save. Nothing is written before Save. Precedent: the side panel of a list of entries in athenaOne and Elation.
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Dropdown, Form, Radio, Select } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../../lib/api';
 import { agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -26,6 +26,17 @@ const KINDS: Record<PanelKind, Kind> = {
 };
 type Values = Record<string, unknown>;
 const FAMILY_WORDS: Record<string, string> = { relationship: 'Who', name: 'Condition', age_at_onset: 'Age when it began', deceased: 'Living' };
+
+/** An open entry is named by its first field. Only once that field has scrolled out of view does its name stand on top. */
+function Stuck({ words }: { words: string }) {
+  const [gone, setGone] = useState(false); const mark = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const at = mark.current?.parentElement?.querySelector('.ant-form-item'); if (!at) return;
+    const seen = new IntersectionObserver(([x]) => setGone(Boolean(x && !x.isIntersecting && x.boundingClientRect.top < (x.rootBounds?.top ?? 0))), { root: at.closest('.ant-drawer-body') });
+    seen.observe(at); return () => seen.disconnect();
+  }, []);
+  return <><span ref={mark} />{gone && <div className="sec-stuck" aria-hidden><b>{words}</b></div>}</>;
+}
 
 export function SectionPanel({ part, memberId, memberName, rows, none, mayAdd, mayNone, first, onClose, onSaved, onDetails, onPickCondition }: {
   part: PanelKind; memberId: string; /** Said where the member is who reported it. */ memberName: string; rows: RecordRow[];
@@ -89,7 +100,7 @@ export function SectionPanel({ part, memberId, memberName, rows, none, mayAdd, m
   });
   const headOf = (r: RecordRow) => { const f = k.head ? field(k.object, k.head) : undefined; const v = k.head ? r[k.head] : null; return (v && f?.picklist ? picklist(f.picklist)?.options.find((o) => o.value === v)?.label : null) ?? String(r[k.name] ?? ''); };
   const severity = (v: unknown) => (v && v !== 'unknown' ? picklist(field(k.object, 'severity')?.picklist ?? '')?.options.find((o) => o.value === v)?.label.toLowerCase() : null);
-  const words = (r: RecordRow) => part === 'family' ? [r.relationship ? r.name : null, r.age_at_onset ? `from about ${String(r.age_at_onset)}` : null].filter(Boolean).join(', ') : [...k.fields.filter((f) => f !== k.name && r[f] && typeof r[f] === 'string' && field(k.object, f)?.type === 'text').map((f) => String(r[f])), part === 'allergies' ? severity(r.severity) : null].filter(Boolean).join(', ');
+  const words = (r: RecordRow) => part === 'family' ? [r.relationship ? r.name : null, r.age_at_onset ? `at about ${String(r.age_at_onset)}` : null].filter(Boolean).join(', ') : [...k.fields.filter((f) => f !== k.name && r[f] && typeof r[f] === 'string' && field(k.object, f)?.type === 'text').map((f) => String(r[f])), part === 'allergies' ? severity(r.severity) : null].filter(Boolean).join(', ');
 
   return (
     <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={back} title={k.title} footer={<div className="sec-foot"><Button onClick={back}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save</Button></div>}>
@@ -101,12 +112,13 @@ export function SectionPanel({ part, memberId, memberName, rows, none, mayAdd, m
         <ul className="sec-list">
           {left.map((r) => (
             <li key={r.id} className={open.includes(r.id) ? 'is-open' : undefined}>
-              <div className="sec-head"><span><b>{headOf(r)}</b>{!open.includes(r.id) && words(r) && <small>{words(r)}</small>}</span>
+              <div className="sec-head">{!open.includes(r.id) && <span><b>{headOf(r)}</b>{words(r) && <small>{words(r)}</small>}</span>}
                 {!open.includes(r.id) && (mayEdit ? <Button onClick={() => setOpen((o) => [...o, r.id])} aria-label={`Edit ${headOf(r)}`}>Edit</Button> : <Button onClick={() => onDetails(r)}>Open</Button>)}
                 {open.includes(r.id) && k.object !== 'health_history' && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [{ key: 'all', label: 'History and all details', onClick: () => onDetails(r) }] }}><Button type="text" shape="circle" icon={<Icon name="more" />} aria-label={`More for ${headOf(r)}`} /></Dropdown>}
               </div>
               {open.includes(r.id) && (
                 <>
+                  <Stuck words={headOf(r)} />
                   {inputs(['old', r.id], r.detail)}
                   <div className="sec-under">
                     {(part === 'procedure' || part === 'family' || part === 'social' ? can('health_history.delete') : mayEdit) && <Button type="link" danger icon={<Icon name="trash" />} onClick={() => remove(r)}>{part === 'medications' ? 'Stop' : part === 'problems' ? 'Mark resolved:' : 'Remove'} {headOf(r).toLowerCase()}</Button>}
@@ -117,7 +129,7 @@ export function SectionPanel({ part, memberId, memberName, rows, none, mayAdd, m
           ))}
           {added.map((n) => (
             <li key={`new-${n}`} className="is-open">
-              <div className="sec-head"><b>New {k.one.toLowerCase()}</b><Button type="text" shape="circle" icon={<Icon name="close" />} aria-label={`Do not add this ${k.one.toLowerCase()}`} onClick={() => setAdded((a) => a.filter((x) => x !== n))} /></div>
+              <div className="sec-head"><Button type="text" shape="circle" icon={<Icon name="close" />} aria-label={`Do not add this ${k.one.toLowerCase()}`} onClick={() => setAdded((a) => a.filter((x) => x !== n))} /></div>
               {inputs(['added', n])}
             </li>
           ))}

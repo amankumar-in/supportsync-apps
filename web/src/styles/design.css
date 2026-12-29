@@ -1514,7 +1514,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rc-short li span { min-width: 0; color: var(--ant-color-text-secondary); }
 .ss-record.pg-open.rc-whole.is-bare > .pg-columns { grid-template-columns: minmax(0, var(--ss-read)); }
 .rc-whole.is-bare > .pg-columns > .pg-side { border-inline-end: 0; }
-@media (min-width: 1101px) { .rc-whole:not(.is-bare) > .pg-columns > .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-16)); min-height: 0; overflow-y: auto; } }
+@media (min-width: 1101px) { .rc-whole:not(.is-bare) > .pg-columns > .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-48) - var(--ss-24)); min-height: 0; overflow-y: auto; } }
 @media (max-width: 1100px) { .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { order: -1; border-top: 0; } }
 .rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { min-height: var(--ss-32); padding-block: var(--ss-4); color: var(--ant-color-text-secondary); }
 .rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-typography { font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: inherit; }
@@ -2562,20 +2562,25 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 .sec-pick.ant-radio-group .ant-radio-button-wrapper { display: flex; flex: 1; align-items: center; justify-content: center; height: var(--ss-choice); border: var(--ss-edge-chosen) solid var(--ss-edge); border-radius: var(--ss-radius); text-align: center; white-space: nowrap; }
 .sec-pick.ant-radio-group .ant-radio-button-wrapper::before { display: none; }
 :root:root .sec-pick.ant-radio-group .ant-radio-button-wrapper-checked { border-color: var(--ss-ink); background: var(--ss-selected); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
-.sec-pick.is-severity.ant-radio-group .ant-radio-button-wrapper { flex: 1 0 auto; }
+.sec-pick.is-severity.ant-radio-group .ant-radio-button-wrapper { flex: 1 1 0; min-width: max-content; }
 .sec-pick.is-severity .ant-radio-button-wrapper { padding-inline: var(--ss-4); font-size: var(--ss-text-small); }
 .sec-has.ant-radio-group { margin-bottom: var(--ss-16); }
 .sec-list { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); margin: 0 0 var(--ss-12); padding: 0; list-style: none; }
 .sec-list > li { padding: var(--ss-12) var(--ss-16); border: var(--ss-edge-chosen) solid var(--ss-edge); border-radius: var(--ss-radius-card); }
-.sec-list > li.is-open { display: flex; flex-wrap: wrap; column-gap: var(--ss-12); border-color: var(--ss-ink); }
+.sec-list > li.is-open { position: relative; display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: var(--ss-12); }
 .sec-list > li.is-open > * { width: 100%; }
 .sec-list > li.is-open > .sec-half { flex: 1; width: auto; min-width: 0; }
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); }
 .sec-head > span, .sec-head > b { min-width: 0; margin: 0; padding: 0; }
 .sec-head small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.sec-list > li.is-open > .sec-head { margin-bottom: var(--ss-12); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); }
+.sec-list > li.is-open > .sec-head { position: absolute; top: var(--ss-4); right: var(--ss-8); width: auto; justify-content: flex-end; }
+.sec-stuck { position: sticky; top: calc(var(--ss-16) * -1); z-index: var(--ss-layer-1); margin-bottom: var(--ss-8); padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-raised); }
 .sec-list > li.is-open > .ant-form-item:last-of-type { margin-bottom: var(--ss-12); }
 .sec-under { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-8); }
+.sec-list .sec-add.ant-btn { height: auto; margin-bottom: var(--ss-12); }
+.sec-under .ant-btn { height: auto; }
+.sec-half .sec-pick.ant-radio-group .ant-radio-button-wrapper { height: var(--ss-field-tall); }
+.sec-said :is(.ant-select, .ant-picker, input) { font-weight: var(--ss-weight-plain); }
 :root:root:root .sec-panel :is(.sec-under, .ant-drawer-body form) .ant-btn-link:not(.ant-btn-dangerous), :root:root:root .sec-panel .sec-add.ant-btn { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .sec-under .ant-btn-link { padding-inline: 0; }
 :root:root:root .sec-panel :is(.sec-head, .sec-foot) .ant-btn-default { color: var(--ss-ink); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); font-weight: var(--ss-weight-strong); box-shadow: none; }
@@ -2594,6 +2599,7 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
   .sec-panel .ant-drawer-close { width: var(--ss-member-button); height: var(--ss-member-button); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
   .sec-panel .ant-drawer-header { padding-inline: var(--ss-16); }
   .sec-panel .ant-drawer-body { padding-inline: var(--ss-16); }
+  .sec-panel .ant-drawer-footer { padding-inline: var(--ss-16); }
   .sec-foot .ant-btn { flex: 1; }
   :root:root:root .sec-panel .sec-foot .ant-btn { height: var(--ss-48); }
   .sec-panel { --ss-panel-field-text: var(--ss-text-section); --ss-choice: 46px; }
@@ -2630,3 +2636,28 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
   :root:root .fr-body:has(.mc-bar) > .fr-top { display: contents; }
   :root:root .fr-body:has(.mc-bar) > .fr-top > :not(.fr-tools), :root:root .fr-body:has(.mc-bar) > .fr-top > .fr-tools > :not(.fr-ask) { display: none; }
 }
+
+/* The buttons under an open task on a member's page (modules/tasks/TaskDrawer.tsx, `drawn`). */
+.mt-foot { display: flex; align-items: center; gap: var(--ss-12); }
+.mt-foot .ant-btn:not(.ant-btn-icon-only) { flex: none; height: var(--ss-control-touch); border: 0; border-radius: var(--ss-radius-pill); font-weight: var(--ss-weight-strong); }
+.mt-foot .ant-btn-primary { order: -1; flex: 1; background: var(--ss-ink); color: var(--ss-surface-raised); box-shadow: none; }
+:root .mt-foot .ant-btn-primary:hover { background: var(--ss-ink); color: var(--ss-surface-raised); opacity: .88; }
+.mt-sheet .mt-foot .ant-btn { flex: 1; }
+:root .tk-pane.mt-pane { display: grid; align-content: start; gap: var(--ss-16); padding: var(--ss-32); border-radius: var(--ss-radius-card); }
+:root .mt-pane .tk-detail-title.ant-input { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+.mt-place .tk-says .is-late, .mt-sheet .tk-says .is-late { font-weight: var(--ss-weight-strong); }
+:root:root .tk-pane.mt-pane .tk-part.is-first > :is(.tk-detail-title, .tk-says) { padding-inline-end: 0; }
+:root:root .tk-pane.mt-pane { position: sticky; top: var(--ss-top); max-height: calc(100dvh - var(--ss-top) - var(--ss-48) - var(--ss-24)); overflow-y: auto; padding-bottom: 0; }
+:root:root .mt-pane .mt-foot { position: sticky; bottom: 0; padding-block: var(--ss-12) var(--ss-24); background: var(--ss-surface-raised); }
+/* The phone's panel of a task on a member's page is one white sheet. */
+:root:root:root .mt-sheet :is(.ant-drawer-header, .ant-drawer-body) { background: var(--ss-surface-raised); }
+:root:root:root:root:root .mt-sheet .tk-detail .tk-part { border: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+:root:root .mt-sheet .tk-detail-title.ant-input { padding: 0; }
+.mt-foot { flex-wrap: wrap; }
+/* Three words do not fit on one line: the step of the work then takes the whole first one. */
+.mt-foot:has(.ant-btn:not(.ant-btn-primary, .ant-btn-icon-only) ~ .ant-btn:not(.ant-btn-primary, .ant-btn-icon-only)) .ant-btn-primary { flex: 1 1 100%; }
+.mt-foot .ant-btn:not(.ant-btn-primary, .ant-btn-icon-only) { background: var(--ss-surface-sunken); }
+/* The days of a new task, one press each. */
+.mt-days { display: flex; gap: var(--ss-12); }
+.mt-days button { flex: 1; min-height: var(--ss-field-tall); padding: 0 var(--ss-8); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; cursor: pointer; }
+.mt-days button[aria-pressed='true'] { border-color: var(--ss-ink); background: var(--ss-surface-sunken); font-weight: var(--ss-weight-strong); }

@@ -70,7 +70,7 @@ function Estimate({ minutes, save, disabled }: { minutes: number | null; save: (
   return <InputNumber size="small" min={0} max={2400} precision={0} step={15} value={typed} onChange={(v) => setTyped(v)} onBlur={done} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} onStep={(v) => save(Number(v))} suffix="min" disabled={disabled} aria-label="Estimated minutes" className="tk-number" />;
 }
 
-export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, pane, onComplete }: { /** Beside the list a finished task makes room for the next one, with a way to undo. */ onComplete?: (task: TaskRow) => void; /** Beside the list (Asana, Lightfield): the task stands on the page and nothing closes. */ pane?: boolean; taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
+export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, pane, onComplete, drawn }: { /** On a member's Tasks page: the order of its drawing. `member` names the person at the head of the phone's panel. */ drawn?: { member: string }; /** Beside the list a finished task makes room for the next one, with a way to undo. */ onComplete?: (task: TaskRow) => void; /** Beside the list (Asana, Lightfield): the task stands on the page and nothing closes. */ pane?: boolean; taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
   const { meta, picklist, can, personName } = useMeta();
   const def = meta.objects.find((o) => o.key === 'task');
   const { message, modal } = App.useApp();
@@ -223,6 +223,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
     ...empties.map(([key, label]) => ({ key: `part:${key}`, icon: key === 'description' ? <EditOutlined /> : <PlusOutlined />, label })), ...(empties.length ? [{ type: 'divider' as const }] : []),
     ...(work && step.data?.stepId ? [{ key: 'step', icon: <Icon name="tasks" />, label: 'Open step' }] : []),
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
+    ...(drawn ? [{ key: 'list', icon: <Icon name="tasks" />, label: <Link to={`/tasks?task=${t.id}`}>Show in Tasks</Link> }] : []),
     ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print task' }] : []),
     ...(editable ? [{ key: 'cover', icon: <Icon name="file" />, label: 'Card picture' }] : []),
     ...(t.member_id && can('member.edit') ? [{ key: 'ask', icon: <Icon name="inbox" />, label: <Link to={`/o/member/${t.member_id}?tab=member-app&ask=${t.id}`}>Ask the member</Link> }] : []),
@@ -265,7 +266,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           {inRun && <div className="tk-run is-inside"><span className="tk-run-at">{run.at + 1} of {run.ids.length}</span><span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button><Button type="text" onClick={() => { stop(); onClose(); }}>End</Button></span></div>}
           <section className="tk-part is-first">
           <Input.TextArea variant="borderless" className="tk-detail-title" value={subject.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011')} onChange={(e) => setSubject(e.target.value.replace(/\u2011/g, '-'))} onBlur={() => subject.trim() && subject !== t.subject && void save({ subject: subject.trim() })} autoSize maxLength={255} aria-label="Task title" disabled={!editable} />
-          <p className="tk-says">{late > 0 && <span className="is-late">{count(late, 'day')} late</span>}{t.due_date && <span>Due {dayjs(t.due_date).format('ddd, MMM D')}</span>}{pressing && <span>{pressing} priority</span>}{t.source && sourceLabel(t.source) ? <span>{sourceLabel(t.source)}</span> : null}{t.recurrence && <span>{describeRepeat(t.recurrence)}</span>}</p>
+          {drawn && (late > 0 || t.due_date) && <p className="tk-says">{late > 0 ? <span className="is-late">Late since {dayjs(String(t.due_date).slice(0, 10)).format('MMM D')}</span> : <span>Due {dayjs(t.due_date!).format('ddd, MMM D')}</span>}{t.recurrence && <span>{describeRepeat(t.recurrence)}</span>}</p>}
+          {!drawn && <p className="tk-says">{late > 0 && <span className="is-late">{count(late, 'day')} late</span>}{t.due_date && <span>Due {dayjs(t.due_date).format('ddd, MMM D')}</span>}{pressing && <span>{pressing} priority</span>}{t.source && sourceLabel(t.source) ? <span>{sourceLabel(t.source)}</span> : null}{t.recurrence && <span>{describeRepeat(t.recurrence)}</span>}</p>}
           <Notice of={[
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open task</Button> },
             !done && t.status !== 'cancelled' && /^(episode:[0-9a-f-]{36}:(death|left)|member:[0-9a-f-]{36}:left)$/.test(t.source_key ?? '') && can('task.edit') ? { tone: 'warn' as const, title: 'Visits and tasks may still be open', action: <Button size="small" onClick={() => void cancelLeft(t.id)}>Cancel visits and tasks</Button> } : null,
@@ -278,8 +280,16 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
           {!safety && isWritten(rich) && !has('description') && <Told html={said.rest} onEdit={editable ? () => begin('description') : undefined} />}
           </section>
-          {t.member_id && can('member.view') && <MemberWork task={t} alarm={alarm} number={hasNumber}>{phone && needed}</MemberWork>}
-          {(!phone || !t.member_id || !can('member.view')) && needed}
+          {!drawn && t.member_id && can('member.view') && <MemberWork task={t} alarm={alarm} number={hasNumber}>{phone && needed}</MemberWork>}
+          {(drawn || !phone || !t.member_id || !can('member.view')) && needed}
+          {drawn && <dl className="mt-facts">
+            <div><dt>Assigned to</dt><dd><Select variant="borderless" popupMatchSelectWidth={false} labelRender={({ value }) => <PersonInRow name={personName(String(value))} />} showSearch={searchBox(people.length)} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={can('task.assign') ? people : people.filter((o) => o.value === meta.user.id || o.value === t.assignee_id)} disabled={!editable} aria-label="Assigned to" /></dd></div>
+            <div><dt>Due date</dt><dd><DatePicker variant="borderless" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" /></dd></div>
+          </dl>}
+          {/* The steps a person can tell apart; every change field by field stays under History. */}
+          {drawn && Boolean(history.data?.entries.length) && <section className="mt-happened"><h3>What happened</h3><ul>{[...history.data!.entries].reverse().filter((h) => h.action !== 'update' || h.summary).map((h) => (
+            <li key={h.id}><Icon name={h.action === 'create' ? 'plus' : 'history'} size={20} /><span>{h.user_name ?? 'System'} {h.summary ?? (h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : 'created the task')}<small>{when(h.at)}</small></span></li>
+          ))}</ul></section>}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
               {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
@@ -364,6 +374,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
               { label: 'Member', set: Boolean(t.member_id), when: !(fromWorkflow && t.member_id && can('member.view')), node: <div><dt>Member</dt><dd><LookupSelect object="member" value={t.member_id} label={labels.member_id} placeholder="No member" disabled={!editable || fromWorkflow} onChange={(v) => void save({ member_id: v })} ariaLabel="Member" link /></dd></div> },
               { label: 'Episode', set: Boolean(t.episode_id), when: Boolean(t.episode_id || t.member_id), node: <div><dt>Episode</dt><dd><LookupSelect object="episode" value={t.episode_id} label={labels.episode_id} placeholder="No episode" disabled={!editable || fromWorkflow} onChange={(v) => void save({ episode_id: v })} ariaLabel="Episode" filter={t.member_id ? { field: 'member_id', value: t.member_id } : undefined} link /></dd></div> },
               { label: 'Waiting on', set: Boolean(t.blocked_by_id), node: <div><dt>Waiting on</dt><dd><LookupSelect object="task" value={t.blocked_by_id} label={labels.blocked_by_id} placeholder="None" disabled={!editable} onChange={(v) => void save({ blocked_by_id: v })} ariaLabel="Waiting on task" onOpen={onOpenTask} /></dd></div> },
+              { label: 'Goal', set: Boolean(t.goal_id), when: Boolean(t.member_id) && can('care_plan.view'), node: <div><dt>Goal in the care plan</dt><dd><LookupSelect object="care_plan_goal" value={(t.goal_id as string | null) ?? null} label={labels.goal_id} placeholder="No goal" disabled={!editable} onChange={(v) => void save({ goal_id: v })} ariaLabel="Goal in the care plan" filter={t.member_id ? { field: 'member_id', value: t.member_id } : undefined} /></dd></div> },
               { label: 'Answer', set: Boolean(said.how), when: Boolean(said.how), node: <div><dt>How it is answered</dt><dd>{said.how}</dd></div> },
               { label: 'Rule version', set: Boolean(t.rule_version), when: Boolean(t.rule_version), node: <div><dt>Rule version</dt><dd>{String(t.rule_version)}</dd></div> },
               { label: 'Blocks', set: false, node: <div><dt>Blocks</dt><dd><LookupSelect object="task" value={null} placeholder="Choose a task that waits on this one" disabled={!editable} onChange={(v) => void blocks(v)} ariaLabel="Blocks" /></dd></div> },
@@ -426,9 +437,9 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
               </div>
           </section>
           {done && Boolean(proof.data?.records.length) && <p className="ss-gap-top">Evidence: {proof.data!.records.map((n, i) => <Fragment key={String(n.id)}>{i > 0 && ', '}<Link to={`/notes/${String(n.id)}`}>{String(n._name ?? 'Note')}</Link></Fragment>)}</p>}
-          <Typography.Paragraph type="secondary" className="tk-note ss-gap-top">
+          {!drawn && <Typography.Paragraph type="secondary" className="tk-note ss-gap-top">
             Created {t.created_at ? when(t.created_at) : ''}{createdBy ? ` by ${createdBy}` : t.source ? ` by ${sourceLabel(t.source)?.toLowerCase()}` : ''}{done && t.completed_at ? ` · completed ${when(t.completed_at)}${t.completed_by ? ` by ${personName(t.completed_by)}` : ''}` : ''}
-          </Typography.Paragraph>
+          </Typography.Paragraph>}
         </div>
       )}
       {stepOpen && step.data?.stepId && (
@@ -445,6 +456,16 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
         <Input.TextArea autoFocus value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={250} placeholder="Reason" aria-label="Cancellation reason" />
       </Modal>
   </>;
+  // Another day in one press; any other day is picked at "Due date".
+  const move = drawn && t && editable && !done && t.status !== 'cancelled' && !safety ? (
+    <Dropdown trigger={['click']} menu={{ items: [{ key: '1', label: 'Tomorrow' }, { key: 'monday', label: 'Next Monday' }, { key: '7', label: 'In one week' }], onClick: ({ key }) => { const from = dayjs(agencyToday()); const day = key === 'monday' ? from.add(((8 - from.day()) % 7) || 7, 'day') : from.add(Number(key), 'day'); void save({ due_date: day.format('YYYY-MM-DD') }, `Moved to ${day.format('ddd, MMM D')}`); } }}>
+      <Button>Move date</Button>
+    </Dropdown>
+  ) : null;
+  if (drawn && pane) return <section className="tk-pane tk-paper mt-pane" aria-label={t ? `Task: ${t.subject}` : 'Task'}>{content}{t && <div className="mt-foot">{forward}{move}{others}</div>}</section>;
+  if (drawn) return (
+    <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={drawn.member} closable={{ placement: 'start', closeIcon: <Icon name="back" /> }} className="tk-drawer tk-paper mt-sheet ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'} extra={others} footer={t ? <div className="mt-foot">{move}{forward}</div> : null}>{content}</Drawer>
+  );
   if (pane) return <section className="tk-pane tk-paper" aria-label={t ? `Task: ${t.subject}` : 'Task'}>{extra && <div className="tk-pane-do pg-lead-do">{extra}</div>}{content}</section>;
   return (
     <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="l-quiet l-small l-plain">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer tk-paper ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'} extra={phone ? others : extra} footer={phone && forward ? <div className="tk-pane-do pg-lead-do">{forward}</div> : null}>{content}</Drawer>
