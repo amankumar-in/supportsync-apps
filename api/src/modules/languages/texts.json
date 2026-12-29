@@ -1105,7 +1105,7 @@
  {"key":"messaging.public.SecureEmailPage.W.callAt","part":"messages","en":"Call {a} at {p} and ask for a new one.","es":"Llame a {a} al {p} y pida uno nuevo.","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
  {"key":"messaging.public.SecureEmailPage.W.busy","part":"messages","en":"Too many tries. Wait a minute, then try again.","es":"Demasiados intentos. Espere un minuto y pruebe otra vez.","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
  {"key":"messaging.public.SecureEmailPage.W.again","part":"messages","en":"Try again","es":"Probar otra vez","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
- {"key":"messaging.public.SecureEmailPage.W.call","part":"messages","en":"Call the office that sent it and ask for a new one.","es":"Llame a la oficina que lo envió y pida uno nuevo.","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
+ {"key":"messaging.public.SecureEmailPage.W.call","part":"messages","en":"Open the message that sent you here and call the office named in it to ask for a new one.","es":"Abra el mensaje que le trajo aquí y llame a la oficina que aparece en él para pedir uno nuevo.","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
  {"key":"messaging.public.SecureEmailPage.W.from","part":"messages","en":"From {n}","es":"De {n}","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
  {"key":"messaging.public.SecureEmailPage.W.ends","part":"messages","en":"You can read this until {d}.","es":"Puede leerlo hasta el {d}.","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
  {"key":"messaging.public.SecureEmailPage.W.files","part":"messages","en":"Files","es":"Archivos","file":"web/src/modules/messaging/public/SecureEmailPage.tsx"},
