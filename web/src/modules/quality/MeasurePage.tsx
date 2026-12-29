@@ -1,14 +1,17 @@
-// One quality measure: its rate, then the members with a gap, met and not counted, with what closes a gap.
+// One quality measure: its rate, then the members with a gap, met and not counted, with what closes a gap. Precedent: a care gap
+// list of a population health product (Azara DRVS, Epic Healthy Planet): the figures, the list to work, then how it is counted.
 import { DownOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Collapse, Dropdown, Form, Input, Modal, Select, Tabs, Typography } from 'antd';
+import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { LeftOut } from '../../platform/LeftOut';
 import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { States } from '../../platform/Views';
+import { Head, Nothing, Page, Section, Sums } from '../../ui/Page';
 import { DateInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
@@ -24,29 +27,33 @@ export function MeasurePage() {
   const { key = '' } = useParams(); const [params, setParams] = useSearchParams(); const [scope, set, search] = useScope(); const { can } = useMeta();
   const { data, error, refetch } = useMeasure(key, scope); const [picked, setPicked] = useState<string[]>([]); const [grouping, setGrouping] = useState(false); const [closing, setClosing] = useState<{ line: Line; way: Close } | null>(null); const [seeing, setSeeing] = useState<Line | null>(null);
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
-  if (!data) return <div className="ss-page" aria-busy="true" />;
+  if (!data) return <Page cards><Skeleton active /></Page>;
   const m = data.measure; const tab = (['gap', 'met', 'other'].includes(params.get('tab') ?? '') ? params.get('tab') : 'gap') as 'gap' | 'met' | 'other'; const is = (l: Line, t: string) => (t === 'other' ? ['exception', 'excluded'].includes(l.standing) : l.standing === t);
   const lines = data.lines.map((l, i) => ({ ...l, row: `${l.member_id}:${l.note_id ?? l.on ?? ''}:${i}` })); const shown = lines.filter((l) => is(l, tab)); const n = (t: string) => lines.filter((l) => is(l, t)).length;
   const ids = [...new Set(shown.filter((l) => picked.includes(l.row)).map((l) => l.member_id))];
   const WORD: Record<Standing, string> = { met: 'Met', gap: 'Gap', exception: 'Exception', excluded: 'Excluded' };
   const csv = () => saveBytes(new TextEncoder().encode(`\uFEFF${[['Member', 'Number', 'Date of birth', 'Care manager', 'Result', 'Detail', 'Date'], ...lines.map((l) => [l.name, l.number, l.dob ?? '', l.care_manager ?? '', WORD[l.standing], l.detail, l.on ?? ''])].map((r) => r.map(cell).join(',')).join('\r\n')}`).buffer as ArrayBuffer, 'text/csv', `${key}-${scope.year}.csv`);
+  const rate = (r: number | null) => (r === null ? '—' : `${r}%`);
   return (
-    <div className="ss-page">
-      <header className="ss-page-head"><div><Link to={`/reports?view=quality&${search.slice(1)}`} className="mb-back">Quality measures</Link><Typography.Title level={1} className="ss-page-title">{m.name}</Typography.Title><Typography.Text type="secondary">{m.about}</Typography.Text></div>{can('data.export') && <Button onClick={csv}>Export CSV</Button>}</header>
+    <Page cards parts>
+      <Head title={m.name} tab={m.name} back={{ to: `/reports?view=quality&${search.slice(1)}`, label: 'Quality measures' }} about={m.about} actions={can('data.export') ? <Button onClick={csv}>Export CSV</Button> : null} />
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
-      <dl className="qm-facts"><div><dt>Rate</dt><dd>{data.rate === null ? '—' : `${data.rate}%`}</dd></div>{data.target !== null && <div><dt>Target</dt><dd>{m.higher ? '' : 'up to '}{data.target}%</dd></div>}{data.parts.map((p) => <div key={p.key}><dt>{p.label}</dt><dd>{p.rate === null ? '—' : `${p.rate}%`}</dd></div>)}<div><dt>Counted</dt><dd>{data.met + data.gap}</dd></div></dl>
-      <Collapse ghost size="small" className="qm-how" defaultActiveKey={data.met === 0 ? ['how'] : []} items={[{ key: 'how', label: 'How it is calculated', children: <How m={m} /> }]} />
-      <Tabs activeKey={tab} onChange={(k) => { setPicked([]); const next = new URLSearchParams(params); next.set('tab', k); setParams(next, { replace: true }); }} items={[{ key: 'gap', label: `Gaps (${n('gap')})` }, { key: 'met', label: `Met (${n('met')})` }, { key: 'other', label: `Not counted (${n('other')})` }]} />
+      <Sums of={[['Rate', rate(data.rate), 'main'], data.target !== null && ['Target', `${m.higher ? '' : 'up to '}${data.target}%`], ...data.parts.map((p): [string, string] => [p.label, rate(p.rate)]), ['Counted', data.met + data.gap]]} />
+      <States value={tab} go={(k) => { setPicked([]); const next = new URLSearchParams(params); next.set('tab', k); setParams(next, { replace: true }); }} keeps options={[{ value: 'gap', label: 'Gaps', count: n('gap') }, { value: 'met', label: 'Met', count: n('met') }, { value: 'other', label: 'Not counted', count: n('other') }]} />
+      <section className="pg-sheet pg-rows">
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected members"><strong>{picked.length} selected</strong><Button size="small" onClick={() => setGrouping(true)}>Add to group</Button></div>}
-      <DataTable<(typeof lines)[number]> rowKey="row" dataSource={shown} opens={{ to: (l) => (l.note_id ? `/notes/${l.note_id}` : `/o/member/${l.member_id}`) }} rowSelection={{ selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), preserveSelectedRowKeys: true }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: tab === 'gap' ? 'No gaps' : 'No members' }} columns={[
+      {!shown.length ? <Nothing title={tab === 'gap' ? 'No gaps' : 'No members'} /> :
+      <DataTable<(typeof lines)[number]> cards={['Result', 'Care manager']} rowKey="row" dataSource={shown} opens={{ to: (l) => (l.note_id ? `/notes/${l.note_id}` : `/o/member/${l.member_id}`) }} rowSelection={{ selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), preserveSelectedRowKeys: true }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} columns={[
         { title: 'Member', render: (_, l) => <strong>{l.name}</strong> }, { title: 'Number', dataIndex: 'number' }, { title: 'Date of birth', render: (_, l) => formatDate(l.dob) }, { title: 'Care manager', dataIndex: 'care_manager' }, { title: 'Result', dataIndex: 'detail' }, { title: m.unit === 'stays' ? 'Discharged' : 'Date', render: (_, l) => formatDate(l.on) },
         ...(data.can_record && m.closes.length ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, l: (typeof lines)[number]) => <Dropdown trigger={['click']} menu={{ items: [...m.closes.map((c) => ({ key: c.kind, label: c.label, onClick: () => setClosing({ line: l, way: c }) })), { type: 'divider' as const }, { key: 'see', label: 'Entries', onClick: () => setSeeing(l) }] }}><Button data-saves size="small">Record <DownOutlined /></Button></Dropdown> }] : []),
-      ]} />
+      ]} />}
+      </section>
+      <Section title="How it is calculated"><How m={m} /></Section>
       {grouping && <AddToGroup ids={ids} onClose={(done) => { setGrouping(false); if (done) setPicked([]); }} />}
       {closing && <RecordDialog measure={m} {...closing} onClose={() => setClosing(null)} />}
       {seeing && <EntriesDialog measure={m} line={seeing} onClose={() => setSeeing(null)} />}
-    </div>
+    </Page>
   );
 }
 function How({ m }: { m: Facts }) {

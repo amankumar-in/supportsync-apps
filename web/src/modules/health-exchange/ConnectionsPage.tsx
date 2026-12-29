@@ -1,41 +1,46 @@
 // Admin: who may connect to the agency's health records. Precedent: Epic's app management and MyChart's Linked Apps, with the
-// organization and purpose a partner's system needs for the sharing check.
-import { Head, Page } from '../../ui/Page';
-import { PlusOutlined } from '@ant-design/icons';
+// organization and purpose a partner's system needs for the sharing check. Laid out after Stripe's developer pages: one title,
+// its parts beside it, the list or the fields on one sheet.
+import { PartsFrame } from '../../platform/PartsFrame';
+import { useUnsavedView, useViews, type ViewDef } from '../../platform/Views';
+import { NewButton } from '../../ui/ListBar';
+import { Nothing, Page } from '../../ui/Page';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Descriptions, Drawer, Form, Input, Modal, Radio, Select, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Descriptions, Drawer, Form, Input, Modal, Radio, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { LookupInput, PicklistInput } from '../../platform/FieldInput';
+import '../../styles/compliance.css';
 import { APP_KINDS, RESOURCE_WORDS, type ConnectedApp, type Setup } from './types';
 
 const text = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not save. Please try again.');
 /** What an agency may connect that needs an agreement with an outside party first. */
 const OUTSIDE = [['Health information exchange', 'Agreement with a qualified health information organization'], ['Direct secure messaging', 'Account with a health information service provider'], ['Health plan FHIR service', 'Client ID from the health plan']];
 
+const VIEWS: Array<ViewDef<'apps' | 'settings' | 'addresses' | 'outside'>> = [{ key: 'apps', label: 'Connected apps' }, { key: 'settings', label: 'Settings' }, { key: 'addresses', label: 'Addresses' }, { key: 'outside', label: 'Outside networks' }];
+
 export function ConnectionsPage() {
-  const { message } = App.useApp(); const [form] = Form.useForm(); const [edit, setEdit] = useState<ConnectedApp | 'new' | null>(null); const [open, setOpen] = useState<string | null>(null); const [secret, setSecret] = useState<{ name: string; client: string; value: string } | null>(null); const [busy, setBusy] = useState(false);
-  const q = useQuery({ queryKey: ['connected-apps'], queryFn: () => api<Setup>('/api/health-exchange/setup') }); const d = q.data; if (!d) return <div className="ss-page">{q.error ? <Alert type="error" showIcon title={text(q.error)} /> : <Skeleton active />}</div>;
-  const save = async (v: Setup['settings']) => { setBusy(true); try { await api('/api/health-exchange/settings', { method: 'PUT', json: { ...v, owner_id: v.owner_id ?? null } }); void message.success('Settings saved'); } catch (e) { void message.error(text(e)); } finally { setBusy(false); } };
+  const { message } = App.useApp(); const [form] = Form.useForm(); const [edit, setEdit] = useState<ConnectedApp | 'new' | null>(null); const [open, setOpen] = useState<string | null>(null); const [secret, setSecret] = useState<{ name: string; client: string; value: string } | null>(null); const [busy, setBusy] = useState(false); const [changed, setChanged] = useState(false); useUnsavedView(changed); const { view } = useViews(VIEWS, 'tab');
+  const q = useQuery({ queryKey: ['connected-apps'], queryFn: () => api<Setup>('/api/health-exchange/setup') }); const d = q.data; if (!d) return <Page cards>{q.error ? <Alert type="error" showIcon title={text(q.error)} /> : <Skeleton active />}</Page>;
+  const save = async (v: Setup['settings']) => { setBusy(true); try { await api('/api/health-exchange/settings', { method: 'PUT', json: { ...v, owner_id: v.owner_id ?? null } }); void message.success('Settings saved'); setChanged(false); } catch (e) { void message.error(text(e)); } finally { setBusy(false); } };
   const app = d.apps.find((a) => a.id === open);
+  const add = () => setEdit('new');
+  const actions = view === 'settings' ? <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button> : view === 'apps' && d.apps.length ? <NewButton words="Add app" onClick={add} /> : null;
   return (
-    <Page>
-      <Head title="Health record connections" tab="Health record connections" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setEdit('new')}>Add app</Button>} />
-      <Tabs items={[
-        { key: 'apps', label: 'Connected apps', children: <DataTable<ConnectedApp> rowKey="id" dataSource={d.apps} opens={{ run: (a) => setOpen(a.id) }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No connected apps' }} columns={[{ title: 'App', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Type', render: (_, a) => APP_KINDS[a.kind] }, { title: 'Organization', dataIndex: 'organization' }, { title: 'People connected', render: (_, a) => (a.kind === 'system' ? '' : a.people || '') }, { title: 'Requests, last 24 hours', render: (_, a) => a.day_requests || '' }, { title: 'Errors, last 24 hours', render: (_, a) => (a.day_errors ? <Tag color="red">{a.day_errors}</Tag> : '') }, { title: 'Last used', render: (_, a) => formatDateTime(a.last_used_at) }, { title: 'Status', render: (_, a) => (a.status === 'active' ? <Tag color="green">On</Tag> : <Tag>Off</Tag>) }]} /> },
-        { key: 'settings', label: 'Settings', children: <Form form={form} layout="vertical" className="cp-settings" initialValues={d.settings} onFinish={(v) => void save(v as Setup['settings'])}>
-          <Form.Item name="owner_id" label="Reviewer when the member has no care manager"><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={d.reviewers.map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
-          <Form.Item name="member_apps" valuePropName="checked"><Checkbox>Members can connect health apps to their record</Checkbox></Form.Item><Form.Item name="share_codes" valuePropName="checked"><Checkbox>Members can share their summary with a one-time code</Checkbox></Form.Item><Button type="primary" htmlType="submit" loading={busy}>Save</Button>
-        </Form> },
-        { key: 'addresses', label: 'Addresses', children: <Descriptions column={1} size="small" colon={false} layout="vertical" className="cp-settings" items={[['FHIR base address', d.base], ['Sign-in address', `${d.base}/auth/authorize`], ['Token address', `${d.base}/auth/token`], ...(d.services.length ? [['Member services address', `${d.base}/services`], ['Member services description (OpenAPI)', `${d.base}/services/openapi.json`]] : []), ['Address for incoming records (C-CDA, FHIR, HL7)', `${d.base}/records`]].map(([label, value]) => ({ key: label!, label, children: <Typography.Text copyable>{value}</Typography.Text> }))} /> },
-        { key: 'outside', label: 'Outside networks', children: <DataTable rowKey="0" dataSource={OUTSIDE} opens={null} pagination={false} scroll={{ x: 'max-content' }} columns={[{ title: 'Network', render: (_, r) => <strong>{r[0]}</strong> }, { title: 'Required to connect', render: (_, r) => r[1] }, { title: 'Status', render: () => <Tag>Not connected</Tag> }]} /> },
-      ]} />
+    <PartsFrame title="Health record connections" by="tab" views={VIEWS} className="pg-rows" actions={actions}>
+      {view === 'apps' && (d.apps.length ? <DataTable<ConnectedApp> rowKey="id" dataSource={d.apps} opens={{ run: (a) => setOpen(a.id) }} pagination={false} scroll={{ x: 'max-content' }} cards={['Type', 'Status']} columns={[{ title: 'App', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Type', render: (_, a) => APP_KINDS[a.kind] }, { title: 'Organization', dataIndex: 'organization' }, { title: 'People connected', render: (_, a) => (a.kind === 'system' ? '' : a.people || '') }, { title: 'Requests, last 24 hours', render: (_, a) => a.day_requests || '' }, { title: 'Errors, last 24 hours', render: (_, a) => (a.day_errors ? <Tag color="red">{a.day_errors}</Tag> : '') }, { title: 'Last used', render: (_, a) => formatDateTime(a.last_used_at) }, { title: 'Status', render: (_, a) => (a.status === 'active' ? <Tag color="green">On</Tag> : <Tag>Off</Tag>) }]} />  : <Nothing sign="plugs" title="No connected apps" action={<Button type="primary" onClick={add}>Add app</Button>}>A member’s health app, a staff app or a partner’s system is added here before it can read records.</Nothing>)}
+      {view === 'settings' && <Form form={form} layout="vertical" className="cp-settings" initialValues={d.settings} onValuesChange={() => setChanged(true)} onFinish={(v) => void save(v as Setup['settings'])}>
+        <Form.Item name="owner_id" label="Reviewer when the member has no care manager"><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={d.reviewers.map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
+        <Form.Item name="member_apps" valuePropName="checked"><Checkbox>Members can connect health apps to their record</Checkbox></Form.Item><Form.Item name="share_codes" valuePropName="checked"><Checkbox>Members can share their summary with a one-time code</Checkbox></Form.Item>
+      </Form>}
+      {view === 'addresses' && <Descriptions column={1} size="small" colon={false} layout="vertical" className="cp-settings" items={[['FHIR base address', d.base], ['Sign-in address', `${d.base}/auth/authorize`], ['Token address', `${d.base}/auth/token`], ...(d.services.length ? [['Member services address', `${d.base}/services`], ['Member services description (OpenAPI)', `${d.base}/services/openapi.json`]] : []), ['Address for incoming records (C-CDA, FHIR, HL7)', `${d.base}/records`]].map(([label, value]) => ({ key: label!, label, children: <Typography.Text copyable>{value}</Typography.Text> }))} /> }
+      {view === 'outside' && <DataTable rowKey="0" dataSource={OUTSIDE} opens={null} pagination={false} scroll={{ x: 'max-content' }} columns={[{ title: 'Network', render: (_, r) => <strong>{r[0]}</strong> }, { title: 'Required to connect', render: (_, r) => r[1] }, { title: 'Status', render: () => <Tag>Not connected</Tag> }]} /> }
       {app && <AppDrawer app={app} onClose={() => setOpen(null)} onEdit={() => { setOpen(null); setEdit(app); }} onSecret={(value) => { setOpen(null); setSecret({ name: app.name, client: app.client_id, value }); }} />}
       {edit && <AppForm app={edit === 'new' ? null : edit} resources={d.resources} services={d.services} onClose={() => setEdit(null)} onSaved={(a, value) => { setEdit(null); if (value) setSecret({ name: a.name, client: a.client_id, value }); else { void message.success('App saved'); setOpen(a.id); } }} />}
       {secret && <Modal open title={`Client secret for ${secret.name}`} onCancel={() => setSecret(null)} closable={false} mask={{ closable: false }} footer={<Button type="primary" onClick={() => setSecret(null)}>Done</Button>}><Alert type="warning" showIcon className="ss-gap-bottom" title="Copy this secret now. It is not shown again." /><Descriptions column={1} size="small" layout="vertical" colon={false} items={[{ key: 'id', label: 'Client ID', children: <Typography.Text copyable>{secret.client}</Typography.Text> }, { key: 's', label: 'Client secret', children: <Typography.Text copyable code>{secret.value}</Typography.Text> }]} /></Modal>}
-    </Page>
+    </PartsFrame>
   );
 }
 
