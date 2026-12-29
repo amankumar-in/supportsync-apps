@@ -189,7 +189,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
             <div className="l-flex l-mid l-between l-wrap l-g8"><h2>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
             {topic.startsWith('goal:') ? (() => { const goal = view.goals.find((g) => `goal:${g.id}` === topic)!; return <GoalWrite key={goal.id} goal={goal} words={words} fresh={fresh} />; })()
               : topic === 'about' ? <AboutWrite words={words} />
-              : topic === 'suggested' ? <SuggestedPlan />
+              : topic === 'suggested' ? <SuggestedPlan open={blockers.flatMap((b) => /^For each area,.*?: (.+?)\.?$/s.exec(b)?.[1]?.split(', ') ?? [])} />
               : <>
                 {topic === 'goals' && <p className="l-quiet">No goals yet.</p>}
                 {topic === 'goals' && edit && <div className="l-flex l-wrap l-g8"><SuggestButton after={() => go('suggested')}>Suggest the whole plan</SuggestButton><Button onClick={() => setGoalEdit({})}>Add goal</Button><Button type="text" onClick={() => setLibraryOpen(true)}>Add from library</Button></div>}

@@ -12,28 +12,32 @@ import { AiButton } from '../../ai/AiButton';
 import { useAssistant } from '../../assistant/Panel';
 import { act } from '../../cards/data';
 import { errorText, useToday } from '../api';
+import { usePickLabel } from '../shared';
 import { saveRow, type GoalRow, type PlanView } from './data';
 import { useTools } from './Slots';
 
-export type SuggestField = 'goal' | 'reason' | 'due_date' | 'step' | 'action' | 'assignee' | 'new_goal';
+export type SuggestField = 'goal' | 'reason' | 'due_date' | 'step' | 'action' | 'assignee' | 'core_services' | 'member_words' | 'found' | 'new_goal';
 export interface Suggestion {
   id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: SuggestedSource[]; made_from: string; date?: string | null; action_id?: string | null;
   who?: { responsible_type: string; responsible_user_id: string | null; name: string } | null;
+  core_services?: Array<{ value: string; label: string }>; member_words?: { text: string; from: string } | null; findings?: Array<{ label: string; quote: string | null; path: string | null }>;
   goal?: { domain: string; problem: string | null; measurable: string | null; objectives: string[]; actions: Array<{ what: string; who: string }> } | null;
 }
-const HEADS: Record<SuggestField, string> = { goal: 'Suggested goal', reason: 'Suggested reason', due_date: 'Suggested due date', step: 'Suggested step', action: 'Suggested action', assignee: 'Suggested person', new_goal: 'Suggested new goal' };
+const HEADS: Record<SuggestField, string> = { goal: 'Suggested goal', reason: 'Suggested reason', due_date: 'Suggested due date', step: 'Suggested step', action: 'Suggested action', assignee: 'Suggested person', new_goal: 'Suggested new goal', core_services: 'ECM core services', member_words: 'What the member said', found: 'What the assessment found' };
+/** Taken as they stand: they are words and facts of the record. */
+const AS_IS: SuggestField[] = ['due_date', 'assignee', 'core_services', 'member_words', 'found'];
 
 export function useSuggestions(planId: string) {
   const on = useAssistant().data?.problem === null; const client = useQueryClient(); const { message } = App.useApp();
   const key = ['assistant', 'plan-suggestions', planId];
-  const q = useQuery({ queryKey: key, queryFn: () => act<{ suggestions: Suggestion[] }>('list_plan_suggestions', { plan_id: planId }), enabled: on });
+  const q = useQuery({ queryKey: key, queryFn: () => act<{ suggestions: Suggestion[]; shows?: Array<{ domain: string; words: string }> }>('list_plan_suggestions', { plan_id: planId }), enabled: on });
   const ask = useMutation({
     mutationFn: (v: { goal_id?: string; field?: SuggestField }) => act<{ added: number; suggestions: Suggestion[] }>('suggest_for_plan', { plan_id: planId, ...v }),
-    onSuccess: (r) => { client.setQueryData(key, { suggestions: r.suggestions }); if (!r.added) void message.info('Nothing to suggest from what is on file.'); },
+    onSuccess: (r) => { client.setQueryData<{ suggestions: Suggestion[] }>(key, (was) => ({ ...was, suggestions: r.suggestions })); void client.invalidateQueries({ queryKey: key }); if (!r.added) void message.info('Nothing to suggest from what is on file.'); },
     onError: (e) => void message.error(errorText(e)),
   });
   const gone = async (s: Suggestion, used: boolean) => { await act('decide_plan_suggestion', { id: s.id, used }); client.setQueryData<{ suggestions: Suggestion[] }>(key, (was) => ({ suggestions: (was?.suggestions ?? []).filter((x) => x.id !== s.id) })); };
-  return { on, list: q.data?.suggestions ?? [], ask, gone };
+  return { on, list: q.data?.suggestions ?? [], shows: q.data?.shows ?? [], ask, gone };
 }
 
 /** The button by a goal or the plan says what it does; by a single field it is only the sign, so that the fields stay quiet. */
@@ -56,35 +60,52 @@ const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, d: Draf
   const plan = view.plan; const value = d.value.trim();
   if (s.field === 'new_goal') {
     const days = d.date ? Math.max(1, dayjs(d.date).diff(dayjs(String(plan.start_date ?? today).slice(0, 10)), 'day') /* The plan counts a goal’s days from its start. */) : undefined;
-    return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, text: value, problem: d.reason.trim() || null, measurable: s.goal!.measurable, objectives: d.steps.filter((x) => x.trim()).map((text) => ({ text })), interventions: d.actions.filter((a) => a.what.trim()).map((a) => ({ description: a.what, responsible_type: a.who })), target_days: days }] });
+    return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, text: value, problem: d.reason.trim() || null, measurable: s.goal!.measurable, member_words: s.member_words?.text ?? null, core_services: (s.core_services ?? []).map((c) => c.value), found_in: s.findings ?? [], objectives: d.steps.filter((x) => x.trim()).map((text) => ({ text })), interventions: d.actions.filter((a) => a.what.trim()).map((a) => ({ description: a.what, responsible_type: a.who })), target_days: days }] });
   }
   if (!goal) throw new Error('This goal is no longer on the plan. Dismiss the suggestion.');
   if (s.field === 'goal') return saveRow('care_plan_goal', goal.id, { goal: value });
   if (s.field === 'reason') return saveRow('care_plan_goal', goal.id, { problem: value });
   if (s.field === 'due_date') return saveRow('care_plan_goal', goal.id, { target_date: s.date });
+  if (s.field === 'core_services') return saveRow('care_plan_goal', goal.id, { core_services: (s.core_services ?? []).map((c) => c.value) });
+  if (s.field === 'member_words') return saveRow('care_plan_goal', goal.id, { member_words: s.member_words!.text });
+  if (s.field === 'found') return saveRow('care_plan_goal', goal.id, { found_in: s.findings });
   if (s.field === 'step') return saveRow('care_plan_goal', goal.id, { objectives: [...(goal.objectives ?? []), { text: value, status: 'not_started' }] });
   const who = s.who ? { responsible_type: s.who.responsible_type, responsible_user_id: s.who.responsible_user_id, responsible_name: null, care_team_member_id: null } : {};
   if (s.field === 'action') return saveRow('care_plan_intervention', undefined, { care_plan_id: plan.id, member_id: plan.member_id, goal_id: goal.id, description: value, ...who });
   return saveRow('care_plan_intervention', s.action_id!, who);
 };
 
-/** One suggestion with its Use and Dismiss. The words changed in it are kept by whoever shows several, so that “Use all” takes them as changed. */
+/** One suggestion with its Use and Dismiss. A whole goal is read as text, the goal itself large; its boxes open with Change. */
 function One({ x, goal, draft, change }: { x: Suggestion; goal?: GoalRow; draft: Draft; change: (d: Partial<Draft>) => void }) {
-  const t = useTools(); const s = useSuggestions(t.view.plan.id); const today = useToday();
-  const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : x.value;
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const today = useToday(); const [open, setOpen] = useState(false);
+  const asIs = AS_IS.includes(x.field); const whole = x.field === 'new_goal';
+  const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : whole ? draft.value : x.value;
+  const who = (v: string) => WHO.find((w) => w.value === v)?.label ?? v;
   return (
-    <Suggested label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={x.field === 'due_date' || x.field === 'assignee'} onText={(value) => change({ value })}
-      onUse={(value) => t.run(async () => { await apply(t.view, x, goal, { ...draft, value: x.field === 'due_date' || x.field === 'assignee' ? draft.value : value }, today); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}>
+    <Suggested label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={asIs || (whole && !open)} onText={(value) => change({ value })}
+      onUse={(value) => t.run(async () => { await apply(t.view, x, goal, { ...draft, value: whole ? draft.value : asIs ? x.value : value }, today); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}
+      more={whole && <Button type="text" onClick={() => setOpen(!open)}>{open ? 'Done changing' : 'Change'}</Button>}>
       {x.field === 'action' && x.who && <p className="sg-why">Assigned to: {x.who.name}</p>}
-      {x.field === 'new_goal' && <>
+      {whole && !open && <div className="sg-read">
+        {draft.reason && <p>{draft.reason}</p>}
+        {draft.date && <p className="sg-why">Due {formatDate(draft.date)}</p>}
+        {draft.steps.length > 0 && <><h4>Steps</h4><ul>{draft.steps.filter((v) => v.trim()).map((v, i) => <li key={i}>{v}</li>)}</ul></>}
+        {draft.actions.length > 0 && <><h4>Actions</h4><ul>{draft.actions.filter((a) => a.what.trim()).map((a, i) => <li key={i}>{a.what} <span className="sg-who">{who(a.who)}</span></li>)}</ul></>}
+      </div>}
+      {whole && open && <>
         <label className="sg-part"><span>Reason</span><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} value={draft.reason} onChange={(e) => change({ reason: e.target.value })} /></label>
         <label className="sg-part"><span>Due date</span><DateInput className="" value={draft.date ?? undefined} onChange={(date) => change({ date: (date as string | null) ?? null })} /></label>
         {draft.steps.length > 0 && <div className="sg-part"><span>Steps</span>{draft.steps.map((v, i) => <Input.TextArea key={i} aria-label={`Step ${i + 1}`} autoSize={{ minRows: 1, maxRows: 4 }} value={v} onChange={(e) => change({ steps: draft.steps.map((y, j) => (j === i ? e.target.value : y)) })} />)}</div>}
         {draft.actions.length > 0 && <div className="sg-part"><span>Actions and who does them</span>{draft.actions.map((a, i) => <div key={i} className="sg-action">
           <Input.TextArea aria-label={`Action ${i + 1}`} autoSize={{ minRows: 1, maxRows: 4 }} value={a.what} onChange={(e) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, what: e.target.value } : y)) })} />
-          <Select aria-label={`Assigned to, action ${i + 1}`} value={a.who} options={WHO} onChange={(who) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, who } : y)) })} />
+          <Select aria-label={`Assigned to, action ${i + 1}`} value={a.who} options={WHO} onChange={(w) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, who: w } : y)) })} />
         </div>)}</div>}
       </>}
+      {whole && <dl className="sg-facts">
+        <div><dt>Member’s words</dt><dd>{x.member_words ? `“${x.member_words.text}”` : <span className="sg-open">Not on file</span>}</dd></div>
+        <div><dt>Core services</dt><dd>{x.core_services?.length ? x.core_services.map((c) => c.label).join(', ') : <span className="sg-open">Not chosen</span>}</dd></div>
+        <div><dt>Assessment found</dt><dd>{x.findings?.length ? x.findings.map((f) => f.quote).join('; ') : <span className="sg-open">No finding for this goal</span>}</dd></div>
+      </dl>}
     </Suggested>);
 }
 
@@ -103,10 +124,11 @@ export function Waiting({ goal, field, action }: { goal?: GoalRow; field: Sugges
 }
 
 /** Everything that waits, to go through: the new goals first, then what would change in the goals there are. All at once, or one by one. */
-export function SuggestedPlan() {
-  const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts(); const today = useToday(); const [busy, setBusy] = useState(false);
+export function SuggestedPlan({ open = [] }: { /** The areas the plan has neither a goal nor an answer for. */ open?: string[] }) {
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts(); const today = useToday(); const [busy, setBusy] = useState(false); const label = usePickLabel();
   if (!t.edit) return null;
   const goalOf = (x: Suggestion) => t.view.goals.find((g) => g.id === x.goal_id);
+  const covered = new Set(s.list.map((x) => (x.goal ? label('care_domain', x.goal.domain) : ''))); const left = open.filter((a) => !covered.has(a));
   const fresh = s.list.filter((x) => x.field === 'new_goal');
   const changed = t.view.goals.map((g, n) => ({ g, n, list: s.list.filter((x) => x.field !== 'new_goal' && x.goal_id === g.id) })).filter((c) => c.list.length);
   const ordered = [...fresh, ...changed.flatMap((c) => c.list)];
@@ -115,6 +137,7 @@ export function SuggestedPlan() {
   return (
     <div className="pl-write">
       {!ordered.length ? <p className="l-quiet">Nothing is waiting.</p> : <p className="l-flex l-mid l-between l-wrap l-g8"><span className="l-quiet">Change any words first, or leave one out with Dismiss.</span>{ordered.length > 1 && <Button className="sg-use" loading={busy} onClick={() => void all()}>Use all {ordered.length}</Button>}</p>}
+      {left.length > 0 && <div className="sg-why"><b>Still open</b>{left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return <p key={area}>{area}: {seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no suggestion covers it.` : 'nothing on file.'}</p>; })}<p>Add a goal, or record “No need identified” where there is none.</p></div>}
       {fresh.map(one)}
       {changed.map((c) => <section key={c.g.id}><h3>Changes to goal {c.n + 1}: {c.g.goal}</h3>{c.list.map(one)}</section>)}
     </div>

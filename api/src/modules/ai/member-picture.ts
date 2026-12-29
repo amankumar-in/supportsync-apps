@@ -5,7 +5,8 @@
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { ifRefused } from '../../lib/errors.js';
-import { listRecords } from '../../platform/engine.js';
+import { agencyPicklists, listRecords } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { readAbout } from './gate.js';
 
@@ -35,6 +36,8 @@ const NAMES: Record<string, string> = { note: 'notes', contact: 'contacts', task
 
 const longDay = (ctx: Ctx, v: unknown): string => { if (!v) return ''; const d = v instanceof Date ? v : new Date(String(v)); if (Number.isNaN(d.getTime())) return ''; const day = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : dayIn(ctx.agency.timezone, d); return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`)); };
 const words = (v: unknown): string => (v == null || v === false || v === '' || (Array.isArray(v) && !v.length) ? '' : v === true ? 'yes' : typeof v === 'string' ? (/^[a-z]+(_[a-z]+)+$/.test(v) ? v.replaceAll('_', ' ') : v) : v instanceof Date ? v.toISOString().slice(0, 10) : JSON.stringify(v));
+/** What happened at a visit, said as a person would: a source quotes these words, so no stored code stands in them. */
+const VISIT: Record<string, string> = { scheduled: 'Scheduled.', confirmed: 'Confirmed.', completed: 'The visit was held.', no_show: 'The member did not come.', cancelled: 'The visit was canceled.', canceled: 'The visit was canceled.' };
 const EACH = 1_500; const ALL = 40_000;
 
 /** Everything on file about the member that this person may open, newest first within its kind. `plan` leaves that plan itself out of the earlier ones. */
@@ -43,13 +46,17 @@ export async function memberPicture(ctx: Ctx, memberId: string, o: { plan?: stri
   if (o.assessment) push('assessment', o.assessment.label, o.assessment.path, o.assessment.text);
   const { sessionWords } = await import('../visits/recordings.js');
   for (const t of await sessionWords(ctx, memberId, 3)) push('transcript', `Transcript of ${longDay(ctx, t.started_at)}`, null, t.text);
+  const lists = new Map((await agencyPicklists(ctx.agency.id)).map((l) => [l.key, new Map(l.options.map((o) => [o.value, o.label]))]));
   for (const s of SOURCES) {
+    const fields = new Map((getObject(s.object)?.fields ?? []).map((f) => [f.key, f])); const said = (f: string, v: unknown): unknown => { const names = lists.get(fields.get(f)?.picklist ?? ''); return names && typeof v === 'string' ? names.get(v) ?? v : names && Array.isArray(v) ? v.map((x) => names.get(String(x)) ?? x).join(', ') : v; };
     if (!ctx.can(`${s.object}.view`)) continue;
     const found = await listRecords(ctx, s.object, { filters: [{ field: 'member_id', op: 'eq', value: memberId }, ...(s.object === 'note' ? [{ field: 'status', op: 'in' as const, value: ['signed', 'amended'] }] : [])], pageSize: s.most * 3 }).catch(ifRefused({ records: [] as Row[] }));
     const when = (r: Row) => s.date.map((d) => r[d]).find(Boolean);
     const rows = (found.records as Row[]).filter((r) => !(s.object === 'care_plan' && r.id === o.plan)).sort((a, b) => new Date(String(when(b) ?? 0)).getTime() - new Date(String(when(a) ?? 0)).getTime()).slice(0, s.most);
     for (const r of rows) {
-      const text = s.fields.map((f) => [f, words(r._labels?.[f] ?? r[f])] as const).filter(([, v]) => v).map(([f, v]) => `${f.replaceAll('_', ' ')}: ${v}`).join('\n');
+      const line = ([f, v]: readonly [string, string]) => `${f.charAt(0).toUpperCase()}${f.slice(1).replaceAll('_', ' ')}: ${v}`;
+      const pairs = s.fields.map((f) => [f, words(r._labels?.[f] ?? said(f, r[f]))] as const).filter(([, v]) => v);
+      const text = s.kind === 'visit' ? [r.title, VISIT[String(r.status)], ...pairs.filter(([f]) => f !== 'title' && f !== 'status').map(line)].filter(Boolean).join('\n') : pairs.map(line).join('\n');
       const day = longDay(ctx, when(r)); push(s.kind, day ? `${s.name}${s.kind === 'task' ? '' : ' of'} ${day}` : s.name, s.path?.(r) ?? null, text);
     }
   }
@@ -57,7 +64,7 @@ export async function memberPicture(ctx: Ctx, memberId: string, o: { plan?: stri
   if (ctx.can('conversation.view')) {
     const talks = (await listRecords(ctx, 'conversation', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 5 }).catch(ifRefused({ records: [] as Row[] }))).records as Row[];
     const lines = talks.length ? await query<Row>(`select direction, channel, body, created_at from msg_message where agency_id = $1 and thread_id::text = any($2::text[]) and deleted_at is null and channel <> 'note' order by created_at desc limit 20`, [ctx.agency.id, talks.map((t) => t.id)]) : [];
-    for (const m of lines) push('contact', `Message of ${longDay(ctx, m.created_at)}`, null, `${m.direction === 'in' ? 'from the member' : 'from staff'} by ${m.channel}: ${m.body}`);
+    for (const m of lines) push('contact', `Message of ${longDay(ctx, m.created_at)}`, null, `${m.direction === 'in' ? 'From the member' : 'From staff'}, ${m.channel === 'secure' ? 'secure message' : m.channel === 'sms' ? 'text message' : m.channel}: ${m.body}`);
   }
   let size = 0; const kept = out.filter((e) => (size += e.text.length) <= ALL);
   const kinds = [...new Set(kept.map((e) => e.kind))];
