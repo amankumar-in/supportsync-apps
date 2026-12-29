@@ -39,6 +39,8 @@ import { PlanNext, PlanRest, short } from './PlanSide';
 import { PlanSteps, topicOf, topicsOf } from './PlanSteps';
 import { AboutWrite, GoalWrite } from './PlanWrite';
 import { PlanRead } from './PlanRead';
+import { TopicArt } from '../interview/TopicArt';
+import { quoted } from '../../../lib/quote';
 import { RateModal } from './PlanWork';
 import { PlanSlot, PlanToolsContext, type PlanTools } from './Slots';
 import { useWords } from './useWords';
@@ -95,7 +97,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
     move: (goal, by) => { const order = view.goals.map((g) => g.id); const i = order.indexOf(goal.id); [order[i], order[i + by]] = [order[i + by]!, order[i]!]; void run(() => Promise.all(order.map((id, position) => (view.goals.find((g) => g.id === id)?.position === position ? null : saveRow('care_plan_goal', id, { position }))))); },
     task: (action) => void run(() => cPost(`/interventions/${action.id}/task`), 'Task created'),
     remove: (what) => {
-      if ('action' in what) modal.confirm({ title: 'Remove this action?', content: what.action.description, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => removeRow('care_plan_intervention', what.action.id), 'Action removed') });
+      if ('action' in what) modal.confirm({ title: 'Remove this action?', content: what.action.description, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => (can('care_plan_intervention.delete') ? removeRow('care_plan_intervention', what.action.id) : saveRow('care_plan_intervention', what.action.id, { status: 'cancelled' })), 'Action removed') });
       else if ('objective' in what) { const list = what.goal.objectives ?? []; modal.confirm({ title: 'Remove this objective?', content: list[what.objective]?.text, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_plan_goal', what.goal.id, { objectives: list.filter((_, i) => i !== what.objective) }), 'Objective removed') }); }
       else modal.confirm({ title: 'Remove this goal and its actions?', content: what.goal.goal, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(async () => { for (const a of what.goal.interventions) await removeRow('care_plan_intervention', a.id); await removeRow('care_plan_goal', what.goal.id); }, 'Goal removed') });
     },
@@ -180,6 +182,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
       <PlanToolsContext value={tools}>
         {shape === 'document' ? doc
           : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} saved={state}
+            opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{quoted(g.member_words)}</blockquote></div>)}
             submit={<Button size="large" type="primary" disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button>}>
             <h2>{topics.find((t) => t.key === topic)!.title}</h2>
             {topic.startsWith('goal:') ? (() => { const goal = view.goals.find((g) => `goal:${g.id}` === topic)!; return <GoalWrite key={goal.id} goal={goal} words={words} fresh={fresh} />; })()

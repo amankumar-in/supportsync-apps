@@ -18,7 +18,7 @@ export function topicsOf(view: PlanView, blockers: string[]): Topic[] {
 }
 const many = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 
-export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, submit, saved, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; children: ReactNode }) {
+export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, submit, saved, opening, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What the member said, over the fields, as each topic of the assessment opens. */ opening?: ReactNode; children: ReactNode }) {
   const narrow = useSize() !== 'web'; const [list, setList] = useState(false); const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
   const to = (key: string) => { setList(false); go(key); };
   const rail = (
@@ -37,6 +37,7 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, submit, s
       {!narrow && <aside className="iv-left">{rail}</aside>}
       <div className="iv-main">
         {narrow && <div className="iv-top"><button type="button" onClick={() => setList(true)}><strong>{step.title}</strong><span>{i + 1} of {topics.length}<Icon name="down" size={12} /></span></button><div className="iv-bars" aria-hidden>{topics.map((t, n) => <i key={t.key} className={n < i ? 'is-past' : n === i ? 'is-here' : undefined} />)}</div></div>}
+        {opening}
         <section className="iv-card ss-box" aria-label={step.title}>{children}</section>
         <footer className="iv-foot">
           <Button size="large" type="text" disabled={i === 0} onClick={() => go(topics[i - 1]!.key)}>Back</Button>
