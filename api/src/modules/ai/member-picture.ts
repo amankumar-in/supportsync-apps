@@ -55,7 +55,8 @@ export async function memberPicture(ctx: Ctx, memberId: string, o: { plan?: stri
     const rows = (found.records as Row[]).filter((r) => !(s.object === 'care_plan' && r.id === o.plan)).sort((a, b) => new Date(String(when(b) ?? 0)).getTime() - new Date(String(when(a) ?? 0)).getTime()).slice(0, s.most);
     for (const r of rows) {
       const line = ([f, v]: readonly [string, string]) => `${f.charAt(0).toUpperCase()}${f.slice(1).replaceAll('_', ' ')}: ${v}`;
-      const pairs = s.fields.map((f) => [f, words(r._labels?.[f] ?? said(f, r[f]))] as const).filter(([, v]) => v);
+      // A task the app made carries instructions for staff and notes about how the app is set up: none of that is a fact about the member.
+      const pairs = s.fields.filter((f) => !(s.object === 'task' && f === 'description' && r.source && r.source !== 'manual')).map((f) => [f, words(r._labels?.[f] ?? said(f, r[f]))] as const).filter(([, v]) => v);
       const text = s.kind === 'visit' ? [r.title, VISIT[String(r.status)], ...pairs.filter(([f]) => f !== 'title' && f !== 'status').map(line)].filter(Boolean).join('\n') : pairs.map(line).join('\n');
       const day = longDay(ctx, when(r)); push(s.kind, day ? `${s.name}${s.kind === 'task' ? '' : ' of'} ${day}` : s.name, s.path?.(r) ?? null, text);
     }

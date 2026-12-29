@@ -32,3 +32,4 @@
 .sg-facts dt { flex: 0 0 132px; color: var(--ant-color-text-secondary); } /* own: one width for the three names */
 .sg-facts dd { flex: 1 1 200px; margin: 0; color: var(--ss-ink); }
 .sg-open { color: var(--ss-bad); }
+.sg-making p { margin: 0 0 var(--ss-8); }

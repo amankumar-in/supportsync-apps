@@ -23,7 +23,7 @@ type Fetch = typeof fetch; let send: Fetch = (...a) => fetch(...a);
 /** Tests put their own model here. */
 export const setProviderFetch = (f: Fetch | null): void => { forgetAway(); send = f ?? ((...a) => fetch(...a)); };
 
-export async function complete(input: { agencyId: string; /** What the call is for: each feature has its own switch. */ feature: AiFeature; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void }): Promise<Reply> {
+export async function complete(input: { agencyId: string; /** What the call is for: each feature has its own switch. */ feature: AiFeature; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void; /** False for a draft that has to come quickly: the model answers at once, as a JSON object, without thinking first. */ think?: boolean }): Promise<Reply> {
   await assertAiOn(input.agencyId, input.feature);
   // Away: nobody asks but `askWhetherBack` (away.ts).
   if (aiAway()) throw new ProviderError('The AI service is away.', false);
@@ -51,7 +51,7 @@ async function once(input: Parameters<typeof complete>[0]): Promise<Reply> {
   try {
     const response = await send(`${env.DEEPSEEK_BASE_URL}/chat/completions`, {
       method: 'POST', signal: AbortSignal.any([input.signal, quiet.signal]), headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ model: env.ASSISTANT_MODEL, messages: input.messages, tools: input.tools, stream: true, stream_options: { include_usage: true }, thinking: { type: 'enabled' }, reasoning_effort: 'low', user_id: input.userKey }),
+      body: JSON.stringify({ model: env.ASSISTANT_MODEL, messages: input.messages, tools: input.tools, stream: true, stream_options: { include_usage: true }, ...(input.think === false ? { thinking: { type: 'disabled' }, response_format: { type: 'json_object' } } : { thinking: { type: 'enabled' }, reasoning_effort: 'low' }), user_id: input.userKey }),
     });
     if (!response.ok || !response.body) { const text = (await response.text().catch(() => '')).slice(0, 300); throw new ProviderError(`The AI service answered ${response.status}: ${text}`, response.status === 429 || response.status >= 500, response.status); }
     const out: Reply = { message: { role: 'assistant', content: '', reasoning_content: '' }, usage: { input: 0, cached: 0, output: 0 }, model: env.ASSISTANT_MODEL, finish: null }; const calls: ToolCall[] = [];
