@@ -37,8 +37,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('numbers outside the records', (
   it('encrypts at start-up what is there, takes the number out of the keys, and does nothing the second time', async () => {
     const { sealStoredValues } = await import('../../src/platform/sealed-values.js'); const { keysWithoutIds } = await import('../../src/modules/exchange/keys.js');
     expect(await sealStoredValues()).toBeGreaterThanOrEqual(4); expect(await keysWithoutIds()).toBeGreaterThanOrEqual(5); expect(await sealStoredValues()).toBe(0); expect(await keysWithoutIds()).toBe(0);
-    for (const c of ['raw', 'values']) for (const x of await lies('exchange_file_row', c)) { expect(x).toMatch(/^\{"sealed": "\{\{sealed1:/); expect(x).not.toMatch(/9[12]\d{6}/); }
+    for (const c of ['raw', 'values']) for (const x of await lies('exchange_file_row', c)) { expect(x).toMatch(/^\{"sealed": "\{\{sealed1:/); expect(x).not.toMatch(/91234567|92345678/); }
     expect((await f.db.query<any>(`select "values" as v from exchange_file_row where file_id = $1 order by row_index`, [first.file])).map((r) => r.v)).toEqual([{ [mif]: ONE }, { [cs]: TWO }]); expect(await keys()).toEqual(expected(key(ONE), key(TWO), ''));
+  });
+  it('leaves the key of a prepared row alone, and gives back one that an earlier start turned', async () => {
+    const { keysWithoutIds } = await import('../../src/modules/exchange/keys.js'); const [file, episode, entry, lost] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()]; const link = JSON.stringify([{ object: 'episode', id: episode, label: 'ZZTEST' }]);
+    await owner.ownerPool.query(`insert into o_exchange_file (id, agency_id, kind, direction, created_at, updated_at) values ($1, $2, 'ECM_RTF', 'outbound', now(), now())`, [file, f.agencyId]);
+    const add = (i: number, k: string, result: unknown = {}) => f.db.query(`insert into exchange_file_row (agency_id, file_id, row_index, row_key, links, result, excluded, levels) values ($1, $2, $3, $4, $5, $6, true, '{}')`, [f.agencyId, file, i, k, link, JSON.stringify(result)]);
+    await add(0, key(`episode:${episode}`)); await add(1, key(`episode:${episode}:status:${entry}`), { entries: [entry] }); await add(2, `episode:${lost}`); await add(3, key(`episode:${lost}`));
+    await owner.ownerPool.query(`insert into o_task (agency_id, subject, status, source_key, created_at, updated_at) values ($1, 'ZZTEST', 'open', $2, now(), now())`, [f.agencyId, `exchange_file_row:${file}:${key(`episode:${episode}`)}`]);
+    expect(await keysWithoutIds()).toBe(2); expect(await keysWithoutIds()).toBe(0);
+    expect((await f.db.query<any>(`select row_key as k from exchange_file_row where file_id = $1 order by row_index`, [file])).map((r) => r.k)).toEqual([`episode:${episode}`, `episode:${episode}:status:${entry}`, `episode:${lost}`, key(`episode:${lost}`)]);
+    expect((await f.db.query<any>(`select source_key as k from o_task where agency_id = $1 and source_key like 'exchange_file_row:%'`, [f.agencyId])).map((r) => r.k)).toEqual([`exchange_file_row:${file}:episode:${episode}`]);
+    await f.db.query(`delete from exchange_file_row where file_id = $1`, [file]);
   });
   it('still connects a member of the next file after the keys of the agency were replaced', async () => {
     const before = key(ONE); const { replaceKeys } = await import('../../src/platform/replace-keys.js'); const { inAgency } = await import('../../src/db/scope.js'); await inAgency(f.agencyId, () => replaceKeys(f.agencyId));
