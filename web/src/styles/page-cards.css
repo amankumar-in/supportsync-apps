@@ -116,6 +116,22 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-row-end { flex: none; max-width: 45%; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; text-align: end; }
 .cd-row-end.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .cd-go { flex: none; color: var(--ant-color-text-quaternary); }
+.cd-tiles { display: grid; align-items: start; grid-template-columns: var(--ss-cols-fill-wide); gap: var(--ss-12); list-style: none; margin: 0; padding: 0; }
+.cd-tiles > li { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; justify-content: space-between; gap: var(--ss-8) var(--ss-12); min-width: 0; padding: var(--ss-12) var(--ss-16); }
+.cd-tiles > li.is-open { border-style: dashed; border-color: var(--ss-edge); }
+.cd-tile-body { flex: 1 1 100%; min-width: 0; }
+.cd-tile-words { flex: 1 1 auto; display: grid; gap: var(--ss-4); min-width: 0; }
+.cd-tile-words > b { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
+.cd-flag { padding: 0 var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-warn-bg); color: var(--ant-color-warning-text); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); }
+.cd-tile-words > b > a { display: inline-flex; align-items: center; gap: var(--ss-8); color: var(--ss-ink); }
+.cd-tile-words > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; overflow-wrap: anywhere; }
+.cd-tile-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); margin-inline-start: auto; }
+/* A list to scan: the date first, in a column of one width, the words beside it, and the arrow right after the words. */
+@media (min-width: 600px) {
+  .cd-rows.is-lined .cd-row > .cd-row-end { order: -1; width: var(--ss-day-tile); text-align: start; }
+  .cd-rows.is-lined:has(.cd-row-end) .cd-row:not(:has(> .cd-row-end))::before { content: ''; order: -1; flex: none; width: var(--ss-day-tile); }
+  .cd-rows.is-lined .cd-row > .cd-row-words { flex: 0 1 auto; }
+}
 .cd-row-acts { flex: none; display: flex; align-items: center; gap: var(--ss-4); padding-inline-end: var(--ss-8); }
 
 .cd-step-mark { flex: none; display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); box-sizing: border-box; border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
@@ -328,3 +344,4 @@ button.pg-views { display: flex; align-items: center; gap: var(--ss-8); min-heig
 /* What stands over the columns of a record (its band, a line about allergies, a notice) keeps its distance from the cards under it. */
 .pg-cards:not(.mc-page, .is-parts) > :is(.cd-band, .pg-notice):has(+ :is(.pg-columns, .md-line, .pg-notice, .pg-panel, .cd-band)) { margin-bottom: var(--ss-16); }
 @media (max-width: 600px) { .pg-cards:not(.mc-page, .is-parts) > :is(.cd-band, .pg-notice):has(+ :is(.pg-columns, .md-line, .pg-notice, .pg-panel, .cd-band)) { margin-bottom: var(--ss-12); } .pg-cards:not(.mc-page, .is-parts) > .md-line { margin-inline: var(--ss-16); } }
+.cd-row-words > b > .cd-go { margin-inline-start: var(--ss-8); vertical-align: middle; }

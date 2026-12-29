@@ -1,5 +1,6 @@
 // One conversation with the assistant: what is shown, what is running, and the calls that move it on. It lives as long as the
 // app is open, so the answer goes on while the person moves from page to page.
+import { askFocus } from '../../platform/ask-focus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, ApiError, apiStream } from '../../lib/api';
@@ -81,7 +82,7 @@ export function useChat() {
     // New words call off a card that still waited, as the server does.
     setSteps((all) => Object.fromEntries(Object.entries(all).map(([k, s]) => [k, s.status === 'waiting' ? { ...s, status: 'cancelled' as const } : s.status === 'running' && s.card ? { ...s, status: 'unknown' as const } : s])));
     setItems((all) => [...all, { kind: 'user', text, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
-    await run('/api/assistant/say', { conversation_id: current.current, text, about: aboutRules(), page: { path: `${window.location.pathname}${window.location.search}`, title: document.title }, documents: files.map((f) => f.id) }, current.current);
+    await run('/api/assistant/say', { conversation_id: current.current, text, about: aboutRules(), page: { path: `${window.location.pathname}${window.location.search}`, title: document.title, focus: askFocus() }, documents: files.map((f) => f.id) }, current.current);
   }, [run]);
   const decide = useCallback(async (step: string, confirm: boolean) => {
     setSteps((all) => (all[step] ? { ...all, [step]: { ...all[step]!, status: confirm ? 'running' : 'cancelled' } } : all));

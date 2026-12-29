@@ -30,11 +30,11 @@ type Row = Record<string, any>;
 const OWN_GOAL = 'The member’s own goal';
 const areaName = new Map<string, string>(carePlanDomains.map(([k, l]) => [k, l])); const WHO = ['member', 'staff', 'family', 'outside_provider'] as const;
 const words = (n: number) => z.string().trim().min(1).max(n);
-const Action = z.object({ description: words(600).describe('The action.'), responsible_type: z.enum(WHO).default('staff').describe('Who does it.'), frequency: z.string().trim().max(120).nullish().describe('How often.'), days: z.number().int().min(0).max(3650).nullish().describe('Days until it is due. An action of staff with a date becomes a task when the plan is approved.') });
+const Action = z.object({ description: words(600).describe('The action.'), responsible_type: z.enum(WHO).default('staff').describe('Who does it.'), frequency: z.string().trim().max(120).nullish().describe('How often.'), days: z.number().int().min(0).max(3650).nullish().describe('Days until it is due. An action of staff with a date becomes a task when the plan is approved.'), step: z.number().int().min(1).max(12).nullish().describe('Which step of the goal it gets done: the step’s number, from 1.') });
 const Goal = z.object({
   title: z.string().trim().max(200).nullish().describe('Short name.'), text: words(600).describe('The goal.'), domain: words(60).describe('Area of need.'), problem: z.string().trim().max(2000).nullish().describe('The need behind it.'), measurable: z.string().trim().max(1000).nullish().describe('How it is measured.'),
   target_days: z.number().int().min(1).max(3650).nullish().describe('Days until the target date.'), objectives: z.array(z.object({ text: words(400).describe('The objective.'), days: z.number().int().min(1).max(3650).nullish().describe('Days until it is due.') })).max(12).default([]).describe('Measurable steps.'),
-  interventions: z.array(Action).max(15).default([]).describe('Actions.'), core_services: z.array(z.string().max(40)).max(7).default([]).describe('ECM core services.'),
+  interventions: z.array(Action).max(15).default([]).describe('Actions.'), member_words: z.string().trim().max(2000).nullish().describe('What the member said about this goal, word for word.'), core_services: z.array(z.string().max(40)).max(7).default([]).describe('ECM core services.'),
   found_in: z.array(z.object({ label: z.string().max(300), quote: z.string().max(4000).nullish(), path: z.string().max(300).nullish() })).max(12).nullish().describe('The assessment findings behind the need.'),
   steps_for: z.string().trim().max(600).nullish().describe('The wording of the goal that the objectives and actions were made for, when the goal was reworded since.'),
 });
@@ -49,7 +49,7 @@ const uncovered = (p: Pick<Proposal, 'goals' | 'no_need'>) => { const have = new
 // ---------- From the signed assessment ----------
 
 /** Each area of the assessment, the plan area it belongs to, and the library goal that fits best. */
-const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => string }> = {
+export const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => string }> = {
   physical: { domain: 'physical_developmental', name: 'Physical health', goal: (a) => (yes(a.er_past_6_months) ? 'avoid_ed' : a.physical_conditions ? 'chronic_condition' : 'primary_care') }, behavioral: { domain: 'mental_health', name: 'Behavioral health', goal: () => 'mental_health_care' },
   oral: { domain: 'oral_health', name: 'Oral health', goal: () => 'dental' }, substance: { domain: 'substance_use', name: 'Substance use', goal: () => 'sud_treatment' }, medications: { domain: 'medications', name: 'Medications', goal: () => 'medicines' }, cognitive: { domain: 'dementia', name: 'Memory and thinking', goal: (a) => (yes(a.dementia_diagnosis) ? 'dementia_support' : 'memory_evaluation') },
   palliative: { domain: 'palliative', name: 'Serious illness and palliative needs', goal: () => 'palliative_care' }, housing: { domain: 'housing', name: 'Housing', goal: (a) => (/stable/i.test(String(a.housing_situation ?? '')) || /at_risk|at risk/i.test(String(a.housing_situation ?? '')) ? 'keep_housing' : 'find_housing') },
@@ -59,7 +59,7 @@ const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => st
 const yes = (v: unknown) => v === true || v === 'yes'; const no = (v: unknown) => v === false || v === 'no';
 interface Assessed { answers: Row; label: string; path: string; mayRead: boolean; /** May read restricted answers too. */ reads: boolean; /** The whole form is restricted. */ closed?: boolean; /** Words for the AI, without the parts only people with access to sensitive information read. */ text: string; /** Our own assessment: what the answers showed (own-assessment.ts). */ found?: { list: FiredFinding[]; clear: Set<string>; minor: boolean; /** Strengths, small steps and what gets in the way. */ notes?: PlanNotes } }
 /** The member's assessment: the plan's own form once it is final, where the plan has one, else the agency's signed assessment. */
-async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Promise<Assessed | null> {
+export async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Promise<Assessed | null> {
   if ((await assessmentSource(ctx.agency.id, { episodeId: String(episode.id) })).source === 'plan') {
     const f = await finalPlanAssessment(ctx.agency.id, String(episode.id)); if (!f || !ctx.can('plan_form.view')) return null; const a = await planAssessmentAnswers(ctx.agency.id, f.id);
     return { answers: a.answers, label: `Assessment form ${a.number}${a.day ? ` of ${longDay(a.day, ctx.agency.timezone)}` : ''}`, path: `/plan-forms/${f.id}`, mayRead: true, reads: readsAnswers(ctx), text: a.text.split('\n').filter((l) => !SENSITIVE.test(l.split(':')[0]!)).join('\n') };
@@ -169,6 +169,8 @@ export async function findingsOf(ctx: Ctx, episodeId: string): Promise<Array<{ l
   const episode = await getRecord(ctx, 'episode', episodeId); const found = await foundFor(ctx, episode);
   return found.goals.flatMap((g) => g.sources.map((x) => ({ label: x.label, quote: x.quote ?? null, path: x.path ?? null, domain: g.domain })));
 }
+/** The goals the assessment's findings ask for, ready as the library words them: what a whole plan falls back on for a need nothing else covered. */
+export async function goalsFound(ctx: Ctx, episodeId: string): Promise<Proposed[]> { return (await foundFor(ctx, await getRecord(ctx, 'episode', episodeId))).goals; }
 /** The needs and the areas without one, from what is on file for this case. */
 async function foundFor(ctx: Ctx, episode: Row, assessmentId?: string | null) {
   const a = await signedAssessment(ctx, episode, assessmentId); return proposed(a, await screeningFindings(ctx, String(episode.member_id)));
@@ -280,9 +282,9 @@ async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanG
   // Days until a target count from the day the plan starts.
   const [{ start }] = (await query<{ start: string | null }>(`select start_date::text as start from o_care_plan where id = $1`, [planId])) as [{ start: string | null }]; const today = start ?? todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
   for (const [i, g] of goals.entries()) {
-    const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, found_in: g.found_in?.length ? g.found_in : null, position: n + i + 1 });
+    const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, member_words: g.member_words ?? null, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, found_in: g.found_in?.length ? g.found_in : null, position: n + i + 1 });
     /* A need in the member’s own words was seen beside its steps when it was kept. */ const madeFor = g.steps_for ?? (g.title === OWN_GOAL ? null : await stepsMadeFor(ctx, g)); if (madeFor) await sysUpdate(ctx, 'care_plan_goal', goal.id, { steps_for: madeFor });
-    for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, ...(a.days !== null && a.days !== undefined ? { due_date: addDays(today, a.days) } : {}), position: k + 1 });
+    for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, step_id: (a.step ? (goal.objectives as Array<{ id: string }> | null)?.[a.step - 1]?.id : null) ?? null, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, ...(a.days !== null && a.days !== undefined ? { due_date: addDays(today, a.days) } : {}), position: k + 1 });
   }
 }
 defineAction({

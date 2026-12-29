@@ -79,7 +79,7 @@ body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: var(--ss-layer-2
 .ss-notices .ant-notification-notice-icon { position: static; margin: 0; font-size: var(--ss-text-section); line-height: 1; }
 .ss-notices .ant-notification-notice-actions { flex: none; float: none; margin: 0; }
 .ss-notices .ant-notification-notice-close { inset: var(--ss-8) calc(var(--ss-pad) - 8px) auto auto; }
-@media (max-width: 600px) { .ss-notices .ant-notification-notice-section { flex-basis: 100%; } .ss-notices .ant-notification-notice-close { inset-inline-end: 6px; } 
+@media (max-width: 600px) { .ss-notices .ant-notification-notice:has(.ant-notification-notice-actions) { flex-wrap: wrap; justify-content: flex-end; } .ss-notices .ant-notification-notice-wrapper { flex-basis: 100%; } .ss-notices .ant-notification-notice-section { flex-basis: 100%; } .ss-notices .ant-notification-notice-close { inset-inline-end: 6px; } 
 }
 /* A short answer to a press ("Saved") passes in the top bar. Presses go through it, except on its own link. */
 .ant-message .ant-message-notice, .ant-message .ant-message-notice * { pointer-events: none; }

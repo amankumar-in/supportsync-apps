@@ -80,7 +80,10 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - **A page of the member website** is made of the parts in `portal/parts.tsx`: `Split` (what is read at the left, short lists and who to call beside it), `Card`, `Drawn` for a page with nothing on it yet; rows say the words first and hold one thing to press at the end (`.pt-facts`, `.pt-reach`).
 - **What is in the way** is `Notice` (`ui/Page.tsx`): on a redesigned page a white card under its head, with a round sign in its color, what it is, one line why, and at the right what to do. A line about somebody in danger is never folded away.
 
+- **A care plan** is written and read on two different pages: writing works like the assessment interview (its frame and classes, `careplan/PlanSteps.tsx`, `PlanWrite.tsx`: plain labels Goal, Reason, Due date, Steps, Actions, Assigned to; rare things under More); reading is goal cards with no fields and one Edit (`PlanRead.tsx`). An action stands under the step it gets done (`care_plan_intervention.step_id`, a step’s `id` in `objectives`; written by hand with “For step”), on screen and paper; one that names none is still listed. The AI reads what a note only planned apart from its facts (`planned_next` in `ai/plan-suggest.ts`).
+
 ## Tables and lists
+- Short things with little to say stand side by side as `Tiles` (`ui/Cards.tsx`), words and button together; a list to scan by date is `Rows lined`. Something asked and recorded reads one way everywhere: “Not asked yet” with Add; Add offers “there is none” first (`AnswerDialog`), or the entry; then the answer as text with Edit. What fits in a window or side panel opens where the person is.
 - Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record
   has a page, `{ run }` when it opens in a panel, `null` when there is nothing to open. The whole row opens; buttons,
   links and checkboxes inside keep their own action. No "Open" or "View" button in a row.
@@ -536,6 +539,8 @@ permissions and agency. The audit trail names the person with "(assistant)".
   owner's access, kept in `ai_draft` and shown beside the work it is for. `generate` checks every number, quote and pronoun before anything is shown. AI text about care reads
   the member's plan through `planOf`. "Write with AI" is only for a text field where rough words become full text, never for a list, checkbox, number or choice: for a list
   (next steps) the AI proposes items with their source and the person keeps or removes each one (`SuggestSteps`), and the button is hidden without a source. Nothing is saved, sent or signed by a draft, and `ownWords` fields (`ai/own-words.ts`) are never written; the assistant may put only a real quote there (`assistant/quotes.ts` looks it up).
+- **A suggestion beside a field** is `web/src/platform/Suggested.tsx` (the value, why, its sources, Use and Dismiss; nothing is written before Use). What an AI plans a care plan from is one gathering, `ai/member-picture.ts` (everything on file that this person may open), used by `ai/plan-suggest.ts` for a field, a goal, the plan and “Ask” alike. A new form that takes suggestions reuses both.
+  **“Ask” knows where the person is**: a part of a page is marked `data-ask="key=id;key=name"` (`platform/ask-focus.ts`, ids and names only), and the question carries the mark of the part last used.
 - **What every AI place shares**: a switch for each feature, agency, plan and program (`assertAiOn(agency, featureOf(kind))` and `assertMembersOn` in `ai/gate.ts`; a new `kind` belongs to a feature there); records with a tag go to the AI only through `closedToAi(run, target)` with the one record the person opened,
   when the privacy officer allowed AI for its tag (`ai/opened.ts`); an instruction found in fetched text puts the next change on a card (`speaksToAi` in `ai/orders.ts`); fixed words (refusals, fallbacks, marks) stand in `ai/texts.ts` and are never written by the model.
   Each draft says “AI draft, not reviewed” (`PROPOSED`) and carries `facts` (`ai/facts.ts`): its sources, each verified, member reported or entered by staff, shown with `Sources`. An answer limited by dates says how many older items still wait (`waitingBefore`).
@@ -547,6 +552,10 @@ permissions and agency. The audit trail names the person with "(assistant)".
   approved it in the console (Controls, AI versions). A new AI place or a new way to go wrong gets a case there. An agency turns a feature off, wholly or for a plan and program, with `setOwnAiSwitch`, beside our own switches.
 - **“Why?”** beside a hold, a block or a blank box is `platform/Why.tsx`. Its text is one entry in `api/src/platform/rules-why.ts` (name, reason, source, next steps), written with the rule and never by AI; a new gap, stop or clearance item without one fails a test.
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
+
+- **While the AI works** the screen shows it one way, `platform/AiWorking.tsx` (coral light going around, the lines to come, how long it has taken, Stop): its words say what is happening now, never a guess. `lines={0}` is one line by itself. A plain spinner for an AI call is not used on a new screen.
+- **AI work that may take a minute or more** does not hold the person on the page: it runs inside `longJob(ctx, { key, what, link, again }, work)` (`modules/ai/long-job.ts`) and the action answers at once. The page that shows it calls `lookedAt(key)` when it asks how it stands, and `dropJob(agencyId, key)` when the person stops it.
+  Nobody looking at the end means a notification (bell and toast, with “Try again” after a failure); elsewhere `shell/AiJobs.tsx` says that the AI is writing. `what` carries no name and no health detail: it is the notification's title. Each running job is a row in `ai_job` with a heartbeat: after a restart the row is cleared and the person is told that it could not be finished, with “Try again”. A notice never stores a member's name; `registerNoticeNamer` (`messaging/notice-list.ts`) adds it when the person who may open that member reads it.
 
 ## Who is cleared, and what arrives from outside
 - **Cleared to work with members** (`modules/workforce/clearance.ts`) is worked out, never stored: a missing item counts as not cleared. When the agency enforces it, `memberOf` takes member records out of the person's permissions and
@@ -641,3 +650,5 @@ Someone who booked online and is no member is emailed when staff move or cancel 
 - `site/` is the public website (`site/README.md`). It goes online the same way, when something in `site/` changes. Its settings stand in Coolify only.
 - With a tested backup first: `python3 server/release.py release`. `… back` is the way back. Then open the live screens.
 - Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.
+
+- Care plan suggestions: the answer is held to a strict tool form and read whatever its shape; what the record names with no diagnosis is found first; which goal deals with a need is judged by a second, short call, never taken from the writer; goals speak to the member as "you" (`ai/plan-suggest.ts`).

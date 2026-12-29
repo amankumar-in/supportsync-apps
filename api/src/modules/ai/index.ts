@@ -6,4 +6,5 @@ import './kinds-work.js';
 import './listings.js';
 import './report.js';
 import './tasks.js';
+import './plan-suggest.js';
 export { prepareDraftsEverywhere } from './drafts.js';

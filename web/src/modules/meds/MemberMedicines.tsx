@@ -14,7 +14,7 @@ import { Band, Rows, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Panel, Status } from '../../ui/Page';
 import { cPost, errorText, useChart, type ChartView } from '../clinical/api';
-import { HealthEntry, NoneDialog, StopMedication } from '../clinical/chart/HealthEntry';
+import { AnswerDialog, HealthEntry, StopMedication } from '../clinical/chart/HealthEntry';
 import { ADHERENCE, calledOf, line, Past, Quiet, stayWord, useHealthChanged } from '../clinical/chart/kit';
 import { ReconcileModal } from '../clinical/chart/Reconcile';
 import { Term } from '../help/PlaceHelp';
@@ -64,8 +64,8 @@ export function MemberMedicines({ member }: { member: RecordRow }) {
           {active.length > 0 ? <>
             <p className="mhl-more is-first">{checked ? <><Term of="reconcile">Gone through</Term> on {formatDate(checked)}</> : <>Nobody has <Term of="reconcile">gone through the list</Term> yet</>}</p>
             <Rows label="Takes now" items={sorted.map((r) => row(r))} />
-          </> : unasked ? <Nothing sign="pill" title={`Ask ${name} what they take`} action={(may || reviews) && <div className="mb-acts">{reviews && <Button onClick={() => setNone(true)}>Takes no medicine</Button>}{may && <Button type="primary" onClick={openAdd}>Add medicine</Button>}</div>}>{stay ? `${left(stay)} ` : ''}{may ? 'Things bought without a prescription count too.' : 'Nothing is recorded yet. A care manager or a clinician can ask and write it down.'}</Nothing>
-            : <div className="mhl-said"><p><b>Takes no medicine</b>{said && <small>Recorded by {said.by}, {formatDate(said.on)}</small>}</p>{reviews && <Button onClick={() => setNone(true)}>Asked again, still none</Button>}</div>}
+          </> : unasked ? <Nothing sign="pill" title={`Ask ${name} what they take`} action={(may || reviews) && <Button type="primary" onClick={reviews ? () => setNone(true) : openAdd}>Add</Button>}>{stay ? `${left(stay)} ` : ''}{may ? 'Things bought without a prescription count too.' : 'Nothing is recorded yet. A care manager or a clinician can ask and write it down.'}</Nothing>
+            : <div className="mhl-said"><p><b>Takes no medicine</b>{said && <small>Recorded by {said.by}, {formatDate(said.on)}</small>}</p>{reviews && <Button onClick={() => setNone(true)}>Edit</Button>}</div>}
           <Past label="Stopped medicines" words={`${stopped.length} stopped`} items={stopped.map((r) => row(r, true))} />
         </Panel>
       </>)}
@@ -77,7 +77,7 @@ export function MemberMedicines({ member }: { member: RecordRow }) {
       {edit && <RecordForm object="medication" open record={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); changed(); }} />}
       {stopping && <StopMedication med={stopping} onClose={() => setStopping(null)} onDone={() => { setStopping(null); changed(); }} />}
       {review && <ReconcileModal reconciliation={review} meds={active} onClose={() => setReview(null)} onDone={() => { setReview(null); changed(); }} />}
-      {none && <NoneDialog kind="medications" memberId={id} name={name} onClose={() => setNone(false)} onDone={() => { setNone(false); changed(); }} />}
+      {none && <AnswerDialog kind="medications" memberId={id} onAdd={may ? openAdd : undefined} onClose={() => setNone(false)} onDone={() => { setNone(false); changed(); }} />}
       {ordering && <MedOrderDrawer member={{ id, name: String(member._name ?? '') }} from={ordering.from} onClose={() => setOrdering(null)} onSaved={(r) => navigate(`/medications/orders/${r.id}`)} />}
     </div>
   );

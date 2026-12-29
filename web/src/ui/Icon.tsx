@@ -23,5 +23,6 @@ export type IconName = keyof typeof DRAWINGS;
 /** `on` fills the icon: the page or area you are on. A label makes it a picture with a name; without one it is decoration. */
 export function Icon({ name, size = 16, on, label, className, bold }: { name: IconName; size?: 12 | 16 | 20 | 24; on?: boolean; label?: string; className?: string; /** A sign of the top bar: drawn bold at every size. */ bold?: boolean }) {
   const Drawing = DRAWINGS[name];
-  return <Drawing data-icon={name} size={size} weight={on ? 'fill' : bold || size < 20 ? 'bold' : 'regular'} className={['ss-icon', className].filter(Boolean).join(' ')} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />;
+  // The three dots are the only way to what they hold, so they are never drawn small (their weight is in design.css).
+  return <Drawing data-icon={name} size={name === 'more' && size < 20 ? 20 : size} weight={on ? 'fill' : bold || size < 20 ? 'bold' : 'regular'} className={['ss-icon', className].filter(Boolean).join(' ')} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />;
 }

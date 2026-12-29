@@ -1,0 +1,172 @@
+{
+  "suggestions": [
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Get regular medical care and feel well enough to get out and see your family.",
+      "months": 4,
+      "action": "",
+      "actions": [
+        {
+          "what": "Help you choose a regular doctor and set up a first visit.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Help arrange a ride to your clinic visits so you keep them.",
+          "who": "staff",
+          "days": 21
+        },
+        {
+          "what": "Help you agree with your doctor what to measure or watch for your health, your medicines, the warning signs that mean you call, and how often you are seen.",
+          "who": "staff",
+          "days": 30
+        },
+        {
+          "what": "At your scheduled clinic visit, help you ask your questions about your health and medicines.",
+          "who": "staff",
+          "days": 45
+        }
+      ],
+      "step_days": [14, 30, 60, 90],
+      "steps": [
+        "You have a regular doctor you can see for your health.",
+        "You get a ride to your clinic visits so you keep them.",
+        "You know the warning signs that mean you should call your doctor or get care right away.",
+        "You feel well enough to get out and see your family."
+      ],
+      "reason": "You have had three emergency visits in two months and no regular doctor, and you want to feel well enough to get out and see your family.",
+      "domain": "physical_developmental",
+      "core_services": ["coordination", "health_promotion", "community_referral"],
+      "findings": ["F1"],
+      "member_words": "M1",
+      "measurable": "You have a regular doctor, you get to your appointments, and you have had no emergency visits.",
+      "covers": ["N1"],
+      "why": "Yesenia has had three emergency visits in two months and has no regular doctor.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "Three emergency visits in two months and no regular doctor."
+        },
+        {
+          "source": "R1",
+          "quote": "Keeps appointments when a ride is arranged."
+        },
+        {
+          "source": "R1",
+          "quote": "Feeling well enough to get out and see family."
+        },
+        {
+          "source": "R1",
+          "quote": "Manage my health and keep my home."
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Have your medicines arranged so you can take them safely and on time.",
+      "months": 3,
+      "action": "",
+      "actions": [
+        {
+          "what": "Help you find out how to get your medicines and keep them filled.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Help you make a list of your medicines to go over with your doctor.",
+          "who": "staff",
+          "days": 21
+        },
+        {
+          "what": "Help you agree with your doctor what each medicine is for, how to take it, what to measure or watch, the warning signs that mean you call, and how often you are seen.",
+          "who": "staff",
+          "days": 30
+        },
+        {
+          "what": "Help you set up a routine or reminders for taking your medicines.",
+          "who": "staff",
+          "days": 45
+        }
+      ],
+      "step_days": [14, 30, 45, 60],
+      "steps": [
+        "You have a way to get your medicines and keep them filled.",
+        "You know what each medicine is for and how to take it.",
+        "You know what to do if you miss a dose or run out.",
+        "You have a routine that helps you take your medicines."
+      ],
+      "reason": "You need help getting your medicines arranged so you can take them safely.",
+      "domain": "medications",
+      "core_services": ["coordination", "health_promotion"],
+      "findings": ["F2"],
+      "member_words": "",
+      "measurable": "You have a way to get your medicines, know what each is for, and take them as your doctor tells you.",
+      "covers": ["N2"],
+      "why": "Yesenia needs help arranging her medications.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "medications summary: Needs help arranging this."
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Keep your home and stay housed.",
+      "months": 6,
+      "action": "",
+      "actions": [
+        {
+          "what": "Help you find out what housing help and community services you can use.",
+          "who": "staff",
+          "days": 30
+        },
+        {
+          "what": "Help you with housing questions or paperwork that come up.",
+          "who": "staff",
+          "days": 45
+        },
+        {
+          "what": "Help you connect with housing support if you have a problem with your home.",
+          "who": "staff",
+          "days": 45
+        },
+        {
+          "what": "Help you make a plan to keep up with your rent or housing costs.",
+          "who": "staff",
+          "days": 60
+        }
+      ],
+      "step_days": [30, 60, 90, 120],
+      "steps": [
+        "You know where to get help if your housing is at risk.",
+        "You have help with housing questions or paperwork that come up.",
+        "You keep up with your rent or housing costs so you can stay in your home.",
+        "You have a plan to keep your home."
+      ],
+      "reason": "You want to keep your home, and stable housing helps you manage your health.",
+      "domain": "housing",
+      "core_services": ["community_referral", "coordination"],
+      "findings": [],
+      "member_words": "M1",
+      "measurable": "You remain in your home and know where to get help if your housing is at risk.",
+      "covers": [],
+      "why": "Yesenia said she wants to manage her health and keep her home.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "member goals: Manage my health and keep my home."
+        },
+        {
+          "source": "R1",
+          "quote": "housing situation: own_or_rent_stable"
+        }
+      ]
+    }
+  ],
+  "covered_by_plan": [],
+  "open": []
+}

@@ -1,0 +1,173 @@
+{
+  "suggestions": [
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Know the mental health screening and referral decisions so behavioral health planning can continue.",
+      "months": 2,
+      "action": "",
+      "actions": [
+        {
+          "what": "Use the scheduled phone check-in to reach Kenji after the missed home visit.",
+          "who": "staff",
+          "days": 3
+        },
+        {
+          "what": "Decide whether Kenji needs the mental health screening.",
+          "who": "staff",
+          "days": 7
+        },
+        {
+          "what": "Ask the plan whether it told Kenji its decision on referral REF-000032.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Share the screening and referral decisions with Kenji.",
+          "who": "staff",
+          "days": 30
+        }
+      ],
+      "step_days": [7, 14, 30],
+      "steps": [
+        "Kenji takes part in the scheduled phone check-in after the missed home visit.",
+        "Kenji answers the questions for the mental health screening decision.",
+        "Kenji knows the plan's decision on referral REF-000032."
+      ],
+      "reason": "The assessment signed December 11, 2026 says Kenji needs help arranging behavioral health.",
+      "domain": "mental_health",
+      "core_services": ["coordination", "community_referral"],
+      "findings": ["F1"],
+      "member_words": "",
+      "measurable": "A decision on the mental health screening and on referral REF-000032 is recorded.",
+      "covers": ["N1"],
+      "why": "The assessment says Kenji needs help arranging behavioral health, and a screening decision task is open.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "behavioral summary: Needs help arranging this."
+        },
+        {
+          "source": "R24",
+          "quote": "The member did not come."
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Have the housing papers ready and a housing plan in place.",
+      "months": 3,
+      "action": "",
+      "actions": [
+        {
+          "what": "Use the scheduled phone check-in to reach Kenji after the missed home visit.",
+          "who": "staff",
+          "days": 3
+        },
+        {
+          "what": "Follow up on gathering housing papers at the scheduled phone check-in.",
+          "who": "staff",
+          "days": 7
+        },
+        {
+          "what": "Review housing papers at the scheduled care plan review on January 4.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Make a housing plan with Kenji.",
+          "who": "staff",
+          "days": 30
+        }
+      ],
+      "step_days": [7, 14, 30],
+      "steps": [
+        "Kenji has the housing papers ready.",
+        "Kenji reviews the housing papers at the scheduled phone check-in.",
+        "Kenji has a housing plan that names the next steps for the current home."
+      ],
+      "reason": "The assessment signed December 11, 2026 says Kenji is staying in temporary places since autumn and is at risk of losing the home.",
+      "domain": "housing",
+      "core_services": ["coordination", "community_referral"],
+      "findings": ["F2", "F3"],
+      "member_words": "M1",
+      "measurable": "Housing papers are on file and a housing plan is written.",
+      "covers": ["N2"],
+      "why": "The assessment says Kenji is staying in temporary places since autumn and is at risk of losing the home.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "Staying in temporary places since autumn."
+        },
+        {
+          "source": "R1",
+          "quote": "housing situation: own_or_rent_at_risk_of_losing_it"
+        },
+        {
+          "source": "R2",
+          "quote": "Plan: Book a clinic appointment and gather housing papers."
+        },
+        {
+          "source": "R24",
+          "quote": "The member did not come."
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Name the social supports Kenji wants and have a referral made.",
+      "months": 3,
+      "action": "",
+      "actions": [
+        {
+          "what": "Use the scheduled phone check-in to ask Kenji what social supports Kenji wants.",
+          "who": "staff",
+          "days": 3
+        },
+        {
+          "what": "Send a referral to the social support Kenji chooses.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Use the care plan review on January 4 to check the social support plan.",
+          "who": "staff",
+          "days": 14
+        },
+        {
+          "what": "Follow up on the referral and set a first contact date.",
+          "who": "staff",
+          "days": 30
+        }
+      ],
+      "step_days": [7, 14, 30],
+      "steps": [
+        "Kenji names the social supports Kenji wants at the scheduled phone check-in.",
+        "Kenji has a social support referral sent.",
+        "Kenji has a first contact date with the social support."
+      ],
+      "reason": "The assessment signed December 11, 2026 says Kenji needs help arranging social supports.",
+      "domain": "social_supports",
+      "core_services": ["family_supports", "community_referral", "coordination"],
+      "findings": ["F4"],
+      "member_words": "",
+      "measurable": "A social support referral is on file and a first contact date is set.",
+      "covers": ["N3"],
+      "why": "The assessment says Kenji needs help arranging social supports.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "social summary: Needs help arranging this."
+        },
+        {
+          "source": "R24",
+          "quote": "The member did not come."
+        }
+      ]
+    }
+  ],
+  "covered_by_plan": [],
+  "open": []
+}

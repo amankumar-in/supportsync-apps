@@ -5,38 +5,12 @@
 .mpn-line > .ant-select { flex: 1 1 16rem; min-width: 0; }
 
 /* A draft: how it stands in a small line, how much is left, and each thing as a row. */
-.mpn-left > header { display: flex; align-items: flex-start; gap: var(--ss-8); margin-bottom: var(--ss-8); }
-.mpn-left > header > div { flex: 1; min-width: 0; }
-.mpn-left > header small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: var(--ss-20); }
-.mpn-left > header h2 { margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title, -0.01em); }
-.mpn-left .is-late { color: var(--ss-bad); }
 @media (max-width: 600px) {
-  .mpn-left { padding: var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-  .mpn-left > header h2 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
 }
 /* What is asked for seldom, behind one line. */
-.mpn-aside { display: flex; align-items: center; gap: var(--ss-4) var(--ss-16); width: 100%; min-height: var(--ss-48); padding: var(--ss-12) 0 0; border: 0; border-top: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
-.mpn-aside > b { flex: none; font-weight: var(--ss-weight-strong); }
-.mpn-aside > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.mpn-aside > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
-@media (max-width: 600px) { .mpn-aside { padding: var(--ss-12) var(--ss-20); border: 0; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); } }
 
 /* A goal: its words, how it stands, how far it is, and under it who does what. */
-.mpn-goals { list-style: none; margin: 0; padding: 0; counter-reset: goal; }
-.mpn-goals > li { padding-block: var(--ss-16) var(--ss-8); }
-.mpn-goals > li + li { border-top: 1px solid var(--ss-line); }
-.mpn-goal { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-4) var(--ss-12); align-items: start; }
-.mpn-goal > :not(h3, .ant-btn) { grid-column: 1 / -1; }
-.mpn-goal > h3 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); line-height: 1.4; overflow-wrap: anywhere; }
-.mpn-goal > p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.mpn-goal .is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
-.mpn-goal > blockquote, .gc-goal > blockquote { margin: var(--ss-4) 0 0; color: var(--ss-ink); overflow-wrap: anywhere; }
-.mpn-progress { display: flex; align-items: center; gap: var(--ss-12); margin-top: var(--ss-4); }
-.mpn-progress > .ant-progress { flex: 1; min-width: 0; max-width: var(--ss-card); margin: 0; line-height: 1; }
-.mpn-progress > b { font-variant-numeric: tabular-nums; }
-.mpn-progress > .ant-btn { margin-inline-start: auto; }
-.mpn-goals .cd-row { min-height: var(--ss-48); }
-.mpn-goals .cd-mark { width: var(--ss-32); height: var(--ss-32); }
+.gc-goal > blockquote { margin: var(--ss-4) 0 0; color: var(--ss-ink); overflow-wrap: anywhere; }
 .mpn-waiting > div { display: grid; justify-items: start; gap: var(--ss-2); padding-block: var(--ss-8); }
 .mpn-waiting span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
@@ -44,7 +18,6 @@
 .mpn-when { display: grid; grid-template-columns: var(--ss-cols-fit); gap: 0 var(--ss-24); padding-top: var(--ss-8); }
 
 @media (max-width: 600px) {
-  .mpn-progress { flex-wrap: wrap; }
 }
 
 /* Several short lines under the title of a row. */

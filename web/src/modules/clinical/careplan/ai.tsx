@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { PicklistInput } from '../../../platform/FieldInput';
+import { Suggested } from '../../../platform/Suggested';
 import { Icon } from '../../../ui/Icon';
 import type { NoteCard } from '../../../ui/document/Editor';
 import { PROPOSED, Sources, useDrafts, type Draft, type Fact } from '../../ai/Drafts';
@@ -16,7 +17,7 @@ import { errorText } from '../api';
 import type { PlanView } from './data';
 
 export interface Change { key: string; type: 'new_goal' | 'progress' | 'new_action' | 'check'; title: string; detail: string | null; goal: string | null; goal_id: string | null; was: string | null; status: string | null; status_label: string | null; domain: string | null; action: string | null; sources: Array<{ note_id: string; date: string; quote: string }> }
-export interface Proposals { draft: Draft<{ changes: Change[]; facts?: Fact[] }> | null; changes: Change[]; chosen: Record<string, boolean>; rows: Record<string, string[]>; goals: string[]; statusOf: (goalId: string) => Change | undefined; cards: NoteCard[]; /** What two notes disagree about: a question for the member, not a change. */ asks: ReactNode[]; bar: ReactNode; accepted: number; undecided: number; start: () => void; starting: boolean; dialog: ReactNode }
+export interface Proposals { set: (key: string, on: boolean | undefined) => void; change: (key: string, value: Partial<Change>) => void; may: boolean; busy: boolean; draft: Draft<{ changes: Change[]; facts?: Fact[] }> | null; changes: Change[]; chosen: Record<string, boolean>; rows: Record<string, string[]>; goals: string[]; statusOf: (goalId: string) => Change | undefined; cards: NoteCard[]; /** What two notes disagree about: a question for the member, not a change. */ asks: ReactNode[]; bar: ReactNode; accepted: number; undecided: number; start: () => void; starting: boolean; dialog: ReactNode }
 const day = (d: string) => formatDate(d).replace(/, \d{4}$/, '');
 
 export function useProposals(view: PlanView, onVersion: (id: string) => void): Proposals {
@@ -45,7 +46,7 @@ export function useProposals(view: PlanView, onVersion: (id: string) => void): P
   });
   const rows: Record<string, string[]> = {}; for (const c of shown) if (c.type === 'new_action') (rows[c.goal_id!] ??= []).push(c.key);
   const bar = draft && (changes.length > 0 || checks.length > 0) ? (
-    <div className="dc-count pl-bar"><Icon name="ai" /><b>{changes.length === 1 ? '1 suggestion' : changes.length ? `${changes.length} suggestions` : checks.length === 1 ? '1 question for the member' : `${checks.length} questions for the member`}</b><span className="l-quiet">{PROPOSED}, from {draft.made_from}. The plan has not changed.</span>
+    <div className="dc-count pl-bar"><Icon name="ai" /><b>{changes.length === 1 ? '1 suggestion' : changes.length ? `${changes.length} suggestions` : checks.length === 1 ? '1 question for the member' : `${checks.length} questions for the member`}</b><span className="l-quiet">{PROPOSED}<span className="pl-wide">, from {draft.made_from}. The plan has not changed.</span></span>
       {may && <span className="dc-do"><Button size="small" type="text" disabled={busy} onClick={dismiss}>Reject all</Button>{undecided > 0 && <Button size="small" disabled={busy} onClick={() => setChosen(Object.fromEntries(changes.map((c) => [c.key, chosen[c.key] ?? true])))}>Accept all</Button>}</span>}<Sources facts={draft.content.facts} /></div>
   ) : null;
   const dialog = (
@@ -58,5 +59,17 @@ export function useProposals(view: PlanView, onVersion: (id: string) => void): P
     </Modal>
   );
   const asks = checks.map((c) => <div key={c.key}><p><b>{c.title}</b></p><p>{c.detail}</p>{from(c)}{can('task.create') && <Button size="small" disabled={tasks.includes(c.key) || busy} onClick={() => void run(async () => { await act('task_from_draft_check', { id: draft!.id, key: c.key }); setTasks([...tasks, c.key]); void message.success('Task added'); })}>{tasks.includes(c.key) ? 'Task added' : 'Add task'}</Button>}</div>);
-  return { draft, changes, chosen, rows, goals: shown.filter((c) => c.type === 'new_goal').map((c) => c.key), statusOf: (id) => shown.find((c) => c.type === 'progress' && c.goal_id === id && c.status && c.status !== view.goals.find((g) => g.id === id)?.status), cards: shown.map(card), asks, bar, accepted, undecided, start, starting: busy, dialog };
+  const change = (key: string, value: Partial<Change>) => setEdited((was) => ({ ...was, [key]: { ...was[key], ...value } }));
+  return { set, change, may, busy, draft, changes, chosen, rows, goals: shown.filter((c) => c.type === 'new_goal').map((c) => c.key), statusOf: (id) => shown.find((c) => c.type === 'progress' && c.goal_id === id && c.status && c.status !== view.goals.find((g) => g.id === id)?.status), cards: shown.map(card), asks, bar, accepted, undecided, start, starting: busy, dialog };
 }
+
+const HEADS: Record<Change['type'], string> = { new_goal: 'Suggested new goal', new_action: 'Suggested action', progress: 'Suggested progress', check: '' };
+/** On the reading page each suggestion stands under the goal it is about; a new goal stands after the goals. */
+export function Beside({ p, goalId }: { p: Proposals; goalId: string | null }) {
+  const mine = p.changes.filter((c) => p.chosen[c.key] !== false && (goalId ? c.goal_id === goalId && c.type !== 'new_goal' : c.type === 'new_goal'));
+  return <>{mine.map((c) => (
+    <Suggested key={c.key} label={HEADS[c.type]} value={c.type === 'progress' && c.status_label ? `${c.status_label}. ${c.title}` : c.title} why={c.type === 'new_goal' && c.action ? `First action: ${c.action}` : ''} fixed={c.type === 'progress'} readOnly={!p.may}
+      sources={c.sources.map((s) => ({ label: `Note of ${day(s.date)}`, path: `/notes/${s.note_id}`, quote: s.quote }))} taken={p.chosen[c.key] ? () => p.set(c.key, undefined) : undefined}
+      onUse={(value) => { if (c.type !== 'progress') p.change(c.key, { title: value }); p.set(c.key, true); }} onDismiss={() => p.set(c.key, false)} />))}</>;
+}
+

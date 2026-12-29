@@ -12,17 +12,16 @@ import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { PlaceActions } from '../../../platform/Places';
 import { RecordForm } from '../../../platform/RecordForm';
-import { ActionMenu } from '../../../ui/ActionMenu';
-import { Band, Chips, Rows, type ChipItem, type RowItem } from '../../../ui/Cards';
+import { Band, Chips, type ChipItem } from '../../../ui/Cards';
 import { Icon } from '../../../ui/Icon';
 import { AskAdmin } from '../../../platform/denied';
-import { MoreActions, Nothing, Panel } from '../../../ui/Page';
-import { useSize } from '../../../ui/size';
+import { MoreActions, Nothing } from '../../../ui/Page';
 import { ImmunizationDrawer } from '../../immunizations/ImmunizationDrawer';
 import { errorText, useChart } from '../api';
 import { AddProblem } from './AddProblem';
-import { Allergies, Conditions, History, HISTORY, MedicinesShort, Pregnancies, stayDue, Stays, Vaccines, type HistoryKind } from './HealthCards';
-import { HealthEntry, NoneDialog, type AskedPart, type EntryKind } from './HealthEntry';
+import { Allergies, Conditions, History, MedicinesShort, Pregnancies, stayDue, Stays, Vaccines, type HistoryKind } from './HealthCards';
+import { AnswerDialog, HealthEntry, type AnswerKind, type EntryKind } from './HealthEntry';
+import { HealthGrid, type GridCard, type GridPart } from './HealthGrid';
 import { HistoryDialog } from './HistoryDialog';
 import { calledOf, stayWord, useHealthChanged } from './kit';
 import { LastReadings, Vitals } from './Vitals';
@@ -35,8 +34,8 @@ const ELSEWHERE = { medications: 'medicines', labs: 'orders' } as const;
 const HISTORIES: HistoryKind[] = ['procedure', 'family', 'social'];
 
 export function HealthRecordTab({ member }: { member: RecordRow }) {
-  const id = String(member.id); const chart = useChart(id); const changed = useHealthChanged(); const { can } = useMeta(); const [params] = useSearchParams(); const navigate = useNavigate(); const wide = ['web', 'tablet'].includes(useSize()); const name = calledOf(member);
-  const [form, setForm] = useState<{ object: string; record: RecordRow } | null>(null); const [open, setOpen] = useState<{ kind: EntryKind; id: string } | null>(null); const [vaccine, setVaccine] = useState<RecordRow | null>(null); const [history, setHistory] = useState<{ kind: HistoryKind; record: RecordRow } | null>(null); const [none, setNone] = useState<AskedPart | 'allergies' | null>(null);
+  const id = String(member.id); const chart = useChart(id); const changed = useHealthChanged(); const { can } = useMeta(); const [params] = useSearchParams(); const navigate = useNavigate(); const name = calledOf(member);
+  const [form, setForm] = useState<{ object: string; record: RecordRow } | null>(null); const [open, setOpen] = useState<{ kind: EntryKind; id: string } | null>(null); const [vaccine, setVaccine] = useState<RecordRow | null>(null); const [history, setHistory] = useState<{ kind: HistoryKind; record: RecordRow } | null>(null); const [ask, setAsk] = useState<{ part: AnswerKind; run: () => void } | null>(null); const [medicine, setMedicine] = useState(false);
   const add = { condition: useAsked('condition'), allergy: useAsked('allergy'), vitals: useAsked('vitals'), vaccine: useAsked('vaccine'), stay: useAsked('stay'), procedure: useAsked('procedure'), family: useAsked('family'), social: useAsked('social'), pregnancy: useAsked('pregnancy') };
   const pregnancies = useRecords('pregnancy', { filters: [{ field: 'member_id', op: 'eq', value: id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 }, can('pregnancy.view')).data?.records ?? [];
   const wanted = params.get('section'); const elsewhere = wanted ? ELSEWHERE[wanted as keyof typeof ELSEWHERE] : undefined; if (elsewhere) return <Navigate replace to={memberAddress(id, elsewhere)} />;
@@ -50,13 +49,13 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
   // What this person may not see is left out: an empty list of theirs does not mean that nobody has asked.
   const sees: Record<Section, boolean> = { allergies: can('allergy.view'), problems: can('diagnosis.view'), vitals: can('vital_sign.view'), stays: can('transition_event.view'), immunizations: can('immunization.view'), history: can('health_history.view'), pregnancy: can('pregnancy.view') };
   if (!Object.values(sees).some(Boolean)) return can('medication.view') ? <MedicinesShort chart={c} memberId={id} /> : <Nothing title="Your role can’t open the health record"><AskAdmin /></Nothing>;
-  const unasked = sees.allergies && !c.allergies.list.length && !c.allergies.noKnownAllergies; const stay = sees.stays ? stayDue(c) : null; const askAllergies = unasked && may.allergy; const followUp = !askAllergies && stay ? stay : null;
+  const stay = sees.stays ? stayDue(c) : null; const followUp = stay;
   const entry = (kind: EntryKind) => (r: RecordRow) => setOpen({ kind, id: r.id }); const one = wanted ? ALSO[wanted] ?? (wanted as Section) : null;
 
   const card = (section: Section, whole?: boolean): ReactNode => {
     if (!sees[section]) return null;
     switch (section) {
-      case 'allergies': return askAllergies && !whole ? null : <Allergies key="a" chart={c} whole={whole} onOpen={entry('allergy')} onAdd={may.allergy ? add.allergy[2] : undefined} onNone={may.allergy ? () => setNone('allergies') : undefined} />;
+      case 'allergies': return <Allergies key="a" chart={c} whole={whole} onOpen={entry('allergy')} onAdd={may.allergy ? add.allergy[2] : undefined} onNone={may.allergy ? () => setAsk({ part: 'allergies', run: add.allergy[2] }) : undefined} />;
       case 'problems': return (c.problems.active.length + c.problems.resolved.length > 0 || whole) && <Conditions key="p" chart={c} whole={whole} onOpen={entry('diagnosis')} onAdd={may.condition ? add.condition[2] : undefined} onChanged={changed} />;
       case 'vitals': return whole ? <Vitals key="v" chart={c} onAdd={may.vitals ? add.vitals[2] : undefined} onEdit={(r) => setForm({ object: 'vital_sign', record: r })} /> : c.vitals.recent.length > 0 && <LastReadings key="v" chart={c} all={href('vitals')} onAdd={may.vitals ? add.vitals[2] : undefined} onEdit={(r) => setForm({ object: 'vital_sign', record: r })} />;
       case 'stays': return (c.transitions.length > 0 || whole) && <Stays key="s" chart={c} whole={whole} onAdd={may.stay ? add.stay[2] : undefined} />;
@@ -73,44 +72,41 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
   const chosen = one ? all.find((x) => x.key === one) : undefined; const filled = all.filter((x) => x.count > 0 || x === chosen);
   const chips: ChipItem[] = [{ key: 'all', label: 'Everything', to: href(null), on: !chosen }, ...filled.map((x) => ({ key: x.key, label: x.label, count: x.count || undefined, late: x.late, to: href(x.key), on: x === chosen }))];
 
-  /** What has nothing in it: asked, with who said that there is none and when, or not asked yet. */
-  const empty = (part: AskedPart, title: string, allowed: boolean, run: () => void): RowItem => ({ key: part, title, note: c.none[part] && `Recorded by ${c.none[part].by}, ${formatDate(c.none[part].on)}`, actions: allowed ? <>{!c.none[part] && <Button aria-label={`None reported: ${title}`} onClick={() => setNone(part)}>None reported</Button>}<Button aria-label={`Add: ${title}`} onClick={run}>Add</Button></> : undefined });
-  const nones = [
-    sees.problems && !c.problems.active.length && !c.problems.resolved.length && used('problems') && empty('problems', 'Conditions', may.condition, add.condition[2]),
-    sees.vitals && !c.vitals.recent.length && used('vitals') && { key: 'vitals', title: 'Vital signs', actions: may.vitals ? <Button aria-label="Add: Vital signs" onClick={add.vitals[2]}>Add</Button> : undefined },
-    sees.stays && !c.transitions.length && used('stays') && empty('stays', 'Hospital stays', may.stay, add.stay[2]),
-    sees.immunizations && !c.immunizations.length && used('immunizations') && empty('immunizations', 'Vaccines', may.vaccine, add.vaccine[2]),
-    ...HISTORIES.map((k) => sees.history && !histories(k).length && used(k) && empty(k, HISTORY[k].title, may.history, add[k][2])),
-  ].filter((x): x is RowItem => Boolean(x)); const reported = nones.filter((x) => c.none[x.key]); const unknown = nones.filter((x) => !c.none[x.key]);
-
-  const main = <>{card('allergies')}{card('problems')}{card('stays')}{!wide && card('vitals')}{card('immunizations')}{card('history')}{!wide && medicines()}{!wide && card('pregnancy')}{reported.length > 0 && <Panel title="None reported"><Rows label="None reported" items={reported} /></Panel>}{unknown.length > 0 && <Panel title="Not asked yet" className="mhl-nones"><Rows label="Not asked yet" items={unknown} /></Panel>}</>;
-  function medicines(): ReactNode { return can('medication.view') && <MedicinesShort chart={c} memberId={id} />; }
-  const side = wide && <>{card('vitals')}{card('pregnancy')}{medicines()}</>;
+  const answered = (p: GridPart) => (p === 'allergies' ? c.allergies.list.length > 0 || c.allergies.noKnownAllergies : p === 'medications' ? c.medications.active.length > 0 || Boolean(c.medications.none)
+    : p === 'problems' ? c.problems.active.length + c.problems.resolved.length > 0 || Boolean(c.none.problems) : p === 'stays' ? c.transitions.length > 0 || Boolean(c.none.stays) : p === 'immunizations' ? c.immunizations.length > 0 || Boolean(c.none.immunizations)
+    : p === 'vitals' || p === 'pregnancy' ? true : histories(p).length > 0 || Boolean(c.none[p]));
+  // One card for each thing that is asked about, in one order that never changes (HealthGrid).
+  const part = (p: GridPart, allowed: boolean, run: () => void, to?: string, asks?: AnswerKind): GridCard => ({ part: p, may: allowed, add: run, to, ask: asks ? () => setAsk({ part: asks, run }) : undefined });
+  const cards = [
+    sees.allergies && part('allergies', may.allergy, add.allergy[2], href('allergies'), 'allergies'),
+    can('medication.view') && used('medications') && part('medications', can('medication.create') || can('medication_reconciliation.create'), () => setMedicine(true), memberAddress(id, 'medicines'), 'medications'),
+    sees.problems && (used('problems') || c.problems.active.length > 0) && part('problems', may.condition, add.condition[2], href('problems'), 'problems'),
+    sees.vitals && (used('vitals') || c.vitals.recent.length > 0) && part('vitals', may.vitals, add.vitals[2], href('vitals')),
+    sees.stays && (used('stays') || c.transitions.length > 0) && part('stays', may.stay, add.stay[2], href('stays'), 'stays'),
+    sees.immunizations && (used('immunizations') || c.immunizations.length > 0) && part('immunizations', may.vaccine, add.vaccine[2], href('immunizations'), 'immunizations'),
+    ...HISTORIES.map((k) => sees.history && (used(k) || histories(k).length > 0) && part(k, may.history, add[k][2], href(k), k)),
+    sees.pregnancy && (pregnancies.length > 0 || (used('pregnancy') && member.sex_at_birth === 'female')) && part('pregnancy', may.pregnancy, add.pregnancy[2], href('pregnancy')),
+  ].filter((x): x is GridCard => Boolean(x));
+  const openPart = (p: GridPart, r: RecordRow) => {
+    if (p === 'allergies') entry('allergy')(r); else if (p === 'problems') entry('diagnosis')(r); else if (p === 'medications') entry('medication')(r);
+    else if (p === 'immunizations') setVaccine(r); else if (p === 'stays') navigate(`/clinical/hospital-follow-ups/${r.id}`); else if (p === 'pregnancy') navigate(`/clinical/pregnancies/${r.id}`);
+    else if (p !== 'vitals' && can('health_history.edit')) setHistory({ kind: p, record: r });
+  };
+  const left = cards.filter((x) => x.ask && !answered(x.part)).length;
   const due = followUp ? dueWords(String(followUp.follow_up_due).slice(0, 10), today) : null;
   const saved = (close: () => void) => () => { close(); changed(); };
   return (
     <div className="mhl plc-stack">
       <PlaceActions>
-        <MoreActions label="More for the health record" items={[...(can('transition_event.view') ? [{ key: 'stays', label: <Link to="/clinical/hospital-follow-ups">Follow-ups of all members</Link> }] : []), ...(can('immunization.view') ? [{ key: 'registry', label: <Link to="/clinical/immunization-registry">State vaccine registry</Link> }] : []), ...(can('setup.customize') ? [{ key: 'setup', label: <Link to="/setup/health-record">Health record settings</Link> }] : [])]} />
-        {Object.values(may).some(Boolean) && <ActionMenu title="Add to the health record" ask="What do you want to add?" groups={[
-          { title: 'Health', items: [
-            may.condition && { key: 'condition', icon: 'heart', label: 'Condition', words: 'diagnosis problem icd illness', run: add.condition[2] }, may.allergy && { key: 'allergy', icon: 'warning', label: 'Allergy', words: 'reaction', run: add.allergy[2] }, may.vitals && { key: 'vitals', icon: 'vitals', label: 'Vital signs', words: 'blood pressure weight temperature pulse glucose', run: add.vitals[2] },
-            may.vaccine && { key: 'vaccine', icon: 'vaccine', label: 'Vaccine', words: 'immunization shot', run: add.vaccine[2] }, may.stay && { key: 'stay', icon: 'swap', label: 'Hospital stay', words: 'emergency admission discharge transition', run: add.stay[2] }, may.pregnancy && member.sex_at_birth !== 'male' && { key: 'pregnancy', icon: 'heart', label: 'Pregnancy', words: 'due date baby', run: add.pregnancy[2] },
-          ] },
-          { title: 'History', items: [may.history && { key: 'procedure', icon: 'firstAid', label: 'Surgery or procedure', words: 'operation', run: add.procedure[2] }, may.history && { key: 'family', icon: 'group', label: 'Family history', words: 'mother father inherited', run: add.family[2] }, may.history && { key: 'social', icon: 'home', label: 'Social history', words: 'smoking alcohol tobacco work living', run: add.social[2] }] },
-          { title: 'Kept elsewhere', items: [
-            can('medication.create') && { key: 'medicine', icon: 'pill', label: 'Medicine', words: 'medication drug prescription', to: `${memberAddress(id, 'medicines')}&add=medicine` }, can('lab_result.create') && { key: 'result', icon: 'flask', label: 'Test result', words: 'lab blood outside', to: `${memberAddress(id, 'orders')}&add=result` },
-            can('outside_record.create') && { key: 'record', icon: 'upload', label: 'Record from another place', words: 'ccda upload hospital file', to: `${memberAddress(id, 'health', 'outside-records')}&add=record` },
-          ] },
-        ]}><Button type={askAllergies || followUp ? 'default' : 'primary'} icon={<Icon name="plus" />}>Add</Button></ActionMenu>}
+        <MoreActions label="More for the health record" items={[...(can('lab_result.create') ? [{ key: 'result', label: <Link to={`${memberAddress(id, 'orders')}&add=result`}>Add a test result</Link> }] : []), ...(can('outside_record.create') ? [{ key: 'record', label: <Link to={`${memberAddress(id, 'health', 'outside-records')}&add=record`}>Add a record from another place</Link> }] : []), ...(can('transition_event.view') ? [{ key: 'stays', label: <Link to="/clinical/hospital-follow-ups">Follow-ups of all members</Link> }] : []), ...(can('immunization.view') ? [{ key: 'registry', label: <Link to="/clinical/immunization-registry">State vaccine registry</Link> }] : []), ...(can('setup.customize') ? [{ key: 'setup', label: <Link to="/setup/health-record">Health record settings</Link> }] : [])]} />
       </PlaceActions>
 
-      {askAllergies ? <Band mark={<Icon name="warning" size={24} />} title={`Ask ${name} about allergies`} actions={<><Button onClick={() => setNone('allergies')}>No known allergies</Button><Button type="primary" onClick={add.allergy[2]}>Add allergy</Button></>}>Nobody has written down yet whether there are any.</Band>
-        : followUp && <Band mark={<Icon name={due!.look === 'is-late' ? 'late' : 'phone'} size={24} />} title={`Follow up after the ${stayWord(followUp.type)}`} actions={<Link to={`/clinical/hospital-follow-ups/${followUp.id}`}><Button type="primary">Open the follow-up</Button></Link>}>{[followUp.facility, followUp.discharge_date && `left ${formatDate(followUp.discharge_date)}`].filter(Boolean).map(String).join(', ')}{'. '}{due!.look === 'is-late' ? <span className="is-late">{due!.words}.</span> : `Reach ${name} by ${due!.words === 'Today' ? 'today' : due!.words}.`}</Band>}
-      {(filled.length > 3 || chosen) && <Chips label="Parts of the health record" items={chips} />}
-      {chosen ? <>{card(chosen.key, true)}{chosen.key === 'history' && !c.histories.length && <Nothing title="No history on file" />}{chosen.key === 'pregnancy' && !pregnancies.length && <Nothing title="No pregnancy on file" />}</> : wide ? <div className="mo"><div className="mo-two"><div className="mo-work">{main}</div><aside className="mo-work" aria-label="Medicines and last readings">{side}</aside></div></div> : main}
+      {followUp && <Band mark={<Icon name={due!.look === 'is-late' ? 'late' : 'phone'} size={24} />} title={`Follow up after the ${stayWord(followUp.type)}`} actions={<Link to={`/clinical/hospital-follow-ups/${followUp.id}`}><Button type="primary">Open the follow-up</Button></Link>}>{[followUp.facility, followUp.discharge_date && `left ${formatDate(followUp.discharge_date)}`].filter(Boolean).map(String).join(', ')}{'. '}{due!.look === 'is-late' ? <span className="is-late">{due!.words}.</span> : `Reach ${name} by ${due!.words === 'Today' ? 'today' : due!.words}.`}</Band>}
+      {chosen ? <><Chips label="Parts of the health record" items={chips} />{card(chosen.key, true)}{chosen.key === 'history' && !c.histories.length && <Nothing title="No history on file" />}{chosen.key === 'pregnancy' && !pregnancies.length && <Nothing title="No pregnancy on file" />}</>
+        : <>{left > 0 && <p className="mhl-left">{left} still to ask</p>}<HealthGrid chart={c} pregnancies={pregnancies} cards={cards} onOpen={openPart} /></>}
 
       {open && <HealthEntry kind={open.kind} id={open.id} onClose={() => setOpen(null)} onChanged={changed} onEdit={(r) => { setOpen(null); setForm({ object: open.kind, record: r }); }} />}
+      {medicine && <RecordForm object="medication" open title="Add medicine" defaults={{ member_id: id, status: 'active' }} onClose={() => setMedicine(false)} onSaved={saved(() => setMedicine(false))} />}
       {form && <RecordForm object={form.object} open record={form.record} onClose={() => setForm(null)} onSaved={saved(() => setForm(null))} />}
       {add.condition[0] && may.condition && <AddProblem memberId={id} release={c.icd10.release} onClose={add.condition[1]} onSaved={saved(add.condition[1])} />}
       {add.allergy[0] && may.allergy && <RecordForm object="allergy" open title="Add allergy" defaults={{ member_id: id, status: 'active' }} onClose={add.allergy[1]} onSaved={saved(add.allergy[1])} />}
@@ -120,7 +116,7 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
       {add.pregnancy[0] && may.pregnancy && <RecordForm object="pregnancy" open title="Record a pregnancy" defaults={{ member_id: id }} onClose={add.pregnancy[1]} onSaved={(r) => navigate(`/clinical/pregnancies/${r.id}`)} />}
       {HISTORIES.map((k) => add[k][0] && may.history && <HistoryDialog key={k} kind={k} memberId={id} onClose={add[k][1]} onSaved={saved(add[k][1])} />)}
       {history && <HistoryDialog {...history} memberId={id} onClose={() => setHistory(null)} onSaved={saved(() => setHistory(null))} />}
-      {none && <NoneDialog kind={none} memberId={id} name={name} onClose={() => setNone(null)} onDone={saved(() => setNone(null))} />}
+      {ask && <AnswerDialog kind={ask.part} memberId={id} said={ask.part === 'allergies' || ask.part === 'medications' ? undefined : c.none[ask.part]} mayNone={ask.part === 'medications' ? can('medication_reconciliation.create') : true} onAdd={ask.run} onClose={() => setAsk(null)} onDone={saved(() => setAsk(null))} />}
     </div>
   );
 }

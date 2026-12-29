@@ -24,7 +24,7 @@ export function PlanFinished({ view, done, onRead, reload }: { view: PlanView; d
     ...(done.what !== 'sent' && can('review_item.view') ? [{ key: 'queue', icon: 'list' as const, title: 'What else waits for review', to: '/supervision' }] : []),
     { key: 'read', icon: 'file' as const, title: 'Read the plan', onClick: onRead },
   ];
-  const next = toSign ? <Button type="primary" onClick={sign}>{signature.mayAsk ? 'Ask for signature' : 'Record signature'}</Button> : approved && may.summary && !plan.summary_shared_at ? <Button type="primary" onClick={() => open('summary')}>Send summary</Button> : undefined;
+  const next = toSign ? <Button type="primary" onClick={sign}>{signature.mayAsk ? 'Ask the member to sign' : 'Record the member’s signature'}</Button> : approved && may.summary && !plan.summary_shared_at ? <Button type="primary" onClick={() => open('summary')}>Send summary</Button> : undefined;
   return (
     <>
       <Back {...back} />

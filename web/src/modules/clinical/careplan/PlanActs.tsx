@@ -1,5 +1,5 @@
 // What can be done with a care plan as a whole: send it for approval, approve or return it, get the member's signature, record a review, start a new version, give it to the member,
-// ask for flexible funds, look at it in other ways. The document (PlanView) and the member's Care plan place (PlanPlace) offer the same steps with the same windows.
+// ask for flexible funds, look at it in other ways. The plan's page (PlanView) offers them.
 import { App, Modal } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';

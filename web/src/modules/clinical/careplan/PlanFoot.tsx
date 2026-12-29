@@ -21,17 +21,6 @@ type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
 const inWords = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const small = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 
-export function PlanHead({ view }: { view: PlanView }) {
-  const h = view.head; const label = usePickLabel(); const spoken = h.language ? `${label('language', h.language)}${h.interpreter ? ', with interpreter' : ''}` : null; const facts: Array<[string, string | null]> = [['Date of birth', h.born ? formatDate(h.born) : null], ['Medi-Cal ID (CIN)', h.cin], ['Health plan', h.payer], ['Allergies', h.allergies], ['Language', spoken], ['Lead care manager', h.lead]];
-  return (
-    <header className="pl-letter">
-      <p className="pl-letterhead"><b>{h.agency}</b><span>{h.program}</span></p>
-      <p className="pl-title">Care plan{h.member ? ` for ${h.member}` : ''}</p>
-      <dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}<div><dt>Plan start</dt><dd>{view.plan.start_date ? formatDate(view.plan.start_date) : 'Not set'}</dd></div></dl>
-    </header>
-  );
-}
-
 function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal: (domain: string) => void }) {
   const { plan } = view; const of = (state: string) => view.domainCoverage.filter((d) => d.state === state); const goals = of('goal'); const none = of('no_need'); const missing = of('missing'); const later = of('later');
   const [asking, setAsking] = useState<(typeof missing)[number] | null>(null); const [form] = Form.useForm<{ reason: string }>(); if (!view.domainCoverage.length) return null;
@@ -130,6 +119,13 @@ function Signatures({ view, onSign, asked, onAsk }: { view: PlanView; onSign: ()
   );
 }
 
-export function PlanFoot(p: { view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; asked: Asked; onAsk: () => void; onTeam: (person?: TeamRow) => void }) {
-  return <div className="pl-foot"><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /><Participation view={p.view} run={p.run} /><Funds view={p.view} run={p.run} /><Signatures view={p.view} onSign={p.onSign} asked={p.asked} onAsk={p.onAsk} /></div>;
+export function PlanFoot(p: { /** One half of it, for the steps of a draft. */ only?: 'team' | 'finish'; view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; asked: Asked; onAsk: () => void; onTeam: (person?: TeamRow) => void }) {
+  return (
+    <div className="pl-foot">
+      {p.only !== 'finish' && <><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /></>}
+      {p.only !== 'team' && <Participation view={p.view} run={p.run} />}
+      {p.only !== 'finish' && <Funds view={p.view} run={p.run} />}
+      {p.only !== 'team' && <Signatures view={p.view} onSign={p.onSign} asked={p.asked} onAsk={p.onAsk} />}
+    </div>
+  );
 }

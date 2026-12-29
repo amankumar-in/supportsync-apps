@@ -12,6 +12,7 @@ import { api, ApiError } from '../../lib/api';
 import { act } from '../cards/data';
 import { formatDate, fromNow } from '../../lib/format';
 import { uploadFile } from '../documents/api';
+import { AiWorking } from '../../platform/AiWorking';
 import { useDictation } from '../../platform/dictation';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
@@ -50,7 +51,7 @@ function Steps({ items, working, card }: { items: StepItem[]; working?: string |
   return (
     <ul className="as-done">
       {shown.map((s, i) => <li key={i} className={s.ok ? undefined : 'is-failed'}>{s.ok ? <CheckOutlined /> : <WarningOutlined />}<span>{s.title}{s.link && <>. <Link to={s.link.path}>{s.link.title}</Link></>}</span></li>)}
-      {working && <li className="is-working"><LoadingOutlined /><span>{working}{slow && `. ${SLOW_CHAT}`}</span></li>}
+      {working && <li className="is-working"><AiWorking words={`${working}${slow ? `. ${SLOW_CHAT}` : ''}`} lines={items.length ? 0 : 2} /></li>}
       {!all && !working && hidden > 0 && items.length > 3 && <li><Button type="link" size="small" onClick={() => setAll(true)}>Show all {items.length} steps</Button></li>}
     </ul>
   );
@@ -279,7 +280,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
                 })}
                 {chat.links.length > 0 && <section className="as-step" aria-label="Private links"><h4>Private link</h4><Given items={chat.links} /></section>}
                 {chat.live && <Words text={chat.live} />}
-                {chat.busy && !chat.live && !(chat.working && blocks.length && 'steps' in blocks.at(-1)!) && <Steps items={[]} working={chat.working ?? 'Working'} />}
+                {chat.busy && !chat.live && !(chat.working && blocks.length && 'steps' in blocks.at(-1)!) && <Steps items={[]} working={chat.working ?? 'Thinking about your question'} />}
               </div>
             )}
             <div ref={end} />

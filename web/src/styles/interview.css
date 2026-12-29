@@ -1,5 +1,7 @@
 /* An assessment held as a conversation (modules/clinical/interview): the topics at the left, one part of the questions in the middle, what was heard at the right. */
 .iv { display: grid; grid-template-columns: var(--ss-cols-talk); justify-content: space-between; gap: var(--ss-32); align-items: start; }
+/* With the assistant docked beside the page there is room for the topics and the question; what was heard waits until it is closed. */
+@media (min-width: 901px) and (max-width: 1600px) { :root:has(.as-panel) .iv { grid-template-columns: var(--ss-cols-talk-narrow); } :root:has(.as-panel) .iv-right { display: none; } } /* own: with the assistant docked, the two columns have room only up to this width */
 .iv-left, .iv-right { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100dvh - var(--ss-top) - var(--ss-32)); }
 .iv-left { overflow-y: auto; }
 .iv-right { display: flex; }
@@ -237,7 +239,7 @@
   .iv-foot { padding-bottom: calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); background: var(--iv-ground, var(--ss-surface)); border-top: 1px solid var(--ss-line); }
   .iv-foot { margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16); }
   .iv-foot .ant-btn { min-width: 0; }
-  .iv-foot .ant-btn-primary { flex: 1; max-width: 16em; }
+  .iv-foot .ant-btn-primary { flex: 1 0 auto; max-width: 16em; padding-inline: var(--ss-24); } /* own: the step button keeps its words and room beside them */
   .iv-pause { flex-wrap: wrap; }
   .iv-sheet { display: grid; gap: var(--ss-24); }
 }

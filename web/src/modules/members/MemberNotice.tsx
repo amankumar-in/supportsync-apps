@@ -42,7 +42,7 @@ function InRows({ of }: { of: Array<Situation | null | false | undefined | ''> }
   const late = all.filter((x) => x.tone === 'bad').length; const shown = open ? all : all.slice(0, Math.max(FEW, late));
   return (
     <Panel title="Also to do" className="mb-notices" extra={all.length > Math.max(FEW, late) && <Button type="link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : `See all ${all.length}`}</Button>}>
-      <Rows label="Also to do" items={shown.map((x, i): RowItem => ({ key: `${x.tone}-${i}`, icon: signOf(x), title: x.title, note: x.why, late: x.tone === 'bad', to: x.to, actions: x.to ? undefined : x.action }))} />
+      <Rows lined label="Also to do" items={shown.map((x, i): RowItem => ({ key: `${x.tone}-${i}`, icon: signOf(x), title: x.title, note: x.why, late: x.tone === 'bad', to: x.to, actions: x.to ? undefined : x.action }))} />
     </Panel>
   );
 }

@@ -153,3 +153,11 @@ fieldset.nt-done-row > legend { padding: 0; margin-bottom: var(--ss-4); font-siz
 .nt-group .pl-letter { margin-bottom: var(--ss-16); }
 @media (max-width: 900px) { .dc.has-margin.nt-group .dc-cols { grid-template-columns: var(--ss-cols-one); } .nt-aside { order: -1; } }
 @media (max-width: 600px) { .nt .dc-bar { display: none; position: fixed; z-index: var(--ss-layer-30); top: auto; inset-inline: 0; bottom: max(var(--dc-lift, 0px), calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-16))); margin: 0; padding-inline: var(--ss-8); } .nt .dc:focus-within .dc-bar { display: flex; } }
+/* The head of a note: the agency's line, the kind of note and its facts. */
+.pl-letterhead { display: flex; justify-content: space-between; gap: var(--ss-16); margin: 0 0 var(--ss-24); padding-bottom: var(--ss-12); border-bottom: 2px solid var(--ss-ink); color: var(--ant-color-text-secondary); }
+.pl-letterhead b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+@media (max-width: 600px) { .pl-letterhead { display: grid; gap: 0; margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
+.pl-title { margin: 0 0 var(--ss-16); color: var(--ss-ink); font-size: var(--ss-text-title); font-weight: var(--ss-weight-strong); line-height: 1.25; }
+.pl-letter dl { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-16) var(--ss-24); margin: 0 0 var(--ss-32); }
+.pl-letter dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pl-letter dd { margin: 0; color: var(--ss-ink); font-weight: var(--ss-weight-medium); overflow-wrap: anywhere; }

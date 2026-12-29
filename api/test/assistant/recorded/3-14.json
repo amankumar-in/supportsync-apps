@@ -1,0 +1,111 @@
+{
+  "suggestions": [
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Yesenia has a regular doctor and a way to get to physical health appointments.",
+      "months": 3,
+      "actions": [
+        {
+          "what": "Staff helps arrange a ride for the scheduled clinic visit.",
+          "who": "staff",
+          "days": 5
+        },
+        {
+          "what": "Staff follows up with the clinic after the scheduled visit about regular physical health care.",
+          "who": "staff",
+          "days": 15
+        },
+        {
+          "what": "Yesenia shares preferred appointment times for physical health visits.",
+          "who": "member",
+          "days": 25
+        },
+        {
+          "what": "Staff coordinates transportation for regular physical health appointments.",
+          "who": "staff",
+          "days": 40
+        }
+      ],
+      "step_days": [7, 12, 35, 50],
+      "steps": [
+        "Yesenia has a ride arranged for the scheduled clinic visit.",
+        "Yesenia attends the scheduled clinic visit with staff.",
+        "Yesenia has a regular doctor for physical health care.",
+        "Yesenia has a ride arranged for physical health appointments."
+      ],
+      "reason": "Yesenia needs help arranging physical health care and has no regular doctor.",
+      "domain": "physical_developmental",
+      "core_services": ["coordination", "community_referral", "health_promotion"],
+      "findings": ["F1"],
+      "member_words": ["M1"],
+      "measurable": "Yesenia can name a regular doctor and has a ride arranged for physical health visits.",
+      "covers": ["N1"],
+      "why": "The assessment notes three emergency visits in two months and no regular doctor.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "Three emergency visits in two months and no regular doctor."
+        },
+        {
+          "source": "R1",
+          "quote": "Keeps appointments when a ride is arranged."
+        },
+        {
+          "source": "R22",
+          "quote": "Clinic visit together"
+        }
+      ]
+    },
+    {
+      "goal": "",
+      "field": "new_goal",
+      "value": "Yesenia has help arranging medications and knows who to contact with medication questions.",
+      "months": 2,
+      "actions": [
+        {
+          "what": "Staff asks Yesenia what help is wanted with arranging medications.",
+          "who": "staff",
+          "days": 5
+        },
+        {
+          "what": "Staff helps Yesenia identify a pharmacy or prescriber office for medication questions.",
+          "who": "staff",
+          "days": 12
+        },
+        {
+          "what": "Staff contacts the pharmacy or prescriber office with Yesenia's consent to set up medication support.",
+          "who": "staff",
+          "days": 21
+        },
+        {
+          "what": "Staff reviews the medication contact and plan with Yesenia.",
+          "who": "staff",
+          "days": 30
+        }
+      ],
+      "step_days": [18, 25, 40],
+      "steps": [
+        "Yesenia has a medication contact for questions.",
+        "Yesenia knows how to reach the medication contact.",
+        "Yesenia has a plan for getting medication help."
+      ],
+      "reason": "Yesenia needs help arranging medications.",
+      "domain": "medications",
+      "core_services": ["coordination", "health_promotion"],
+      "findings": ["F2"],
+      "member_words": [],
+      "measurable": "Yesenia can name a medication contact and has a plan for getting medication help.",
+      "covers": ["N2"],
+      "why": "The assessment states that medications need help arranging.",
+      "sources": [
+        {
+          "source": "R1",
+          "quote": "medications summary: Needs help arranging this."
+        }
+      ]
+    }
+  ],
+  "covered_by_plan": [],
+  "open": []
+}

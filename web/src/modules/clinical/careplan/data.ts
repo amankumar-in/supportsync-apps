@@ -10,10 +10,10 @@ export interface Rating { at: string; by_name?: string | null; status: string; v
 export interface Finding { label: string; quote?: string | null; path?: string | null; domain?: string }
 export type Levels = Record<'need' | 'goal' | 'objective' | 'action', { label: string; shown: boolean }>;
 export interface FundRow { id: string; number: string; category: string; amount: number; vendor: string; purpose: string | null; status: string; requested_on: string | null; requested_by: string | null; approver_name: string | null; approved_at: string | null; decision_note: string | null; paid_on: string | null; receipt_id: string | null; goal_id: string | null }
-export interface Objective { ratings?: Rating[] | null; text: string; baseline?: string | null; target?: string | null; measure?: string | null; target_date?: string | null; status?: string | null }
+export interface Objective { /** Given by the server; an action names the step it gets done by it. */ id?: string; ratings?: Rating[] | null; text: string; baseline?: string | null; target?: string | null; measure?: string | null; target_date?: string | null; status?: string | null }
 export interface ProgressEntry { at: string; by?: string; by_name?: string; progress_pct?: number | null; status?: string | null; progress_note?: string | null; note_id?: string | null }
 export interface ActionRow extends RecordRow {
-  care_plan_id: string; goal_id: string; description: string; responsible_type: string; responsible_user_id: string | null; responsible_user_name?: string | null; responsible_name: string | null;
+  care_plan_id: string; goal_id: string; step_id?: string | null; description: string; responsible_type: string; responsible_user_id: string | null; responsible_user_name?: string | null; responsible_name: string | null;
   care_team_member_id: string | null; service_type: string | null; duration: string | null; frequency: string | null; start_date: string | null; due_date: string | null; status: string; completed_on: string | null; task_id: string | null; notes: string | null; position: number | null;
 }
 export interface GoalRow extends RecordRow {
@@ -41,7 +41,7 @@ export interface PlanVersion { id: string; number: string; version: number; stat
 export interface PlanView {
   read_at: string; copy_id: string | null; funds: FundRow[]; levels: Levels;
   /** The plan of an ECM case: core services and the state's areas apply. */ ecm: boolean;
-  plan: PlanRow; goals: GoalRow[]; team: TeamRow[]; versions: PlanVersion[]; domainCoverage: Array<{ key: string; label: string; state: 'goal' | 'no_need' | 'later' | 'missing'; /** Answers that show a need in this area. */ findings: Array<{ label: string; quote: string | null; path: string | null }>; ruled_out: boolean; reason: { reason: string; by_name: string; on: string } | null }>; problems: string[];
+  plan: PlanRow; goals: GoalRow[]; team: TeamRow[]; lead: { name: string; phone: string | null } | null; versions: PlanVersion[]; domainCoverage: Array<{ key: string; label: string; state: 'goal' | 'no_need' | 'later' | 'missing'; /** Answers that show a need in this area. */ findings: Array<{ label: string; quote: string | null; path: string | null }>; ruled_out: boolean; reason: { reason: string; by_name: string; on: string } | null }>; problems: string[];
   words: { parts: Record<string, JSONContent[]>; suggestions: Array<{ id: string; by: string; mine: boolean; why: string | null; at: string }>; comments: Array<{ id: string; by: string; at: string; words: string; quote: string | null; mayResolve: boolean; replies: Array<{ id: string; by: string; at: string; words: string }> }> };
   head: { /** The first plan of the case is due on this day. */ due: string | null; enrolled: string | null; /** Who gets the plan when no reviewer is chosen. */ reviewer: string | null; agency: string; program: string | null; member: string | null; born: string | null; cin: string | null; payer: string | null; language: string | null; interpreter: boolean; lead: string | null; allergies: string | null };
   review: { due: string | null; overdue: boolean }; locked: boolean; can: { edit: boolean; approve: boolean }; tasksCreated?: number;
@@ -62,6 +62,16 @@ export const useEpisodePlans = (episodeId: string | undefined) => useClinical<Ep
 /** Saves one record through the generic record routes. */
 export const saveRow = <T extends RecordRow>(object: string, id: string | undefined, values: Record<string, unknown>) =>
   id ? api<T>(`/api/o/${object}/${id}`, { method: 'PATCH', json: values }) : api<T>(`/api/o/${object}`, { json: values });
+/** The id of the goal’s step at this place (from 0). A step of an older plan has none yet: saving the goal gives it one. */
+export async function stepId(goal: Pick<GoalRow, 'id' | 'objectives'>, n: number): Promise<string | null> {
+  const step = goal.objectives?.[n]; if (!step) return null; if (step.id) return step.id;
+  return (await saveRow<GoalRow>('care_plan_goal', goal.id, { objectives: goal.objectives })).objectives?.[n]?.id ?? null;
+}
+/** The actions that stand under each step, and those that name none of the steps shown: none is left out. */
+export function underSteps<A extends { step_id?: string | null }>(steps: Objective[], actions: A[]): { under: A[][]; other: A[] } {
+  const under = steps.map((o) => actions.filter((a) => o.id && a.step_id === o.id));
+  return { under, other: actions.filter((a) => !under.some((list) => list.includes(a))) };
+}
 export const removeRow = (object: string, id: string) => api<void>(`/api/o/${object}/${id}`, { method: 'DELETE' });
 export const queryRows = <T extends RecordRow>(object: string, body: Record<string, unknown>) => api<{ records: T[]; total: number }>(`/api/o/${object}/query`, { json: body }).then((r) => r.records);
 

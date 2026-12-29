@@ -1,3 +1,4 @@
+import { ASK } from '../platform/ask-focus';
 import { recordPath } from '../platform/FieldValue';
 import { emptyHere } from '../lib/device-drafts';
 import { Stopped } from '../platform/Stopped';
@@ -50,6 +51,7 @@ import { useSnippets } from '../platform/snippets';
 import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, listed, locate, permissionOfPage, phoneAreas, frontAreas, settingsFor, standing } from './nav';
 import { useMarked } from '../lib/way-back';
 import { cameFrom, stoodIn } from '../lib/trail';
+import { AiGoing } from './AiJobs';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
 import { later, loadPage, loadParts } from '../lib/ahead';
@@ -92,6 +94,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
+  // A page's own button (a phone page without the floating one).
+  useEffect(() => { const open = () => showAssistant(true); window.addEventListener(ASK, open); return () => window.removeEventListener(ASK, open); }, []);
   // Ctrl or Cmd with the full stop opens the assistant and puts the cursor in its question box, from any screen (TELE-183).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -234,6 +238,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       foot={(onGo) => (
         <>
           <ul className="fr-areas">
+            <li><AiGoing line onGo={onGo} /></li>
             <li><HelpButton line /></li>
             {admin && where.kind !== 'admin' && <li><Link to="/admin" className="fr-area" title="Admin" onClick={onGo}><Icon name="admin" size={20} /><span>Admin</span></Link></li>}
           </ul>
