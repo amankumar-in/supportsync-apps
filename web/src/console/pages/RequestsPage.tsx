@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Button, Drawer, Form, Input, Modal, Radio, Segmented, Space, Tabs, Typography } from 'antd';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDateTime, count } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { useConsole, useOperator } from '../api';
@@ -40,14 +40,18 @@ function AgencyRequests({ query }: { query: UseQueryResult<{ requests: SetupRequ
   </>; }}</QueryState>;
 }
 function NewAgencies() {
+  const navigate = useNavigate();
   const query = useConsole<{ requests: TenantRequest[] }>(['requests'], '/api/console/requests');
   const [show, setShow] = useState<'open' | 'closed'>('open');
   const [declining, setDeclining] = useState<TenantRequest | null>(null);
   const { save, busy, problem, clear } = useSave();
   const [form] = Form.useForm();
+  // The setup starts with what the sale agreed, and goes on with the one that is open already.
+  const setup = async (r: TenantRequest) => { const made = await save<{ id: string }>('/api/console/guided-setup', 'POST', { requestId: r.id }, ''); if (made) navigate(`/console/agencies/setup?draft=${made.id}`); };
   return (
     <>
       <div className="ss-list-toolbar"><Segmented value={show} onChange={setShow} options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} /></div>
+      {!declining && <Problem error={problem} />}
       <QueryState query={query}>
         {({ requests }) => (
           <DataTable<TenantRequest> cards={['Organization', 'Requested', 'Contact']} rowKey="id" pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => (r.status === 'open' ? `/console/agencies/new?request=${r.id}` : r.tenant_id ? `/console/agencies/${r.tenant_id}` : null) }} dataSource={requests.filter((r) => (r.status === 'open') === (show === 'open'))} locale={{ emptyText: 'No requests' }} columns={[
@@ -57,7 +61,7 @@ function NewAgencies() {
             { title: 'Requested', render: (_, r) => <>{r.requested_by_name}<br /><Typography.Text type="secondary">{formatDateTime(r.requested_at)}</Typography.Text></> },
             { title: 'Ordered', render: (_, r) => [r.custom?.c_seats ? count(Number(r.custom.c_seats), 'seat') : null, r.custom?.c_storage_gb ? `${r.custom.c_storage_gb} GB` : null, r.custom?.c_addons as string | undefined].filter(Boolean).join(', ') },
             { title: 'Note', render: (_, r) => (r.status === 'open' ? r.details.note : r.note) ?? '' },
-            ...(show === 'open' ? [{ key: 'do', render: (_: unknown, r: TenantRequest) => <Space><Link to={`/console/agencies/new?request=${r.id}`}><Button type="primary" size="small">Create</Button></Link><Button size="small" onClick={() => { clear(); setDeclining(r); }}>Decline</Button></Space> }]
+            ...(show === 'open' ? [{ key: 'do', render: (_: unknown, r: TenantRequest) => <Space><Link to={`/console/agencies/new?request=${r.id}`}><Button type="primary" size="small">Create</Button></Link>{r.kind === 'agency' && <Button size="small" onClick={() => void setup(r)}>Guided setup</Button>}<Button size="small" onClick={() => { clear(); setDeclining(r); }}>Decline</Button></Space> }]
               : [{ title: 'Result', render: (_: unknown, r: TenantRequest) => (r.status === 'done' ? <Tag tone="good">{r.tenant_name ?? 'Deleted'}</Tag> : <Tag tone="none">Declined</Tag>) }]),
           ]} />
         )}

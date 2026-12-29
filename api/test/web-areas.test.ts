@@ -17,6 +17,8 @@ const nav = await import('../../web/src/shell/nav.js');
 
 /** Old addresses that only forward, by a page of their own. */
 const OLD = ['/setup', '/work'];
+/** Pages of SupportSync's own sales in the console, which no agency has. */
+const OURS = ['/renewals'];
 type Kinds = Parameters<typeof nav.buildAreas>[0];
 const kinds = allObjects() as unknown as Kinds; const all = () => true;
 const areas = nav.buildAreas(kinds, all); const admin = nav.buildAdmin(kinds, all);
@@ -26,7 +28,8 @@ describe('the area marked in the menu', () => {
   it('is there for every address of the staff app', () => {
     const paths = [...routes, ...shell].filter((r) => !r.forwards).map((r) => r.path.replace(/\/\*$/, '').replace(/:[A-Za-z_]+/g, 'x'));
     expect(paths.length).toBeGreaterThan(200);
-    expect(paths.filter((p) => !p.startsWith('/o/x') && !nav.NOWHERE.includes(p) && !['/admin', ...OLD].includes(p) && !stands(p))).toEqual([]);
+    expect(paths.filter((p) => !p.startsWith('/o/x') && !nav.NOWHERE.includes(p) && !['/admin', ...OLD, ...OURS].includes(p) && !stands(p))).toEqual([]);
+    expect(OURS.filter((p) => stands(p))).toEqual([]);
   });
   it('is there for the list and the record of every kind', () => {
     expect(kinds.length).toBeGreaterThan(200);

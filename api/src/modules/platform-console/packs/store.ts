@@ -50,7 +50,7 @@ export const contentSummary = (content: PackContent) => sectionsIn(content).map(
 // ---------- Agencies an Operator can pick ----------
 
 export async function agencyChoices(operator: Operator) {
-  const rows = await query<AgencyRecord>(`select * from agency ${operator.scopeAgencyId ? 'where id = $1' : ''} order by lower(name)`, operator.scopeAgencyId ? [operator.scopeAgencyId] : []);
+  const rows = await query<AgencyRecord>(`select * from agency where settings->'platform'->>'company' is distinct from 'true' ${operator.scopeAgencyId ? 'and id = $1' : ''} order by lower(name)`, operator.scopeAgencyId ? [operator.scopeAgencyId] : []);
   return rows.map((a) => ({ id: a.id, name: a.name, slug: a.slug, status: a.status, kind: platformInfo(a).kind, kindLabel: TENANT_KINDS[platformInfo(a).kind], fictionalOnly: isFictionalOnly(a) }));
 }
 

@@ -256,7 +256,7 @@ async function make(ctx: Ctx, view: Row, i: Asked, run: Run, waiting: Suggestion
     // A refill that is still being decided is no step toward taking a medicine.
     if (refillOpen) { const not = (x: string) => !/\brefill/i.test(x); s.steps = s.steps.filter(not); s.actions = s.actions.filter((a) => not(a.what)); }
     // An action that only says its step again adds nothing.
-    s.actions = s.actions.filter((a) => !(a.on && alike(a.what, a.on) >= 0.85));
+    s.actions = s.actions.filter((a) => { const { on } = a as (typeof acts_)[number]; return !(on && alike(a.what, on) >= 0.85); });
     if (s.measurable && unsetTarget(s.measurable, onFile)) s.measurable = undefined;
     if (s.field === 'measurable' && unsetTarget(s.value, onFile)) return;
     if (s.field === 'new_goal') {

@@ -12,7 +12,9 @@ import { nameOf, setPageTitle } from './lib/title';
 import { DarkContext } from './lib/appearance';
 import { api, ApiError, activeAgency } from './lib/api';
 import type { Meta } from './lib/types';
-import { MetaProvider, useMetaQuery } from './lib/meta';
+import { isCompany, MetaProvider, useMetaQuery } from './lib/meta';
+import { inSales, SALES_PAGE } from './lib/sales-home';
+import { SalesHome, ToSales } from './console/SalesHome';
 import { startWords } from './lib/own-words';
 import { BrandContext, setPageIcon } from './lib/brand';
 import { buildTheme } from './theme';
@@ -104,10 +106,12 @@ function Loading() {
 function CannotLoad({ message, retry }: { message: string; retry: () => void }) {
   return <div className="ss-center-screen"><StoppedPage kind={navigator.onLine ? 'failed' : 'offline'} title={navigator.onLine ? 'SupportSync did not load' : undefined} why={navigator.onLine ? message : undefined} onRetry={retry} /></div>;
 }
-function Elsewhere({ message, retry }: { message: string; retry: () => void }) {
+function Elsewhere({ message, retry, page }: { message: string; retry: () => void; page: string }) {
   const mine = useQuery({ queryKey: ['places'], queryFn: places, retry: false, staleTime: 0 });
   if (mine.isLoading) return <Loading />;
   const other = mine.data?.filter((p) => p !== 'staff') ?? [];
+  // A link in an email of our own sales, or an old bookmark: Sales in the console has that page, and the server says there whether this person may open it.
+  if (other.includes('console') && SALES_PAGE.test(page)) return <ToSales path={page} />;
   if (other.length) return <Navigate to={other.length === 1 ? HOME[other[0]!] : '/choose'} replace />;
   return <CannotLoad message={message} retry={retry} />;
 }
@@ -118,7 +122,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   // The app's own file is fetched together with the first question, not after its answer.
   useEffect(() => { void shell().catch(() => undefined); }, []);
   useEffect(() => {
-    if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); setPageIcon(data.agency.branding.iconUrl); }
+    if (data && isCompany(data) === inSales) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); setPageIcon(data.agency.branding.iconUrl); }
   }, [data, onBrand]);
   // Light or dark and the spacing are kept with the person, so they are the same on every device; this browser keeps a copy for the pages before sign-in.
   const client = useQueryClient(); const look = data?.membership.preferences.look as { appearance?: Appearance; compact?: boolean } | undefined;
@@ -129,14 +133,17 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
     void api('/api/me/preferences', { method: 'PATCH', json: { look: next } }).catch(() => undefined);
   };
   if (isLoading || (data && startWords(data.words))) return <Loading />;
+  // An address of our sales from before it stood in the console, or an agency kept in this browser that was our sales: it goes on to its place there.
+  if (data && !inSales && isCompany(data)) { activeAgency.clear(); return <ToSales path={location.pathname + location.search} />; }
+  if (error instanceof ApiError && error.status === 401 && inSales) return <Loading />; // The page of signing in is on its way (lib/api.ts).
   if (error instanceof ApiError && error.status === 401) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
-  if (error instanceof ApiError && error.code === 'forbidden' && activeAgency.get()) {
+  if (error instanceof ApiError && error.code === 'forbidden' && !inSales && activeAgency.get()) {
     activeAgency.clear();
     void refetch();
     return <Loading />;
   }
   // Signed in, but this account has no staff side (a member or an Operator who came to a staff address): to where it belongs.
-  if (error instanceof ApiError && error.code === 'no_agency') return <Elsewhere message={error.message} retry={() => void refetch()} />;
+  if (error instanceof ApiError && error.code === 'no_agency') return <Elsewhere message={error.message} retry={() => void refetch()} page={location.pathname + location.search} />;
   // What is on the screen stays there when a later look at the setup finds no server.
   if (!data) return <NotLoaded error={error} again={() => void refetch()} />;
   return (
@@ -177,11 +184,11 @@ export function App() {
       <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>
-        {!/^\/(my|console|status)(\/|$)/.test(pathname) && <ClosedPage />}
+        {!inSales && !/^\/(my|console|status)(\/|$)/.test(pathname) && <ClosedPage />}
         <Updating />
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
-          <Routes>
+          {inSales ? <><ScreenLock /><SalesHome><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></SalesHome></> : <Routes>
             <Route path="/sign-in" element={OWN_ADDRESS ? <OwnHome /> : <SignInPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="/status" element={<StatusPage />} />
@@ -226,7 +233,7 @@ export function App() {
             <Route path="/console/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><ConsoleApp /></>} />
             <Route path="/my/*" element={<PortalApp />} />
             <Route path="/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
-          </Routes>
+          </Routes>}
         </Suspense>
         </RouteBoundary>
       </AntApp>

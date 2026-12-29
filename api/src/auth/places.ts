@@ -7,7 +7,7 @@ export type Place = 'staff' | 'member' | 'console';
 
 export async function placesOf(userId: string): Promise<Place[]> {
   const [row] = await queryAs<{ staff: boolean; member: boolean; console: boolean; had_member: boolean }>('sign-in', `select
-      exists (select 1 from membership where user_id = $1 and status = 'active') as staff,
+      exists (select 1 from membership m join agency g on g.id = m.agency_id where m.user_id = $1 and m.status = 'active' and g.settings->'platform'->>'company' is distinct from 'true') as staff,
       exists (select 1 from portal_account where user_id = $1 and status = 'active') as member,
       exists (select 1 from portal_account where user_id = $1) as had_member,
       exists (select 1 from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.user_id = $1 and (o.ends_on is null or o.ends_on >= $2::date)) as console`, [userId, dayIn(DEFAULT_ZONE)]);

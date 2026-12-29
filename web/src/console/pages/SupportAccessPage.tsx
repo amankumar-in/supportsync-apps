@@ -21,7 +21,7 @@ export function SupportAccessPage() {
     setOpening(a.id);
     try {
       const { passkey } = await capi<{ passkey: PasskeyRequest | null }>('/api/console/support-access/passkey');
-      if (!passkey || !passkeysWork()) { modal.info({ title: 'Passkey needed', content: 'Support access opens only with a passkey. Add one under Settings, Password and security, in the sales workspace.' }); return; }
+      if (!passkey || !passkeysWork()) { modal.info({ title: 'Passkey needed', content: 'Support access opens only with a passkey. Add one under Setup, Operators, Add my passkey.' }); return; }
       const answer = await askPasskey(passkey); if (!answer) return; await capi(`/api/console/support-access/${a.id}/open`, { json: { passkey: answer } }); go(a);
     } catch (e) { void message.error(errorText(e, (e as Error).message)); } finally { setOpening(null); }
   };

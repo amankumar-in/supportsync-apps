@@ -18,7 +18,7 @@ import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
 import { across, enterAgency, enterSupport, inAgency } from '../db/scope.js';
 import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.js';
-import { heldPermissions, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
+import { heldPermissions, isCompanyAgency, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
 import { assertNotOff, switchedOff } from '../modules/platform-console/switches.js';
 import { SEAT_OUT } from '../modules/platform-console/usage.js';
 import { withoutOff } from '../platform/features.js';
@@ -107,6 +107,8 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, clock: deviceTime(request), ...(ctx.support ? { support: ctx.support.name } : {}) });
   // Support access that names its members: the database shows nobody else, whatever the code asks.
   if (ctx.support?.members) enterSupport(ctx.support.members);
+  // Our own sales has no members, and no mistake in a query can show one: the database holds back every row about a member.
+  if (isCompanyAgency(ctx.agency)) enterSupport([]);
   const goAhead = saidReason(request.headers['x-medication-reason']); if (goAhead) ctx.goAhead = goAhead;
   // Tagged records stay closed unless this request names what the person opened with a reason.
   if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
@@ -122,19 +124,23 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
     `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
             r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, m.access_ends_on, ${MORE_ROLES}, ${OWN_MEMBERS}, ${WITHIN_SQL}, (select f.device_id::text from session_fact f where f.session_id = ${agencyId ? '$3' : '$2'}) as device_id, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
        from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
-      where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
+      where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : /* Our own sales is never where somebody lands without asking for it. */ `and a.settings->'platform'->>'company' is distinct from 'true'`}
       order by m.created_at asc limit 1`,
     [user.id, ...(agencyId ? [agencyId] : []), request.staff?.sessionId ?? null],
   );
   const row = rows[0];
   if (!row) {
     const s = agencyId ? await (await import('../modules/platform-console/support-access.js')).supportCtx(request, user, agencyId) : null;
-    if (s) { request.ownAgency = s.agency.id; nameInLog(request, s.agency.id, user.id); if (request.staff) request.staff.device = (await factOf(request.staff.sessionId)).device_id; const { permissions, withheld } = heldPermissions(s.agency, s.permissions, (await switchedOff('read_only', s.agency.id))?.message); return { ...s.ctx, agency: s.agency, permissions, withheld, can: (p) => permissions.has(p), ip: request.ip, sessionId: request.staff!.sessionId, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }; }
+    // Nobody visits our own sales as support: it opens by its own permission or not at all.
+    if (s && !isCompanyAgency(s.agency)) { request.ownAgency = s.agency.id; nameInLog(request, s.agency.id, user.id); if (request.staff) request.staff.device = (await factOf(request.staff.sessionId)).device_id; const { permissions, withheld } = heldPermissions(s.agency, s.permissions, (await switchedOff('read_only', s.agency.id))?.message); return { ...s.ctx, agency: s.agency, permissions, withheld, can: (p) => permissions.has(p), ip: request.ip, sessionId: request.staff!.sessionId, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }; }
     throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
   }
   const agency = row.agency as AgencyRow; request.ownAgency = agency.id; nameInLog(request, agency.id, user.id); if (request.staff) Object.assign(request.staff, { agencyId: agency.id, role: row.r_name, device: row.device_id });
   if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
+  // SupportSync's own sales opens to an Operator with the permission for it, and what they may do follows from that permission: the place and the role on its list open nothing.
+  const sales = isCompanyAgency(agency) ? await (await import('../modules/platform-console/sales/door.js')).openSales(request, user.id) : null;
+  if (sales) Object.assign(row, { r_key: sales.key, r_name: sales.name, permissions: sales.permissions, record_access: 'all', based_on: null, more_roles: [], within: null });
   const all = rolesOfRow(row, agency.timezone); if (request.staff) request.staff.role = all.roles.map((r) => r.name).join(', ');
   if (row.access_ends_on && String(row.access_ends_on) < dayIn(agency.timezone, now())) throw new HttpError(403, 'access_ended', 'Your access to this agency has ended. Your administrator can extend it.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.

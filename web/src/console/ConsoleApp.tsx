@@ -3,20 +3,19 @@
 import { FileBar } from '../shell/BulkBar';
 import { StoppedPage } from '../platform/Stopped';
 import { usePlacesMenu } from '../shell/places-menu';
-import { Alert, App, Avatar, Button, Dropdown, Typography } from 'antd';
+import { Alert, App } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { activeAgency } from '../lib/api';
-import { initials, setDisplayTimeZone } from '../lib/format';
+import { setDisplayTimeZone } from '../lib/format';
 import { Frame } from '../ui/Frame';
-import { Icon, type IconName } from '../ui/Icon';
-import { BrandLogo, BrandMark } from '../shell/Brand';
+import { Icon } from '../ui/Icon';
+import { areasOf, roleOf, standsIn } from './areas';
+import { ConsoleFoot, consoleBrand } from './shell-parts';
 import { capi, setReferenceAsker, useConsole, useOperator } from './api';
 import { askReference } from './askReference';
 import { LoadError, Loading } from './bits';
 import { ConsoleSearch } from './Search';
-import { useSave } from './useSave';
 import '../styles/onboarding.css';
 import '../styles/console.css';
 
@@ -74,30 +73,8 @@ const RuleChangePage = page(() => import('./pages/RuleChangePage'), 'RuleChangeP
 const PackEditPage = page(() => import('./pages/PackEditPage'), 'PackEditPage');
 const PlaybookRunPage = page(() => import('./pages/PlaybookRunPage'), 'PlaybookRunPage');
 
-type Item = { path: string; label: string; needs?: string; /** Not for an Operator of one agency. */ every?: true; /** What people also call it, for the search. */ words?: string };
-/** Five areas of work, so that a page is found by what it is for: what waits for you, serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
-const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
-  { key: 'home', label: 'Home', icon: 'home', pages: [
-    { path: '/console/today', label: 'Today', words: 'inbox to do brief' }, { path: '/console/approvals', label: 'Approvals' }, { path: '/console/playbooks', label: 'Playbooks' },
-  ] },
-  { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
-    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage|entitlements.edit|readiness.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
-    { path: '/console/people', label: 'Find a person', needs: 'tenants.manage|operations.manage' }, { path: '/console/signals', label: 'Agency signals' },
-  ] },
-  { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
-    { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
-    { path: '/console/plan-profiles', label: 'Plans and counties' }, { path: '/console/rule-changes', label: 'Rule changes' }, { path: '/console/starter-sets', label: 'Starter sets', needs: 'packs.manage' }, { path: '/console/drift', label: 'Differences', needs: 'packs.manage' },
-    { path: '/console/states', label: 'States', every: true, words: 'expansion lookout opportunity' },
-  ] },
-  { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
-    { path: '/console/health', label: 'System health' }, { path: '/console/upkeep', label: 'Upkeep', needs: 'operations.manage' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/accessibility', label: 'Accessibility reports' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' }, { path: '/console/wording', label: 'Spanish wording' },
-    { path: '/console/stuck-work', label: 'Stuck work', needs: 'operations.manage' }, { path: '/console/announcements', label: 'Announcements', needs: 'operations.manage' }, { path: '/console/proof', label: 'Proof and answers' },
-  ] },
-  { key: 'setup', label: 'Setup', icon: 'settings', pages: [
-    { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
-    { path: '/console/team', label: 'Roles and cover', every: true, words: 'away vacation permissions risks' },
-  ] },
-];
+/** Sales is loaded as a page of its own (lib/sales-home.ts). Whoever comes here by a step of the router loads it. */
+function ToSales() { useEffect(() => { window.location.reload(); }, []); return <Loading />; }
 
 export function ConsoleApp() {
   const me = useOperator();
@@ -107,41 +84,25 @@ export function ConsoleApp() {
   useEffect(() => { setReferenceAsker(() => askReference(modal)); return () => setReferenceAsker(null); }, [modal]);
   // Times are SupportSync's own (Pacific) and say so; one agency's pages show that agency's time.
   if (!/^\/console\/agencies\/(?!new)[^/]+/.test(pathname)) setDisplayTimeZone('America/Los_Angeles', true);
-  const { save, busy, problem } = useSave();
   const fresh = useConsole<{ fresh: number }>(['today-count'], '/api/console/today/count', { enabled: Boolean(me.data && !me.data.twoStep.missing), staleTime: 60_000, refetchInterval: 5 * 60_000 }).data?.fresh ?? 0;
   if (me.isLoading) return <Loading />;
   if (me.error || !me.data) return <div className="ss-center-screen"><LoadError error={me.error} /></div>;
   const operator = me.data;
-  const can = (key?: string) => !key || key.split('|').some((k) => operator.keys.includes(k));
-  const areas = AREAS.map((a) => ({ ...a, pages: a.pages.filter((p) => can(p.needs) && !(p.every && operator.scopeAgencyId)).map((p) => ({ key: p.path, label: p.label, path: p.path, words: p.words ?? '' })) })).filter((a) => a.pages.length).map((a) => ({ ...a, path: a.pages[0]!.path, ...(a.key === 'home' ? { fresh } : {}) }));
-  const area = areas.find((a) => a.pages.some((p) => pathname.startsWith(p.path))); const page = area?.pages.find((p) => pathname.startsWith(p.path));
-  const openSales = async () => {
-    const company = operator.company ?? await save<{ id: string }>('/api/console/company', 'POST', {}, '');
-    if (!company) return;
-    activeAgency.set(company.id);
-    client.removeQueries({ queryKey: ['meta'] });
-    navigate('/o/opportunity');
-  };
+  const areas = areasOf(operator, fresh); const { area, page } = standsIn(areas, pathname);
   const signOut = async () => { await capi('/api/auth/sign-out', { json: {} }).catch(() => undefined); client.clear(); navigate('/sign-in?reason=out'); };
   // What this sign-in still lacks is asked for on the page made for it, which goes on by itself afterwards (pages/SignInConfirmPage.tsx).
   if (operator.twoStep.missing) return <Navigate to={`/sign-in/confirm?next=${encodeURIComponent(pathname)}`} replace />;
-  const sales = (operator.company || can('sales.settings')) && <Button icon={<Icon name="shop" />} loading={busy} onClick={() => void openSales()}>{operator.company ? 'Sales workspace' : 'Create sales workspace'}</Button>;
   return (
-    <Frame going={<FileBar />}
+    <Frame going={<FileBar />} className="is-console" strip="SupportSync console"
       mainId="pc-main"
       menu={{ label: 'Console', area: area?.key, page: page?.path, areas }}
-      brand={{ to: '/console', label: 'Console home', full: <BrandLogo tone="auto" />, mark: <BrandMark />, place: <div><span>Console</span></div> }}
-      phone={areas.slice(0, 4)} phoneMore={sales} create={sales}
-      tools={(
-        <>
-          {problem && <Typography.Text type="danger">{problem}</Typography.Text>}
-          <ConsoleSearch pages={areas.flatMap((a) => a.pages.map((p) => ({ label: p.label, under: a.label, path: p.path, words: p.words })))} />
-          <Dropdown trigger={['click']} menu={{ items: [
-            { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{operator.user.name}</strong><span>{operator.user.email}</span></div> },
-            { type: 'divider' }, ...places, { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
-          ] }}><Button type="text" className="ss-user-button" aria-label={`Account ${initials(operator.user.name)}`}><Avatar size={28} className="ss-avatar">{initials(operator.user.name)}</Avatar></Button></Dropdown>
-        </>
-      )}
+      brand={consoleBrand}
+      phone={areas.slice(0, 4)}
+      foot={() => <ConsoleFoot name={operator.user.name} role={roleOf(operator)} menu={{ items: [
+        { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{operator.user.name}</strong><span>{operator.user.email}</span></div> },
+        { type: 'divider' }, ...places, { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
+      ] }} />}
+      tools={<ConsoleSearch pages={areas.flatMap((a) => a.pages.map((p) => ({ label: p.label, under: a.label, path: p.path, words: (p as { words?: string }).words ?? '' })))} />}
     >
           {operator.twoStep.off && <Alert type="error" banner showIcon className="ss-gap-bottom" title="Two-step verification is not required on this console" description="The server lets Operators in without it. A console that holds a real agency cannot be run this way." />}
           <Suspense fallback={<Loading />}>
@@ -174,6 +135,7 @@ export function ConsoleApp() {
               <Route path="deletions/:id" element={<DeletionPage />} />
               <Route path="demos" element={<DemosPage />} />
               <Route path="demo-hours" element={<DemoHoursPage />} />
+              <Route path="sales/*" element={<ToSales />} />
               <Route path="requests" element={<RequestsPage />} />
               <Route path="support-access" element={<SupportAccessPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />
@@ -199,7 +161,7 @@ export function ConsoleApp() {
               <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />
-              <Route path="*" element={<StoppedPage kind="missing" why="The address may be wrong, or the page has moved." to={{ path: '/console', label: 'Agencies' }} />} />
+              <Route path="*" element={<StoppedPage kind="missing" why="The address may be wrong, or the page has moved." to={{ path: '/console', label: 'Home' }} />} />
             </Routes>
           </Suspense>
     </Frame>

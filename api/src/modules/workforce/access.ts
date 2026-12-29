@@ -207,14 +207,14 @@ interface OpenInvitation { id: string; email: string; name: string; agency_id: s
 const hasPassword = async (email: string) => (await queryAs('sign-in', `select 1 from account a join "user" u on u.id = a.user_id where u.email = $1`, [email])).length > 0;
 
 export async function readInvitation(token: string) {
-  const [row] = await query<OpenInvitation & { agency: string; role: string }>(
-    `select i.*, a.name as agency, r.name as role from invitation i join agency a on a.id = i.agency_id
+  const [row] = await query<OpenInvitation & { agency: string; role: string; ours: boolean }>(
+    `select i.*, a.name as agency, coalesce(a.settings->'platform'->>'company' = 'true', false) as ours, r.name as role from invitation i join agency a on a.id = i.agency_id
        left join "user" u on u.email = i.email left join membership m on m.agency_id = i.agency_id and m.user_id = u.id
        join role r on r.id = coalesce(m.role_id, i.role_id) where i.token = $1`, [token]);
   if (!row || row.revoked_at || row.accepted_at || new Date(row.expires_at) < now()) throw notFound('Invitation');
   // An agency's first administrator has nobody inside it to ask: SupportSync reads them the code.
   const [someone] = await query(`select 1 from membership where agency_id = $1 and status = 'active' limit 1`, [row.agency_id]);
-  return { email: row.email, name: row.name, agency: row.agency, role: row.role, first: !someone, hasAccount: await hasPassword(row.email) };
+  return { email: row.email, name: row.name, agency: row.agency, role: row.role, first: !someone, /** An Operator of SupportSync: they join the console, and no agency. */ console: row.ours, hasAccount: await hasPassword(row.email) };
 }
 
 /** Somebody the agency added joins by signing in through the agency's own identity provider: it vouches for the person in place of the code and the password. False without an open invitation. */
@@ -239,6 +239,8 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
   if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email, agencyId: found.agency_id }); if (why) throw fieldError('password', why); }
   // The link alone activates nothing. Asked last, so that a refused password costs no try.
   const [invited] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [found.email]); const { checkCode } = await import('../portal/recovery.js');
+  // An Operator sets their first password with SupportSync's own invitation. An agency's works after that, with the sign-in the person has by then.
+  if (!signsInAlready && invited && (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1 and not exists (select 1 from agency where id = $2 and settings->'platform'->>'company' = 'true')`, [invited.id, found.agency_id])).length) throw forbidden('Accept the invitation from SupportSync first. This one works after that.');
   if (!input.code?.trim()) throw fieldError('code', 'Enrollment code is required.');
   if (!invited || !(await checkCode(invited.id, input.code, ['join']))) throw fieldError('code', (await query(`select 1 from membership where agency_id = $1 and status = 'active' limit 1`, [found.agency_id])).length ? 'That code did not work. Ask your administrator for a new one.' : 'That code did not work. Ask SupportSync for a new one.');
   // Claimed first, in one statement: two clicks on the same link cannot both go through.

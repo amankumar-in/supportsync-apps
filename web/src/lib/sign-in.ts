@@ -14,7 +14,7 @@ export const places = async (): Promise<Place[]> => (await api<{ places: Place[]
 export const usePlaces = (): Place[] => useQuery({ queryKey: ['places'], queryFn: places, retry: false, staleTime: Infinity }).data ?? [];
 
 /** Every place this account opens, each by its own name, with what it still asks this sign-in for. */
-export interface Door { place: Place; agency_id?: string; name?: string; /** What the person is there. */ role?: string; /** SupportSync's own workspace. */ company?: boolean; asks: 'passkey' | 'second' | 'sso' | null }
+export interface Door { place: Place; agency_id?: string; name?: string; /** What the person is there. */ role?: string; asks: 'passkey' | 'second' | 'sso' | null }
 export const doors = () => api<{ who: { name: string; email: string }; doors: Door[] }>('/api/session/doors');
 const LAST = 'supportsync.lastDoor';
 /** Only the ID of the place, never whose it was. */

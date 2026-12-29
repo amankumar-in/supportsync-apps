@@ -32,6 +32,7 @@ registerDdl(
 export const OPERATOR_KEYS: Record<string, string> = {
   'sales.work': 'Manage the sales pipeline, tasks, and demo calendar',
   'sales.settings': 'Change sales stages, availability, email templates and assignment',
+  'console.view': 'Read agencies, the catalog and operations, and change nothing',
   'tenants.manage': 'Create agencies, change their details and status',
   'entitlements.edit': 'Change packages and what an agency holds',
   'flags.change': 'Change feature flags and kill switches',
@@ -50,15 +51,23 @@ export const OPERATOR_KEYS: Record<string, string> = {
 
 export interface Operator { user: SessionUser; role: string; title: string | null; keys: Set<string>; scopeAgencyId: string | null; /** The agency's written request or order that a change follows. */ reference?: string; ip: string; userAgent: string; can: (key: string) => boolean }
 
+/** With CONSOLE_HOST set, the console answers only the pages of its own address, never those of the agency app (CONS-001). */
+export function assertConsoleAddress(request: FastifyRequest): void {
+  const own = process.env.CONSOLE_HOST?.trim().toLowerCase(); if (!own) return;
+  const from = String(request.headers.origin ?? request.headers.referer ?? ''); const host = URL.canParse(from) ? new URL(from).host.toLowerCase() : '';
+  if (host !== own) throw notFound('Page');
+}
+/** Holds a permission about something else than our own sales. `console.view` is the one for somebody who only reads. */
+export const worksOnAgencies = (o: Pick<Operator, 'keys'>): boolean => [...o.keys].some((k) => !k.startsWith('sales.'));
+/** The pages of the console that are about the person who asks. Each of them answers with that person's own things only. */
+const EVERYBODY = new Set(['/api/console/me', '/api/console/confirm', '/api/console/today', '/api/console/today/count', '/api/console/today/seen', '/api/console/today/brief']);
+
 /** Signed-in SupportSync staff. Pass a key to require it; the refusal names the missing key in plain words. */
 export async function requireOperator(request: FastifyRequest, key?: string, options: { beforeTwoStep?: boolean } = {}): Promise<Operator> {
-  // With CONSOLE_HOST set, the console answers only the pages of its own address, never those of the agency app (CONS-001).
-  const own = process.env.CONSOLE_HOST?.trim().toLowerCase();
-  if (own) {
-    const from = String(request.headers.origin ?? request.headers.referer ?? ''); const host = URL.canParse(from) ? new URL(from).host.toLowerCase() : '';
-    if (host !== own) throw notFound('Page');
-  }
+  assertConsoleAddress(request);
   const operator = await across('sign-in', () => operatorOf(request, key));
+  // A page that names no permission is about agencies, health plans or the platform: it opens to whoever works on those, not to somebody whose only work is our own sales (or nothing yet).
+  if (!key && !worksOnAgencies(operator) && !EVERYBODY.has(request.routeOptions.url ?? '')) throw forbidden('Your Operator account does not open this page.');
   enterWay('console'); enterOperator();
   // Only the page that sets the second step up is answered without it.
   const lacks = options.beforeTwoStep ? null : await across('sign-in', () => secondStepLacks(operator.user.id, request.staff?.sessionId)); if (lacks) throw forbidden(lacks);
@@ -74,7 +83,32 @@ async function operatorOf(request: FastifyRequest, key?: string): Promise<Operat
   const keys = new Set(row.role === 'admin' ? Object.keys(OPERATOR_KEYS) : row.keys ?? []);
   const operator: Operator = { user, role: row.role, title: row.title, keys, scopeAgencyId: row.scope_agency_id, ...(referenceOf(request) ? { reference: referenceOf(request) } : {}), ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), can: (k) => keys.has(k) };
   if (key && !keys.has(key)) throw forbidden(`Your Operator account does not have this permission: ${OPERATOR_KEYS[key] ?? key}.`);
+  // Who is an Operator, and of what, concerns every agency.
+  if (key === 'operators.manage' && operator.scopeAgencyId) throw forbidden('Your Operator account is limited to one agency.');
   return operator;
+}
+
+export interface Access { role: string; keys: string[]; scope_agency_id: string | null; ends_on: string | null }
+/** What an Operator holds now, or null for somebody who is none. */
+export async function accessOf(userId: string): Promise<Access | null> {
+  const [row] = await query<Access>(`select a.role, coalesce(o.keys, '{}') as keys, o.scope_agency_id, o.ends_on::text from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.user_id = $1`, [userId]);
+  return row ?? null;
+}
+/**
+ * Nobody gives out access they do not have themselves. What somebody already holds may stay or be taken away, but reaching more agencies
+ * or lasting longer counts as giving all of it again. Precedents: Google Cloud IAM and AWS permission boundaries refuse the same.
+ */
+export function assertMayGive(by: Pick<Operator, 'role' | 'can'>, next: Access, had: Access | null): void {
+  if (by.role === 'admin') return;
+  if (next.role === 'admin') throw forbidden('Only an administrator can give administrator access.');
+  const wider = !had || Boolean(had.scope_agency_id && had.scope_agency_id !== next.scope_agency_id) || Boolean(had.ends_on && (!next.ends_on || next.ends_on > had.ends_on));
+  const lacks = next.keys.filter((k) => !by.can(k) && (wider || !had!.keys.includes(k)));
+  if (lacks.length) throw forbidden(`You can only give permissions that you have yourself. You do not have: ${lacks.map((k) => OPERATOR_KEYS[k] ?? k).join('; ')}.`);
+}
+/** A link that opens somebody's account is handed only to an Operator who holds everything that account opens in the console. */
+export async function assertMayOpen(by: Pick<Operator, 'role' | 'can'>, userId: string): Promise<void> {
+  const them = await accessOf(userId); if (!them || by.role === 'admin') return;
+  if (them.role === 'admin' || them.keys.some((k) => !by.can(k))) throw forbidden('This person has access in the console that you do not have. Ask an administrator to send the link.');
 }
 
 /** A contractor Operator scoped to one agency may only work on that agency. */

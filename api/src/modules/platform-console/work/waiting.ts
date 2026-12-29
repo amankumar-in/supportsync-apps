@@ -2,7 +2,7 @@
 // menu and the morning brief follow by themselves. Precedents: Linear's inbox (one list, one next step each) and Stripe's "Things to do" on its home page.
 import { logFailure } from '../../../lib/errors.js';
 import { addDays } from '../../../lib/agency-date.js';
-import type { Operator } from '../access.js';
+import { type Operator, worksOnAgencies } from '../access.js';
 
 /** `now`: this person has to act. `week`: due in the next seven days. `agency`: the agency has to act. `approval`: a second person has to decide. `later`: it has a date further away, such as a package that ends in two months. */
 export type WaitingGroup = 'now' | 'week' | 'agency' | 'approval' | 'later';
@@ -34,7 +34,7 @@ export async function waitingFor(o: Operator): Promise<{ items: Waiting[]; missi
   try { covers = await covered(o); } catch (e) { logFailure('Reading who covers for whom')(e); missing.push('Cover'); }
   const own = new Set([o.user.id, ...covers.map((c) => c.id)]);
   for (const [key, s] of sources) {
-    if (!mayAny(o, s.needs)) continue;
+    if (!mayAny(o, s.needs) || (!s.needs && !worksOnAgencies(o))) continue;
     try { items.push(...(await s.read(o)).filter((w) => !o.scopeAgencyId || w.agencyId === o.scopeAgencyId || w.personal).map((w) => ({ ...w, mine: w.ownerId ? own.has(w.ownerId) || w.mine === true : w.mine ?? true }))); }
     catch (e) { logFailure(`Reading what waits (${key})`)(e); missing.push(s.label ?? key.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase())); }
   }

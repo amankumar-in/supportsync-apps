@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { isCompanyAgency } from '../modules/platform-console/holdings.js';
 import { hasRole } from '../platform/by-role.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { typedKey } from '../lib/typed-key.js';
@@ -240,7 +241,7 @@ export async function setupRoutes(app: FastifyInstance) {
 
   // ----- Roles -----
   app.get('/api/setup/roles', async (request) => {
-    const ctx = await requireMember(request);
+    const ctx = await requireMember(request); if (isCompanyAgency(ctx.agency)) return { roles: [] }; // What a person may do in our own sales follows from their Operator account.
     const roles = (await query<{ id: string; key: string; name: string; based_on: string | null; retired: boolean }>(`select r.id, r.key, r.name, r.description, r.permissions, r.record_access, r.system, r.based_on, r.assigned_at is not null as assigned, r.retired_at is not null as retired,
       (select count(distinct x.user_id)::int from (select m.user_id from membership m where m.role_id = r.id and m.status = 'active' union all select s.user_id from staff_role s join membership m on m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active' where s.role_id = r.id) x) as people
       from role r where r.agency_id = $1 and (r.retired_at is null or $2) order by r.retired_at is not null, r.system desc, r.name`, [ctx.agency.id, (request.query as { retired?: string }).retired === '1' && ctx.can('setup.roles')]));

@@ -9,6 +9,7 @@ import { fromNow } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
 import { ApiError } from '../../lib/api';
+import { leaveFromSales } from '../../lib/sales-home';
 import { cal, errorText, useCalContext } from './api';
 import { Failed, Loading, Row, Section } from './settings/common';
 
@@ -56,7 +57,7 @@ export function OutsideCalendars() {
 
   const start = async (provider: string) => {
     if (provider === 'caldav') { setApple(true); return; }
-    try { const r = await cal<{ url: string }>('/api/calendar/connections/start', { json: { provider, redirect_uri: `${window.location.origin}/settings/accounts` } }); location.assign(r.url); }
+    try { const r = await cal<{ url: string }>('/api/calendar/connections/start', { json: { provider, redirect_uri: `${window.location.origin}/settings/accounts` } }); leaveFromSales(); location.assign(r.url); }
     catch (e) { void message.error(errorText(e)); }
   };
   const run = async (c: Connection, name: string, input: Record<string, unknown>, done: string) => {

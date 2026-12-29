@@ -12,7 +12,7 @@ import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
-import { heldPermissions } from '../platform-console/holdings.js';
+import { heldPermissions, isCompanyAgency } from '../platform-console/holdings.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { baaState } from '../workflow/destinations.js';
@@ -126,6 +126,8 @@ export async function callerFor(authorization: string | undefined, ip: string, u
   const secret = /^Bearer\s+(ssk_[\w-]{20,200})$/.exec(authorization ?? '')?.[1]; const none = () => refuse(401, 'unauthenticated', 'Send a valid API key in the Authorization header: Bearer ssk_…'); if (!secret) throw none();
   const [found] = await across('connected-app', () => query<{ secret_id: string; ends_at: Date | null; key: KeyRow; agency: AgencyRow }>(`select s.id as secret_id, s.ends_at, row_to_json(k) as key, row_to_json(a) as agency from api_secret s join api_key k on k.id = s.key_id join agency a on a.id = k.agency_id where s.hash = $1`, [hashOf(secret)]));
   if (!found || (found.ends_at && new Date(found.ends_at) <= now())) throw none(); const { key, agency } = found; enterAgency(agency.id, undefined, { role: 'API key', session: null });
+  // Our own sales has no way in for other systems.
+  if (isCompanyAgency(agency)) throw none();
   if (agency.status === 'closed' || agency.status === 'suspended') throw refuse(403, 'agency_closed', 'This agency’s access is not active.');
   if (key.state === 'waiting') throw refuse(403, 'key_waiting', 'This key waits for approval at the agency.'); if (key.state !== 'active') throw none();
   if (key.expires_on && String(key.expires_on).slice(0, 10) < dayIn(agency.timezone, now())) throw refuse(401, 'key_expired', 'This key has expired. The agency can give it a later date or make a new one.');

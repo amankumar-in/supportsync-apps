@@ -10,6 +10,7 @@
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. A table without rows has no heads: it is only its `emptyText`. Ant's own Table is not to be imported anywhere else (eslint.config.js).
 import { w } from '../lib/own-words';
+import { address } from '../lib/sales-home';
 import { Dropdown, Button, Skeleton, Table, type TableProps } from 'antd';
 import { createPortal } from 'react-dom';
 import type React from 'react';
@@ -52,7 +53,7 @@ export function useRowOpens<T>() {
     if (!opens || opens.when?.(record) === false) return {};
     const page = opens.to?.(record) ?? null;
     if (!page && !opens.run) return {};
-    const newTab = () => { if (page) window.open(page, '_blank', 'noopener'); };
+    const newTab = () => { if (page) window.open(address(page), '_blank', 'noopener'); };
     return {
       className: 'ss-opens',
       tabIndex: 0,

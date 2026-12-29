@@ -16,7 +16,8 @@ import { holidaysBetween } from '../../scheduling/events.js';
 import { pageSlots, publicBook } from '../../scheduling/booking.js';
 import type { Operator } from '../access.js';
 import { operatorCtx } from '../packs/sections.js';
-import { companyAgency, DEMO_PAGE_SLUG, joinCompany } from './company.js';
+import { companyAgency, DEMO_PAGE_SLUG } from './company.js';
+import { salesTeam } from './door.js';
 
 interface Page { id: string; name: string; slug: string; staff_ids: string[] | null; appointment_type_ids: string[] | null; window_days: number | null; min_notice_minutes: number | null; slot_increment: number | null; buffer_before_min: number | null; buffer_after_min: number | null; max_per_day: number | null; active: boolean | null }
 export interface Sales { company: Awaited<ReturnType<typeof companyAgency>> & object; page: Page; ctx: Ctx }
@@ -77,9 +78,10 @@ export const oneDemo = async (sales: Sales, id: string) => present(await demoRow
 
 // ---------- What can be done with a demo ----------
 
-/** Somebody who gives demos, or can: everyone with a place in the sales workspace. */
+/** Somebody who gives demos, or can: everyone who works in our sales today. */
 export async function people({ company }: Sales): Promise<Array<{ id: string; name: string; email: string }>> {
-  return query(`select u.id, u.name, u.email from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [company.id]);
+  const team = new Set(await salesTeam());
+  return (await query<{ id: string; name: string; email: string }>(`select u.id, u.name, u.email from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [company.id])).filter((p) => team.has(p.id));
 }
 async function assertHost(sales: Sales, staffId: string): Promise<void> {
   if (!(await people(sales)).some((p) => p.id === staffId)) throw badRequest('Choose someone from the sales team.');
@@ -184,12 +186,6 @@ export async function demoOpportunity(sales: Sales, id: string): Promise<string>
   return row.opportunity_id;
 }
 
-/** Lets somebody with the console into the sales workspace: with the sales settings as its administrator, else for organizations, contacts and sales. */
-export async function enterSales({ company }: Sales, operator: Operator): Promise<{ id: string }> {
-  const [has] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [company.id, operator.user.id]);
-  if (!has) await joinCompany(company.id, operator.user.id, operator.can('sales.settings') ? 'agency_admin' : 'outreach_marketing');
-  return { id: company.id };
-}
 
 // ---------- When demos can be booked ----------
 

@@ -21,7 +21,8 @@ import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purpo
 import { importsOf } from '../modules/imports/types.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
-import { holding } from '../modules/platform-console/holdings.js';
+import { holding, isCompanyAgency, NO_SALES_MODULE } from '../modules/platform-console/holdings.js';
+import { onlySales } from '../modules/platform-console/sales/door.js';
 import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
@@ -149,7 +150,7 @@ export async function platformRoutes(app: FastifyInstance) {
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
       query(`select id, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
-      queryAs('sign-in', `select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
+      queryAs('sign-in', `select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' and a.settings->'platform'->>'company' is distinct from 'true' order by a.name`, [ctx.user.id]),
     ]);
     // Who cannot be given members yet, so that a picker says it before a person is chosen. Only the fact, never what is missing.
     const enforced = clearanceRules(workforceSettings(ctx.agency)).on;
@@ -176,16 +177,16 @@ export async function platformRoutes(app: FastifyInstance) {
       ...(waiting ? { auditorWaiting: true } : {}),
       /** An outside auditor or our own support only reads: no screen offers them a step that changes. */
       ...(ctx.auditor || ctx.support ? { readsOnly: true } : {}),
-      permissions: waiting ? [] : [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...(ctx.auditor ? [] : ['feature.chat', 'feature.agency_pages']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
+      permissions: waiting ? [] : [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...(ctx.auditor ? [] : ['feature.chat', 'feature.agency_pages']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent' && !(isCompanyAgency(ctx.agency) && NO_SALES_MODULE.has(m.key))).map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: (waiting ? [] : objects).map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,
       /** Record types of features that the agency turned off: they leave the menu, their records stay. */
       off: [...objectsOff(ctx.agency), ...(await pagesOff(ctx)), ...(ctx.auditor || ctx.support ? CLOSED_TO_READERS : [])], formats: formatsOf(ctx),
       // An outside auditor gets the names that stand in the records, and no way to reach anybody.
-      people: waiting ? [] : ctx.auditor ? (people as Array<Record<string, unknown>>).map(({ id, name, title, credentials, status, role }) => ({ id, name, title, credentials, status, role })) : enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
+      people: waiting ? [] : isCompanyAgency(ctx.agency) ? await onlySales(people as Array<{ id: string }>) : ctx.auditor ? (people as Array<Record<string, unknown>>).map(({ id, name, title, credentials, status, role }) => ({ id, name, title, credentials, status, role })) : enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
       teams,
       /** For naming everybody of a role in a note. */
-      roles,
+      roles: isCompanyAgency(ctx.agency) ? [] : roles,
       /** SupportSync staff also get a way into the console. */
       platformOperator: (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
       serverTime: now().toISOString(),

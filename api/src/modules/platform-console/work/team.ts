@@ -29,7 +29,8 @@ export interface Role { key: string; name: string; keys: string[]; /** Holds eve
 const READY: Role[] = ([
   ['owner', 'Owner', KEYS], ['onboarding', 'Onboarding', ['tenants.manage', 'readiness.manage', 'packs.manage', 'imports.manage', 'support.request']], ['support', 'Support', ['support.request', 'operations.manage']],
   ['content_editor', 'Content editor', ['forms.map', 'packs.manage']], ['content_approver', 'Content approver', ['forms.approve']], ['compliance', 'Compliance', ['audit.view', 'golive.approve']], ['finance', 'Finance', ['entitlements.edit']],
-  ['engineer', 'Engineer', ['flags.change', 'operations.manage', 'imports.manage']], ['read_only', 'Read only', []],
+  ['engineer', 'Engineer', ['flags.change', 'operations.manage', 'imports.manage']], ['read_only', 'Read only', ['console.view']],
+  ['sales', 'Sales', ['sales.work']], ['sales_manager', 'Sales manager', ['sales.work', 'sales.settings']],
 ] as Array<[string, string, string[]]>).map(([key, name, keys]) => ({ key, name, keys, admin: key === 'owner', own: false }));
 export async function roles(): Promise<Role[]> { return [...READY, ...(await query<{ key: string; name: string; keys: string[] }>(`select key, name, keys from pc_operator_role order by lower(name)`)).map((r) => ({ ...r, keys: r.keys.filter((k) => k in OPERATOR_KEYS), admin: false, own: true }))]; }
 
