@@ -101,8 +101,8 @@ export function ClearanceRules() {
   };
   return (
     <Section title="Clearance to work with members" extra={<Status tone="warn">Not confirmed</Status>}>
-      <label className="l-top l-flex l-g8 l-mb8"><Switch checked={v.on} onChange={(on) => setDraft({ ...draft, on })} aria-label="Enforce clearance" /><span>Enforce clearance</span></label>
-      <Typography.Paragraph type="secondary">Staff who are not cleared cannot be assigned members or open member records.</Typography.Paragraph>
+      <label className="l-mid l-flex l-g8 l-mb8"><Switch checked={v.on} onChange={(on) => setDraft({ ...draft, on })} aria-label="Enforce clearance" /><span>Enforce clearance</span></label>
+      <Typography.Paragraph type="secondary">Staff who are not cleared cannot be assigned members or open member records. The roles and requirements here are a starting list: check them against your contracts.</Typography.Paragraph>
       <Typography.Text strong>Roles that need clearance</Typography.Text>
       <Checkbox.Group className="wf-clear-roles" value={v.roles} onChange={(roles) => setDraft({ ...draft, roles: roles as string[] })} options={v.roleChoices.map((r) => ({ value: r.key, label: r.name }))} />
       <ul className="wf-clear">

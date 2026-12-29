@@ -51,13 +51,13 @@ export function VisitQueue() {
     <div className="cal-side">
       <h2 className="cal-side-title">{NAME}</h2>
       <div className="ss-list-toolbar cal-side-tools">
-        <States options={[{ value: 'today', label: 'Today', count: mine.length }, { value: 'finish', label: 'Incomplete', count: finish.data?.sessions.length }, { value: 'past', label: 'All sessions' }]} value={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} />
+        <States options={[{ value: 'today', label: 'Today', count: mine.length }, { value: 'finish', label: 'Incomplete', count: finish.data?.sessions.length }, { value: 'past', label: 'Past' }]} value={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} />
         {tab === 'today' && (q.data?.visits ?? []).some((v) => !v.mine) && <Narrow label="Staff" value={scope} onChange={setScope} options={[{ value: 'mine', label: 'My visits' }, { value: 'all', label: 'All staff' }]} />}
         <span className="ss-toolbar-spacer" />
         {menu.length > 0 && <MoreActions items={menu} />}
         {can('note.create') && !(meta.off ?? []).includes('/dictations') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/notes?tab=dictations')}>Dictations</Button>}
       </div>
-      {tab === 'today' ? <Today scope={scope} pending={q.isPending} error={q.error} retry={() => void q.refetch()} visits={q.data?.visits ?? []} now={q.data ? new Date(q.data.now).getTime() : 0} /> : <SessionList key={tab} finish={tab === 'finish'} />}
+      {tab === 'today' ? <Today scope={scope} pending={q.isPending} error={q.error} retry={() => void q.refetch()} visits={q.data?.visits ?? []} now={q.data ? new Date(q.data.now).getTime() : 0} /> : <SessionList key={tab} finish={tab === 'finish'} away={tab === 'past'} />}
       {link && <MyLink url={room.data?.url ?? ''} onClose={() => setLink(false)} onNew={() => void room.refetch()} />}
     </div>
   );

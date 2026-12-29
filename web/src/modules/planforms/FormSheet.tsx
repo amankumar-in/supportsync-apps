@@ -163,8 +163,8 @@ export function FormList({ v, w, only, from: signed, open: lines, waits, go }: {
   };
   const openRow = (l: OpenLine) => {
     const focus = l.key === 'focus'; const title = focus ? 'Suggested by the assessment' : l.title; const said = focus ? v.controls.filter((c) => l.of.includes(c.key)).map((c) => population(c.label)).join(', ') : l.said;
-    return <div key={l.key} data-control={l.control} className={`pf-row is-open${w.focus && l.of.includes(w.focus) ? ' is-focus' : ''}`}><span className="pf-label">{title}</span><div className="pf-value"><div><Status tone="warn">{l.word ?? l.state}</Status>{said && <small>{said}</small>}</div>
-      {l.state === 'Missing' ? l.fix && w.editable && <Link to={checkAddress(l.fix.path)}><Button type="link" size="small" aria-label={l.said ? undefined : `Add ${title.toLowerCase()}`}>{l.said ? l.fix.label : 'Add'}</Button></Link> : <Button type="link" size="small" aria-label={`${l.state === 'To confirm' ? 'Review' : 'Answer'} ${l.title}`} onClick={() => go(l.key)}>{l.state === 'To confirm' ? 'Review' : 'Answer'}</Button>}</div></div>;
+    return <div key={l.key} data-control={l.control} className={`pf-row is-open${w.focus && l.of.includes(w.focus) ? ' is-focus' : ''}`}><span className="pf-label">{title}</span><div className="pf-value"><div><Status tone="warn">{l.state}</Status>{said && l.state !== 'Missing' && <small>{said}</small>}</div>
+      {l.state === 'Missing' ? l.fix && w.editable && <Link to={checkAddress(l.fix.path)}><Button type="link" size="small" aria-label={l.said ? `Review: ${l.fix.label}` : `Add ${title.toLowerCase()}`}>{l.said ? 'Review' : 'Add'}</Button></Link> : <Button type="link" size="small" aria-label={`${l.state === 'To confirm' ? 'Review' : 'Answer'} ${l.title}`} onClick={() => go(l.key)}>{l.state === 'To confirm' ? 'Review' : 'Answer'}</Button>}</div>{said && l.state === 'Missing' && <small className="pf-reason">{said}</small>}</div>;
   };
   return (
     <div className="pf-list">
@@ -177,7 +177,7 @@ export function FormList({ v, w, only, from: signed, open: lines, waits, go }: {
         const answers = rest.filter((g) => !idle.includes(g)); const { missing, asks } = placed(p); const topic = phone && p.section && !only ? topics.get(p.key) : null; const focus = p.lines.find((l) => l.key === 'focus');
         const title = p.section || `Page ${p.page}`; const { open, blank, none } = stand(p); const shown = !phone || unfolded.has(p.key); const mark = open ? <Status tone="warn">{open} open</Status> : null;
         return <Fragment key={p.key}>{topic && <h3 className="pf-topic">{topic}</h3>}<section className={`pf-part${shown ? ' is-shown' : ''}`} aria-label={title}>
-          {phone ? <h3><button type="button" aria-expanded={shown} onClick={() => setUnfolded((was) => { const next = new Set(was); if (!next.delete(p.key)) next.add(p.key); return next; })}><span>{title}</span>{mark ?? (blank ? <small>{blank} blank</small> : none ? <small>Nothing entered</small> : <Icon name="check" size={16} label="Answered" />)}<Icon name={shown ? 'up' : 'down'} size={16} /></button></h3>
+          {phone ? <h3><button type="button" aria-expanded={shown} onClick={() => setUnfolded((was) => { const next = new Set(was); if (!next.delete(p.key)) next.add(p.key); return next; })}><span>{title}</span>{mark ?? (blank ? <small>{blank} left blank</small> : none ? <small>Nothing entered</small> : <Icon name="check" size={16} label="Answered" />)}<Icon name={shown ? 'up' : 'down'} size={16} /></button></h3>
             : <header><h3>{title} {mark}</h3>{p.section && (p.first || p.pages.length > 1) && <span>{p.pages.length > 1 ? `Pages ${p.pages.join(', ')}` : `Page ${p.page}`}</span>}</header>}
           {shown && <>
           {(facts.length > 0 || missing.size > 0) && <p className="pf-from">{from ?? 'From the record'}</p>}

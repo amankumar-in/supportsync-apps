@@ -39,15 +39,15 @@ export function Onboarding() {
   const [params] = useSearchParams(); const tab = params.get('tab') === 'templates' && can('staff_checklist_template.view') ? 'templates' : 'runs';
   const start = <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>Start checklist</Button>;
   return (
-    <PeopleFrame actions={manage && !(tab === 'runs' && runs.data?.runs.length === 0) ? start : undefined}>
-      <Loading query={runs}>
+    <PeopleFrame bare actions={manage && !(tab === 'runs' && runs.data?.runs.length === 0) ? start : undefined}>
+      {can('staff_checklist_template.view') && <States value={tab} onChange={refresh} options={[{ value: 'runs', label: 'Checklists' }, { value: 'templates', label: 'Templates' }]} />}
+      <section className="pg-sheet"><Loading query={runs}>
         {(d) => (
           <>
-            {can('staff_checklist_template.view') && <div className="ss-list-toolbar"><States value={tab} onChange={refresh} options={[{ value: 'runs', label: 'Checklists' }, { value: 'templates', label: 'Templates' }]} /></div>}
             {tab === 'templates' ? <Templates /> : d.runs.length ? <RunsTable runs={d.runs} /> : <Nothing sign="list" title="No checklists" action={manage && start}>A checklist gives each step of somebody joining or leaving to the person who does it, with its date.</Nothing>}
           </>
         )}
-      </Loading>
+      </Loading></section>
       {starting && <StartDialog onClose={() => setStarting(false)} onDone={refresh} />}
     </PeopleFrame>
   );

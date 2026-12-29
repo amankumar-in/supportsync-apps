@@ -129,7 +129,7 @@ export async function followUpAfterOutcome(ctx: Ctx, visit: VisitRow, outcome: O
   await createRecord(ctx, 'task', { subject: `Reschedule video visit: ${OUTCOMES[outcome].toLowerCase()}`, member_id: visit.member_id, episode_id: visit.episode_id ?? null, assignee_id: visit.host_id ?? ctx.user.id, due_date: due, priority: 'normal', status: 'open', source_key: key, description: `Video visit outcome: ${OUTCOMES[outcome]}. Contact the member and book a new time.` }, { system: true });
 }
 
-export interface HistoryFilter { memberId?: string | null; staffId?: string | null; from?: string | null; to?: string | null; outcome?: string | null; q?: string | null; noteStatus?: 'none' | 'draft' | 'signed' | null; /** Only the person's own ended sessions that still need an outcome or a signed note. */ toFinish?: boolean }
+export interface HistoryFilter { memberId?: string | null; staffId?: string | null; from?: string | null; to?: string | null; outcome?: string | null; q?: string | null; noteStatus?: 'none' | 'draft' | 'signed' | null; /** Only the person's own ended sessions that still need an outcome or a signed note. */ toFinish?: boolean; /** Video and phone sessions only. */ away?: boolean }
 
 /** Every video session the person may see, newest first, with its outcome, length and note. */
 export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
@@ -138,6 +138,7 @@ export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
   const where = ['v.agency_id = $1', `(v.started_at is not null or v.outcome is not null or v.status <> 'not_started')`]; const params: unknown[] = [ctx.agency.id];
   const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace(/\?/g, `$${params.length}`)); };
   if (filter.memberId) add('v.member_id = ?', filter.memberId);
+  if (filter.away) where.push(`coalesce(v.place, 'video') <> 'in_person'`);
   if (filter.staffId) add('(v.host_id = ? or e.staff_id = ?)', filter.staffId);
   if (filter.from) { params.push(ctx.agency.timezone, filter.from); where.push(`(coalesce(v.started_at, e.start_at) at time zone $${params.length - 1})::date >= $${params.length}::date`); };
   if (filter.to) { params.push(ctx.agency.timezone, filter.to); where.push(`(coalesce(v.started_at, e.start_at) at time zone $${params.length - 1})::date <= $${params.length}::date`); }

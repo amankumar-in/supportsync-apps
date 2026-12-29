@@ -59,21 +59,28 @@ function Inputs({ v, w, o }: { v: PlanFormView; w: Writing; o: OpenBox }) {
   if (rows.size === 1 && lines.length === 1) return <BoxInput v={v} w={w} g={lines[0]!} id={`left-${lines[0]![0]!.key.replace(/\W+/g, '-')}`} label={titleOf(v, o)} />;
   // Many things with the same few boxes each are a table: what the boxes mean stands once over them.
   const heads = [...rows.values()].map((groups) => groups.map((g) => (g.length === 1 && g[0]!.type === 'check' ? clean(g[0]!.label) : '?')).join('|')); const [head] = heads;
-  if (rows.size > 5 && !head!.includes('?') && head!.includes('|') && heads.every((h) => h === head)) return <div className="pf-left-lines is-two is-table">{[0, 1].map((n) => <div key={n} className="is-head" aria-hidden><span /><div>{head!.split('|').map((h) => <span key={h}>{h}</span>)}</div></div>)}{[...rows].map(([name, groups]) => <div key={name}><span>{name}</span><div>{groups.map(([c]) => <Checkbox key={c!.key} aria-label={`${name}: ${clean(c!.label)}`} checked={w.checks[c!.name] === c!.on} onChange={(e) => w.tick(c!.name, e.target.checked ? c!.on ?? '' : '')} />)}</div></div>)}</div>;
-  return <div className={rows.size > 5 && [...rows.values()].every((groups) => groups.every((g) => g[0]!.type === 'check')) ? 'pf-left-lines is-two' : 'pf-left-lines'}>{[...rows].map(([name, groups]) => <div key={name}><span>{name}</span><div>{groups.map((g) => (g.length > 1
+  if (rows.size > 5 && !head!.includes('?') && head!.includes('|') && heads.every((h) => h === head)) return <div className="pf-left-lines is-table"><div className="is-head" aria-hidden><span /><div>{head!.split('|').map((h) => <span key={h}>{h}</span>)}</div></div>{[...rows].map(([name, groups]) => <div key={name}><span>{name}</span><div>{groups.map(([c]) => <Checkbox key={c!.key} aria-label={`${name}: ${clean(c!.label)}`} checked={w.checks[c!.name] === c!.on} onChange={(e) => w.tick(c!.name, e.target.checked ? c!.on ?? '' : '')} />)}</div></div>)}</div>;
+  return <div className="pf-left-lines">{[...rows].map(([name, groups]) => <div key={name}><span>{name}</span><div>{groups.map((g) => (g.length > 1
     ? <Choose key={g[0]!.key} label={name} value={g.find((x) => w.checks[x.name] === x.on)?.key ?? null} onChange={(key) => { const x = g.find((c) => c.key === key); if (x) w.tick(x.name, x.on ?? ''); }} options={g.map((x) => ({ value: x.key, label: clean(x.label) }))} />
     : g[0]!.type === 'check' ? <Checkbox key={g[0]!.key} aria-label={`${name}: ${clean(g[0]!.label)}`} checked={w.checks[g[0]!.name] === g[0]!.on} onChange={(e) => w.tick(g[0]!.name, e.target.checked ? g[0]!.on ?? '' : '')}>{clean(g[0]!.label)}</Checkbox>
       : <BoxInput key={g[0]!.key} v={v} w={w} g={g} id={`left-${g[0]!.key.replace(/\W+/g, '-')}`} label={name} />))}</div></div>)}</div>;
 }
 
-/** The question at the left; what is known, what to press and the way to leave it, in this order, at the right. Only a long list of boxes takes the whole width under both. */
-function Line({ id, title, at, said, state, input, act, children }: { id: string; title: string; /** Where it stands on the form. */ at?: ReactNode; said?: ReactNode; state?: string | null; input?: ReactNode; act?: ReactNode; children?: ReactNode }) {
+/** The question at the left; what is known, what to press and the way to leave it, in this order, at the right. */
+function Line({ id, title, at, said, state, input, act }: { id: string; title: string; /** Where it stands on the form. */ at?: ReactNode; said?: ReactNode; state?: string | null; input?: ReactNode; act?: ReactNode }) {
   const does = (state || act) && <div className="pf-left-do">{state && <span className="pf-left-state"><Icon name="check" size={16} />{state}</span>}{act}</div>;
-  return <li className="pf-left" data-item={id}><div className="pf-left-words"><b>{title}</b>{at}</div><div className="pf-left-answer">{said && <p>{said}</p>}{input}{!children && does}</div>{children && <div className="pf-left-boxes">{children}{does}</div>}</li>;
+  return <li className="pf-left" data-item={id}><div className="pf-left-words"><b>{title}</b>{at}</div><div className="pf-left-answer">{said && <p>{said}</p>}{input}{does}</div></li>;
 }
 
 /** The first names of a long list, and how many more there are. */
 const someOf = (names: string[]) => { const all = [...new Set(names)]; return all.length > 4 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more.` : `${all.join(', ')}.`; };
+
+/** What is already answered of the things that stand under one heading with the open ones: “Already answered: Nebulizer (Use).” */
+const inFrom = (v: PlanFormView, w: Writing, o: OpenBox) => {
+  const lines = linesOf(v, o); const part = lines[0]?.[0]?.section; const open = new Set(o.boxes);
+  const given = part ? v.controls.filter((c) => c.type === 'check' && c.section === part && c.asks && clean(c.asks) !== clean(part) && w.checks[c.name] === c.on && !open.has(`${c.name}|${c.on}`)).map((c) => `${clean(c.asks!)} (${clean(c.label)})`) : [];
+  return given.length ? `Already answered: ${someOf(given)}` : 'Partly answered in the assessment.';
+};
 
 /** What was there keeps its place, what is new stands after it. */
 const merge = <T,>(was: T[], now: T[], key: (x: T) => string) => [...was.map((x) => now.find((y) => key(y) === key(x)) ?? x), ...now.filter((x) => !was.some((y) => key(y) === key(x)))];
@@ -117,14 +124,14 @@ export function ToFinish({ v, w, goTo, answered: done, questions, see, gaps, sta
             input={<div className="pf-left-checks is-one">{[...labels].map(([box, c]) => <Checkbox key={box} disabled={!w.editable} checked={w.checks[c.name] === c.on} onChange={(e) => w.tick(c.name, e.target.checked ? c.on ?? '' : '')}><b>{population(c.label)}</b><small>{said.get(box)!.join('. ')}</small></Checkbox>)}</div>} />;
         }
         const o = a.open[0]!; const lines = linesOf(v, o); const long = lines.length > 5; const shown = w.editable && (!long || unfolded[a.key]); const at = b.open.find((x) => x.key === o.key) ?? o; const last = [...new Set(lines.map((g) => g[0]!.name))]; const given = last.filter((n) => w.checks[n]).length;
-        return <Line key={a.key} id={a.key} title={a.title} at={page(at.control, at.page)} said={o.said ? <><span>In the assessment: {o.said}</span>{o.why && <small>{o.why}</small>}</> : <small>{o.part ? shown && long ? 'Partly answered in the assessment. These are still open.' : `Partly answered in the assessment. Still open: ${someOf(lines.map((g) => clean(g[0]!.asks ?? '') || clean(g[0]!.label)))}` : 'Not answered in the assessment'}</small>} state={waiting(o.key) ? null : some ? 'Answered' : 'Left unanswered'} input={shown && !long && <Inputs v={v} w={w} o={o} />}
-          act={w.editable && <>{long && !shown && <Button onClick={() => setUnfolded({ ...unfolded, [a.key]: true })}>Answer</Button>}{waiting(o.key) && <Button className="pf-later" onClick={() => leave(a.open)}>{given ? 'Leave the rest unanswered' : 'Leave unanswered'}</Button>}</>}>{shown && long && <Inputs v={v} w={w} o={o} />}</Line>;
+        return <Line key={a.key} id={a.key} title={a.title} at={page(at.control, at.page)} said={o.said ? <><span>In the assessment: {o.said}</span>{o.why && <small>{o.why}</small>}</> : <small>{o.part ? shown && long ? `${inFrom(v, w, o)} These are still open.` : `${inFrom(v, w, o)} Still open: ${someOf(lines.map((g) => clean(g[0]!.asks ?? '') || clean(g[0]!.label)))}` : 'Not answered in the assessment'}</small>} state={waiting(o.key) ? null : some ? 'Answered' : 'Left unanswered'} input={shown && <Inputs v={v} w={w} o={o} />}
+          act={w.editable && <>{long && !shown && <Button onClick={() => setUnfolded({ ...unfolded, [a.key]: true })}>Answer</Button>}{waiting(o.key) && <Button className="pf-later" onClick={() => leave(a.open)}>{given ? 'Leave the rest unanswered' : 'Leave unanswered'}</Button>}</>} />;
       })}</ul></section>}
       {closed && <section data-part="restricted"><h3>{closed.title} {still.length > 0 && <span className="pg-count">{still.length} left</span>}</h3>
         <p className="pf-left-intro">{enter ? 'Enter what the member told you or what another record says. These are the plan’s own words.' : 'You can’t see these answers in the assessment. A colleague with access can open this form and choose “Update from assessment”, or you can enter them yourself.'}</p>
         {enter && <ul className="l-list">{closed.open.map((o) => {
-          const lines = linesOf(v, o); const several = lines.length > 1 && lines.every((g) => g.length === 1 && g[0]!.type === 'check'); const long = lines.length > 5; const shown = w.editable && <Inputs v={v} w={w} o={o} />;
-          return <Line key={o.key} id={`restricted:${o.key}`} title={titleOf(v, o)} at={page(o.control, o.page)} said={several && <small>Check all that apply</small>} input={!long && shown} state={waiting(o.key) ? null : answered(o) ? 'Answered' : 'Left unanswered'}>{long && shown}</Line>;
+          const lines = linesOf(v, o); const several = lines.length > 1 && lines.every((g) => g.length === 1 && g[0]!.type === 'check'); const shown = w.editable && <Inputs v={v} w={w} o={o} />;
+          return <Line key={o.key} id={`restricted:${o.key}`} title={titleOf(v, o)} at={page(o.control, o.page)} said={several && <small>Check all that apply</small>} input={shown} state={waiting(o.key) ? null : answered(o) ? 'Answered' : 'Left unanswered'} />;
         })}</ul>}
         {w.editable && still.length > 0 && <div className="pf-left-do pf-left-all">{!enter && <Button onClick={() => setUnfolded({ ...unfolded, restricted: true })}>Enter answers</Button>}<Button className="pf-later" onClick={() => leave(closed.open)}>{still.length < closed.open.length ? 'Leave the rest unanswered' : still.length > 1 ? `Leave all ${still.length} unanswered` : 'Leave unanswered'}</Button></div>}
       </section>}

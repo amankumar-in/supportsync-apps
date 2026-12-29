@@ -43,7 +43,7 @@ function Settings() {
   const a = q.data; const p: PartProps = { a, save }; const r = { rules: rules.data, reload: () => void rules.refetch() };
   // Somebody who may only stop recording or decide about sensitive records sees that part.
   const tabs = [...(edit ? [{ key: 'visits', label: 'Visits', children: <Visits {...p} /> }, { key: 'members', label: 'Member experience', children: <ForMembers {...p} /> }, { key: 'checks', label: 'Identity and consent', children: <Checks {...p} /> }] : []), { key: 'recording', label: 'Recording', children: <RecordingRules {...r} {...p} /> }, { key: 'services', label: 'Services', children: <Services {...r} {...p} /> }];
-  return <Page>{head}<Tabs activeKey={tabs.some((t) => t.key === tab) ? tab : tabs[0]!.key} destroyOnHidden onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} /></Page>;
+  return <Page cards sheet>{head}<Tabs activeKey={tabs.some((t) => t.key === tab) ? tab : tabs[0]!.key} destroyOnHidden onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} /></Page>;
 }
 
 function Visits({ a, save }: PartProps) {

@@ -533,7 +533,7 @@ function Calendar() {
             </Popover>
           </div>
         )}
-        {fixed && !searchOpen && <span className="cal-title cal-title-fixed">{title}</span>}
+        {fixed && !searchOpen && !(side === 'visits' && search.get('tab')) && <span className="cal-title cal-title-fixed">{title}</span>}
         <span className="ss-toolbar-spacer" />
         {(events.isFetching || hours.isFetching) && events.data && !phone && <span className="cal-syncing" aria-live="polite">Updating…</span>}
         {otherZone && !phone && (

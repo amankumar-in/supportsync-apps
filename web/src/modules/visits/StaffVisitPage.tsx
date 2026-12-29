@@ -6,7 +6,7 @@ import { App, Button, Skeleton } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError, isMissing } from '../../lib/api';
-import { agencyToday, formatClock, formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { agencyToday, formatClock, formatDate, formatDateTime } from '../../lib/format';
 import { useSize } from '../../ui/size';
 import { CallNumber } from './CallNumber';
 import { useMeta } from '../../lib/meta';
@@ -61,8 +61,8 @@ function Visit({ id }: { id: string }) {
 
   const closed = useQuery({ queryKey: ['visit-restricted', id], queryFn: () => act<{ record_id: string | null }>('find_restricted_visit', { visit_id: id }), enabled: isMissing(q.error), retry: false });
 
-  if (q.isPending || closed.isLoading) return <Page><Skeleton active /></Page>;
-  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Video and phone visits' }} other={page} /> : page; }
+  if (q.isPending || closed.isLoading) return <Page cards parts className="vv-visit"><Skeleton active /></Page>;
+  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page cards parts className="vv-visit"><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Video and phone visits' }} other={page} /> : page; }
 
   const tools: Tools = { v, set, refresh, run, busy }; const video = v.place === 'video';
   const enter = async (later: boolean) => { setSeat(await takeSeat(id, later)); refresh(); };
@@ -136,12 +136,12 @@ function Visit({ id }: { id: string }) {
   const hold = v.member?.safetyHold ? <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <Link to={`/o/member/${v.member.id}?group=record`}>Safety instructions</Link> }]} /> : null;
   const eventKey = v.appointment.occurrence ? `${v.appointment.id}_${v.appointment.occurrence}` : v.appointment.id;
   // A check-in that still runs after the visit ended stays in sight with its check out: at the expected time somebody is alerted.
-  if (ended) return <Page>{head}{here && <SafetyCheckIn eventId={eventKey} offer={false} />}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
+  if (ended) return <Page cards parts className="vv-visit">{head}{here && <SafetyCheckIn eventId={eventKey} offer={false} />}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
   const waiting = v.seats.filter((s) => s.state === 'waiting'); const live = v.status === 'open';
   return (
-    <Page>{head}{hold}
+    <Page cards parts className="vv-visit">{head}{hold}
       <Columns side={side}>
-        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
+        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} ${video ? 'has not joined' : 'has not arrived'}`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call logged')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>Scheduled for {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
         {video ? <Section title="Camera and audio"><Precall quiet backgrounds={v.settings.backgrounds} media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} first={here ? <>{v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}{v.member && <VisitToday visitId={v.id} memberId={v.member.id} />}</> : undefined} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
@@ -158,10 +158,12 @@ function Visit({ id }: { id: string }) {
 
 /** Before a visit in person: where it is and how to reach the member. The address is the appointment's, else the home on file, never a confidential one. */
 function Where({ v, open }: { v: VisitView; open: number }) {
-  const m = v.member; const w = v.appointment.where; const home = v.appointment.kind === 'home visit' && m?.homeOnFile ? [m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ') : null;
+  const m = v.member; const w = v.appointment.where; const atHome = v.appointment.kind === 'home visit';
+  // Only a home visit is held at the member's address: an office visit never says that theirs is missing.
+  const home = atHome && m?.homeOnFile ? [m.homeOnFile.place, m.homeOnFile.state].filter(Boolean).join(', ') : null;
   return (
     <Section title="Where">
-      <Facts items={[['Address', w?.address ?? home ?? 'Not on file'], w?.notes && ['Location notes', w.notes], m && ['Number to call', <CallNumber key="c" v={v} />], m && ['Language', <MemberLanguage key="l" v={v} />], ...(m?.emergencyContacts ?? []).map((c): [string, string] => ['Emergency contact', [c.name, c.relationship, c.phone && formatPhone(c.phone)].filter(Boolean).join(', ')]), open > 0 && ['Visit checks', `${open} open, confirm ${open === 1 ? 'it' : 'them'} during the visit`]]} />
+      <Facts items={[atHome ? ['Address', w?.address ?? home ?? 'Not on file'] : ['Place', w?.address ?? (v.appointment.kind === 'office visit' ? 'Office, no room on the appointment' : 'Not set on the appointment')], w?.notes && ['Location notes', w.notes], m && ['Number to call', <CallNumber key="c" v={v} />], open > 0 && ['Visit checks', `${open} open, confirm ${open === 1 ? 'it' : 'them'} during the visit`]]} />
     </Section>
   );
 }

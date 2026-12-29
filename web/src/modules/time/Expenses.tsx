@@ -37,10 +37,8 @@ export function Expenses() {
   useEffect(() => { if (asks) { setEdit('new'); keep({ new: null }); } });
   return (
     <>
-      <div className="ss-list-toolbar">
-        <States value={state} options={states} go={(x) => keep({ state: x === 'mine' ? null : x })} />
-      </div>
-      {state === 'export' ? <Exports /> : <Loading query={q}>{(d) => (state === 'approve' ? <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> : state === 'team' ? <List rows={d.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> : <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />)}</Loading>}
+      <States value={state} options={states} go={(x) => keep({ state: x === 'mine' ? null : x })} />
+      <section className="pg-sheet">{state === 'export' ? <Exports /> : <Loading query={q}>{(d) => (state === 'approve' ? <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> : state === 'team' ? <List rows={d.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> : <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />)}</Loading>}</section>
       {edit && v && <ExpenseForm view={v} expense={edit === 'new' ? null : edit} trip={trip} onClose={close} />}
       {shown && v && !edit && <Detail view={v} expense={shown} onClose={() => setShow(null)} onEdit={() => { setShow(null); setEdit(shown); }} />}
     </>
