@@ -29,7 +29,7 @@ function Text({ words, at, value, label, rows = 1, hint, disabled }: { words: Wo
 function Ask({ label, goal, field, children }: { label: string; goal?: GoalRow; field?: SuggestField; children: ReactNode }) {
   const t = useTools(); const mark = goal && field ? `plan=${t.view.plan.id};goal=${goal.id};field=${field}` : undefined;
   return <div data-ask={mark}>
-    <div className="l-flex l-mid l-between l-g8 ss-gap-bottom"><p className="cl-ff-label l-m0">{label}</p>{goal && field && <SuggestButton goal={goal.id} field={field} name={`Suggest: ${label}`} />}</div>
+    <div className="l-flex l-mid l-between l-g8 ss-gap-bottom"><p className="cl-ff-label l-m0">{label}</p>{goal && field && <SuggestButton small goal={goal.id} field={field} name={`Suggest: ${label}`} />}</div>
     {children}
     {goal && field && <Waiting goal={goal} field={field} />}
   </div>;
@@ -100,7 +100,6 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
       {/* The heading above says which goal this is. */}
       <div data-ask={`plan=${t.view.plan.id};goal=${goal.id};field=goal`}>
         <Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} rows={2} disabled={!t.edit} />
-        <div className="l-flex l-end"><SuggestButton goal={goal.id} field="goal" name="Suggest: Goal" /></div>
         <Waiting goal={goal} field="goal" />
       </div>
       {levels.need.shown && <Ask label="Reason" goal={goal} field="reason"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'problem')} value={goal.problem ?? ''} label="Reason" rows={2} disabled={!t.edit} /></Ask>}

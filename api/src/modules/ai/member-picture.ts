@@ -18,7 +18,7 @@ const SOURCES: Source[] = [
   { kind: 'note', object: 'note', name: 'Note', fields: ['type', 'contact_method', 'narrative', 'member_response', 'plan', 'next_steps', 'content'], date: ['service_date'], most: 15, path: (r) => `/notes/${r.id}` },
   { kind: 'contact', object: 'outreach_attempt', name: 'Contact', fields: ['method', 'outcome', 'took_place', 'comment', 'next_attempt_on'], date: ['attempted_at'], most: 12 },
   { kind: 'task', object: 'task', name: 'Task due', fields: ['subject', 'status', 'due_date', 'outcome', 'description'], date: ['due_date', 'created_at'], most: 30, path: (r) => `/tasks?task=${r.id}` },
-  { kind: 'visit', object: 'calendar_event', name: 'Visit', fields: ['title', 'status', 'cancel_reason', 'no_show_reason', 'transportation_needed', 'interpreter_needed'], date: ['start_at', 'start_date'], most: 20 },
+  { kind: 'visit', object: 'calendar_event', name: 'Visit', fields: ['title', 'status', 'cancel_reason', 'no_show_reason', 'transportation_needed', 'interpreter_needed'], date: ['start_at', 'start_date'], most: 20, path: (r) => `/calendar?event=${r.id}` },
   { kind: 'referral', object: 'referral_out', name: 'Referral', fields: ['service', 'organization_name', 'reason', 'status', 'loop_status', 'follow_up_date', 'outcome', 'outcome_notes'], date: ['sent_on', 'created_at'], most: 15, path: (r) => `/o/referral_out/${r.id}` },
   { kind: 'need', object: 'identified_need', name: 'Need', fields: ['domain', 'detail', 'status', 'dismiss_reason'], date: ['found_on'], most: 20 },
   { kind: 'diagnosis', object: 'diagnosis', name: 'Diagnosis', fields: ['code', 'description', 'status'], date: ['diagnosed_on', 'onset_date'], most: 25 },

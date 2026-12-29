@@ -7,3 +7,16 @@
 .sg-why { font-size: var(--ss-text-small); }
 .sg-from { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .sg-from li { display: flex; flex-wrap: wrap; column-gap: var(--ss-8); }
+/* Taking a suggestion is the card's act, so it looks like a button (the shared rule draws other buttons of a page as words) without being a second solid one. */
+:root:root .sg .ant-btn.ant-btn-default.sg-use:not(:disabled) { border-color: var(--ss-coral-fill); background: var(--ss-surface-raised); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); } /* own: the act of a suggestion card, an outlined button without a second solid one */
+:root:root .sg .ant-btn.ant-btn-default.sg-use:not(:disabled):hover { background: var(--ss-coral-soft); } /* own: the act of a suggestion card, an outlined button without a second solid one */
+.sg-part { display: grid; gap: var(--ss-4); }
+.sg-part > span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.sg-action { display: flex; flex-wrap: wrap; align-items: start; gap: var(--ss-8); }
+.sg-action > :first-child { flex: 1 1 260px; }
+.sg-action > .ant-select { flex: 0 0 180px; }
+.pl-write > p :is(.ant-btn.sg-use) { flex: none; }
+:root:root .pl-write > p .ant-btn.ant-btn-default.sg-use { border-color: var(--ss-coral-fill); background: var(--ss-coral-tint); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); } /* own: the act of a suggestion card, an outlined button without a second solid one */
+:root:root .sg .ant-input { border-color: var(--ss-edge); background: var(--ss-surface-raised); } /* own: a place to type is white with a line, also on the tinted card and inside a sheet that draws it gray */
+/* The button for the whole plan stands among the topics and takes a second line where the column is narrow. */
+.iv-topics li > .ant-btn { height: auto; max-width: 100%; white-space: normal; text-align: start; } /* own: a sentence in a narrow column */

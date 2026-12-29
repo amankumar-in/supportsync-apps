@@ -13,10 +13,10 @@ import '../../../styles/interview.css';
 export interface Topic { key: string; label: string; title: string; missing: number; full?: boolean }
 /** Where each line of what is missing is put right. */
 export const topicOf = (view: PlanView, words: string) => { const goal = goalNamed(view, words); return goal ? `goal:${goal.id}` : /at least one goal/i.test(words) ? 'goals' : /area/i.test(words) ? 'team' : 'finish'; };
-export function topicsOf(view: PlanView, blockers: string[], /** How many new goals are suggested. */ suggested = 0): Topic[] {
+export function topicsOf(view: PlanView, blockers: string[], /** How many suggestions wait. */ suggested = 0): Topic[] {
   const missing = (key: string) => blockers.filter((b) => topicOf(view, b) === key).length;
   const goals = view.goals.length ? view.goals.map((g, i) => ({ key: `goal:${g.id}`, label: g.goal || `Goal ${i + 1}`, title: `Goal ${i + 1}`, full: Boolean(g.goal && g.interventions.length && (!view.levels.objective.shown || g.objectives?.length)) })) : [{ key: 'goals', label: 'Goals', title: 'Goals' }];
-  return [...goals, ...(suggested ? [{ key: 'suggested', label: `Suggested goals (${suggested})`, title: 'Suggested goals' }] : []), { key: 'about', label: 'About the member', title: 'About the member' }, { key: 'team', label: 'Care areas and team', title: 'Care areas and team' }, { key: 'finish', label: 'Sign and submit', title: 'Sign and submit' }].map((t) => ({ ...t, missing: missing(t.key) }));
+  return [...goals, ...(suggested ? [{ key: 'suggested', label: `Suggestions (${suggested})`, title: 'Suggested plan' }] : []), { key: 'about', label: 'About the member', title: 'About the member' }, { key: 'team', label: 'Care areas and team', title: 'Care areas and team' }, { key: 'finish', label: 'Sign and submit', title: 'Sign and submit' }].map((t) => ({ ...t, missing: missing(t.key) }));
 }
 const many = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 

@@ -1,13 +1,17 @@
 // The AI on the writing page: a button by each field, by the goal and by the plan, and what it proposes waiting beside its place until the person
 // uses, changes or dismisses it (platform/Suggested). The server plans from everything on file (api ai/plan-suggest). “Ask” fills the same places.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App } from 'antd';
+import { App, Button, Input, Select } from 'antd';
+import dayjs from 'dayjs';
+import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
+import { DateInput } from '../../../platform/FieldInput';
 import { Suggested, type SuggestedSource } from '../../../platform/Suggested';
+import { Spark } from '../../assistant/Panel';
 import { AiButton } from '../../ai/AiButton';
 import { useAssistant } from '../../assistant/Panel';
 import { act } from '../../cards/data';
-import { errorText } from '../api';
+import { errorText, useToday } from '../api';
 import { saveRow, type GoalRow, type PlanView } from './data';
 import { useTools } from './Slots';
 
@@ -32,17 +36,28 @@ export function useSuggestions(planId: string) {
   return { on, list: q.data?.suggestions ?? [], ask, gone };
 }
 
-/** The button by a field, a goal or the plan. */
-export function SuggestButton({ goal, field, children = 'Suggest', name }: { goal?: string; field?: SuggestField; children?: string; /** What a screen reader calls it. */ name?: string }) {
+/** The button by a goal or the plan says what it does; by a single field it is only the sign, so that the fields stay quiet. */
+export function SuggestButton({ goal, field, small, children = 'Suggest', name, after, row }: { goal?: string; field?: SuggestField; small?: boolean; children?: string; /** What a screen reader calls it. */ name?: string; after?: () => void; /** In a list of rows, the size of the row beside it. */ row?: boolean }) {
   const t = useTools(); const s = useSuggestions(t.view.plan.id);
   if (!s.on || !t.edit) return null;
-  return <AiButton type="text" size="small" aria-label={name} loading={s.ask.isPending} onClick={() => void t.run(() => s.ask.mutateAsync({ goal_id: goal, field }))}>{children}</AiButton>;
+  const press = () => void t.run(async () => { const r = await s.ask.mutateAsync({ goal_id: goal, field }); if (r.added) after?.(); });
+  return small
+    ? <AiButton plain type="text" size="small" shape="circle" icon={<Spark />} hint={children} aria-label={name ?? children} loading={s.ask.isPending} onClick={press} />
+    : <AiButton type="text" size={row ? undefined : 'small'} aria-label={name} loading={s.ask.isPending} onClick={press}>{children}</AiButton>;
 }
 
+/** A new goal as it will be written: every part can be changed or emptied before it is used. */
+interface Draft { value: string; reason: string; date: string | null; steps: string[]; actions: Array<{ what: string; who: string }> }
+const draftOf = (s: Suggestion): Draft => ({ value: s.value, reason: s.goal?.problem ?? '', date: s.date ?? null, steps: s.goal?.objectives ?? [], actions: s.goal?.actions ?? [] });
+const WHO = [{ value: 'staff', label: 'Care manager' }, { value: 'member', label: 'Member' }, { value: 'family', label: 'Family or helper' }, { value: 'outside_provider', label: 'Outside provider' }];
+
 /** Writes what was kept into the plan, the same way as typing it would. */
-const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, value: string) => {
-  const plan = view.plan;
-  if (s.field === 'new_goal') return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, text: value, problem: s.goal!.problem, measurable: s.goal!.measurable, objectives: s.goal!.objectives.map((text) => ({ text })), interventions: s.goal!.actions.map((a) => ({ description: a.what, responsible_type: a.who })) }] });
+const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, d: Draft, today: string) => {
+  const plan = view.plan; const value = d.value.trim();
+  if (s.field === 'new_goal') {
+    const days = d.date ? Math.max(1, dayjs(d.date).diff(dayjs(String(plan.start_date ?? today).slice(0, 10)), 'day') /* The plan counts a goal’s days from its start. */) : undefined;
+    return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, text: value, problem: d.reason.trim() || null, measurable: s.goal!.measurable, objectives: d.steps.filter((x) => x.trim()).map((text) => ({ text })), interventions: d.actions.filter((a) => a.what.trim()).map((a) => ({ description: a.what, responsible_type: a.who })), target_days: days }] });
+  }
   if (!goal) throw new Error('This goal is no longer on the plan. Dismiss the suggestion.');
   if (s.field === 'goal') return saveRow('care_plan_goal', goal.id, { goal: value });
   if (s.field === 'reason') return saveRow('care_plan_goal', goal.id, { problem: value });
@@ -53,18 +68,55 @@ const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, value: 
   return saveRow('care_plan_intervention', s.action_id!, who);
 };
 
+/** One suggestion with its Use and Dismiss. The words changed in it are kept by whoever shows several, so that “Use all” takes them as changed. */
+function One({ x, goal, draft, change }: { x: Suggestion; goal?: GoalRow; draft: Draft; change: (d: Partial<Draft>) => void }) {
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const today = useToday();
+  const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : x.value;
+  return (
+    <Suggested label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={x.field === 'due_date' || x.field === 'assignee'} onText={(value) => change({ value })}
+      onUse={(value) => t.run(async () => { await apply(t.view, x, goal, { ...draft, value: x.field === 'due_date' || x.field === 'assignee' ? draft.value : value }, today); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}>
+      {x.field === 'action' && x.who && <p className="sg-why">Assigned to: {x.who.name}</p>}
+      {x.field === 'new_goal' && <>
+        <label className="sg-part"><span>Reason</span><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} value={draft.reason} onChange={(e) => change({ reason: e.target.value })} /></label>
+        <label className="sg-part"><span>Due date</span><DateInput className="" value={draft.date ?? undefined} onChange={(date) => change({ date: (date as string | null) ?? null })} /></label>
+        {draft.steps.length > 0 && <div className="sg-part"><span>Steps</span>{draft.steps.map((v, i) => <Input.TextArea key={i} aria-label={`Step ${i + 1}`} autoSize={{ minRows: 1, maxRows: 4 }} value={v} onChange={(e) => change({ steps: draft.steps.map((y, j) => (j === i ? e.target.value : y)) })} />)}</div>}
+        {draft.actions.length > 0 && <div className="sg-part"><span>Actions and who does them</span>{draft.actions.map((a, i) => <div key={i} className="sg-action">
+          <Input.TextArea aria-label={`Action ${i + 1}`} autoSize={{ minRows: 1, maxRows: 4 }} value={a.what} onChange={(e) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, what: e.target.value } : y)) })} />
+          <Select aria-label={`Assigned to, action ${i + 1}`} value={a.who} options={WHO} onChange={(who) => change({ actions: draft.actions.map((y, j) => (j === i ? { ...y, who } : y)) })} />
+        </div>)}</div>}
+      </>}
+    </Suggested>);
+}
+
+function useDrafts() {
+  const [edits, setEdits] = useState<Record<string, Draft>>({});
+  const of = (x: Suggestion) => edits[x.id] ?? draftOf(x);
+  return { of, change: (x: Suggestion) => (d: Partial<Draft>) => setEdits((was) => ({ ...was, [x.id]: { ...(was[x.id] ?? draftOf(x)), ...d } })) };
+}
+
 /** What waits for one place of the page. */
 export function Waiting({ goal, field, action }: { goal?: GoalRow; field: SuggestField; action?: string }) {
-  const t = useTools(); const s = useSuggestions(t.view.plan.id);
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts();
   if (!t.edit) return null;
   const mine = s.list.filter((x) => x.field === field && (field === 'new_goal' || x.goal_id === goal?.id) && (field !== 'assignee' || x.action_id === action));
-  return <>{mine.map((x) => {
-    const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : x.value;
-    return (
-      <Suggested key={x.id} label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={x.field === 'due_date' || x.field === 'assignee'}
-        onUse={(value) => t.run(async () => { await apply(t.view, x, goal, value); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}>
-        {x.field === 'action' && x.who && <p className="sg-why">Assigned to: {x.who.name}</p>}
-        {x.goal && <ul className="sg-why">{x.goal.problem && <li>Reason: {x.goal.problem}</li>}{x.goal.objectives.map((o) => <li key={o}>Step: {o}</li>)}{x.goal.actions.map((a) => <li key={a.what}>Action: {a.what}</li>)}</ul>}
-      </Suggested>);
-  })}</>;
+  return <>{mine.map((x) => <One key={x.id} x={x} goal={goal} draft={d.of(x)} change={d.change(x)} />)}</>;
+}
+
+/** Everything that waits, to go through: the new goals first, then what would change in the goals there are. All at once, or one by one. */
+export function SuggestedPlan() {
+  const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts(); const today = useToday(); const [busy, setBusy] = useState(false);
+  if (!t.edit) return null;
+  const goalOf = (x: Suggestion) => t.view.goals.find((g) => g.id === x.goal_id);
+  const fresh = s.list.filter((x) => x.field === 'new_goal');
+  const changed = t.view.goals.map((g, n) => ({ g, n, list: s.list.filter((x) => x.field !== 'new_goal' && x.goal_id === g.id) })).filter((c) => c.list.length);
+  const ordered = [...fresh, ...changed.flatMap((c) => c.list)];
+  const all = async () => { setBusy(true); try { await t.run(async () => { for (const x of ordered) { await apply(t.view, x, goalOf(x), d.of(x), today); await s.gone(x, true); } }); } finally { setBusy(false); } };
+  const one = (x: Suggestion) => <One key={x.id} x={x} goal={goalOf(x)} draft={d.of(x)} change={d.change(x)} />;
+  return (
+    <div className="pl-write">
+      {!ordered.length ? <p className="l-quiet">Nothing is waiting.</p> : <p className="l-flex l-mid l-between l-wrap l-g8"><span className="l-quiet">Change any words first, or leave one out with Dismiss.</span>{ordered.length > 1 && <Button className="sg-use" loading={busy} onClick={() => void all()}>Use all {ordered.length}</Button>}</p>}
+      {fresh.map(one)}
+      {changed.map((c) => <section key={c.g.id}><h3>Changes to goal {c.n + 1}: {c.g.goal}</h3>{c.list.map(one)}</section>)}
+    </div>
+  );
 }
