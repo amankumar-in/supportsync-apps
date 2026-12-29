@@ -31,8 +31,11 @@ export const salesRole = (keys: readonly string[]): SalesRole | null => (!keys.i
 /** The areas our own sales works with. An address outside them does not answer there, so a page about members, care, money or staff stays shut even where it names no permission. */
 const AREAS = new Set(['accessibility', 'actions', 'activity', 'announcements', 'approvals', 'assistant', 'calendar', 'chat', 'client-errors', 'crm', 'dashboards', 'data-exports', 'dictation', 'documents', 'duplicates', 'esign', 'form-drafts', 'home', 'imports', 'live', 'me', 'merges', 'messaging', 'meta', 'my-day', 'notifications', 'o', 'release-notes', 'reports', 'sales', 'search', 'session', 'status', 'tasks', 'views']);
 const PAGES = new Set(['/api/setup/teams', '/api/setup/roles', '/api/setup/agency', '/api/setup-mark', '/api/workforce/directory', '/api/workforce/assignable', '/api/permissions/catalog']);
+/** How people sign in to SupportSync is decided for Operators in the console, never by a setting of our sales. */
+const SIGN_IN_ACTION = /identity_provider|sign_on|support_access/;
 function assertSalesAddress(request: FastifyRequest): void {
   const route = request.routeOptions.url ?? ''; const [, api, area] = route.split('/');
+  if (area === 'actions' && SIGN_IN_ACTION.test((request.params as { name?: string } | undefined)?.name ?? '')) throw notFound('Page');
   if (!(api === 'api' && area && AREAS.has(area)) && !route.startsWith('/api/setup/picklists') && !(PAGES.has(route) && request.method === 'GET')) throw notFound('Page');
 }
 

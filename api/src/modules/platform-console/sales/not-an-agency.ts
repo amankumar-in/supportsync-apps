@@ -10,8 +10,10 @@ const OURS = /^\/api\/console\/(company|sales|demos|demo-hours)(\/|$)/;
 let id: string | null = null;
 const ours = async (): Promise<string | null> => (id ??= (await across('sign-in', () => companyAgency()))?.id ?? null);
 
-const names = (value: unknown, what: string, depth = 0): boolean => (typeof value === 'string' ? value.toLowerCase().includes(what) : value !== null && typeof value === 'object' && !Buffer.isBuffer(value) && depth < 8 ? Object.entries(value).some(([k, v]) => k.toLowerCase() === what || names(v, what, depth + 1)) : false);
+/** The database reads an id with other hyphens, or in braces, as the same one. */
+const bare = (text: string): string => text.toLowerCase().replace(/[-{}]/g, '');
+const names = (value: unknown, what: string, depth = 0): boolean => (typeof value === 'string' ? bare(value).includes(what) : value !== null && typeof value === 'object' && !Buffer.isBuffer(value) && depth < 8 ? Object.entries(value).some(([k, v]) => bare(k) === what || names(v, what, depth + 1)) : false);
 export async function refuseOwnSales(request: FastifyRequest): Promise<void> {
   const route = request.routeOptions.url ?? ''; if (!route.startsWith('/api/console/') || OURS.test(route)) return;
-  const what = await ours(); if (what && names([request.params, request.query, request.body], what)) throw notFound('Agency');
+  const what = await ours(); if (what && names([request.params, request.query, request.body], bare(what))) throw notFound('Agency');
 }

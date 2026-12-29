@@ -69,6 +69,15 @@ describe.skipIf(!url)('the bridge between our sales and an agency', () => {
     const gone = await paper(sale, 'baa', 'signed by both'); expect((await as('boss', `${LIST}/baa`, sold.id)).text).toContain('signed by both');
     await a.db.query(`update o_signature_request set deleted_at = now() where id = $1`, [gone]); expect((await as('boss', `${LIST}/baa`, sold.id)).status).toBe(404);
   });
+  it('stays shut to SupportSync’s support, and to an agency that was closed', async () => {
+    // Support that was let in to look at the agency, and support that was let in to set it up.
+    const [session] = await a.db.query<{ id: string }>(`select id from session where user_id = $1 order by created_at desc limit 1`, [a.who.two!.id]);
+    for (const purpose of ['help', 'setup']) {
+      const [s] = await a.db.query<{ id: string }>(`insert into pc_support_access (agency_id, operator_id, operator_name, scope, reason, reference, minutes, requested_at, approved, decided_at, session_id, opened_at, expires_at, purpose) values ($1, $2, 'ZZTEST', 'agency', 'x', 'x', 30, now(), true, now(), $3, now(), now() + interval '30 minutes', $4) returning id`, [sold.id, a.who.two!.id, session!.id, purpose]);
+      expect((await as('two', '/api/meta', sold.id)).status, purpose).toBe(200); for (const path of [LIST, ORDER]) { const r = await as('two', path, sold.id); expect(r.status, `${purpose} ${path}`).toBe(403); expect(r.text).not.toContain('order of'); } await a.db.query(`update pc_support_access set ended_at = now() where id = $1`, [s!.id]);
+    }
+    await a.db.query(`update agency set status = 'closed' where id = $1`, [sold.id]); expect((await as('boss', ORDER, sold.id)).text).not.toContain('order of'); await a.db.query(`update agency set status = 'active' where id = $1`, [sold.id]); expect((await as('boss', ORDER, sold.id)).status).toBe(200);
+  });
   it('is the only way: the same papers are not found by the ways of documents', async () => {
     const [d] = await a.db.query<{ id: string }>(`select signed_document_id as id from o_signature_request where agency_id = $1 and related_id = $2 and category = 'order_form'`, [company, sale]);
     for (const path of [`/api/documents/${d!.id}/content`, `/api/documents/${d!.id}`, `/api/o/opportunity/${sale}`, `/api/sales/papers?opportunity=${sale}`, `/api/sales/requests?opportunity=${sale}`]) { const r = await as('boss', path, sold.id); expect(r.text, path).not.toMatch(/ZZTEST (sale|order)|order of/); }

@@ -16,6 +16,8 @@ import { calendarLevel, loadCalendars, neutralTitle, outsideDetailAllowed, publi
 import { asInstance, findOccurrence, loadEventRow, overrideKey, presentAll, TABLE, type EventRow } from './events.js';
 import { buildIcs, parseIcs, type IcsEvent, type ParsedIcsEvent } from './ics.js';
 import { toIcsEvent } from './notify.js';
+import { isCompanyAgency } from '../platform-console/holdings.js';
+import { onlySales } from '../platform-console/sales/door.js';
 import { isDvService } from '../programs/services-list.js';
 import { fromLocal, parseLocalKey } from './tz.js';
 
@@ -69,6 +71,7 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
   enterAgency(calendar.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [calendar.agency_id]);
   if (!agency || agency.status === 'suspended' || !outsideRules(agency).ics.on) return null;
+  if (isCompanyAgency(agency) && calendar.staff_id && !(await onlySales([{ id: calendar.staff_id }])).length) return null;
   const from = new Date(now().getTime() - 90 * 86_400_000);
   const rows = await openTags('calendar', () => query<EventRow>(
     `select t.* from ${TABLE} t where t.agency_id = $1 and t.calendar_id = $2 and t.deleted_at is null and t.status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled')

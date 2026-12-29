@@ -92,9 +92,11 @@ export async function notify(agencyId: string, userId: string | null | undefined
   if (!userId) return nothing;
   input = { ...input, title: usDays(input.title), ...(input.body ? { body: usDays(input.body) } : {}) };
   try {
-    const member = await query<{ email: string; timezone: string; agency: string; urgent_events: Record<string, boolean> | null }>(
-      `select u.email, a.timezone, a.name as agency, a.settings #> '{messaging,urgentEvents}' as urgent_events from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+    const member = await query<{ email: string; timezone: string; agency: string; urgent_events: Record<string, boolean> | null; ours: boolean }>(
+      `select u.email, a.timezone, a.name as agency, coalesce(a.settings->'platform'->>'company' = 'true', false) as ours, a.settings #> '{messaging,urgentEvents}' as urgent_events from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
     if (!member[0]) return nothing;
+    // Our own sales tells only whoever works in it today.
+    if (member[0].ours && !(await (await import('../platform-console/sales/door.js')).onlySales([{ id: userId }])).length) return nothing;
     input = { ...input, title: await inOwnWords(agencyId, input.title), ...(input.body ? { body: await inOwnWords(agencyId, input.body) } : {}) };
     const setting = await userSetting(agencyId, userId);
     const event = input.event ?? 'general';

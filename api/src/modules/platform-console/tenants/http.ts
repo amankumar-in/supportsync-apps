@@ -1,6 +1,6 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
-import { endOperator } from '../end-operator.js';
+import { endOperator, leaveSales } from '../end-operator.js';
 import { secondStepLacks, twoStepRule } from '../two-step.js';
 import { papersOf, papersProblem } from '../support-access.js';
 import { onlyManager } from '../operator-papers.js';
@@ -26,7 +26,7 @@ import { saveAnswer, setSelectedPlans } from '../readiness/questionnaire.js';
 import { asMember, clientQuestionnaire } from '../readiness/http.js';
 import { PLANS, PROGRAMS } from '../registry.js';
 import { companyAgency, ensureCompanyWorkspace, joinCompany } from '../sales/company.js';
-import { enterSales } from '../sales/door.js';
+import { enterSales, onlySales } from '../sales/door.js';
 import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
 import { changeTenant, inviteOperator, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
@@ -211,6 +211,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     await query(`insert into pc_operator (user_id, title, keys, scope_agency_id, ends_on, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6) on conflict (user_id) do update set title = excluded.title, keys = excluded.keys, scope_agency_id = excluded.scope_agency_id, ends_on = excluded.ends_on, updated_at = excluded.updated_at`,
       [userId, b.title?.trim() || null, b.keys, b.scope_agency_id ?? null, b.ends_on ?? null, now()]);
   };
+  const neverSignedIn = async (userId: string) => !(await query(`select 1 from account where user_id = $1 union all select 1 from passkey where user_id = $1 union all select 1 from membership where user_id = $1 and status = 'active'`, [userId])).length;
   const lastAdmin = async (userId: string) => !(await query(`select 1 from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.role = 'admin' and a.user_id <> $1 and (o.ends_on is null or o.ends_on >= $2)`, [userId, dayIn(DEFAULT_ZONE)])).length;
   app.post('/api/console/operators', async (request, reply) => {
     const o = await requireOperator(request, 'operators.manage');
@@ -218,15 +219,18 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (b.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can add an administrator.');
     const find = async () => (await query<{ id: string; name: string }>(`select id, name from "user" where lower(email) = lower($1)`, [b.email]))[0];
     let user = await find(); let invitation: { url: string; code: string | null } | null = null;
-    // Somebody new gets an account by an invitation, and is an Operator from the start: no agency has to take them on first.
+    if (user && (await query(`select 1 from platform_admin where user_id = $1`, [user.id])).length) throw badRequest('This person is already an Operator.');
+    const company = await companyAgency();
+    // Somebody new gets an account by an invitation, and is an Operator from the start: no agency has to take them on first. The same for somebody an agency invited who never joined.
     if (!user) {
       if (!b.name) throw fieldError('name', 'Name is required for somebody without an account.');
       invitation = await inviteOperator(o, { name: b.name, email: b.email }); user = await find();
       if (!user) throw badRequest('The invitation could not be made.');
+    } else if (await neverSignedIn(user.id)) {
+      const [listed] = company ? await query(`select 1 from membership where agency_id = $1 and user_id = $2`, [company.id, user.id]) : [];
+      invitation = listed ? await resendInvitation(company!.id, user.id, o) : await inviteOperator(o, { name: user.name, email: b.email });
     }
-    if ((await query(`select 1 from platform_admin where user_id = $1`, [user.id])).length) throw badRequest('This person is already an Operator.');
     await saveOperator(user.id, b);
-    const company = await companyAgency();
     if (company && !b.scope_agency_id && !invitation) await joinCompany(company.id, user.id);
     await consoleAudit(o, { action: 'operator.add', area: 'operators', target: user.id, summary: `${user.name} was made an Operator.`, after: { role: b.role, keys: b.keys } });
     return reply.code(201).send({ ok: true, invitation });
@@ -246,6 +250,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if ((b.role === 'admin' || before.role === 'admin') && o.role !== 'admin') throw forbidden('Only an administrator can change an administrator.');
     if (before.role === 'admin' && b.role !== 'admin' && await lastAdmin(request.params.user!)) throw badRequest('At least one administrator is needed.');
     await saveOperator(request.params.user!, b);
+    if (!(await onlySales([{ id: request.params.user! }])).length) await leaveSales(request.params.user!, { id: o.user.id, name: o.user.name, ip: request.ip });
     await consoleAudit(o, { action: 'operator.change', area: 'operators', target: request.params.user, summary: `The access of ${before.name} was changed.`, before: { role: before.role }, after: { role: b.role, keys: b.keys } });
     return { ok: true };
   });

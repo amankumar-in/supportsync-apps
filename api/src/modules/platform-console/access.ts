@@ -83,6 +83,8 @@ async function operatorOf(request: FastifyRequest, key?: string): Promise<Operat
   const keys = new Set(row.role === 'admin' ? Object.keys(OPERATOR_KEYS) : row.keys ?? []);
   const operator: Operator = { user, role: row.role, title: row.title, keys, scopeAgencyId: row.scope_agency_id, ...(referenceOf(request) ? { reference: referenceOf(request) } : {}), ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), can: (k) => keys.has(k) };
   if (key && !keys.has(key)) throw forbidden(`Your Operator account does not have this permission: ${OPERATOR_KEYS[key] ?? key}.`);
+  // Who is an Operator, and of what, concerns every agency.
+  if (key === 'operators.manage' && operator.scopeAgencyId) throw forbidden('Your Operator account is limited to one agency.');
   return operator;
 }
 

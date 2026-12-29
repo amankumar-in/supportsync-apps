@@ -239,6 +239,8 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
   if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email, agencyId: found.agency_id }); if (why) throw fieldError('password', why); }
   // The link alone activates nothing. Asked last, so that a refused password costs no try.
   const [invited] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [found.email]); const { checkCode } = await import('../portal/recovery.js');
+  // An Operator sets their first password with SupportSync's own invitation. An agency's works after that, with the sign-in the person has by then.
+  if (!signsInAlready && invited && (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1 and not exists (select 1 from agency where id = $2 and settings->'platform'->>'company' = 'true')`, [invited.id, found.agency_id])).length) throw forbidden('Accept the invitation from SupportSync first. This one works after that.');
   if (!input.code?.trim()) throw fieldError('code', 'Enrollment code is required.');
   if (!invited || !(await checkCode(invited.id, input.code, ['join']))) throw fieldError('code', (await query(`select 1 from membership where agency_id = $1 and status = 'active' limit 1`, [found.agency_id])).length ? 'That code did not work. Ask your administrator for a new one.' : 'That code did not work. Ask SupportSync for a new one.');
   // Claimed first, in one statement: two clicks on the same link cannot both go through.
