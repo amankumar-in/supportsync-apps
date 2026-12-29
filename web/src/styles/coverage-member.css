@@ -4,8 +4,7 @@
 .cv-col { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); min-width: 0; }
 .cv-last { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cv-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-w-320)), 1fr)); gap: var(--ss-16); }
-.cv-plan { position: relative; display: flex; flex-direction: column; gap: var(--ss-20); padding: var(--ss-20) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-selected); color: var(--ss-ink); }
-.cv-plan.is-medi-cal { background: var(--ss-info-bg); color: var(--ss-navy); }
+.cv-plan { position: relative; display: flex; flex-direction: column; gap: var(--ss-20); padding: var(--ss-20) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-info-bg); color: var(--ss-navy); }
 .cv-plan > header { display: flex; justify-content: space-between; align-items: start; gap: var(--ss-8); }
 .cv-plan > header > div { min-width: 0; }
 .cv-plan h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: var(--ss-weight-strong); }
@@ -58,3 +57,4 @@
   .cv-months ul b { font-weight: var(--ss-weight-plain); }
   .cv-months ul .ss-icon { grid-column: 2; grid-row: 1 / span 3; }
 }
+.cv-place .cv-unsure .cd-now { background: var(--ss-warn-bg); }

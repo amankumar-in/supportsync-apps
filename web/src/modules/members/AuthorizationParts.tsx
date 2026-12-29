@@ -26,7 +26,7 @@ export const GIVEN = ['approved', 'partial', 'expired'];
 
 /** What is left and until when, as the large figure, with how fast it goes. */
 export function Summary({ a, called }: { a: RecordRow; called: string }) {
-  const { option } = useMeta(); const q = useAuthorization(a.id); const u = q.data; const today = agencyToday(); const status = String(a.status); const given = GIVEN.includes(status);
+  const { option } = useMeta(); const q = useAuthorization(a.id); const u = q.data; const today = agencyToday(); const phone = useSize() === 'phone'; const status = String(a.status); const given = GIVEN.includes(status);
   const start = day(a.start_date); const end = day(a.end_date); const approved = u?.units.approved ?? null; const used = u?.units.used ?? 0; const booked = u?.units.booked ?? 0; const left = u?.units.left ?? null;
   const gone = start && end ? Math.max(0, Math.min(between(start, end), between(start, today))) : null; const all = start && end ? between(start, end) : null;
   const state = u ? STATE[u.state] : undefined; const word = !u || u.state === 'active' ? option('auth_status', status)?.label ?? status : state?.label ?? u.state;
@@ -49,16 +49,17 @@ export function Summary({ a, called }: { a: RecordRow; called: string }) {
   const warnings: Situation[] = u ? [
     ...(u.coverage_ended_on ? [{ tone: 'warn' as const, title: `The coverage behind it ended ${formatDate(u.coverage_ended_on)}`, why: `Check what covers ${called} now.`, action: <Link to={memberAddress(String(a.member_id), 'coverage')}><Button size="small">Open coverage</Button></Link> }] : []),
     ...u.overlaps.map((o): Situation => ({ tone: 'warn', title: 'Another authorization for the same service overlaps', action: <Link to={`/o/authorization/${o.id}`}><Button size="small">Open it</Button></Link> })),
-    ...(u.flags.length ? [{ tone: 'warn' as const, title: `${count(u.flags.length, 'service')} without an authorization could go on this one`, action: <Link to={`/o/authorization/${a.id}`}><Button size="small">Link {u.flags.length === 1 ? 'it' : 'them'}</Button></Link> }] : []),
+    ...(u.flags.length ? [{ tone: 'warn' as const, title: `${count(u.flags.length, 'service')} could go on this authorization`, action: <Link to={`/o/authorization/${a.id}`}><Button size="small">Link {u.flags.length === 1 ? 'it' : 'them'}</Button></Link> }] : []),
   ] : [];
   return (
     <>
       <Warnings of={warnings} />
       <section className="pg-panel am-sum" aria-label="What is left">
         <div className="am-head">
-          <h2>{figure !== null ? <><b>{figure}</b> {approved === null ? `${figure === 1 ? 'unit' : 'units'} used` : `${figure === 1 ? 'unit' : 'units'} left`}{until}{approved !== null && booked ? `, after ${booked} booked` : ''}</> : word}</h2>
+          <h2>{figure !== null ? <><b>{figure}</b> {approved === null ? `${figure === 1 ? 'unit' : 'units'} used` : `${figure === 1 ? 'unit' : 'units'} left`}{!phone && <>{until}{approved !== null && booked ? `, after ${booked} booked` : ''}</>}</> : word}</h2>
           {figure !== null && <Status tone={tone}>{word}</Status>}
         </div>
+        {phone && figure !== null && (until || (approved !== null && booked)) ? <p>{[until.trim().replace(/^u/, 'U'), approved !== null && booked ? `${booked} booked` : ''].filter(Boolean).join(', ')}</p> : null}
         {pace && <p className={losing ? 'am-lost' : undefined}>{pace}</p>}
         {!given && a.requested_on ? <p>Asked on {formatDate(day(a.requested_on))}</p> : null}
         {q.error && <p>What is left could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
@@ -111,7 +112,7 @@ export function BeforeItEnds({ a, lead }: { a: RecordRow | undefined; lead: Reac
 
 /** What used the units: each service that counted, and the notes that will count once signed. */
 export function UsedBy({ a, memberId }: { a: RecordRow; memberId: string }) {
-  const { can, option, object, meta } = useMeta(); const q = useAuthorization(a.id); const u = q.data; const today = agencyToday(); const [all, setAll] = useState(false);
+  const { can, option, object, meta } = useMeta(); const q = useAuthorization(a.id); const u = q.data; const today = agencyToday(); const [all, setAll] = useState(false); const phone = useSize() === 'phone';
   const mine = [{ field: 'member_id', op: 'eq' as const, value: memberId }];
   const notes = useRecords('note', { filters: [...mine, { field: 'authorization_id', op: 'eq', value: a.id }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, can('note.view'));
   const charges = useRecords('service_line', { filters: [...mine, { field: 'authorization_id', op: 'eq', value: a.id }], pageSize: 100 }, can('service_line.view'));
@@ -129,19 +130,17 @@ export function UsedBy({ a, memberId }: { a: RecordRow; memberId: string }) {
   // A role that does not open charges gets no units per service: it sees its notes on this authorization, without a figure nobody may show it.
   const signed = can('service_line.view') ? [] : (notes.data?.records ?? []).filter((n) => n.status !== 'draft' && n.status !== 'entered_in_error' && n.status !== 'superseded' && n.billable !== false).map((n) => ({ key: n.id, on: day(n.service_date)!, title: kind(n), sub: who(n), warn: false, end: <span />, to: `/o/note/${n.id}` }));
   const rows = [...open, ...signed, ...counted].sort((x, y) => y.on.localeCompare(x.on));
-  const unlisted = !can('service_line.view') && u.units.used > 0;
-  if (!rows.length && !u.visits.length && !unlisted) return null;
+  if (!rows.length && !u.visits.length) return null;
   return (
     <section className="pg-panel am-used" aria-label="What used them">
       <header><h2>What used them</h2></header>
       <ul>{(all ? rows : rows.slice(0, 5)).map((r) => (
         <li key={r.key}>
-          <time>{short(r.on, today)}</time>
-          <div>{'to' in r && r.to ? <Link to={r.to}>{r.title}</Link> : <span>{r.title}</span>}{r.sub && <small className={r.warn ? 'is-warn' : undefined}>{r.sub}</small>}</div>
+          {!phone && <time>{short(r.on, today)}</time>}
+          <div>{'to' in r && r.to ? <Link to={r.to}>{r.title}</Link> : <span>{r.title}</span>}{(r.sub || phone) && <small className={r.warn ? 'is-warn' : undefined}>{phone ? [r.sub, short(r.on, today)].filter(Boolean).join(', ') : r.sub}</small>}</div>
           {r.end}
         </li>
       ))}</ul>
-      {unlisted && <p>{count(u.units.used, 'unit')} used in all. The units of each service stand with the charges, which your role does not open.</p>}
       {u.visits.length > 0 && <p>{count(u.visits.length, 'visit')} booked on it</p>}
       {rows.length > 5 && <Button type="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${rows.length}`}</Button>}
     </section>

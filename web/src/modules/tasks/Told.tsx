@@ -27,11 +27,12 @@ export function howAnswered(html: string): { rest: string; how: string | null } 
 }
 
 export function Told({ html, onEdit }: { html: string; /** Selecting the text opens it for writing. */ onEdit?: () => void }) {
-  const found = useMemo(() => causes(html), [html]);
+  // Of plain words in two lines, the first says where it stands and the second what to do: an empty line parts them.
+  const found = useMemo(() => causes(html), [html]); const spaced = /^[^<]*<br>[^<]*$/.test(html) ? html.replace('<br>', '<br><br>') : html;
   return (
     <section className="tk-told" aria-label="Description" onDoubleClick={onEdit}>
       {found && <ul className="tk-causes">{found.groups.map((g) => <li key={g.said}><b>{g.of.length}</b><div><p>{g.said}</p><small title={g.of.join(', ')}>{g.of.length > 3 ? `${g.of.slice(0, 2).join(', ')} and ${g.of.length - 2} more` : g.of.join(', ')}</small></div></li>)}</ul>}
-      {(!found || found.rest.trim()) && <RichTextView html={found ? found.rest : html} />}
+      {(!found || found.rest.trim()) && <RichTextView html={found ? found.rest : spaced} />}
     </section>
   );
 }

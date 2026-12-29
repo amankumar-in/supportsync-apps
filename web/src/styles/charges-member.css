@@ -85,3 +85,4 @@
   .ch-list .ch-state { grid-area: 2 / 3; overflow: hidden; max-width: var(--ss-w-130); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
   .ch-list li .ss-icon { display: none; }
 }
+.ch-visit { display: flex; justify-content: space-between; gap: var(--ss-12); margin: var(--ss-8) 0 0; }

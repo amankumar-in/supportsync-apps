@@ -103,7 +103,7 @@ function standing(member: RecordRow, h: MemberHistory, today: string) {
   const notActive = current.filter((c) => !deciding.has(c.id) && c.last_verified_result && !resultIsActive(c.last_verified_result)); /* Nothing is left to verify once the member has died. */ const stale = member.status === 'deceased' ? [] : current.filter((c) => !notActive.includes(c) && h.unverified.includes(c.id));
   // The last try after the last answer brought none: the old answer no longer speaks alone (as the eligibility mark and the menu of the member say it).
   const unsure = current.filter((c) => !deciding.has(c.id) && !notActive.includes(c)).flatMap((c) => {
-    const k = h.checks.find((x) => !x.replaced_by_id && (x.coverage_id ? x.coverage_id === c.id : x.payer_id === c.payer_id));
+    const k = h.checks.filter((x) => !x.replaced_by_id && (x.coverage_id ? x.coverage_id === c.id : x.payer_id === c.payer_id)).sort((a, b) => String(b.run_at ?? b.created_at).localeCompare(String(a.run_at ?? a.created_at)))[0];
     return k && UNSURE.includes(k.status) && (!c.last_verified_on || tried(k) >= c.last_verified_on.slice(0, 10)) ? [{ c, k }] : [];
   });
   return { current, notActive, stale, unsure };
@@ -183,18 +183,19 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
         {canRun && current.length > 0 && !asked && <Button type={lead ? 'default' : 'primary'} loading={busy} onClick={() => void runner.checkAll(current)}>{checkNow}</Button>}
         <MoreActions items={items} />
       </PlaceActions>
-      {lead}
+      {lead && <div className={unsure && !change && !bad && !card ? 'cv-unsure' : undefined}>{lead}</div>}
       <Warnings of={also} />
       <div className={aside ? 'cv' : 'cv is-one'}>
         <div className="cv-col">
-          {current.length > 0 && <div className="cv-plans">{current.map((c) => <PlanCard key={c.id} c={c} unsure={unsureAll.some((x) => x.c.id === c.id)} onOpen={() => setOpenId(c.id)} />)}</div>}
+          {current.length > 0 && <div className="cv-plans">{current.map((c) => <PlanCard key={c.id} c={c} firstOpen={Boolean(medicare && !medicare.msp_answered_on)} unsure={unsureAll.some((x) => x.c.id === c.id)} onOpen={() => setOpenId(c.id)} />)}</div>}
           {h.checks.length > 0 && <Checks h={h} today={runner.today} onOpen={runner.open} />}
         </div>
         {aside && <div className="cv-col">
           {medicare && <section className="pg-panel" aria-label="Who pays before Medicare">
-            <header><h2>Who pays before Medicare</h2>{mayEdit && <Button onClick={() => setDialog({ kind: 'msp', coverage: medicare })}>{medicare.msp_answered_on ? 'Edit' : 'Answer'}</Button>}</header>
+            <header><h2>Who pays before Medicare</h2></header>
             <p className="cv-quiet">Whether another insurance, such as a job plan or an accident claim, has to pay before Medicare.</p>
             <p className="cv-quiet">{medicare.msp_answered_on ? `Answered ${formatDate(medicare.msp_answered_on)} by ${medicare.msp_answers?.answered_by ?? 'the member'}${medicare.medicare_secondary ? '. Another payer pays first' : ''}` : 'Not answered yet'}</p>
+            {mayEdit && <div className="mb-acts"><Button onClick={() => setDialog({ kind: 'msp', coverage: medicare })}>{medicare.msp_answered_on ? 'Edit' : 'Answer'}</Button></div>}
           </section>}
           {photos.length > 0 && <section className="pg-panel" aria-label="Insurance card"><header><h2>Insurance card</h2></header>{photos.map((x) => <CardThumbs key={x.coverage_id} card={x} />)}</section>}
           {past.length > 0 && <section className="pg-panel" aria-label="Ended or not used"><header><h2>Ended or not used</h2></header><Rows label="Ended or not used" items={past.map(row)} /></section>}
@@ -222,7 +223,7 @@ const planKind = (c: CoverageRow) => {
   return c.plan_name ?? (parts.length ? `Part${parts.length > 1 ? 's' : ''} ${parts.join(' and ')}` : null);
 };
 /** One plan, as its card: whether it is active, the number on it, since when and who pays when. A press opens every detail. */
-function PlanCard({ c, unsure, onOpen }: { c: CoverageRow; unsure: boolean; onOpen: () => void }) {
+function PlanCard({ c, unsure, firstOpen, onOpen }: { c: CoverageRow; unsure: boolean; firstOpen: boolean; onOpen: () => void }) {
   const { message } = App.useApp(); const said = c.last_verified_result; const on = !unsure && said ? resultIsActive(said) : null;
   // A payer named with its contractor in brackets reads on two lines: the plan, and who runs it below. So the cards of two plans line up.
   const split = /^(.+?)\s*\((.+)\)$/.exec(coverageName(c)); const title = split ? split[1] : coverageName(c); const kind = [planKind(c), split?.[2]].filter(Boolean).join(', ');
@@ -234,7 +235,7 @@ function PlanCard({ c, unsure, onOpen }: { c: CoverageRow; unsure: boolean; onOp
         <span className={on === true ? 'cv-state is-on' : on === false ? 'cv-state is-off' : 'cv-state'}>{on === true && <Icon name="check" size={16} />}{unsure ? 'Not confirmed' : on === null ? 'Not checked' : on ? 'Active' : 'Not active'}</span>
       </header>
       {c.member_number_text && <div className="cv-number"><small>Member ID</small><span><b>{c.member_number_text}</b><Button type="text" shape="circle" icon={<Icon name="copy" />} aria-label="Copy the member ID" onClick={copy} /></span></div>}
-      <footer><span>{c.effective_date ? `Since ${formatDate(c.effective_date)}` : ''}</span><span>{paysWords(c.rank)}</span></footer>
+      <footer><span>{c.effective_date ? `Since ${formatDate(c.effective_date)}` : ''}</span><span>{paysWords(c.rank)}{firstOpen && Number(c.rank) === 1 ? ', not confirmed' : ''}</span></footer>
       {c.imported_unverified && <p>Imported, not verified</p>}
     </article>
   );
@@ -255,16 +256,16 @@ function Checks({ h, today, onOpen }: { h: MemberHistory; today: string; onOpen:
   // Three or more months without a check are named in one line, not drawn as empty boxes.
   const empty = MONTHS.map((_, i) => i).filter((i) => i < upTo && !month(i)); const named = empty.length >= 3;
   const spans = empty.reduce<number[][]>((out, i) => { const last = out[out.length - 1]; if (last && last[1] === i - 1) last[1] = i; else out.push([i, i]); return out; }, []).map(([a, b]) => (a === b ? MONTHS[a!] : `${MONTHS[a!]} to ${MONTHS[b!]}`)).join(', ');
-  const days = [...new Set(h.checks.map(dayOf))].sort().reverse();
+  const days = [...new Set(h.checks.map(tried))].sort().reverse();
   const line = (day: string) => {
-    const of = h.checks.filter((k) => dayOf(k) === day); const good = newest(of.filter((k) => !k.replaced_by_id));
-    const names = (s: typeof of) => [...new Set(s.map((k) => k.payer_name ?? 'No payer'))].join(' and ');
+    const of = h.checks.filter((k) => tried(k) === day); const good = newest(of.filter((k) => !k.replaced_by_id));
+    const names = (s: typeof of) => [...new Set(s.map((k) => (k.payer_name ?? 'No payer').replace(/\s*\(.*\)$/, '').replace(/^Medicare Part [A-D]$/, 'Medicare')))].join(' and ');
     const on = good.filter((k) => k.status === 'active'); const off = good.filter((k) => k.status !== 'active');
     const words = !good.length ? `${names(of)}, corrected` : [on.length && `${names(on)} active`, off.length && `${names(off)} ${off[0]!.status === 'inactive' ? 'not active' : 'not confirmed'}`].filter(Boolean).join(', ');
-    const k = good[0] ?? of[0]!; const who = k.run_by_name ?? (k.run_by ? 'Former user' : 'Automatic');
+    const k = good[0] ?? of[0]!; const other = k.service_date && String(k.service_date).slice(0, 10) !== day ? `, for ${formatDate(k.service_date).replace(/, \d{4}$/, '')}` : ''; const who = k.run_by_name ?? (k.run_by ? 'Former user' : 'Automatic');
     return (
       <li key={day}><button type="button" onClick={() => onOpen(k.id)}>
-        <time>{formatDate(day)}</time><b className={off.length ? 'is-off' : undefined}>{words}</b><span>{who}, {formatClock(k.run_at ?? k.created_at)}</span><Icon name="right" size={16} />
+        <time>{formatDate(day)}</time><b className={off.length ? 'is-off' : undefined}>{words}{other}</b><span>{who}, {formatClock(k.run_at ?? k.created_at)}</span><Icon name="right" size={16} />
       </button></li>
     );
   };

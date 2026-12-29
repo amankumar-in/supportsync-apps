@@ -69,7 +69,7 @@ export async function memberPlaces(ctx: Ctx, memberId: string, episodeId?: strin
   const live = auths?.rows.find((a) => ['approved', 'partial'].includes(String(a.status)) && (!a.end_date || day(a.end_date)! >= today)); const pending = auths?.rows.find((a) => ['submitted', 'pended'].includes(String(a.status))); const ended = auths?.rows.find((a) => a.status === 'expired' || (['approved', 'partial'].includes(String(a.status)) && past(a.end_date)));
   if (live) { const ends = day(live.end_date); if (ends && ends <= addDays(today, 60)) say('authorization', `Until ${short(ends, today)}`, 'warn'); else say('authorization', 'Approved'); }
   else if (pending) say('authorization', 'Sent'); else if (auths?.rows.some((a) => a.status === 'denied')) say('authorization', 'Denied', 'late'); else if (ended && enrolled) say('authorization', 'Ended', 'late'); else if (auths && episode && rules?.ecm && enrolled) say('authorization', 'None', 'warn');
-  if (claims?.n) say('charges', `${claims.n} rejected`, 'late');
+  if (claims?.n) say('charges', `${claims.n}`, 'late');
   const missing = documents.filter((d) => d.state === 'missing' || d.state === 'expired').length; if (missing) say('documents', `${missing} missing`, 'warn');
 
   // The way through the program, only for one that asks for an assessment and a plan (ECM). A step a person may not open stays as words without what is in it.

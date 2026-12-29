@@ -111,7 +111,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
 
   // The one thing to put right: a claim the plan did not pay, else a charge on hold.
   const work = detail.data?.workItems.find((w) => w.status !== 'closed') ?? detail.data?.workItems[0];
-  const reason = plainReason(work?.payer_reason_codes) ?? (work?.payer_reason_text ?? detail.data?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '');
+  const reason = plainReason(work?.payer_reason_codes) ?? (work?.payer_reason_text ?? detail.data?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '').replace(/\bId\b/g, 'ID');
   // A claim can hold several services: then none of them is named alone.
   const badLines = bad ? (lines.data ?? []).filter((r) => r.claim_id === bad.id && !(r as { voided_at?: unknown }).voided_at) : [];
   const badWhat = badLines.length > 1 ? `${badLines.length} services from` : `the ${lowerFirst(badLines[0] ? serviceWords(badLines[0]) : 'service')} on`;

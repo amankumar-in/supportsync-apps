@@ -92,4 +92,5 @@
   .am-used li > time { grid-column: 1; grid-row: 2; font-size: var(--ss-text-small); }
   .am-used li > div { grid-column: 1; grid-row: 1; }
   .am-used li > :last-child { grid-column: 2; grid-row: 1 / span 2; }
+  .am-used li > div small { font-size: var(--ss-text-small); }
 }
