@@ -1,9 +1,9 @@
 // Admin › Member website: what members see, the words above the message box, and how invitations work. Precedent: Epic MyChart
 // administration and the portal settings of SimplePractice.
-import { useSize } from '../../ui/size';
-import { Head, Page, Section } from '../../ui/Page';
+import { Notice, Section } from '../../ui/Page';
+import { PartsFrame } from '../../platform/PartsFrame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Select, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -18,7 +18,7 @@ interface Answer { queues: Array<{ value: string; label: string }>; scoreForms: 
 const PLACE: Record<string, string> = { score_forms: 'notes', note_delay_days: 'notes', note_delay_types: 'notes', note_delay_programs: 'notes', notes_off_reason: 'notes', todo_rules: 'todo', prepare_days: 'todo', grant_reminder_days: 'helpers', proof_policy: 'helpers' };
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'see'; const setTab = (key: string) => setParams(key === 'see' ? {} : { tab: key }, { replace: true });
-  const [form] = Form.useForm(); const phone = useSize() === 'phone';
+  const [form] = Form.useForm();
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
@@ -28,16 +28,14 @@ export function MemberAppSettingsPage() {
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
   const saves = <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>;
   return (
-    <Page>
-      <Head title="Member website" tab="Member website" about={<>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</>} actions={!phone && saves} reach={phone ? saves : undefined} />
-      {data.spanish.waiting && <Card className="ss-gap-bottom" title="Spanish text pending approval">
-        <p>Members who read Spanish see the standard text until a second person approves yours{data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.</p>
-        {!data.spanish.mine && <Button data-saves loading={busy} onClick={() => void approve()}>Approve Spanish text</Button>}
-      </Card>}
+    <PartsFrame title="Member website" by="tab" bare actions={saves}
+      views={[{ key: 'see', label: 'What members see' }, { key: 'notes', label: 'Notes and scores' }, { key: 'todo', label: 'To-dos and check-in' }, { key: 'words', label: 'Messages and notices' }, { key: 'sign', label: 'Sign-in and safety' }, { key: 'helpers', label: 'Family and helpers' }]}
+      notice={<Notice of={data.spanish.waiting ? [{ tone: 'warn' as const, title: 'Spanish text pending approval', why: `Members who read Spanish see the standard text until a second person approves yours${data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.`, action: data.spanish.mine ? undefined : <Button data-saves loading={busy} onClick={() => void approve()}>Approve Spanish text</Button> }] : []} />}>
       <Form form={form} layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
-        <Tabs activeKey={tab} onChange={setTab} items={[
-          { key: 'see', label: 'What members see', forceRender: true, children: <>
+        {([
+          { key: 'see', children: <>
           <Section title="Sections">
+          <p className="l-quiet"><>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</></p>
           <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="l-grid l-g8" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
           </Section>
           <Section title="Section names">
@@ -56,7 +54,7 @@ export function MemberAppSettingsPage() {
           <Form.Item name="refill_to" label="Refill requests go to" extra="Without a choice, the member’s care manager gets them."><Select allowClear showSearch optionFilterProp="label" options={[{ label: 'Staff', options: data.staff }, ...(data.queues.length ? [{ label: 'Task queues', options: data.queues }] : [])]} /></Form.Item>
           </Section>
           </> },
-          { key: 'notes', label: 'Notes and scores', forceRender: true, children: <>
+          { key: 'notes', children: <>
           <Section title="Notes">
           <Form.Item name="show_notes" valuePropName="checked"><Checkbox>Members can read signed notes</Checkbox></Form.Item>
           <Form.Item name="notes_off_types" label="Hidden note types" extra="A clinician can hide a single note from that note."><Select mode="multiple" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
@@ -86,7 +84,7 @@ export function MemberAppSettingsPage() {
           </Form.List>
           </Section>
           </> },
-          { key: 'todo', label: 'To-dos and check-in', forceRender: true, children: <>
+          { key: 'todo', children: <>
           <Section title="To-dos">
           <Form.Item name="todo_templates_only" valuePropName="checked"><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
           <p>Edit templates in Message templates.</p>
@@ -101,7 +99,7 @@ export function MemberAppSettingsPage() {
           <Form.Item name="review_skip" label="Member changes that need no review" extra="Phone, email, and anything not selected here are held until staff verify them."><Select mode="multiple" options={[{ value: 'preferred_name', label: 'Preferred name' }, { value: 'pronouns', label: 'Pronouns' }, { value: 'home_address', label: 'Home address' }, { value: 'mailing_address', label: 'Mailing address' }]} /></Form.Item>
           </Section>
           </> },
-          { key: 'words', label: 'Messages and notices', forceRender: true, children: <>
+          { key: 'words', children: <>
           <Section title="Messages">
           <Form.Item name="message_topics" valuePropName="checked" extra="Topics are Care question, Appointment, Bill, and Documents. Assign them to teams in Texting and email, Team inboxes."><Checkbox>Members choose a topic for a new message</Checkbox></Form.Item>
           <div className="pa-two">
@@ -118,7 +116,7 @@ export function MemberAppSettingsPage() {
           </div>
           </Section>
           </> },
-          { key: 'sign', label: 'Sign-in and safety', forceRender: true, children: <>
+          { key: 'sign', children: <>
           <Section title="Before sign-in">
           <Form.Item name="name_before_sign_in" valuePropName="checked" extra="When off, pages before sign-in say only “Member website”."><Checkbox>Show our name and logo before sign-in</Checkbox></Form.Item>
           <Form.Item name="help_line" label="Help line before sign-in" extra={<>Without a number here, the number for help under <Link to="/setup/messaging?tab=rules">Texting and email</Link> is shown.</>}><Input maxLength={30} /></Form.Item>
@@ -137,7 +135,7 @@ export function MemberAppSettingsPage() {
           </div>
           </Section>
           </> },
-          { key: 'helpers', label: 'Family and helpers', forceRender: true, children: <>
+          { key: 'helpers', children: <>
           <Section title="Family and helper access">
           <Form.Item name="two_people" valuePropName="checked" extra="A second person approves each helper’s access. Without this, one person may do both while nobody else who can approve is on duty. The audit log says so."><Checkbox>Always wait for the second person</Checkbox></Form.Item>
           <Form.Item name="grant_reminder_days" label={unsure('Remind staff before access ends')} rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
@@ -146,8 +144,8 @@ export function MemberAppSettingsPage() {
           </div>
           </Section>
           </> },
-        ]} />
+        ]).map((part) => <div key={part.key} hidden={part.key !== tab}><div className="pg-main">{part.children}</div></div>)}
       </Form>
-    </Page>
+    </PartsFrame>
   );
 }

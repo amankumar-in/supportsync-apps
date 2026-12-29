@@ -9,7 +9,8 @@ import { activeAgency, api, ApiError } from '../../lib/api';
 import { formatClock, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Head, Page, Status } from '../../ui/Page';
+import { Nothing, Status } from '../../ui/Page';
+import { PartsFrame } from '../../platform/PartsFrame';
 import { Icon } from '../../ui/Icon';
 import { ReportConcern } from '../compliance/ReportConcern';
 import '../../styles/security.css';
@@ -24,23 +25,29 @@ export const SUPPORT_MINUTES = [30, 60, 120, 240].map((m) => ({ value: m, label:
 const text = (e: unknown) => (e instanceof ApiError ? e.message : 'Not saved. Try again.');
 const VIEWS: Record<string, SupportState[]> = { waiting: ['waiting'], open: ['approved', 'open'], review: ['ended'], past: ['reviewed', 'refused', 'lapsed'] };
 
-export function SupportAccessList() {
+/** `page`: it is a page of its own; else it stands as a list inside Compliance, under that page's top. */
+export function SupportAccessList({ page }: { page?: boolean }) {
   const [params, setParams] = useSearchParams(); const month = params.get('month') ?? undefined; const [picked, setPicked] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['support-access', month], queryFn: () => act<{ can_review: boolean; accesses: SupportRow[] }>('list_support_access', month ? { month } : {}), refetchInterval: 30_000 });
-  const all = q.data?.accesses ?? []; const of = (view: string) => all.filter((a) => VIEWS[view]!.includes(a.state)); const first = Object.keys(VIEWS).find((v) => of(v).length) ?? 'waiting'; const asked = params.get('show'); const view = asked && VIEWS[asked] ? asked : month ? 'review' : first;
-  const show = (v: string) => { const next = new URLSearchParams(params); next.set('show', v); setParams(next, { replace: true }); }; const label = (v: string, name: string) => ({ key: v, label: of(v).length ? `${name} (${of(v).length})` : name }); const open = all.find((a) => a.id === picked);
-  return (
+  const all = q.data?.accesses ?? []; const of = (view: string) => all.filter((a) => VIEWS[view]!.includes(a.state)); const first = Object.keys(VIEWS).find((v) => of(v).length) ?? 'waiting'; const asked = params.get('show');  const view = asked && VIEWS[asked] ? asked : month ? 'review' : first;
+  const open = all.find((a) => a.id === picked);
+  const show = (v: string) => { const next = new URLSearchParams(params); next.set('show', v); setParams(next, { replace: true }); };
+  const views = [['waiting', 'Waiting'], ['open', 'Approved'], ['review', 'To review'], ['past', 'Past']] as const;
+  const list = (
     <>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title={q.error instanceof ApiError ? q.error.message : 'The list could not be loaded.'} />}
-      <Tabs activeKey={view} onChange={show} items={[label('waiting', 'Waiting'), label('open', 'Approved'), label('review', 'To review'), label('past', 'Past')]} />
-      <DataTable<SupportRow> rowKey="id" loading={q.isLoading} dataSource={of(view)} opens={{ run: (a) => setPicked(a.id) }} cards={['Requested by', 'Access to', 'Status']} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No support access to show. SupportSync opens your records only after you approve a request here.' }} columns={[
+      {!q.isLoading && of(view).length === 0 ? <Nothing title={view === 'waiting' ? 'Nothing to approve' : 'No support access to show'} sign="shield">SupportSync opens your records only after you approve a request here.</Nothing> : <DataTable<SupportRow> rowKey="id" loading={q.isLoading} dataSource={of(view)} opens={{ run: (a) => setPicked(a.id) }} cards={['Requested by', 'Access to', 'Status']} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} columns={[
         { title: 'Requested by', render: (_, a) => <><strong>{a.operator_name}</strong><br />{a.name}</> }, { title: 'Access to', render: (_, a) => a.what }, { title: 'Ticket', dataIndex: 'reference' }, { title: 'Requested', render: (_, a) => formatDateTime(a.requested_at) },
         { title: 'Status', render: (_, a) => <Status tone={SUPPORT_STATE[a.state][1]}>{SUPPORT_STATE[a.state][0]}</Status> }, ...(view === 'waiting' ? [] : [{ title: 'Members opened', render: (_: unknown, a: SupportRow) => (a.opened_at ? a.members : '') }]),
-      ]} />
+      ]} />}
       {open && <AccessDialog access={open} officer={Boolean(q.data?.can_review)} onClose={() => setPicked(null)} />}
     </>
   );
+  if (!page) return <><Tabs activeKey={view} onChange={show} items={views.map(([key, label]) => ({ key, label: of(key).length ? `${label} (${of(key).length})` : label }))} />{list}</>;
+  return <PartsFrame title="Support access" by="show" count={{ waiting: of('waiting').length, open: of('open').length, review: of('review').length }} views={views.map(([key, label]) => ({ key, label }))}>{list}</PartsFrame>;
 }
+
+export function SupportAccessPage() { return <SupportAccessList page />; }
 
 function AccessDialog({ access: a, officer, onClose }: { access: SupportRow; officer: boolean; onClose: () => void }) {
   const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const approve = Form.useWatch('approve', form) as boolean | undefined; const outcome = Form.useWatch('outcome', form) as string | undefined;
@@ -80,8 +87,6 @@ function AccessDialog({ access: a, officer, onClose }: { access: SupportRow; off
     </Modal>
   );
 }
-
-export function SupportAccessPage() { return <Page><Head title="Support access" /><SupportAccessList /></Page>; }
 
 /** Stands on every page while SupportSync staff look at an agency's records. */
 export function SupportBar() {
