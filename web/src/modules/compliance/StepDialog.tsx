@@ -12,7 +12,7 @@ import { Choose, searchBox } from '../../ui/Choose';
 import { FileField, type ProofFile } from '../planforms/ProofFields';
 import type { Ask } from './types';
 
-export interface Dialog { label: string; /** The button, when it says something else than the title; it may follow the answers. */ ok?: (values: Record<string, unknown>) => string; asks: Ask[]; warning?: string | null; intro?: string | null; danger?: boolean; /** The item a file is uploaded to. */ record?: { object: string; id: string }; run: (values: Record<string, unknown>) => Promise<void> }
+export interface Dialog { label: string; /** The button, when it says something else than the title; it may follow the answers. */ ok?: string | ((values: Record<string, unknown>) => string); asks: Ask[]; warning?: string | null; intro?: string | null; danger?: boolean; /** The item a file is uploaded to. */ record?: { object: string; id: string }; run: (values: Record<string, unknown>) => Promise<void> }
 
 /** A letter is written as it will look, not as plain text with marks in it. */
 const isLetter = (a: Ask) => a.type === 'textarea' && (a.rows ?? 0) >= 10;
@@ -56,7 +56,7 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
   } };
   /** A confirmation counts only with Yes, and says so before a password is asked for. */
   const yes = (a: Ask) => (a.type === 'boolean' && a.required ? [{ validator: (_: unknown, v: unknown) => (v === false ? Promise.reject(new Error('Choose Yes to continue.')) : Promise.resolve()) }] : []);
-  const ok = step.ok?.(values) ?? step.label;
+  const ok = (typeof step.ok === 'function' ? step.ok(values) : step.ok) ?? step.label;
   const body = (
     <Form form={form} layout="vertical" requiredMark="optional" initialValues={Object.fromEntries(step.asks.filter((a) => a.initial !== undefined && a.initial !== null).map((a) => [a.key, a.initial]))}
       onValuesChange={(v) => { setDirty(true); draft(v as Record<string, unknown>); }} onFinish={(v) => void finish(v as Record<string, unknown>)}>

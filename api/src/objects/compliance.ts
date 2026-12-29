@@ -241,6 +241,15 @@ defineObject({
 });
 
 // ----- Records requests -----
+const LIMIT_TARGET: Record<string, string> = { organization: 'limit_organization_id', contact: 'limit_contact_id', person: 'limit_name', health_plan: 'limit_payer_id' };
+/** A request to limit sharing says whom it is about or what the person said. With neither there is nothing to answer. */
+const saysWhom = (hooks: ObjectHooks): ObjectHooks => ({
+  ...hooks,
+  beforeSave: async (ctx, next, existing) => {
+    const by = existing && isSystemWrite(next); await hooks.beforeSave?.(ctx, next, existing); const r = { ...existing, ...next } as Record<string, unknown>; if (by || r.kind !== 'limit' || String(r.request_note ?? '').trim()) return;
+    const target = LIMIT_TARGET[String(r.limit_who ?? '')]; if (!target) throw fieldError('limit_who', 'Say whom not to share with, or write under Request details what the person said.'); if (!r[target]) throw fieldError(target, 'Say who this is, or write under Request details what the person said.');
+  },
+});
 const NOT_LIMIT = { field: 'kind', in: ['copies', 'inspect', 'amendment', 'accounting'] }; const LIMIT = { field: 'kind', in: ['limit'] };
 defineObject({
   key: 'records_request', label: 'Records request', plural: 'Records requests', group: 'compliance', icon: 'folder', numberPrefix: 'RR', phi: true, noClone: true, hidden: true, route: '/compliance/records', dateField: 'received_on',
@@ -274,7 +283,7 @@ defineObject({
     { key: 'what', label: 'Request', columns: 2, fields: ['kind', 'received_on', 'method', 'format', 'scope', 'from_date', 'to_date', 'for_benefits', 'benefit_program', 'limit_who', 'limit_organization_id', 'limit_contact_id', 'limit_name', 'limit_payer_id', 'limit_kinds', 'limit_paid', 'limit_care_from', 'limit_care_to', 'request_note', 'amend_to'] },
   ],
   listColumns: ['number', 'member_id', 'kind', 'status', 'due_on', 'assigned_to'], defaultSort: { field: 'due_on', dir: 'asc' },
-  ownAccessRule: true, rowFilter: register('assigned_to', ['second_reviewer'], (me) => `exists (select 1 from records_request_item ri where ri.request_id = t.id and ri.reviewer_id = ${me})`), hooks: viaSteps('records request', (r) => ['completed', 'denied', 'withdrawn'].includes(String(r.status))),
+  ownAccessRule: true, rowFilter: register('assigned_to', ['second_reviewer'], (me) => `exists (select 1 from records_request_item ri where ri.request_id = t.id and ri.reviewer_id = ${me})`), hooks: saysWhom(viaSteps('records request', (r) => ['completed', 'denied', 'withdrawn'].includes(String(r.status)))),
 });
 
 // ----- Corrective actions -----

@@ -1250,6 +1250,8 @@
  {"key":"site.noteOptional","part":"rights","en":"Anything we should know? (optional)","es":"¿Algo que debamos saber? (opcional)","file":"web/src/portal/strings.ts"},
  {"key":"site.records","part":"rights","en":"Request my records","es":"Solicitar mi expediente","file":"web/src/portal/strings.ts"},
  {"key":"site.recordsClock","part":"rights","en":"We will let you look at your records within {days} working days, or send copies within {copies} days.","es":"Le permitiremos ver su expediente en un plazo de {days} días hábiles, o le enviaremos copias en un plazo de {copies} días.","file":"web/src/portal/strings.ts"},
+ {"key":"site.recordsAsk","part":"rights","en":"Records and sharing","es":"Mi expediente y con quién se comparte","file":"web/src/portal/strings.ts"},
+ {"key":"site.limitNext","part":"rights","en":"We will read your request and write to you with our answer. We cannot agree to every request. Until you have our answer, we share as before.","es":"Leeremos su solicitud y le escribiremos con nuestra respuesta. No podemos aceptar todas las solicitudes. Hasta que tenga nuestra respuesta, compartimos como antes.","file":"web/src/portal/strings.ts"},
  {"key":"site.wantWhat","part":"rights","en":"What would you like?","es":"¿Qué desea?","file":"web/src/portal/strings.ts"},
  {"key":"site.wantHow","part":"rights","en":"How should we send the copies?","es":"¿Cómo le enviamos las copias?","file":"web/src/portal/strings.ts"},
  {"key":"site.look","part":"rights","en":"Look at my records","es":"Ver mi expediente","file":"web/src/portal/strings.ts"},

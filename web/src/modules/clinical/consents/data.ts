@@ -17,7 +17,7 @@ export interface AscmiPanel {
   signers?: string[]; revocationEffectiveOn?: string | null; message?: string;
 }
 /** `kinds` is empty for everything. */
-export interface SharingLimit { id: string; number: string; state: 'agreed' | 'waiting'; who: 'organization' | 'contact' | 'person' | 'health_plan' | null; name: string | null; since: string; kinds: string[]; care_from: string | null; care_to: string | null; aside_until: string | null }
+export interface SharingLimit { id: string; number: string; state: 'agreed' | 'waiting'; who: 'organization' | 'contact' | 'person' | 'health_plan' | null; name: string | null; since: string; kinds: string[]; care_from: string | null; care_to: string | null; aside_until: string | null; /** Whether this person may open the request, and then the start of the member's words when nobody was named yet. */ open: boolean; asked: string | null }
 export interface ConsentPanel {
   /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null };
   member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null; under_own_age: boolean; adult_age: number; own_age: number };
@@ -27,7 +27,7 @@ export interface ConsentPanel {
   consents: ConsentRow[]; /** Consents about the whole member whose words closed them with a restricted case: only that there is one, and its dates. */ restricted?: Array<{ status: string; signed_on: string | null; declined_on: string | null; expires_on: string | null; ended_on: string | null }>;
   medications?: Array<{ id: string; medication: string; authorization: string; on: string | null; expires: string | null; order_status: string; state: 'active' | 'expired' | 'stopped'; document_id: string | null }>;
   /** Every two programs with an open case, and the basis on which they share. */ programs?: Array<{ a: { id: string; name: string }; b: { id: string; name: string }; basis: string | null; detail: string | null; by: string | null; at: string | null }>;
-  /** Whom the member asked us not to share with: agreed, or waiting for an answer. `open`: whether this person may open the requests. */ limits: { list: SharingLimit[]; open: boolean };
+  /** Whom the member asked us not to share with: agreed, or waiting for an answer. */ limits: { list: SharingLimit[] };
   /** Where a signed permission for substance use information is not in force, and why. */ sud_notes: Record<string, string>;
 }
 export const useConsentPanel = (memberId: string | undefined) => useClinical<ConsentPanel>(['consents', memberId], memberId ? `/members/${memberId}/consents` : null);

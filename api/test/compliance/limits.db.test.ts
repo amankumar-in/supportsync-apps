@@ -53,4 +53,17 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('limits on sharing', () => {
     const m = await person(); const c = await make('member_contact', { member_id: m, first_name: 'Zztest', last_name: 'Cousin', relationship: 'friend' }); const id = await ask(m, { limit_who: 'contact', limit_contact_id: c }); await answer(id, 'agreed');
     expect(await may(m, { recipientContactId: c })).toMatchObject({ allowed: false, next: 'limited' }); expect((await may(m, { recipientName: 'Zztest Cousin' })).allowed).toBe(false);
   });
+
+  it('is not taken empty: whom it is about, or what the person said', async () => {
+    const m = await person(); const org = await make('organization', { name: `ZZTEST Named ${n}` }); const base = { member_id: m, kind: 'limit', requester: 'member', received_on: '2026-12-22', method: 'mail' }; const add = (more: Record<string, unknown>) => f.engine.createRecord(f.officer, 'records_request', { ...base, ...more });
+    await expect(add({})).rejects.toThrow(/whom not to share with/); await expect(add({ request_note: '   ' })).rejects.toThrow(/whom not to share with/); await expect(add({ limit_who: 'organization' })).rejects.toThrow(/who this is/);
+    await expect(add({ limit_who: 'organization', limit_organization_id: org })).resolves.toBeTruthy(); await expect(add({ request_note: 'ZZTEST not my landlord' })).resolves.toBeTruthy(); await expect(add({ kind: 'copies' })).resolves.toBeTruthy();
+  });
+
+  it('shows what was asked to the people who may open the request, and to the others only that it was asked', async () => {
+    const m = await person(); const id = await make('records_request', { member_id: m, kind: 'limit', requester: 'member', received_on: '2026-12-22', method: 'mail', request_note: `ZZTEST do not tell my landlord ${'where I get care '.repeat(12)}` });
+    const [seen] = (await consents.consentPanel(f.officer, m)).limits.list; expect(seen).toMatchObject({ id, state: 'waiting', name: null, open: true }); expect(seen!.asked).toMatch(/^ZZTEST do not tell my landlord .*…$/); expect(seen!.asked!.length).toBeLessThan(92);
+    const { can } = f.officer; const other = Object.assign(Object.create(Object.getPrototypeOf(f.officer)), f.officer, { user: { ...f.officer.user, id: '00000000-0000-4000-8000-000000000009' }, can: (p: string) => p !== 'compliance.manage' && can.call(f.officer, p as never) }) as typeof f.officer;
+    expect((await consents.consentPanel(other, m)).limits.list).toMatchObject([{ id, open: false, asked: null }]);
+  });
 });
