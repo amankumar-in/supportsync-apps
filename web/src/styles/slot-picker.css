@@ -16,6 +16,7 @@
 .sp-title { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-strong); letter-spacing: var(--ss-tight, -0.01em); color: var(--ant-color-text); }
 .sp-count { margin: var(--ss-2) 0 0; color: var(--ant-color-text-secondary); }
 .sp-part { margin-top: var(--ss-20); }
+.sp .sp-fold { display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-control-touch); margin-top: var(--ss-8); padding: 0; border: 0; background: none; font: inherit; font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); cursor: pointer; }
 .sp-label { display: block; margin-bottom: var(--ss-8); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
 
 /* A strip is one joined shape: the gap shows the page as thin dividers, and only its own outer corners are round. */

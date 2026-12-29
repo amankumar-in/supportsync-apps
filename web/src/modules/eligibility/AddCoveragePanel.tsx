@@ -53,9 +53,9 @@ export function AddCoveragePanel({ memberId, nextRank, mayPhoto, mayCheck, onAll
         </div>
         <Form.Item name="rank" label="Pays"><Radio.Group className="sec-pick" optionType="button" options={[{ value: 1, label: 'First' }, { value: 2, label: 'Second' }, { value: 3, label: 'Third' }]} /></Form.Item>
         {mayPhoto && <Form.Item label="Photo of the card"><div className="cv-pair">{photo('Front', front, setFront)}{photo('Back', back, setBack)}</div></Form.Item>}
-        {mayCheck && <Checkbox checked={check} onChange={(e) => setCheck(e.target.checked)}>Check with the plan after saving</Checkbox>}
+        {mayCheck && <Checkbox className="cv-check" checked={check} onChange={(e) => setCheck(e.target.checked)}>Check with the plan after saving</Checkbox>}
       </Form>
-      <Ways items={[{ key: 'all', label: 'All fields', run: onAllFields }]} />
+      <div className="cv-more"><Ways items={[{ key: 'all', label: 'All fields', run: onAllFields }]} /></div>
     </Drawer>
   );
 }

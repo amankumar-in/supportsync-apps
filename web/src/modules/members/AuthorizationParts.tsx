@@ -56,7 +56,7 @@ export function Summary({ a, called }: { a: RecordRow; called: string }) {
       <Warnings of={warnings} />
       <section className="pg-panel am-sum" aria-label="What is left">
         <div className="am-head">
-          <h2>{figure !== null ? <><b>{figure}</b> {approved === null ? `${figure === 1 ? 'unit' : 'units'} used` : `${figure === 1 ? 'unit' : 'units'} left`}{until}</> : word}</h2>
+          <h2>{figure !== null ? <><b>{figure}</b> {approved === null ? `${figure === 1 ? 'unit' : 'units'} used` : `${figure === 1 ? 'unit' : 'units'} left`}{until}{approved !== null && booked ? `, after ${booked} booked` : ''}</> : word}</h2>
           {figure !== null && <Status tone={tone}>{word}</Status>}
         </div>
         {pace && <p className={losing ? 'am-lost' : undefined}>{pace}</p>}
@@ -98,10 +98,13 @@ export function BeforeItEnds({ a, lead }: { a: RecordRow | undefined; lead: Reac
   if (!lead && !steps.length) return null;
   // Asking to renew is the step to come until its day.
   const next = steps.findIndex((s) => !s.done); const now = next >= 0 && steps[next]!.name === 'Ask to renew' && ask && today < ask ? -1 : next;
+  // The green line ends at today: the stretch that is under way is filled only as far as the days that have passed.
+  const dates = [day(a?.decision_on) ?? day(a?.start_date), ...(ask ? [ask] : []), end];
+  const part = (i: number) => { const from = dates[i]; const to = dates[i + 1]; if (!steps[i]?.done || !steps[i + 1] || steps[i + 1]!.done || !from || !to) return null; const all = between(from, to); return all > 0 ? Math.max(0, Math.min(100, (between(from, today) / all) * 100)) : null; };
   return (
     <section className="pg-panel am-before" aria-label="Before it ends">
       {lead ?? <><header><h2>{today > end! ? 'It has ended' : 'Before it ends'}</h2></header>{ask && today <= end! && <p>{today < ask ? `Ask for a new period from ${whole(ask)}.` : 'It is time to ask for a new period.'}</p>}</>}
-      {steps.length > 0 && <ol>{steps.map((s, i) => <li key={s.name} className={s.done ? 'is-done' : i === now ? 'is-now' : undefined} aria-current={i === now ? 'step' : undefined}><i>{s.done && <Icon name="check" size={16} />}</i><b>{s.name}</b><small>{s.note}</small></li>)}</ol>}
+      {steps.length > 0 && <ol>{steps.map((s, i) => <li key={s.name} className={s.done ? (part(i) === null ? 'is-done' : 'is-done is-partway') : i === now ? 'is-now' : undefined} aria-current={i === now ? 'step' : undefined}>{part(i) !== null && <progress max={100} value={part(i)!} aria-hidden="true" />}<i>{s.done && <Icon name="check" size={16} />}</i><b>{s.name}</b><small>{s.note}</small></li>)}</ol>}
     </section>
   );
 }
@@ -123,8 +126,11 @@ export function UsedBy({ a, memberId }: { a: RecordRow; memberId: string }) {
     const title = note ? kind(note) : String(charge?.service_name ?? charge?.description ?? 'Service');
     return { key: s.id, on: s.on.slice(0, 10), title, sub: note ? who(note) : '', warn: false, end: <span>{count(Number(s.units), 'unit')}</span>, to: note ? `/o/note/${note.id}` : undefined };
   });
-  const rows = [...open, ...counted].sort((x, y) => y.on.localeCompare(x.on));
-  if (!rows.length && !u.visits.length) return null;
+  // A role that does not open charges gets no units per service: it sees its notes on this authorization, without a figure nobody may show it.
+  const signed = can('service_line.view') ? [] : (notes.data?.records ?? []).filter((n) => n.status !== 'draft' && n.status !== 'entered_in_error' && n.status !== 'superseded' && n.billable !== false).map((n) => ({ key: n.id, on: day(n.service_date)!, title: kind(n), sub: who(n), warn: false, end: <span />, to: `/o/note/${n.id}` }));
+  const rows = [...open, ...signed, ...counted].sort((x, y) => y.on.localeCompare(x.on));
+  const unlisted = !can('service_line.view') && u.units.used > 0;
+  if (!rows.length && !u.visits.length && !unlisted) return null;
   return (
     <section className="pg-panel am-used" aria-label="What used them">
       <header><h2>What used them</h2></header>
@@ -135,6 +141,7 @@ export function UsedBy({ a, memberId }: { a: RecordRow; memberId: string }) {
           {r.end}
         </li>
       ))}</ul>
+      {unlisted && <p>{count(u.units.used, 'unit')} used in all. The units of each service stand with the charges, which your role does not open.</p>}
       {u.visits.length > 0 && <p>{count(u.visits.length, 'visit')} booked on it</p>}
       {rows.length > 5 && <Button type="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${rows.length}`}</Button>}
     </section>
@@ -152,8 +159,10 @@ export function FormsCard({ memberId, episodeId }: { memberId: string; episodeId
   const lines = [
     ...forms.map((f) => {
       const v = f.versions.find((x) => !['superseded', 'cancelled'].includes(x.status)); const s = v ? STATUS[v.status] : undefined;
-      const words = !v ? (f.due ? `Not started, due ${formatDate(f.due)}` : 'Not started') : [s?.label ?? v.status, v.status === 'sent' && v.sentAt ? formatDate(v.sentAt) : ''].filter(Boolean).join(' ');
-      return { key: f.id, title: f.title, words, ink: v ? INK[(s?.tone as Tone) ?? 'none'] : undefined, to: v ? `/plan-forms/${v.id}` : undefined };
+      // A form past its day that has not gone out says so, in red.
+      const late = Boolean(f.due && f.due.slice(0, 10) < agencyToday() && (!v || (!v.sentAt && ['draft', 'in_progress', 'ready', 'not_started'].includes(v.status))));
+      const words = late ? `Late. ${v ? s?.label ?? v.status : 'Not started'}, was due ${formatDate(f.due)}` : !v ? (f.due ? `Not started, due ${formatDate(f.due)}` : 'Not started') : [s?.label ?? v.status, v.status === 'sent' && v.sentAt ? formatDate(v.sentAt) : ''].filter(Boolean).join(' ');
+      return { key: f.id, title: f.title, words, ink: late ? 'is-bad' : v ? INK[(s?.tone as Tone) ?? 'none'] : undefined, to: v ? `/plan-forms/${v.id}` : undefined };
     }),
     ...(d?.hand?.forms ?? []).filter((f) => !['superseded', 'cancelled'].includes(f.status)).map((f) => ({ key: f.id, title: f.title, words: STATUS[f.status]?.label ?? f.status, ink: INK[(STATUS[f.status]?.tone as Tone) ?? 'none'], to: `/plan-forms/${f.id}` })),
   ];

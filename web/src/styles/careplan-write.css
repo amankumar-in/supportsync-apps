@@ -64,7 +64,7 @@
 
 /* By when: four tiles with their circle. */
 .cpw-spans.ant-radio-group { display: grid; grid-template-columns: var(--ss-cols-four); gap: var(--ss-12); width: 100%; }
-.cpw-spans .ant-radio-wrapper { display: flex; align-items: center; min-height: 48px; margin: 0; padding: var(--ss-8) var(--ss-16); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel); font-size: var(--ss-text-section); }
+.cpw-spans .ant-radio-wrapper { display: flex; align-items: center; min-height: 48px; margin: 0; padding: var(--ss-8) var(--ss-12); white-space: nowrap; border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel); font-size: var(--ss-text-section); }
 .cpw-spans .ant-radio-wrapper-checked { border-color: var(--ss-ink); background: var(--ss-surface-sunken); box-shadow: inset 0 0 0 1px var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .cpw-spans .ant-radio-checked .ant-radio-inner { border-color: var(--ss-ink); background: var(--ss-ink); }
 
@@ -179,7 +179,7 @@ button.cpw-day { cursor: pointer; }
   .cpw-bars > i.is-past { background: var(--ss-ink); }
   .cpw-spans.ant-radio-group { grid-template-columns: var(--ss-cols-two); }
   .cpw-foot .iv-saved { display: none; }
-  .cpw-foot .ant-btn-text { background: var(--ss-surface-sunken); }
+  .cpw-foot .ant-btn-text, .cpw-foot .ant-btn-text:disabled { background: var(--ss-surface-sunken); }
   .cpw-foot .ant-btn-primary { flex: 1; max-width: none; }
   .cpw-stephead, .cpw-action { flex-wrap: wrap; }
   .cpw-stephead > :first-child, .cpw-action > :first-child { min-width: 0; flex-basis: calc(100% - var(--ss-touch) - var(--ss-12)); }
@@ -200,7 +200,10 @@ button.cpw-day { cursor: pointer; }
   .cpw-check { flex-wrap: wrap; }
   .cpw-decide { position: sticky; bottom: var(--ss-bottom); z-index: var(--ss-layer-5); margin-inline: calc(-1 * var(--ss-16)); padding: var(--ss-12) var(--ss-16) calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ss-line); background: var(--ss-surface); }
   .cpw-decide .ant-btn:not(:first-child) { flex: 1; }
-  .cpw-making .cpw-decide { position: fixed; inset-inline: 0; margin: 0; }
+  /* The writing page has no menu under it: Stop stands at the foot of the screen. */
+  :root:has(.cpw-making) { --ss-bottom: 0px; }
+  :root:has(.cpw-making) .fr-bottom, :root:has(.cpw-making) .fr::after { display: none; }
+  .cpw-making .cpw-decide { position: fixed; inset-inline: 0; bottom: 0; margin: 0; padding-bottom: calc(var(--ss-24) + env(safe-area-inset-bottom, 0px)); }
   .cpw-making .cpw-decide .ant-btn { flex: 1; }
   .cpw-work.ai-work { padding: var(--ss-20) var(--ss-16); }
 }

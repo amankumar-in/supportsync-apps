@@ -50,8 +50,8 @@ a.as-words:hover { color: var(--ss-ink); }
 .as-new > .ant-input-affix-wrapper { margin-bottom: var(--ss-8); }
 :root .sec-panel .as-new > .ac-ways { margin: 0; }
 :root:root:root .sec-panel .as-new > .ant-input-affix-wrapper { border-color: var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
-.as-picks.ant-radio-group { display: grid; gap: var(--ss-8); width: 100%; margin-bottom: var(--ss-12); }
-.as-pick { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; padding: var(--ss-4) var(--ss-12); border: var(--ss-edge-chosen) solid var(--ant-color-border); border-radius: var(--ss-radius); cursor: pointer; }
+.as-picks.ant-radio-group { display: grid; gap: var(--ss-12); width: 100%; margin-bottom: var(--ss-12); }
+.as-pick { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; padding: var(--ss-8) var(--ss-12); border: var(--ss-edge-chosen) solid var(--ss-line); border-radius: var(--ss-radius); cursor: pointer; }
 .as-pick.is-on { border-color: var(--ss-ink); background: var(--ss-selected); }
 .as-pick > span:not(.ant-radio) { display: grid; flex: 1; min-width: 0; font-size: var(--ss-text-body); }
 .as-pick b { font-weight: var(--ss-weight-strong); }
@@ -59,6 +59,8 @@ a.as-words:hover { color: var(--ss-ink); }
 .as-pick em { font-size: var(--ss-text-small); color: var(--ss-warn); font-style: normal; font-weight: var(--ss-weight-strong); white-space: nowrap; }
 .as-new .sec-said { margin: var(--ss-12) 0 var(--ss-8); }
 .as-new > .sec-said:first-of-type { margin-top: 0; }
+/* The hint of “More” stands beside its label, not at the far edge. */
+:root .sec-panel .as-new .pg-fold > button > b { width: auto; }
 :root:root .sec-panel .as-two.sec-pick.ant-radio-group .ant-radio-button-wrapper { flex: 1 1 0; white-space: normal; }
 .as-problem { margin: var(--ss-12) 0 0; color: var(--ss-bad); }
 
@@ -82,6 +84,7 @@ a.as-words:hover { color: var(--ss-ink); }
 .as-three li { padding-block: var(--ss-4); }
 .as-add { display: inline-block; margin-inline-start: var(--ss-8); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
 .as-three li > .as-add:only-child, .as-three li > small + .as-add { margin: 0; }
+.as-three .as-add.mb-acts { padding: 0; }
 .as-three li small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .as-signed .is-out { color: var(--ss-warn); }
 .as-three li small.is-out { font-weight: var(--ss-weight-strong); }
@@ -107,7 +110,7 @@ a.as-words:hover { color: var(--ss-ink); }
 
 @media (max-width: 600px) {
   .as-three { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
-  .as-need { display: flex; justify-content: space-between; gap: var(--ss-12); }
+  .as-need { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); }
   .as-need > small { margin-inline-start: auto; }
   .as-need > .as-add { margin: 0; }
   .as-answers > header { margin-bottom: 0; }

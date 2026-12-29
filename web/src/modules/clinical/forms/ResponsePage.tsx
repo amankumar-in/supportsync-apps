@@ -463,7 +463,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     const signed = [r.signer_name && `Signed by ${r.signer_name}${narrow ? ',' : ' on'} ${formatDate(r.signed_at)}`, extra.clinician_name && `and by ${extra.clinician_name} as the clinician`].filter(Boolean).join(', ');
     return (
       <MemberPaper memberId={r.member_id} place="assessments" className="rs as-signed">
-        <Head title={title} tab={narrow ? 'Comprehensive' : title} back={back} about={signed || undefined} actions={<>{fix && <Button onClick={fix}>Correct</Button>}<MoreActions items={[...menu.filter((x) => !('key' in x) || x.key !== 'correct'), ...inError.items]} /></>} />
+        <Head title={title} tab={title} back={back} about={signed || undefined} actions={<>{fix && <Button onClick={fix}>Correct</Button>}<MoreActions items={[...menu.filter((x) => !('key' in x) || x.key !== 'correct'), ...inError.items]} /></>} />
         <div className="rs-top"><Notice of={notices} />{band}</div>{sensitive.dialog}
         <SignedAssessment memberId={r.member_id} responseId={r.id} def={def} evaluation={evaluation} lang={lang} unanswered={(r.unanswered as Unanswered[] | null) ?? []} plan={hasPlan ? { to: leads.plan!.to, mayAdd: can('care_plan.edit') || can('care_plan.create') } : null} />
         {(r.amendments?.length ?? 0) > 0 && <Panel title="Amendments"><Rows items={r.amendments!.map((a, i) => ({ key: String(i), icon: 'edit', tone: 'none', title: <span className="l-pre">{a.text}</span>, note: `Reason: ${a.reason}. ${a.by_name ?? a.by}, ${formatDateTime(a.at)}` }))} /></Panel>}

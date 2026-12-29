@@ -96,13 +96,18 @@
 .vm-book .sp-layout { gap: var(--ss-16); }
 .vm-book .sp-month { max-width: none; }
 .vm-book .sp-head { padding-inline-start: 0; }
-.vm-book .sp .sp-day { border-radius: var(--ss-radius); border: 1px solid var(--ant-color-border); background: none; color: var(--ss-ink); } /* own: the drawn panel marks a free day with a box */
+.vm-book .sp .sp-day { border-radius: var(--ss-radius); border: 1px solid var(--ss-line); background: none; color: var(--ss-ink); } /* own: the drawn panel marks a free day with a box */
 .vm-book .sp .sp-day:disabled { border-color: transparent; color: var(--ant-color-text-quaternary); }
 .vm-book .sp .sp-day[aria-pressed='true']:not(:disabled) { border-color: var(--ss-ink); background: var(--ss-ink); color: var(--ss-surface-raised); }
 .vm-book .sp-part { margin-top: var(--ss-16); }
-/* Each time is a box of its own, like a free day: a morning with two times leaves no ragged table. */
-.vm-book .sp-strip { grid-template-columns: var(--ss-cols-four); gap: var(--ss-8); }
-.vm-book .sp .sp-time { height: var(--ss-choice); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); color: var(--ss-ink); }
-.vm-book .sp .sp-time[aria-pressed='true'] { border-color: var(--ss-ink); background: var(--ss-ink); color: var(--ss-surface-raised); }
+/* The times of one part of the day are joined in rows of four: one thin line between them, round only at the outer corners. */
+.vm-book .sp-strip { grid-template-columns: var(--ss-cols-four); gap: var(--ss-1); }
+.vm-book .sp .sp-time { height: var(--ss-choice); border-radius: 0; background: var(--ss-surface-raised); box-shadow: 0 0 0 1px var(--ss-line); color: var(--ss-ink); }
+.vm-book .sp .sp-time:first-child { border-start-start-radius: var(--ss-radius); }
+.vm-book .sp .sp-time:is(:nth-child(4), :last-child:nth-child(-n + 4)) { border-start-end-radius: var(--ss-radius); }
+.vm-book .sp .sp-time:nth-child(4n + 1):nth-last-child(-n + 4) { border-end-start-radius: var(--ss-radius); }
+.vm-book .sp .sp-time:is(:last-child, :nth-child(4n):nth-last-child(-n + 4)) { border-end-end-radius: var(--ss-radius); }
+.vm-book .sp .sp-time[aria-pressed='true'] { background: var(--ss-ink); color: var(--ss-surface-raised); }
+.vm-book .vm-when { flex: 1 1 100%; margin: 0; font-weight: var(--ss-weight-strong); }
 .vm-book .vm-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); margin-top: var(--ss-20); }
 .vm-book .vm-under + .ac-ways { margin-top: var(--ss-20); }

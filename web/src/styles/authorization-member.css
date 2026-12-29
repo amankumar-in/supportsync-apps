@@ -40,6 +40,10 @@
 .am-before li { position: relative; display: grid; justify-items: start; gap: var(--ss-2); }
 .am-before li:not(:last-child)::before { content: ''; position: absolute; top: calc(var(--ss-24) / 2 - 1px); left: var(--ss-32); right: var(--ss-4); height: 2px; background: var(--ss-line); }
 .am-before li.is-done:not(:last-child)::before { background: var(--ss-good); }
+.am-before li.is-partway:not(:last-child)::before { background: var(--ss-line); }
+.am-before li > progress { position: absolute; top: calc(var(--ss-24) / 2 - 1px); left: var(--ss-32); width: calc(100% - var(--ss-32) - var(--ss-4)); height: 2px; border: 0; background: transparent; appearance: none; }
+.am-before li > progress::-webkit-progress-bar { background: transparent; }
+.am-before li > progress::-webkit-progress-value { background: var(--ss-good); }
 .am-before li > i { display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); box-sizing: border-box; margin-bottom: var(--ss-8); border: 2px solid var(--ss-edge); border-radius: var(--ss-radius-pill); }
 .am-before li.is-done > i { border: 0; background: var(--ss-good); color: var(--ss-surface-raised); }
 .am-before li.is-now > i { border: var(--ss-8) solid var(--ss-ink); }
@@ -80,7 +84,7 @@
   .am-head h2 b { font-size: var(--ss-text-hero); }
   .am .am-before > ol { gap: var(--ss-12); margin-top: var(--ss-12); }
   .am-before li > i { width: 100%; height: var(--ss-4); margin: 0 0 var(--ss-4); border: 0; background: var(--ss-line); }
-  .am-before li > i .ss-icon, .am-before li::before, .am-before li small { display: none; }
+  .am-before li > progress, .am-before li > i .ss-icon, .am-before li::before, .am-before li small { display: none; }
   .am-before li.is-done > i { background: var(--ss-good); }
   .am-before li.is-now > i { border: 0; background: var(--ss-ink); }
   .am-before li b { font-size: var(--ss-text-small); }

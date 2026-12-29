@@ -292,7 +292,8 @@ button.pr-mark { cursor: pointer; }
 .pr-step small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .pr-by { font-weight: var(--ss-weight-strong); white-space: nowrap; }
 .pr-actions { grid-column: 2 / -1; display: grid; grid-template-columns: var(--ss-cols-one); }
-.pr-actions li { display: grid; grid-template-columns: var(--ss-24) 7rem minmax(0, 1fr) auto; align-items: start; column-gap: var(--ss-12); padding-top: var(--ss-8); } /* own: face, the name in one column under every step, the words, the day */
+.pr-actions li { display: grid; grid-template-columns: var(--ss-24) 7rem minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--ss-12); padding-top: var(--ss-8); } /* own: face, the name in one column under every step, the words, the day, all on the words' first line */
+.pr-actions li > :first-child { align-self: start; }
 .pr-org { display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-selected); }
 .pr-who { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: var(--ss-24); }
 .pr-when { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }

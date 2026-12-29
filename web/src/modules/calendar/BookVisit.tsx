@@ -6,6 +6,7 @@ import { App, Button, Checkbox, Drawer, Radio, Select } from 'antd';
 import { useState } from 'react';
 import { useMeta } from '../../lib/meta';
 import { SlotPicker, type Slot } from '../../platform/SlotPicker';
+import { slotWords } from '../../platform/slot-words';
 import { Ways } from '../../ui/Actions';
 import { Icon, type IconName } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -34,6 +35,8 @@ export function BookVisit({ memberId, name, episodeId, ask, onClose }: { memberI
   const typeId = chosen === undefined ? typeFor(way) : chosen; const type = typeId ? typeById.get(typeId) : undefined;
   const [staffId, setStaffId] = useState(ask.staffId ?? meta.user.id); const [length, setLength] = useState<number | null>(null); const [site, setSite] = useState<string | null>(null);
   const [picked, setPicked] = useState<Slot | null>(null); const [notify, setNotify] = useState(false); const [busy, setBusy] = useState(false);
+  // The kind is asked only where it says more than Home, Office, Video or Phone already do: a visit opened as an assessment or a meeting. "All fields" has every kind.
+  const askKind = Boolean(type) && !/^(home|office|video|phone|community)( visit| call| check-in)?$/i.test(type!.name);
   const minutes = length ?? type?.default_duration ?? 60; const sites = boot?.sites ?? []; const siteId = way === 'site' ? site ?? (sites.length === 1 ? sites[0]!.id : null) : null;
   const criteria = { duration_minutes: minutes, staff_ids: [staffId], modality: WAYS.find((w) => w.value === way)?.modality, ...(typeId ? { appointment_type_id: typeId } : {}), ...(siteId ? { site_id: siteId } : {}) };
   const change = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPicked(null); };
@@ -52,17 +55,18 @@ export function BookVisit({ memberId, name, episodeId, ask, onClose }: { memberI
   };
   return (
     <Drawer open rootClassName="sec-panel vm-book" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={onClose} title="Book visit" destroyOnHidden
-      footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void book()}>Book visit</Button></div>}>
+      footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!picked} onClick={() => void book()}>Book visit</Button></div>}>
       <Radio.Group className="sec-pick vm-ways" optionType="button" aria-label="How it is held" value={way} onChange={(e) => { setWay(String(e.target.value)); setChosen(undefined); setPicked(null); }}
         options={WAYS.map((w) => ({ value: w.value, label: <span className="l-flex l-mid l-g8">{!phone && <Icon name={w.icon} on={way === w.value} />}{w.label}</span> }))} />
       <div className="vm-pair">
         <label className="sec-said">With<Select aria-label="With" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={change(setStaffId)} options={(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.id === meta.user.id ? 'You' : s.name }))} /></label>
         <label className="sec-said">How long<Select aria-label="How long" value={minutes} onChange={change(setLength)} options={[...new Set([15, 30, 45, 60, 90, 120, minutes])].sort((a, b) => a - b).map((m) => ({ value: m, label: lengthWords(m) }))} /></label>
       </div>
-      {types.length > 0 && <label className="sec-said vm-one">Kind of visit<Select aria-label="Kind of visit" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a kind" value={typeId ?? undefined} onChange={(v) => { setChosen(v ?? null); setLength(null); setPicked(null); }} options={types.map((t) => ({ value: t.id, label: t.name }))} /></label>}
+      {askKind && <label className="sec-said vm-one">Kind of visit<Select aria-label="Kind of visit" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a kind" value={typeId ?? undefined} onChange={(v) => { setChosen(v ?? null); setLength(null); setPicked(null); }} options={types.map((t) => ({ value: t.id, label: t.name }))} /></label>}
       {way === 'site' && sites.length > 1 && <label className="sec-said vm-one">Office<Select aria-label="Office" allowClear placeholder="Any" value={site ?? undefined} onChange={(v) => change(setSite)(v ?? null)} options={sites.map((s) => ({ value: s.id, label: s.name }))} /></label>}
-      <SlotPicker key={JSON.stringify(criteria)} queryKey={['cal', 'find-open-time', criteria]} load={load} tz={tz} format={format} picked={picked} onPick={setPicked} action={null} fromThisWeek />
+      <SlotPicker key={JSON.stringify(criteria)} queryKey={['cal', 'find-open-time', criteria]} load={load} tz={tz} format={format} picked={picked} onPick={setPicked} action={null} foldEvening />
       <div className="vm-under">
+        {picked && <p className="vm-when" aria-live="polite">{slotWords(picked, tz, 'en', format).day}, {slotWords(picked, tz, 'en', format).time}</p>}
         <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Send {name} the booking</Checkbox>
       </div>
       <Ways items={[{ key: 'all', label: 'All fields', run: () => { host.newEntry({ kind: 'appointment', ...entry() }); onClose(); } }]} />

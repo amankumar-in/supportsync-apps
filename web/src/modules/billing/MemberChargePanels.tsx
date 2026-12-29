@@ -11,6 +11,7 @@ import { listRecords, useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Ways } from '../../ui/Actions';
+import { Icon } from '../../ui/Icon';
 import { Notice } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
@@ -104,6 +105,7 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
       void message.success('Corrected claim made. Check it and send it.'); refresh(); onClose(); navigate(paths.claim(made.newClaimId));
     } catch (e) { void message.error(said(e)); setBusy(false); }
   };
+  const dayOf = (v: string) => formatDate(v).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '');
   const units = (d?.lines ?? []).reduce((n, l) => n + Number(l.units), 0);
   // A claim that left without its number gets the one of the authorization its service stands on, and says whose it is.
   // (`d.document` is the claim as it was sent, so the number is read from the authorization itself.)
@@ -116,8 +118,12 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
   return (
     <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={onClose} title="Correct claim" footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={!d} loading={busy} onClick={() => void save()}>Make corrected claim</Button></div>}>
       {!d || !claim || authQ.isLoading ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
-        {(reason || work) && <Notice of={[{ tone: 'warn', title: short || 'The plan did not pay', why: [work?.received_on && `${payer ? `${payer}’s answer` : 'Answer'} of ${formatDate(work.received_on)}.`, work?.deadline && `Correct it until ${formatDate(work.deadline)}.`, wording && `The plan’s words: ${[work?.payer_reason_codes, official].filter(Boolean).join(' ')}.`].filter(Boolean).join(' ') || undefined,
-          action: official && official !== short ? <Button size="small" aria-expanded={wording} onClick={() => setWording(!wording)}>Plan’s wording</Button> : undefined }]} />}
+        {(reason || work) && <section className="ch-why" role="status">
+          <h3><Icon name="warning" size={20} />{short || 'The plan did not pay'}</h3>
+          <p>{[work?.received_on && `${payer ?? 'The plan'} answered on ${dayOf(work.received_on)}.`, work?.deadline && `Correct it by ${dayOf(work.deadline)}.`].filter(Boolean).join(' ')}</p>
+          {official && official !== short && <Button type="link" aria-expanded={wording} onClick={() => setWording(!wording)}>Plan’s wording</Button>}
+          {wording && <p>{[work?.payer_reason_codes, official].filter(Boolean).join(' ')}</p>}
+        </section>}
         <Form form={form} layout="vertical" requiredMark={false} initialValues={{ number: claim.authorization_number || known || '', reason: short ? `Plan’s answer: ${short}` : '' }} onFinish={() => void save()}>
           <Form.Item name="number" label="Authorization number" extra={from}><Input autoComplete="off" spellCheck={false} /></Form.Item>
           <Form.Item name="reason" label="Why it is corrected" rules={[{ required: true, whitespace: true, message: 'Why it is corrected is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>

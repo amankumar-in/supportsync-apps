@@ -193,6 +193,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
         {aside && <div className="cv-col">
           {medicare && <section className="pg-panel" aria-label="Who pays before Medicare">
             <header><h2>Who pays before Medicare</h2>{mayEdit && <Button onClick={() => setDialog({ kind: 'msp', coverage: medicare })}>{medicare.msp_answered_on ? 'Edit' : 'Answer'}</Button>}</header>
+            <p className="cv-quiet">Whether another insurance, such as a job plan or an accident claim, has to pay before Medicare.</p>
             <p className="cv-quiet">{medicare.msp_answered_on ? `Answered ${formatDate(medicare.msp_answered_on)} by ${medicare.msp_answers?.answered_by ?? 'the member'}${medicare.medicare_secondary ? '. Another payer pays first' : ''}` : 'Not answered yet'}</p>
           </section>}
           {photos.length > 0 && <section className="pg-panel" aria-label="Insurance card"><header><h2>Insurance card</h2></header>{photos.map((x) => <CardThumbs key={x.coverage_id} card={x} />)}</section>}
@@ -222,12 +223,14 @@ const planKind = (c: CoverageRow) => {
 };
 /** One plan, as its card: whether it is active, the number on it, since when and who pays when. A press opens every detail. */
 function PlanCard({ c, unsure, onOpen }: { c: CoverageRow; unsure: boolean; onOpen: () => void }) {
-  const { message } = App.useApp(); const said = c.last_verified_result; const on = !unsure && said ? resultIsActive(said) : null; const kind = planKind(c);
+  const { message } = App.useApp(); const said = c.last_verified_result; const on = !unsure && said ? resultIsActive(said) : null;
+  // A payer named with its contractor in brackets reads on two lines: the plan, and who runs it below. So the cards of two plans line up.
+  const split = /^(.+?)\s*\((.+)\)$/.exec(coverageName(c)); const title = split ? split[1] : coverageName(c); const kind = [planKind(c), split?.[2]].filter(Boolean).join(', ');
   const copy = () => { void navigator.clipboard.writeText(c.member_number_text!).then(() => message.success('Member ID copied'), () => message.error('Could not copy.')); };
   return (
     <article className={c.payer_type?.startsWith('medi_cal') ? 'cv-plan is-medi-cal' : 'cv-plan'}>
       <header>
-        <div><h2><button type="button" onClick={onOpen}>{coverageName(c)}</button></h2>{kind && <p>{kind}</p>}</div>
+        <div><h2><button type="button" onClick={onOpen}>{title}</button></h2>{kind && <p>{kind}</p>}</div>
         <span className={on === true ? 'cv-state is-on' : on === false ? 'cv-state is-off' : 'cv-state'}>{on === true && <Icon name="check" size={16} />}{unsure ? 'Not confirmed' : on === null ? 'Not checked' : on ? 'Active' : 'Not active'}</span>
       </header>
       {c.member_number_text && <div className="cv-number"><small>Member ID</small><span><b>{c.member_number_text}</b><Button type="text" shape="circle" icon={<Icon name="copy" />} aria-label="Copy the member ID" onClick={copy} /></span></div>}
@@ -249,6 +252,9 @@ function Checks({ h, today, onOpen }: { h: MemberHistory; today: string; onOpen:
   const month = (i: number) => { const of = newest(live.filter((k) => dayOf(k).startsWith(`${year}-${String(i + 1).padStart(2, '0')}`))); return of.some((k) => UNSURE.includes(k.status)) ? 'unsure' : of.some((k) => k.status === 'active') ? 'on' : of.some((k) => k.status === 'inactive') ? 'off' : null; };
   const upTo = year === today.slice(0, 4) ? Number(today.slice(5, 7)) : 12;
   const every = Array.from({ length: upTo }, (_, i) => month(i)).every((m) => m === 'on');
+  // Three or more months without a check are named in one line, not drawn as empty boxes.
+  const empty = MONTHS.map((_, i) => i).filter((i) => i < upTo && !month(i)); const named = empty.length >= 3;
+  const spans = empty.reduce<number[][]>((out, i) => { const last = out[out.length - 1]; if (last && last[1] === i - 1) last[1] = i; else out.push([i, i]); return out; }, []).map(([a, b]) => (a === b ? MONTHS[a!] : `${MONTHS[a!]} to ${MONTHS[b!]}`)).join(', ');
   const days = [...new Set(h.checks.map(dayOf))].sort().reverse();
   const line = (day: string) => {
     const of = h.checks.filter((k) => dayOf(k) === day); const good = newest(of.filter((k) => !k.replaced_by_id));
@@ -268,9 +274,10 @@ function Checks({ h, today, onOpen }: { h: MemberHistory; today: string; onOpen:
         <h2>{every ? `Covered every month of ${year}` : `Coverage checks of ${year}`}</h2>
         {years.length > 1 && <Select aria-label="Year" variant="borderless" popupMatchSelectWidth={false} value={year} onChange={setYear} options={years.map((y) => ({ value: y, label: y }))} />}
       </header>
-      <ol>{MONTHS.map((name, i) => { const m = month(i); return (
+      <ol>{MONTHS.map((name, i) => { const m = month(i); if (named && !m) return null; return (
         <li key={name} className={m ? `is-${m}` : undefined}><span>{m === 'on' ? <Icon name="check" size={16} /> : m === 'off' ? <Icon name="close" size={16} /> : m === 'unsure' ? <Icon name="warning" size={16} /> : null}</span><small>{name}</small><em className="ss-sr-only">{m === 'on' ? 'Active' : m === 'off' ? 'Not active' : m === 'unsure' ? 'Not confirmed' : 'Not checked'}</em></li>
       ); })}</ol>
+      {named && <p className="cv-quiet">No check in {spans}.</p>}
       <ul>{(all ? days : days.slice(0, 3)).map(line)}</ul>
       {days.length > 3 && <Button type="link" className="cv-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `Show all ${days.length}`}</Button>}
     </section>

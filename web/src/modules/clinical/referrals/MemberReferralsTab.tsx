@@ -84,7 +84,7 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
     // The follow-up says whose it is in its first words, and a late one stands in the late color. A date never breaks over two lines.
     const on = (d: string) => formatDate(d).replace(/,\s\d{4}$/, d.slice(0, 4) === today.slice(0, 4) ? '' : '$&').replace(/ /g, '\u00a0');
     const said = [sent && `Sent ${on(sent)}`, r.service_detail && String(r.service_detail)].filter(Boolean).map((s) => String(s).replace(/\.$/, '')).join('. ');
-    const follows = !f ? null : isLate ? (owner === 'you' ? `Your follow-up was due ${on(f)}` : `Follow-up was due ${on(f)}${owner ? `, ${owner}` : ''}`) : `${f === today ? 'Follow up today' : `Follow up by ${on(f)}`}${owner ? `, ${owner}` : ''}`;
+    const follows = !f ? null : isLate ? (owner === 'you' ? `Your follow\u2011up was due ${on(f)}` : `Follow\u2011up was due ${on(f)}${owner ? `, ${owner}` : ''}`) : `${f === today ? 'Follow up today' : `Follow up by ${on(f)}`}${owner && owner !== 'you' ? `, ${owner}` : ''}`;
     const act = !edit ? null : !sent ? <Button onClick={() => setAsk({ do: 'send', r })}>Send</Button> : isLate && !number ? <Button onClick={() => setAsk({ do: 'follow', r })}>Follow up</Button> : null;
     const call = number && sent ? <Button href={`tel:${number.replace(/[^\d+]/g, '')}`} icon={phone ? undefined : <Icon name="phone" />} aria-label={`Call ${where(r)}, ${formatPhone(number)}`}>Call</Button> : null;
     return (

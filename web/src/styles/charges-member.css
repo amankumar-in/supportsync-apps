@@ -57,6 +57,11 @@
 .ch-paid .ant-radio-wrapper-checked { border-color: var(--ss-ink); background: var(--ss-surface-sunken); }
 .ch-choice { display: grid; }
 .ch-choice small { color: var(--ant-color-text-secondary); }
+.ch-why { margin-bottom: var(--ss-20); padding: var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-warn-bg); }
+.sec-panel .ch-why h3 { display: flex; align-items: center; gap: var(--ss-8); margin: 0; font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
+.ch-why h3 .ss-icon { flex: none; color: var(--ss-warn); }
+.ch-why p { margin: var(--ss-4) 0 0; }
+.ch-why .ant-btn-link { padding-inline: 0; text-decoration: underline; }
 .ch-total { display: flex; justify-content: space-between; gap: var(--ss-12); margin: 0 0 var(--ss-20); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
 .sec-panel .ch-total b { font-size: var(--ss-text-body); line-height: var(--ss-member-line); font-weight: var(--ss-weight-strong); }
 

@@ -47,6 +47,8 @@
 
 @media (max-width: 900px) { .cv { grid-template-columns: var(--ss-cols-one); } }
 @media (max-width: 600px) {
+  .sec-panel .cv-check { margin-block: var(--ss-8) var(--ss-12); }
+  .sec-panel .cv-more { padding-bottom: var(--ss-24); }
   .cv, .cv-col, .cv-plans { gap: var(--ss-8); }
   .cv-plan { padding: var(--ss-16); gap: var(--ss-12); }
   .cv-months ol { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ss-8) var(--ss-4); }

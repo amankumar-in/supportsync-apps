@@ -2193,6 +2193,8 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 :root .tk-page .tk-card { position: relative; gap: var(--ss-16); padding: var(--ss-16) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 :root .tk-drawer .ant-drawer-body { padding: var(--ss-8) var(--ss-24) var(--ss-24); }
 :root .tk-drawer .ant-drawer-header { border-bottom: 0; }
+/* On a phone the open task's head stands on the page's two edges, with the back arrow of every other page, and a line parts its foot from what scrolls behind. */
+@media (max-width: 600px) { :root:root:root .tk-drawer .ant-drawer-header { padding-inline: var(--ss-16); } :root:root:root .tk-drawer .ant-drawer-close { justify-content: flex-start; margin: 0; padding: 0; } :root:root:root .tk-drawer .ant-drawer-close .ss-icon { width: var(--ss-20); height: var(--ss-20); } :root:root:root:root:root:root .tk-drawer .ant-drawer-footer { border-top: 1px solid var(--ss-line); } :root:root:root:root:root:root .mt-sheet .tk-detail { gap: var(--ss-8); } :root:root:root:root:root:root .mt-sheet .pg-fold > button { min-height: var(--ss-control-touch); } }
 :root .tk-drawer .ant-drawer-footer { position: relative; z-index: var(--ss-layer-2); padding: var(--ss-12) var(--ss-16) var(--ss-16); border-top: 0; box-shadow: var(--ss-shadow-lift); }
 :root .tk-part { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); min-width: 0; padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 :root .tk-part .tk-detail-title.ant-input { padding: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); }
@@ -2614,6 +2616,7 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
   .sec-panel .ant-drawer-content-wrapper { padding: 0; }
   .sec-panel .ant-drawer-section { border-radius: var(--ss-radius-tray) var(--ss-radius-tray) 0 0; }
   .sec-panel .ant-drawer-close { width: var(--ss-member-button); height: var(--ss-member-button); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+  :root:root:root .sec-panel .ant-drawer-close { margin-inline-end: 0; } /* the cross ends where the fields end */
   /* A sheet from below has its small handle, and its name in large words. */
   .sec-panel .ant-drawer-header { position: relative; padding: var(--ss-24) var(--ss-16) var(--ss-8); }
   .sec-panel .ant-drawer-header::before { content: ''; position: absolute; top: var(--ss-8); left: 50%; width: var(--ss-40); height: var(--ss-4); border-radius: var(--ss-radius-pill); background: var(--ss-edge); translate: -50% 0; }

@@ -27,13 +27,15 @@ const later = (a: Day, b: Day) => (a > b ? a : b);
 /** Which part of the day a time belongs to: morning until noon, afternoon until 5 PM, then evening. */
 const partOf = (minute: number) => (minute < 720 ? 0 : minute < 1020 ? 1 : 2);
 
-export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header, lang = 'en', format = '12h', windowDays = 365, disabled, fromThisWeek }: {
+export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header, lang = 'en', format = '12h', windowDays = 365, disabled, fromThisWeek, foldEvening }: {
   queryKey: unknown[]; /** Open times between two days. Times outside them are fine. */ load: (from: Day, to: Day) => Promise<Slot[]>;
   tz: string; picked: Slot | null; /** Null when the person moves to another day, so a time out of sight is never used. */ onPick: (slot: Slot | null) => void;
   /** The buttons that use the chosen time, on the right under the times. */ action: ReactNode; /** What stands above the calendar, such as the page's title. */ header?: ReactNode;
   lang?: PickerLang; format?: TimeFormat; windowDays?: number; disabled?: boolean;
   /** The calendar of this month begins with this week, not with the 1st, and runs on into next month when less than two weeks are left of it. */ fromThisWeek?: boolean;
+  /** Evening times wait behind the one word, in a panel that is short of room. */ foldEvening?: boolean;
 }) {
+  const [evening, setEvening] = useState(false);
   const t = W[lang]; const now = todayIn(tz); const last = addDays(now, windowDays);
   const [start] = useState<Day | null>(() => (picked ? dayOf(picked.start, tz) : null));
   const [month, setMonth] = useState<Day>(startOfMonth(start ?? now)); const [chosen, setChosen] = useState<Day | null>(start);
@@ -58,7 +60,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
 
   // Morning, afternoon and evening say which half of the day it is. Before 6 AM they do not, so then every time says it.
   const marked = format === '12h' && slots.some((s) => minuteOf(s.start, tz) < 360);
-  const strips = t.parts.map((label, i) => { const list = slots.filter((s) => partOf(minuteOf(s.start, tz)) === i); return { label, list }; }).filter((x) => x.list.length);
+  const strips = t.parts.map((label, i) => { const list = slots.filter((s) => partOf(minuteOf(s.start, tz)) === i); return { label, list, late: i === 2 }; }).filter((x) => x.list.length);
   const cells = rolling ? daysFrom(first, Math.ceil((Math.round((Date.parse(end) - Date.parse(first)) / 86_400_000) + 1) / 7) * 7) : daysFrom(startOfWeek(month, 0), Math.ceil((daysInMonth(month) + new Date(`${month}T12:00:00Z`).getUTCDay()) / 7) * 7);
   const words = picked ? slotWords(picked, tz, lang, format) : null; const following = startOfMonth(addMonths(month, 1));
   return (
@@ -89,14 +91,16 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
                 : (
                   <>
                     <div aria-live="polite"><h2 className="sp-title">{longDay(day, lang)}</h2><p className="sp-count">{slots.length ? t.open(slots.length) : t.noTimes}</p></div>
-                    {strips.map((x) => (
+                    {strips.map((x) => (foldEvening && x.late && !evening && !x.list.some((s) => s.start === picked?.start) && strips.length > 1 ? (
+                      <button key={x.label} type="button" className="sp-fold" onClick={() => setEvening(true)}>{x.label}<RightOutlined aria-hidden /></button>
+                    ) : (
                       <div key={x.label} className="sp-part">
                         <span className="sp-label" aria-hidden>{x.label}</span>
                         <div className="sp-strip" role="group" aria-label={x.label}>
                           {x.list.map((s) => { const m = minuteOf(s.start, tz); return <button key={s.start} type="button" className="sp-time" aria-pressed={picked?.start === s.start} aria-label={format === '12h' ? `${hm(m, format)} ${half(m)}` : undefined} disabled={disabled} onClick={() => onPick(s)}>{hm(m, format)}{marked && <small>{half(m)}</small>}</button>; })}
                         </div>
                       </div>
-                    ))}
+                    )))}
                     {slots.length > 0 && <div className={words ? 'sp-foot has-time' : 'sp-foot'}><div className="sp-chosen">{words ? <><strong>{words.time}</strong><span>{words.day}</span></> : <span>{t.choose}</span>}</div><div className="sp-action">{action}</div></div>}
                   </>
                 )}

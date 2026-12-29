@@ -36,6 +36,7 @@ export function FilesCard({ files }: { files: DrawnFiles }) {
   // Copies of referrals and notes carry only their number and day: here a referral says what it asks for and of whom, a note what kind it was, and two of one kind and day their time.
   // A file that somebody gave a name of their own keeps it.
   const named = (d: DocumentRow) => {
+    if (/^Authorization to Share Confidential Member Information\b/i.test(d.name)) return 'Data sharing'; // one name, as under “has to sign”
     const r = d.referral; if (r?.to && /^Referral RO-\d+/.test(d.name)) { const service = r.service && r.service !== 'other' ? option('referral_out_service', r.service)?.label : null; return `${service ? `${service} referral` : 'Referral'} to ${r.to}`; }
     const type = d.note?.type && /^Note N-\d+/.test(d.name) ? option('note_type', d.note.type)?.label : null;
     return type ? fileName(d.name).replace(/^Note/, `${type} note`) : fileName(d.name);
