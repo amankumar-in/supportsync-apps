@@ -10,6 +10,8 @@ export interface FieldDef {
   offFilters?: boolean;
   /** Part of an address that is confidential for some records. */
   apart?: string;
+  /** A text field that offers the words of a list the agency keeps. */
+  wordsFrom?: string;
   /** A list of people ('user') or of one record type, kept as json. */
   listOf?: string;
   /** For a person field: only people with these roles are offered. */

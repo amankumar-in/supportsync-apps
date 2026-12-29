@@ -48,3 +48,8 @@
   .dp, .dp-column { gap: var(--ss-8); }
   .dp-team { grid-template-columns: var(--ss-cols-one); }
 }
+/* A day to leave the home, under how to reach the person. */
+.dp-leave { display: flex; gap: var(--ss-12); align-items: flex-start; margin-top: var(--ss-12); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-large); background: var(--ss-warn-bg); color: var(--ss-ink); }
+.dp-leave > .ss-icon { color: var(--ss-warn); }
+.dp-leave div { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.dp-leave span { color: var(--ss-none); }

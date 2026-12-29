@@ -11,6 +11,7 @@ import { agencyToday, formatDate } from '../../../lib/format';
 import { handOver } from '../../../lib/handed';
 import { useRecords } from '../../../lib/records';
 import { useMeta } from '../../../lib/meta';
+import { DateInput } from '../../../platform/FieldInput';
 import type { RecordRow } from '../../../lib/types';
 import { PlaceActions } from '../../../platform/Places';
 import { Rows, type RowItem } from '../../../ui/Cards';
@@ -100,6 +101,9 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
   // Everything that waits for a signature: consent forms and any other paper that was sent to be signed.
   const requests = useRecords('signature_request', { filters: [{ field: 'member_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['sent', 'viewed', 'partly_signed'] }], sort: [{ field: 'sent_at', dir: 'asc' }], pageSize: 50 }, can('signature_request.view')).data?.records ?? [];
   const sent = [...waiting.map((w) => ({ id: w.id, title: w.title, sent_at: w.sent_at, w: w as WaitingConsent | null })), ...requests.filter((r) => !waiting.some((w) => w.id === r.id)).map((r) => ({ id: r.id, title: String(r.title ?? r._name), sent_at: r.sent_at ? String(r.sent_at) : null, w: null as WaitingConsent | null }))];
+  /** Why a signature is needed and by when, where somebody said so. */
+  const needOf = (rid: string) => { const r = requests.find((x) => x.id === rid); return { reason: r?.needed_reason ? String(r.needed_reason) : null, by: r?.needed_by ? String(r.needed_by).slice(0, 10) : null }; };
+  const [when, setWhen] = useState<string | null>(null);
   const here = (rid: string) => void run(rid, async () => { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: rid })).sign_path); });
   /** The one solid button of the page: the first paper that can be signed here. */
   const first = sent.find((s) => !s.w?.wants_paper)?.id;
@@ -142,13 +146,15 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
   );
   const sign = (s: (typeof sent)[number]) => {
     const wants = s.w?.wants_paper; const why = wants ? 'Wants to sign on paper' : s.w?.staff_explain_needed ? 'Wants it explained first' : null;
+    const need = needOf(s.id); const late = Boolean(need.by && need.by < agencyToday());
     return (
       <li key={s.id}>
         <Sheet />
-        <span className="dm-words"><b><Link to={`/documents/signing/${s.id}`}>{fileName(s.title)}</Link></b><small>{[s.sent_at ? `Ready since ${shortDay(s.sent_at)}` : null, s.w && s.w.signer_name !== panel.member.name ? `${s.w.signer_name} signs` : null].filter(Boolean).join('. ')}{why && <strong className="mpp-warn"> {why}</strong>}</small></span>
+        <span className="dm-words"><b><Link to={`/documents/signing/${s.id}`}>{fileName(s.title)}</Link></b><small>{[need.reason, need.by ? null : !need.reason && s.sent_at ? `Ready since ${shortDay(s.sent_at)}` : null].filter(Boolean).join('. ')}{need.by && <span className={late ? 'mpp-warn' : undefined}>{need.reason ? '. ' : ''}Needed by {shortDay(need.by)}</span>}{s.w && s.w.signer_name !== panel.member.name && `${need.reason || need.by || s.sent_at ? '. ' : ''}${s.w.signer_name} signs`}{why && <strong className="mpp-warn"> {why}</strong>}</small></span>
         {manage && (wants && s.w ? <Button data-saves onClick={() => setPaper(s.w)}>{phone ? 'Record' : 'Record paper signature'}</Button> : <Button data-saves type={s.id === first ? 'primary' : 'default'} loading={busy === s.id} onClick={() => here(s.id)}>{phone ? 'Sign' : 'Sign on this device'}</Button>)}
         {manage && <MoreActions label={`More for ${s.title}`} items={[
           ...(wants ? [{ key: 'screen', label: 'Sign on this device', onClick: () => here(s.id) }] : [{ key: 'remind', label: 'Send reminder', onClick: () => void run(s.id, () => api(`/api/esign/requests/${s.id}/remind`, { json: {} }), 'Reminder sent') }, ...(s.w ? [{ key: 'paper', label: 'Record paper signature', onClick: () => setPaper(s.w) }] : [])]),
+          ...(can('signature_request.edit') && requests.some((r) => r.id === s.id) ? [{ key: 'when', label: 'When it is needed', onClick: () => setWhen(s.id) }] : []),
           ...(s.w && can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => void run(s.id, () => printDocument(s.w!.document_id)) }] : []),
         ]} />}
       </li>
@@ -230,6 +236,13 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
       <ConsentWizard open={Boolean(wizard) || (asking && canCreate && !canSend)} onClose={() => { setWizard(null); if (asking) stopAsking(); }} panel={panel} presetType={wizard?.type} next={missing.map((m) => m.type)} onNext={(type) => { setWizard(null); if (asking) stopAsking(); ask?.(type); }} onOpen={(made) => { setWizard(null); if (asking) stopAsking(); setOpenId(made); }} />
       <RevokeDialog consent={revoking} onClose={() => setRevoking(null)} />
       <EndDialog consent={ending} onClose={() => setEnding(null)} />
+      {when && (
+        <Ask title="When it is needed" ok="Save" done="Saved" onClose={() => setWhen(null)} initial={{ needed_reason: needOf(when).reason ?? undefined, needed_by: needOf(when).by ?? undefined }}
+          run={(v) => api(`/api/o/signature_request/${when}`, { method: 'PATCH', json: { needed_reason: String(v.needed_reason ?? '').trim() || null, needed_by: v.needed_by ?? null } })}>
+          <Form.Item name="needed_reason" label="Why it is needed"><Input maxLength={200} placeholder="Needed before the visit" /></Form.Item>
+          <Form.Item name="needed_by" label="Needed by"><DateInput /></Form.Item>
+        </Ask>
+      )}
       {pair && <PairDialog memberId={id} pair={pair} onClose={() => setPair(null)} />}
       {limiting && <NewLimit memberId={id} memberName={panel.member.name} onClose={() => setLimiting(false)} />}
       {copying && <ShareDialog target={{ type: 'file', id: copying.document_id!, name: `${nameOf(copying.type)}, signed copy` }} onClose={() => setCopying(null)} />}

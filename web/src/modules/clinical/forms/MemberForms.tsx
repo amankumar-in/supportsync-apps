@@ -19,7 +19,7 @@ import { listRecords } from '../../../lib/records';
 import { inCase } from '../../members/ListCase';
 import { getForm } from '../../planforms/api';
 import { useStarted } from '../../planforms/started';
-import { cGet, cPost, errorText, useClinical, useRefreshClinical, type FormRow, type ResponseRow, type ResponseView } from '../api';
+import { cPost, errorText, useClinical, useRefreshClinical, type FormRow, type ResponseRow, type ResponseView } from '../api';
 import { worstFirst } from '../shared';
 import { OWN_FORM, inSentence, shortDay, twoNames, type Assessed } from './assessment-data';
 import { LinkBox, SendDialog, withQr, type Made } from './ResponseParts';
@@ -58,6 +58,14 @@ const AREA: Record<string, string> = { physical_developmental: 'health', oral_he
 const DOMAIN: Record<string, string> = { physical: 'physical_developmental', oral: 'oral_health', behavioral: 'mental_health', substance: 'substance_use', income: 'income_benefits', finance: 'income_benefits', utilities: 'income_benefits', social: 'social_supports', employment: 'education_employment', education: 'education_employment' };
 const ALSO: Record<string, string[]> = { cognitive: ['dementia'], functional: ['ltss'], social_supports: ['community_social'] };
 
+/** Which of the areas named in the line of a signed assessment (`needs_summary`, "Needs housing, food") no goal of the care plan is about. Nothing is claimed for a person who cannot read the plan. */
+function useNotPlanned(memberId: string) {
+  const { can } = useMeta(); const goals = useQuery({ queryKey: ['records', 'care_plan_goal', 'member', memberId, 'needs'], queryFn: () => listRecords('care_plan_goal', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 200 }), enabled: can('care_plan.view') }).data?.records as Array<Record<string, unknown>> | undefined;
+  return (line: string): string[] => (goals ? line.replace(/^Needs /, '').split(', ').filter((word) => {
+    const domain = Object.keys(AREA).find((d) => AREA[d] === word); return domain && !goals.some((g) => [domain, ...(ALSO[domain] ?? [])].includes(String(g.domain)) && g.status !== 'discontinued');
+  }) : []);
+}
+
 /** What a signed assessment found, and which of it no goal of the care plan is about. Nothing is claimed that this person cannot read. */
 export function useNeeds(memberId: string) {
   const { can } = useMeta(); const of = (object: string, on: boolean) => ({ queryKey: ['records', object, 'member', memberId, 'needs'], queryFn: () => listRecords(object, { filters: [{ field: 'member_id', op: 'eq' as const, value: memberId }], pageSize: 200 }), enabled: on });
@@ -74,15 +82,10 @@ export function useNeeds(memberId: string) {
 export function MemberForms({ memberId, called, rows, chosen, places, first, planFill, due: comes }: { memberId: string; /** What the member is called. */ called: string; /** The member's answered and open forms. */ rows: ResponseRow[]; /** The case the lists are narrowed to. */ chosen: string | null; places: Record<string, string>; /** The comprehensive assessment, while something is to do about it. */ first?: ReactNode; /** The health plan's assessment form, which ours can fill. */ planFill?: { name: string; to: string } | null; /** When the started comprehensive assessment is due. */ due?: { id: string; on: string } | null }) {
   const { can, meta, personName } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const q = useAssignments(memberId); const phone = useSize() === 'phone';
   const [link, setLink] = useState<{ made: Made; name: string } | null>(null); const [sending, setSending] = useState<string | null>(null); const [show, setShow] = useState<'all' | 'ours' | string>('all'); const [whole, setWhole] = useState(false); const [old, setOld] = useState(false);
-  const assignments = (q.data?.assignments ?? []).filter((a) => inCase(chosen, a)); const today = q.data?.today ?? '9999'; const edits = can('form_response.edit'); const assigns = can('forms.assign'); const byId = new Map(rows.map((r) => [r.id, r as Assessed])); const shown = new Set<string>(); const needsOf = useNeeds(memberId);
+  const assignments = (q.data?.assignments ?? []).filter((a) => inCase(chosen, a)); const today = q.data?.today ?? '9999'; const edits = can('form_response.edit'); const assigns = can('forms.assign'); const byId = new Map(rows.map((r) => [r.id, r as Assessed])); const shown = new Set<string>(); const notPlanned = useNotPlanned(memberId);
   const theirs = useStarted(memberId, shortDay); const begun = theirs.forms.filter((f) => inCase(chosen, { episode_id: f.episodeId }));
   // How far a plan's form is: the same question that says how a draft of it stands.
   const drafts = begun.filter((f) => f.status === 'draft' && !f.byHand); const views = useQueries({ queries: drafts.map((f) => ({ queryKey: ['plan-form', f.id, 'pages'], queryFn: () => getForm(f.id) })) });
-
-  // The record list leaves the answers out: what our signed assessment found is asked of the assessment itself, for the newest ones.
-  const signedOwn = rows.filter((r) => r.form_key === OWN_FORM && r.status !== 'draft' && !(r as Assessed).put_away_at).slice(0, 3);
-  const found = useQueries({ queries: signedOwn.map((r) => ({ queryKey: ['clinical', 'response', r.id], queryFn: () => cGet<ResponseView>(`/responses/${r.id}`) })) });
-  const answersOf = (id: string) => found[signedOwn.findIndex((r) => r.id === id)]?.data?.evaluation?.values;
 
   const give = async (a: Assignment, kiosk: boolean, name: string) => {
     try { const r = await api<{ path: string; code: string | null }>('/api/actions/create_assignment_link', { json: { assignment_id: a.id, kiosk } }); if (kiosk) handOver(`${r.path}?kiosk=1`); else setLink({ made: await withQr(r.path, r.code), name }); } catch (e) { void message.error(errorText(e)); }
@@ -96,8 +99,8 @@ export function MemberForms({ memberId, called, rows, chosen, places, first, pla
   /** What a finished form showed. */
   const resultOf = (r: Assessed): Pick<Line, 'result' | 'more' | 'warn'> => {
     if (r.form_key === OWN_FORM) {
-      const needs = needsOf(r.id, answersOf(r.id)); const out = needs.filter((n) => n.planned === false).map((n) => n.area);
-      return { result: needs.length ? `Needs ${needs.map((n) => n.area).join(', ')}` : r.status === 'completed' ? 'Answered' : 'Signed', warn: out.length ? `${cap(out.join(', '))} ${out.length > 1 || /s$/.test(out[0]!) ? 'are' : 'is'} not in the care plan` : undefined };
+      const said = String((r as { needs_summary?: string | null }).needs_summary ?? ''); const out = said ? notPlanned(said) : [];
+      return { result: said || (r.status === 'completed' ? 'Answered' : 'Signed'), warn: out.length ? `${cap(out.join(', '))} ${out.length > 1 || /s$/.test(out[0]!) ? 'are' : 'is'} not in the care plan` : undefined };
     }
     const score = scoreWords(r); if (!score) return { result: r.status === 'completed' ? 'Answered' : 'Signed' };
     const before = rows.filter((x) => x.form_key === r.form_key && x.id !== r.id && x.status !== 'draft' && !x.practice_mode && typeof x.total_score === 'number' && doneDay(x as Assessed) < doneDay(r)).sort((a, b) => doneDay(b as Assessed).localeCompare(doneDay(a as Assessed)))[0] as Assessed | undefined;

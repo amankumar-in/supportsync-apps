@@ -18,6 +18,8 @@ export interface FieldDef {
   picklist?: string;
   /** Record type a lookup points to. */
   ref?: string;
+  /** A text field that offers a list the agency keeps and stores the words themselves, so that words typed or imported earlier stay. */
+  wordsFrom?: string;
   /** For a json field that keeps a list of records: 'user' for people, or the record type. Forms then offer a picker. */
   listOf?: string;
   /** For a person field: only people with these roles are offered (a care manager list never offers the biller). */

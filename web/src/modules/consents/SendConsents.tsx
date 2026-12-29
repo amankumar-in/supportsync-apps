@@ -24,7 +24,7 @@ const shortly = (f: OptionForm) => { const why = (f.languages.english.problem ??
 /** Releases to different recipients are different permissions and may wait side by side. The server refuses the same recipient twice. */
 const severalAtOnce = (f: OptionForm) => f.consent_type === 'release_of_information';
 interface Values {
-  forms: string[]; signers: string[]; language: FormLanguage; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Partial<Criteria>; message?: string; child_treatment?: boolean;
+  forms: string[]; signers: string[]; language: FormLanguage; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Partial<Criteria>; message?: string; needed_reason?: string; needed_by?: string | null; child_treatment?: boolean;
   release?: { categories?: string[]; recipient_name?: string; recipient_organization_id?: string | null; purpose?: string; expires_on?: string | null; expiry_event?: string; longer_asked?: boolean };
 }
 const signerKey = (s: ConsentOptions['signers'][number]) => (s.kind === 'member' ? 'member' : String(s.contact_id));
@@ -85,7 +85,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
       const sent = await act<SentConsents>('send_consents', {
         child_treatment: askTreatment && !options.child_treatment.on_file ? v.child_treatment ?? null : null,
         member_id: options.member.id, forms: v.forms, signers: v.signers.map((k) => (k === 'member' ? { kind: 'member' } : { kind: 'helper', contact_id: k })), language: v.language, english_if_missing: Boolean(v.english_if_missing), delivery: v.delivery,
-        criteria: ascmi ? v.criteria : null, message: v.delivery === 'send' ? v.message?.trim() || null : null,
+        criteria: ascmi ? v.criteria : null, message: v.delivery === 'send' ? v.message?.trim() || null : null, needed_reason: v.needed_reason?.trim() || null, needed_by: v.needed_by ?? null,
         release: release ? { categories: v.release?.categories ?? [], recipient_name: v.release?.recipient_name?.trim() || null, recipient_organization_id: v.release?.recipient_organization_id ?? null, purpose: v.release?.purpose?.trim() || null, expires_on: v.release?.expires_on ?? null, expiry_event: v.release?.expiry_event?.trim() || null, longer_asked: v.release?.longer_asked ?? null } : null,
       });
       onSent(sent, v.delivery);
@@ -151,6 +151,10 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
           <Choose options={[{ value: 'send', label: 'Send a private link', note: 'By text or email. They sign on their own phone or computer.', disabled: (options.agreement.state === 'withdrawn' && options.signers.length < 2) || (alone && Boolean(options.own_contact?.problem)) }, { value: 'in_person', label: 'Sign here now', note: 'In person, on this device.', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'paper', label: 'On paper', note: 'Print it now, record the signature when it is back.' }]} />
         </Form.Item>
         {alone && (options.own_contact?.problem || options.own_contact?.note) && <Notice of={[{ tone: 'warn', title: options.own_contact.problem ?? options.own_contact.note }]} />}
+        <div className="cn-two">
+          <Form.Item name="needed_reason" label="Why it is needed" extra="Staff see this on Documents."><Input maxLength={200} placeholder="Needed before the visit" /></Form.Item>
+          <Form.Item name="needed_by" label="Needed by"><DateInput /></Form.Item>
+        </div>
         {delivery === 'send' && <Form.Item name="message" label="Message" extra="Shown on the signing page. Do not include health information."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
       </Form>
     </Drawer>

@@ -19,6 +19,8 @@ list('reminder_channel', 'Reminder channel', ['Text message', 'Email']);
 // Locked: read by the sending rules. A kind of notice and how it would come; the member chooses, and it can only take notices away.
 list('notice_choice', 'Notices turned off', [c('todo_text', 'To-dos by text'), c('todo_email', 'To-dos by email'), c('appointment_text', 'Appointments by text'), c('appointment_email', 'Appointments by email'), c('message_text', 'Messages by text'), c('message_email', 'Messages by email'), c('document_text', 'Documents by text'), c('document_email', 'Documents by email'), c('bill_text', 'Bills by text'), c('bill_email', 'Bills by email')], true);
 list('contact_method', 'Contact method', ['Phone call', 'Text message', 'Email', 'Mail', 'In person', 'Video', { value: 'member_app', label: 'Member website' }, 'Through a helper']);
+list('best_time', 'Best time to contact', ['Mornings', 'Afternoons', 'Evenings', 'Any time']);
+list('emergency_order', 'Emergency contact order', [c('first', 'First'), c('second', 'Second')], true);
 list('yes_no_unsure', 'Yes / No / Unsure', [c('yes', 'Yes'), c('no', 'No'), c('unsure', 'Unsure')], true);
 list('county_ca', 'County', ['Santa Barbara', 'San Luis Obispo', 'Ventura', 'Kern', 'Los Angeles', 'Riverside', 'San Bernardino', 'Orange', 'San Diego', 'Monterey', 'Fresno', 'Other']);
 

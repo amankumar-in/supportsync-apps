@@ -9,6 +9,7 @@ import { badRequest, forbidden, logFailure } from '../../lib/errors.js';
 import { ableTo } from '../../platform/by-role.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { agencyPicklists, createRecord, updateRecord } from '../../platform/engine.js';
+import { both, defineCopy } from '../../platform/facts.js';
 import { opensRecord } from '../../platform/opens.js';
 import type { RecordRow } from '../../platform/types.js';
 import { ownAssessmentOn, setupOf } from '../planforms/assessment-choice.js';
@@ -216,6 +217,28 @@ export async function answersWithFindings(ctx: Ctx, response: RecordRow): Promis
   const answers: Answers = { ...Object.fromEntries(Object.entries(given).filter(([k]) => e.visible[k] !== false)), strengths: lines(notes.strength) || [said('strengths_good_at'), said('strengths_coping')].filter(Boolean).join('\n'), barriers: lines(notes.barrier), culture: lines(notes.culture), member_goals: [...new Set([...own, said('goals_one_thing'), ...notes.step.filter((n) => n.field.startsWith('goals_one_thing') && !n.own).map((n) => n.said ?? n.text), said('goals_work_together')].filter(Boolean))].join('\n') };
   return { answers, closed: new Set([...fields.values()].filter((f) => f.sensitive).map((f) => f.key)), found: { list: e.findings, clear, minor: age !== null && age < 18, notes } };
 }
+
+// ---------- One line for the list of assessments ----------
+/** A need in the words of one line, by the area of a finding, of a question `<area>_need` or of a found need. The list compares these words with the goals of the care plan (web MemberForms.tsx). */
+const NEED_WORDS: Record<string, string> = { housing: 'housing', foster: 'foster care', school: 'school', development: 'growing and learning', adulthood: 'adult life', income: 'money', food: 'food', transportation: 'rides', social: 'support', physical: 'health', oral: 'teeth', medications: 'medicines', functional: 'daily living', caregiver: 'caregiver help', palliative: 'comfort care', pregnancy: 'pregnancy', behavioral: 'mental health', cognitive: 'memory', substance: 'substance use', safety: 'safety', legal: 'legal help', finance: 'money', utilities: 'money', employment: 'work and school', education: 'work and school' };
+/** "Needs housing, food, rides". The line stands in a list, so nothing that only a restricted answer or a restricted need says is in it. */
+async function needsLine(ctx: Ctx, response: RecordRow): Promise<string | null> {
+  const [v] = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [ctx.agency.id, response.form_version_id]); const def = v?.definition; if (!def) return null;
+  const { facts } = await formContext(ctx, String(response.member_id), response.episode_id as string | null); const given = (response.answers ?? {}) as Answers;
+  const e = evaluateForm(def, given, { ctx: facts, today: toDay(response.administered_on) ?? todayOf(ctx) }); const closed = new Set(allFields(def).filter((f) => f.sensitive).map((f) => f.key));
+  const said = Object.entries(given).flatMap(([k, x]) => (k.endsWith('_need') && !closed.has(k) && e.visible[k] !== false && (x === true || x === 'yes') ? [k.slice(0, -5)] : []));
+  const found = await query<{ domain: string; status: string; sensitive: boolean | null }>(`select domain, status, sensitive from o_identified_need where agency_id = $1 and response_id = $2 and deleted_at is null`, [ctx.agency.id, response.id]);
+  const dropped = new Set(found.filter((n) => n.status === 'dismissed').map((n) => NEED_WORDS[n.domain]));
+  const areas = [...e.findings.filter((f) => !f.restricted).map((f) => f.area), ...said, ...found.filter((n) => n.sensitive !== true).map((n) => n.domain)];
+  const words = [...new Set(areas.map((a) => NEED_WORDS[a]).filter((w) => w !== undefined && !dropped.has(w)))];
+  return words.length ? `Needs ${words.join(', ')}` : null;
+}
+defineCopy({
+  key: 'assessment needs', reason: 'What the signed assessment found', object: 'form_response', workSets: ['needs_summary'],
+  when: (r) => `${r}.form_key = '${ownAssessment.key}' and ${r}.status in ('signed', 'amended')`,
+  work: async (ctx, row) => ({ needs_summary: await needsLine(ctx, row) }),
+  follows: { form_response: (c) => [c.record.id], identified_need: (c) => both(c, 'response_id') },
+});
 
 // ---------- The clinician ----------
 /** The license with which this person signs as the clinician, or a refusal that says what is missing. */

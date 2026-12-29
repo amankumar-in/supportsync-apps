@@ -254,6 +254,7 @@ defineObject({
     json('child_treatment', 'Child gets substance use treatment', { readOnly: true, sensitive: true }),
     pick('order_mode', 'Signing order', 'signing_order', { default: 'sequential' }), pick('identity_check', 'Identity check', 'signer_identity_check', { default: 'none' }),
     area('message', 'Message'), datetime('expires_at', 'Expiration date'), num('remind_every_days', 'Reminder interval (days)', { min: 0, max: 30 }),
+    date('needed_by', 'Needed by'), text('needed_reason', 'Why it is needed', { maxLength: 200 }),
     bool('require_explanation', 'Require explanation'), json('explanation', 'Explanation', { readOnly: true }), json('payload', 'Signed payload', { readOnly: true }), json('keys', 'Links', { readOnly: true, ownScreen: true }),
     bool('verbal_allowed', 'Verbal consent allowed'), pick('category', 'Signed copy category', 'document_category'),
     text('source_sha256', 'Source hash', { readOnly: true }), text('signed_sha256', 'Signed copy hash', { readOnly: true }),
@@ -264,7 +265,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Request', columns: 2, fields: ['number', 'title', 'status', 'progress', 'document_id', 'template_id', 'member_id', 'episode_id', 'owner_id', 'consent_basis'] },
-    { key: 'how', label: 'Settings', columns: 2, fields: ['order_mode', 'identity_check', 'verbal_allowed', 'expires_at', 'remind_every_days', 'message', 'category'] },
+    { key: 'how', label: 'Settings', columns: 2, fields: ['order_mode', 'identity_check', 'verbal_allowed', 'needed_by', 'needed_reason', 'expires_at', 'remind_every_days', 'message', 'category'] },
     { key: 'proof', label: 'Proof', columns: 2, fields: ['sent_at', 'completed_at', 'voided_at', 'void_reason', 'source_sha256', 'signed_sha256', 'signed_document_id'] },
   ],
   listColumns: ['number', 'title', 'status', 'progress', 'member_id', 'owner_id', 'sent_at', 'expires_at', 'completed_at'],
@@ -274,7 +275,7 @@ defineObject({
       const own = takeInternal(next);
       if (!existing && !own) throw badRequest('Start a signature request from a document or a template.');
       if (existing && !own && existing.status !== 'draft') {
-        const allowed = new Set(['remind_every_days', 'owner_id', 'category']);
+        const allowed = new Set(['remind_every_days', 'owner_id', 'category', 'needed_by', 'needed_reason']);
         if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, void it and send a new one.');
       }
     },

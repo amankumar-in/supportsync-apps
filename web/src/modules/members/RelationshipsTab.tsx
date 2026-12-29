@@ -52,7 +52,9 @@ function mayDo(p: Person, c: Contact | undefined, called: string): Array<[boolea
 }
 
 function PersonBlock({ p, c, called, onOpen }: { p: Person; c: Contact | undefined; called: string; onOpen: () => void }) {
-  const who = [p.relationship, ...p.tags.map((t) => t.charAt(0).toLowerCase() + t.slice(1)), p.household && 'lives with them'].filter(Boolean).join(', '); const may = mayDo(p, c, called); const some = may.some(([yes]) => yes);
+  // Who is called first and second says more than "emergency contact".
+  const order = c?.emergency_order === 'first' ? 'called first in an emergency' : c?.emergency_order === 'second' ? 'called second in an emergency' : null;
+  const who = [p.relationship, ...p.tags.map((t) => (t === 'Emergency contact' && order ? order : t.charAt(0).toLowerCase() + t.slice(1))), p.household && 'lives with them'].filter(Boolean).join(', '); const may = mayDo(p, c, called); const some = may.some(([yes]) => yes);
   return (
     <li className="dp-person">
       <div className="dp-who">
@@ -70,13 +72,18 @@ const PERSON_FIELDS: Array<Array<[string, string]>> = [[['first_name', 'First na
 const PERSON_MAY = (called: string): Array<[string, string, string?]> => [['may_discuss', `Hear about ${called}’s health and medicines`, 'Needs a signed permission on file'], ['may_schedule', 'Book and move visits'], ['may_sign', `Sign for ${called}`, 'Needs a power of attorney on file']];
 
 /** One person, changed in place; everything else about them is on their own page. */
-function PersonPanel({ person, c, called, release, onClose }: { person: Person; c: Contact; called: string; release: string | null; onClose: () => void }) {
+function PersonPanel({ person, c, holders, called, release, onClose }: { person: Person; c: Contact; /** Who holds each place in an emergency now. */ holders: Partial<Record<string, string>>; called: string; release: string | null; onClose: () => void }) {
   const { field } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm<Record<string, unknown>>(); const phone = useSize() === 'phone'; const [busy, setBusy] = useState(false);
   const rows = PERSON_FIELDS.map((r) => r.filter(([k]) => field('member_contact', k) && !c._masked?.includes(k))).filter((r) => r.length); const boxes = PERSON_MAY(called).filter(([k]) => field('member_contact', k));
-  const keys = [...rows.flat().map(([k]) => k), ...boxes.map(([k]) => k), 'is_emergency', 'notes'].filter((k) => field('member_contact', k)); const start = Object.fromEntries(keys.map((k) => [k, c[k] ?? null]));
+  const keys = [...rows.flat().map(([k]) => k), ...boxes.map(([k]) => k), 'notes'].filter((k) => field('member_contact', k));
+  // One choice on screen for two fields: whether to call them, and in which place.
+  const emergency = c.is_emergency === false ? 'no' : (c.emergency_order as string | null | undefined) ?? (c.is_emergency === true && !field('member_contact', 'emergency_order') ? 'yes' : null);
+  const start: Record<string, unknown> = { ...Object.fromEntries(keys.map((k) => [k, c[k] ?? null])), emergency };
+  const picked = Form.useWatch('emergency', form) ?? emergency; const taken = picked && picked !== emergency ? holders[String(picked)] : undefined;
   const save = async () => {
     if (!(await form.validateFields().then(() => true, () => false))) return;
-    const now = form.getFieldsValue(true) as Record<string, unknown>; const changed = Object.fromEntries(Object.entries(now).filter(([k, v]) => String(v || '') !== String(start[k] || '')).map(([k, v]) => [k, v ?? null]));
+    const now = form.getFieldsValue(true) as Record<string, unknown>; const changed: Record<string, unknown> = Object.fromEntries(Object.entries(now).filter(([k, v]) => k !== 'emergency' && String(v || '') !== String(start[k] || '')).map(([k, v]) => [k, v ?? null]));
+    if (now.emergency && now.emergency !== start.emergency) Object.assign(changed, { is_emergency: now.emergency !== 'no' }, field('member_contact', 'emergency_order') ? { emergency_order: now.emergency === 'no' ? null : now.emergency } : {});
     if (!Object.keys(changed).length) { onClose(); return; }
     setBusy(true);
     try { await api(`/api/o/member_contact/${person.id}`, { method: 'PATCH', json: changed }); void message.success('Saved'); await client.invalidateQueries(); onClose(); }
@@ -89,7 +96,7 @@ function PersonPanel({ person, c, called, release, onClose }: { person: Person; 
       <Form form={form} layout="vertical" component="div" initialValues={start} requiredMark={false}>
         {rows.map((r) => <div key={r[0]![0]} className={`dp-fields is-${r.length}`}>{r.map(([k, words]) => { const f = field('member_contact', k)!; return <Form.Item key={k} name={k} label={words} rules={f.required ? [{ required: true, message: `${words} is required.` }] : []}><FieldInput field={f} /></Form.Item>; })}</div>)}
         {boxes.length > 0 && <div className="dp-boxes"><h3>{person.name.split(' ')[0]} may</h3>{boxes.map(([k, words, help]) => <Form.Item key={k} name={k} valuePropName="checked" noStyle><DpBox words={words} help={help} /></Form.Item>)}</div>}
-        {field('member_contact', 'is_emergency') && <Form.Item name="is_emergency" label="In an emergency"><Radio.Group className="sec-pick" optionType="button" options={[{ value: true, label: 'Call' }, { value: false, label: 'Do not call' }]} /></Form.Item>}
+        {field('member_contact', 'is_emergency') && <Form.Item name="emergency" label="In an emergency" extra={taken ? `${taken} is called ${picked === 'first' ? 'first' : 'second'} now and ${emergency === 'first' || emergency === 'second' ? `moves to ${emergency}` : 'loses that place'}.` : undefined}><Radio.Group className="sec-pick" optionType="button" options={[...(field('member_contact', 'emergency_order') ? [{ value: 'first', label: 'Call first' }, { value: 'second', label: 'Call second' }] : [{ value: 'yes', label: 'Call' }]), { value: 'no', label: 'Do not call' }]} /></Form.Item>}
         {field('member_contact', 'notes') && <Form.Item name="notes" label="Good to know"><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item>}
       </Form>
       <div className="dp-links">
@@ -144,6 +151,9 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
   const relationship = (label: string) => <Form.Item name="relationship" label={label} rules={[{ required: true, message: `${label} is required.` }]}><PicklistInput picklist="relationship" /></Form.Item>;
   const open = (p: Person) => { const c = contacts.get(p.id); if (c && can('member_contact.edit')) setShown(p.id); else navigate(`/o/member_contact/${p.id}`); };
   const shownPerson = d?.people.find((p) => p.id === shown);
+  // Who is called first stands first, then who is called second.
+  const place = (p: Person) => ({ first: 0, second: 1 })[String(contacts.get(p.id)?.emergency_order) as 'first' | 'second'] ?? 2; const people = [...(d?.people ?? [])].sort((a, b) => place(a) - place(b));
+  const holders = Object.fromEntries((d?.people ?? []).filter((p) => p.id !== shown && contacts.get(p.id)?.emergency_order).map((p) => [String(contacts.get(p.id)!.emergency_order), p.name]));
   const page = [
     ...(details ? [{ key: 'details', label: <Link to={details.to}>All details</Link> }] : []),
     ...(website ? [{ key: 'website', label: <Link to={website.to}>Member website</Link> }] : []),
@@ -155,14 +165,14 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
       <Panel title="Family and friends" extra={mayAdd && <Button type="link" icon={<Icon name="plus" />} onClick={askPerson}>Person</Button>}>
         {q.isPending ? <Skeleton active paragraph={{ rows: 3 }} /> : q.error || !d ? <Nothing title="Family and friends could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : (
           <>
-            {d.people.length > 0 && <ul className="dp-people">{d.people.map((p) => <PersonBlock key={p.id} p={p} c={contacts.get(p.id)} called={called} onOpen={() => open(p)} />)}</ul>}
+            {d.people.length > 0 && <ul className="dp-people">{people.map((p) => <PersonBlock key={p.id} p={p} c={contacts.get(p.id)} called={called} onOpen={() => open(p)} />)}</ul>}
             {!d.people.some((p) => p.tags.includes('Emergency contact')) && <div className="dp-missing"><span>Emergency contact: not asked yet</span></div>}
             {part('Helps from outside', d.outside.map((o) => ({ key: o.id, face: o.name, to: `/o/care_team_member/${o.id}`, title: o.name, note: [o.role, o.organization, o.phone && formatPhone(o.phone)].filter(Boolean).join(', '), actions: <Button onClick={() => setCalling(o)}>Log a call</Button> })))}
             {part(`${called.charAt(0).toUpperCase() + called.slice(1)} is a helper for`, d.helperFor.map((h) => ({ key: h.id, face: h.name, to: `/o/member/${h.memberId}`, title: h.name, note: h.relationship ? `${called} is their ${h.relationship.toLowerCase()}` : undefined })))}
           </>
         )}
       </Panel>
-      {shownPerson && contacts.get(shownPerson.id) && <PersonPanel person={shownPerson} c={contacts.get(shownPerson.id)!} called={called} release={release} onClose={() => setShown(null)} />}
+      {shownPerson && contacts.get(shownPerson.id) && <PersonPanel person={shownPerson} c={contacts.get(shownPerson.id)!} holders={holders} called={called} release={release} onClose={() => setShown(null)} />}
       <OtherAddresses member={member} asked={askedAddress} onAsk={askAddress} onDone={stopAddress} />
       {calling && <CallCareTeam person={calling} memberId={member.id} onClose={() => setCalling(null)} />}
       {(adding === 'person' || adding === 'self') && <RecordForm object="member_contact" open defaults={adding === 'self' ? ownDetails(member) : { member_id: member.id }} title={adding === 'self' ? 'Add the member as guarantor' : 'Add family or helper'} onClose={close} onSaved={() => { close(); void client.invalidateQueries({ queryKey: ['relationships', member.id] }); void client.invalidateQueries({ queryKey: ['member-app', String(member.id)] }); }} />}

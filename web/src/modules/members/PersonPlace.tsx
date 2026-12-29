@@ -28,7 +28,7 @@ function About({ member: m }: { member: RecordRow }) {
       <FactList of={[
         ['Legal name', legal, m.former_names ? `Before: ${s(m.former_names)}` : undefined], Boolean(m.preferred_name) && ['Goes by', s(m.preferred_name)],
         ['Born', m.date_of_birth ? `${formatDate(m.date_of_birth)}, ${age(s(m.date_of_birth))} years old` : <span className="mp-none">Not asked yet</span>],
-        Boolean(sex) && ['Sex, pronouns', sex], Boolean(lives) && ['Lives', lives], Boolean(work) && ['Work', work], Boolean(m.number) && ['Member no.', s(m.number)], Boolean(m.status) && ['Status', label('member_status', m.status)], Boolean(m._labels?.site_id) && ['Office', s(m._labels?.site_id)],
+        Boolean(sex) && ['Sex, pronouns', sex], Boolean(lives) && ['Lives', lives], Boolean(m.income) && ['Income', s(m.income)], Boolean(work) && ['Work', work], Boolean(m.number) && ['Member no.', s(m.number)], Boolean(m.status) && ['Status', label('member_status', m.status)], Boolean(m._labels?.site_id) && ['Office', s(m._labels?.site_id)],
       ]} />
     </Panel>
   );

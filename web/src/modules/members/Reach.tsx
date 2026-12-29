@@ -5,11 +5,12 @@ import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { errorText } from '../documents/api';
-import { formatDate, formatPhone } from '../../lib/format';
+import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { FieldInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
+import { Icon } from '../../ui/Icon';
 import { Panel } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { whole } from '../../ui/whole';
@@ -27,7 +28,7 @@ const NONE = <span className="mp-none">Not asked yet</span>;
 /** The fields of the panel, in the order of the drawing: two that belong together stand side by side. A field this person may not see or change is left out. */
 const ASKED: Array<Array<[key: string, words: string]>> = [
   [['phone', 'Phone'], ['best_time', 'Best time']], [['ok_voicemail', 'Voicemail']], [['ok_text', 'Texts']], [['email', 'Email']], [['spoken_language', 'Language'], ['written_language', 'Letters in']],
-  [['street', 'Home'], ['unit', 'Unit']], [['city', 'City'], ['state', 'State'], ['zip', 'ZIP']], [['housing_status', 'Kind of home']], [['location_notes', 'Way in']],
+  [['street', 'Home'], ['unit', 'Unit']], [['city', 'City'], ['state', 'State'], ['zip', 'ZIP']], [['lives_until', 'Lives there until'], ['housing_status', 'Kind of home']], [['lives_until_note', 'Why they have to leave']], [['location_notes', 'Way in']],
 ];
 
 function ReachPanel({ member, name, onClose, onAll }: { member: RecordRow; name: string; onClose: () => void; onAll: () => void }) {
@@ -67,6 +68,9 @@ export function ReachCard({ member }: { member: RecordRow }) {
   const address = masked('street') ? 'Confidential' : m.no_fixed_address === true ? 'No fixed address' : [line, town].filter(Boolean).join(', ') || NONE;
   const find = [s(m.location_notes), s(m.location_times), m.location_ask_for && `Ask for ${s(m.location_ask_for)}`].filter(Boolean).join('. ');
   const reads = m.written_language && m.written_language !== (m.spoken_language ?? 'english') ? `Reads ${label('language', m.written_language)}` : null; const flags = ((m.safety_flags as string[] | null | undefined) ?? []).map((f) => label('safety_flag', f)); const quiet = m.quiet_start && m.quiet_end ? `No messages from ${formatClockTime(s(m.quiet_start))} to ${formatClockTime(s(m.quiet_end))}` : null;
+  // A day to leave the home, with the few words about why. Said only when one of the two is on file.
+  const until = m.lives_until ? s(m.lives_until).slice(0, 10) : null; const leaving = s(m.lives_until_note); const over = Boolean(until && until < agencyToday());
+  const untilWords = until ? `${over ? 'Was to live there until' : 'Lives there until'} ${formatDate(until)}` : null;
   const dial = (v: unknown) => <a href={`tel:${s(v)}`} data-dial={String(m.id)}>{formatPhone(v)}</a>;
   return (
     <Panel title={`Reaching ${name}`} extra={can('member.edit') && <Button type="link" onClick={() => setOpen('short')}>Edit</Button>}>
@@ -82,6 +86,7 @@ export function ReachCard({ member }: { member: RecordRow }) {
         Boolean(find) && ['Way in', find],
         Boolean(m.safety_hold || flags.length || (m.safety_notes && !masked('safety_notes'))) && ['Safety', m.safety_hold ? `Safety hold: ${holdWays(member)}` : flags.join(', ') || 'Read the notes', [m.safety_hold ? flags.join(', ') : null, masked('safety_notes') ? null : s(m.safety_notes)].filter(Boolean).join('. '), m.safety_hold ? 'is-late' : undefined],
       ]} />
+      {(untilWords || leaving) && <div className="dp-leave"><Icon name="home" size={20} /><div><b>{leaving || untilWords}</b>{leaving && untilWords && <span>{untilWords}</span>}</div></div>}
       {open === 'short' && <ReachPanel member={member} name={name} onClose={() => setOpen(null)} onAll={() => setOpen('all')} />}
       <RecordForm object="member" open={open === 'all'} record={member} focus="phone" onClose={() => setOpen(null)} />
     </Panel>

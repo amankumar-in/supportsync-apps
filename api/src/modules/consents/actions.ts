@@ -86,6 +86,7 @@ defineAction({
       purpose: z.string().trim().max(300).nullable().optional().describe('Why it is shared.'), expires_on: z.iso.date().nullable().optional().describe('Date the release ends.'), expiry_event: z.string().trim().max(300).nullable().optional().describe('Event that ends the release, when there is no date.'), longer_asked: z.boolean().nullable().optional().describe('The member asked for an end date more than a year away.'),
     }).nullable().optional().describe('Required for a release of information.'),
     message: z.string().trim().max(1000).nullable().optional().describe('A short note the signer reads. No health details.'),
+    needed_reason: z.string().trim().max(200).nullable().optional().describe('Why the signature is needed. Staff read it; the signer does not.'), needed_by: z.iso.date().nullable().optional().describe('The day the signature is needed by.'),
   }), run: (ctx, i) => sendConsents(ctx, i),
 });
 defineAction({

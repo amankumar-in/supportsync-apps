@@ -15,7 +15,7 @@ import { openTags } from '../../db/scope.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound, ifMissing, needs } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
@@ -96,6 +96,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
 
 export interface SendInput {
   member_id: string; forms: string[]; signers?: SignerRef[]; language?: FormLanguage | null; english_if_missing?: boolean; delivery: 'send' | 'in_person' | 'paper'; criteria?: Criteria | null; release?: ReleaseInput | null; message?: string | null;
+  /** Why the signature is needed and by when, for staff. */ needed_reason?: string | null; needed_by?: string | null;
   /** A young child and a sharing form: does the child get substance use treatment? */ child_treatment?: boolean | null;
   /** No text, email or call goes out: the member did not agree to be contacted that way. The form still waits for them. */ quiet?: boolean;
 }
@@ -172,6 +173,8 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
     requests.push({ id: request.id, number: request.number, form: form.name, language });
   }
   if (input.message?.trim()) await query(`update o_signature_request set message = $2 where agency_id = $1 and id = any($3::uuid[])`, [ctx.agency.id, input.message.trim(), requests.map((r) => r.id)]);
+  const needed = { ...(input.needed_reason?.trim() ? { needed_reason: input.needed_reason.trim() } : {}), ...(input.needed_by ? { needed_by: input.needed_by } : {}) };
+  if (Object.keys(needed).length) for (const request of requests) await updateRecord(ctx, 'signature_request', request.id, needed, { system: true });
   let link: string | null = null; let delivered = false; let refused: string | null = null;
   for (const [index, request] of requests.entries()) {
     // One message for the whole set: each finished document opens the next.

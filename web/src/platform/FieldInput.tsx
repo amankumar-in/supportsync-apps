@@ -201,6 +201,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     return <><Typed {...(p as object)} kind={field.format} placeholder={field.placeholder ?? formatHint(field.format)} {...(['ssn', 'ein', 'npi', 'zip'].includes(field.format) ? { inputMode: 'numeric' as const } : {})} maxLength={field.format === 'cin' ? 20 : undefined} value={props.value as string} onChange={(v) => props.onChange?.(v)} />{say ? <div className="ss-field-note" role="status">{say}</div> : null}</>;
   }
   if (field.format === 'mbi') return <><Input {...(p as object)} maxLength={14} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{mbiNote(props.value) ? <div className="ss-field-note" role="status">{mbiNote(props.value)}</div> : null}</>;
+  if (field.wordsFrom) return <ListWords {...(props as InputProps<string>)} picklist={field.wordsFrom} />;
   switch (field.type) {
     case 'richtext':
       if (field.custom) return <Suspense fallback={<Input.TextArea disabled autoSize={{ minRows: 4 }} />}><RichText id={props.id} ariaLabel={field.label} disabled={props.disabled} value={(props.value as string) ?? ''} onChange={(html: string) => props.onChange?.(html || null)} /></Suspense>;
