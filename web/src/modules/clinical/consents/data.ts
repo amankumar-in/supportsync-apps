@@ -16,8 +16,8 @@ export interface AscmiPanel {
   id?: string; type?: string; formNumber?: string | null; status: string; signedOn?: string | null; expiresOn?: string | null; choices?: Record<string, string>; contactChoice?: string | null;
   signers?: string[]; revocationEffectiveOn?: string | null; message?: string;
 }
-/** `kinds` is empty for everything, and null when this person may not read which kinds it names. */
-export interface SharingLimit { id: string; number: string; state: 'agreed' | 'waiting'; who: 'organization' | 'contact' | 'person' | 'health_plan' | null; name: string | null; since: string; kinds: string[] | null; care_from: string | null; care_to: string | null; aside_until: string | null }
+/** `kinds` is empty for everything. */
+export interface SharingLimit { id: string; number: string; state: 'agreed' | 'waiting'; who: 'organization' | 'contact' | 'person' | 'health_plan' | null; name: string | null; since: string; kinds: string[]; care_from: string | null; care_to: string | null; aside_until: string | null }
 export interface ConsentPanel {
   /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null };
   member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null; under_own_age: boolean; adult_age: number; own_age: number };

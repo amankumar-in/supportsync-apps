@@ -87,11 +87,12 @@ export const limitSteps: Step[] = [
 
 /** What staff see on the member's documents: the limits in force, and the requests that wait for an answer. */
 export async function limitPanel(ctx: Ctx, memberId: string) {
-  const closed = (kinds: string[]) => !ctx.can('phi.sensitive') && kinds.some((k) => !['general_medical', 'health_insurance'].includes(k)); const register = ctx.can('records_request.view');
-  const inForce = (await limitsOf(ctx.agency.id, memberId)).map((l) => ({ id: l.id, number: l.number, state: 'agreed' as const, who: l.who as LimitWho | null, name: l.names[0] ?? null, since: l.since, kinds: closed(l.kinds) ? null : l.kinds, care_from: l.care_from, care_to: l.care_to, aside_until: setAside(l) ? l.lifted_until : null }));
+  // The kinds are named to everybody who shares, as those of a release are: whoever does not know them cannot keep to them.
+  const register = ctx.can('records_request.view');
+  const inForce = (await limitsOf(ctx.agency.id, memberId)).map((l) => ({ id: l.id, number: l.number, state: 'agreed' as const, who: l.who as LimitWho | null, name: l.names[0] ?? null, since: l.since, kinds: l.kinds, care_from: l.care_from, care_to: l.care_to, aside_until: setAside(l) ? l.lifted_until : null }));
   const waiting = await query<RecordRow & { number: string; received_on: string }>(`select *, received_on::text as received_on, limit_care_from::text as limit_care_from, limit_care_to::text as limit_care_to from o_records_request r where agency_id = $1 and member_id = $2 and kind = 'limit' and deleted_at is null and status not in ('completed', 'denied', 'withdrawn') order by r.received_on, r.created_at`, [ctx.agency.id, memberId]);
-  const out: Array<{ id: string; number: string; state: 'agreed' | 'waiting'; who: LimitWho | null; name: string | null; since: string; kinds: string[] | null; care_from: string | null; care_to: string | null; aside_until: Date | null }> = [...inForce];
-  for (const r of waiting) { const kinds = (r.limit_kinds as string[] | null) ?? []; out.push({ id: r.id, number: r.number, state: 'waiting', who: (r.limit_who as LimitWho | null) ?? null, name: known(r) ? await limitedName(ctx, r) : null, since: r.received_on, kinds: closed(kinds) ? null : kinds, care_from: r.limit_care_from as string | null, care_to: r.limit_care_to as string | null, aside_until: null }); }
+  const out: Array<{ id: string; number: string; state: 'agreed' | 'waiting'; who: LimitWho | null; name: string | null; since: string; kinds: string[]; care_from: string | null; care_to: string | null; aside_until: Date | null }> = [...inForce];
+  for (const r of waiting) { const kinds = (r.limit_kinds as string[] | null) ?? []; out.push({ id: r.id, number: r.number, state: 'waiting', who: (r.limit_who as LimitWho | null) ?? null, name: known(r) ? await limitedName(ctx, r) : null, since: r.received_on, kinds, care_from: r.limit_care_from as string | null, care_to: r.limit_care_to as string | null, aside_until: null }); }
   return { list: out, open: register };
 }
 

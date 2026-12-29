@@ -19,7 +19,7 @@ function useWhat() {
   const label = usePickLabel();
   return (l: SharingLimit): string => {
     if (l.who === 'health_plan') return l.care_from || l.care_to ? `Care ${[l.care_from && `from ${formatDate(l.care_from)}`, l.care_to && `to ${formatDate(l.care_to)}`].filter(Boolean).join(' ')}` : 'All care';
-    return !l.kinds ? 'Some information. Ask the privacy officer which.' : l.kinds.length ? l.kinds.map((k) => label('disclosure_category', k)).join(', ') : 'Everything';
+    return l.kinds.length ? l.kinds.map((k) => label('disclosure_category', k)).join(', ') : 'Everything';
   };
 }
 
