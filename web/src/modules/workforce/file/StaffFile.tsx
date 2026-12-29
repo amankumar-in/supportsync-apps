@@ -41,11 +41,10 @@ export function StaffFile({ file: f, screenings = [] }: { file: StaffFileData; /
     if (hr) return () => setAdding({ object: 'staff_credential', defaults: { subject: 'staff', user_id: id, ...(i.type ? { type: i.type, name: pick('wf_credential_type', i.type) } : {}) } });
     return i.id && i.kind === 'credential' && can('staff_credential.view') ? () => void navigate(`/o/staff_credential/${i.id}`) : null;
   };
-  const row = (i: FileItem): RowItem => ({ key: i.key, title: i.title, note: i.override ? `Allowed until ${formatDate(i.override.until)} by ${i.override.by}` : i.state === 'returned' && i.words !== 'Sent back' ? i.words.replace(/^Sent back: /, '') : undefined, end: i.state === 'returned' ? 'Sent back' : i.words, late: isLate(i), onClick: press(i) ?? undefined });
+  const row = (i: FileItem): RowItem => ({ key: i.key, title: i.title, note: i.override ? `Allowed until ${formatDate(i.override.until)} by ${i.override.by}` : i.state === 'returned' && i.words !== 'Sent back' && i.key !== f.next?.key ? i.words.replace(/^Sent back: /, '') : undefined, end: i.state === 'returned' ? 'Sent back' : i.words, late: isLate(i), onClick: press(i) ?? undefined });
   const checks = f.items.filter((i) => i.kind === 'check' || HR_RECORDS.includes(i.type ?? '')); const learned = f.items.filter((i) => (i.kind === 'credential' && !HR_RECORDS.includes(i.type ?? '')) || i.kind === 'training'); const papers = f.items.filter((i) => i.kind === 'document');
   const lists: RowItem[] = checks.some((i) => i.kind === 'check') ? [] : screenings.map((s) => { const bad = Boolean(s.result && s.result !== 'clear' && s.result !== 'not_a_match'); return { key: s.list, title: pick('wf_screening_list', s.list), end: bad ? pick('wf_screening_result', s.result) : s.last_checked ? `Checked ${formatDate(s.last_checked)}` : 'Never checked', late: bad, onClick: hr ? () => void navigate(`/workforce/credentials?tab=screening&person=${encodeURIComponent(id)}&list=${s.list}`) : undefined }; });
   const next = f.next; const step = next && stepOf(next, f); const go = next && press(next); const held = f.clearance && !f.clearance.cleared;
-  const contact = f.items.some((i) => i.kind === 'contact') && !(next?.kind === 'contact');
   return (
     <Quiet.Provider value>
       {step && next ? (
@@ -65,7 +64,6 @@ export function StaffFile({ file: f, screenings = [] }: { file: StaffFileData; /
           {papers.length ? <Rows label="Documents" items={papers.map(row)} /> : <Nothing title="No other documents" />}
         </Section>
       )}
-      {contact && <Section title="Emergency contact"><Rows label="Emergency contact" items={f.items.filter((i) => i.kind === 'contact').map(row)} /></Section>}
       {f.earlier.length > 0 && <Fold title="Earlier versions" summary={String(f.earlier.length)}><Rows label="Earlier versions" items={f.earlier.map((i) => ({ ...row(i), late: false }))} /></Fold>}
       {f.sees.openings && <Openings userId={id} />}
       {mine && <AddItem wanted={mine === true ? undefined : mine} onClose={() => { setMine(null); refresh(); }} />}

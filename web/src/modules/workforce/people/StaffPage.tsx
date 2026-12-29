@@ -12,7 +12,7 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { usePick } from './helpers';
 import { ClinicalRight, NameClinical, Override, StaffFile } from '../file/StaffFile';
 import { FileRest } from '../file/Rest';
-import { fullName, type StaffFileData } from '../file/model';
+import { fullName, type Named, type StaffFileData } from '../file/model';
 import { Qualifications, type Credential, type Enrollment, type Screening } from './Qualifications';
 import { AccessTab } from './access';
 import { ClearanceCard } from './Clearance';
@@ -50,6 +50,8 @@ interface Work {
   noteCounts: Record<string, number>;
 }
 
+/** Both supervisors stand beside each other under the name, by their full name, and each leads to their own page. */
+const boss = (label: string, who: Named | null) => <span className="l-iflex l-g4">{label} {who ? <Link to={`/workforce/staff/${who.user_id}`}><b>{fullName(who)}</b></Link> : <b>None</b>}</span>;
 const title = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
 export function StaffPage() {
@@ -183,7 +185,7 @@ export function StaffPage() {
     <div className="l-flex l-col l-g16">
       <StaffFile file={f} screenings={p.seesCredentials ? p.screenings : []} />
       {p.seesCredentials && <Qualifications userId={userId} enrollments={p.enrollments} canEnroll={p.canCredential} />}
-      {(p.canSeeHr || p.seesTimeOff || p.seesPersonal || p.seesEmergency) && <FileRest userId={userId} sees={{ hr: p.canSeeHr, self: p.self, personal: p.seesPersonal, emergency: p.seesEmergency, timeOff: p.seesTimeOff }} />}
+      {(p.canSeeHr || p.seesTimeOff || p.seesPersonal || p.seesEmergency) && <FileRest userId={userId} has={f.has} enroll={p.canCredential && p.enrollments.length === 0} sees={{ hr: p.canSeeHr, self: p.self, personal: p.seesPersonal, emergency: p.seesEmergency, timeOff: p.seesTimeOff }} />}
     </div>
   );
 
@@ -194,7 +196,7 @@ export function StaffPage() {
     <Page cards parts>
       <Head title={`${person.name}${person.credential_suffix ? `, ${person.credential_suffix}` : ''}`} status={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
         photo={<Avatar size={48} src={person.photo_url ?? person.image ?? undefined}>{initials(person.name)}</Avatar>}
-        about={<>{person.job_title ?? person.role_name} · {`Direct supervisor: ${person.supervisor_name ?? 'None'}`} · {`Clinical supervisor: ${f?.clinical ? fullName(f.clinical) : 'None'}`}</>}
+        about={<>{person.job_title ?? person.role_name} · {boss('Direct supervisor', f?.direct ?? (person.supervisor_id ? { user_id: person.supervisor_id, name: person.supervisor_name ?? '', suffix: null } : null))} · {boss('Clinical supervisor', f?.clinical ?? null)}</>}
         actions={<>{(more.length > 0 || person.profile_id) && <MoreActions items={[...more, ...(person.profile_id && can('staff_profile.view') ? [filesItem('staff_profile', person.profile_id), historyItem('staff_profile', person.profile_id)] : [])]} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>} />
       {tab !== 'file' && <Notice of={[...blocked.map((g) => ({ tone: 'bad' as const, title: g.message })), ...(blocked.length ? [] : warned.map((g) => ({ tone: 'warn' as const, title: g.message }))), !p.gates.training.allowed && { tone: 'warn', title: p.gates.training.message },
         f?.clearance && !f.clearance.cleared && { tone: f.clearance.enforced ? 'bad' : 'warn', title: 'Not cleared to work with members', why: `${f.clearance.missing} ${f.clearance.missing === 1 ? 'item is' : 'items are'} open in the staff file.`, action: <Button onClick={() => setParams({ tab: 'file' })}>Open file</Button> }]} />}
@@ -203,8 +205,7 @@ export function StaffPage() {
       <Columns side={
         <Side title="Work"><Facts items={[
           ['Role', person.role_name], person.is_external && ['Organization', person.external_organization], person.team_name && ['Team', person.team_name], person.department && ['Department', person.department],
-          person.supervisor_id && ['Direct supervisor', <Link to={`/workforce/staff/${person.supervisor_id}`}>{person.supervisor_name}</Link>], f?.clinical && ['Clinical supervisor', <Link to={`/workforce/staff/${f.clinical.user_id}`}>{fullName(f.clinical)}</Link>],
-          f?.clinical_right.on && ['May supervise clinically', f.clinical_right.license ?? 'Yes'], f && f.clinical_right.supervises.length > 0 && ['Clinically supervises', f.clinical_right.supervises.join(', ')], f?.clearance?.cleared && ['Work with members', 'Cleared'],
+          f?.clinical_right.on && ['May supervise clinically', f.clinical_right.license ?? 'Yes'], f && f.clinical_right.supervises.length > 0 && ['Clinically supervises', f.clinical_right.supervises.join(', ')], f?.clearance && ['Clearance', f.clearance.cleared ? 'Cleared' : 'Not cleared'],
           ['Email', <a className="l-any" href={`mailto:${person.work_email ?? person.email}`}>{person.work_email ?? person.email}</a>], person.work_phone && ['Phone', formatPhone(person.work_phone)], person.npi && ['NPI', person.npi], person.staff_classification && ['Staff classification', pick('wf_staff_classification', person.staff_classification)],
           person.languages.length > 0 && ['Languages', person.languages.map((l) => pick('language', l)).join(', ')], person.populations.length > 0 && ['Populations served', person.populations.join(', ')], person.specialties.length > 0 && ['Specialties', person.specialties.join(', ')], person.pronouns && ['Pronouns', person.pronouns],
           person.employment_type && ['Employment type', pick('wf_employment_type', person.employment_type)], person.start_date && ['Start date', formatDate(person.start_date)], ['Caseload', caseloadText(person.caseload, person.caseload_capacity)], person.availability_note && ['Availability', person.availability_note], p.canManage && person.last_sign_in && ['Last sign-in', formatDateTime(person.last_sign_in)],

@@ -29,6 +29,8 @@ export const NAMED = ['certification', 'board_certification', 'immunization', 'o
 /** Red is for danger and for what is late. */
 export const isLate = (i: Pick<FileItem, 'state'>) => ['match', 'blocked', 'expired', 'overdue'].includes(i.state);
 export const fullName = (n: Named) => `${n.name}${n.suffix ? `, ${n.suffix}` : ''}`;
+/** "Auto insurance" inside a sentence is "auto insurance"; a name with capitals of its own (CPR, Medi-Cal) stays as it is. */
+const inside = (title: string) => (/^[A-Z][a-z’']+( [a-z]|$|,)/.test(title) ? title[0]!.toLowerCase() + title.slice(1) : title);
 const firstName = (f: StaffFileData) => (f.person.preferred_name || f.person.name).split(' ')[0]!;
 
 /** The one thing to do now, as an act of the person who reads. */
@@ -36,11 +38,11 @@ export function stepOf(i: FileItem, f: StaffFileData): { title: string; button: 
   if (f.reader === 'supervisor') return { title: i.title, button: null, who: i.move === 'worker' ? `${firstName(f)} adds this in My file.` : i.move === 'hr' ? 'HR takes care of this.' : null };
   if (i.kind === 'contact') return { title: 'Add an emergency contact', button: 'Add contact', who: null };
   if (f.reader === 'worker') {
-    if (i.kind === 'training') return { title: `Take ${i.title}`, button: 'Open training', who: null };
-    return i.state === 'expired' || i.state === 'expiring' ? { title: `Renew ${i.title}`, button: 'Add the new one', who: null } : { title: i.state === 'returned' ? `Add ${i.title} again` : `Add ${i.title}`, button: 'Add', who: null };
+    if (i.kind === 'training') return { title: `Take ${inside(i.title)}`, button: 'Open training', who: null };
+    return i.state === 'expired' || i.state === 'expiring' ? { title: `Renew ${inside(i.title)}`, button: 'Add the new one', who: null } : { title: i.state === 'returned' ? `Add ${inside(i.title)} again` : `Add ${inside(i.title)}`, button: 'Add', who: null };
   }
   if (i.state === 'match') return { title: `Review the possible match`, button: 'Review match', who: i.title };
-  if (i.kind === 'check') return { title: i.state === 'due' ? `Check ${i.title} again` : `Check ${i.title}`, button: 'Check now', who: null };
-  if (i.state === 'waiting' || i.state === 'decide') return { title: `Review ${i.title}`, button: 'Review', who: null };
-  return { title: i.state === 'missing' ? `Add ${i.title}` : `Renew ${i.title}`, button: 'Add', who: null };
+  if (i.kind === 'check') return { title: i.state === 'due' ? `Check ${inside(i.title)} again` : `Check ${inside(i.title)}`, button: 'Check now', who: null };
+  if (i.state === 'waiting' || i.state === 'decide') return { title: `Review ${inside(i.title)}`, button: 'Review', who: null };
+  return { title: i.state === 'missing' ? `Add ${inside(i.title)}` : `Renew ${inside(i.title)}`, button: 'Add', who: null };
 }
