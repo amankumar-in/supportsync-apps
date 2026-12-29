@@ -185,6 +185,17 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     await expect(runAction(ctx, 'mark_coverage_verified', { coverage_id: m.coverage.id, check_id: now.id })).rejects.toThrow('says that this coverage is not active');
   });
 
+  it('compares a check only with answers for the same or an earlier date, so an old date never reports coverage lost', async () => {
+    const { agencyToday, addDays } = await import('../../src/lib/agency-date.js'); const today = agencyToday(ctx); const m = await member('05', { payerId: manualPayer.id });
+    const say = async (result: 'active' | 'inactive', serviceDate: string) => (await service.recordManualCheck(ctx, { memberId: m.member.id, result, serviceDate, evidenceNote: 'ZZTEST portal' })).check;
+    const kinds = (check: RecordRow) => ((check.changes ?? []) as Array<{ type: string }>).map((c) => c.type);
+    const now = await say('active', today);
+    const old = await say('inactive', addDays(today, -60));
+    expect(old.previous_check_id ?? null).toBeNull(); expect(kinds(old)).not.toContain('lost_coverage');
+    const later = await say('inactive', today);
+    expect(later.previous_check_id).toBe(now.id); expect(kinds(later)).toContain('lost_coverage');
+  });
+
   it('keeps every check, and corrects a wrong one beside it with a reason', async () => {
     const m = await member('05', { payerId: manualPayer.id }); const wrong = (await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'active', evidenceNote: 'ZZTEST wrong person looked up' })).check;
     await expect(engine.updateRecord(ctx, 'eligibility_check', wrong.id, { service_date: '2026-01-01' })).rejects.toThrow('cannot be changed'); await expect(engine.deleteRecord(ctx, 'eligibility_check', wrong.id)).rejects.toThrow('cannot be deleted');

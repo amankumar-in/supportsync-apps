@@ -27,6 +27,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { build270, setupGaps, validate270, type Build270Input } from './build270.js';
 import { cinWarning } from '../../lib/cin.js';
 import { eligibilityAsker } from '../billing/claim-identity.js';
+import { serviceDaySql } from './latest.js';
 import { type OnFile, comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
 import { serviceTypeLabel } from './codes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
@@ -295,11 +296,13 @@ const DEFINITIVE = ['active', 'inactive', 'not_found'];
 /** The member's current coverage with other payers: what a payer reports about it is no news. */
 const coverageOnFile = (agencyId: string, memberId: string, payerId: string) => query<OnFile>(`select p.name, coalesce(p.type, '') as type from o_coverage c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.payer_id <> $3 and c.deleted_at is null and coalesce(c.status, 'active') = 'active'`, [agencyId, memberId, payerId]);
 
+/** The answer that a new one is compared with: the newest for the same or an earlier date of service. A check about an old date is never held against what was learned about a later one. */
 async function previousAnswer(agencyId: string, memberId: string, payerId: string, exceptId: string): Promise<{ id: string; result: ComparableResult } | null> {
   const rows = await query<Row>(
     `select id, status, plan_name, coverage_end, aid_code, share_of_cost, managed_care_plan, pcp, summary from o_eligibility_check
       where agency_id = $1 and member_id = $2 and payer_id = $3 and id <> $4 and deleted_at is null and test_check is not true and replaced_by_id is null and status = any($5::text[])
-      order by run_at desc nulls last, created_at desc limit 1`,
+        and ${serviceDaySql('o_eligibility_check')} <= (select ${serviceDaySql('k')} from o_eligibility_check k where k.id = $4 and k.agency_id = $1)
+      order by ${serviceDaySql('o_eligibility_check')} desc, run_at desc nulls last, created_at desc limit 1`,
     [agencyId, memberId, payerId, exceptId, DEFINITIVE],
   );
   const row = rows[0];
