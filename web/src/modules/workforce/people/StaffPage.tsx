@@ -51,7 +51,7 @@ interface Work {
 }
 
 /** Both supervisors stand beside each other under the name, by their full name, and each leads to their own page. */
-const boss = (label: string, who: Named | null) => <span className="l-iflex l-g4">{label} {who ? <Link className="l-ink" to={`/workforce/staff/${who.user_id}`}><b>{fullName(who)}</b></Link> : <b>None</b>}</span>;
+const boss = (label: string, who: Named | null) => <span>{label} {who ? <Link className="l-ink" to={`/workforce/staff/${who.user_id}`}><b>{fullName(who)}</b></Link> : <b>None</b>}</span>;
 const title = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
 export function StaffPage() {

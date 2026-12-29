@@ -11,6 +11,8 @@ export const isKey = (part: string): boolean => /^[0-9a-f]{64}$/.test(part);
 /** `MIF-auth:<payer>:<ID>:<date>` and its like; a row's key starts with the ID. */
 const LINK = /^((?:MIF-auth|MIF-referral|MIF-termed|CS_AUTH):[^:]*:)([^:]*)(:.*)$/s; const ROW = /^()([^|]*)(.*)$/s;
 
+const RECEIVED = `select id from o_exchange_file where direction = 'inbound'`;
+
 /** Puts `turn` of the ID's part in place of it, wherever such a key is stored. Null leaves a key as it is. */
 export async function turnKeys(ask: Ask, agencyId: string, turn: (part: string) => string | null): Promise<number> {
   let n = 0;
@@ -19,7 +21,8 @@ export async function turnKeys(ask: Ask, agencyId: string, turn: (part: string) 
     const pairs = (await ask<{ key: string }>(`select distinct "${column}" as key from ${table} where agency_id = $1 and "${column}" is not null${where}`, [agencyId])).flatMap(({ key }) => { const now = next(form, key); return now === null ? [] : [[key, now] as const]; });
     for (let i = 0; i < pairs.length; i += 500) { const lot = pairs.slice(i, i + 500); n += (await ask(`update ${table} t set "${column}" = x.now from unnest($2::text[], $3::text[]) as x(was, now) where t.agency_id = $1 and t."${column}" = x.was${free} returning 1 as done`, [agencyId, lot.map((p) => p[0]), lot.map((p) => p[1])])).length; }
   };
-  await change(ROW, 'exchange_file_row', 'row_key', '');
+  // Only a received file has the ID in its rows' keys. A prepared one names the episode or the attempt there, and turning that would part every row from its record.
+  await change(ROW, 'exchange_file_row', 'row_key', ` and file_id in (${RECEIVED})`);
   // One record per plan fact: a link that is there already under the new key stays the one that counts.
   await change(LINK, 'exchange_record_link', 'link_key', '', ` and not exists (select 1 from exchange_record_link o where o.agency_id = t.agency_id and o.link_key = x.now)`);
   await change(LINK, 'o_task', 'source_key', ` and source_key like 'MIF-termed:%'`);
@@ -54,10 +57,27 @@ async function fillFacts(): Promise<number> {
   });
   return n;
 }
+/** Rows of prepared files whose key was turned as if it held an ID: until December 29, 2026 every start did that. Such a file read as changed in every row, and an update from the records lost
+ *  which rows were set aside. The key is found again among the records that the row names. */
+async function rowsNameTheirRecord(): Promise<number> {
+  let n = 0; const turned = `r.row_key ~ '^[0-9a-f]{64}$' and f.direction = 'outbound' and f.id = r.file_id`;
+  for (const a of await query<{ id: string }>(`select distinct r.agency_id as id from exchange_file_row r, o_exchange_file f where ${turned}`)) await inAgency(a.id, async () => {
+    for (const r of await query<{ id: string; file_id: string; row_key: string; member_id: string | null; links: Array<{ id: string }> | null; entries: string[] | null }>(
+      `select r.id, r.file_id, r.row_key, r.member_id, r.links, r.result->'entries' as entries from exchange_file_row r, o_exchange_file f where r.agency_id = $1 and ${turned}`, [a.id])) {
+      const main = [...(r.links ?? []).flatMap((l) => [`episode:${l.id}`, `attempt:${l.id}`]), ...(r.member_id ? [`member:${r.member_id}`] : [])];
+      const own = main.flatMap((k) => [k, ...(r.entries ?? []).map((e) => `${k}:status:${e}`)]).find((k) => matchKey(a.id, 'cin', k) === r.row_key); if (!own) continue;
+      await query(`update exchange_file_row set row_key = $2 where id = $1`, [r.id, own]); n += 1;
+      // The task about the gaps of the row is found by the same key. One made meanwhile under the right key stays the one that counts.
+      const [was, now] = [r.row_key, own].map((k) => `exchange_file_row:${r.file_id}:${k}`);
+      await query(`update o_task t set source_key = $3 where t.agency_id = $1 and t.source_key = $2 and not exists (select 1 from o_task o where o.agency_id = t.agency_id and o.source_key = $3)`, [a.id, was, now]);
+    }
+  });
+  return n;
+}
 /** The start of this version: keys that still hold the ID. */
 export async function keysWithoutIds(): Promise<number> {
-  if (!tagKeyReady()) return 0; let n = await fillFacts();
-  const old = await query<{ id: string }>(`select agency_id as id from exchange_file_row where row_key is not null and split_part(row_key, '|', 1) !~ '^[0-9a-f]{64}$' union select agency_id from exchange_record_link where link_key ~ '^(MIF-auth|MIF-referral|CS_AUTH):' and split_part(link_key, ':', 3) !~ '^[0-9a-f]{64}$'
+  if (!tagKeyReady()) return 0; let n = await fillFacts() + await rowsNameTheirRecord();
+  const old = await query<{ id: string }>(`select agency_id as id from exchange_file_row where row_key is not null and split_part(row_key, '|', 1) !~ '^[0-9a-f]{64}$' and file_id in (${RECEIVED}) union select agency_id from exchange_record_link where link_key ~ '^(MIF-auth|MIF-referral|CS_AUTH):' and split_part(link_key, ':', 3) !~ '^[0-9a-f]{64}$'
     union select agency_id from o_task where source_key like 'MIF-termed:%' and split_part(source_key, ':', 3) !~ '^[0-9a-f]{64}$'`);
   for (const a of old) await inAgency(a.id, async () => {
     n += await turnKeys((text, params) => query(text, params), a.id, (part) => (isKey(part) ? null : matchKey(a.id, 'cin', part)));
