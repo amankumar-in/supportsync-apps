@@ -40,10 +40,10 @@ function Place({ member }: { member: RecordRow }) {
   const starts = can('form_response.create') || can('forms.assign'); const called = String(member.preferred_name || member.first_name || member._name || 'The member');
   const wanted = params.get('start'); const byCard = wanted === OWN_FORM && Boolean(source.data?.episodeId); const start = wanted && !byCard && starts ? wanted : null; const open = adding || Boolean(start) || Boolean(ready);
   const close = () => { setReady(null); if (adding) stopAdding(); if (wanted) setParams((p) => { const n = new URLSearchParams(p); n.delete('start'); n.delete('episode'); n.delete('add'); return n; }, { replace: true }); };
-  if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   // A started assessment is a line of the lists like the others, with its own button. The card stands while nothing is started, and once signed while it still has to be sent for review.
   const toSend = Boolean(overview?.asks_assessment && overview.episode?.assessment_state !== 'done' && lead?.review_status !== 'approved');
   const theirs = useStarted(memberId, shortDay).forms.some((f) => f.kind === 'assessment' && f.episodeId === source.data?.episodeId && (f.status !== 'sent' || !source.data?.done));
+  if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   const listed = theirs || Boolean(lead && !(['signed', 'amended'].includes(lead.status) && lead.review_status !== 'pending' && toSend));
   const card = q.isLoading || source.isLoading ? <Skeleton active title={false} paragraph={{ rows: 2 }} /> : source.data?.episodeId ? (listed || source.data.done ? null : <StartCard memberId={memberId} called={called} source={source.data} rows={rows} />) : source.error ? <LoadError error={source.error} onRetry={() => void source.refetch()} /> : starts && !lead ? <Band calm mark={<Icon name="flag" size={24} />} title="No open case" actions={can('episode.create') ? <OpenCase member={member} /> : undefined}>The comprehensive assessment belongs to a case. Any other can be started without one.</Band> : null;
   const due = lead?.status === 'draft' && overview?.episode?.assessment_due ? { id: lead.id, on: overview.episode.assessment_due } : null;

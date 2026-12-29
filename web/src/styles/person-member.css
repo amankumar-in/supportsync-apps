@@ -16,7 +16,6 @@
 .dp-open > span:last-child { display: grid; min-width: 0; }
 .dp-open b { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
 .dp-open small, .dp-team small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-:root:root:root:root:root .plc.is-one :is(.dp-who, .dp-missing) > .ant-btn { flex: none; height: var(--ss-member-button); padding-inline: var(--ss-member-button-pad); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; }
 .dp-person h3, .dp-boxes h3 { margin: var(--ss-12) 0 var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
 .dp-may { display: grid; gap: var(--ss-8); }
 .dp-may > li { display: flex; align-items: flex-start; gap: var(--ss-12); color: var(--ss-ink); }
@@ -36,8 +35,8 @@
 /* The panels: two that belong together side by side. */
 .dp-fields { display: grid; grid-template-columns: var(--ss-cols-one); column-gap: var(--ss-12); }
 .dp-fields.is-2 { grid-template-columns: var(--ss-cols-halves); }
-.dp-fields.is-3 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
-.dp-fields.is-home { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
+.dp-fields.is-3 { grid-template-columns: var(--ss-cols-main-two); }
+.dp-fields.is-home { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); } /* own: a street is three times as wide as its unit number */
 .dp-fields .ant-select, .dp-fields .ant-picker { width: 100%; }
 .dp-boxes { display: grid; justify-items: start; gap: var(--ss-12); margin-bottom: var(--ss-24); }
 .dp-boxes h3 { margin: 0; color: var(--ss-ink); }

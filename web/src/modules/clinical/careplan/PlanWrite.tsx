@@ -1,7 +1,7 @@
 // Writing one goal of a care plan, laid out as our own assessment interview (../interview): first what the goal is, on a page of its own, then its steps,
 // each with what gets it done. Large labels, one column of calm width, answers to pick or one place to write. What is typed is saved by itself (useWords).
 // Precedents: our assessment interview; the owner approved the drawings of these pages.
-import { Button, Checkbox, Dropdown, Input, Radio, Select } from 'antd';
+import { Button, Checkbox, Dropdown, Input, Select } from 'antd';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { Face } from '../../../ui/Face';
@@ -83,14 +83,23 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
   const newSteps = fresh.filter((f) => f.kind === 'objective'); const newActions = fresh.filter((f) => f.kind === 'action');
   const actions = goal.interventions.filter((a) => a.status !== 'cancelled'); const { under, other } = underSteps(list, actions);
   // A new action is written before it is a record; the step it was added under is kept until it can be named.
-  const wanted = useRef<number | null>(null); const places = useRef(new Map<string, number>()); const sent = useRef(new Set<string>());
-  for (const f of newActions) if (wanted.current !== null) { places.current.set(f.id, wanted.current); wanted.current = null; }
+  const [{ wanted, places }, setPlaced] = useState<{ wanted: number | null; places: ReadonlyMap<string, number> }>(() => ({ wanted: null, places: new Map() })); const sent = useRef(new Set<string>());
+  const [next] = newActions;
+  if (wanted !== null && next) setPlaced({ wanted: null, places: new Map(places).set(next.id, wanted) });
   const born = (a: ActionRow) => words.was(keyOf('care_plan_intervention', a.id, 'description'))?.split(':')[1];
   useEffect(() => {
-    for (const a of actions) { const id = born(a); const n = id ? places.current.get(id) : undefined; if (n === undefined || a.step_id || sent.current.has(a.id)) continue; sent.current.add(a.id);
+    for (const a of actions) { const id = born(a); const n = id ? places.get(id) : undefined; if (n === undefined || a.step_id || sent.current.has(a.id)) continue; sent.current.add(a.id);
       void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, n) })); }
   });
-  const add = (step: number | null) => { const waiting = newActions[0]; if (step === null) { if (waiting) places.current.delete(waiting.id); wanted.current = null; } else if (waiting) places.current.set(waiting.id, step); else wanted.current = step; t.add('action', goal.id); };
+  const add = (step: number | null) => {
+    const waiting = newActions[0];
+    setPlaced((was) => {
+      if (!waiting) return { ...was, wanted: step };
+      const moved = new Map(was.places); if (step === null) moved.delete(waiting.id); else moved.set(waiting.id, step);
+      return { wanted: step === null ? null : was.wanted, places: moved };
+    });
+    t.add('action', goal.id);
+  };
   /* A date that is the step’s own stands once, on the step; the action’s shows when the action is opened. */
   const line = ({ at, a, id }: Line, label: string, stepDay?: string | null) => (
     <li key={words.was(at) ?? at} className={a?.due_date && stepDay && String(a.due_date).slice(0, 10) === String(stepDay).slice(0, 10) ? 'cpw-action is-same' : 'cpw-action'}>
@@ -107,8 +116,8 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
     </li>);
   const lineOf = (a: ActionRow): Line => ({ at: keyOf('care_plan_intervention', a.id, 'description'), a, id: a.id });
   const nameOf = (a: ActionRow) => `Action ${actions.indexOf(a) + 1}`;
-  const at = (n: number) => newActions.filter((f) => places.current.get(f.id) === n);
-  const loose = [...other.map((a) => ({ ...lineOf(a), label: nameOf(a) })), ...newActions.filter((f) => { const n = places.current.get(f.id); return n === undefined || n >= list.length; }).map((f) => ({ at: `new:${f.id}:action/${goal.id}`, a: null, id: f.id, label: 'New action' }))];
+  const at = (n: number) => newActions.filter((f) => places.get(f.id) === n);
+  const loose = [...other.map((a) => ({ ...lineOf(a), label: nameOf(a) })), ...newActions.filter((f) => { const n = places.get(f.id); return n === undefined || n >= list.length; }).map((f) => ({ at: `new:${f.id}:action/${goal.id}`, a: null, id: f.id, label: 'New action' }))];
   const addRow = (step: number | null) => t.edit && acted && <Button type="text" className="cpw-more" icon={<Icon name="plus" />} onClick={() => add(step)}>Add action</Button>;
   return <Ask label={stepped ? 'Steps' : 'Actions'} goal={goal} field={stepped ? 'step' : 'action'}>
     {list.map((o, i) => { const key = keyOf('care_plan_goal', goal.id, `objectives.${i}`); return (

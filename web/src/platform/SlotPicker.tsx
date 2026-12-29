@@ -42,7 +42,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
   const grid = useRef<HTMLDivElement>(null);
   const monthEnd = addDays(month, daysInMonth(month) - 1);
   // The days shown: the whole month, or from this week on.
-  const rolling = Boolean(fromThisWeek) && month === startOfMonth(now); const first = rolling ? startOfWeek(now, 0) : month; const end = rolling ? later(monthEnd, addDays(first, 13)) : monthEnd;
+  const today = todayIn(tz); const rolling = Boolean(fromThisWeek) && month === startOfMonth(today); const first = rolling ? startOfWeek(today, 0) : month; const end = rolling && addDays(first, 13) > monthEnd ? addDays(first, 13) : monthEnd;
   // A day either side, because the visitor's day can start before or end after the agency's.
   const q = useQuery({ queryKey: [...queryKey, month], queryFn: () => load(addDays(later(first, now), -1), addDays(end, 1)), retry: false });
   const byDay = useMemo(() => { const m = new Map<Day, Slot[]>(); for (const s of q.data ?? []) { const d = dayOf(s.start, tz); if (d >= now && d >= first && d <= end && d <= last) m.set(d, [...(m.get(d) ?? []), s]); } return m; }, [q.data, tz, now, first, end, last]);

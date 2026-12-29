@@ -306,7 +306,7 @@ button.pr-mark { cursor: pointer; }
 .pr-panel .pl > * + * { margin-top: var(--ss-24); }
 .pr-bar .pl-bar { flex-wrap: wrap; margin: 0; }
 .pr-bar .pl-bar > .l-quiet { flex: 1 1 24em; } /* own: a sentence needs a readable line beside the count */
-@container place (max-width: 640px) {
+@container place (max-width: 640px) { /* own: the width of the plan column itself, not of the screen, decides when it becomes one column */
   .pr-body { grid-template-columns: var(--ss-cols-one); grid-template-areas: 'why' 'steps' 'more'; grid-template-rows: none; }
   .pr-more { padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); margin-top: var(--ss-12); }
   .pr-more p:last-child { margin-bottom: 0; }
@@ -342,7 +342,7 @@ button.pr-mark { cursor: pointer; }
 :root:root .pr-ready .ant-notification-notice-close { top: 50%; transform: translateY(-50%); }
 .pr-ready-line { display: flex; align-items: center; gap: var(--ss-12); }
 .pr-ready-line > .ss-face { width: var(--ss-face); height: var(--ss-face); }
-:root:root:root .pr-ready-line .ant-btn { flex: none; margin-inline-start: var(--ss-8); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; }
+:root:root:root .pr-ready-line .ant-btn { flex: none; margin-inline-start: var(--ss-8); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; } /* own: the one button inside the ready toast is a gray pill beside its words */
 @media (max-width: 600px) {
   :root:root .pr-ready.ant-notification-notice { padding-inline: var(--ss-12); }
   :root:root .pr-ready .ant-notification-notice-close { display: none; }

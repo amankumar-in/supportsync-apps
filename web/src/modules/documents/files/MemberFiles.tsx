@@ -30,8 +30,8 @@ const SIGNING: Record<string, string> = { draft: 'Draft for signature', out: 'Wa
 export const Sheet = ({ photo }: { photo?: boolean }) => <span className={photo ? 'dm-sheet is-photo' : 'dm-sheet'} aria-hidden>{!photo && <><i /><i /><i /><i /></>}</span>;
 
 export function FilesCard({ files }: { files: DrawnFiles }) {
-  const { option } = useMeta(); const phone = useSize() === 'phone'; const [finding, setFinding] = useState(false); const all = useRef(0);
-  if (!files.search && !files.category) all.current = files.total;
+  const { option } = useMeta(); const phone = useSize() === 'phone'; const [finding, setFinding] = useState(false); const [all, setAll] = useState(0); // how many there are with nothing narrowed
+  if (!files.search && !files.category && all !== files.total) setAll(files.total);
   const kind = (d: DocumentRow) => (d.category ? option('document_category', d.category)?.label ?? d.category : '');
   // Copies of referrals and notes carry only their number and day: here a referral says what it asks for and of whom, a note what kind it was, and two of one kind and day their time.
   // A file that somebody gave a name of their own keeps it.
@@ -43,7 +43,7 @@ export function FilesCard({ files }: { files: DrawnFiles }) {
   };
   const names = files.docs.map(named);
   const titleOf = (d: DocumentRow) => { const title = named(d); return d.note?.at && names.filter((n) => n === title).length > 1 ? `${title}, ${formatTime(d.note.at.slice(0, 5))}` : title; };
-  const search = <Input allowClear autoFocus={phone} className="dm-search" prefix={<Icon name="search" />} placeholder={all.current > 1 ? `Search ${all.current} files` : 'Search files'} aria-label="Search files" value={files.search} onChange={(e) => files.setSearch(e.target.value)} />;
+  const search = <Input allowClear autoFocus={phone} className="dm-search" prefix={<Icon name="search" />} placeholder={all > 1 ? `Search ${all} files` : 'Search files'} aria-label="Search files" value={files.search} onChange={(e) => files.setSearch(e.target.value)} />;
   const narrowed = Boolean(files.search || files.category);
   return (
     <section className="pg-panel dm-card" aria-label="Files">

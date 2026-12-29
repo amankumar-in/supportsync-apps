@@ -1,6 +1,6 @@
 // "Reaching {name}" on a member's "Details and family": how to reach the person, in one short list a person reads, and the panel that changes it. What is empty is not shown, except what every record
 // needs: a phone, an address and the language say "Not asked yet". Every single field, filled or not, is under "All fields". Precedents on Mobbin: a customer of Shopify, a person in Attio.
-import { App, Button, Drawer, Form, Input, Radio } from 'antd';
+import { App, Button, Drawer, Form, Radio } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';

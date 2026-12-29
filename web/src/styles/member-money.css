@@ -48,4 +48,3 @@
 .mm-warn li > span { display: grid; flex: 1; min-width: 0; }
 .mm-warn b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .mm-warn small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-:root:root:root .mm-warn .ant-btn { flex: none; padding-inline: var(--ss-16); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; }

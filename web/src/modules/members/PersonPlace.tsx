@@ -1,7 +1,6 @@
 // "Details and family" of a member: how to reach them, who they are, the people around them, who works on the case, and their website. Each card is short and says what is on file; every field stands
 // on "All details", and what the member's website holds on its own page. Drawn in design/member-pages; precedents: a person in Gusto, Deel and Attio.
 import { useQuery } from '@tanstack/react-query';
-import { Button } from 'antd';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';

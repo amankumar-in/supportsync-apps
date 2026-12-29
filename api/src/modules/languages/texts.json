@@ -1432,7 +1432,6 @@
  {"key":"pages.auth-words.useSignInWords.w.asksPasskey","part":"signin","en":"Asks for your passkey","es":"Pide su llave de acceso","file":"web/src/pages/auth-words.ts"},
  {"key":"pages.auth-words.useSignInWords.w.asksSecond","part":"signin","en":"Asks for a second step","es":"Pide un segundo paso","file":"web/src/pages/auth-words.ts"},
  {"key":"pages.auth-words.useSignInWords.w.asksWork","part":"signin","en":"Asks for your work account","es":"Pide su cuenta del trabajo","file":"web/src/pages/auth-words.ts"},
- {"key":"pages.auth-words.useSignInWords.w.salesPlace","part":"signin","en":"Sales workspace","es":"Área de ventas","file":"web/src/pages/auth-words.ts"},
  {"key":"pages.auth-words.useSignInWords.w.lastTime","part":"signin","en":"Last time","es":"Última vez","file":"web/src/pages/auth-words.ts"},
  {"key":"pages.auth-words.useSignInWords.w.signedOut","part":"signin","en":"You are signed out.","es":"Su sesión está cerrada.","file":"web/src/pages/auth-words.ts"},
  {"key":"pages.auth-words.useSignInWords.w.tryAgain","part":"signin","en":"Try again","es":"Intentar de nuevo","file":"web/src/pages/auth-words.ts"},

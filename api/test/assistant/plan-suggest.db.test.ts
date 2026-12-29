@@ -60,7 +60,7 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
     expect((await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b.open).toEqual([]);
     // Dismissed, it is open again.
     await act('ana', 'decide_plan_suggestion', { id: r.b.suggestions.find((s: any) => /Breathe/.test(s.value)).id, used: false });
-    expect((await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b.open).toEqual([{ label: 'Heart failure', why: 'The suggestion for it was dismissed.' }]);
+    expect((await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b.open).toEqual([{ label: 'Heart failure is on file', why: 'The suggestion for it was dismissed.' }]);
   });
 
   it('never loses a goal for one line: it is marked, the emergency number is nobody\u2019s fact, and each action comes inside its step', async () => {

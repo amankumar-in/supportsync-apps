@@ -329,12 +329,14 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     title: on ? 'Share this plan on the member website?' : 'Take this plan off the member website?', content: on ? 'The member said yes to seeing it there. Helpers see it only when they were given access.' : 'The member no longer sees it there.', okText: on ? 'The member agreed, share' : 'Take off',
     onOk: async () => { try { await runAction('share_plan_with_member', { response_id: r.id, share: on, member_agreed: on }); patched({ shared_to_member_at: on ? new Date().toISOString() : null }); } catch (e) { void message.error(errorText(e)); } },
   }); };
+  // Ours, signed: read at a glance (below). There “Correct” stands beside the menu, not in it.
+  const asSigned = r.form_key === 'ecm_comprehensive_assessment' && ['signed', 'amended'].includes(r.status) && !correcting && !putAway && Boolean(evaluation);
   const menu = [
     ...(hasPlan && signedHere && r.category === 'assessment' ? [{ key: 'plan', label: 'Open the care plan', onClick: () => void navigate(leads.plan!.to) }] : []),
     ...(plan && can('form_response.edit') ? [{ key: 'share', label: sharedOn ? 'Take off member website' : 'Share with member', onClick: () => void share(!sharedOn) }] : []),
     ...(step === 'missing' ? [{ key: 'complete', label: 'Finish form', onClick: () => void complete() }] : []),
     ...(drafting && !interview && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
-    ...(correctable && !correcting ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
+    ...(correctable && !correcting && !asSigned ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
     ...(mayApprove ? [{ key: 'comment', label: extra.clinician_signs ? 'Sign with a comment' : 'Approve with a comment', onClick: () => void decide('approved') }] : []),
     ...(maySign && step !== 'sign' ? [{ key: 'sign', label: 'Sign form', onClick: sign }] : []),
     ...(screening && !r.override && can('notes.sign') ? [{ key: 'override', label: 'Override result', onClick: () => setOverriding(true) }] : []),
@@ -458,12 +460,12 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
 
   const shownPages = def.pages.filter((p) => { const x = evaluation?.pages.find((y) => y.key === p.key); return x?.reachable !== false && x?.visible !== false && p.sections.some((sec) => sec.fields.some((f) => evaluation?.visible[f.key] !== false)); });
   // Ours, signed: read at a glance, what it found first. A correction goes back to the form.
-  if (r.form_key === 'ecm_comprehensive_assessment' && ['signed', 'amended'].includes(r.status) && !correcting && !putAway && evaluation) {
+  if (asSigned && evaluation) {
     const fix = correctable ? () => setCorrecting(true) : can('notes.amend_signed') ? () => setAmending(true) : null;
     const signed = [r.signer_name && `Signed by ${r.signer_name}${narrow ? ',' : ' on'} ${formatDate(r.signed_at)}`, extra.clinician_name && `and by ${extra.clinician_name} as the clinician`].filter(Boolean).join(', ');
     return (
       <MemberPaper memberId={r.member_id} place="assessments" className="rs as-signed">
-        <Head title={title} tab={title} back={back} about={signed || undefined} actions={<>{fix && <Button onClick={fix}>Correct</Button>}<MoreActions items={[...menu.filter((x) => !('key' in x) || x.key !== 'correct'), ...inError.items]} /></>} />
+        <Head title={title} tab={title} back={back} about={signed || undefined} actions={<>{fix && <Button onClick={fix}>Correct</Button>}<MoreActions items={[...menu, ...inError.items]} /></>} />
         <div className="rs-top"><Notice of={notices} />{band}</div>{sensitive.dialog}
         <SignedAssessment memberId={r.member_id} responseId={r.id} def={def} evaluation={evaluation} lang={lang} unanswered={(r.unanswered as Unanswered[] | null) ?? []} plan={hasPlan ? { to: leads.plan!.to, mayAdd: can('care_plan.edit') || can('care_plan.create') } : null} />
         {(r.amendments?.length ?? 0) > 0 && <Panel title="Amendments"><Rows items={r.amendments!.map((a, i) => ({ key: String(i), icon: 'edit', tone: 'none', title: <span className="l-pre">{a.text}</span>, note: `Reason: ${a.reason}. ${a.by_name ?? a.by}, ${formatDateTime(a.at)}` }))} /></Panel>}

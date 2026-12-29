@@ -245,7 +245,7 @@
 .mt-happened li > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
 .mt-happened small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .mt-happened li > div { min-width: 0; }
-.mt-happened .mt-every.ant-btn { margin-top: var(--ss-8); padding: 0; }
+.mt-happened .mt-every.ant-btn { margin-top: var(--ss-8); padding: 0; } /* own: a word button under the list starts on the list's own edge */
 /* What is folded away starts on the same line as the words above it, without signs, on a phone as on a computer. */
 :root:root:root:root:root:root .mt-sheet .tk-detail > .pg-folds.pg-folds { padding-inline: 0; }
 :root:root:root .mt-sheet .pg-fold > button > b > .ss-icon { display: none; }
@@ -253,7 +253,7 @@
 @media (max-width: 600px) { .plc.is-one .plc-now { padding-inline-start: var(--ss-8); } }
 
 /* The open task beside the list is as wide as drawn, and lies flat like the list. */
-@media (min-width: 1380px) { .mt-two:not(.is-one) { grid-template-columns: var(--ss-cols-main-panel); } }
+@media (min-width: 1380px) { .mt-two:not(.is-one) { grid-template-columns: var(--ss-cols-main-panel); } } /* own: the task beside the list fits only from 1380 px */
 :root:root:root .tk-pane.mt-pane { box-shadow: none; }
 
 /* Hand over: a person with what they carry, and what goes with the case. */
@@ -264,12 +264,12 @@
 .ho-goes .ant-checkbox-label span { display: block; }
 .ho-goes small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ho-planned { margin: 0 0 var(--ss-20); }
-.ho-planned .ant-btn { height: auto; padding: 0; }
+.ho-planned .ant-btn { height: auto; padding: 0; } /* own: a word button inside a sentence takes the height of its line */
 .mt-new .mt-days button { white-space: nowrap; }
 @media (max-width: 600px) { .mt-new .mt-days { gap: var(--ss-8); } .mt-new .mt-days button { flex: 1 0 auto; } }
 /* The finishing button takes the room that is left, the others are gray pills. */
 :root:root:root .mt-foot .ant-btn.ant-btn-primary { flex: 1; }
-:root:root:root .mt-foot .ant-btn.ant-btn-default:not(.ant-btn-icon-only) { background: var(--ss-surface-sunken); }
+:root:root:root .mt-foot .ant-btn.ant-btn-default:not(.ant-btn-icon-only) { background: var(--ss-surface-sunken); } /* own: the other buttons at the foot of the task are gray pills beside the one solid button */
 /* On the phone's sheet the finishing button stands at the right, as drawn. */
 :root:root:root .mt-sheet .mt-foot .ant-btn.ant-btn-primary { order: 1; }
 .ho-goes .ant-checkbox-wrapper .ant-checkbox { align-self: flex-start; margin-top: var(--ss-4); }

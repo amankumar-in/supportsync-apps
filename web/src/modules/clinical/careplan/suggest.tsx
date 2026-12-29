@@ -13,7 +13,6 @@ import { Icon } from '../../../ui/Icon';
 import { firstName } from '../../../lib/to-you';
 import { AiWorking } from '../../../platform/AiWorking';
 import { Suggested, type SuggestedSource } from '../../../platform/Suggested';
-import { Spark } from '../../assistant/Panel';
 import { AiButton } from '../../ai/AiButton';
 import { useAssistant } from '../../assistant/Panel';
 import { act } from '../../cards/data';

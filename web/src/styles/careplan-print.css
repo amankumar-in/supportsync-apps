@@ -63,7 +63,7 @@
   @bottom-left { font-family: 'Inter Variable', sans-serif !important; font-size: 12px !important; color: #5f5f64; vertical-align: bottom; padding-bottom: 34px; white-space: nowrap; } /* own: a margin of paper reads no theme */
   @bottom-right { font-family: 'Inter Variable', sans-serif !important; font-size: 12px !important; color: #5f5f64; vertical-align: bottom; padding-bottom: 34px; } /* own: a margin of paper reads no theme */
 }
-@page careplan:first { margin-top: 44px; @top-left { content: none; } @top-right { content: none; } }
+@page careplan:first { margin-top: 44px; @top-left { content: none; } @top-right { content: none; } } /* own: room on the first printed sheet; a page rule cannot read the root spacing names */
 @media print {
   body:has(.cpp-page) { page: careplan; }
   body:has(.cpp-page) .ss-content { box-shadow: none !important; }

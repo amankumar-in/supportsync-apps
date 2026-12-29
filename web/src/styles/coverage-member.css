@@ -3,7 +3,7 @@
 .cv.is-one { grid-template-columns: var(--ss-cols-one); }
 .cv-col { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); min-width: 0; }
 .cv-last { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.cv-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-w-320)), 1fr)); gap: var(--ss-16); }
+.cv-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-w-320)), 1fr)); gap: var(--ss-16); } /* own: plan cards are never narrower than 320 px, so that a member number fits */
 .cv-plan { position: relative; display: flex; flex-direction: column; gap: var(--ss-20); padding: var(--ss-20) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-info-bg); color: var(--ss-navy); }
 .cv-plan > header { display: flex; justify-content: space-between; align-items: start; gap: var(--ss-8); }
 .cv-plan > header > div { min-width: 0; }
@@ -18,10 +18,10 @@
 .cv-number small { font-size: var(--ss-text-small); }
 .cv-number > span { display: flex; align-items: center; gap: var(--ss-8); }
 .cv-number b { font-size: var(--ss-text-title); font-weight: var(--ss-weight-title); overflow-wrap: anywhere; }
-.cv-number button { position: relative; z-index: 1; color: inherit; }
+.cv-number button { position: relative; z-index: var(--ss-layer-1); color: inherit; }
 .cv-plan > footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-8); margin-top: auto; font-weight: var(--ss-weight-medium); }
 
-.cv-months ol { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ss-4); margin: var(--ss-12) 0; padding: 0; list-style: none; }
+.cv-months ol { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ss-4); margin: var(--ss-12) 0; padding: 0; list-style: none; } /* own: one box for each of the twelve months of the year */
 .cv-months ol li { display: grid; justify-items: center; gap: var(--ss-4); }
 .cv-months ol li > span { display: grid; place-items: center; width: 100%; height: var(--ss-32); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 .cv-months ol li.is-on > span { background: var(--ss-good-bg); color: var(--ss-good); }
@@ -30,7 +30,7 @@
 .cv-months ol small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cv-months ul { margin: 0; padding: 0; list-style: none; }
 .cv-months ul li { border-top: 1px solid var(--ss-line); }
-.cv-months ul button { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; align-items: center; gap: var(--ss-16); width: 100%; min-height: var(--ss-48); padding: var(--ss-8) 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.cv-months ul button { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; align-items: center; gap: var(--ss-16); width: 100%; min-height: var(--ss-48); padding: var(--ss-8) 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; } /* own: date, answer, who checked and arrow of a coverage check */
 .cv-months ul button:hover { background: var(--ss-hover); }
 .cv-months ul b { font-weight: var(--ss-weight-medium); }
 .cv-months ul b.is-off { color: var(--ss-bad); }
@@ -50,8 +50,8 @@
   .sec-panel .cv-more { padding-bottom: var(--ss-24); }
   .cv, .cv-col, .cv-plans { gap: var(--ss-8); }
   .cv-plan { padding: var(--ss-16); gap: var(--ss-12); }
-  .cv-months ol { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ss-8) var(--ss-4); }
-  .cv-months ul button { grid-template-columns: minmax(0, 1fr) max-content; gap: var(--ss-2) var(--ss-8); }
+  .cv-months ol { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ss-8) var(--ss-4); } /* own: on a phone the twelve months stand in two rows of six */
+  .cv-months ul button { grid-template-columns: var(--ss-cols-text-max); gap: var(--ss-2) var(--ss-8); }
   .cv-months ul :is(time, b, span) { grid-column: 1; }
   .cv-months ul time { font-weight: var(--ss-weight-strong); }
   .cv-months ul b { font-weight: var(--ss-weight-plain); }

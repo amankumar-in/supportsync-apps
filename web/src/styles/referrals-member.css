@@ -10,10 +10,9 @@
 .rm-what { display: flex; align-items: center; gap: var(--ss-16); min-width: 0; color: var(--ss-ink); }
 .rm-what:hover { color: var(--ss-ink); text-decoration: none; }
 .rm-do { display: flex; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
-:root:root:root .rm .rm-do .ant-btn:not(.ant-btn-icon-only) { height: var(--ss-member-button); padding-inline: var(--ss-20); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; }
-:root:root:root:root .rm .ant-btn.ant-btn-icon-only { border-color: transparent; background: none; box-shadow: none; }
+:root:root:root .rm .rm-do .ant-btn:not(.ant-btn-icon-only) { height: var(--ss-member-button); padding-inline: var(--ss-20); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; } /* own: the action of a referral row is 38 px high, taller than the pill of a line */
 
-.rm-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 11rem; align-items: center; gap: var(--ss-12) var(--ss-24); padding-block: var(--ss-20); border-top: 1px solid var(--ss-line); }
+.rm-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 11rem; align-items: center; gap: var(--ss-12) var(--ss-24); padding-block: var(--ss-20); border-top: 1px solid var(--ss-line); } /* own: name, how far it is and the action line up down the open referrals */
 .rm-far { display: grid; min-width: 0; }
 .rm-far > b { font-weight: var(--ss-weight-strong); }
 .rm-far > b.is-warn { color: var(--ss-warn); }
@@ -30,7 +29,7 @@
 .rm-steps li.is-bad::before { background: var(--ss-bad); }
 .rm-steps li.is-bad { color: var(--ss-bad); }
 
-.rm-past { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 7rem var(--ss-32); align-items: center; gap: var(--ss-12) var(--ss-24); padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.rm-past { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 7rem var(--ss-32); align-items: center; gap: var(--ss-12) var(--ss-24); padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); } /* own: name, what came of it, date and menu line up down the past referrals */
 .rm-past:first-child { border-top: 0; }
 .rm-past time { color: var(--ant-color-text-secondary); text-align: end; }
 .rm-said { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
@@ -40,11 +39,11 @@
 .rm .rm-fold { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-32); padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--ss-weight-medium); text-align: start; cursor: pointer; }
 .rm-fold span { flex: 1; }
 
-@media (max-width: 1100px) {
-  .rm-row { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 1100px) { /* own: under 1100 px the three parts of a referral row no longer fit side by side */
+  .rm-row { grid-template-columns: var(--ss-cols-text-end); }
   .rm-far { grid-column: 1 / -1; grid-row: 2; }
   .rm-do { grid-column: 2; grid-row: 1; }
-  .rm-past { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto var(--ss-32); }
+  .rm-past { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto var(--ss-32); } /* own: between 600 and 1100 px the date of a past referral takes only its width */
 }
 @media (max-width: 600px) {
   .rm-need, .rm-what { gap: var(--ss-12); }
@@ -52,7 +51,7 @@
   .rm-need { flex-wrap: wrap; }
   .rm-need > .rm-do { flex: 1 0 100%; justify-content: flex-start; padding-inline-start: calc(var(--ss-48) + var(--ss-12)); }
   /* In an open referral the name keeps the whole line, and what to do stands under how it stands. */
-  .rm-row { grid-template-columns: minmax(0, 1fr); }
+  .rm-row { grid-template-columns: var(--ss-cols-one); }
   .rm-row > .rm-do { grid-column: 1; grid-row: 3; justify-content: flex-start; }
   .rm-words small, .rm-said small { font-size: var(--ss-text-body); }
   .rm-past { grid-template-columns: var(--ss-cols-one); }
@@ -63,11 +62,11 @@
 
 /* The new referral panel. */
 .rm-panel .rm-help { display: grid; grid-template-columns: var(--ss-cols-four); }
-:root:root:root .rm-panel .rm-org .ant-input-affix-wrapper { height: var(--ss-field-tall); padding-block: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
+:root:root:root .rm-panel .rm-org .ant-input-affix-wrapper { height: var(--ss-field-tall); padding-block: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); } /* own: the organization search is a white box as tall as the other fields of the panel */
 .rm-panel .rm-find { display: grid; margin: calc(var(--ss-12) * -1) 0 var(--ss-20); }
 .rm-panel .rm-listings { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
-.rm-panel .rm-listings .ant-radio-wrapper { align-items: center; margin: 0; padding: var(--ss-12) var(--ss-16); border: var(--ss-edge-chosen) solid var(--ant-color-border); border-radius: var(--ss-radius-card); }
-.rm-panel .rm-listings .ant-radio-wrapper-checked { border-color: var(--ss-ink); background: var(--ss-selected); }
+.rm-panel .rm-listings .ant-radio-wrapper { align-items: center; margin: 0; padding: var(--ss-12) var(--ss-16); border: var(--ss-edge-chosen) solid var(--ant-color-border); border-radius: var(--ss-radius-card); } /* own: each organization is a whole box to press, two lines of words in it */
+.rm-panel .rm-listings .ant-radio-wrapper-checked { border-color: var(--ss-ink); background: var(--ss-selected); } /* own: the chosen organization box is ringed in ink and filled */
 .rm-panel .rm-listings .ant-radio-label { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--ss-12); min-width: 0; }
 .rm-panel .rm-listings .ant-radio-label > span { display: grid; min-width: 0; }
 .rm-panel .rm-listings :is(small, em) { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-style: normal; }
