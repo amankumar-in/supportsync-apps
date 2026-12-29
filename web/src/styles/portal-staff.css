@@ -42,4 +42,4 @@
 }
 /* A tick box with a long name: the box stands by the first line, and what is said about it starts under the name. */
 .pa-tick .ant-checkbox-wrapper { align-items: baseline; /* own: a long name takes two lines, and the box belongs to the first */ }
-.pa-tick .ant-form-item-extra { padding-inline-start: var(--ss-24); }
+.pa-tick .ant-form-item-extra { padding-inline-start: var(--ss-24); /* own: what is said about a tick box starts under its name, not under the box */ }
