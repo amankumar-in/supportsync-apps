@@ -10,7 +10,7 @@ const barOf = (at: Element | null) => at?.closest('.fr-top') ?? at?.closest('.mc
 const kitOf = (header: Element | null | undefined) => header?.querySelector('.fr-kit, .mc-do') ?? null;
 const icons = (header: Element): Element[] => [...header.querySelectorAll('.fr-kit > .fr-look, .fr-tools > :not(.fr-ask), .fr-reach, .mc-do > *')].filter((el) => !el.matches('.ss-sos') && !el.querySelector('.ss-sos'));
 
-export function NameLine({ name, label, onWho, expanded, under }: { name: ReactNode; /** The full name and what stands by it, as it is read aloud. */ label: string; /** Opens the sheet with who this is. */ onWho: () => void; expanded: boolean; /** The allergy line. */ under: (tap: () => void) => ReactNode }) {
+export function NameLine({ name, label, onWho, expanded, under }: { name: ReactNode; /** The full name and what stands by it, as it is read aloud. */ label: string; /** Opens the sheet with who this is. */ onWho: () => void; expanded: boolean; /** The allergy line, a button: it does what the name does. */ under: ReactNode }) {
   const box = useRef<HTMLDivElement>(null); const lines = useRef<HTMLDivElement>(null); const after = useRef<number>(0);
   const [cut, setCut] = useState(false); const [open, setOpen] = useState(false); const { pathname, search } = useLocation();
 
@@ -84,9 +84,9 @@ export function NameLine({ name, label, onWho, expanded, under }: { name: ReactN
   return (
     <div className="mc-name mn" ref={box} data-cut={long ? '' : undefined}>
       <span className="mn-drop" aria-hidden="true" />
-      <div className="mn-lines" ref={lines}>
+      <div className="mn-lines" ref={lines} onClick={(e) => { if ((e.target as Element).closest('.mc-allergy')) tap(); }}>
         <h1><button type="button" aria-haspopup={long ? undefined : 'dialog'} aria-expanded={long ? open : expanded} aria-label={`${label}. ${long ? (open ? 'Show less' : 'Show all of it') : 'Show who this is'}`} onClick={tap}>{name}</button></h1>
-        {under(tap)}
+        {under}
       </div>
     </div>
   );

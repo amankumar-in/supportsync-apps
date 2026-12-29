@@ -2736,7 +2736,7 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
   .mn-lines { position: absolute; top: var(--mn-top, 0px); left: 0; width: var(--mn-full, 100%); --mn-edge: var(--mn-closed, 0px); clip-path: inset(-4px calc(100% - var(--mn-edge)) -100vh -4px); }
   .mn[data-closing] .mn-lines { transition: --mn-edge var(--ss-motion-close) ease-out; }
   /* Each line fades only if it is itself too long: a name that fits stays whole beside allergies that do not. */
-  .mn-lines button[data-long] { -webkit-mask-image: linear-gradient(to right, #000 calc(var(--mn-edge) - var(--ss-fade)), transparent var(--mn-edge)); mask-image: linear-gradient(to right, #000 calc(var(--mn-edge) - var(--ss-fade)), transparent var(--mn-edge)); }
+  .mn-lines button[data-long] { -webkit-mask-image: linear-gradient(to right, var(--ss-ink) calc(var(--mn-edge) - var(--ss-fade)), transparent var(--mn-edge)); mask-image: linear-gradient(to right, var(--ss-ink) calc(var(--mn-edge) - var(--ss-fade)), transparent var(--mn-edge)); }
   .mn-lines h1, .mn-lines .mc-allergy { display: flex; width: max-content; }
   .mn-lines h1 button { white-space: nowrap; }
   :root .mn-lines h1 button:hover { text-decoration: none; }

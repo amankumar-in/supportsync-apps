@@ -146,8 +146,8 @@ export function MemberTop({ member, at, paper }: { member: RecordRow; at: Record
   const sheet = <WhoSheet member={member} at={at} name={name} onClose={() => at.onSheet(null)} add={phone ? undefined : <AddMenu member={member} name={first} on={(what) => { at.onSheet(null); setOwn(what); }}><button type="button" className="mt-act"><Icon name="plus" size={20} />Add</button></AddMenu>} />;
   // In the bar all allergies stand, so that every one can be read when the line is opened.
   const all = allergyLine(chart, Number.MAX_SAFE_INTEGER);
-  const under = (tap: () => void) => all && <button type="button" className={chart!.allergies.list.length ? 'mc-allergy is-bad' : all === 'Not asked yet' ? 'mc-allergy is-warn' : 'mc-allergy'} onClick={tap}>
-    {chart!.allergies.list.length > 0 ? <Icon name="warning" /> : all === 'Not asked yet' && <Icon name="error" on />}{chart!.allergies.list.length ? all : all === 'Not asked yet' ? 'Allergies not asked yet' : 'No known allergies'}</button>;
+  const under = all ? <button type="button" className={chart!.allergies.list.length ? 'mc-allergy is-bad' : all === 'Not asked yet' ? 'mc-allergy is-warn' : 'mc-allergy'}>
+    {chart!.allergies.list.length > 0 ? <Icon name="warning" /> : all === 'Not asked yet' && <Icon name="error" on />}{chart!.allergies.list.length ? all : all === 'Not asked yet' ? 'Allergies not asked yet' : 'No known allergies'}</button> : null;
   const says = (standing || warnings.length > 0) && <div className="mc-says">{standing && <span>{standing}</span>}{warnings.length > 0 && <button type="button" className="mc-allergy is-bad" onClick={() => at.onSheet('who')}><Icon name="warning" />{warnings.slice(0, 2).join('. ')}{warnings.length > 2 ? ` and ${count(warnings.length - 2, 'more warning', 'more warnings')}` : ''}</button>}</div>;
   const add = <AddMenu member={member} name={first} on={setOwn}><Button className="mc-add" icon={<Icon name="plus" size={16} />} aria-label={`Add for ${first}`}>Add</Button></AddMenu>;
   return (
