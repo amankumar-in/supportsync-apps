@@ -49,11 +49,6 @@ export function NameLine({ name, label, onWho, expanded, under }: { name: ReactN
       at.style.setProperty('--mn-more-name', `${Math.max(0, wholeName - name)}px`); at.style.setProperty('--mn-more-under', `${Math.max(0, wholeBelow - below)}px`);
       const header = barOf(at)!.getBoundingClientRect(); const here = at.getBoundingClientRect(); const bottom = text.getBoundingClientRect().bottom;
       at.style.setProperty('--mn-drop', `${bottom > header.bottom ? bottom - header.bottom + 8 : 0}px`);
-      // A bar that grows over the page takes each title row it reaches with it: half a title is not left showing.
-      if (bottom > header.bottom) for (const el of document.querySelectorAll('.ss-content :is(.plc-head, h1, h2)')) {
-        const r = el.getBoundingClientRect(); if (r.height > 1 && r.top < bottom + 8 && r.bottom > header.bottom && !el.closest('.mc-bar')) el.setAttribute('data-covered', '');
-      }
-      at.style.setProperty('--mn-under-bar', `${header.bottom - here.top}px`); at.style.setProperty('--mn-left', `${here.left - header.left}px`); at.style.setProperty('--mn-bar', `${header.width}px`);
       void text.offsetHeight; at.removeAttribute('data-still'); void text.offsetHeight;
     }
     setOpen(!open);
@@ -68,6 +63,11 @@ export function NameLine({ name, label, onWho, expanded, under }: { name: ReactN
       return undefined;
     }
     at.removeAttribute('data-closing'); at.setAttribute('data-open', ''); header.setAttribute('data-named', ''); for (const el of icons(header)) el.setAttribute('inert', '');
+    // A grown bar takes each title row it reaches with it: half a title is not left showing. Marked with the open state itself, also when turned round half way.
+    const drop = parseFloat(at.style.getPropertyValue('--mn-drop')) || 0; const under = header.getBoundingClientRect().bottom;
+    if (drop > 0) for (const el of document.querySelectorAll('.ss-content :is(.plc-head, h1, h2)')) {
+      const r = el.getBoundingClientRect(); if (r.height > 1 && r.top < under + drop + 8 && r.bottom > under && !el.closest('.mc-bar')) el.setAttribute('data-covered', '');
+    }
     const out = (e: Event) => { if (!at.contains(e.target as Node)) shut(); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') shut(); };
     document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key); document.addEventListener('scroll', shut, true);
