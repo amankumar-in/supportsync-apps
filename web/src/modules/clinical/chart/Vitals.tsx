@@ -34,6 +34,11 @@ function read(chart: ChartView) {
     points: (key: string) => v.recent.filter((r) => has(r[key])).map((r) => ({ on: zoned(r.taken_at).format('YYYY-MM-DD'), value: Number(r[key]) })).reverse(),
   };
 }
+/** The last value of each measurement in one line each, what is outside the range first. */
+export function readingLines(chart: ChartView): Array<{ key: string; label: string; value: string; flag?: 'low' | 'high' }> {
+  const d = read(chart);
+  return d.lines.map((l) => { const last = d.of(l)[0]!; return { key: l.key, label: l.label, value: [words(last, l), l.unit && !['per minute', '0 to 10'].includes(l.unit) ? l.unit : ''].filter(Boolean).join(' '), flag: d.flag(last, l) }; }).sort((a, b) => Number(Boolean(b.flag)) - Number(Boolean(a.flag)));
+}
 const Flag = ({ flag }: { flag?: 'low' | 'high' }) => (flag ? <Status tone="warn">{flag === 'high' ? 'High' : 'Low'}</Status> : null);
 
 /** The last value of each measurement. What is outside the range stands first. */

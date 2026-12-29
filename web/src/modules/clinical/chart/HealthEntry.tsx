@@ -96,9 +96,9 @@ export function AnswerDialog({ kind, memberId, said, mayNone = true, onAdd, onCl
   return (
     <Modal open title={words.title} footer={null} onCancel={onClose} destroyOnHidden>
       <div className="ss-answers l-grid l-g12">
-        {mayNone && <Button data-saves size="large" block loading={busy} onClick={() => void none()}>{words.none}</Button>}
-        {onAdd && <Button size="large" block icon={<Icon name="plus" />} onClick={() => { onClose(); onAdd(); }}>{words.add}</Button>}
         {mayNone && <label className="l-flex l-mid l-g8 l-quiet">Who said so<Select className="l-grow" aria-label="Who said so" value={source} onChange={setSource} options={(picklist('med_source')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></label>}
+        {mayNone && <Button data-saves size="large" block loading={busy} onClick={() => void none()}>{words.none}</Button>}
+        {onAdd && <Button type="primary" size="large" block icon={<Icon name="plus" />} onClick={() => { onClose(); onAdd(); }}>{words.add}</Button>}
         {said && kind !== 'medications' && kind !== 'allergies' && <Button type="text" data-saves disabled={busy} onClick={() => void run('withdraw_none_reported', { section: kind }, 'Back to not asked')}>Not asked after all</Button>}
       </div>
     </Modal>

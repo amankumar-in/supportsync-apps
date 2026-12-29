@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigationType, useSearchParams } from 'react-rou
 import type { RecordRow } from '../lib/types';
 import { placeStatesOf, type PlaceState, type PlaceStates, type RecordGroup, type RecordTop } from '../modules/registry';
 import { PlaceHelp } from '../modules/help/PlaceHelp';
-import { Quiet, Rows } from '../ui/Cards';
+import { Quiet, Rows, Tiles } from '../ui/Cards';
 import { Icon } from '../ui/Icon';
 import { Columns, Nothing, Panel } from '../ui/Page';
 import { useSize } from '../ui/size';
@@ -152,7 +152,7 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
           {!alone && !first && !shut && !(ownTop && small) && <PlaceHelp object={object} place={place.key} />}
           <div ref={setSlot} className={signs && !ownTop ? 'plc-do is-signs' : 'plc-do'} />
         </header>
-        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length === 1 && place.items.length > 1 && !place.leads ? <Link className="plc-more" to={href(place, rest[0]!.key)}>{rest[0]!.label}</Link> : rest.length > 0 && !place.leads && <Panel title={place.items.length > rest.length ? 'More here' : undefined}><Rows items={rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) }))} /></Panel>}</div>}
+        {shut ? <Panel><Nothing title="Your role does not open this place" action={<Link className="ant-btn ant-btn-default" to={href(places[0]!)}>Go to {places[0]!.label}</Link>}>An administrator can give you access to {String(shut.label).toLowerCase()}.</Nothing></Panel> : first && !alone && side && !ownTop ? <Columns side={side}>{body}</Columns> : <div className="plc-parts">{body}{rest.length === 1 && place.items.length > 1 && !place.leads ? <Link className="plc-more" to={href(place, rest[0]!.key)}>{rest[0]!.label}</Link> : rest.length > 0 && !place.leads && <Panel title={place.items.length > rest.length ? 'More here' : undefined}>{((list) => (place.key === 'health' ? <Tiles items={list} /> : <Rows items={list} />))(rest.map((i) => ({ key: i.key, title: i.label, to: href(place, i.key) })))}</Panel>}</div>}
         {!shut && !body && !rest.length && <Nothing title="Nothing here" />}
       </div>
     </Doing></Parts>

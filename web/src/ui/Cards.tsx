@@ -52,20 +52,22 @@ export interface RowItem {
   /** At its end: a state, a date, an amount. `late` prints words in red. */ end?: ReactNode; late?: boolean;
   /** The whole row opens this. */ to?: string; onClick?: () => void; state?: unknown;
   /** Buttons and a menu of its own, beside what opens the row. */ actions?: ReactNode; /** The next one: on the pale tint. */ next?: boolean;
+  /** Of a tile: what is on file, under its name. */ body?: ReactNode; /** Of a tile: nothing is answered yet; `warn` for what must be asked first. */ open?: boolean | 'warn';
 }
 /** Rows inside a card: a sign, a name, one line, how it stands, and an arrow when the row opens. The rows are the lines of the card and never boxes of their own. */
 export function Rows({ items, label, lined }: { items: RowItem[]; label?: string; /** A list to scan: what stands at the end of a row (a date, a state) is a column of its own before the words, so that the two are read together. */ lined?: boolean }) {
-  return <ul className={lined ? 'cd-rows is-lined' : 'cd-rows'} aria-label={label}>{items.map((r) => <RowLine key={r.key} r={r} />)}</ul>;
+  return <ul className={lined ? 'cd-rows is-lined' : 'cd-rows'} aria-label={label}>{items.map((r) => <RowLine key={r.key} r={r} lined={lined} />)}</ul>;
 }
-function RowLine({ r }: { r: RowItem }) {
+function RowLine({ r, lined }: { r: RowItem; lined?: boolean }) {
   const quiet = useContext(Quiet); const inside = (
     <>
       {r.day && !quiet ? <Leaf day={r.day} past={r.past} /> : r.face ? <Face name={r.face} /> : r.icon && <span className={quiet ? `cd-sign is-${r.tone ?? 'none'}` : `cd-mark is-${r.tone ?? 'coral'}`}><Icon name={r.icon} size={20} /></span>}
-      <span className="cd-row-words"><b>{r.title}</b>{r.note && <small>{r.note}</small>}</span>
+      <span className="cd-row-words"><b>{r.title}{lined && (r.to || r.onClick) && <Icon name="right" size={16} className="cd-go" />}</b>{r.note && <small>{r.note}</small>}</span>
       {r.end !== undefined && r.end !== null && r.end !== false && <span className={r.late ? 'cd-row-end is-late' : 'cd-row-end'}>{r.end}</span>}
     </>
   );
-  const opens = r.to || r.onClick; const arrow = opens && <Icon name="right" size={16} className="cd-go" />;
+  // In a list to scan the arrow stands right after the name, not at the far end.
+  const opens = !lined && (r.to || r.onClick); const arrow = opens && <Icon name="right" size={16} className="cd-go" />;
   return (
     <li className={[r.next && 'is-next', r.actions && 'has-acts'].filter(Boolean).join(' ') || undefined}>
       {r.to ? <Link to={r.to} state={r.state} onClick={r.onClick} className="cd-row">{inside}{!r.actions && arrow}</Link> : r.onClick ? <button type="button" className="cd-row" onClick={r.onClick}>{inside}{!r.actions && arrow}</button> : <span className="cd-row">{inside}</span>}
@@ -78,12 +80,13 @@ function RowLine({ r }: { r: RowItem }) {
 export function Tiles({ items, label }: { items: RowItem[]; label?: string }) {
   return (
     <ul className="cd-tiles" aria-label={label}>{items.map((r) => (
-      <li key={r.key} className="ss-box">
+      <li key={r.key} className={r.open ? r.open === 'warn' ? 'ss-box is-open is-warn' : 'ss-box is-open' : 'ss-box'}>
         <div className="cd-tile-words">
           <b>{r.to ? <Link to={r.to} state={r.state} onClick={r.onClick}>{r.title}<Icon name="right" size={16} /></Link> : r.title}</b>
           {r.note && <small>{r.note}</small>}
         </div>
         {r.actions && <div className="cd-tile-acts">{r.actions}</div>}
+        {r.body && <div className="cd-tile-body">{r.body}</div>}
       </li>
     ))}</ul>
   );
