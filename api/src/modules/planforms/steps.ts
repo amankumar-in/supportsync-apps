@@ -16,7 +16,7 @@ import type { DisclosureCategory } from '../clinical/rules.js';
 import { getDocument } from '../documents/files.js';
 import { sendOutside } from '../documents/sharing.js';
 import type { Subject } from './facts.js';
-import { answerSuggestion, assignBlanks, load, view, type Entries } from './forms.js';
+import { answerSuggestion, bringInAssessment, assignBlanks, load, view, type Entries } from './forms.js';
 import { boxName, inWords } from './names.js';
 import { internal } from './internal.js';
 import { formDef } from './maps.js';
@@ -115,8 +115,12 @@ defineAction({
 });
 
 defineAction({
-  name: 'answer_plan_form_suggestion', title: 'Use or dismiss a suggestion on a form', effect: 'change', permission: ['plan_form.edit'], description: 'Takes over what another record says, or what the assistant offers for a box, or sets it aside. A phone number goes into the member’s record under the person’s name and the form follows it.',
-  input: z.object({ form_id: formId, suggestion: z.string().min(1, 'Suggestion is required.').max(300).describe('The suggestion’s id from the form.'), use: z.boolean().describe('Whether it is taken over.') }), run: (ctx, i) => answerSuggestion(ctx, i.form_id, i.suggestion, i.use),
+  name: 'answer_plan_form_suggestion', title: 'Use or dismiss a suggestion on a form', effect: 'change', permission: ['plan_form.edit'], description: 'Takes over what another record says, or what the assistant or the member’s signed assessment offers for a box, or sets it aside. A phone number goes into the member’s record under the person’s name and the form follows it.',
+  input: z.object({ form_id: formId, suggestion: z.string().min(1, 'Suggestion is required.').max(300).describe('The suggestion’s id from the form.'), use: z.boolean().describe('Whether it is taken over.'), also: z.array(z.string().min(1).max(300)).max(60).optional().describe('More offers from the assessment about the same question, answered the same way.') }), run: (ctx, i) => answerSuggestion(ctx, i.form_id, i.suggestion, i.use, i.also),
+});
+defineAction({
+  name: 'fill_plan_form_from_assessment', title: 'Fill in a plan’s assessment form from the signed assessment', effect: 'draft', permission: ['plan_form.edit', 'form_response.view'], description: 'Copies the answers of the member’s own signed assessment into the boxes of the health plan’s assessment form that ask the same. What staff entered on the form stays. What the app worked out or drafted is offered beside its box for a person to confirm, and what is still open is listed. After the assessment changed, the same step brings the boxes that nobody touched up to date.',
+  input: z.object({ form_id: formId }), run: (ctx, i) => bringInAssessment(ctx, i.form_id),
 });
 defineAction({
   name: 'assign_plan_form_blanks', title: 'Assign what is missing on a form', effect: 'change', permission: ['plan_form.edit'], description: 'Makes one task for each group of people who can complete the missing boxes of a plan form: the care team, eligibility, intake or an administrator. Each task names its boxes and closes when they are complete.',

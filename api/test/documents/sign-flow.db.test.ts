@@ -138,11 +138,11 @@ describe.skipIf(!url)('the way of a signature request', () => {
         for (const word of ['ZZTEST Agreement', 'Flow Agency', 'pat.first']) expect(sent.join(' ')).not.toContain(word);
       });
       it('compares a government ID with the names and, for a member, the date of birth', async () => {
-        connect('SIGN_ID'); const m = await make('member', { first_name: 'Zztest', last_name: 'Núñez', date_of_birth: '1980-02-03', status: 'active', email: 'zz.nunez@example.test', ok_email: true });
+        connect('SIGN_ID'); const m = await make('member', { first_name: 'ZZTEST', last_name: 'Núñez', date_of_birth: '1980-02-03', status: 'active', email: 'zz.nunez@example.test', ok_email: true });
         await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email','zz.nunez@example.test','member',$2,now(),now())`, [agencyId, m.id]);
-        const signer = { kind: 'member', name: 'Zztest Núñez', email: 'zz.nunez@example.test', member_id: m.id, identity: 'id_check', position: 1 };
+        const signer = { kind: 'member', name: 'ZZTEST Núñez', email: 'zz.nunez@example.test', member_id: m.id, identity: 'id_check', position: 1 };
         const template = await make('document_template', { name: 'ZZTEST Own', kind: 'letter', status: 'active', body: 'I agree.' }); const r = await esign.createRequest(ana, { templateId: template.id as string, memberId: m.id as string, signers: [signer] as any }); await esign.saveSetup(ana, r.id, { signers: [signer] as any, fields: [box(0, 'signature', 0.3)] as any }); await esign.sendRequest(ana, r.id);
-        const token = await ownLink(r.id, 'Zztest Núñez'); const id = { given_name: 'ZZTEST', family_name: 'NUNEZ', birthdate: '1980-02-03' };
+        const token = await ownLink(r.id, 'ZZTEST Núñez'); const id = { given_name: 'ZZTEST', family_name: 'NUNEZ', birthdate: '1980-02-03' };
         await expect(go(token, { ...id, birthdate: '1980-02-04' })).rejects.toThrow(); await expect(go(token, { ...id, family_name: 'Other' })).rejects.toThrow(); await go(token, id); expect((await esign.publicState(token)).step).not.toBe('identity');
       });
     });

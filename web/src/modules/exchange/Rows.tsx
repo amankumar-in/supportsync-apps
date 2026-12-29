@@ -12,7 +12,7 @@ import { Fold, Notice, Nothing, Section, Status, type Tone } from '../../ui/Page
 import { count, FormDialog, LoadError, ReasonField, required } from '../billing/shared';
 import { act } from '../cards/data';
 import { useExchangeRefresh, useRows } from './data';
-import { fixLink, Problems } from './shared';
+import { fixLink, issueOf, Problems, SharedIssues, sharedIssues } from './shared';
 import type { DataRow, FileView, Options, Problem, RowsPage } from './types';
 
 const MATCH: Record<string, [Tone, string]> = { matched: ['good', 'Existing member'], new: ['info', 'New member'], review: ['warn', 'To review'], invalid: ['bad', 'Invalid values'], skipped: ['none', 'Skipped'], by_hand: ['good', 'Entered manually'] };
@@ -25,21 +25,21 @@ const worst = (r: DataRow) => [...r.problems].sort((a, b) => (a.level === b.leve
 export function RowsSection({ view, options }: { view: FileView; options: Options }) {
   const { message } = App.useApp(); const refresh = useExchangeRefresh(); const f = view.file; const inbound = f.direction === 'inbound'; const editable = f.status === 'draft' && options.can.send; const errors = view.summary.rowsWithErrors ?? 0;
   const [show, setShow] = useState(!inbound && f.status === 'draft' && errors ? 'errors' : 'all'); const [page, setPage] = useState(1); const [picked, setPicked] = useState<string[]>([]); const [assigning, setAssigning] = useState(false); const [openId, setOpenId] = useState<string | null>(null);
-  const query = useRows(f.id, show, page, 25, options.can.rows); const data = query.data; const open = data?.rows.find((r) => r.id === openId); const choice = (v: string) => { setShow(v); setPage(1); setPicked([]); };
+  const query = useRows(f.id, show, page, 25, options.can.rows); const data = query.data; const open = data?.rows.find((r) => r.id === openId); const kept = (data?.rows ?? []).filter((r) => !r.excluded); const same = sharedIssues(kept); const own = (r: DataRow) => worst(r).filter((p) => !same.has(issueOf(p))); const mixed = new Set(kept.map((r) => own(r)[0]?.level).filter(Boolean)).size > 1; const listed = (data?.rows ?? []).some((r) => r.excluded || own(r).length > 0); const choice = (v: string) => { setShow(v); setPage(1); setPicked([]); };
   if (!options.can.rows) return <Section title="Rows"><Nothing title="Only people who work on plan files can open the rows" /></Section>;
   return (
     <Section title="Rows" count={f.row_count ?? undefined} extra={<Select aria-label="Show rows" value={show} onChange={choice} options={inbound ? IN : OUT} />}>
       {picked.length > 0 && <div className="ss-list-toolbar"><span>{picked.length} selected</span><Button onClick={() => setAssigning(true)}>Assign</Button></div>}
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rows" /> : (
-        <DataTable<DataRow> rowKey="id" loading={query.isLoading} dataSource={data?.rows ?? []} scroll={{ x: 'max-content' }} opens={{ run: (r) => setOpenId(r.id) }} cards={inbound ? ['Match', 'Issues', 'Result'] : ['Issues', 'Owner']} locale={{ emptyText: <Nothing title={show === 'errors' ? 'No rows with errors' : 'No rows'} /> }}
+        <><SharedIssues of={same} /><DataTable<DataRow> className="pg-rows" rowKey="id" loading={query.isLoading} dataSource={data?.rows ?? []} scroll={{ x: 'max-content' }} opens={{ run: (r) => setOpenId(r.id) }} cards={inbound ? ['Status', 'Issues', 'Result'] : ['Issues', 'Owner']} locale={{ emptyText: <Nothing title={show === 'errors' ? 'No rows with errors' : 'No rows'} /> }}
           rowSelection={editable ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (r) => ({ disabled: !r.problems.length || r.excluded, 'aria-label': `Select row ${r.row_index + 1}` }) as unknown as Record<string, unknown> } : undefined}
           pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'row') }}
           columns={[
             { title: 'Member', key: 'm', render: (_, r) => <><b>{r.member_label ?? 'No name'}</b><span className="bl-under">Row {r.row_index + 1}</span></> },
-            ...(inbound ? [{ title: 'Match', key: 't', render: (_: unknown, r: DataRow) => { const m = r.match_status ? MATCH[r.match_status] : null; return m && <Status tone={m[0]}>{m[1]}</Status>; } }, ...(data?.rows.some((r) => r.change) ? [{ title: 'Since last file', key: 'c', render: (_: unknown, r: DataRow) => (r.change ? CHANGE[r.change] ?? r.change : '') }] : [])] : []),
-            { title: 'Issues', key: 'p', render: (_, r) => { const [first, ...rest] = worst(r); return r.excluded ? <Status tone="none">Excluded</Status> : first ? <><Status tone={first.level === 'error' ? 'bad' : 'warn'}>{first.level === 'error' ? 'Error' : 'Warning'}</Status> <span className="bl-needs">{first.label && first.label !== first.message ? `${first.label}: ` : ''}{first.message}</span>{rest.length > 0 && <span className="bl-under">and {rest.length} more</span>}</> : <span className="ss-quiet">No issues</span>; } },
+            ...(inbound ? [{ title: 'Status', key: 't', render: (_: unknown, r: DataRow) => { const m = r.match_status ? MATCH[r.match_status] : null; return m && <Status tone={m[0]}>{m[1]}</Status>; } }, ...(data?.rows.some((r) => r.change) ? [{ title: 'Since last file', key: 'c', render: (_: unknown, r: DataRow) => (r.change ? CHANGE[r.change] ?? r.change : '') }] : [])] : []),
+            ...(listed || !same.size ? [{ title: 'Issues', key: 'p', render: (_: unknown, r: DataRow) => { const [first, ...rest] = own(r); return r.excluded ? <Status tone="none">Excluded</Status> : first ? <>{mixed && first.level !== 'error' && <Status tone="warn">Warning</Status>} <span className="bl-needs">{issueOf(first)}</span>{rest.length > 0 && <span className="bl-under">and {rest.length} more</span>}</> : same.size ? null : <span className="ss-quiet">No issues</span>; } }] : []),
             ...(inbound ? !data?.rows.some((r) => r.result) ? [] : [{ title: 'Result', key: 'r', render: (_: unknown, r: DataRow) => (r.result ? <span className={r.result.action === 'failed' ? 'bl-attention' : undefined}>{ACTION[r.result.action] ?? r.result.action}</span> : '') }] : f.status === 'draft' ? [{ title: 'Owner', key: 'o', render: (_: unknown, r: DataRow) => (r.problems.length && !r.excluded ? r.owner?.name ?? 'Unassigned' : '') }] : []),
-          ]} />
+          ]} /></>
       )}
       {assigning && <FormDialog<{ user_id: string; due_date?: string }> title={`Assign ${count(picked.length, 'row')}`} ok="Assign" onClose={() => setAssigning(false)} onSave={async (v) => { await act('assign_plan_file_gaps', { row_ids: picked, user_id: v.user_id, due_date: v.due_date ?? null }); message.success('Assigned'); setPicked([]); refresh(); }}>
         <Form.Item name="user_id" label="Owner" rules={[required('Owner')]}><UserInput /></Form.Item><Form.Item name="due_date" label="Due date"><DateInput /></Form.Item>

@@ -1,6 +1,7 @@
 // Calendar preferences, laid out like Google Calendar's settings. They live in each person's Settings
 // (Settings › Calendar, Language and region, Connected accounts); the agency's scheduling rules live in
 // Admin › Scheduling rules. Every change saves as it is made.
+import { PALETTE } from './dyncss';
 import { MailLogging } from '../messaging/MailLogging';
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -136,7 +137,7 @@ function ViewOptions() {
       <SwitchRow label="Show weekends" checked={s.show_weekends} onChange={(on) => save({ show_weekends: on })} />
       <SwitchRow label="Show declined entries" checked={s.show_declined} onChange={(on) => save({ show_declined: on })} />
       <SwitchRow label="Show week numbers" checked={s.show_week_numbers} onChange={(on) => save({ show_week_numbers: on })} />
-      <Row label="Rows per hour" htmlFor="set-den"><Radio.Group id="set-den" value={s.density} onChange={(e) => save({ density: e.target.value })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Rows per hour" htmlFor="set-den" shown={String(60 / s.density)}><Radio.Group id="set-den" value={s.density} onChange={(e) => save({ density: e.target.value })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>
   );
 }
@@ -192,8 +193,8 @@ function DateTimeFormat() {
   return (
     <Section title="Date and time format">
       <Formats />
-      <Row label="Time format" htmlFor="set-fmt"><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
-      <Row label="Week starts on" htmlFor="set-ws"><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Time format" htmlFor="set-fmt" shown={s.time_format === '24h' ? '13:00' : '1:00 PM'}><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Week starts on" htmlFor="set-ws" shown={s.week_start === 0 ? 'Sunday' : s.week_start === 1 ? 'Monday' : 'Saturday'}><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
     </Section>
   );
 }
@@ -215,7 +216,7 @@ function CalendarList({ calendars, onOpen }: { calendars: CalendarInfo[]; onOpen
         dataSource={calendars} locale={{ emptyText: 'No calendars yet' }}
         renderItem={(c) => (
           <List.Item className="cals-item" actions={[<Button key="o" onClick={() => onOpen(c.id)}>Open</Button>]}>
-            <List.Item.Meta avatar={<ColorDot color={c.color} />} title={<a onClick={() => onOpen(c.id)}>{c.name}</a>} description={<Space size={4} wrap><Tag>{CALENDAR_TYPE_LABELS[c.type]}</Tag><Typography.Text type="secondary">{LEVEL_LABELS[c.level]}</Typography.Text>{c.external_error && <Tag color="red">Could not refresh</Tag>}</Space>} />
+            <List.Item.Meta avatar={<ColorDot color={c.color} />} title={<a onClick={() => onOpen(c.id)}>{c.name}</a>} description={<><div>{CALENDAR_TYPE_LABELS[c.type]}</div><div>{LEVEL_LABELS[c.level]}</div>{c.external_error && <Tag color="red">Could not refresh</Tag>}</>} />
           </List.Item>
         )}
       />
@@ -337,14 +338,14 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
   };
   const subscribe = async () => {
     const v = await sub.validateFields();
-    const r = await track(cal<{ calendar: CalendarInfo }>('/api/calendar/calendars', { json: { name: v.name, external_url: v.url, type: 'external', color: v.color ?? '#616161' } }), 'Subscribed');
+    const r = await track(cal<{ calendar: CalendarInfo }>('/api/calendar/calendars', { json: { name: v.name, external_url: v.url, type: 'external', color: v.color ?? PALETTE[PALETTE.length - 1]!.value } }), 'Subscribed');
     if (r?.calendar) { await reload(); onCreated(r.calendar.id); }
   };
   return (
     <>
       {boot!.permissions.calendar.create && (
         <Section title="Create a calendar">
-          <Form form={form} layout="vertical" className="cals-form" initialValues={{ type: 'team', color: '#039be5' }} requiredMark="optional">
+          <Form form={form} layout="vertical" className="cals-form" initialValues={{ type: 'team', color: PALETTE[3]!.value }} requiredMark="optional">
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
             <Form.Item name="type" required label="Type"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" buttonStyle="solid" /></Form.Item>
             <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
@@ -392,18 +393,20 @@ function AgencyRules() {
         </Row>
         <Row label="No-show fee" help="Never charged to a Medi-Cal member. Staff charge it from the appointment." htmlFor="ag-nsfee"><SaveOnBlurNumber id="ag-nsfee" allowEmpty value={d.no_show_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ no_show_fee: v })} /></Row>
         <Row label="Late cancellation fee" htmlFor="ag-lcfee"><SaveOnBlurNumber id="ag-lcfee" allowEmpty value={d.late_cancel_fee} min={0} max={1000} suffix="USD" onSave={(v) => void save({ late_cancel_fee: v })} /></Row>
+        <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
+        <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
+      </Section>
+      <Section title="Check-in and booking">
         <SwitchRow label="Confirm contact details and coverage at check-in" checked={d.check_in_details !== false} onChange={(on) => void save({ check_in_details: on })} />
         <SwitchRow label="Require a signature or identity check for group sessions" help="A participant’s charge is held until one is recorded." checked={d.participation_evidence_required === true} onChange={(on) => void save({ participation_evidence_required: on })} />
-        <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
-        <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
-        <Row label="Locked statuses" help="Appointments in these statuses can’t be moved or deleted." htmlFor="ag-lock">
+        <Row label="Locked statuses" help="Appointments in these statuses can’t be moved or deleted." htmlFor="ag-lock" shown={(d.locked_statuses ?? []).map((s) => ({ confirmed: 'Confirmed', checked_in: 'Checked in', in_session: 'In session', completed: 'Completed', no_show: 'No-show' } as Record<string, string>)[s] ?? s).join(', ') || 'None'}>
           <Select id="ag-lock" mode="multiple" className="ss-full" value={d.locked_statuses ?? []} onChange={(v) => void save({ locked_statuses: v })} options={[{ value: 'confirmed', label: 'Confirmed' }, { value: 'checked_in', label: 'Checked in' }, { value: 'in_session', label: 'In session' }, { value: 'completed', label: 'Completed' }, { value: 'no_show', label: 'No-show' }]} />
         </Row>
         <Row label="Room double booking" help="Shareable rooms are never checked." htmlFor="ag-room">
-          <Select id="ag-room" className="ss-full" value={d.room_double_booking ?? 'block'} onChange={(v) => void save({ room_double_booking: v })} options={[{ value: 'block', label: 'Refuse' }, { value: 'warn', label: 'Require reason' }]} />
+          <Select id="ag-room" className="ss-full" value={d.room_double_booking ?? 'block'} onChange={(v) => void save({ room_double_booking: v })} options={[{ value: 'block', label: 'Not allowed' }, { value: 'warn', label: 'Require reason' }]} />
         </Row>
         <Row label="Missing credentials" help="Checked on the appointment date. Billing checks credentials separately." htmlFor="ag-cred">
-          <Select id="ag-cred" className="ss-full" value={d.credential_rule ?? 'warn'} onChange={(v) => void save({ credential_rule: v })} options={[{ value: 'warn', label: 'Require reason' }, { value: 'block', label: 'Refuse booking' }, { value: 'off', label: 'Don’t check' }]} />
+          <Select id="ag-cred" className="ss-full" value={d.credential_rule ?? 'warn'} onChange={(v) => void save({ credential_rule: v })} options={[{ value: 'warn', label: 'Require reason' }, { value: 'block', label: 'Don’t allow booking' }, { value: 'off', label: 'Don’t check' }]} />
         </Row>
       </Section>
       <Section title="Outside calendars, published links and invitations" description="Anything that leaves SupportSync shows only “Appointment” or “Busy” and the time, unless you allow more below.">

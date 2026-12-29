@@ -26,6 +26,7 @@ import { cPost, errorText, useRefreshClinical } from '../api';
 import { Loadable, MemberLink, usePickLabel } from '../shared';
 import { useProposals } from './ai';
 import { TemplateDrawer } from './Compare';
+import { useSize } from '../../../ui/size';
 import { ActionDrawer, DatesModal, GoalDrawer, TeamDrawer } from './Editors';
 import { GoalSteps, type StepObjective } from './GoalSteps';
 import { lastPlace, PLAN_TONE, removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
@@ -102,11 +103,13 @@ function PlanBody({ view, onOpenPlan, onDone, reload }: { view: PlanView; onOpen
 
   const active = plan.status === 'active'; const template = `/care-plans/start?episode=${plan.episode_id}&plan=${plan.id}`;
   // The one solid button is the real next step of this version, for this person.
-  const main = view.can.edit && othersReturn ? null : view.can.edit ? <Button type="primary" disabled={!edit} onClick={() => void openSubmit()}>Submit for approval</Button> : view.can.approve ? <Button type="primary" loading={acts.busy} onClick={() => void acts.approve()}>Approve</Button>
+  const main = view.can.edit && othersReturn ? null : view.can.edit ? <Button type={blockers.length ? 'default' : 'primary'} disabled={!edit} onClick={() => void openSubmit()}>Submit for approval</Button> : view.can.approve ? <Button type="primary" loading={acts.busy} onClick={() => void acts.approve()}>Approve</Button>
     : proposals.accepted > 0 ? <Button type="primary" loading={proposals.starting} onClick={proposals.start}>Start version {plan.version + 1} with {proposals.accepted === 1 ? '1 change' : `${proposals.accepted} changes`}</Button>
     : may.review && (view.review.overdue || acts.soon) ? <Button type="primary" onClick={() => void acts.recordReview()}>Record review</Button>
     : active && may.sign ? <Button type="primary" onClick={acts.sign}>{acts.signature.mayAsk ? 'Ask for signature' : 'Record signature'}</Button>
     : acts.next ? <Link to={`/care-plans/${acts.next.id}`}><Button>Open version {acts.next.version}</Button></Link> : may.version ? <Button loading={acts.busy} onClick={() => void acts.newVersion()}>Create new version</Button> : null;
+  // On a phone the two answers of a reviewer stand side by side.
+  const phone = useSize() === 'phone'; const sendBack = view.can.approve && <Button loading={acts.busy} onClick={() => void acts.sendBack()}>Return</Button>;
   const actions = (
     <>
       <MoreActions items={[
@@ -117,7 +120,8 @@ function PlanBody({ view, onOpenPlan, onDone, reload }: { view: PlanView; onOpen
         filesItem('care_plan', plan.id), historyItem('care_plan', plan.id),
         ...(view.can.edit && can('care_plan.delete') ? [{ type: 'divider' as const }, { key: 'delete', danger: true, label: 'Delete draft', onClick: discard }] : []),
         ...(plan.approved_at || plan.status === 'active' || plan.status === 'superseded' || plan.status === 'closed' ? inError.items : []),
-      ]}>{view.can.approve && <Button loading={acts.busy} onClick={() => void acts.sendBack()}>Return</Button>}</MoreActions>
+      ]}>{!phone && sendBack}</MoreActions>
+      {phone && sendBack}
       {main}
       {inError.dialog}
     </>
@@ -125,7 +129,7 @@ function PlanBody({ view, onOpenPlan, onDone, reload }: { view: PlanView; onOpen
   const [dates, setDates] = useState(false);
   const s = words.saving; const failed = s.state === 'failed'; const state = s.state === 'saving' || s.state === 'waiting' ? 'Saving…' : failed ? <span className="pl-unsaved"><Icon name="warning" />Not saved</span> : s.at ? `Saved ${formatClock(s.at)}` : `Saved ${formatDateTime(plan.updated_at)}`;
   const nameOfPart = (key: string) => { const { object, id, field } = splitKey(key); if (object === 'care_plan') return ({ member_words: 'In my own words', summary: 'Summary', preferences: 'Preferences', culture: 'Culture, language and beliefs', strengths: 'Strengths', barriers: 'Barriers', graduation: 'Ready to leave the program when' } as Record<string, string>)[field] ?? 'Plan'; const i = view.goals.findIndex((g) => g.id === id || g.interventions.some((a) => a.id === id)); return i < 0 ? 'A goal' : `Goal ${i + 1}`; };
-  const lock = plan.status === 'in_review' ? 'Locked until it is approved or returned.' : plan.status === 'active' ? `Locked when it was approved on ${formatDateTime(plan.approved_at)}. Progress can still be recorded.` : plan.status === 'superseded' ? 'This is an earlier version. It cannot be changed.' : plan.status === 'closed' ? 'This plan is closed.' : null;
+  const lock = plan.status === 'active' ? `Locked since it was approved on ${formatDate(plan.approved_at)}. Progress can still be recorded.` : plan.status === 'superseded' ? 'This is an earlier version. It cannot be changed.' : plan.status === 'closed' ? 'This plan is closed.' : null;
   const comments = view.words.comments.map((c) => ({ id: c.id, by: c.by, at: formatDateTime(c.at), text: c.words, mayResolve: c.mayResolve, replies: c.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) })); const root = { object: 'care_plan', record_id: plan.id };
   const standing = plan.status === 'active' && plan.start_date && String(plan.start_date).slice(0, 10) > agencyToday() ? `Approved, starts ${formatDate(plan.start_date)}` : label('care_plan_status', plan.status);
   return (
@@ -151,7 +155,7 @@ function PlanBody({ view, onOpenPlan, onDone, reload }: { view: PlanView; onOpen
           comments={comments} onReply={async (id, text) => { await act('comment_on_document', { ...root, words: text, reply_to: id }); reload(); }} onResolve={async (id) => { await act('resolve_comment', { ...root, id }); reload(); }}
           onComment={can('care_plan.view') && (edit || !view.can.edit) ? async (text, quote, _id, part) => { try { if (edit) await words.flush(); const { object, id, field } = splitKey(part!.key); await act('comment_on_document', { ...root, words: text, quote, part: { object, id, field, doc: part!.doc } }); reload(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
           head={<PlanHead view={view} />} foot={<ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot view={view} run={run} asked={acts.signature} onAsk={() => acts.open('ask-signature')} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => acts.open('record-signature')} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>}
-          about={<PlanNext waitsFor={reads ? personName(plan.submitted_by ?? plan.author_id) : null} view={view} blockers={blockers} soon={acts.soon} asks={proposals.asks} onGoal={(goal) => setGoalEdit({ goal })} />}
+          about={<PlanNext signs={phone && active && may.sign && !view.review.overdue && !acts.soon && !proposals.accepted} waitsFor={reads ? personName(plan.submitted_by ?? plan.author_id) : null} view={view} blockers={blockers} soon={acts.soon} asks={proposals.asks} onGoal={(goal) => setGoalEdit({ goal })} />}
           rest={<><OwnFields object="care_plan" record={plan as unknown as RecordRow} onSave={edit ? async (patch) => { if (!(await run(() => api(`/api/o/care_plan/${plan.id}`, { method: 'PATCH', json: patch }), 'Fields saved'))) throw new Error('Not saved'); } : undefined} /><PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => acts.open('compare')} onRecord={acts.progress} onSend={() => acts.open('summary')} /></>}
         />
       </PlanToolsContext>

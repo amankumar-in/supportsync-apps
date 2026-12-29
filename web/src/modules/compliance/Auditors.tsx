@@ -11,6 +11,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DateInput, FieldInput } from '../../platform/FieldInput';
 import { searchBox } from '../../ui/Choose';
 import { Facts, Section, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { Ask } from '../programs/Ask';
 import { FormPanel, need, type Values } from '../programs/FormPanel';
 
@@ -21,13 +22,13 @@ const STATE: Record<State, [string, 'good' | 'info' | 'none']> = { active: ['Act
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'The list could not be loaded.');
 
 export function Auditors({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
-  const [picked, setPicked] = useState<string | null>(null); const q = useQuery({ queryKey: ['compliance', 'auditors'], queryFn: () => act<Data>('list_auditor_access', {}) }); const d = q.data; const open = d?.accesses.find((a) => a.id === picked);
+  const [picked, setPicked] = useState<string | null>(null); const q = useQuery({ queryKey: ['compliance', 'auditors'], queryFn: () => act<Data>('list_auditor_access', {}) }); const d = q.data; const open = d?.accesses.find((a) => a.id === picked); const phone = useSize() === 'phone';
   const names = (ids: string[]) => ids.map((id) => d?.programs.find((p) => p.id === id)?.name ?? 'Deleted program').join(', ');
   return (
     <>
-      <DataTable<Access> rowKey="id" loading={q.isLoading} dataSource={d?.accesses ?? []} opens={{ run: (a) => setPicked(a.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Access until', 'Programs']} locale={{ emptyText: q.isError ? said(q.error) : 'No outside auditors' }} columns={[
-        { title: 'Auditor', render: (_, a) => <><strong>{a.name}</strong><br />{a.organization}</> }, { title: 'Status', render: (_, a) => <Status tone={STATE[a.state][1]}>{STATE[a.state][0]}</Status> }, { title: 'Programs', render: (_, a) => names(a.program_ids) }, { title: 'Records', render: (_, a) => `${formatDate(a.from_on)} to ${formatDate(a.to_on)}` },
-        { title: 'Access until', render: (_, a) => formatDate(a.ends_on) }, { title: 'Records opened', dataIndex: 'opened' }, { title: 'Last activity', render: (_, a) => formatDateTime(a.last_at) },
+      <DataTable<Access> rowKey="id" loading={q.isLoading} dataSource={d?.accesses ?? []} opens={{ run: (a) => setPicked(a.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Access until', 'Records']} locale={{ emptyText: q.isError ? said(q.error) : 'No outside auditors. An approved auditor reads the chosen programs until the end date.' }} columns={[
+        { title: 'Auditor', render: (_, a) => <><strong>{a.name}</strong><br />{a.organization}</> }, { title: 'Status', render: (_, a) => <Status tone={STATE[a.state][1]}>{STATE[a.state][0]}</Status> }, { title: 'Records', render: (_, a) => <span className="cp-stack">{names(a.program_ids)}<small>{formatDate(a.from_on)} to {formatDate(a.to_on)}</small></span> },
+        { title: 'Access until', render: (_, a) => (phone ? `Access until ${formatDate(a.ends_on)}` : formatDate(a.ends_on)) }, { title: 'Records opened', render: (_, a) => <span className="cp-stack">{a.opened}{a.last_at && <small>Last {formatDateTime(a.last_at)}</small>}</span> },
       ]} />
       {open && <AccessPanel access={open} programs={names(open.program_ids)} onClose={() => setPicked(null)} />}
       {adding && d && <Approve data={d} onClose={onAdded} />}

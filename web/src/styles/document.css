@@ -16,15 +16,15 @@
 .dc-do { display: flex; gap: var(--ss-4); }
 .dc-count .dc-do { margin-inline-start: auto; }
 .dc-cols { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-32); }
-.dc.has-margin .dc-cols { grid-template-columns: minmax(0, 1fr) var(--ss-side); }
-.dc-paper { min-width: 0; padding: 56px 64px; border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: 0 1px 3px color-mix(in srgb, var(--ss-ink) 8%, transparent); }
+.dc.has-margin .dc-cols { grid-template-columns: var(--ss-cols-main-side); }
+.dc-paper { min-width: 0; padding: var(--ss-56) var(--ss-64); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-paper); }
 .dc-words { outline: none; min-height: 40vh; color: var(--ant-color-text); font-size: var(--ss-text-section); line-height: 1.7; overflow-wrap: anywhere; }
 .dc-words > * + * { margin-top: var(--ss-12); }
 .dc-words :is(p, h2, h3, ul, ol, table, blockquote) { margin-bottom: 0; }
 .dc-words h2 { margin-top: var(--ss-32); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); line-height: 1.35; }
 .dc-words h3 { margin-top: var(--ss-24); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); line-height: 1.4; }
 .dc-words > :first-child { margin-top: 0; }
-.dc-words :is(ul, ol) { padding-inline-start: 22px; }
+.dc-words :is(ul, ol) { padding-inline-start: var(--ss-24); }
 .dc-words blockquote { margin-inline: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); line-height: 1.5; }
 .dc-words table { width: 100%; border-collapse: collapse; font-size: var(--ss-text-body); line-height: 1.5; }
 .dc-words :is(th, td) { min-width: 64px; padding: var(--ss-8) var(--ss-12) var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); text-align: start; vertical-align: top; }
@@ -34,15 +34,14 @@
 /* Suggested and taken out differ by line and not by color alone. */
 .dc-insertion, [data-suggestion].dc-insertion { background: var(--ss-coral-tint); color: var(--ss-coral-text); text-decoration: underline; text-decoration-color: var(--ss-coral); text-underline-offset: 3px; }
 .dc-deletion { color: var(--ant-color-text-tertiary); text-decoration: line-through; }
-.dc-modification { box-shadow: inset 0 -2px 0 var(--ss-coral-soft); }
-.dc-comment { background: var(--ss-warn-bg); color: inherit; box-shadow: inset 0 -2px 0 var(--ss-warn); }
+.dc-modification { box-shadow: var(--ss-line-changed); }
+.dc-comment { background: var(--ss-warn-bg); color: inherit; box-shadow: var(--ss-line-comment); }
 .dc-insertion.is-open { background: var(--ss-coral-soft); }
-.dc-comment.is-open { box-shadow: inset 0 -3px 0 var(--ss-warn); }
+.dc-comment.is-open { box-shadow: var(--ss-line-comment-open); }
 .dc-margin { position: relative; }
 .dc-about { grid-template-columns: var(--ss-cols-one); }
-.dc-under { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); margin-top: var(--ss-32); }
+.dc-under { grid-template-columns: var(--ss-cols-fit-l); margin-top: var(--ss-32); }
 .dc-first { grid-template-columns: var(--ss-cols-one); margin-bottom: var(--ss-24); }
-.dc-ask.ant-btn { position: sticky; inset-block-end: calc(var(--ss-bottom) + var(--ss-16)); z-index: var(--ss-layer-2); display: flex; margin: var(--ss-16) auto 0; box-shadow: var(--ss-shadow); }
 .dc-spacer { display: block; }
 .dc-margin > article { position: absolute; inset: var(--dc-top, 0) 0 auto; padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface); font-size: var(--ss-text-small); line-height: 1.5; cursor: pointer; transition: inset var(--ss-motion); }
 .dc-margin > article.is-open { z-index: var(--ss-layer-1); border-color: var(--ss-coral); box-shadow: var(--ss-shadow); inset-inline-start: calc(-1 * var(--ss-12)); }
@@ -52,14 +51,13 @@
 .dc-margin p, .dc-sheet p { margin: var(--ss-4) 0 0; }
 .dc-quote { color: var(--ant-color-text-secondary); }
 .dc-margin .dc-do, .dc-sheet .dc-do { margin-top: var(--ss-8); }
-.dc-why.ant-btn { padding: 0; }
 .dc-reply { margin-top: var(--ss-8); padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .dc-reply span { color: var(--ant-color-text-secondary); }
 .dc-sheet { position: fixed; inset: auto var(--ss-12) calc(max(var(--ss-bottom), var(--dc-lift, 0px)) + var(--ss-12)); z-index: var(--ss-layer-95); max-height: 45dvh; overflow-y: auto; padding: var(--ss-16); border: 1px solid var(--ss-coral); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
 .dc-draft.dc-sheet { gap: var(--ss-8); margin: 0; background: var(--ss-surface); }
 .dc-shut { float: inline-end; padding: var(--ss-4); border: 0; background: none; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .dc-margin > article { transition: none; } }
-@media (max-width: 1220px) { .dc-paper { padding: 40px; } }
+@media (max-width: 1220px) { .dc-paper { padding: var(--ss-40); } }
 @media (min-width: 601px) { .is-narrow .dc-paper { padding: var(--ss-32); } }
 @media (max-width: 600px) { .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; } .dc-tool { min-width: 44px; height: 44px; } .dc-words table { display: block; overflow-x: auto; } }
 @media print { .dc-bar, .dc-count, .dc-margin, .dc-sheet { display: none; } }
@@ -72,3 +70,8 @@
 .dc-state.is-line { margin: 0 0 var(--ss-8); padding: 0; text-align: end; }
 @media print { .dc-menu { display: none; } }
 .dc-menu.is-plus .dc-tool { min-width: var(--ss-24); width: var(--ss-24); height: var(--ss-24); padding: 0; }
+/* On a phone the tools of a note and of a care plan come with the writing, above the phone's menu. */
+@media (max-width: 600px) {
+  :is(.nt, .pl) .dc-bar { display: none; position: fixed; z-index: var(--ss-layer-32); top: auto; inset-inline: 0; bottom: max(var(--dc-lift, 0px), calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-16))); margin: 0; padding-inline: var(--ss-8); }
+  :is(.nt, .pl) .dc:has(.dc-paper:focus-within) .dc-bar { display: flex; }
+}

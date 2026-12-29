@@ -2,7 +2,7 @@
 // Precedent: Salesforce's subscriptions list and Looker's schedule history.
 import { App, Button, Skeleton } from 'antd';
 import { States } from '../../platform/Views';
-import { ReportsFrame, reportsView } from './Frame';
+import { ReportsFrame, reportsView, Sheet } from './Frame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -12,7 +12,7 @@ import { formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
-import { Facts, Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { Facts, Head, MoreActions, Nothing, Notice, Page, Status, type Tone } from '../../ui/Page';
 import { PERIODS, useReportsHome, type CopyStatus, type RunRow, type Schedule } from './api';
 import { count } from './format';
 import { ScheduleDrawer } from './ScheduleForm';
@@ -43,18 +43,18 @@ export function SchedulesPage() {
   return (
     <ReportsFrame>
       <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'schedules', label: 'Schedules', count: rows.length }, { value: 'runs', label: 'Run history' }]} /></div>
-      {query.error ? <Nothing title="Could not load the schedules" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{(query.error as Error).message}</Nothing> : !query.data ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'schedules' ? (
-        <DataTable<Schedule> rowKey="id" dataSource={rows} opens={{ run: (s) => (s.mine && list.data?.canBuild ? setEditing(s) : navigate(targetPath(s.target_kind, s.target_id))) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Schedule', 'Next run', 'Recipients']} locale={{ emptyText: 'No schedules' }}
+      {query.error ? <Nothing title="Could not load the schedules" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{(query.error as Error).message}</Nothing> : !query.data ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'schedules' ? (!rows.length ? <Sheet><Nothing title="No schedules" action={<Button type="link" className="l-p0" onClick={() => navigate(reportsView('library'))}>Choose a report</Button>}>To send a report on a schedule, open it and choose Schedule under More actions.</Nothing></Sheet> :
+        <Sheet><DataTable<Schedule> rowKey="id" dataSource={rows} opens={{ run: (s) => (s.mine && list.data?.canBuild ? setEditing(s) : navigate(targetPath(s.target_kind, s.target_id))) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Schedule', 'Next run', 'Recipients']} locale={{ emptyText: 'No schedules' }}
           columns={[
-            { title: 'Name', key: 'name', render: (_, s) => <div className="rp-name"><b>{s.name}</b>{s.paused && <Status tone="none">Paused</Status>}{s.last_status === 'failed' && <Status tone="bad">Last run failed</Status>}{s.dropped.length > 0 && <Status tone="warn">{s.dropped.length} without access</Status>}{s.target_name && s.target_name !== s.name && <small>{s.target_name}</small>}</div> },
+            { title: 'Name', key: 'name', render: (_, s) => <div className="rp-name"><b>{s.name}</b>{s.paused && <Status tone="none">Paused</Status>}{s.last_status === 'failed' && <Status tone="bad">Last run failed</Status>}{s.dropped.length > 0 && <Status tone="warn">{s.dropped.length} without access</Status>}{s.target_name && !s.name.startsWith(s.target_name.slice(0, 20)) && <small>{s.target_name}</small>}</div> },
             { title: 'Schedule', key: 'when', width: 260, render: (_, s) => s.description },
             { title: 'Next run', key: 'next', width: 190, render: (_, s) => (s.paused || !s.next_run_at ? '' : formatDateTime(s.next_run_at)) },
             { title: 'Recipients', key: 'to', width: 240, render: (_, s) => goesTo(s) },
             { title: 'Owner', key: 'owner', width: 170, render: (_, s) => <>{s.owner_name}{gone(s) && <> <Status tone="bad">Left</Status></>}</> },
             { title: '', key: 'actions', width: 56, align: 'right', render: (_, s) => <MoreActions label={`More actions for ${s.name}`} items={actions(s)} /> },
-          ]} />
+          ]} /></Sheet>
       ) : (
-        <DataTable<RunRow> rowKey="id" dataSource={runs.data!.runs} opens={{ to: (r) => `/reports/runs/${r.id}` }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Run']} locale={{ emptyText: 'No runs' }}
+        <Sheet><DataTable<RunRow> rowKey="id" dataSource={runs.data!.runs} opens={{ to: (r) => `/reports/runs/${r.id}` }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Run']} locale={{ emptyText: 'Nothing has been delivered yet' }}
           columns={[
             { title: 'Report', key: 'name', render: (_, r) => <Link to={`/reports/runs/${r.id}`} className="ss-row-link">{r.target_name ?? r.schedule_name ?? 'Report'}</Link> },
             { title: 'Run', key: 'at', width: 200, render: (_, r) => formatDateTime(r.started_at) },
@@ -62,7 +62,7 @@ export function SchedulesPage() {
             { title: 'Delivered to', key: 'to', width: 140, render: (_, r) => (r.mine ? (r.sent_count ? count(r.sent_count, 'person', 'people') : '') : r.status === 'sent' ? 'You' : '') },
             { title: 'Details', key: 'message', render: (_, r) => r.message },
             { title: 'Started by', key: 'by', width: 160, render: (_, r) => r.triggered_by_name },
-          ]} />
+          ]} /></Sheet>
       )}
       {editing && <ScheduleDrawer open target={{ kind: editing.target_kind, id: editing.target_id, name: editing.target_name ?? editing.name }} schedule={editing} onClose={() => setEditing(null)} />}
     </ReportsFrame>
@@ -72,24 +72,24 @@ export function SchedulesPage() {
 export function RunPage() {
   const { id } = useParams(); const { message } = App.useApp(); const { can } = useMeta(); const back = { to: reportsView('schedules', 'tab=runs'), label: 'Scheduled reports' };
   const run = useQuery({ queryKey: ['reports', 'run-row', id], queryFn: () => api<RunRow>(`/api/reports/runs/${id}`), retry: false }); const r = run.data;
-  if (!r) return <Page><Head title="Report" back={back} />{run.error ? <Nothing title="Could not open this delivery" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing> : <Skeleton active paragraph={{ rows: 5 }} />}</Page>;
+  if (!r) return <Page open className="rp-page"><Head title="Report" back={back} />{run.error ? <Nothing title="Could not open this delivery" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing> : <Skeleton active paragraph={{ rows: 5 }} />}</Page>;
   const period = typeof r.filters?.date === 'string' ? PERIODS.find((p) => p.value === r.filters!.date)?.label : null; const file = r.file_name && can('data.export');
   return (
-    <Page>
+    <Page open className="rp-page">
       <Head title={r.target_name ?? 'Report'} tab="Delivered report" status={<RunStatus of={r.status} />} back={back} actions={<>
         {r.target_id && <Link to={targetPath(r.target_kind, r.target_id)}><Button type={file ? 'default' : 'primary'}>Open {r.target_kind}</Button></Link>}
         {file && <Button type="primary" icon={<Icon name="download" />} onClick={() => void download(`/api/reports/runs/${r.id}/file`).catch((error: Error) => void message.error(error.message))}>Download {r.file_format === 'xlsx' ? 'Excel' : r.file_format?.toUpperCase()}</Button>}
       </>} />
       <Notice of={[r.message && r.status !== 'sent' && { tone: r.status === 'failed' ? 'bad' : 'info', title: r.message }, r.message && r.status === 'sent' && !r.mine && { tone: 'warn', title: r.message }]} />
-      <Facts items={[['Run', formatDateTime(r.started_at)], period && ['Period', period], r.row_count !== null && ['Rows', formatNumber(r.row_count)], ['Started by', r.triggered_by_name ?? 'Schedule']]} />
+      <Sheet><Facts items={[['Run', formatDateTime(r.started_at)], period && ['Period', period], r.row_count !== null && ['Rows', formatNumber(r.row_count)], ['Started by', r.triggered_by_name ?? 'Schedule']]} /></Sheet>
       {r.mine && (r.copies?.length ?? 0) > 0 && (
-        <Section title="Recipients" count={r.copies!.length}>
+        <Sheet title="Recipients" count={r.copies!.length}>
           <DataTable rowKey="user_id" dataSource={r.copies} opens={null} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Details']}
             columns={[
               { title: 'Name', key: 'name', render: (_, c) => <b>{c.user_name}</b> }, { title: 'Status', key: 'status', width: 140, render: (_, c) => <RunStatus of={c.status} /> },
               { title: 'Sent by', key: 'via', width: 220, render: (_, c) => c.via.map((x) => (x === 'app' ? 'Notification' : 'Email')).join(', ') }, { title: 'Details', key: 'why', render: (_, c) => c.message },
             ]} />
-        </Section>
+        </Sheet>
       )}
     </Page>
   );

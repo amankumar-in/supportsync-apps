@@ -5,7 +5,7 @@
 import { Link } from 'react-router';
 import { CloseOutlined, CompressOutlined, ExpandOutlined, MinusOutlined, SendOutlined, SettingOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Input, Radio, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Dropdown, Input, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { api } from '../../lib/api';
@@ -115,6 +115,10 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
   };
 
   const title = person?.name ?? (address.trim() || 'New message');
+  const templatePick = (
+    <Select allowClear variant="borderless" showSearch={{ optionFilterProp: 'label' }} disabled={!channel} placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select ss-narrow"
+              value={template?.templateId} onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
+  );
   return (
     <section className={`msg-compose is-${size}`} aria-label="New message" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setSize('min'); } }}>
       <header className="msg-compose-head">
@@ -131,9 +135,9 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
             <span className="msg-compose-label">To</span>
             <div className="msg-compose-field l-grow l-min0">
               {to === 'person' ? <PersonPicker value={person} onChange={setPerson} placeholder="Member, helper, contact or lead" autoFocus={!preset} />
-                : <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="(805) 555-0142 or name@example.org" aria-label="Phone number or email" autoFocus />}
+                : <Input variant="borderless" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="(805) 555-0142 or name@example.org" aria-label="Phone number or email" autoFocus />}
             </div>
-            <Radio.Group size="small" value={to} onChange={(e) => { setTo(e.target.value as 'person' | 'address'); setPerson(null); setAddress(''); }} optionType="button" options={[{ value: 'person', label: 'Record' }, { value: 'address', label: 'Phone or email' }]} aria-label="Send to" />
+            <Segmented size="small" value={to} onChange={(v) => { setTo(v as 'person' | 'address'); setPerson(null); setAddress(''); }} options={[{ value: 'person', label: 'Record' }, { value: 'address', label: 'Phone or email' }]} aria-label="Send to" />
           </div>
           {owners.length > 1 && (
             <div className="msg-compose-row">
@@ -168,11 +172,8 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" suffix={<span>{!copies && !secure && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}{!secure && <Button type="link" size="small" onClick={() => { setSecure({ days: 30, password: '' }); setCc([]); setBcc([]); setCopies(false); }}>Secure</Button>}</span>} />}
           {channel === 'email' && !neutral && secure && <SecureFields value={secure} onChange={setSecure} />}
       {channel === 'email' && !neutral && copies && <div className="l-grid"><CopyField label="Also to" value={cc.filter((c) => c.to)} onChange={(v) => setCc([...v.map((c) => ({ ...c, to: true })), ...cc.filter((c) => !c.to)])} /><CopyField label="Cc" value={cc.filter((c) => !c.to)} onChange={(v) => setCc([...cc.filter((c) => c.to), ...v])} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
-          <div className="l-flex l-wrap l-g8">
-            <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" disabled={!channel} placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select"
-              value={template?.templateId} onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
-            {outside && !sensitive && !secure && <Select<Purpose> size="small" value={purpose} onChange={setPurpose} className="msg-purpose-select" aria-label="Purpose" options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />}
-          </div>
+          {lockedToTemplate && templatePick}
+          {outside && !sensitive && !secure && <Select<Purpose> variant="borderless" value={purpose} onChange={setPurpose} className="msg-purpose-select ss-narrow" aria-label="Purpose" options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />}
           {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
             <div className="msg-template-notes l-flex l-wrap l-g4">
               {template.usedFallback && <Tag color="warning">No version in the recipient’s language · Using {(template.language ?? 'English').replace(/^./, (c) => c.toUpperCase())}</Tag>}
@@ -202,18 +203,21 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           )}
           <footer className="msg-compose-foot">
             <Space size={4} wrap>
+              {channel !== 'sms' && <AttachButton files={files} />}
+              {!lockedToTemplate && !neutral && templates.length > 0 && templatePick}
+              <Tooltip title="Conversation options"><Button type="text" icon={<SettingOutlined />} aria-label="Conversation options" aria-expanded={more} onClick={() => setMore((v) => !v)} /></Tooltip>
+              {!empty && <Tooltip title="Discard draft"><Button type="text" icon={<Icon name="trash" />} aria-label="Discard draft" onClick={() => void discard()} /></Tooltip>}
+              {!empty && <DraftState state={draft.state} />}
+            </Space>
+            <div className="l-flex l-mid l-g8">
+              {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="l-tiny">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
               <Space.Compact>
                 <Button type="primary" icon={<SendOutlined />} loading={busy} disabled={!channel || option?.available === false} onClick={() => void send()}>{option?.holdUntil && outside ? 'Send when allowed' : 'Send'}</Button>
                 <Dropdown trigger={['click']} disabled={!channel || option?.available === false} menu={{ items: [{ key: 'closed', label: 'Send and close' }, { key: 'pending', label: 'Send and mark waiting' }, ...(outside ? [{ key: 'later', label: 'Send later' }] : [])], onClick: ({ key }) => { if (key === 'later') setLater(true); else void send({ thenStatus: key as 'pending' | 'closed' }); } }}>
                   <Button type="primary" aria-label="More ways to send" icon={<Icon name="down" size={12} />} />
                 </Dropdown>
               </Space.Compact>
-              {channel !== 'sms' && <AttachButton files={files} />}
-              <Tooltip title="Conversation options"><Button type="text" icon={<SettingOutlined />} aria-label="Conversation options" aria-expanded={more} onClick={() => setMore((v) => !v)} /></Tooltip>
-              {!empty && <Tooltip title="Discard draft"><Button type="text" icon={<Icon name="trash" />} aria-label="Discard draft" onClick={() => void discard()} /></Tooltip>}
-              {!empty && <DraftState state={draft.state} />}
-            </Space>
-            {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="l-tiny">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
+            </div>
           </footer>
         </div>
       )}

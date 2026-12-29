@@ -14,7 +14,7 @@ import { SendConsentButton } from '../consents/SendConsentButton';
 import {
   CarOutlined, CloudDownloadOutlined,
   BellOutlined, ExclamationCircleOutlined, CalendarOutlined, CheckCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
-  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
+  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Collapse, Divider, Dropdown, Form, Input, Modal, Segmented, Select, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -230,14 +230,16 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     // A home visit without an address typed on it goes to the member's own.
     const address = event.address || care?.home?.address;
     const mapped = address && boot?.agency_settings.map_links ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer">{address}</a> : address;
-    if (address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}>{mapped}{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Member’s home</Typography.Text>}</Row>);
+    if (address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}>{mapped}{event.location_type === 'member_home' && <div><Typography.Text type="secondary">Member’s home</Typography.Text></div>}</Row>);
     else if (event.location_type === 'member_home') bits.push(<Row key="home" icon={<EnvironmentOutlined />}>Home visit<Typography.Text type="secondary">{care?.home?.confidential ? ' · Address kept confidential' : care?.home ? ' · No address on file' : ''}</Typography.Text></Row>);
     if (event.location_notes) bits.push(<Row key="notes" icon={<span />}><Typography.Text type="secondary">{event.location_notes}</Typography.Text></Row>);
     if (event.travel_minutes_before || event.travel_minutes_after) bits.push(<Row key="travel" icon={<span />}><Typography.Text type="secondary">Travel: {event.travel_minutes_before ?? 0} min before · {event.travel_minutes_after ?? 0} min after</Typography.Text></Row>);
     return bits;
   })();
 
-  const bookNext = () => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(7, 'day').toISOString(), end_at: zoned(event.end_at).add(7, 'day').toISOString() });
+  // The same weekday and time, a week later or the first one that lies ahead.
+  const ahead = 7 * Math.max(1, Math.ceil((Date.now() - Date.parse(event.start_at)) / 604_800_000));
+  const bookNext = () => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(ahead, 'day').toISOString(), end_at: zoned(event.end_at).add(ahead, 'day').toISOString() });
   const noteStep = (event.status === 'completed' || event.status === 'in_session') && isAppointment
     ? (event.note_id
       ? <Button type="primary" onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
@@ -252,17 +254,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(primary && noteStep && event.note_id ? [{ key: 'note', icon: 'note' as const, label: 'Open note', run: () => { onClose(); navigate(`/notes/${event.note_id}`); } }] : []),
     ...(movable ? [{ key: 'move', icon: 'clock' as const, label: 'Reschedule', run: () => reschedule.open(event) }] : []),
     // The next visit is proposed for the same time a week later; the person changes it in the form.
-    ...(event.status === 'completed' && isAppointment && event.member_id && can('calendar_event.create') ? [{ key: 'next', icon: 'calendar' as const, label: 'Book next visit', run: bookNext }] : []),
+    ...((event.status === 'completed' || event.status === 'no_show') && isAppointment && event.member_id && can('calendar_event.create') ? [{ key: 'next', icon: 'calendar' as const, label: event.status === 'no_show' ? 'Book again' : 'Book next visit', run: bookNext }] : []),
   ];
 
   // One payer said once: the coverage line names it already.
   const payerSaid = Boolean(care?.coverage?.payer) && care?.coverage?.payer === event._labels?.payer_id && !event._labels?.payer_2_id && !event._labels?.payer_3_id && !(Number(event.copay ?? 0) > 0) && !event._labels?.referring_provider_id;
   const coverageOff = Boolean(care?.coverage) && care?.coverage?.active !== true;
-  const standing = [
-    care?.coverage ? (care.coverage.active === true ? 'Coverage active' : care.coverage.active === false ? 'Coverage not active' : 'Coverage not checked') : null,
-    event.authorization_id ? care?.authorization?.number || 'Authorization' : null,
-    event._labels?.program_id ?? null,
-  ].filter(Boolean).join(' · ');
+  // One short word of how it stands; the rest is inside.
+  const standing = care?.coverage ? (care.coverage.active === true ? 'Coverage active' : care.coverage.active === false ? 'Coverage not active' : 'Coverage not checked') : '';
 
   return (
     <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
@@ -281,7 +280,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       <div className="cal-details-title-row">
         <span className={cx('cal-details-swatch', cv.color(color))} aria-hidden />
         <div className="cal-details-headtext">
-          <Typography.Title level={4} className={cx('cal-details-title', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(event.status) && 'is-struck')}>
+          <Typography.Title level={4} className="cal-details-title">
             {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {whose ? <Link to={`/o/member/${event.member_id}`} onClick={onClose}>{whose}</Link> : event.title || '(No title)'}
           </Typography.Title>
           {whose && <Typography.Text className="cal-details-what">{event.title || 'Appointment'}</Typography.Text>}
@@ -315,7 +314,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             {event.self_pay ? <Tag>Self-pay</Tag> : null}
             {care?.missed && care.missed.missed > 0 && <Tag color={care.missed.reached ? 'red' : undefined}>{care.missed.missed} missed in {care.missed.days} days</Tag>}
             {event.contact_confirmed_at ? <Tag color="green">Details confirmed</Tag> : null}
-            {event.late_cancel && <Tag color="volcano">Late cancel</Tag>}
             {event.booked_online && <Tag color="blue">Booked online</Tag>}
             {event.confirmation_status === 'confirmed' && <Tag color="green">Member confirmed</Tag>}
             {event.external_source && <Tag>From {event.external_source === 'google' ? 'Google Calendar' : event.external_source === 'microsoft' ? 'Outlook' : 'a subscribed calendar'}</Tag>}
@@ -349,8 +347,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {event.description && <div className="cal-details-desc"><RichTextView html={event.description} /></div>}
         {event.out_of_office_message && <Row icon={<MessageOutlined />}><Typography.Text type="secondary">Auto-reply: {event.out_of_office_message}</Typography.Text></Row>}
         {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/o/document/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
-        {(event.cancel_reason || event.no_show_reason) && (
-          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Canceled${event.cancelled_by_party || event.status === 'cancelled_by_member' ? ` · by ${event.status === 'cancelled_by_member' ? 'member' : event.cancelled_by_party === 'staff' ? 'staff' : 'agency'}` : ''} ${event.cancel_reason ? ` · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}` : ''}`} description={event.cancel_note ?? undefined} />
+        {/* The status says that it was canceled or missed and by whom; this line says only why. */}
+        {(event.cancel_reason || event.no_show_reason || event.cancel_note || event.late_cancel) && (
+          <Row icon={<InfoCircleOutlined />}>
+            {[event.late_cancel && 'Late cancel', event.no_show_reason ? option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason : event.cancel_reason ? option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason : null].filter(Boolean).join(' · ')}
+            {event.cancel_note && <div><Typography.Text type="secondary">{event.cancel_note}</Typography.Text></div>}
+          </Row>
         )}
         {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="Moved to a new time" action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open new appointment</Button>} />}
         {!off && care?.needs?.some((n) => !n.done && !(care.consent && n.key === care.consent.type)) && (

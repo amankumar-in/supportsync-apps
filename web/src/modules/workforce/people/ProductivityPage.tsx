@@ -1,6 +1,6 @@
 // Staff › Productivity. Follows the Epic and Salesforce manager productivity views: one row per person and measure
 // with the actual figure against the target for the week or month, and the targets managers set below it.
-import { Input, Select, Typography } from 'antd';
+import { Button, Input, Select, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
@@ -8,7 +8,9 @@ import { RecordsCard } from '../../billing/RecordsCard';
 import { Loading, usePick, useRefreshOnSave } from './helpers';
 import { PeopleFrame, PersonCell, useWorkforce } from './shared';
 import { DataTable } from '../../../platform/DataTable';
-import { Status } from '../../../ui/Page';
+import { Nothing, Status } from '../../../ui/Page';
+import { RecordForm } from '../../../platform/RecordForm';
+import { Icon } from '../../../ui/Icon';
 
 interface Row { target_id: string; user_id: string; name: string; role: string; metric: string; period: string; target: number; actual: number | null; percent: number | null; from: string; personal: boolean }
 interface Data { today: string; monthStart: string; weekStart: string; rows: Row[]; targets: number; canManage: boolean }
@@ -20,6 +22,7 @@ export function Productivity() {
   const [role, setRole] = useState<string>();
   const [metric, setMetric] = useState<string>();
   const [period, setPeriod] = useState<string>();
+  const [adding, setAdding] = useState(false);
   useRefreshOnSave('productivity_target');
   return (
     <PeopleFrame>
@@ -36,6 +39,11 @@ export function Productivity() {
             { title: 'Actual', key: 'a', align: 'right', sorter: (a, b) => (a.actual ?? -1) - (b.actual ?? -1), render: (_, r) => (r.actual === null ? <Typography.Text type="secondary">Not available</Typography.Text> : r.actual) },
             { title: 'Percent of target', key: 'pc', align: 'right', defaultSortOrder: 'ascend', sorter: (a, b) => (a.percent ?? 9999) - (b.percent ?? 9999), render: (_, r) => (r.percent === null ? '' : `${r.percent}%`) },
           ];
+          // Without one target there is nothing to measure: said once, with the one step that starts it.
+          if (!d.targets) return <>
+            <Nothing sign="target" title="No productivity targets" action={d.canManage && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add target</Button>}>A target is how much of one kind of work a role or a person should do in a week or a month.{d.canManage ? '' : ' Whoever manages staff sets them.'}</Nothing>
+            <RecordForm object="productivity_target" open={adding} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void data.refetch(); }} />
+          </>;
           return (
             <div className="wf-stack l-flex l-col l-g16">
               <div className="wf-filters">
@@ -44,7 +52,7 @@ export function Productivity() {
                 <Select allowClear placeholder="Measure" aria-label="Measure" value={metric} onChange={setMetric} options={metrics.map((m) => ({ value: m, label: pick('wf_target_metric', m) }))} />
                 <Select allowClear placeholder="Period" aria-label="Period" value={period} onChange={setPeriod} options={[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
               </div>
-              <DataTable<Row> opens={null} rowKey={(r) => `${r.target_id}${r.user_id}`} size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: d.targets ? 'No productivity rows' : d.canManage ? 'No productivity targets' : 'No productivity targets. Whoever manages staff sets them.' }} cards={[]} scroll={{ x: 'max-content' }} />
+              <DataTable<Row> opens={null} rowKey={(r) => `${r.target_id}${r.user_id}`} size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No productivity rows' }} cards={[]} scroll={{ x: 'max-content' }} />
               {d.canManage && <RecordsCard object="productivity_target" title="Targets" columns={['metric', 'period', 'target', 'role', 'user_id', 'effective_from', 'effective_to']} empty="No targets" addText="Add target" />}
             </div>
           );

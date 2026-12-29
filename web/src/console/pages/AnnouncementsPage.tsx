@@ -8,8 +8,7 @@ import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { AnnouncementFull, AnnouncementLine, type StaffNotice } from '../../shell/Announcements';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
-import { ListViews } from '../../ui/ListBar';
+import { ListViews, NewButton } from '../../ui/ListBar';
 import { Facts, Fold, MoreActions, Notice, Page, Section, type Tone } from '../../ui/Page';
 import { capi, errorText, useConsole, useOperator, useOptions, type ConsoleOption } from '../api';
 import { ListCard, PageHead, Problem, QueryState, Status } from '../bits';
@@ -35,7 +34,7 @@ export function AnnouncementsPage() {
   const go = (next: Record<string, string>) => setParams({ ...(old ? { show: 'ended' } : {}), ...next }, { replace: true });
   return (
     <Page cards sheet className="lk">
-      <PageHead title="Announcements" actions={may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => go({ new: '1' })}>New announcement</Button>} />
+      <PageHead title="Announcements" actions={may && <NewButton words="New announcement" onClick={() => go({ new: '1' })} />} />
       <QueryState query={query}>{(d) => { const past = (a: Line) => a.state === 'ended' || a.state === 'down'; return <>
         <ListViews label="Announcements" items={[{ key: 'now', label: 'Current', on: !old, onPick: () => setParams({}, { replace: true }) }, { key: 'ended', label: 'Ended', on: old, onPick: () => setParams({ show: 'ended' }, { replace: true }) }]} />
         <ListCard><DataTable<Line> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['State', 'Reaches', 'Read', 'Shown']} dataSource={d.announcements.filter((a) => past(a) === old)} opens={{ run: (a) => go(a.state === 'draft' && may ? { edit: a.id } : { id: a.id }) }} locale={{ emptyText: old ? 'None has ended' : 'No announcements' }} columns={[

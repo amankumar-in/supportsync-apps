@@ -144,7 +144,7 @@ export async function testRegistry(ctx: Ctx, via: Post = post): Promise<{ ok: bo
 let timer: Job | null = null;
 export function startImmunizationJobs(log: { error: (o: object, m: string) => void }): void {
   if (timer) return;
-  timer = every(() => void (async () => {
+  timer = every(() => (async () => {
     for (const a of await query<{ id: string }>(`select id from agency where ${moduleOpen('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) await inAgency(a.id, async () => {
       // A send cut off by a restart goes back in line; the registry treats a repeated dose as the same dose.
       await query(`update immunization_report set state = 'ready' where agency_id = $1 and state = 'sending' and changed_at < $2`, [a.id, new Date(now().getTime() - 15 * 60_000)]);

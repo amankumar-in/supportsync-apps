@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { UserInput } from '../../platform/FieldInput';
-import { Nothing, Section, Status } from '../../ui/Page';
+import { Nothing, Section } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Ask } from '../programs/Ask';
 import { need } from '../programs/FormPanel';
@@ -20,7 +20,7 @@ export function ComplianceCalendar({ adding, onAdded }: { adding: boolean; onAdd
   const to = new Date(Date.parse(`${shift(start, months)}-01T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const q = useQuery({ queryKey: ['compliance', 'calendar', start, months], queryFn: () => act<{ today: string; entries: Entry[] }>('show_compliance_calendar', { from: `${start}-01`, to }) });
   const entries = q.data?.entries ?? []; const late = entries.filter((e) => e.late);
-  const lines = (rows: Entry[]) => <ul className="cp-lines">{rows.map((e) => <li key={`${e.path}${e.day}`}><div><b><Link to={e.path}>{e.title}</Link></b><small>{[e.kind, e.owner].filter(Boolean).join(', ')}</small></div><div className="cp-line-end"><span className="cp-num">{formatDate(e.day)}</span>{e.late && <Status tone="bad">Overdue</Status>}</div></li>)}</ul>;
+  const lines = (rows: Entry[]) => <ul className="cp-lines">{rows.map((e) => <li key={`${e.path}${e.day}`}><div><b><Link to={e.path}>{e.title}</Link></b><small>{[e.kind, e.owner].filter(Boolean).join(', ')}</small></div><div className="cp-line-end"><span className="cp-num">{formatDate(e.day)}</span></div></li>)}</ul>;
   return (
     <>
       <div className="cp-bar"><Segmented value={months} onChange={(v) => setMonths(Number(v))} options={[{ value: 3, label: '3 months' }, { value: 12, label: '12 months' }]} /></div>

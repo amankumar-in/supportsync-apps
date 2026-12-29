@@ -14,7 +14,7 @@ export function Safety() {
   const q = useQuery({ queryKey: ['compliance', 'safety'], queryFn: () => api<{ members: Held[] }>('/api/compliance/safety') });
   return (
     <>
-      <DataTable<Held> rowKey="id" loading={q.isLoading} dataSource={q.data?.members ?? []} opens={{ to: (m) => recordPath('member', m.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No members' }} columns={[
+      <DataTable<Held> cards={['Protection', 'Last reviewed']} rowKey="id" loading={q.isLoading} dataSource={q.data?.members ?? []} opens={{ to: (m) => recordPath('member', m.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No members with a safety hold or a confidential address.' }} columns={[
         { title: 'Member', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Number', dataIndex: 'number' },
         { title: 'Protection', render: (_, m) => <>{m.safety_hold && <Tag color="red">Safety hold</Tag>}{m.confidential_address && <Tag color="purple">Confidential address</Tag>}</> },
         { title: 'Set', render: (_, m) => (m.set_at ? `${formatDate(m.set_at)}, ${m.set_by ?? ''}` : '') }, { title: 'Last reviewed', render: (_, m) => (m.reviewed_at ? `${formatDate(m.reviewed_at)}, ${m.reviewed_by ?? ''}` : 'Not reviewed') },

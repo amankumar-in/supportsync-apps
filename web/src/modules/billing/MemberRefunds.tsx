@@ -12,6 +12,7 @@ import { Facts, MoreActions, Nothing, Notice } from '../../ui/Page';
 import { act } from '../cards/data';
 import { listRefunds, type MemberRefund, type MemberRefunds } from './memberData';
 import { Amount, useDone, type Filters } from './memberShared';
+import { States } from './PaymentsFrame';
 import { SecondPerson, useSecondPerson } from './SecondPerson';
 import { count, FormDialog, LoadError, Money, money, paths, PickTag, ReasonField, required, usePickLabel } from './shared';
 
@@ -23,7 +24,7 @@ export function RefundsTab({ filters }: { filters: Filters }) {
   const all = filters.get('show') === 'all'; const q = useRefunds({ all }); const [open, setOpen] = useState<string | null>(null); const rows = q.data?.refunds ?? [];
   return (
     <>
-      <div className="ss-list-toolbar"><Choose view label="Refunds shown" value={all ? 'all' : 'open'} onChange={(v) => filters.set({ show: v === 'all' ? 'all' : null })} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} /></div>
+      <States value={all ? 'all' : 'open'} go={(v) => filters.set({ show: v === 'all' ? 'all' : null })} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load refunds" /> : <RefundTable rows={rows} loading={q.isLoading} onOpen={setOpen} empty={all ? 'No refunds yet' : 'No open refunds'} />}
       {q.data && <RefundPanel refund={rows.find((r) => r.id === open) ?? null} rights={q.data} onClose={() => setOpen(null)} />}
     </>
@@ -31,7 +32,7 @@ export function RefundsTab({ filters }: { filters: Filters }) {
 }
 export function RefundTable({ rows, loading, onOpen, empty, own }: { rows: MemberRefund[]; loading?: boolean; onOpen: (id: string) => void; empty: string; /** On one member's account, so without the name. */ own?: boolean }) {
   return (
-    <DataTable<MemberRefund> opens={{ run: (r) => onOpen(r.id) }} rowKey="id" loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Refund', 'Amount', 'Status']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'refund') }} locale={{ emptyText: <Nothing title={empty} /> }} columns={[
+    <DataTable<MemberRefund> className="pg-rows" opens={{ run: (r) => onOpen(r.id) }} rowKey="id" loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Refund', 'Amount', 'Status']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'refund') }} locale={{ emptyText: <Nothing sign={own ? undefined : 'check'} title={empty} /> }} columns={[
       ...(own ? [] : [{ title: 'Member', key: 'm', render: (_: unknown, r: MemberRefund) => <b className="ss-keep">{r.member_name}</b> }]), { title: 'Refund', key: 'n', render: (_, r) => (own ? <b className="ss-keep">{r.number}</b> : r.number) }, { title: 'Reason', key: 'r', render: (_, r) => <span className="bl-needs">{r.reason}</span> },
       { title: 'Asked for', key: 'a', render: (_, r) => <span className="ss-keep">{formatDate(r.requested_on)}</span> }, { title: 'Status', key: 's', render: (_, r) => <PickTag list="member_refund_status" value={r.status} /> }, { title: 'Amount', key: 'd', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
     ]} />

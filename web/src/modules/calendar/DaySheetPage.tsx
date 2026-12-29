@@ -1,12 +1,14 @@
 // The day sheet: everyone's appointments for a day, for the front desk and supervisors. Who has
 // arrived and how long they have waited, who is in session, who has not been seen yet, and one-click
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
-import { DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Input, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Narrow, States } from '../../platform/Views';
+import { MoreFilters, Narrow, States } from '../../platform/Views';
+import { MoreActions } from '../../ui/Page';
+import { ListSearch } from '../../ui/ListBar';
+import { Icon } from '../../ui/Icon';
 import { ReminderRun } from './ReminderRunPage';
 import { API_URL } from '../../config';
 import { useMeta } from '../../lib/meta';
@@ -120,15 +122,15 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
   // The same person booked twice at one time: the rows say so.
   const overlaps = new Set(all.filter((a) => a.staff_id && !isCancelled(a) && all.some((b) => b.instance_id !== a.instance_id && b.staff_id === a.staff_id && !isCancelled(b) && b.start_at < a.end_at && a.start_at < b.end_at)).map((a) => a.instance_id));
   const columns = [
-    { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}{overlaps.has(e.instance_id) && <Tag color="orange" className="calf-late-tag">Overlaps</Tag>}</span> },
-    { title: 'Member', key: 'who', render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
-    { title: 'Type', key: 'type', render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
+    { title: 'Time', key: 'time', width: 130, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}{overlaps.has(e.instance_id) && <Tag color="orange" className="calf-late-tag">Overlaps</Tag>}</span> },
+    { title: 'Member', key: 'who', width: 150, render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike ds-who" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
+    { title: 'Type', key: 'type', width: 120, render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
     ...(who !== 'me' && group === 'time' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
-    { title: 'Location', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
+    { title: 'Location', key: 'where', width: 340, render: (_: unknown, e: CalEvent) => where(e) },
     ...(shown.some((e) => e.description) ? [{ title: 'Details', key: 'details', width: 220, ellipsis: true, render: (_: unknown, e: CalEvent) => e.description }] : []),
-    ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
-    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} own={e.agency_status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="l-tiny">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
-    { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
+    ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 120, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
+    { title: 'Status', key: 'status', width: 140, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} own={e.agency_status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="l-tiny">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
+    { title: '', key: 'actions', width: 160, align: 'right' as const, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
 
   return (
@@ -137,16 +139,24 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
       extra={<>
         {can('calendar_event.edit') && <States options={[{ value: 'appointments', label: 'Appointments' }, { value: 'reminders', label: 'Reminders' }]} value={reminding ? 'reminders' : 'appointments'} onChange={(v) => set({ tab: v === 'reminders' ? 'reminders' : null, day: v === 'reminders' && date === today ? 'next' : null })} />}
         {!reminding && <>
-        {(boot?.sites.length ?? 0) > 1 && <Select className="calf-staff-select" value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
-        <Select
-          className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
-          options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All staff' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
-        />
-        <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
-        {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility'}</Button>}
+        <span className="ss-toolbar-spacer" />
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
-        {can('feature.print') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
-        {can('data.export&calendar_event.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
+        {checking && <Typography.Text type="secondary">Checking eligibility {cover.data?.batch?.done ?? 0} of {cover.data?.batch?.total ?? 0}</Typography.Text>}
+        <ListSearch what="day sheet" value={q} onChange={setQ} />
+        <MoreFilters active={(site ? 1 : 0) + (who !== 'me' ? 1 : 0) + (who !== 'me' && group === 'staff' ? 1 : 0)}>
+          <Select
+            className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
+            options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All staff' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+          />
+          {(boot?.sites.length ?? 0) > 1 && <Select className="calf-staff-select" value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
+          {who !== 'me' && <Narrow label="Group by" value={group} onChange={setGroup} options={[{ value: 'time', label: 'By time' }, { value: 'staff', label: 'By staff' }]} />}
+        </MoreFilters>
+        <MoreActions items={[
+          { key: 'refresh', label: 'Refresh', icon: <Icon name="refresh" />, disabled: isFetching, onClick: () => { refresh(); void refetch(); } },
+          ...(cover.data?.can_check ? [{ key: 'eligibility', label: 'Check eligibility', icon: <Icon name="shield" />, disabled: starting || checking, onClick: () => void checkAll() }] : []),
+          ...(can('feature.print') ? [{ key: 'print', label: 'Print', icon: <Icon name="print" />, onClick: () => window.print() }] : []),
+          ...(can('data.export&calendar_event.export') ? [{ key: 'download', label: 'Download', icon: <Icon name="download" />, onClick: () => window.location.assign(`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`) }] : []),
+        ]} />
         </>}
       </>}
     >
@@ -169,11 +179,7 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
           </div>
         </Card>
       )}
-      <Space wrap className="calf-toolbar">
-        <Input.Search allowClear placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} className="calf-search" aria-label="Search day sheet" />
-        {who !== 'me' && <Narrow label="Group by" value={group} onChange={setGroup} options={[{ value: 'time', label: 'By time' }, { value: 'staff', label: 'By staff' }]} />}
-        {filter !== 'all' && <Button onClick={() => setFilter('all')}>Show all</Button>}
-      </Space>
+      {filter !== 'all' && <Button className="ss-gap-bottom" onClick={() => setFilter('all')}>Show all</Button>}
       {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
         <Empty description={all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></Empty>
       ) : phone ? (

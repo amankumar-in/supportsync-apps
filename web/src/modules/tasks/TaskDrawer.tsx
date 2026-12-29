@@ -30,7 +30,7 @@ import { useRun } from './run';
 import { NoteEditor } from '../../platform/NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from '../../platform/Talk';
 import { htmlToText, RichTextEditor, RichTextView, textToHtml, type Choice } from '../../lib/richtext';
-import { TaskCrisis, useTaskCrisis } from '../crisis/CrisisMark';
+import { dangerSaid, TaskCrisis, useTaskCrisis } from '../crisis/CrisisMark';
 import { findRecords } from '../../lib/lookup';
 import { uploadFile } from '../documents/api';
 import { WriteWithAi } from '../ai/WriteWithAi';
@@ -245,7 +245,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   const itemName = !t ? '' : openAt ? openAt.label : t.source_key?.startsWith('card_scan:') ? 'Open insurance card' : /^todo:.*:ask$/.test(t.source_key ?? '') ? 'Record answer' : t.source_key?.startsWith('todo') ? 'Open to-do' : ['Assessment', 'Plan form'].includes(String(t.source)) ? `Open ${String(t.source).toLowerCase()}` : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing'].includes(String(t.source)) ? `Go to ${String(t.source).toLowerCase()}` : t.source === 'Member website' ? 'Go to medications' : 'Go to compliance';
   // While somebody may be in danger, the notice leads: first the call, then what was done. Nothing beside the title closes the task before that.
   const crisis = useTaskCrisis(taskId, safety); const alarm = safety && !done && (crisis.isLoading || Boolean(crisis.data?.crisis));
-  const pick = usePickLabel(); const inDanger = useRecord('member', safety && can('member.view') ? t?.member_id ?? undefined : undefined).data; const speaks = speaksWords(inDanger, pick);
+  const pick = usePickLabel(); const inDanger = useRecord('member', safety && can('member.view') ? t?.member_id ?? undefined : undefined).data; const speaks = speaksWords(inDanger, pick); const hasNumber = Boolean(crisis.data?.crisis?.call);
+  const danger = crisis.data?.crisis && !done ? dangerSaid(rich, crisis.data.crisis.mark, { call: hasNumber, speaks: Boolean(speaks) }) : undefined; const rest = danger ? danger.rest : rich;
   const tick = t && !alarm ? editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
             <Button type={done || safety || item || openAt ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun) && !item && !openAt} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : onComplete && !done && !inRun ? onComplete(t) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {work ? work.label : fromWorkflow ? (done ? 'Open step' : step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
@@ -272,12 +273,12 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
             // The step opens from the button in the head or from the menu; a task that is only read has neither.
             fromWorkflow && step.data?.stepId && !tick ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
           ]} />
-          {safety && <TaskCrisis taskId={t.id} speaks={speaks} hold={inDanger?.safety_hold === true} onChanged={() => void task.refetch()} />}
-          {safety && rich && <div className="tk-danger-said"><RichTextView html={rich} /></div>}
+          {safety && <TaskCrisis taskId={t.id} speaks={speaks} hold={inDanger?.safety_hold === true} said={danger} onChanged={() => void task.refetch()} />}
+          {safety && rest && <div className="tk-danger-said"><RichTextView html={rest} /></div>}
           {/* Of a safety task the reason, the words and the number stand first, as they were written. */}
           {!safety && isWritten(rich) && !has('description') && <Told html={said.rest} onEdit={editable ? () => begin('description') : undefined} />}
           </section>
-          {t.member_id && can('member.view') && <MemberWork task={t} alarm={alarm}>{phone && needed}</MemberWork>}
+          {t.member_id && can('member.view') && <MemberWork task={t} alarm={alarm} number={hasNumber}>{phone && needed}</MemberWork>}
           {(!phone || !t.member_id || !can('member.view')) && needed}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
@@ -460,7 +461,7 @@ const TaskNeeds = ({ of }: { of: Needs }) => (
 );
 
 /** The way into the work for a task about a member: the number to call, the case, and a note (Epic In Basket's patient actions). */
-function MemberWork({ task, alarm, children }: { task: TaskRow; /** The notice above has the call and the language: one number to press, not two. */ alarm?: boolean; /** On a phone what the work needs stands in the same card. */ children?: ReactNode }) {
+function MemberWork({ task, alarm, number, children }: { task: TaskRow; /** The notice above has the number: it is not said again. */ number?: boolean; /** The notice above has the call and the language: one number to press, not two. */ alarm?: boolean; /** On a phone what the work needs stands in the same card. */ children?: ReactNode }) {
   const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
   if (!member) return children ? <section className="tk-part">{children}</section> : null;
@@ -473,7 +474,7 @@ function MemberWork({ task, alarm, children }: { task: TaskRow; /** The notice a
       {called && <Face name={called} size="head" />}
       <div>
       <Link to={`/o/member/${task.member_id}`}>{called ? `${called}’s record` : 'Member’s record'}</Link>
-      <span className={stops || dialOf(member).safe ? 'tk-work-alert' : undefined}><Dial of={member} /></span>
+      {!(alarm && number) && <span className={stops || dialOf(member).safe ? 'tk-work-alert' : undefined}><Dial of={member} /></span>}
       {speaks && <span className={member.interpreter_needed ? 'tk-work-alert' : undefined}>{speaks}</span>}
       </div>
       <span className="tk-work-do">

@@ -6,7 +6,7 @@ import { agencyToday, dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest, fieldError, forbidden, logFailure, notFound } from '../../../lib/errors.js';
-import { every } from '../../../lib/jobs.js';
+import { every, inBackground } from '../../../lib/jobs.js';
 import { usDay } from '../../../lib/words.js';
 import { audit } from '../../../platform/audit.js';
 import { holdersOf } from '../../../platform/by-role.js';
@@ -241,7 +241,7 @@ async function makeRun(agencyId: string, userIds: string[], by: string | null): 
 /** Checks everybody in the background. Pressed twice, it is still one round. */
 export async function checkEveryone(ctx: Ctx): Promise<Run> {
   assertManage(ctx); const people = await subjects(ctx.agency.id); const id = await makeRun(ctx.agency.id, people.map((p) => p.staff.user_id), ctx.user.id);
-  if (id) void inAgency(ctx.agency.id, () => work(ctx, id)).catch(logFailure('Exclusion checks of everybody'));
+  if (id) inBackground(inAgency(ctx.agency.id, () => work(ctx, id)).catch(logFailure('Exclusion checks of everybody')));
   return (await lastRun(ctx.agency.id))!;
 }
 /** One person after the other, each written down as it is done, so a round that a restart stopped goes on where it was. */

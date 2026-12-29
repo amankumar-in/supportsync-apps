@@ -8,6 +8,21 @@ export const boxName = (c: Control): string => c.title ?? (c.type === 'check' ? 
 /** A box in one line for a message or a list: a choice names its question. */
 export const inWords = (c: { label: string; asks?: string }): string => cleanLabel(c.asks ? `${cleanLabel(c.asks)}: ${c.label}` : c.label);
 
+/** The tick boxes that stand before a question and say only that it was asked (“☐ How strongly do you agree…?”), or who answered it (“☐ Member:”), each with the box or choice that holds the answer. A screen reads them as one question. */
+export function askedBoxes(controls: Array<Pick<Control, 'name' | 'type' | 'section'> & { label: string; asks?: string; one?: string }>): Map<string, { answer: string; question: string; who: string | null }> {
+  const out = new Map<string, { answer: string; question: string; who: string | null }>(); const times = new Map<string, number>(); for (const c of controls) times.set(c.name, (times.get(c.name) ?? 0) + 1);
+  let question = ''; let waiting: Array<{ name: string; who: string | null }> = []; let part: string | undefined;
+  for (const c of controls) {
+    if (c.section !== part) { part = c.section; question = ''; waiting = []; }
+    const label = cleanLabel(c.label); const alone = c.type === 'check' && times.get(c.name) === 1 && !c.one && !c.asks; const who = /: (Member|AR)$/.exec(label)?.[1] ?? null;
+    if (alone && /\?/.test(label) && /\b(how|what|when|have you)\b/i.test(label)) { question = label; waiting = [{ name: c.name, who: null }]; continue; }
+    if (alone && who && question) { waiting.push({ name: c.name, who }); continue; }
+    if (c.type !== 'signature' && !alone) for (const w of waiting) out.set(w.name, { answer: c.name, question, who: w.who });
+    waiting = [];
+  }
+  return out;
+}
+
 const real = (y: number, m: number, d: number) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null; };
 /** The day written in a date box, read the way the form writes dates; null when it is no date. */
 export function dayWritten(text: string, shape: DateShape): string | null {

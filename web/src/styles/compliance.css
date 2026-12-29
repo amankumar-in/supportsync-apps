@@ -12,11 +12,11 @@
 .cp-why { white-space: normal; display: inline-block; max-width: var(--ss-w-260); }
 .cp-addendum { padding: var(--ss-8) 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .cp-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
-.cp-label .ant-form-item-optional { font-weight: var(--ss-weight-plain); }
+.cp-label .ant-form-item-optional { font-weight: var(--ss-weight-plain); } /* own: the word optional must not look like part of the label */
 .cp-settings { max-width: var(--ss-w-860); }
 .cp-hidden { display: none; }
 .cp-progress { max-width: var(--ss-w-260); margin-bottom: var(--ss-12); }
-@media (max-width: 767px) { .cp-two { grid-template-columns: var(--ss-cols-one); } }
+@media (max-width: 900px) { .cp-two { grid-template-columns: var(--ss-cols-one); } }
 .cp-record { min-width: var(--ss-w-180); max-width: var(--ss-w-340); white-space: normal; overflow-wrap: anywhere; }
 /* A compliance item: facts side by side, lines with an end, deadlines and steps beside the work. */
 .cp-facts { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-12) var(--ss-32); margin: var(--ss-8) 0 var(--ss-16); }
@@ -38,9 +38,9 @@ p.cp-quiet { padding: var(--ss-12) 0; }
 .cp-clocks dd { display: grid; justify-items: start; gap: var(--ss-2); margin: 0; }
 .cp-steps li { display: grid; }
 .cp-steps p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cp-attempt { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 120px 32px; gap: 0 var(--ss-12); align-items: end; }
+.cp-attempt { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 120px 32px; gap: 0 var(--ss-12); align-items: end; } /* own: one attempt is one line of fields, each as wide as its value */
 .cp-attempt > .ant-btn { margin-bottom: var(--ss-16); }
-@media (max-width: 767px) {
+@media (max-width: 900px) {
   .cp-attempt { grid-template-columns: var(--ss-cols-two); padding-bottom: var(--ss-8); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
   .cp-attempt > :first-child { grid-column: 1 / -1; }
   .cp-gap { display: none; }
@@ -61,14 +61,14 @@ p.cp-quiet { padding: var(--ss-12) 0; }
 .cp-problem { color: var(--ant-color-error); margin: 0; }
 .cp-part2 { display: grid; gap: var(--ss-8); justify-items: start; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .cp-part2 > div { display: grid; gap: var(--ss-2); }
-@media (max-width: 575px) { .cp-pair { grid-template-columns: var(--ss-cols-whole); } .cp-kinds.ant-checkbox-group { grid-template-columns: var(--ss-cols-whole); } .cp-dates > :not(button) { width: calc(50% - 4px); } }
-.cp-kinds .ant-checkbox-wrapper .ant-checkbox { align-self: flex-start; margin-top: 3px; }
+@media (max-width: 600px) { .cp-pair { grid-template-columns: var(--ss-cols-whole); } .cp-kinds.ant-checkbox-group { grid-template-columns: var(--ss-cols-whole); } .cp-dates > :not(button) { width: calc(50% - 4px); } }
+.cp-kinds .ant-checkbox-wrapper .ant-checkbox { align-self: flex-start; margin-top: var(--ss-4); }
 
 /* An entry that no longer counts is read as past. */
-tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn *)) { color: var(--ant-color-text-tertiary); font-weight: var(--ss-weight-plain); }
-tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); }
+tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn *)) { color: var(--ant-color-text-tertiary); font-weight: var(--ss-weight-plain); } /* own: a replaced line reads as past */
+tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); } /* own: a replaced line reads as past */
 .cp-state { display: grid; justify-items: start; gap: var(--ss-2); min-width: 0; max-width: 44ch; white-space: normal; }
-.cp-steps + .cp-more.ant-btn { padding-inline: 0; margin-top: var(--ss-8); }
+.cp-steps + .cp-more.ant-btn { padding-inline: 0; margin-top: var(--ss-8); } /* own: this word button lines up with the steps above it */
 .cp-state small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; overflow-wrap: anywhere; }
 .ss-stack .cp-state small { margin-inline-start: var(--ss-8); }
 
@@ -81,13 +81,46 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-rule { min-width: 0; margin: 0 0 var(--ss-16); padding: 0 0 var(--ss-16); border: 0; border-bottom: 1px solid var(--ss-line); }
 .cp-num { font-variant-numeric: tabular-nums; }
 .cp-range { justify-content: flex-start; gap: var(--ss-16); }
-.cp-contact-row { display: grid; grid-template-columns: 1fr 1fr 150px 1.2fr 32px; gap: 0 var(--ss-12); align-items: end; }
+.cp-contact-row { display: grid; grid-template-columns: 1fr 1fr 150px 1.2fr 32px; gap: 0 var(--ss-12); align-items: end; } /* own: one contact is one line of fields, each as wide as its value */
 .cp-contact-row > .ant-btn { margin-bottom: var(--ss-24); }
-@media (max-width: 767px) { .cp-contact-row { grid-template-columns: var(--ss-cols-two); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
+@media (max-width: 900px) { .cp-contact-row { grid-template-columns: var(--ss-cols-two); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
 .cp-steps { margin: 0; white-space: pre-line; max-width: 80ch; }
 .cp-access { width: 38%; }
-.cp-map-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px; gap: var(--ss-12); align-items: center; }
+.cp-map-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px; gap: var(--ss-12); align-items: center; } /* own: the two names share the room and the choice keeps its width */
 .cp-map-row strong { overflow-wrap: anywhere; }
 .cp-words { display: grid; gap: var(--ss-8); width: var(--ss-card); max-width: 80vw; max-height: 320px; overflow-y: auto; }
 .cp-words label { display: grid; grid-template-columns: var(--ss-cols-pair); gap: var(--ss-8); align-items: center; }
-@media (max-width: 767px) { .cp-map-row { grid-template-columns: var(--ss-cols-whole); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .cp-map-row > span:empty { display: none; } }
+@media (max-width: 900px) { .cp-map-row { grid-template-columns: var(--ss-cols-whole); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .cp-map-row > span:empty { display: none; } }
+
+/* The side list of a compliance view, in named groups. */
+.cp-group { display: grid; gap: var(--ss-2); }
+.cp-group + .cp-group { margin-top: var(--ss-8); }
+.cp-group > .ri-view { padding-block: var(--ss-4); }
+.cp-fold > span { font-weight: var(--ss-weight-medium); }
+.cp-group > b { padding: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-medium); }
+
+.cp-page .ri-views { position: static; }
+.cp-page .pg-notice + * { margin-top: var(--ss-16); }
+.cp-page .pg-section + .pg-section { margin-top: var(--ss-24); }
+@media (max-width: 600px) { .cp-range { display: grid; grid-template-columns: var(--ss-cols-two); } .cp-range .cp-inline { display: grid; } .cp-range .ant-picker { width: 100%; } }
+.cp-proc { display: grid; gap: var(--ss-8); max-width: 76ch; margin: 0; padding-left: var(--ss-20); }
+.cp-figures h3 { margin: var(--ss-16) 0 var(--ss-4); font-size: var(--ant-font-size); font-weight: var(--ss-weight-strong); }
+.cp-figures dl { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-4) var(--ss-16); margin: 0; }
+.cp-figures dt { color: var(--ant-color-text-secondary); }
+.cp-figures dd { margin: 0; text-align: right; }
+.cp-page .ss-stack .cp-stack > *, .cp-page .ss-short td[data-place='under'] .cp-stack > * { overflow: visible; white-space: normal !important; }
+.cp-setting { padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); }
+/* A list that is the whole view: its empty state has a heading, and its state switch starts on the edge of the words. */
+.cp-page .ss-list-embedded > :is(.pg-nothing, .dt-empty > .pg-nothing) h2 { font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
+.cp-page .cp-bar > .ss-narrow:first-child { margin-inline-start: calc(-1 * var(--ss-12)); }
+/* A row of two lines: how it stands is level with its name, and only the name is heavy. */
+.cp-page .ss-short tbody > tr > td[data-place='right'] { align-self: start; }
+.cp-page .ss-stack .ss-has-card-title a.ss-row-link { font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
+.cp-page .ss-stack td[data-place='act'] > .ant-btn { margin-inline-start: calc(-1 * var(--ss-8)); }
+/* The notice's one link stands close under its line: on a phone the banner took a third of the screen. */
+.cp-page .pg-notice .pg-notice-do { margin: 0; }
+.cp-page .ss-short.ss-stack tbody > tr > td[data-place='under'] a { color: inherit; text-decoration: none; }
+.cp-page .ss-short.ss-stack tbody > tr > td[data-place='first'].ss-has-card-title a.ss-row-link { font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
+/* A word at the right of a part ends where the button above it does. */
+.cp-page .cp-flat.ant-btn { padding-inline: 0; } /* own: a word button at the right of a part ends where the button above it does */
+.cp-page .ss-short.ss-stack tbody > tr > td[data-place='first'].ss-has-card-title a.ss-row-link .ss-cell-text { font-size: inherit; color: inherit; }

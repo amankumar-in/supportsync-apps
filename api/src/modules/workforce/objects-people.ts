@@ -47,7 +47,7 @@ const hrOrSelfWrites = async (ctx: HookContext, next: Record<string, unknown>, e
 // ----- Dropdown lists -----
 list('wf_role', 'Role', [
   c('agency_admin', 'Agency Admin'), c('supervisor', 'Supervisor'), c('care_manager', 'Care Manager'), c('intake_coordinator', 'Intake Coordinator'), c('clinician', 'Clinician'),
-  c('billing_specialist', 'Billing Specialist'), c('privacy_officer', 'Privacy Officer'), c('trainee', 'Trainee'), c('auditor', 'Auditor (read-only)'), c('outreach_marketing', 'Community Relations'), c('executive_director', 'Executive Director'), c('grants_manager', 'Grants Manager'),
+  c('billing_specialist', 'Billing Specialist'), c('privacy_officer', 'Privacy Officer'), c('trainee', 'Trainee'), c('auditor', 'Auditor (read-only)'), c('outreach_marketing', 'Community Relations'), c('executive_director', 'Executive Director'), c('grants_manager', 'Grants Manager'), c('hr', 'HR'),
 ]);
 list('wf_employment_type', 'Employment type', ['Full time', 'Part time', 'Per diem', 'Contractor', 'Intern or trainee', 'Volunteer']);
 list('wf_staff_classification', 'Staff classification', [c('clinical', 'Clinical'), c('non_clinical', 'Non-clinical')], true);
@@ -111,8 +111,8 @@ defineObject({
     text('job_title', 'Job title', { searchable: true }), pick('department', 'Department', 'wf_department'), ref('site_id', 'Site', 'site'),
     pick('employment_type', 'Employment type', 'wf_employment_type'), pick('status', 'Employment status', 'wf_staff_status', { default: 'active', required: true }),
     date('start_date', 'Start date'), date('end_date', 'End date'),
-    user('supervisor_id', 'Supervisor'), bool('can_supervise', 'Supervisor of record eligible', { help: 'Required to be a supervisor of record.' }),
-    text('supervising_license', 'Supervising license'), text('can_supervise_set_by', 'Supervisor status set by', { readOnly: true }), datetime('can_supervise_set_at', 'Supervisor status date', { readOnly: true }),
+    user('supervisor_id', 'Direct supervisor'), bool('can_supervise', 'Clinical supervisor', { readOnly: true, help: 'HR gives this on the staff file, one person at a time.' }),
+    text('supervising_license', 'Supervising license', { readOnly: true }), text('can_supervise_set_by', 'Clinical supervisor set by', { readOnly: true }), datetime('can_supervise_set_at', 'Clinical supervisor set on', { readOnly: true }),
     text('credential_suffix', 'Credential suffix', { }), text('npi', 'NPI', { format: 'npi' }), text('taxonomy_code', 'Taxonomy code', { maxLength: 20 }),
     pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), bool('own_computer', 'Uses their own computer'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
     multi('languages', 'Languages', 'language'), tags('specialties', 'Specialties'), tags('populations', 'Populations served'), text('availability_note', 'Availability'),
@@ -186,6 +186,8 @@ defineObject({
 
 // ----- Staff documents (WORK-011): filed under a category with an optional expiry. HR-only ones are read by HR and the person alone. -----
 list('wf_document_category', 'Staff document category', [c('hiring', 'Hiring'), c('agreement', 'Agreement'), c('identification', 'Identification'), c('health', 'Health'), c('performance', 'Performance'), c('policy', 'Policy'), c('other', 'Other')]);
+// What a worker adds waits until HR accepts it (staff-file-actions.ts). What HR files itself counts at once, and has no status.
+list('wf_document_status', 'Staff document status', [c('waiting', 'Waiting for HR', 'gold'), c('accepted', 'Accepted', 'green'), c('returned', 'Sent back', 'orange')], true);
 defineObject({
   key: 'staff_document', label: 'Staff document', plural: 'Staff documents', group: 'workforce', icon: 'file', hidden: true, everyoneViews: true, writePermission: 'workforce.hr',
   description: 'Document kept about a staff member',
@@ -193,8 +195,9 @@ defineObject({
   fields: [
     user('user_id', 'Staff member', { required: true }), text('title', 'Title', { required: true, searchable: true }), pick('category', 'Category', 'wf_document_category', { required: true }),
     ref('document_id', 'File', 'document'), date('expires_on', 'Expires on'), bool('hr_only', 'Only HR and the person', { default: true }), area('notes', 'Notes'),
+    pick('status', 'Status', 'wf_document_status', { readOnly: true }), text('return_reason', 'Sent back because', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }), datetime('decided_at', 'Decided on', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Document', columns: 2, fields: ['user_id', 'title', 'category', 'document_id', 'expires_on', 'hr_only', 'notes'] }],
+  sections: [{ key: 'main', label: 'Document', columns: 2, fields: ['user_id', 'title', 'category', 'document_id', 'expires_on', 'hr_only', 'notes', 'status', 'return_reason', 'decided_by', 'decided_at'] }],
   listColumns: ['title', 'category', 'document_id', 'expires_on', 'hr_only'],
   defaultSort: { field: 'created_at', dir: 'desc' },
   rowFilter: (ctx, param) => (ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or (t.hr_only is not true and t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null)))`),
@@ -337,7 +340,7 @@ defineObject({
     text('verification_source', 'Verification source', { }), url('lookup_url', 'Lookup URL'),
     ref('document_id', 'Document', 'document', { }), text('evidence_note', 'Evidence reference', { }),
     text('vendor_name', 'Vendor', { }), date('completed_on', 'Completion date'), bool('cleared_to_start', 'Cleared to start'),
-    user('item_owner_id', 'Reminder recipient'), area('notes', 'Notes'), json('reminders_sent', 'Reminders sent', { readOnly: true }),
+    user('item_owner_id', 'Reminder recipient'), area('notes', 'Notes'), text('return_reason', 'Sent back because', { readOnly: true }), json('reminders_sent', 'Reminders sent', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Credential', columns: 3, fields: ['number', 'subject', 'user_id', 'site_id', 'type', 'name', 'license_type', 'license_standing', 'identifier', 'issuing_body', 'state', 'issue_date', 'expiry_date', 'essential'] },
@@ -648,7 +651,7 @@ defineObject({
       if (value('end_date') && String(value('end_date')) < String(dayText(value('start_date')))) throw badRequest('The end date cannot be before the start date.');
       if (!existing || next.supervisor_id !== undefined) {
         const rows = await ctx.query<{ can_supervise: boolean | null }>(`select can_supervise from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agencyId, value('supervisor_id')]);
-        if (rows[0]?.can_supervise !== true) throw badRequest('This person is not marked "May be a supervisor of record" on their staff profile. Someone who manages staff sets that first.');
+        if (rows[0]?.can_supervise !== true) throw badRequest('This person is not a clinical supervisor. HR makes them one on their staff file first.');
       }
       if (!existing || next.supervisee_id !== undefined) {
         const rows = await ctx.query<{ name: string }>(`select name from "user" where id = $1`, [value('supervisee_id')]);

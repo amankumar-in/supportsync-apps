@@ -40,7 +40,7 @@ export async function copyDocument(ctx: Ctx, id: string, folderId?: string | nul
   const links = await linksOf(ctx, id);
   const copy = await createDocument(ctx, {
     name: await freeName(ctx, doc.name, folder, links[0]), sha256: doc.sha256, size: Number(doc.size), mime: doc.mime, folderId: folder, category: doc.category, description: doc.description, tags: doc.tags ?? [], sensitive: Boolean(doc.sensitive),
-    expiresOn: doc.expires_on, documentDate: doc.document_date, memberId: doc.member_id, links, source: 'copy',
+    expiresOn: doc.expires_on, documentDate: doc.document_date, memberId: doc.member_id, links, source: 'copy', from: [id],
   });
   await logAccess(ctx, doc, 'share', `Copied as ${copy.number}`);
   return copy;
@@ -155,13 +155,13 @@ async function addPages(into: PDFDocument, from: PDFDocument, pages: Array<{ pag
 }
 
 /** A new document from page work, filed where its source is. */
-async function filed(ctx: Ctx, source: DocumentRow, bytes: Uint8Array, name: string, description: string): Promise<DocumentRow> {
+async function filed(ctx: Ctx, source: DocumentRow, bytes: Uint8Array, name: string, description: string, from: string[] = [source.id]): Promise<DocumentRow> {
   need(ctx, 'document.create', 'add documents');
   const links = await linksOf(ctx, source.id);
   const stem = name.replace(/\.[a-z0-9]{1,8}$/i, '');
   const clean = `${stem}.pdf`;
   const document = await createDocumentFromBuffer(ctx, bytes, {
-    name: clean, mime: 'application/pdf', folderId: source.folder_id, category: source.category, sensitive: Boolean(source.sensitive), memberId: source.member_id, links, source: 'pages', documentDate: source.document_date, description,
+    name: clean, mime: 'application/pdf', folderId: source.folder_id, category: source.category, sensitive: Boolean(source.sensitive), memberId: source.member_id, links, source: 'pages', documentDate: source.document_date, description, from,
     pages: (await PDFDocument.load(bytes, { updateMetadata: false })).getPageCount(),
   });
   await logAccess(ctx, document, 'upload', description);
@@ -191,7 +191,7 @@ export async function combineDocuments(ctx: Ctx, ids: string[], name: string): P
   }
   // The most guarded source decides how the result is guarded.
   const source = docs.find((d) => d.member_id) ?? docs[0]!;
-  return filed(ctx, { ...source, sensitive: docs.some((d) => d.sensitive) }, await saveTagged(out), name, `Combined from ${docs.map((d) => d.number).join(', ')}`);
+  return filed(ctx, { ...source, sensitive: docs.some((d) => d.sensitive) }, await saveTagged(out), name, `Combined from ${docs.map((d) => d.number).join(', ')}`, docs.map((d) => d.id));
 }
 
 /** One picture as a page the size of its paper (Letter, turned to fit). */

@@ -1,7 +1,7 @@
 // One page for one kind of work. What were pages of their own until 2026-12-26 (Claims, Batches, Payer files; the six lists of Payments) are views of one page:
 // one head, the views as tabs under it (`?view=`), and the states of a view (Drafts, Rejected, To post) as a choice in the line above its list (`?tab=`).
 import { App, Button, Popover, Radio, Select, Tabs } from 'antd';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useMeta } from '../lib/meta';
 import { Count, Head, Page } from '../ui/Page';
@@ -14,16 +14,16 @@ export const viewPath = (base: string, first: string, view: string, query = '') 
 /** An address with something asked of it: `path` may hold a `?` already, as the address of a view does. */
 export const withQuery = (path: string, query: string) => (query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path);
 /** The views this person may open, and the one that is shown. A view asked for by name that this person may not open is `refused`: the page says so and shows no other view in its place. */
-export function useViews<K extends string>(views: Array<ViewDef<K>>) {
+export function useViews<K extends string>(views: Array<ViewDef<K>>, by = 'view') {
   const { can, meta } = useMeta(); const [params] = useSearchParams(); const mine = views.filter((v) => (!v.may || [v.may].flat().some((m) => can(m))) && !(v.off && (meta.off ?? []).includes(v.off)));
-  const asked = params.get('view'); const refused = Boolean(asked && views.some((v) => v.key === asked) && !mine.some((v) => v.key === asked));
+  const asked = params.get(by); const refused = Boolean(asked && views.some((v) => v.key === asked) && !mine.some((v) => v.key === asked));
   return { mine, refused, /** The name of the view that was asked for and is closed to this person. */ closed: refused ? views.find((v) => v.key === asked)!.label.toLowerCase() : null, view: refused ? null : mine.find((v) => v.key === asked)?.key ?? mine[0]?.key ?? null };
 }
 
 /** A view with an editor of its own says while it holds changes that are not saved: the tabs and the states beside it then ask before they leave. */
 let unsaved = false;
 export function useUnsavedView(changed: boolean) { useEffect(() => { unsaved = changed; return () => { unsaved = false; }; }, [changed]); }
-function useLeave() { const { modal } = App.useApp(); return (go: () => void) => (unsaved ? void modal.confirm({ title: 'Discard changes?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: go }) : go()); }
+export function useLeave() { const { modal } = App.useApp(); return (go: () => void) => (unsaved ? void modal.confirm({ title: 'Discard changes?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: go }) : go()); }
 
 /** The views as tabs, for a page that draws its own head. */
 export function ViewTabs<K extends string>({ views }: { views: Array<ViewDef<K>> }) {
@@ -52,7 +52,10 @@ export function Narrow<V extends string>({ label, value, onChange, options }: { 
 
 export function States<V extends string>({ options, value, onChange, go, keeps }: { options: Array<{ value: V; label: string; count?: number; late?: boolean } | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void; /** What was typed stays when the state changes, so nothing is asked. */ keeps?: boolean }) {
   const [, setParams] = useSearchParams(); const ask = useLeave(); const leave = keeps ? (run: () => void) => run() : ask; const shown = options.filter((o): o is Exclude<typeof o, false> => Boolean(o));
-  return <Radio.Group className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
+  // A row that is wider than the phone opens with the chosen one in sight.
+  const row = useRef<HTMLDivElement>(null); const sizes = shown.map((o) => o.count).join();
+  useEffect(() => { const box = row.current; const on = box?.querySelector<HTMLElement>('.ant-radio-button-wrapper-checked'); if (box && on && on.offsetLeft + on.offsetWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes]);
+  return <Radio.Group ref={row} className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
     onChange={(e) => leave(() => { const v = e.target.value as V; if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); })} />;
 }
 

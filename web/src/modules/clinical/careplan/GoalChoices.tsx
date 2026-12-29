@@ -39,7 +39,7 @@ export function GoalChoices<T extends Choice>({ goals, tasks, found, quotes, own
               {on && tasks && <GoalTasks goal={g} ideas={g.ideas ?? []} start={start} onChange={(interventions) => onChange(g.key, interventions)} />}
             </li>); })}</ul>
         </Panel>))}
-      {tasks && <p className="gc-when">Tasks go on {lead ? `${lead}’s` : 'the care manager’s'} list when the plan is approved. Needs you leave out stay on the plan for later.</p>}
+      {tasks && <p className="gc-when">Tasks with a due date go on {lead ? `${lead}’s` : 'the care manager’s'} list when the plan is approved. Needs you leave out stay on the plan for later.</p>}
     </div>
   );
 }

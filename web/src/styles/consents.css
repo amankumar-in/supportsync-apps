@@ -1,34 +1,34 @@
 /* Consent forms: the library, the side-by-side translation, sending and paper signatures. */
 .cn-sub { display: block; font-size: var(--ss-text-tag); }
-.cn-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-.cn-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 16px; }
-.cn-question { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: 8px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
-.cn-paper { max-width: 760px; font-size: 15px; line-height: 1.6; }
-.cn-paper-question { border-top: 1px solid var(--ant-color-border-secondary); padding-top: 12px; margin-top: 12px; }
-.cn-paper ul { margin: 0 0 8px; padding-inline-start: 22px; }
-.cn-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cn-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
+.cn-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); margin-bottom: var(--ss-16); }
+.cn-question { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: var(--ss-8); padding: var(--ss-12); margin-bottom: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); } /* own: a question and its cross */
+.cn-paper { max-width: var(--ss-w-760); font-size: var(--ss-text-section); line-height: 1.6; }
+.cn-paper-question { border-top: 1px solid var(--ant-color-border-secondary); padding-top: var(--ss-12); margin-top: var(--ss-12); }
+.cn-paper ul { margin: 0 0 var(--ss-8); padding-inline-start: var(--ss-24); }
+.cn-pair { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cn-pair .ant-form-item { margin: 0; }
-.cn-pair-head { padding: 4px 0; }
+.cn-pair-head { padding: var(--ss-4) 0; }
 
 .cn-forms { display: grid; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
-.cn-forms .ant-checkbox-wrapper { display: flex; align-items: flex-start; margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.cn-forms .ant-checkbox-wrapper:last-child { border-bottom: 0; }
-.cn-forms .ant-checkbox { align-self: flex-start; margin-top: 3px; }
-.cn-form-row { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
-.cn-delivery.ant-radio-group, .cn-delivery.ant-checkbox-group { display: grid; gap: 8px; }
+.cn-forms .ant-checkbox-wrapper { display: flex; align-items: flex-start; margin: 0; padding: var(--ss-12) var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); } /* own: a form to choose is a row with a line under it */
+.cn-forms .ant-checkbox-wrapper:last-child { border-bottom: 0; } /* own: the last row has no line */
+.cn-forms .ant-checkbox { align-self: flex-start; margin-top: var(--ss-4); }
+.cn-form-row { display: flex; flex-wrap: wrap; gap: var(--ss-2) var(--ss-8); align-items: center; }
+.cn-delivery.ant-radio-group, .cn-delivery.ant-checkbox-group { display: grid; gap: var(--ss-8); }
 .cn-delivery .ant-radio-wrapper, .cn-delivery .ant-checkbox-wrapper { align-items: flex-start; }
-.cn-delivery .ant-radio, .cn-delivery .ant-checkbox { align-self: flex-start; margin-top: 3px; }
-.cn-block { padding: 12px 12px 0; margin-bottom: 24px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); }
+.cn-delivery .ant-radio, .cn-delivery .ant-checkbox { align-self: flex-start; margin-top: var(--ss-4); }
+.cn-block { padding: var(--ss-12) var(--ss-12) 0; margin-bottom: var(--ss-24); background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); }
 
-@media (max-width: 767px) {
-  .cn-two, .cn-pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .cn-pair { gap: 8px; }
+@media (max-width: 600px) {
+  .cn-two, .cn-pair { grid-template-columns: var(--ss-cols-one); gap: 0; }
+  .cn-pair { gap: var(--ss-8); }
   .cn-pair-head { display: none; }
 }
-.cn-problems { margin: 0 0 4px; padding-inline-start: 18px; }
+.cn-problems { margin: 0 0 var(--ss-4); padding-inline-start: var(--ss-20); }
 
 /* Who is asked for what: one line for each program, plan or county. */
 .cn-narrow { max-width: 40rem; }
-.cn-rules > div { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(0, 1.6fr) auto; gap: 0 var(--ss-16); align-items: end; }
+.cn-rules > div { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(0, 1.6fr) auto; gap: 0 var(--ss-16); align-items: end; } /* own: the four fields of one rule in one line */
 .cn-rules > div > .ant-btn { margin-bottom: var(--ss-24); justify-self: start; }
-@media (max-width: 991px) { .cn-rules > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .cn-rules > div > .ant-btn { margin-bottom: var(--ss-8); } }
+@media (max-width: 900px) { .cn-rules > div { grid-template-columns: var(--ss-cols-one); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .cn-rules > div > .ant-btn { margin-bottom: var(--ss-8); } }

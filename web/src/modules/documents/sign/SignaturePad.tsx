@@ -19,7 +19,7 @@ export function SignaturePad({ onChange, clearLabel, label }: { onChange: (png: 
     context.lineWidth = 3.2;
     context.lineCap = 'round';
     context.lineJoin = 'round';
-    context.strokeStyle = '#0b1a5c';
+    context.strokeStyle = '#0b1a5c'; /* own: the ink of a signature on paper */
   }, []);
 
   const point = (event: React.PointerEvent<HTMLCanvasElement>) => {

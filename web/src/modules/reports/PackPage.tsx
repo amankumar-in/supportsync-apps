@@ -8,7 +8,8 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { MoreActions, Section } from '../../ui/Page';
+import { MoreActions } from '../../ui/Page';
+import { Sheet } from './Frame';
 import { PERIODS, useReportsHome, type SavedReport } from './api';
 import { useShelf } from './shelf';
 
@@ -18,7 +19,7 @@ export function PackBody({ report, period }: { report: SavedReport; period: stri
   const move = (index: number, to: number) => { const next = [...items]; const [item] = next.splice(index, 1); next.splice(to, 0, item!); void save(next); };
   const long = ['this_year', 'last_year', 'last_12_months', 'all_time'].includes(period); const rows = [...items, ...(long ? yearly : [])].map((id, index) => ({ id, index, report: byId.get(id), own: index < items.length }));
   return (
-    <Section title="Reports" count={rows.length} extra={report.canChange && period !== usual ? <Button size="small" onClick={() => void save(items, period)}>Use this period from now on</Button> : undefined}>
+    <Sheet title="Reports" count={rows.length} extra={report.canChange && period !== usual ? <Button size="small" onClick={() => void save(items, period)}>Use this period from now on</Button> : undefined}>
       <DataTable opens={{ to: (r) => (r.report ? `/reports/${r.id}` : null) }} rowKey="id" loading={home.isLoading} dataSource={rows} pagination={false} locale={{ emptyText: 'No reports in this pack' }}
         columns={[
           { title: 'Report', key: 'n', render: (_, r) => (r.report ? <div className="rp-name"><Link to={`/reports/${r.id}`} className="ss-row-link">{r.report.full_name}</Link>{r.report.description && <small>{r.report.description}</small>}</div> : 'A report that was deleted or is not shared with you') },
@@ -29,7 +30,7 @@ export function PackBody({ report, period }: { report: SavedReport; period: stri
         <Select className="rp-add" value={null} placeholder={<><Icon name="plus" /> Add report</>} aria-label="Add report" showSearch={searchBox((home.data?.reports ?? []).length)}
           options={(home.data?.reports ?? []).filter((r) => r.kind === 'report' && !r.archived_at && r.audience !== 'outside' && ![...items, ...yearly].includes(r.id)).map((r) => ({ value: r.id, label: r.full_name }))} onChange={(id: string | null) => { if (id) void save([...items, id]); }} />
       )}
-    </Section>
+    </Sheet>
   );
 }
 

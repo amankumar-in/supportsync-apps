@@ -108,7 +108,7 @@ export async function billingRoutes(app: FastifyInstance) {
   // Every hour: automatic payments that are due, agency by agency.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || planTimer) return;
-    planTimer = every(() => { pay.runAllDuePlans().catch((e: Error) => app.log.error({ error: e.message }, 'Automatic payments failed')); }, 60 * 60 * 1000);
+    planTimer = every(() => pay.runAllDuePlans().catch((e: Error) => app.log.error({ error: e.message }, 'Automatic payments failed')), 60 * 60 * 1000);
   });
   // ----- Settings and reference data -----
   /** The signed-in person's billing fixes (research BL-S03): held charges whose hold they own, with each fix in words. */

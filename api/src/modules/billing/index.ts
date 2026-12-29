@@ -23,8 +23,8 @@ export function startBilling(): void {
   onRecordEvent((event) => onBillingRecordEvent(event));
   // Scheduled batch eligibility for unbilled charges (agencies that switched it on). One server at a time, by database lock.
   if (process.env.NODE_ENV !== 'test' && !['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) {
-    once(() => { void runBillingJobs(); }, 60_000);
-    every(() => { void runBillingJobs(); }, 30 * 60_000);
+    once(runBillingJobs, 60_000);
+    every(runBillingJobs, 30 * 60_000);
   }
 }
 

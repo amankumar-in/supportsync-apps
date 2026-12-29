@@ -103,7 +103,7 @@ export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Pr
     if (stages[i] !== 'referral') {
       const episode = await make('episode', { member_id: member.id, program_id: ecm.id, payer_id: cencal.id, site_id: site.id, referral_id: referral.id, stage: stages[i], populations: [pof], care_manager_id: ids.care_manager, supervisor_id: ids.supervisor, enrolled_on: stages[i] === 'enrolled' ? day(i - 45) : null, owner_id: ids.care_manager });
       // Accepted once its case is there: an accepted referral without one opens a case itself, and a member has one open case in a program.
-      await updateRecord(ctx, 'referral', referral.id, { status: 'converted', episode_id: episode.id }, { system: true });
+      await (await import('../../intake/inbox.js')).acceptedWithCase(ctx, referral.id, episode.id);
       await make('outreach_attempt', { member_id: member.id, episode_id: episode.id, method: 'phone', outcome: i % 2 ? 'left_message' : 'reached', duration_minutes: 8, staff_id: ids.care_manager, comment: 'Fictional outreach attempt.' });
       // The assessment of an enrolled case is asked for by its workflow, with the date that follows from the plan's decision.
       if (stages[i] === 'outreach') await make('task', { subject: `Call ${first} ${last} to arrange the first visit`, type: 'deadline', priority: 'high', due_date: day(i - 1), assignee_id: ids.care_manager, member_id: member.id, episode_id: episode.id });

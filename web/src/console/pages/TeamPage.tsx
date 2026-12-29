@@ -6,9 +6,8 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
-import { ListViews } from '../../ui/ListBar';
-import { Facts, Page, Section } from '../../ui/Page';
+import { ListViews, NewButton } from '../../ui/ListBar';
+import { Facts, Nothing, Page, Section } from '../../ui/Page';
 import { useConsole, type ConsoleOption } from '../api';
 import { PageHead, Problem, ListCard, ListName, QueryState, Status } from '../bits';
 import { DayInput } from '../DayInput';
@@ -26,7 +25,7 @@ export function TeamPage() {
   const query = useTeam(); const [params, setParams] = useSearchParams(); const d = query.data; const tab = d?.manage ? params.get('tab') ?? 'cover' : 'cover'; const [role, setRole] = useState<Role | 'new' | null>(null); const [away, setAway] = useState(false); const waiting = d?.risks.filter((r) => !r.accepted).length ?? 0;
   return (
     <Page cards sheet className="lk">
-      <PageHead title={d && !d.manage ? 'Cover' : 'Roles and cover'} actions={d && (tab === 'cover' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAway(true)}>Add cover</Button> : tab === 'roles' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setRole('new')}>New role</Button> : undefined)} />
+      <PageHead title={d && !d.manage ? 'Cover' : 'Roles and cover'} actions={d && (tab === 'cover' ? <NewButton words="Add cover" onClick={() => setAway(true)} /> : tab === 'roles' ? <NewButton words="New role" onClick={() => setRole('new')} /> : undefined)} />
       <QueryState query={query}>{(t) => <>
         {t.manage && <ListViews label="Roles and cover" items={[{ key: 'cover', label: 'Cover' }, { key: 'roles', label: 'Roles' }, { key: 'risks', label: 'Risks', count: waiting || undefined }].map((v) => ({ ...v, on: tab === v.key, onPick: () => setParams(v.key === 'cover' ? {} : { tab: v.key }, { replace: true }) }))} />}
         {!t.manage && <ListName name="Cover" />}
@@ -86,7 +85,7 @@ function RoleDrawer({ value, keys, onClose }: { value: Role | null; keys: Record
 
 function Risks({ t }: { t: Team }) {
   const [risk, setRisk] = useState<Risk | null>(null); const { save, busy, problem, clear } = useSave(); const [form] = Form.useForm();
-  return <><DataTable<Risk> rowKey="key" pagination={false} opens={null} dataSource={t.risks} cards={['State']} locale={{ emptyText: 'No risks' }} columns={[
+  return <><DataTable<Risk> rowKey="key" pagination={false} opens={null} dataSource={t.risks} cards={['State']} locale={{ emptyText: <Nothing sign="check" title="No risks" /> }} columns={[
     { title: 'Risk', render: (_, r) => <><strong>{r.title}</strong><div className="pc-quiet">{r.why}</div></> }, { title: 'State', width: '26%', render: (_, r) => (r.accepted ? <>Accepted until {formatDate(r.accepted.until)}<div className="pc-quiet">{r.accepted.by}: {r.accepted.reason}</div></> : <Status tone={r.tone}>Open</Status>) },
     { title: '', key: 'do', align: 'right', width: '14%', render: (_, r) => !r.accepted && r.tone !== 'bad' && r.user_id !== t.me && <Button size="small" aria-label={`Accept: ${r.title}`} onClick={() => { clear(); form.resetFields(); setRisk(r); }}>Accept</Button> },
   ]} />

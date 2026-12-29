@@ -1,16 +1,17 @@
 // A saved report: run it, change the period and other filters without editing it, open the records behind any figure, export, schedule and share it.
 // Report packs open here too. Precedent: Salesforce's report run page and Looker's Look.
-import { App, Button, Checkbox, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
+import { App, Button, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Notice, Page,  Status, type Tone } from '../../ui/Page';
+import { Sheet } from './Frame';
 import { PERIODS, useReportRun, useSavedReport, type DashboardFilters, type ReleaseRow, type SavedReport } from './api';
 import { AskBar } from './Asks';
 import { arranged, ColumnsMenu, isOwn, useColumnView } from './Columns';
@@ -20,7 +21,7 @@ import { HowCounted, NoRows } from './HowCounted';
 import { PackActions, PackBody } from './PackPage';
 import { usePrintRecord } from './print';
 import { SaveReportDialog } from './build/forms';
-import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
+import { DetailTable, DrillDrawer, isChart, MetricView, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
 import { ScheduleDrawer } from './ScheduleForm';
 import { RECIPIENTS, ShareNamed } from './ShareNamed';
 import { useShelf } from './shelf';
@@ -59,11 +60,18 @@ function usualPeriod(report: SavedReport): string | undefined {
 function Releases({ rows }: { rows: ReleaseRow[] }) {
   if (!rows.length) return null;
   return (
-    <Section title="Copies for sharing" count={rows.length}>
+    <Sheet title="Copies for sharing" count={rows.length}>
       <DataTable<ReleaseRow> opens={{ to: (r) => `/reports/releases/${r.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Status', 'Period']}
         columns={[{ title: 'Number', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'For', dataIndex: 'recipient' }, { title: 'Period', key: 'p', render: (_, r) => r.period_text ?? 'All time' }, { title: 'Version', dataIndex: 'report_version', align: 'right' }, { title: 'Requested', key: 'r', render: (_, r) => formatDate(r.requested_at) }, { title: 'Status', key: 's', render: (_, r) => <ReleaseStatus of={r.status} /> }]} />
-    </Section>
+    </Sheet>
   );
+}
+
+/** A description that begins by saying the report's name again starts after it. */
+function unsaid(about: string | null | undefined, name: string) {
+  const at = about?.indexOf(':') ?? -1; const plain = (t: string) => t.replaceAll(':', '').trim().toLowerCase();
+  if (!about || at < 0 || plain(about.slice(0, at)) !== plain(name)) return about;
+  const rest = about.slice(at + 1).trim(); return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
 /** Each report starts afresh: its own filters, page and panels. */
@@ -77,7 +85,7 @@ function ReportPage({ id }: { id: string }) {
   const run = useReportRun({ id: report && !isPack ? report.id : undefined }, { dashboard: filters, page: paging.page, pageSize: paging.pageSize, ...(search ? { search } : {}), ...(against ? { compare: against } : {}) }, { enabled: Boolean(report) && !isPack });
   usePrintRecord('report', report?.id);
   const back = { to: '/reports', label: 'Reports' };
-  if (!report) return <Page><Head title="Report" back={back} tab="Report" />{saved.error ? <Nothing title="Report not found">It was deleted, or it is not shared with you.</Nothing> : <Skeleton active paragraph={{ rows: 8 }} />}</Page>;
+  if (!report) return <Page open className="rp-page"><Head title="Report" back={back} tab="Report" />{saved.error ? <Nothing title="Report not found">It was deleted, or it is not shared with you.</Nothing> : <Skeleton active paragraph={{ rows: 8 }} />}</Page>;
 
   // An address from before opens the report that took its place.
   if (report.id !== id) return <Navigate to={`/reports/${report.id}`} replace />;
@@ -86,10 +94,27 @@ function ReportPage({ id }: { id: string }) {
   const item = { kind: report.kind, id: report.id, name: report.name, favorite: report.favorite, archived: Boolean(report.archived_at), official: Boolean(report.official_at), shared: report.visibility === 'shared', library: Boolean(report.library_key), canChange: report.canChange, filtersOnly: Boolean(report.preset) };
   const chartFirst = !isPack && (isChart(definition.chart.type) || definition.chart.type === 'metric' || definition.chart.type === 'gauge');
   const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0; const groups = result?.rows.filter((r) => r.level === 1 && !r.total).length ?? 0;
-  const things = result ? (result.recordCount === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : '';
+  const things = result ? result.objectPlural.toLowerCase() : '';
   const records = Boolean(result?.details) && definition.showDetails !== false; const looks = values === null ? definition : { ...definition, chart: { ...definition.chart, showLabels: values } };
+  // A chart says something only with two groups or more; a number, a gauge and a map stand as the answer themselves.
+  const drawn = chartFirst && isChart(definition.chart.type) && (groups > 1 || definition.chart.type === 'map' || definition.chart.type === 'combo');
+  const labels = drawn && definition.chart.type !== 'map';
+  // A table of one group and its total repeats the figure above it; a short list under the figure needs no button that scrolls to it, and no search.
+  const broken = grouped && (groups > 1 || (result?.colGroups.length ?? 0) > 0 || !records); const short = records && (result?.details?.total ?? 0) <= 8 && !broken && !drawn;
+  const openable = report.totalsOnly || outside ? undefined : setDrill;
+  const answer = result ? <div className={drawn ? 'rp-answer' : 'rp-answer is-alone'}>
+    <Sheet className="rp-answer-figure">
+      {definition.chart.type === 'metric' || definition.chart.type === 'gauge' ? <ReportVisual result={result} definition={definition} height={160} onDrill={short ? undefined : openable} /> : result.measures.length ? <MetricView result={result} measure={definition.chart.measure} onDrill={short ? undefined : openable} /> : <div className="ss-metric"><span className="ss-metric-value ss-num">{formatNumber(result.recordCount ?? 0)}</span><span className="ss-metric-label l-quiet">{things}</span></div>}
+      <p className="rp-asof">As of {formatDateTime(result.asOf)}{result.notApplied.length > 0 && `, all ${result.notApplied.map((x) => (x === 'date range' ? 'dates' : `${x}s`)).join(' and ')}`}</p>
+      <div className="rp-answer-links">
+      {records && !short && result.details!.total > 0 && <Button type="link" className="rp-to-names" icon={<Icon name="down" size={12} />} onClick={() => document.getElementById('rp-names')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>See the list ({formatNumber(result.details!.total)})</Button>}
+      <Button type="link" className="rp-how ss-no-print" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
+      </div>
+    </Sheet>
+    {drawn && <Sheet className="rp-answer-chart"><ReportVisual result={result} definition={looks} height={280} onDrill={openable} /></Sheet>}
+  </div> : null;
   const file: FileSource = { path: `/api/reports/${report.id}/export`, reportId: report.id, body: { dashboard: filters, ...(search ? { search } : {}) }, phi: result?.phi, figures: grouped, records, columns: records && isOwn(view) ? arranged(result!.details!.columns, view).map((c) => c.field) : undefined };
-  const tools = records && result!.details && (
+  const tools = records && result!.details && (!short || search || isOwn(view) || result!.details.total > 5) && (
     <div className="rp-records-tools ss-no-print">
       <Input.Search className="rp-find" allowClear placeholder="Search records" aria-label="Search records" value={asked} onChange={(e) => { setAsked(e.target.value); if (!e.target.value) setSearch(''); }} onSearch={(text) => { setSearch(text.trim()); setPaging((p) => ({ ...p, page: 1 })); }} />
       <ColumnsMenu columns={result!.details.columns} view={view} onChange={setView} />
@@ -102,21 +127,22 @@ function ReportPage({ id }: { id: string }) {
   const status = report.archived_at ? <Status tone="none">Archived</Status> : report.official_at ? <Status tone="good">Official</Status> : outside ? <Status tone="warn">For outside readers</Status> : report.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
   return (
-    <Page className="ss-report">
-      <Head title={report.parent_name ?? report.name} back={back} tab="Report" status={status} about={report.description} actions={<>
+    <Page open className="ss-report rp-page">
+      <Head title={report.full_name} back={back} tab="Report" status={status} about={unsaid(report.description, report.full_name)} actions={<>
         <MoreActions items={shelf.items(item, [
           ...(report.canChange ? [{ key: 'share', label: 'Name and sharing', onClick: () => setPanel(report.preset ? 'view' : 'share') }] : []),
           ...(named ? [{ key: 'named', label: 'Share with names', onClick: () => setPanel('named') }] : []),
           ...(report.preset ? [] : [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }]),
+          ...(labels ? [{ key: 'values', label: (values ?? Boolean(definition.chart.showLabels)) ? 'Hide values on the chart' : 'Show values on the chart', onClick: () => setValues(!(values ?? Boolean(definition.chart.showLabels))) }] : []),
         ])}>
           {report.canChange && !isPack && !report.preset && <Button icon={<Icon name="edit" />} onClick={() => navigate(`/reports/${report.id}/edit`)}>Edit</Button>}
           {schedule && <Button icon={<Icon name="clock" />} onClick={() => setPanel('schedule')}>Schedule</Button>}
+          {!isPack && !outside && mayExport && <Dropdown trigger={['click']} menu={{ items: [{ key: 'export', label: 'Excel, CSV or PDF' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => setPanel(key as 'export' | 'print') }}><Button icon={<Icon name="download" />}>Export</Button></Dropdown>}
         </MoreActions>
         {isPack ? <PackActions report={report} period={period ?? definition.period ?? 'last_month'} onPeriod={setPeriod} />
-          : outside ? mayExport && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>
-            : mayExport && <Dropdown trigger={['click']} menu={{ items: [{ key: 'export', label: 'Excel, CSV or PDF' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => setPanel(key as 'export' | 'print') }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>}
+          : outside && mayExport && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>}
       </>} />
-      <Notice of={[
+      <Notice of={[report.library_key === 'booked_hours' && { tone: 'warn', title: 'Repeating and all-day appointments are not counted correctly here', action: <Link to="/reports/booked-time">Booked and available time</Link> },
         report.archived_at && { tone: 'info', title: 'Archived', why: 'It’s hidden from lists and its schedules are paused.', action: report.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> },
         outside && { tone: 'info', title: 'Preview for readers outside the agency', why: 'Only an approved copy leaves the agency.' },
         report.totalsOnly && { tone: 'info', title: 'Totals of the whole agency', why: 'Your role can’t open the records behind them.' },
@@ -126,24 +152,20 @@ function ReportPage({ id }: { id: string }) {
         <>
           <div className="rp-bar ss-no-print">
             <ViewPicker report={report} />
-            {!report.totalsOnly && <DashboardFilterBar value={filters} only={report.dashboardFields} usual={usualPeriod(report)} scope={outside ? undefined : definition.scope ?? 'all'} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
-            {!report.totalsOnly && !outside && report.dashboardFields.date && (filters.date || usualPeriod(report)) && grouped && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={against ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setAgainst(v === 'none' ? null : (v as 'previous' | 'year'))} />}
+            {!report.totalsOnly && <DashboardFilterBar fold value={filters} only={report.dashboardFields} usual={usualPeriod(report)} scope={outside ? undefined : definition.scope ?? 'all'} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }}
+              extraSet={Boolean(against)} extra={!report.totalsOnly && !outside && report.dashboardFields.date && (filters.date || usualPeriod(report)) && grouped && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={against ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setAgainst(v === 'none' ? null : (v as 'previous' | 'year'))} />} />}
             <SaveView report={report} filters={filters} />
-            <Button type="text" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
           </div>
           {!report.totalsOnly && !outside && <AskBar bar={report.dashboardFields} definition={definition} value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
           {needsReason(run.error) ? <ReasonToOpen onOpened={() => run.refetch()} /> : run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<><Button onClick={() => void run.refetch()}>Try again</Button>{(run.error as { code?: string }).code === 'report_too_slow' && can('data.export') && !outside && <Button onClick={() => setPanel('export')}>Run in the background</Button>}</>}>{(run.error as Error).message}</Nothing>
             : !result ? <Skeleton active paragraph={{ rows: 8 }} /> : result.missing ? <MissingModule result={result} /> : (
               <div className={run.isFetching ? 'rp-result ss-widget-loading' : 'rp-result'}>
-                <p className="rp-asof">{!report.totalsOnly && !result.totalsOnly && !outside && result.recordCount !== null && <b>{formatNumber(result.recordCount)} {things}, </b>}{formatDateTime(result.asOf)}{result.notApplied.length > 0 && `, all ${result.notApplied.map((x) => (x === 'date range' ? 'dates' : `${x}s`)).join(' and ')}`}</p>
                 {result.partial && <p className="ss-quiet">Only the records you can open are counted here.</p>}
-                {result.recordCount === 0 && !search && !report.totalsOnly && !outside ? <NoRows reportId={report.id} things={things} /> : <>
-                {chartFirst && isChart(definition.chart.type) && definition.chart.type !== 'map' && <Checkbox className="ss-no-print" checked={values ?? Boolean(definition.chart.showLabels)} indeterminate={values === null && definition.chart.showLabels === undefined} onChange={(e) => setValues(e.target.checked)}>Values on the chart</Checkbox>}
-                {chartFirst && <ReportVisual result={result} definition={looks} height={320} onDrill={report.totalsOnly || outside ? undefined : setDrill} />}
-                {grouped && <Section title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={report.totalsOnly || outside ? undefined : setDrill} /></Section>}
-                <NotShownNote result={result} />
-                {records && (grouped || chartFirst ? <Section title="Records" count={result.details!.total} extra={tools}>{table}</Section> : <>{tools}{table}</>)}
-                {!grouped && !chartFirst && !result.details && <ReportVisual result={result} definition={{ ...definition, chart: { ...definition.chart, type: 'metric' } }} height={160} />}
+                {result.recordCount === 0 && !search && !report.totalsOnly && !outside ? <Sheet><NoRows reportId={report.id} things={things} /></Sheet> : <>
+                {answer}
+                {broken && <Sheet title={chartFirst ? 'Figures' : 'Summary'} extra={result.groupCount > groups ? <span className="rp-top">First {groups} of {result.groupCount}</span> : undefined}><SummaryTable result={result} definition={definition} heat={definition.chart.type === 'heatmap'} onDrill={openable} /><NotShownNote result={result} /></Sheet>}
+                {!broken && <NotShownNote result={result} />}
+                {records && <Sheet id="rp-names" title={/^member/i.test(result.measures[0]?.label ?? '') ? 'Members' : things.charAt(0).toUpperCase() + things.slice(1)} count={short ? undefined : result.details!.total} extra={tools}>{table}</Sheet>}
                 </>}
               </div>
             )}
@@ -157,7 +179,7 @@ function ReportPage({ id }: { id: string }) {
         try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: values }); void message.success('Report saved'); await client.invalidateQueries({ queryKey: ['reports'] }); setPanel(null); } catch (error) { void message.error((error as Error).message); } finally { setSavingShare(false); }
       }} />
       <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports?view=schedules'); }} />
-      {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.full_name} />}
+      {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title="" />}
       {named && <ShareNamed report={report} open={panel === 'named'} onClose={() => setPanel(null)} />}
       {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}
       {!isPack && !outside && <ExportDialog source={file} open={panel === 'export'} onClose={() => setPanel(null)} />}

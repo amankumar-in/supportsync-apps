@@ -282,7 +282,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
   const language = offered.length > 1 && <LanguageSwitch lang={lang} setLang={setLang} />;
   return (
     <ConfigProvider theme={buildTheme(org.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={org} own={Boolean(fixed)} embedded={embedded} lang={lang} tools={zone || language ? <>{language}{zone}</> : null}>
+      <PublicFrame agency={org} own={Boolean(fixed)} embedded={embedded} sheet={!fixed} lang={lang} tools={zone || language ? <>{language}{zone}</> : null}>
         {main ? (booked || sent ? main : <div className="calb-two">{intro}<div>{main}</div></div>) : (
           <>
             {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}

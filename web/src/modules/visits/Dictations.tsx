@@ -1,7 +1,7 @@
 // Dictation: a staff member tells what happened, or brings a sound file, and gets a draft of the note in the chosen template. Files without a member
 // wait in the list until somebody says who they are about. Only the person who dictated sees them. Precedent: Dragon Medical One and Epic Haiku dictation.
 // Requirements: TELE-105, 121, 127.
-import { States } from '../../platform/Views';
+import { Narrow } from '../../platform/Views';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, Input, Progress, Skeleton } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -47,11 +47,11 @@ export function Dictations() {
       {q.error ? <Nothing title="The dictations could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing> : q.isPending ? <Skeleton active /> : (
         <>
           <div className="ss-list-toolbar">
-            <States options={[{ value: 'open', label: 'To do', count: open.length }, { value: 'done', label: 'Used in a note', count: done.length }]} value={tab} onChange={setState} />
+            <Narrow label="Show" value={tab} onChange={setState} options={[{ value: 'open', label: open.length ? `To do (${open.length})` : 'To do' }, { value: 'done', label: done.length ? `Used in a note (${done.length})` : 'Used in a note' }]} />
             <span className="ss-toolbar-spacer" />
-            {!stop && <Button icon={<Icon name="mic" />} onClick={() => setAdding(true)}>New dictation</Button>}
+            {!stop && <Button type="text" icon={<Icon name="mic" />} onClick={() => setAdding(true)}>New dictation</Button>}
           </div>
-          <DataTable<Dictation> opens={{ to: (d) => `/dictations/${d.id}` }} rowKey="id" dataSource={tab === 'done' ? done : open} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} cards={['Status', 'Member', 'Date', 'Length']} locale={{ emptyText: 'No dictations' }} columns={[
+          <DataTable<Dictation> opens={{ to: (d) => `/dictations/${d.id}` }} rowKey="id" dataSource={tab === 'done' ? done : open} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} cards={['Status', 'Member', 'Date', 'Length']} locale={{ emptyText: <Nothing sign="check" title="No dictations" /> }} columns={[
             { title: 'Name', render: (_, d) => <strong>{d.name}</strong> }, { title: 'Member', render: (_, d) => d.member ?? '' }, { title: 'Status', render: (_, d) => stateOf(d) },
             { title: 'Length', align: 'right', render: (_, d) => (d.seconds ? clock(d.seconds) : '') }, { title: 'Date', render: (_, d) => formatDateTime(d.made_at) },
           ]} />
@@ -125,12 +125,12 @@ export function DictationPage() {
   const { id = '' } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const p = usePlayback(); const [ask, setAsk] = useState<'delete' | 'member' | null>(null); const [busy, setBusy] = useState(false); const key = ['dictation', id];
   const q = useQuery({ queryKey: key, queryFn: () => act<OneDictation>('get_dictation', { dictation_id: id }), refetchInterval: (x) => (x.state.data?.status === 'listening' ? 2500 : false) });
   const put = (d: OneDictation) => { client.setQueryData(key, d); void client.invalidateQueries({ queryKey: ['my-dictations'] }); }; const d = q.data; const back = { to: '/notes?tab=dictations', label: 'Dictations' };
-  if (q.error) return <Page><Head title="Dictation" back={back} /><Nothing title="The dictation could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Page>;
-  if (!d) return <Page><Head title="Dictation" back={back} /><Skeleton active /></Page>;
+  if (q.error) return <Page cards parts><Head title="Dictation" back={back} /><Nothing title="The dictation could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Page>;
+  if (!d) return <Page cards parts><Head title="Dictation" back={back} /><Skeleton active /></Page>;
   const used = d.draft?.status === 'approved'; const again = async () => { setBusy(true); try { put(await act<OneDictation>('retry_dictation', { dictation_id: id })); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   const words = d.words ?? []; const menu = [...(d.member && !d.visit_id && !used ? [{ key: 'member', label: 'Change member', icon: <Icon name="person" />, onClick: () => setAsk('member') }] : []), { key: 'delete', label: 'Delete dictation', icon: <Icon name="trash" />, danger: true, onClick: () => setAsk('delete') }];
   return (
-    <Page>
+    <Page cards parts>
       <Head title={d.name} tab="Dictation" back={back} status={d.simulated ? <Status tone="warn">Simulated transcript</Status> : undefined} about={<>{d.member && <><b>{d.member.name}</b> <MemberFacts id={d.member.id} /> </>}<span>{[formatDateTime(d.made_at), d.seconds && clock(d.seconds)].filter(Boolean).join(', ')}</span></>} actions={<MoreActions items={menu} />} />
       {d.status === 'listening' ? <Lead icon="sound" tone="here" title="Transcription in progress">You can leave this page.</Lead>
         : d.status === 'failed' ? <Lead icon="error" tone="bad" title="No transcript" actions={<Button type="primary" loading={busy} onClick={() => void again()}>Try again</Button>}>{d.problem ?? 'The audio could not be transcribed.'}</Lead>

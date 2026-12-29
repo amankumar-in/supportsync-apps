@@ -54,21 +54,21 @@ async function manyOpens(agencyId: string, userId: string): Promise<void> {
     `select avg(n)::float as usual from (select count(distinct (object, record_id)) as n from audit_log where agency_id = $1 and user_id = $2 and restricted and at >= ($3::date::timestamp at time zone $5) and at < ($4::date::timestamp at time zone $5) group by (at at time zone $5)::date) d`,
     [agencyId, userId, addDays(today, -DAYS), today, zone]);
   if (n.opened < (usual?.usual ?? 0) * s.signal_times) return;
-  await raise(agencyId, userId, 'restricted_opens', [{ name: 'Restricted records opened today', value: n.opened }, { name: 'Usual number in a day', value: Math.round((usual?.usual ?? 0) * 10) / 10 }]);
+  await raise(agencyId, userId, 'restricted_opens', [{ name: 'Restricted records opened that day', value: n.opened }, { name: 'Usual number in a day', value: Math.round((usual?.usual ?? 0) * 10) / 10 }]);
 }
 
 async function manyExported(agencyId: string, userId: string, whole: boolean): Promise<void> {
   const s = await settingsFor(agencyId); const zone = await zoneOf(agencyId);
   const [n] = await query<{ rows: number; files: number }>(`select coalesce(sum(rows), 0)::int as rows, count(*)::int as files from audit_log where agency_id = $1 and user_id = $2 and rows is not null and at >= ${SINCE}`, [agencyId, userId, dayIn(zone, now()), zone, 'bulk_export']);
   if (!whole && (!n || n.rows < s.signal_rows)) return;
-  await raise(agencyId, userId, 'bulk_export', [...(whole ? [{ name: 'Whole data file', value: 'Downloaded' }] : []), { name: 'Records exported today', value: n?.rows ?? 0 }, { name: 'Files today', value: (n?.files ?? 0) + (whole ? 1 : 0) }]);
+  await raise(agencyId, userId, 'bulk_export', [...(whole ? [{ name: 'Whole data file', value: 'Downloaded' }] : []), { name: 'Records exported that day', value: n?.rows ?? 0 }, { name: 'Files that day', value: (n?.files ?? 0) + (whole ? 1 : 0) }]);
 }
 
 /** Different medications typed for one member that met something restricted: by trying names, a person could find out what it is. */
 async function manyMatches(agencyId: string, userId: string): Promise<void> {
   const s = await settingsFor(agencyId); const zone = await zoneOf(agencyId);
   const [n] = await query<{ tried: number }>(`select count(*)::int as tried from restricted_match where agency_id = $1 and user_id = $2 and first_at >= ${SINCE} group by member_id order by 1 desc limit 1`, [agencyId, userId, dayIn(zone, now()), zone, 'restricted_matches']);
-  if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medication attempts for one member today', value: n.tried }]);
+  if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medication attempts for one member that day', value: n.tried }]);
 }
 
 /** Hours of the day in which each person opened records in the last weeks, worked out once a day per person. */
@@ -86,7 +86,8 @@ async function atOddHour(agencyId: string, userId: string): Promise<void> {
   // An hour beside a usual one is an early start or a late end.
   if ([hour - 1, hour, hour + 1].some((h) => known.hours!.has((h + 24) % 24))) return;
   const [n] = await query<{ opened: number }>(`select count(distinct (object, record_id))::int as opened from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and at >= ${SINCE}`, [agencyId, userId, day, zone, 'unusual_hours']);
-  await raise(agencyId, userId, 'unusual_hours', [{ name: 'Time', value: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at) }, { name: 'Records opened today', value: n?.opened ?? 0 }]);
+  const usual = [...known.hours].sort((a, b) => a - b); const clock = (h: number) => `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`;
+  await raise(agencyId, userId, 'unusual_hours', [{ name: 'Usually opens records', value: `${clock(usual[0]!)} to ${clock(usual[usual.length - 1]! + 1)}` }, { name: 'Time', value: new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at) }, { name: 'Records opened that day', value: n?.opened ?? 0 }]);
 }
 
 /** Somebody opened the record of a VIP, or their own as a member: the same email address, the same phone and last name, or their own sign-in to the member website (PLAT-137).

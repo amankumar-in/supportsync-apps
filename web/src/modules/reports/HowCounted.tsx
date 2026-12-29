@@ -5,33 +5,44 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { Facts, Nothing, Section, Status } from '../../ui/Page';
+import { Nothing, Section, Status } from '../../ui/Page';
 import type { ReportDefinition } from './api';
 
 interface Part { label: string; only: string[] }
+/** A count under another name than the records it is made from says both, or "1 Member" beside "Counts: Episodes" reads like two things. */
+const counted = (m: { label: string; what: string }) => (m.label !== m.what && m.label.toLowerCase().startsWith('member') && !m.what.startsWith('Member') ? `${m.what}. A member with two ${m.what.toLowerCase()} is counted twice.` : m.what);
+
 export interface Counted { id: string; label: string; what: string; only: string[]; top?: Part; out_of?: Part; metric?: { key: string; name: string; version: number; basis: string; basis_label: string; source: string | null; means: string; newer: boolean } }
 export interface HowCountedAnswer { records: string; only: string[]; logic: string | null; measures: Counted[]; period: string | null; left_out: string[]; readers: string }
 
 const list = (items: string[]) => (items.length === 1 ? items[0] : <ul className="rp-list">{items.map((x) => <li key={x}>{x}</li>)}</ul>);
 const part = (p: Part) => <>{p.label}{p.only.length > 0 && <small className="l-quiet l-block l-small">Only {p.only.join('; ')}</small>}</>;
 
+/** A heading over plain lines: a column of labels beside values reads like a query and squeezes the words. */
+const Said = ({ head, children }: { head: string; children: ReactNode }) => <div className="l-grid l-g8 ss-gap-bottom"><b>{head}</b><div>{children}</div></div>;
+
 /** The body, also on the page of a released copy. */
-export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
+export function HowCountedBody({ how, said }: { how: HowCountedAnswer; /** What it counts stands above already, in words. */ said?: boolean }) {
+  const one = how.measures.length === 1 ? how.measures[0]! : null; const only = [...new Set([...how.only, ...(one?.only ?? [])])];
+  const metric = one?.metric; const by = metric && `Defined by ${metric.basis_label}, version ${metric.version}.`;
   return (
     <>
-      <Facts items={[
-        ['Records', how.records], how.only.length > 0 && ['Only', list(how.only)], how.logic && ['Filters', how.logic === 'any' ? 'Match any' : `Combined as ${how.logic}`],
-        how.period && ['Period', `By ${how.period.toLowerCase()}`], ['Shown to reader', how.readers], how.left_out.length > 0 && ['Not counted', list(how.left_out)],
-      ]} />
-      {how.measures.map((m) => (
+      {one ? (!said && <Said head="What is counted">{counted(one)}</Said>) : <Said head="Looks at">{how.records}</Said>}
+      {only.length > (said ? 1 : 0) && <Said head="Only records where">{list(only)}</Said>}
+      {how.logic && <p>{how.logic === 'any' ? 'A record needs to match one of these.' : `These are combined as ${how.logic}.`}</p>}
+      {how.period && <Said head="Period">By {how.period.toLowerCase()}</Said>}
+      {how.left_out.length > 0 && <Said head="Not counted">{list(how.left_out)}</Said>}
+      {!one && how.measures.map((m) => (
         <Section key={m.id} title={m.label} extra={m.metric && <Status tone="none">{m.metric.basis_label}</Status>}>
           {m.metric && <p className="rp-means">{m.metric.means}</p>}
-          <Facts items={[
-            ...(m.top && m.out_of ? [['Counts', part(m.top)] as [string, ReactNode], ['Out of', part(m.out_of)] as [string, ReactNode]] : [['Counts', m.what] as [string, ReactNode]]),
-            m.only.length > 0 && ['Only', list(m.only)], m.metric?.source && ['Source', m.metric.source], m.metric && ['Version', m.metric.newer ? `${m.metric.version}, a newer one exists` : m.metric.version],
-          ]} />
+          <Said head="Counts">{m.top ? part(m.top) : m.what}</Said>
+          {m.out_of && <Said head="Out of">{part(m.out_of)}</Said>}
+          {m.only.length > 0 && <Said head="Only records where">{list(m.only)}</Said>}
+          {m.metric && <p className="l-quiet l-small">{m.metric.source ? `Source: ${m.metric.source}. ` : ''}Version {m.metric.version}{m.metric.newer ? ', a newer one exists' : ''}.</p>}
         </Section>
       ))}
+      {(metric?.source || by) && <p className="l-quiet l-small">{metric?.source && `Source: ${metric.source}. `}{by}</p>}
+      <p className="l-quiet l-small">{how.readers}.</p>
     </>
   );
 }
@@ -39,8 +50,8 @@ export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
 export function HowCounted({ open, onClose, reportId, definition, title }: { open: boolean; onClose: () => void; reportId?: string; definition?: ReportDefinition; title: string }) {
   const how = useQuery({ queryKey: ['reports', 'how-counted', reportId ?? definition], queryFn: () => api<HowCountedAnswer>('/api/reports/how-counted', { json: reportId ? { reportId } : { definition } }), enabled: open, retry: false });
   return (
-    <Drawer open={open} onClose={onClose} size={640} title="How this is counted" extra={<Link to="/reports?view=metrics">All definitions</Link>} destroyOnHidden>
-      <h3 className="rp-panel-name">{title}</h3>
+    <Drawer open={open} onClose={onClose} size={480} title="How this is counted" extra={<Link to="/reports?view=metrics">All definitions</Link>} destroyOnHidden>
+      {title && <h3 className="rp-panel-name">{title}</h3>}
       {how.isLoading ? <Skeleton active /> : how.data ? <HowCountedBody how={how.data} /> : <Nothing title="Could not load" action={<Button onClick={() => void how.refetch()}>Try again</Button>}>{(how.error as Error | null)?.message}</Nothing>}
     </Drawer>
   );

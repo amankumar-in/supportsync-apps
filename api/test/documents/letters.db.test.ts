@@ -70,4 +70,42 @@ describe.skipIf(!url)('letters from templates', () => {
     expect((await templates.generateLetter(ctx, letter.id, { text: long })).own_words).toBe(false);
     await expect(templates.generateLetter(ctx, consent.id, { text: long })).rejects.toThrow(/approved words stay/);
   });
+
+  it('asks somebody for the words when a step cannot make a letter, and goes on with the steps after it', async () => {
+    const { executeActions } = await import('../../src/modules/workflow/actions.js');
+    const m = await person('Gap', {}); const gapped = await make('document_template', { name: 'ZZTEST welcome', kind: 'letter', status: 'active', body: '## What happens next\n- \n' });
+    const source = { kind: 'automation' as const, key: 'zz', label: 'ZZTEST rule' };
+    const ran = await executeActions([{ type: 'generate_document', templateId: gapped.id as string }, { type: 'notify', to: { type: 'user', userId: ctx.user.id }, title: 'ZZTEST done' }],
+      { ctx, object: 'member', record: m, scope: { record: m }, options: {}, calendar: {} as never, timezone: ctx.agency.timezone, source } as never);
+    expect(ran.results[0]).toMatchObject({ status: 'skipped' }); expect(ran.results[0]!.detail).toContain('“What happens next” has nothing written'); expect(ran.results[1]!.status).not.toBe('failed'); expect(ran.failed).toBe(false);
+    const tasks = await db.query<any>(`select subject, assignee_id from o_task where agency_id = $1 and member_id = $2`, [ctx.agency.id, m.id]);
+    expect(tasks).toMatchObject([{ subject: 'Write and send “ZZTEST welcome”', assignee_id: ctx.user.id }]);
+    expect(await db.query(`select 1 from o_document where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, m.id])).toEqual([]);
+  });
+
+  it('writes what happens next from the case, and leaves it to a person only when nobody looks after the member', async () => {
+    await templates.ensureStarterLetters(ctx.agency.id);
+    const [welcome] = await db.query<any>(`select id from o_document_template where agency_id = $1 and name = 'Welcome letter'`, [ctx.agency.id]);
+    const alone = await person('Alone', {});
+    await expect(templates.generateLetter(ctx, welcome.id, { memberId: alone.id })).rejects.toThrow(/What happens next/);
+    const cared = await person('Cared', { care_manager_id: ctx.user.id });
+    const said = async (id: string) => (await db.query<any>(`select content from doc_text where document_id = $1`, [id]))[0].content as string;
+    const made = await templates.generateLetter(ctx, welcome.id, { memberId: cared.id });
+    expect(await said(made.document.id)).toContain('Ana Ortiz will call you to arrange your first visit.');
+    const calendar = await make('calendar', { name: 'ZZTEST Visits', type: 'team', agency_access: 'edit' });
+    await make('calendar_event', { kind: 'appointment', title: 'ZZTEST visit', calendar_id: calendar.id, member_id: cared.id, staff_id: ctx.user.id, start_at: new Date(Date.now() + 3 * 86_400_000).toISOString(), end_at: new Date(Date.now() + 3 * 86_400_000 + 3_600_000).toISOString(), status: 'scheduled' });
+    const booked = await templates.generateLetter(ctx, welcome.id, { memberId: cared.id });
+    expect(await said(booked.document.id)).toContain('Your first appointment with us is on ');
+  });
+
+  it('gives a starter letter nobody changed the newer words, and leaves a changed one alone', async () => {
+    const { LETTER_STARTERS } = await import('../../src/modules/documents/letter-starters.js');
+    const [w, m] = ['welcome', 'missed'].map((key) => LETTER_STARTERS.find((l) => l.key === key)!);
+    const body = async (name: string) => (await db.query<any>(`select body from o_document_template where agency_id = $1 and name = $2`, [ctx.agency.id, name]))[0].body as string;
+    await db.query(`update o_document_template set body = $3 where agency_id = $1 and name = $2`, [ctx.agency.id, w!.name, w!.was]);
+    await db.query(`update o_document_template set body = $3 where agency_id = $1 and name = $2`, [ctx.agency.id, m!.name, `${m!.was}\nOur own line.`]);
+    await templates.ensureStarterLetters(ctx.agency.id);
+    expect(await body(w!.name)).toBe(w!.body.trim());
+    expect(await body(m!.name)).toBe(`${m!.was}\nOur own line.`);
+  });
 });

@@ -8,7 +8,7 @@ import { download } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Side, Stages } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { Spark } from '../assistant/Panel';
@@ -17,6 +17,7 @@ import { act } from '../cards/data';
 import { errorText, fetchBytes, saveBytes } from '../documents/api';
 import { ProofFields, ProofLink, type ProofFile } from '../planforms/ProofFields';
 import { FiguredText, plainText, type Counts } from './Figured';
+import { Sheet } from './Frame';
 import { StateTag, type Rule, type State } from './Required';
 import '../../styles/ai.css';
 import '../../styles/required.css';
@@ -37,8 +38,8 @@ export function RequiredReportPage() {
   const { id = '' } = useParams(); const [params] = useSearchParams(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
   const q = useQuery({ queryKey: ['reports', 'required', id], queryFn: () => act<One>('get_required_report', { id }) }); const [step, setStep] = useState<Step | null>(params.get('preview') ? 'preview' : null); const saving = useRef(new Set<Promise<unknown>>());
   const d = q.data; const counts = useMemo<Counts>(() => Object.fromEntries((d?.figures?.rows ?? []).map((r) => [r.key, { label: r.label, now: r.now, before: r.before }])), [d?.figures]); const back = { to: '/reports?view=required', label: 'Required reports' };
-  if (q.error) return <Page><Head title="Required report" back={back} /><Nothing title="Could not load the report" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing></Page>;
-  if (!d) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (q.error) return <Page open className="rp-page"><Head title="Required report" back={back} /><Nothing title="Could not load the report" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing></Page>;
+  if (!d) return <Page open className="rp-page"><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   const settled = () => Promise.all([...saving.current]);
   const run = async (name: string, input: Record<string, unknown>, said: string) => { setBusy(true); try { await settled(); await act(name, { id, ...input }); void message.success(said); setStep(null); form.resetFields(); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   const track = (p: Promise<unknown>) => { saving.current.add(p); void p.finally(() => saving.current.delete(p)); };
@@ -46,12 +47,12 @@ export function RequiredReportPage() {
   const pdf = async () => { const f = await fetchBytes(`/api/documents/${d.copy_id}/content`); saveBytes(f.data, f.type, f.name); };
   const send = (v: { note?: string; sent_on?: string; how?: string; reference?: string; proof?: ProofFile }) => void (step === 'return' ? run('decide_required_report', { approve: false, note: v.note }, 'Report returned') : step === 'format' ? run('confirm_required_report_format', { note: v.note }, 'Format recorded') : run('record_required_report_sent', { sent_on: v.sent_on, how: v.how, reference: v.reference ?? null, proof_document_id: v.proof?.id ?? null }, 'Recorded as sent'));
   const asks = typeof step === 'string' && step in TITLE ? (step as keyof typeof TITLE) : null; const over = d.due < agencyToday() && d.status !== 'sent';
-  const todo = d.todo.length > 0 && <ul className="rq-todo">{d.todo.map((t) => <li key={t.key}><div>{t.text}{t.who && <span>{t.who}</span>}</div>{t.path ? <Link to={t.path}><Button size="small">Open</Button></Link> : d.can_edit && (t.key.startsWith('check:') ? null : t.step === 'write' ? <Button size="small" onClick={() => write(t.key.split(':')[1]!)}>Write report</Button> : <Button data-saves size="small" onClick={() => setStep('format')}>Record</Button>)}</li>)}</ul>;
+  const todo = d.todo.length > 0 && <ul className="rq-todo">{d.todo.map((t) => <li key={t.key}><div>{t.key.startsWith('section:') ? `Empty section: ${t.text.replace(/ is empty$/, '')}` : t.text}{t.who && <span>{t.who}</span>}</div>{t.path ? <Link to={t.path} className="rq-open">Open</Link> : d.can_edit && (t.key.startsWith('check:') ? null : t.step === 'write' ? <Button type="link" size="small" onClick={() => write(t.key.split(':')[1]!)}>Write</Button> : <Button type="link" data-saves size="small" onClick={() => setStep('format')}>Record</Button>)}</li>)}</ul>;
   return (
-    <Page>
+    <Page open className="rp-page">
       <Head title={nameOf(d)} status={<StateTag s={d.state} />} tab="Required report" back={back} about={`For ${d.report.goes_to}. Due ${formatDate(d.due)}${over ? ', overdue' : ''}${d.report.confirmed ? '' : '. The date is not confirmed'}.`} actions={<>
         <MoreActions items={[]}><Button onClick={() => void settled().then(() => q.refetch()).then(() => setStep('preview'))}>Preview</Button>{d.copy_id && <Button icon={<Icon name="download" />} onClick={() => void pdf().catch((x) => message.error(errorText(x)))}>Download PDF</Button>}{d.file && ['approved', 'sent'].includes(d.status) && <Button icon={<Icon name="download" />} onClick={() => void download(`/api/reports/required/${id}/file`, {}).catch((x) => message.error(errorText(x)))}>{d.file === 'csv' ? 'Download CSV file' : 'Download Excel file'}</Button>}{d.can_approve && <Button onClick={() => setStep('return')}>Return</Button>}</MoreActions>
-        {d.can_edit && <Button type="primary" loading={busy} onClick={() => void run('send_required_report_for_approval', {}, 'Sent for approval')}>Send for approval</Button>}{d.can_approve && <Button type="primary" onClick={() => setStep('approve')}>Approve</Button>}{d.can_send && <Button type="primary" onClick={() => setStep('sent')}>Record as sent</Button>}</>} />
+        {d.can_edit && !d.todo.some((t) => t.key.startsWith('section:')) && <Button type={d.todo.length ? 'default' : 'primary'} loading={busy} onClick={() => void run('send_required_report_for_approval', {}, 'Sent for approval')}>Send for approval</Button>}{d.can_approve && <Button type="primary" onClick={() => setStep('approve')}>Approve</Button>}{d.can_send && <Button type="primary" onClick={() => setStep('sent')}>Record as sent</Button>}</>} />
       <Notice of={[d.return_note && d.status === 'open' && { tone: 'warn', title: `Returned by ${d.decided_by ?? 'the approver'}`, why: d.return_note }]} />
       <Stages label="Steps of the report" at={AT[d.status]} items={[{ key: 'write', label: 'Prepare' }, { key: 'approve', label: 'Approve' }, { key: 'send', label: 'Send' }]} />
       <Columns side={<>
@@ -59,8 +60,8 @@ export function RequiredReportPage() {
         <Side title="About"><Facts items={[['Owner', d.report.owner ?? 'No owner'], d.report.edition && ['Guide and edition', d.report.edition], d.report.source && ['Source', d.report.source], d.asked_by && d.status !== 'open' && ['Prepared by', d.asked_by], d.decided_by && ['approved', 'sent'].includes(d.status) && ['Approved by', <>{d.decided_by}{d.decided_at && `, ${formatDateTime(d.decided_at)}`}</>],
           d.sent && ['Sent', <>{formatDate(d.sent.on)}{`, ${HOW.find((h) => h.value === d.sent!.how)?.label ?? 'other'}, by ${d.sent.by}`}</>], d.sent && ['Proof', <>{d.sent.proof} {d.sent.proof_id && <ProofLink id={d.sent.proof_id} label="File" />}</>]]} /></Side>
       </>}>
-        {phone && todo && <Section title="To finish">{todo}</Section>}
-        {d.figures && <Section title="Figures" extra={<span className="ai-note">From signed records, {formatDateTime(d.figures.at)}</span>}><Figures d={d} onOpen={(figure, label) => setStep({ figure, label })} /></Section>}
+        {phone && todo && <Sheet title="To finish">{todo}</Sheet>}
+        {d.figures && <Sheet title="Figures" extra={<span className="ai-note">From signed records, {formatDateTime(d.figures.at)}</span>}><Figures d={d} onOpen={(figure, label) => setStep({ figure, label })} /></Sheet>}
         {d.report.sections.map((s) => <Part key={s.key} id={d.id} name={s.label} section={s.key} fromFigures={s.ai === 'figures' && Boolean(d.figures)} saved={d.texts[s.key]} counts={counts} editable={d.can_edit} track={track} onSaved={() => void q.refetch()} />)}
       </Columns>
       <Modal open={step === 'approve'} title={`Approve ${nameOf(d)}?`} okText="Approve" confirmLoading={busy} onCancel={() => setStep(null)} onOk={() => void run('decide_required_report', { approve: true }, 'Report approved')}>The figures and the text no longer change after approval.</Modal>
@@ -89,10 +90,10 @@ function Part({ id, section, name, fromFigures, saved, counts, editable, track, 
   const run = async (how: How) => { const mine = how === 'write' ? text : words ?? ''; setBusy(how); window.clearTimeout(timer.current); try { const r = await act<{ text: string }>('write_report_section', { id, section, words: how === 'write' || words !== null ? plainText(mine, counts) : '', how, before: how === 'write' ? null : text }); if (how === 'write') setWords(mine); setText(r.text); setAi(true); store(r.text, true); } catch (e) { void message.error(e instanceof Error ? e.message : 'The AI could not write this.'); } finally { setBusy(null); } };
   const undo = () => { const t = words ?? ''; setText(t); setAi(false); setWords(null); store(t, false); }; const empty = !text.trim();
   return (
-    <div id={`rq-${section}`} className="rq-part"><Section title={name} extra={buttons && !ai ? <AiButton size="small" loading={busy === 'write'} disabled={empty && !fromFigures} hint={empty && !fromFigures ? 'Enter or dictate a few words first' : undefined} onClick={() => void run('write')}>Write with AI</AiButton> : null}>
+    <div id={`rq-${section}`} className="rq-part"><Sheet title={name} extra={buttons && !ai ? <AiButton size="small" loading={busy === 'write'} disabled={empty && !fromFigures} hint={empty && !fromFigures ? 'Enter or dictate a few words first' : undefined} onClick={() => void run('write')}>Write with AI</AiButton> : null}>
       <FiguredText value={text} counts={counts} label={name} readOnly={!editable} onChange={type} />
       {ai && editable && <div className="ai-write-line"><span className="ai-spark"><Spark /></span><span>Written with AI.{/\{\{/.test(text) ? ' Shaded numbers come from the table and change with it.' : ' Check it before you send it.'}</span>{buttons && <><Button type="link" size="small" loading={busy === 'again'} disabled={busy !== null} onClick={() => void run('again')}>Try again</Button><Button type="link" size="small" disabled={busy !== null} onClick={undo}>Undo</Button></>}</div>}
-    </Section></div>
+    </Sheet></div>
   );
 }
 
@@ -102,7 +103,7 @@ function FigureList({ id, figure, label, onClose }: { id: string; figure: string
 }
 
 function Preview({ d, counts, onClose }: { d: One; counts: Counts; onClose: () => void }) {
-  const { meta } = useMeta(); const print = () => { const w = window.open('', '_blank', 'width=860,height=1000'); const page = document.getElementById('rq-print'); if (!w || !page) return; w.document.title = d.report.name; const css = w.document.createElement('style'); css.textContent = 'body{font:14px/1.6 Inter,Arial,sans-serif;margin:48px;color:#111}h1{font-size:22px;margin:0}h2{font-size:16px;margin:24px 0 8px}p{white-space:pre-wrap}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #ccc;text-align:right}td:first-child,th:first-child{text-align:left}'; w.document.head.append(css); w.document.body.append(w.document.importNode(page, true)); w.focus(); w.print(); };
+  const { meta } = useMeta(); const print = () => { const w = window.open('', '_blank', 'width=860,height=1000'); const page = document.getElementById('rq-print'); if (!w || !page) return; w.document.title = d.report.name; const css = w.document.createElement('style'); css.textContent = 'body{font:14px/1.6 Inter,Arial,sans-serif;margin:48px;color:#111}h1{font-size:22px;margin:0}h2{font-size:16px;margin:24px 0 8px}p{white-space:pre-wrap}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #ccc;text-align:right}td:first-child,th:first-child{text-align:left}'; w.document.head.append(css); w.document.body.append(w.document.importNode(page, true)); w.focus(); w.print(); }; /* own: the print window is a blank document without the style sheet, so its ink and rules are written here */
   return (
     <Modal open width={860} title="Preview" onCancel={onClose} footer={[<Button key="c" onClick={onClose}>Close</Button>, <Button key="p" onClick={print}>Print</Button>]}>
       <article id="rq-print" className="rq-page"><h1>{d.report.name}</h1><p>{meta.agency.legal_name ?? meta.agency.name}{d.period ? ` · ${d.period}` : ''} · For {d.report.goes_to}{d.status === 'open' || d.status === 'in_review' ? ' · DRAFT' : ''}</p>{d.figures && <><h2>Figures</h2><Figures d={d} /></>}{d.report.sections.map((s) => <section key={s.key}><h2>{s.label}</h2><p>{plainText(d.texts[s.key]?.text ?? '', counts) || 'Empty'}</p></section>)}</article>

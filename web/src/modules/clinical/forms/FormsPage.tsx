@@ -2,7 +2,7 @@
 // repeating forms show across members. Precedent: REDCap's record status dashboard and Phreesia's intake queue.
 import { OneFormPage, Responses } from './ResponsesPage';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input, Segmented, Tabs } from 'antd';
+import { Button, Input } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { LeftOut } from '../../../platform/LeftOut';
@@ -10,11 +10,13 @@ import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
+import { PartsFrame } from '../../../platform/PartsFrame';
+import { Narrow, States } from '../../../platform/Views';
 import { Icon } from '../../../ui/Icon';
-import { Head, MoreActions, Page, Status, type Tone } from '../../../ui/Page';
+import { MoreActions, Nothing, Status, type Tone } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { languagesOf, useClinical, type FormRow } from '../api';
-import { LoadError, Loadable, MemberLink, NoDueDate } from '../shared';
+import { LoadError, Loadable, NoDueDate } from '../shared';
 import { Received, useReceived } from './Received';
 import { StartFormModal } from './StartForm';
 import '../../../styles/clinical.css';
@@ -61,34 +63,33 @@ function Forms() {
   const scheduled = library.filter((f) => f.rules?.schedule?.points?.length);
   const startable = (f: FormRow) => !blocked(f) && can('form_response.create');
   return (
-    <Page>
-      <Head title="Assessments" tab="Assessments" actions={<>
+    <PartsFrame title="Assessments" actions={<>
         <MoreActions items={[
-          ...(can('form_definition.view') ? [{ key: 'manage', label: 'Forms', onClick: () => navigate('/setup/forms') }] : []),
-        ]}>{can('forms.assign') && <Button onClick={() => setStart({ who: 'member' })}>Assign forms</Button>}</MoreActions>
-        {can('form_response.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStart({})}>Start form</Button>}
-      </>} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'due' ? {} : { tab: key }, { replace: true })} items={[
-        { key: 'due', label: `Due (${owedRows.length})` },
-        ...(can('form_assignment.view') ? [{ key: 'assigned', label: `Assigned (${asked.data?.assignments.length ?? 0})` }] : []),
-        ...(received.data?.used || tab === 'received' ? [{ key: 'received', label: `From website (${received.data?.waiting ?? 0})` }] : []),
-        ...(scheduled.length ? [{ key: 'points', label: 'Time points' }] : []),
-        { key: 'forms', label: 'Forms' },
-        { key: 'responses', label: 'Responses' },
-      ]} />
+          ...(can('forms.assign') ? [{ key: 'assign', label: 'Assign forms', onClick: () => setStart({ who: 'member' as const }) }] : []),
+          ...(can('form_definition.view') ? [{ key: 'manage', label: 'Forms and note templates', onClick: () => navigate('/setup/forms') }] : []),
+        ]} />
+        {can('form_response.create') && <Button type="primary" onClick={() => setStart({})}>Start form</Button>}
+      </>}
+      between={<States value={tab} go={(key) => setParams(key === 'due' ? {} : { tab: key }, { replace: true })} options={[
+        { value: 'due', label: 'Due', count: owedRows.length },
+        can('form_assignment.view') && { value: 'assigned', label: 'Assigned', count: asked.data?.assignments.length },
+        (received.data?.used || tab === 'received') && { value: 'received', label: 'From website', count: received.data?.waiting },
+        scheduled.length > 0 && { value: 'points', label: 'Time points' },
+        { value: 'forms', label: 'Forms' },
+        { value: 'responses', label: 'Responses' },
+      ]} />}>
       {tab === 'responses' && <Responses />}
       {tab === 'due' && (
         <>
-          <div className="clb-filters"><Segmented aria-label="Member filter" value={mine ? 'mine' : 'all'} onChange={(v) => { setChose(true); setMine(v === 'mine'); }} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
+          <div className="ss-list-toolbar"><Narrow label="Whose members" value={mine ? 'mine' : 'all'} onChange={(v) => { setChose(true); setMine(v === 'mine'); }} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'Everyone’s members' }]} /></div>
           <LeftOut />
           {due.error ?? owed.error ? <LoadError error={due.error ?? owed.error} onRetry={() => { void due.refetch(); void owed.refetch(); }} /> : (
-            <DataTable<DueRow> rowKey="key" loading={due.isLoading || owed.isLoading} dataSource={owedRows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No assessments due' }} cards={['Due', 'Assessment']}
+            <DataTable<DueRow> className="pg-rows" when={(r) => (r.overdue ? <Status tone="bad">Overdue</Status> : r.due ? formatDate(r.due) : 'No due date')} rowKey="key" loading={due.isLoading || owed.isLoading} dataSource={owedRows} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="check" title="No assessments due" /> }} cards={['Assessment', 'Due']}
               opens={{ to: (r) => r.to, run: (r) => (r.to ? void navigate(r.to) : r.start && setStart(r.start)), when: (r) => Boolean(r.to) || can('form_response.create') }}
               columns={[
-                { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.memberId} name={r.member} /> },
+                { title: 'Member', key: 'm', render: (_, r) => <strong>{r.member}</strong> },
                 { title: 'Assessment', key: 'k', render: (_, r) => r.what },
-                { title: 'Due', key: 'd', render: (_, r) => (r.due ? <div>{formatDate(r.due)} {r.overdue && <Status tone="bad">Overdue</Status>}{r.source && <div><small>{r.source}</small></div>}</div> : <Status tone="warn">No due date</Status>) },
-                { title: 'Reason for no due date', key: 'y', render: (_, r) => (r.undated ? <NoDueDate item={r.undated} bare /> : '') },
+                { title: 'Due', key: 'd', render: (_, r) => (r.due ? <div>{formatDate(r.due)} {r.overdue && <Status tone="bad">Overdue</Status>}{r.source && <div><small>{r.source}</small></div>}</div> : <div><Status tone="warn">No due date</Status>{r.undated && <div className="l-small"><NoDueDate item={r.undated} bare /></div>}</div>) },
                 { title: 'Owner', key: 'o', render: (_, r) => (r.owner ? personName(r.owner) : 'Unassigned') },
               ]} />
           )}
@@ -97,12 +98,12 @@ function Forms() {
       {tab === 'assigned' && (
         <Loadable query={asked}>
           {(d) => (
-            <DataTable<Asked> opens={{ to: (r) => `/o/member/${r.member_id}?tab=chart-assessments` }} rowKey="id" dataSource={d.assignments} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms waiting' }} cards={['Due', 'Name']}
+            <DataTable<Asked> className="pg-rows" when={(r) => (r.due_date ? formatDate(r.due_date) : 'No due date')} opens={{ to: (r) => `/o/member/${r.member_id}?tab=chart-assessments` }} rowKey="id" dataSource={d.assignments} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="check" title="No forms waiting" /> }} cards={['Member', 'Due']}
               columns={[
-                { title: 'Member', key: 'm', render: (_, r) => <b>{r.member}</b> },
-                { title: 'Name', dataIndex: 'name' },
-                { title: 'Due', key: 'd', render: (_, r) => (r.due_date ? <>{formatDate(r.due_date)} {r.due_date < (due.data?.today ?? '') && <Status tone="bad">Overdue</Status>}</> : '') },
-                { title: 'Sent by', dataIndex: 'sent_how' },
+                { title: 'Form', key: 'n', render: (_, r) => <b>{r.name}</b> },
+                { title: 'Member', dataIndex: 'member' },
+                { title: 'Due', key: 'd', render: (_, r) => (r.due_date ? <>{formatDate(r.due_date)} {r.due_date < (due.data?.today ?? '') && <Status tone="bad">Overdue</Status>}</> : <span className="l-quiet">No due date</span>) },
+                { title: 'Sent as', dataIndex: 'sent_how' },
               ]} />
           )}
         </Loadable>
@@ -111,12 +112,12 @@ function Forms() {
       {tab === 'points' && scheduled.map((f) => <Grid key={f.id} form={f} />)}
       {tab === 'forms' && (
         <>
-          <div className="clb-filters"><Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="ss-list-toolbar"><Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Search forms" aria-label="Search forms" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <Loadable query={forms}>
             {() => (
-              <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms?tab=responses&form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={[]}
+              <DataTable<Scheduled> className="pg-rows" opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms?tab=responses&form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={[]}
                 columns={[
-                  { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{blocked(f) && <div className="rs-why l-warn l-small"><Icon name="lock" />{blocked(f)}. An administrator confirms it before the form can be started.</div>}{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}</> },
+                  { title: phone ? '' : 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}{blocked(f) && <div className="rs-why l-quiet l-small"><Icon name="lock" />{phone ? `Locked: ${blocked(f)!.toLowerCase()}` : `${blocked(f)}. An administrator confirms it before the form can be started.`}</div>}</> },
                   ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: Scheduled) => categoryOf(f) }, { title: 'Languages', key: 'lang', render: (_: unknown, f: Scheduled) => languagesOf(f) }]),
                   { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[{ key: 'r', label: 'Responses', onClick: () => navigate(`/forms?tab=responses&form=${f.id}`) }]} /> },
                 ]} />
@@ -125,7 +126,7 @@ function Forms() {
         </>
       )}
       {start && <StartFormModal open who={start.who} formId={start.formId} memberId={start.memberId} memberName={start.memberName} episodeId={start.episodeId} onClose={() => { setStart(null); void asked.refetch(); }} />}
-    </Page>
+    </PartsFrame>
   );
 }
 

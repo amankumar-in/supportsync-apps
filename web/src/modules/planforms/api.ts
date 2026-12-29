@@ -1,13 +1,14 @@
 // Plan forms: the health plan's own fillable forms, completed on the plan's PDF.
 import { api } from '../../lib/api';
+import { act } from '../../lib/act';
 import type { Tone } from '../../ui/Page';
 
 export interface Fix { label: string; path: string }
 export interface ControlState {
-  key: string; name: string; on?: string; page: number; type: 'text' | 'check' | 'signature'; x: number; y: number; w: number; h: number; label: string; asks?: string; /** The heading it stands under on the form. */ section?: string; /** A box for one date, and how the form writes it. */ date?: 'MM/DD/YYYY' | 'MM/DD/YY' | 'DD/MM/YY'; /** That day has already been. */ past?: true; /** The question that several separate boxes answer together: only one may be ticked. */ one?: string;
+  key: string; name: string; on?: string; page: number; type: 'text' | 'check' | 'signature'; x: number; y: number; w: number; h: number; label: string; asks?: string; /** The heading it stands under on the form. */ section?: string; /** A box for one date, and how the form writes it. */ date?: 'MM/DD/YYYY' | 'MM/DD/YY' | 'DD/MM/YY'; /** That day has already been. */ past?: true; /** The question that several separate boxes answer together: only one may be ticked. */ one?: string; /** Says only that a question was asked, or who answered it (AR: the authorized representative): the name of the box with the answer, and the question. */ asked?: { answer: string; question: string; who: string | null };
   mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; options?: string[]; required: boolean; /** Added by the plan to the state's standard. */ extra?: true; attests?: string; why?: string; fix?: Fix; from?: string;
 }
-export interface FormSuggestion { id: string; control: string; page: number; label: string; value: string; now: string | null; from: string; take: boolean; fix?: Fix }
+export interface FormSuggestion { id: string; control: string; page: number; label: string; value: string; now: string | null; from: string; take: boolean; fix?: Fix; /** What in the assessment gave it, where that says more than the value. */ why?: string; /** A box to tick, not words. */ check?: boolean }
 export interface Todo { control: string; page: number; label: string; message: string; fix?: Fix; kind: 'conflict' | 'record' | 'entry' | 'print'; fact?: string }
 export interface VersionRow { id: string; number: string; formId: string; title: string; version: number; status: string; finalizedAt: string | null; sentAt: string | null; acknowledgeBy: string | null; acknowledgedAt: string | null; finalKind?: 'signed' | 'attested' | null }
 export interface PlanFormView {
@@ -18,8 +19,8 @@ export interface PlanFormView {
   form: { id: string; title: string; number: string; language: string; pages: number; purpose: string; channel: string; kind: string; hasSignature: boolean; url: string; consent: { tied: string[] } | null };
   plan: { name: string; accepted: boolean; acceptanceNote: string; retrieved: string; ackDays: number | null };
   member: { id: string; name: string; number: string } | null; referral: { id: string; number: string } | null; episode: { id: string; number: string } | null;
-  identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null;
-  /** Who the form names beside the member, or why nobody. */ named: { name: string | null; why: string | null } | null; controls: ControlState[]; progress: Array<{ page: number; questions: number; answered: number; first: string | null }>; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
+  identity: { ok: boolean; why: string; fix?: Fix }; refusal: string | null; /** It holds what a young person said in private: no parent or helper gets it. */ closed: boolean;
+  /** Who the form names beside the member, or why nobody. */ named: { name: string | null; why: string | null; fix?: { label: string; path: string } } | null; controls: ControlState[]; progress: Array<{ page: number; questions: number; answered: number; first: string | null }>; todo: Todo[]; limits: Record<string, { maxLength?: number; multiline?: boolean }>; attested: Record<string, { by: string; name: string; at: string }>;
   final: { documentId: string; sha256: string; at: string; by: string | null; signedHow: string | null; statement: string | null; kind: 'signed' | 'attested' | null; signer: string | null; credential: string | null; signedAt: string | null } | null;
   sent: { at: string; by: string | null; via: string; reference: string | null; acknowledgeBy: string | null; late: boolean } | null;
   acknowledged: { at: string; by: string | null; reference: string | null } | null;
@@ -33,7 +34,9 @@ export interface PlanFormView {
   /** Where each filled box stood on when the form was finished. */ basis: Array<{ box: string; page: number; label: string; type: 'payer' | 'checked' | 'person' | 'record'; source: string; by: string | null; on: string | null }> | null;
   signing: { requestId: string; status: string; documentId: string | null; documentName: string | null; signers: string | null; signedOn: string | null; current: boolean } | null;
   memberLanguage: string | null;
+  /** The signed assessment that the form was filled from, with what still waits for a person's answer. */ behind: { id: string; on: string | null; by: string | null; filled: number; /** It changed after that. */ changed: boolean; open: OpenBox[] } | null; /** A signed assessment that this draft was not filled from yet. */ ready: { id: string; on: string | null } | null;
 }
+export interface OpenBox { key: string; boxes: string[]; ask: string; /** What the assessment says. */ said: string | null; why: string | null; /** Some of its lines were answered. */ part?: true; /** The same answer on the member's line and on the representative's, until a person says who gave it. */ lines?: Record<'member' | 'rep', { text: Record<string, string>; checks: Record<string, string> }>; control: string; page: number }
 export interface FormOption {
   plan: string; statewide: boolean; set: string; url: string; blankKept: boolean; id: string; title: string; number: string; language: string; kind: string; phase: number; purpose: string; channel: string; pages: number; hasSignature: boolean;
   hash: string; mapVersion: number; requirement: 'required' | 'optional' | 'conditional' | null; requirementSource: string | null; rule: string | null; ruleProposed: boolean; ruleNote: string | null; due: string | null; dueWords: string | null; refusal: string | null; edition: 'current' | 'changed'; versions: VersionRow[];
@@ -56,6 +59,7 @@ export const getStatement = () => api<{ statement: string }>('/api/plan-forms/st
 export interface ConsentInput { signedOn: string; signers: string[]; signerName: string; signerRelationship?: string | null; legalRepAuthority?: boolean; byHand?: Record<string, string> }
 export const finalizeForm = (id: string, body: { statement: boolean; signedDocumentId?: string | null; signedHow?: string | null; signerName?: string | null; signerCredential?: string | null; signedOn?: string | null; acceptMissing?: boolean; consent?: ConsentInput | null }) => api<PlanFormView>(`/api/plan-forms/${id}/finalize`, { json: body });
 export const startSigning = (id: string) => api<{ requestId: string }>(`/api/plan-forms/${id}/signing`, { json: {} });
+export const fillFromAssessment = (id: string) => act<{ filled: number; changed: number; kept: number; form: PlanFormView }>('fill_plan_form_from_assessment', { form_id: id });
 export const bringInCarePlan = (id: string) => api<{ placed: number; kept: number; left: Array<{ goal: string; why: string }>; plan: { id: string; number: string } | null; form: PlanFormView }>(`/api/plan-forms/${id}/bring-in-care-plan`, { json: {} });
 export const requestFormReview = (id: string, reviewerId?: string | null, unansweredReason?: string | null) => api<PlanFormView>(`/api/plan-forms/${id}/review/request`, { json: { reviewerId: reviewerId ?? null, unansweredReason: unansweredReason ?? null } });
 export const withdrawFormReview = (id: string) => api<PlanFormView>(`/api/plan-forms/${id}/review/withdraw`, { json: {} });

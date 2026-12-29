@@ -102,25 +102,25 @@ function Log({ userId, overview, self }: { userId: string; overview: Overview | 
               <Button aria-label="Next week" icon={<Icon name="right" />} disabled={week >= weekStart(today)} onClick={() => setWeek(addDays(week, 7))} />
               {state && <Status tone={toneOf(STATUS_COLOR[state])}>{pick('wf_hours_status', state)}</Status>}
               <span className="wf-spacer" />
-              <Dropdown trigger={['click']} menu={{ items: [{ key: 'pdf', label: 'PDF' }, { key: 'csv', label: 'CSV' }], onClick: ({ key }) => void act.download(`/api/workforce/supervision/hours/${userId}/file?format=${key}`) }}><Button icon={<Icon name="download" />}>Export</Button></Dropdown>
-              {canAdd && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add hours</Button>}
+              {all.length > 0 && <Dropdown trigger={['click']} menu={{ items: [{ key: 'pdf', label: 'PDF' }, { key: 'csv', label: 'CSV' }], onClick: ({ key }) => void act.download(`/api/workforce/supervision/hours/${userId}/file?format=${key}`) }}><Button icon={<Icon name="download" />}>Export</Button></Dropdown>}
+              {canAdd && <Button type={inWeek.length ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add hours</Button>}
               {canAdd && open.length > 0 && <Button type="primary" onClick={() => void act.save(() => api('/api/workforce/supervision/hours/submit', { json: { week } }), 'Week submitted for approval').then((ok) => ok && refresh())}>Submit week</Button>}
             </div>
-            <Facts items={[
+            {(inWeek.length > 0 || maximum !== null || minimum !== null || card) && <Facts items={[
               ['Total hours', maximum === null ? sum(weekCounted) : `${sum(weekCounted)}, maximum ${maximum}`],
               ['Supervision hours', minimum === null ? supervised(weekCounted) : `${supervised(weekCounted)}, minimum ${minimum}`],
               ...categories.map((c): [string, number] => [pick('wf_hours_category', c), sum(weekCounted.filter((e) => (e.category ?? 'other') === c))]),
               card && ['Approved to date', card.required_total_hours ? `${card.approved_total} of ${card.required_total_hours}` : card.approved_total],
-            ]} />
+            ]} />}
             {(minimum !== null || maximum !== null) && <p className="l-quiet l-small l-m0">Informational. Confirm with your supervisor and the Board’s rules.</p>}
             <DataTable<Entry> opens={{ run: (e) => (editable(e) ? edit(e) : setVersions(e)), when: (e) => editable(e) || Boolean(e.corrects_id) }} rowKey="id" size="middle" columns={columns} dataSource={inWeek} pagination={false} locale={{ emptyText: 'No hours this week' }} cards={['Category', 'Hours', 'Status']} scroll={{ x: 'max-content' }} />
-            <Section title="All weeks">
+            {weeks.length > 0 && <Section title="All weeks">
               <DataTable opens={{ run: (w) => setWeek(w.week) }} size="middle" rowKey="week" dataSource={weeks} pagination={weeks.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No hours' }} cards={[]} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Week', key: 'w', render: (_, w) => weekLabel(w.week) }, { title: 'Total hours', dataIndex: 'total', align: 'right' }, { title: 'Supervision hours', dataIndex: 'supervision', align: 'right' },
                   { title: 'Status', key: 's', render: (_, w) => <Status tone={toneOf(STATUS_COLOR[w.status])}>{pick('wf_hours_status', w.status)}</Status> },
                 ]} />
-            </Section>
+            </Section>}
             <RecordForm object="supervision_hours" open={adding || Boolean(editing)} record={editing ?? undefined} defaults={{ user_id: userId, date: weekStart(today) === week ? today : week }} onClose={() => { setAdding(false); setEditing(null); }} onSaved={refresh} title={editing ? 'Edit hours' : 'Add hours'} />
             {correcting && <Correct entry={correcting} waits={self} onClose={() => setCorrecting(null)} onDone={refresh} />}
             <Modal open={Boolean(versions)} title="Versions" footer={<Button onClick={() => setVersions(null)}>Close</Button>} onCancel={() => setVersions(null)}>

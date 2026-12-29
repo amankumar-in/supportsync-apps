@@ -9,14 +9,14 @@ import { withRestricted } from '../../lib/restricted';
 import {
   CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Avatar, Button, Checkbox, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { count, formatPhone, initials, zoned } from '../../lib/format';
+import { count, formatPhone, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
-import { Back, Notice } from '../../ui/Page';
+import { Back, Nothing, Notice } from '../../ui/Page';
 import { crisisLine } from '../crisis/CrisisMark';
 import { RecordForm } from '../../platform/RecordForm';
 import { MemberFacts } from '../members/Head';
@@ -27,6 +27,7 @@ import { API_URL } from '../../config';
 import { activeAgency } from '../../lib/api';
 import { ForwardPanel, MessageFiles, SecureLine } from './MessageParts';
 import { RichText } from './rich';
+import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
 import { DetailsBody, DetailsDrawer } from './Details';
 import { CallDialog } from './CallDialog';
@@ -71,7 +72,7 @@ const names = (list: Array<{ name?: string | null; address?: string | null }>) =
 
 /** What the check of an incoming message found (api modules/crisis/words.ts). */
 const DANGER_WORDS: Record<string, string> = { overdose: 'Possible overdose', emergency: 'Possible emergency', self: 'Possible suicide risk', abuse: 'Possible abuse', others: 'Possible danger to someone else' };
-function MessageItem({ m, fix, mine, onAction, canEdit, canFile, others, last, onChanged }: { m: Message; /** Where the reason that stopped it is put right. */ fix: { label: string; to: string } | null; mine: boolean; onAction: (action: ItemAction, m: Message) => void; canEdit: boolean; canFile: boolean; /** Reply all has somebody to reach. */ others: boolean; last: boolean; onChanged: () => void }) {
+function MessageItem({ m, usual, fix, mine, onAction, canEdit, canFile, others, last, onChanged }: { m: Message; /** The way this conversation usually goes, said once in its head. */ usual: string | null; /** Where the reason that stopped it is put right. */ fix: { label: string; to: string } | null; mine: boolean; onAction: (action: ItemAction, m: Message) => void; canEdit: boolean; canFile: boolean; /** Reply all has somebody to reach. */ others: boolean; last: boolean; onChanged: () => void }) {
   const [quoted, setQuoted] = useState(false);
   if (m.channel === 'event') return <li className="msg-event"><span>{m.body}</span> <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time></li>;
   const status = MESSAGE_STATUS[m.status];
@@ -83,11 +84,11 @@ function MessageItem({ m, fix, mine, onAction, canEdit, canFile, others, last, o
   const kind = m.channel === 'note' ? 'note' : m.direction === 'in' ? 'in' : 'out';
   return (
     <li className={`msg-item msg-item-${kind} ${m.status === 'blocked' || m.status === 'failed' ? 'msg-item-stopped' : ''}`}>
-      {kind !== 'out' && <Avatar size="small" className="msg-avatar">{initials(m.author_name ?? '?')}</Avatar>}
+      {kind !== 'out' && <Face name={m.author_name ?? '?'} />}
       <div className="msg-bubble-wrap">
         <div className="msg-meta">
           <span className="l-quiet l-strong">{kind === 'note' ? `Note by ${m.author_name ?? 'staff'}` : mine ? 'You' : m.author_name ?? 'Unknown'}</span>
-          <span className="msg-meta-channel">{channelIcon(m.channel)} {CHANNEL_LABELS[m.channel]}{m.direction === 'out' && m.to_address ? ` to ${m.channel === 'sms' || m.channel === 'call' ? formatPhone(m.to_address) : m.to_address}` : ''}</span>
+          {m.channel !== 'note' && (m.channel !== usual || m.to_address) && <span className="msg-meta-channel">{channelIcon(m.channel)} {CHANNEL_LABELS[m.channel]}{m.direction === 'out' && m.to_address ? ` to ${m.channel === 'sms' || m.channel === 'call' ? formatPhone(m.to_address) : m.to_address}` : ''}</span>}
           <time dateTime={m.created_at} title={`${fullWhen(m.created_at)}${m.direction === 'in' && m.staff_opened_at ? `. Opened ${fullWhen(m.staff_opened_at)}` : ''}`}>{zoned(m.created_at).format('h:mm A')}</time>
         </div>
         {(m.cc?.length || m.bcc?.length) ? <div className="msg-meta">{m.cc?.some((c) => c.to) ? <span>Also to {names(m.cc.filter((c) => c.to))}</span> : null}{m.cc?.some((c) => !c.to) ? <span>Cc {names(m.cc.filter((c) => !c.to))}</span> : null}{m.bcc?.length ? <span>Bcc {names(m.bcc)}</span> : null}</div> : null}
@@ -105,7 +106,7 @@ function MessageItem({ m, fix, mine, onAction, canEdit, canFile, others, last, o
         {m.direction === 'out' && outsideChannel && m.outside_body && m.body && m.outside_body !== m.body && !m.outside_body.includes(m.body) ? <div className="msg-inner-note">Written by staff (not sent): “{m.body}”</div> : null}
         <div className="msg-foot">
           {called?.logged_by && m.direction === 'in' ? <span className="msg-quiet">Logged by {called.logged_by}</span> : null}
-          {m.direction === 'out' && status && written ? <Tag color={status.color} variant="filled">{status.label}{m.status === 'scheduled' && m.scheduled_at ? ` until ${zoned(m.scheduled_at).format('ddd h:mm A')}` : ''}</Tag> : null}
+          {m.direction === 'out' && status && written && !read ? <Tag color={status.color} variant="filled">{status.label}{m.status === 'scheduled' && m.scheduled_at ? ` until ${zoned(m.scheduled_at).format('ddd h:mm A')}` : ''}</Tag> : null}
           {simulated ? <Tooltip title="Not connected. Nothing was sent."><Tag color="warning" variant="filled">Simulated</Tag></Tooltip> : null}
           {m.urgent_reason ? <Tooltip title={`Reason: ${m.urgent_reason}`}><Tag color="orange" variant="filled">Urgent, sent in quiet hours</Tag></Tooltip> : null}
           {m.meta?.shared_phone === true ? <Tooltip title="This number is also on other records"><Tag variant="filled">Shared phone</Tag></Tooltip> : null}
@@ -205,6 +206,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
 
   const t = detail.thread; const lastEmail = detail.messages.findLast((m) => m.channel === 'email' && m.direction === 'in')?.id;
   const lastIn = detail.messages.findLast((m) => m.direction === 'in' && m.body.trim())?.body;
+  const ways = new Set(detail.messages.filter((m) => !['note', 'event'].includes(m.channel)).map((m) => m.channel as string)); const usual = ways.size === 1 ? [...ways][0]! : null;
   const replying = others.filter((o) => o.state === 'replying');
   const viewing = others.filter((o) => o.state === 'viewing');
   const move = async (m: Message, to: string | null) => { try { const r = await act<{ sendAt: string | null; why: string | null }>('reschedule_message', { message_id: m.id, send_at: to }); if (r.why && r.sendAt) message.info(`${r.why} It goes at ${zoned(r.sendAt).format('h:mm A [on] ddd, MMM D')}.`, 8); else message.success(to ? 'Send time changed' : 'Sending'); await changed(); } catch (e) { message.error(errorText(e)); } };
@@ -272,6 +274,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     <section className={`msg-conversation ${embedded ? 'msg-conversation-embedded' : ''}`} aria-label={`Conversation: ${t.subject}`}>
       <header className="msg-conv-head">
         {onBack && <Back label="Messages" onBack={onBack} />}
+        <span className="msg-conv-face"><Face name={detail.person?.name ?? detail.about_member ?? t.external_address ?? '?'} size="head" /></span>
         <div className="msg-conv-title">
           <div className="msg-conv-who">
             {detail.person ? <Link to={recordPath(detail.person.object, detail.person.id)}>{detail.person.name}</Link> : !t.external_address && t.member_id ? <span>Staff discussion about <Link to={recordPath('member', t.member_id)}>{detail.about_member ?? 'a member'}</Link><MemberFacts id={t.member_id} /></span> : <span>{t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'No contact'}</span>}
@@ -280,7 +283,8 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           </div>
           <Typography.Title level={5} className={t.subject.startsWith('Conversation with ') ? 'msg-conv-subject is-default' : 'msg-conv-subject'} editable={canEdit ? { onChange: (v) => { if (v.trim() && v !== t.subject) void patch({ subject: v }); }, tooltip: 'Rename' } : false}>{t.subject}</Typography.Title>
           <div className="msg-conv-sub">
-            <Tag color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'} variant="filled">{STATUS_LABELS[t.status]}</Tag>
+            {usual && usual !== 'secure' && <span className="msg-conv-way">{channelIcon(usual)} {CHANNEL_LABELS[usual]}</span>}
+            {t.status !== 'open' && <Tag color={t.status === 'pending' ? 'gold' : 'default'} variant="filled">{STATUS_LABELS[t.status]}</Tag>}
             {t.priority === 'urgent' || t.priority === 'high' ? <Tag color={t.priority === 'urgent' ? 'red' : 'orange'} variant="filled">{t.priority === 'urgent' ? 'Urgent' : 'High'}</Tag> : null}
             {t.sensitive ? <Tag color="red" variant="filled">Sensitive</Tag> : null}
             {detail.sensitive_because ? <Typography.Text type="secondary">{detail.sensitive_because}</Typography.Text> : null}
@@ -313,12 +317,12 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         </div>
       )}
       <div className="msg-scroll" ref={scroller} tabIndex={0} aria-label="Messages">
-        {detail.messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
+        {detail.messages.length === 0 ? <Nothing title="No messages yet" sign="inbox" /> : (
           <ol className="l-list l-grid l-g10">
             {!whole && detail.messages.length > FOLD + 4 && <li className="msg-earlier"><Button size="small" onClick={() => setWhole(true)}>Show {detail.messages.length - FOLD} earlier</Button></li>}
             {grouped.map((g) => (
               <li key={g.day} className="msg-day"><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div>
-                <ol className="l-list l-grid l-g10">{g.items.map((m) => <MessageItem key={m.id} m={m} fix={fixFor(m)} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
+                <ol className="l-list l-grid l-g10">{g.items.map((m) => <MessageItem key={m.id} m={m} usual={usual} fix={fixFor(m)} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
               </li>
             ))}
           </ol>

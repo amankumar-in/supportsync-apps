@@ -13,13 +13,14 @@ import { Facts, Notice, Nothing, Section } from '../../ui/Page';
 import { count, errorText, FormDialog, FormError, Loaded, ReasonField, required } from '../billing/shared';
 import { act } from '../cards/data';
 import { decideRow, useExchangeRefresh, useReview } from './data';
-import { nameOf, paths, Problems } from './shared';
+import { issueOf, nameOf, paths, Problems, SharedIssues, sharedIssues } from './shared';
 import type { Options, ReviewQueue, ReviewRow } from './types';
 
 /** Values are wrong: the first one by name, and how many more. Otherwise why the person is not clear. */
-const why = (r: ReviewRow) => {
-  const wrong = r.problems.filter((p) => p.level === 'error'); const first = r.match_status === 'invalid' || r.fits ? wrong[0] : r.match_reason ? undefined : r.problems[0];
-  return first ? { text: `${first.label && first.label !== first.message ? `${first.label}: ` : ''}${first.message}`, more: Math.max(0, wrong.length - 1) } : { text: r.match_reason ?? '', more: 0 };
+const why = (r: ReviewRow, same?: Set<string>) => {
+  const wrong = r.problems.filter((p) => p.level === 'error' && !same?.has(issueOf(p))); const values = r.match_status === 'invalid' || r.fits; const first = values ? wrong[0] : r.match_reason ? undefined : r.problems[0];
+  if (values && !first && same?.size) return { text: '', more: 0 };
+  return first ? { text: `${issueOf(first)}`, more: Math.max(0, wrong.length - 1) } : { text: r.match_reason ?? '', more: 0 };
 };
 /** Rows whose person is clear: only values are wrong, and the row can be taken in without them. */
 const canTake = (r: ReviewRow) => Boolean(r.fits);
@@ -27,21 +28,22 @@ const canTake = (r: ReviewRow) => Boolean(r.fits);
 export function ReviewList({ options, fileId }: { options: Options; fileId?: string }) {
   const { meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useExchangeRefresh(); const query = useReview(); const [owner, setOwner] = useState<'all' | 'mine' | 'none'>('all'); const [picked, setPicked] = useState<string[]>([]); const [assigning, setAssigning] = useState(false); const [openId, setOpenId] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   return <Loaded query={query} rows={6} title="Could not load the rows">{(queue) => {
-    const all = queue.rows.filter((r) => !fileId || r.file_id === fileId); const rows = all.filter((r) => owner === 'all' || (owner === 'mine' ? r.owner_id === meta.user.id : !r.owner_id)); const chosen = rows.filter((r) => picked.includes(r.id)); const open = all.find((r) => r.id === openId); const takable = chosen.filter(canTake);
+    const all = queue.rows.filter((r) => !fileId || r.file_id === fileId); const rows = all.filter((r) => owner === 'all' || (owner === 'mine' ? r.owner_id === meta.user.id : !r.owner_id)); const chosen = rows.filter((r) => picked.includes(r.id)); const open = all.find((r) => r.id === openId); const takable = chosen.filter(canTake); const same = rows.every(canTake) ? sharedIssues(rows) : new Set<string>(); const own = !same.size || rows.some((r) => why(r, same).text || r.asked_on);
     const take = (of: ReviewRow[]) => modal.confirm({ title: `Accept ${count(of.length, 'row')} without the invalid values?`, okText: 'Accept', content: 'Invalid values are not imported. The original file is unchanged.', onOk: async () => {
       setBusy(true); try { const r = await act<{ taken: number; failed: Array<{ row: number; why: string }> }>('take_in_plan_file_rows', { row_ids: of.map((x) => x.id) }); if (r.failed.length) message.warning(`${count(r.taken, 'row')} accepted, ${r.failed.length} not. Row ${r.failed[0]!.row}: ${r.failed[0]!.why}`); else message.success(`${count(r.taken, 'row')} accepted`); setPicked([]); refresh(true); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
     } });
     return <>
-      <div className="ss-list-toolbar">
-        {all.length > 0 && <Select aria-label="Owner" value={owner} onChange={setOwner} options={[{ value: 'all', label: 'All owners' }, { value: 'mine', label: 'My rows' }, { value: 'none', label: 'Unassigned' }]} />}
+      {all.length > 0 && <div className="ss-list-toolbar">
+        <Select aria-label="Owner" value={owner} onChange={setOwner} options={[{ value: 'all', label: 'All owners' }, { value: 'mine', label: 'My rows' }, { value: 'none', label: 'Unassigned' }]} />
         {chosen.length > 0 && <><span>{chosen.length} selected</span><Button onClick={() => setAssigning(true)}>Assign</Button><Button loading={busy} disabled={takable.length !== chosen.length} title={takable.length === chosen.length ? undefined : 'Some of these rows have no clear member'} onClick={() => take(takable)}>Accept without invalid values</Button></>}
-      </div>
-      <DataTable<ReviewRow> rowKey="id" dataSource={rows} scroll={{ x: 'max-content' }} opens={{ run: (r) => setOpenId(r.id) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Reason', 'Owner', 'File']} locale={{ emptyText: <Nothing title="No rows to review" /> }}
+      </div>}
+      <SharedIssues of={same} />
+      <DataTable<ReviewRow> className="pg-rows" rowKey="id" dataSource={rows} scroll={{ x: 'max-content' }} opens={{ run: (r) => setOpenId(r.id) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Reason', 'Owner', 'File']} locale={{ emptyText: <Nothing sign="check" title="No rows to review" /> }}
         rowSelection={queue.canDecide ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (r) => ({ 'aria-label': `Select row ${r.row_index + 1} of ${r.file_number}` }) as unknown as Record<string, unknown> } : undefined}
         columns={[
           { title: 'Member in the file', key: 'm', render: (_, r) => <><b>{r.member_label ?? `Row ${r.row_index + 1}`}</b>{r.fromPlan.dateOfBirth && <span className="bl-under">Born {r.fromPlan.dateOfBirth}</span>}</> },
-          { title: 'Reason', key: 'w', render: (_, r) => <><span className="bl-needs">{why(r).text}</span>{why(r).more > 0 && <span className="bl-under">and {why(r).more} more</span>}{r.asked_on && <span className="bl-under">Question sent {formatDate(r.asked_on)}: {r.asked_note}</span>}</> },
-          ...(fileId ? [{ title: 'Row', key: 'n', align: 'right' as const, render: (_: unknown, r: ReviewRow) => r.row_index + 1 }] : [{ title: 'File', key: 'f', render: (_: unknown, r: ReviewRow) => <><Link to={paths.file(r.file_id)}>{r.file_number}</Link>, row {r.row_index + 1}<span className="bl-under">{r.payer_name}</span></> }, { title: 'Received', key: 'd', render: (_: unknown, r: ReviewRow) => <span className="bl-nowrap">{formatDate(r.received_at)}</span> }]),
+          ...(own ? [{ title: 'Reason', key: 'w', render: (_: unknown, r: ReviewRow) => <>{why(r, same).text && <span className="bl-needs">{why(r, same).text}</span>}{why(r, same).more > 0 && <span className="bl-under">and {why(r, same).more} more</span>}{r.asked_on && <span className="bl-under">Question sent {formatDate(r.asked_on)}: {r.asked_note}</span>}</> }] : []),
+          ...(fileId ? [{ title: 'Row', key: 'n', align: 'right' as const, render: (_: unknown, r: ReviewRow) => r.row_index + 1 }] : [{ title: 'File', key: 'f', render: (_: unknown, r: ReviewRow) => <><Link to={paths.file(r.file_id)}>{r.file_number}</Link>, row {r.row_index + 1}<span className="bl-under">{r.payer_name}, received {formatDate(r.received_at)}</span></> }]),
           { title: 'Owner', key: 'o', render: (_, r) => r.owner_name ?? 'Unassigned' },
         ]} />
       {assigning && <FormDialog<{ user_id: string }> title={`Assign ${count(chosen.length, 'row')}`} ok="Assign" onClose={() => setAssigning(false)} onSave={async (v) => { await act('assign_plan_file_rows', { row_ids: picked, user_id: v.user_id }); message.success('Assigned'); setPicked([]); refresh(); }}><Form.Item name="user_id" label="Owner" rules={[required('Owner')]}><UserInput /></Form.Item></FormDialog>}

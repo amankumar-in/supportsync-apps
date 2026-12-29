@@ -57,7 +57,7 @@ export async function fosterRoutes(app: FastifyInstance) {
   work.installFoster();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = every(() => { work.runFosterJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Foster care checks failed')); }, 30 * 60_000);
+    timer = every(() => work.runFosterJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Foster care checks failed')), 30 * 60_000);
   });
   const id = (request: { params: unknown }) => uuid.parse((request.params as { id: string }).id);
 

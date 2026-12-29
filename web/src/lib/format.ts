@@ -56,7 +56,7 @@ export const formatDateTime = (value: unknown) => {
   if (!value) return '';
   const d = new Date(String(value));
   if (Number.isNaN(d.getTime())) return '';
-  return `${dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: clockZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d))} ${timeOfDay().format(d)}`;
+  return `${dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: clockZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d))} ${timeOfDay().format(d).replace(/\s(?=[AP]M)/, '\u00a0')}`;
 };
 /** A moment in the zone of the times on screen (the agency's, or the person's own), for a pattern of its own ("ddd h:mm A") or a comparison of days. Never format a moment with `dayjs(value)` alone: that is the computer's clock. */
 export const zoned = (value?: unknown) => { const d = value === undefined ? dayjs() : dayjs(value as string); return clockZone && d.isValid() ? d.tz(clockZone) : d; };
@@ -68,6 +68,8 @@ export const formatClock = (value: unknown, lang: 'en' | 'es' = 'en') => {
   const d = new Date(String(value));
   return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: clockZone, hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) }).format(d);
 };
+/** Words that name a time of day keep it on one line: never “8:00” and under it “AM”. */
+export const timesWhole = (text: unknown) => String(text ?? '').replace(/(\d) (?=[AP]M\b)/g, '$1\u00a0');
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 /** How long ago. A moment that this clock has not reached yet (a server a little ahead) is "just now", never "in 3 minutes" for something that happened. */
 /** Words that hold days ("Dec 23, 2026 3:00 PM"): a day within half a year of today needs no year, and a day or a time never breaks over two lines. */

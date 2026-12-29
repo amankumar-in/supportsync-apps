@@ -2,7 +2,7 @@
 import { useOpened } from '../../../lib/opened';
 import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Switch, Tag, Typography, type SelectProps } from 'antd';
-import { Section, Status } from '../../../ui/Page';
+import { Nothing, Section, Status } from '../../../ui/Page';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -15,7 +15,7 @@ import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useClinical, useRefreshClinical } from '../api';
-import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, StatLine } from '../shared';
+import { Facts, Loadable, LoadError, MemberLink, StatLine, usePickLabel } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 
@@ -26,6 +26,7 @@ interface LogView { superviseeId: string; sessions: Array<{ id: string; number: 
 const TOGETHER = ['triadic', 'group', 'case_conference'];
 
 function SessionDrawer({ session, creating, supervises, onClose }: { session: RecordRow | null; creating: boolean; supervises: string[]; onClose: () => void }) {
+  const label = usePickLabel();
   const { meta, can, personName } = useMeta();
   const { message, modal } = App.useApp();
   const refresh = useRefreshClinical();
@@ -127,11 +128,11 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
             { label: 'Date', value: formatDate(session.session_date) },
             { label: 'Start time', value: session.start_time ? formatTime(String(session.start_time).slice(0, 5)) : null },
             { label: 'Duration (minutes)', value: session.duration_minutes as number },
-            { label: 'Format', value: <PickTag list="supervision_format" value={session.format} /> },
+            { label: 'Format', value: label('supervision_format', session.format) },
             { label: 'Counts toward hours', value: session.counts_toward_hours ? 'Yes' : 'No' },
             { label: 'Next session', value: formatDate(session.next_session_on) },
           ]} />
-          {Array.isArray(session.topics) && session.topics.length > 0 && <div className="cls-chips">{(session.topics as string[]).map((t) => <Tag key={t} variant="outlined">{t}</Tag>)}</div>}
+          {Array.isArray(session.topics) && session.topics.length > 0 && <div className="cls-chips">{(session.topics as string[]).map((t) => <Tag key={t}>{t}</Tag>)}</div>}
           <section><Typography.Title level={5} className="cls-sub">Notes</Typography.Title><p className="cl-pre l-any l-pre">{String(session.notes ?? '') || <span className="ss-empty">No notes</span>}</p></section>
           {cases.length > 0 && (
             <section>
@@ -213,6 +214,7 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
 }
 
 function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) => void }) {
+  const label = usePickLabel();
   const { meta } = useMeta();
   const { message } = App.useApp();
   const refresh = useRefreshClinical();
@@ -223,10 +225,10 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
     catch (e) { message.error(errorText(e)); }
   };
   const columns: ColumnsType<LogView['sessions'][number]> = [
-    { title: 'Session', dataIndex: 'number', render: (v: string, s) => (onOpen ? <Button type="link" className="cls-name" onClick={() => onOpen(s.id)}>{v}</Button> : v) },
+    { title: 'Session', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> },
     { title: 'Date', dataIndex: 'session_date', render: (v: string) => formatDate(v) },
     { title: 'Supervisor', dataIndex: 'supervisor_name' },
-    { title: 'Format', dataIndex: 'format', render: (v: string | null) => <PickTag list="supervision_format" value={v} /> },
+    { title: 'Format', dataIndex: 'format', render: (v: string | null) => label('supervision_format', v) },
     { title: 'Duration (minutes)', dataIndex: 'duration_minutes', align: 'right' },
     { title: 'Counts toward hours', dataIndex: 'counts_toward_hours', render: (v: boolean | null) => (v ? 'Yes' : 'No') },
     { title: 'Signed', dataIndex: 'signed_at', render: (v: string | null) => (v ? formatDate(v) : <Status tone="warn">Not signed</Status>) },
@@ -234,14 +236,14 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
   ];
   return (
     <div className="cl-stack">
-      <div className="cl-toolbar">
+      <div className="ss-list-toolbar">
         <DatePicker.RangePicker aria-label="Dates" format={DATE_FORMATS} allowClear value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(v) => setRange(v?.[0] && v[1] ? [v[0].format('YYYY-MM-DD'), v[1].format('YYYY-MM-DD')] : null)} />
       </div>
       <Loadable query={query} rows={3}>
         {(data) => (
           <>
             {data.sessions.length > 0 && <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'supervision hours', value: data.hoursCounted }]} />}
-            <div className="cl-table"><DataTable opens={onOpen ? { run: (s) => onOpen(s.id) } : null} rowKey="id" size="small" columns={columns} cards={['Date', 'Supervisor']} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
+            <DataTable opens={onOpen ? { run: (s) => onOpen(s.id) } : null} rowKey="id" size="small" columns={columns} cards={['Date', 'Supervisor']} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Nothing sign="calendar" title="No supervision sessions" /> }} />
           </>
         )}
       </Loadable>
@@ -250,6 +252,7 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
 }
 
 export function Sessions({ supervises }: { supervises: string[] }) {
+  const label = usePickLabel();
   const { can, meta, personName } = useMeta();
   const canList = can('supervision_session.view');
   const supervisor = can('notes.cosign');
@@ -269,32 +272,30 @@ export function Sessions({ supervises }: { supervises: string[] }) {
     );
   }
   const columns: ColumnsType<RecordRow> = [
-    { title: 'Session', dataIndex: 'number', render: (v: string, r) => <Button type="link" className="cls-name" onClick={() => setOpenId(r.id)}>{v}</Button> },
+    { title: 'Supervisee', dataIndex: 'supervisee_id', render: (v: string) => <strong>{personName(v)}</strong> },
     { title: 'Date', dataIndex: 'session_date', render: (v: string) => formatDate(v) },
     { title: 'Supervisor', dataIndex: 'supervisor_id', render: (v: string) => personName(v) },
-    { title: 'Supervisee', dataIndex: 'supervisee_id', render: (v: string) => personName(v) },
-    { title: 'Format', dataIndex: 'format', render: (v: string) => <PickTag list="supervision_format" value={v} /> },
+    { title: 'Format', dataIndex: 'format', render: (v: string) => label('supervision_format', v) },
     { title: 'Duration (minutes)', dataIndex: 'duration_minutes', align: 'right' },
     { title: 'Status', key: 'status', render: (_, r) => (r.acknowledged_at ? <Status tone="good">Acknowledged</Status> : r.signed_at ? <Status tone="info">Signed</Status> : <Status tone="warn">Draft</Status>) },
+    { title: 'Session', dataIndex: 'number' },
   ];
   return (
-    <div className="cl-stack">
-      <div className="cl-toolbar">
-        <div className="cls-person"><UserInput value={person ?? undefined} onChange={(v) => { setPerson((v as string) ?? null); setPage(1); }} /></div>
+    <>
+      <div className="ss-list-toolbar">
+        <div className="cls-person"><UserInput placeholder="Any staff member" value={person ?? undefined} onChange={(v) => { setPerson((v as string) ?? null); setPage(1); }} /></div>
         <span className="ss-toolbar-spacer" />
         {can('supervision_session.create') && supervisor && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New session</Button>}
       </div>
       {person && (supervisor || person === meta.user.id) && <Section title={`Log of ${personName(person)}`}><PersonLog userId={person} onOpen={setOpenId} /></Section>}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} /> : (
-        <div className="cl-table">
-          <DataTable<RecordRow> opens={{ run: (r) => setOpenId(r.id) }} cards={['Date', 'Supervisee']}
+          <DataTable<RecordRow> opens={{ run: (r) => setOpenId(r.id) }} cards={['Date']}
             rowKey="id" size="middle" loading={list.isLoading} columns={columns} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }}
             pagination={(list.data?.total ?? 0) > 25 ? { current: page, pageSize: 25, total: list.data?.total, onChange: setPage, showSizeChanger: false } : false}
-            locale={{ emptyText: <Blank>No supervision sessions</Blank> }}
+            locale={{ emptyText: <Nothing sign="calendar" title="No supervision sessions" /> }}
           />
-        </div>
       )}
       <SessionDrawer session={open} creating={creating} supervises={supervises} onClose={() => { setOpenId(null); setCreating(false); }} />
-    </div>
+    </>
   );
 }

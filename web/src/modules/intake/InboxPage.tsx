@@ -1,7 +1,7 @@
 // Referral inbox (research CM-S03; flow steps a_recv, a_import, a_manual, a_inbox in docs/ehr-flow.md). One shared
 // inbox for every entry route, laid out like Front's shared inboxes: views with their counts on the left, the
 // queue as a table with age, owner and backup, missing elements and duplicate warnings; claim and assign in place.
-import { CopyOutlined, ExclamationCircleOutlined, PlusOutlined, UserAddOutlined } from '@ant-design/icons';
+import { CopyOutlined, ExclamationCircleOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Avatar, Button, Dropdown, Input, Modal, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
@@ -17,7 +17,9 @@ import { filterRows, InboxFilters, useInboxFilters } from './InboxFilters';
 import { StatusWork } from './StatusWork';
 import { act } from '../../lib/act';
 import { EmailInbox, SAVED_RESTRICTED } from './EmailInbox';
-import { Head } from '../../ui/Page';
+import { MoreActions, Page } from '../../ui/Page';
+import { NewButton, ViewHead } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
 import { Icon } from '../../ui/Icon';
 import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
@@ -34,17 +36,17 @@ export interface InboxRow {
 interface RestrictedRow { id: string; number: string; status: string; received_at: string; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; owner_id: string | null; late: boolean }
 interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: TimingValues; /** Only for people approved for their tags. */ restricted: RestrictedRow[] }
 
-const VIEWS: Array<{ key: View; label: string; hint: string }> = [
-  { key: 'open', label: 'Open', hint: 'Every referral waiting for a decision' },
+const VIEWS: Array<{ key: View; label: string; title?: string; hint: string }> = [
+  { key: 'open', title: 'Open referrals', label: 'Open', hint: 'Every referral waiting for a decision' },
   { key: 'new', label: 'Unassigned', hint: 'Open referrals without an owner' },
-  { key: 'mine', label: 'Mine', hint: 'Open referrals you own' },
+  { key: 'mine', title: 'My referrals', label: 'Mine', hint: 'Open referrals you own' },
   { key: 'backup', label: 'My backup', hint: 'Open referrals where you are the backup owner' },
-  { key: 'late', label: 'Late', hint: 'Past the acknowledgment date or not opened in time' },
+  { key: 'late', title: 'Late referrals', label: 'Late', hint: 'Past the acknowledgment date or not opened in time' },
   { key: 'waiting', label: 'Pending information', hint: 'Missing details requested from the referrer' },
   { key: 'waitlist', label: 'Waitlist', hint: 'Waiting for a place, highest priority first' },
   { key: 'duplicates', label: 'Possible duplicates', hint: 'Matches another referral or member' },
   { key: 'decided', label: 'Decided', hint: 'Accepted, declined, or marked duplicate' },
-  { key: 'all', label: 'All', hint: 'All incoming referrals' },
+  { key: 'all', title: 'All referrals', label: 'All', hint: 'All incoming referrals' },
   { key: 'restricted', label: 'Restricted', hint: 'Open them one by one, with a reason' },
   { key: 'email', label: 'Email', hint: 'The shared intake mailbox' },
   { key: 'status', label: 'Status for the plan', hint: 'Statuses to record before the monthly return file' },
@@ -54,7 +56,7 @@ export const ageText = (hours: number) => (hours < 1 ? 'Just now' : hours < 48 ?
 
 export function InboxPage() {
   const { message } = App.useApp();
-  const { personName, option, can } = useMeta();
+  const { personName, option, can } = useMeta(); const phone = useSize() === 'phone';
   const navigate = useNavigate();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -102,21 +104,22 @@ export function InboxPage() {
     ? <Tooltip title={`${role}: ${personName(id)}`}><span className="ri-person"><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span className="l-cut">{personName(id)}</span></span></Tooltip>
     : <Typography.Text type="secondary">{role === 'Owner' ? 'Unassigned' : 'No backup'}</Typography.Text>);
 
-  const timingButton = can('setup.agency') && inbox.data ? <Button type="text" className="ri-timing l-push" onClick={() => setTiming(true)}>Timing</Button> : null;
+  const show = (key: string) => { setSelected([]); setParams(key === 'open' ? {} : { view: key }); };
   return (
-    <div className="ss-page ri-page">
-      <Head title="Referral inbox" actions={can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>} />
+    <Page cards className={phone ? 'ri-page ss-list ls-led' : 'ri-page'}>
+      <ViewHead title="Referral inbox" tabs={false} value={view} onChange={show} views={views.map((v) => ({ key: v.key, name: v.label, title: v.title, count: counts?.[v.key], late: v.key === 'late' }))}
+        actions={<>{can('setup.agency') && inbox.data && <MoreActions items={[{ key: 'timing', label: 'Referral timing', onClick: () => setTiming(true) }]} />}{can('referral.create') && <NewButton words="New referral" onClick={() => setCreating(true)} />}</>} />
       <div className="ri-layout">
-        <nav className="ri-views" aria-label="Referral views">
-          {views.map((v) => (
-            <Tooltip key={v.key} title={v.hint} placement="right">
-              <button type="button" className={`ri-view${view === v.key ? ' is-on' : ''}${v.key === 'late' && counts?.late ? ' is-late' : ''}`} aria-current={view === v.key ? 'page' : undefined}
-                onClick={() => { setSelected([]); setParams(v.key === 'open' ? {} : { view: v.key }); }}>
-                <span>{v.label}</span><span className="ri-count">{counts?.[v.key] ?? ''}</span>
-              </button>
-            </Tooltip>
-          ))}
-        </nav>
+        {!phone && <nav className="ri-views" aria-label="Referral views">
+            {views.map((v) => (
+              <Tooltip key={v.key} title={v.hint} placement="right">
+                <button type="button" className={`ri-view${view === v.key ? ' is-on' : ''}${v.key === 'late' && counts?.late ? ' is-late' : ''}`} aria-current={view === v.key ? 'page' : undefined}
+                  onClick={() => show(v.key)}>
+                  <span>{v.label}</span><span className="ri-count">{counts?.[v.key] ?? ''}</span>
+                </button>
+              </Tooltip>
+            ))}
+          </nav>}
         <section className="ri-main" aria-label={VIEWS.find((v) => v.key === view)?.label}>
           {view === 'email' ? <EmailInbox /> : view === 'restricted' ? <DataTable<RestrictedRow> opens={{ to: (r) => `/referrals/${r.id}` }} rowKey="id" loading={inbox.isLoading} dataSource={closed} cards={['number', 'received_at', 'owner_id']} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No restricted referrals' }} columns={[
             { title: 'Referral', dataIndex: 'number', render: (v: string, r) => <span><strong>{v}</strong> {r.late && <Tag color="red" variant="filled">Late</Tag>}</span> },
@@ -126,18 +129,17 @@ export function InboxPage() {
             { title: 'Decision due', dataIndex: 'decision_due', render: (v: string | null) => (v ? formatDate(v) : 'Not set') },
             { title: 'Status', dataIndex: 'status', render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
           ]} /> : view === 'status' ? <StatusWork /> : <>
+          {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           <InboxFilters rows={inbox.data?.rows ?? []} programs={programs.data?.records ?? []} filters={filters} set={setFilters}
-            bar={<Input.Search allowClear placeholder="Search by name, Medi-Cal ID, or number" onSearch={setQ} className="ri-search" aria-label="Search referrals" />}
+            bar={<Input.Search allowClear placeholder={phone ? "Search referrals" : "Search by name, Medi-Cal ID, or number"} onSearch={setQ} className="ri-search" aria-label="Search referrals" />}
             end={<>{selected.length > 0 && editable && (
               <Space className="l-push">
                 <Typography.Text>{selected.length} selected</Typography.Text>
                 <Button onClick={() => void claim(selected)}>Claim</Button>
                 <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
               </Space>
-            )}
-            {timingButton}</>} />
+            )}<span className="ls-sort-slot" /></>} />
           {timing && inbox.data && <Timing now={inbox.data.settings} onClose={(changed) => { setTiming(false); if (changed) void refresh(); }} />}
-          {view === 'late' && inbox.data?.settings.notOpenedHours && <Alert type="info" showIcon className="ss-gap-bottom" title={`${inbox.data.settings.notOpenedHours === 1 ? 'Referrals not opened within 1 hour escalate' : `Referrals not opened within ${inbox.data.settings.notOpenedHours} hours escalate`} to the backup owner and supervisors.`} />}
           {inbox.error && <Alert type="error" showIcon title="Referrals could not be loaded" action={<Button size="small" onClick={() => void inbox.refetch()}>Retry</Button>} />}
           <DataTable<InboxRow> opens={{ to: (r) => `/referrals/${r.id}` }}
             rowKey="id" size="middle" cards={['Received']} loading={inbox.isLoading} dataSource={filterRows(inbox.data?.rows ?? [], filters)} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 1560 }}
@@ -146,22 +148,22 @@ export function InboxPage() {
             locale={{ emptyText: view === 'open' ? 'No open referrals' : view === 'new' ? 'No unassigned referrals' : view === 'mine' ? 'No referrals assigned to you' : view === 'late' ? 'No late referrals' : 'No referrals' }}
             columns={[
               { title: 'Name', dataIndex: 'name', width: 240, fixed: 'left', sorter: (a, b) => a.name.localeCompare(b.name), render: (v: string, r) => <div className="ri-namecell"><div className="ri-name">{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}<Link className="ss-row-link" to={`/referrals/${r.id}`}>{v}</Link></div><Typography.Text type="secondary" className="ri-small">{r.number}{r.dob ? ` · DOB ${formatDate(r.dob)}` : ''}</Typography.Text><span className={r.ack_late ? 'ri-need is-late' : 'ri-need'}>{needs(r)}</span></div> },
-              { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', sorter: (a, b) => a.age_hours - b.age_hours, render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
-              { title: 'Referring organization', dataIndex: 'source_name', width: 180, sorter: (a, b) => (a.source_name ?? '').localeCompare(b.source_name ?? ''), render: (v: string | null) => v ?? <Typography.Text type="secondary">Not set</Typography.Text> },
-              { title: 'Origin', dataIndex: 'origin', width: 150, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
-              ...(!can('program.view') ? [] : [{ title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') }]),
-              { title: 'Owner', dataIndex: 'owner_id', width: 170, render: (v: string | null) => person(v, 'Owner') },
-              { title: 'Backup', dataIndex: 'backup_owner_id', width: 150, render: (v: string | null) => person(v, 'Backup') },
-              { title: 'Acknowledge by', dataIndex: 'acknowledge_by', width: 130, render: (v: string | null, r) => (r.acknowledged_at ? <Typography.Text type="secondary">Done</Typography.Text> : v ? <span className={r.ack_late ? 'ri-late' : ''}>{formatDate(v)}</span> : <Tooltip title="No acknowledgment deadline set for this payer"><Typography.Text type="secondary">Not set</Typography.Text></Tooltip>) },
-              { title: 'Checks', key: 'checks', width: 190, render: (_: unknown, r) => (
+              ...(view === 'waitlist' ? [{ title: 'Place', key: 'place', width: 90, sorter: (a: InboxRow, b: InboxRow) => (a.place ?? 0) - (b.place ?? 0), defaultSortOrder: 'ascend' as const, render: (_: unknown, r: InboxRow) => r.place ?? '' }] : []),
+              { title: 'Status', dataIndex: 'status', width: 150, render: (v: string, r) => { const o = option('referral_status', v); return <><Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag><span className={r.late ? 'ri-age ri-late' : 'ri-age'}>{ageText(r.age_hours)}</span></>; } },
+              { title: 'Needs attention', key: 'checks', width: 190, render: (_: unknown, r) => (
                 <span className="l-iflex l-wrap l-g4">
                   {r.duplicates.length > 0 && <Tooltip title={r.duplicates.map((d) => `${d.why}: ${d.number ?? ''} ${d.name}`).join('; ')}><Tag icon={<CopyOutlined />} color="orange" variant="filled">Possible duplicate</Tag></Tooltip>}
                   {r.missing > 0 && <Tag icon={<ExclamationCircleOutlined />} variant="outlined">{r.missing} missing</Tag>}
                   {r.not_opened && <Tag color="red" variant="filled">Not opened</Tag>}
                 </span>
               ) },
-              ...(view === 'waitlist' ? [{ title: 'Place', key: 'place', width: 90, sorter: (a: InboxRow, b: InboxRow) => (a.place ?? 0) - (b.place ?? 0), defaultSortOrder: 'ascend' as const, render: (_: unknown, r: InboxRow) => r.place ?? '' }] : []),
-              { title: 'Status', dataIndex: 'status', width: 150, render: (v: string, r) => { const o = option('referral_status', v); return <><Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag><span className={r.late ? 'ri-age ri-late' : 'ri-age'}>{ageText(r.age_hours)}</span></>; } },
+              { title: 'Received', dataIndex: 'received_at', width: 96, fixed: 'left', sorter: (a, b) => a.age_hours - b.age_hours, render: (v: string, r) => <Tooltip title={formatDateTime(v)}><span className={r.late ? 'ri-late' : ''}>{ageText(r.age_hours)}</span></Tooltip> },
+              { title: 'Acknowledge by', dataIndex: 'acknowledge_by', width: 130, render: (v: string | null, r) => (r.acknowledged_at ? <Typography.Text type="secondary">Done</Typography.Text> : v ? <span className={r.ack_late ? 'ri-late' : ''}>{formatDate(v)}</span> : <Tooltip title="No acknowledgment deadline set for this payer"><Typography.Text type="secondary">Not set</Typography.Text></Tooltip>) },
+              { title: 'Owner', dataIndex: 'owner_id', width: 170, render: (v: string | null) => person(v, 'Owner') },
+              { title: 'Referring organization', dataIndex: 'source_name', width: 180, sorter: (a, b) => (a.source_name ?? '').localeCompare(b.source_name ?? ''), render: (v: string | null) => v ?? <Typography.Text type="secondary">Not set</Typography.Text> },
+              ...(!can('program.view') ? [] : [{ title: 'Program', dataIndex: 'program_id', width: 160, ellipsis: true, render: (v: string | null) => (v ? programName.get(v) ?? '' : '') }]),
+              { title: 'Origin', dataIndex: 'origin', width: 150, render: (v: string | null) => option('referral_origin', v)?.label ?? <Typography.Text type="secondary">Not set</Typography.Text> },
+              { title: 'Backup', dataIndex: 'backup_owner_id', width: 150, render: (v: string | null) => person(v, 'Backup') },
               { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting', 'waitlisted'].includes(r.status) ? (
                 <span>
                   <Dropdown trigger={['click']} menu={{ items: [{ key: 'claim', label: 'Claim', disabled: Boolean(r.owner_id) }, { key: 'assign', label: 'Assign' }, { key: 'open', label: 'Open' }], onClick: ({ key }) => { if (key === 'claim') void claim([r.id]); else if (key === 'assign') { setOwner(r.owner_id); setBackup(r.backup_owner_id); setAssigning([r.id]); } else navigate(`/referrals/${r.id}`); } }}>
@@ -181,6 +183,6 @@ export function InboxPage() {
         </Space>
       </Modal>
       <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new', ...(programs.data?.records.length === 1 ? { program_id: programs.data.records[0]!.id } : {}) }} title="New referral" onSaved={(r) => { setCreating(false); if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); void refresh(); } else navigate(`/referrals/${String(r.id)}`); }} />
-    </div>
+    </Page>
   );
 }

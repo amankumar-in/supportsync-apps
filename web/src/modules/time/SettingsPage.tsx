@@ -27,7 +27,7 @@ const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 export function SettingsPage() {
   const q = useQuery({ queryKey: ['time', 'settings'], queryFn: () => api<View>('/api/time/settings') }); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'general';
   return (
-    <Page>
+    <Page cards sheet>
       <Head title="Time card settings" />
       <Loading query={q}>{(v) => (v.settings ? <Tabs activeKey={tab} onChange={(k) => setParams(k === 'general' ? {} : { tab: k }, { replace: true })} items={[
         { key: 'general', label: 'General', children: <General key={JSON.stringify(v.settings)} s={v.settings} nobody={!v.people.some((p) => p.clock)} /> }, { key: 'rules', label: 'Overtime and meal periods', children: <Rules key={JSON.stringify(v.settings)} s={v.settings} /> }, { key: 'staff', label: 'Staff', children: <People rows={v.people} /> },

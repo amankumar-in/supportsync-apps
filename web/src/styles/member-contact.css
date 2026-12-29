@@ -52,6 +52,7 @@
 }
 
 /* Calls and contacts. */
+.mc-place .cd-row-words > small { min-width: 0; }
 .mc-place .cd-row-words > small > span { display: block; }
 .mc-place .cd-row-words > small > .mc-said, .mc-said { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--ss-ink); }
 .mc-off { color: var(--ant-color-text-secondary); text-decoration: line-through; }
@@ -80,6 +81,7 @@
 .mc-page.pg-cards > :is(.cd-band, .pg-notice) { margin-bottom: var(--ss-24); }
 .mc-page .pg-section { margin: 0; padding: var(--ss-16) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 .mc-page .pg-panel .pg-section { padding: 0; background: none; box-shadow: none; }
+@media (max-width: 600px) { .mc-page.pg-cards.pg-cards .pg-panel { padding-inline: var(--ss-16); } } /* own: on a phone the parts start on the line of the title */
 .mc-page .pg-section > header { border: 0; }
 .mc-page .pg-section > header h2 { font-family: var(--ss-font-display); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-title); }
 .mc-page .pg-side .pg-facts dd { min-width: 0; overflow-wrap: anywhere; }
@@ -96,3 +98,4 @@
 
 /* Messages: what the person allows stands beside the conversations; the last words are one line, as in the Inbox. */
 .mc-last { overflow: hidden; color: var(--ss-ink); text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) { .mc-page > .pg-head > .pg-actions:not(:has(> .ant-btn:not([aria-label='More actions']))) { margin-block-start: calc(-1 * var(--ss-8)); } /* own: the “…” alone on a phone stands level with the title and the star */ }

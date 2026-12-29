@@ -19,7 +19,8 @@ import { StateTag } from './shared';
 import { Reason } from './TimeCard';
 import type { Expense, ExpensesView, FileRow, Trip } from './types';
 import { Icon } from '../../ui/Icon';
-import { Notice, Facts } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { Nothing, Notice, Facts } from '../../ui/Page';
 
 const open = (e: Expense) => ['draft', 'returned'].includes(e.status);
 /** Expenses, a view of Time: its lists are states in the line above, kept in the address as `?state=`. */
@@ -28,17 +29,16 @@ export function Expenses() {
   const waiting = v?.team.filter((e) => e.status === 'submitted') ?? []; const all = [...(v?.mine ?? []), ...(v?.team ?? [])]; const shown = all.find((e) => e.id === show); const asked = params.get('state') ?? 'mine';
   const keep = (patch: Record<string, string | null>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, x] of Object.entries(patch)) { if (x) next.set(k, x); else next.delete(k); } return next; }, { replace: true });
   const close = () => { setEdit(null); if (trip) keep({ trip: null }); };
-  const states = [{ value: 'mine', label: 'My expenses' }, ...(v?.is_approver ? [{ value: 'approve', label: 'To approve', count: waiting.length }, { value: 'team', label: 'Team' }] : []), ...(v?.can_export ? [{ value: 'export', label: 'Exports' }] : [])];
+  const phone = useSize() === 'phone';
+  const states = [{ value: 'mine', label: phone ? 'Mine' : 'My expenses' }, ...(v?.is_approver ? [{ value: 'approve', label: 'To approve', count: waiting.length }, { value: 'team', label: 'Team' }] : []), ...(v?.can_export ? [{ value: 'export', label: 'Exports' }] : [])];
   const state = states.some((x) => x.value === asked) ? asked : 'mine';
   // New expense stands in the page's head (TimePage) and asks by the address.
   const asks = params.get('new') === '1';
   useEffect(() => { if (asks) { setEdit('new'); keep({ new: null }); } });
   return (
     <>
-      <div className="ss-list-toolbar">
-        <States value={state} options={states} go={(x) => keep({ state: x === 'mine' ? null : x })} />
-      </div>
-      {state === 'export' ? <Exports /> : <Loading query={q}>{(d) => (state === 'approve' ? <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> : state === 'team' ? <List rows={d.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> : <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />)}</Loading>}
+      <States value={state} options={states} go={(x) => keep({ state: x === 'mine' ? null : x })} />
+      <section className="pg-sheet">{state === 'export' ? <Exports /> : <Loading query={q}>{(d) => (state === 'approve' ? <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> : state === 'team' ? <List rows={d.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> : <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />)}</Loading>}</section>
       {edit && v && <ExpenseForm view={v} expense={edit === 'new' ? null : edit} trip={trip} onClose={close} />}
       {shown && v && !edit && <Detail view={v} expense={shown} onClose={() => setShow(null)} onEdit={() => { setShow(null); setEdit(shown); }} />}
     </>
@@ -54,7 +54,8 @@ function List({ rows, who, onOpen, empty, chosen, onChoose }: { rows: Expense[];
   );
 }
 function Mine({ rows, onOpen }: { rows: Expense[]; onOpen: (e: Expense) => void }) {
-  const [chosen, setChosen] = useState<string[]>([]); const act = useActions(); const sum = rows.filter((r) => chosen.includes(r.id)).reduce((n, r) => n + r.amount, 0);
+  const [chosen, setChosen] = useState<string[]>([]); const [, setParams] = useSearchParams(); const act = useActions(); const sum = rows.filter((r) => chosen.includes(r.id)).reduce((n, r) => n + r.amount, 0);
+  if (!rows.length) return <Nothing sign="billing" title="No expenses" action={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setParams((now) => { const next = new URLSearchParams(now); next.set('new', '1'); return next; }, { replace: true })}>New expense</Button>}>Add mileage or a purchase with its receipt, and submit it for approval.</Nothing>;
   return (
     <div className="tm-stack l-flex l-col l-g16 l-min0">
       {chosen.length > 0 && <div className="cp-bar"><span>{chosen.length} selected · {formatMoney(sum)}</span><Button type="primary" onClick={() => void act.save(() => api('/api/time/expenses/submit', { json: { ids: chosen } }), 'Submitted for approval').then((ok) => ok && setChosen([]))}>Submit for approval</Button></div>}

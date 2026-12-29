@@ -2,7 +2,8 @@
 // Precedents: PointClickCare controlled substance count; the centrally stored medication record of Title 22 § 80075.
 import { DrugName } from '../../platform/DrugName';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Segmented, Skeleton, Space } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Space } from 'antd';
+import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -12,14 +13,14 @@ import { listRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
+import { States } from '../../platform/Views';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { Ask } from '../compliance/types';
 import { belongsTo } from '../../lib/belongs';
 import { useWayBack, type WayBack } from '../../lib/way-back';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
-import { useSize } from '../../ui/size';
+import { Columns, Facts, Head, Nothing, Notice, Page, Panel, Status, Sums } from '../../ui/Page';
 import { About, Late, MedStatus, problem, Unread } from './parts';
 import { amountOf, type Person } from './types';
 
@@ -27,18 +28,24 @@ interface Row { id: string; number: string; name: string; strength: string | nul
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 const others = (people: Person[], me: string) => people.filter((p) => p.id !== me).map((p) => ({ value: p.id, label: p.name }));
 
+const NONE = <span className="ss-empty">—</span>;
+const daysTo = (on: string) => { const n = dayjs(on.slice(0, 10)).diff(dayjs(agencyToday()), 'day'); return n <= 0 ? 'Expires today' : n === 1 ? 'Expires tomorrow' : `Expires in ${n} days`; };
+
 export function StoredList() {
-  const { meta, option } = useMeta(); const [show, setShow] = useState('all'); const [find, setFind] = useState(''); const soon = agencyToday().slice(0, 7); const phone = useSize() === 'phone';
+  const { meta, option } = useMeta(); const [show, setShow] = useState('all'); const [find, setFind] = useState(''); const soon = agencyToday().slice(0, 7);
   const q = useQuery({ queryKey: ['meds', 'stored'], queryFn: () => api<{ rows: Row[] }>('/api/meds/stored') }); const all = q.data?.rows ?? []; const refill = (meta.agency.settings.meds as { refill_days?: number } | undefined)?.refill_days ?? 7;
   const views: Record<string, (r: Row) => boolean> = { all: () => true, controlled: (r) => Boolean(r.controlled), low: (r) => r.days_left !== null && r.days_left <= refill, expired: (r) => r.expired || r.order_open === false }; const rows = all.filter(views[show]!).filter((r) => !find || [r.name, r.number, r.member].some((v) => v?.toLowerCase().includes(find.toLowerCase())));
-  const options = [['all', 'All'], ['controlled', 'Controlled'], ['low', 'Running low'], ['expired', 'Expired or stopped']].map(([value, label]) => ({ value: value!, label: `${label}${value !== 'all' && all.filter(views[value!]!).length ? ` (${all.filter(views[value!]!).length})` : ''}` }));
+  const options = [['all', 'All'], ['controlled', 'Controlled'], ['low', 'Running low'], ['expired', 'Expired or stopped']].map(([value, label]) => ({ value: value!, label: label!, count: value === 'all' ? undefined : all.filter(views[value!]!).length, late: value === 'expired' }));
   return (
     <>
-      <div className="md-bar">{phone ? <Select aria-label="Show" className="md-find" value={show} onChange={setShow} options={options} /> : <Segmented aria-label="Show" value={show} onChange={(v) => setShow(String(v))} options={options} />}<Input.Search allowClear className="md-find" placeholder="Medication, number, or member" aria-label="Search stored medications" onChange={(e) => setFind(e.target.value)} /></div>
-      <DataTable<Row> rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/medications/stored/${r.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'On hand', 'Expiration']} locale={{ emptyText: q.error ? problem(q.error, 'Stored medications could not be loaded.') : 'No stored medications' }} columns={[
+      <States value={show} options={options} go={setShow} />
+      <section className="pg-sheet">
+      <div className="ss-list-toolbar"><Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Medication, number, or member" aria-label="Search stored medications" value={find} onChange={(e) => setFind(e.target.value)} /><span className="ls-sort-slot" /></div>
+      <DataTable<Row> className="pg-rows" when={(r) => amountOf(r.on_hand, option('med_unit', r.unit)?.label ?? r.unit)} rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (r) => `/medications/stored/${r.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'On hand', 'Expiration']} locale={{ emptyText: q.error ? problem(q.error, 'Stored medications could not be loaded.') : <Nothing sign="check" title="No stored medications" /> }} columns={[
         { title: 'Medication', render: (_, r) => <span className="md-tags"><strong className="md-wrap">{[r.name, r.strength].filter(Boolean).join(' ')}</strong>{r.controlled && <Status tone="warn">Controlled</Status>}</span>, sorter: (a, b) => a.name.localeCompare(b.name) }, { title: 'Member', render: (_, r) => r.member ?? 'Agency stock' }, { title: 'On hand', align: 'right', render: (_, r) => <span className="md-tags">{amountOf(r.on_hand, option('med_unit', r.unit)?.label ?? r.unit)}{r.waiting && <Status tone="warn">Waiting for witness</Status>}</span>, sorter: (a, b) => a.on_hand - b.on_hand },
-        { title: 'Days left', align: 'right', render: (_, r) => (r.days_left === null ? '' : r.days_left <= refill ? <Status tone="warn">{r.days_left}</Status> : r.days_left), sorter: (a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999) }, { title: 'Expiration', render: (_, r) => <span className="md-tags">{formatDate(r.expires_on)}{r.expired ? <Late>Expired</Late> : r.expires_on?.startsWith(soon) && <Status tone="warn">This month</Status>}{r.order_open === false && <Status tone="warn">Order stopped</Status>}</span> }, { title: 'Storage', dataIndex: 'storage' }, { title: 'Last count', render: (_, r) => formatDate(r.last_counted_on) }, { title: 'Number', dataIndex: 'number' },
+        ...(all.some((r) => r.days_left !== null) ? [{ title: 'Days left', align: 'right' as const, render: (_: unknown, r: Row) => (r.days_left === null ? NONE : r.days_left <= refill ? <Status tone="warn">{r.days_left}</Status> : r.days_left), sorter: (a: Row, b: Row) => (a.days_left ?? 9999) - (b.days_left ?? 9999) }] : []), { title: 'Expiration', render: (_, r) => <span className="md-tags">{r.expires_on ? formatDate(r.expires_on) : NONE}{r.expired ? <Late>Expired</Late> : r.expires_on?.startsWith(soon) && <Status tone="warn">{daysTo(r.expires_on)}</Status>}{r.order_open === false && <Status tone="warn">Order stopped</Status>}</span> }, { title: 'Storage', render: (_, r) => r.storage || NONE }, { title: 'Last count', render: (_, r) => (r.last_counted_on ? formatDate(r.last_counted_on) : NONE) }, { title: 'Number', dataIndex: 'number' },
       ]} />
+      </section>
     </>
   );
 }
@@ -71,7 +78,7 @@ const MOVES: Array<{ type: string; label: string; manage?: boolean; danger?: boo
 interface Stored { record: RecordRow; entries: Entry[]; staff: Person[]; can: { give: boolean; manage: boolean } }
 export function StoredPage() {
   const { id = '' } = useParams(); const q = useQuery({ queryKey: ['meds', 'stored', id], queryFn: () => api<Stored>(`/api/meds/stored/${id}`) }); const { can } = useMeta(); const back = useWayBack(belongsTo(q.data?.record, can, 'med_supply') ?? { to: '/medications?tab=stored', label: 'Medications' });
-  if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  if (q.isLoading) return <Page cards parts><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (!q.data) return <Unread what="Stored medication" back={back} error={q.error} retry={() => void q.refetch()} />;
   return <StoredDocument d={q.data} back={back} />;
 }
@@ -84,19 +91,19 @@ function StoredDocument({ d, back }: { d: Stored; back: WayBack }) {
   const moves = d.can.give ? MOVES.filter((m) => (!m.manage || d.can.manage) && (r.status === 'stored' || (m.type === 'brought_back' && r.status === 'released')) && !(m.type === 'count' && controlled)) : [];
   const expired = Boolean(r.expires_on) && String(r.expires_on).slice(0, 10) < agencyToday() && r.status === 'stored';
   return (
-    <Page>
+    <Page cards parts>
       <Head title={name} tab={`Stored medication ${String(r.number)}`} status={<MedStatus list="med_supply_status" value={r.status} />} back={back}
         about={r.member_id ? <About id={String(r.member_id)} name={labels.member_id ?? 'Member'} tab="medicines"><span>Stored medication {String(r.number)}</span></About> : <span className="pg-who"><span>Agency stock</span><span>Stored medication {String(r.number)}</span></span>}
         actions={moves.length > 0 ? <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: moves.flatMap((m) => [...(m.danger ? [{ type: 'divider' as const }] : []), { key: m.type, label: m.label, danger: m.danger, onClick: () => start(m) }]) }}><Button type="primary">Record entry <Icon name="down" size={12} /></Button></Dropdown> : undefined} />
       <Notice of={[expired && { tone: 'bad', title: `This medication expired ${formatDate(r.expires_on)}.` }]} />
+      <Sums of={[['On hand', amountOf(r.on_hand, unit)], ['Expiration date', <span key="e" className="md-day-whole">{formatDate(r.expires_on) || 'Not recorded'}</span>, expired ? 'bad' : undefined], Boolean(r.last_counted_on) && ['Last count', <span key="c" className="md-day-whole">{formatDate(r.last_counted_on)}</span>]]} />
       <Columns side={<>
-        {Boolean(r.order_id) && <Side title="Linked records"><ul className="md-links l-list l-grid l-g8"><li><Link to={`/medications/orders/${String(r.order_id)}`}>Medication order {labels.order_id}</Link></li></ul></Side>}
-        <Side title="Container"><Facts items={([['Prescription number', String(r.rx_number ?? '')], ['Pharmacy', String(r.pharmacy ?? '')], ['Prescriber', String(r.prescriber_name ?? '')], ['Date filled', formatDate(r.filled_on)], ['Expiration date', formatDate(r.expires_on)], ['Refills', r.refills === null || r.refills === undefined ? '' : String(r.refills)], ['Lot number', String(r.lot_number ?? '')], ['Program', labels.program_id ?? ''], ['Site', labels.site_id ?? ''], ['Storage', String(r.storage ?? '')], ['Custody and control instructions', String(r.custody ?? '')], ['Received', formatDate(r.received_on)]] as Array<[string, string]>).filter(([, v]) => v)} /></Side>
+        {Boolean(r.order_id) && <Panel title="Linked records"><ul className="md-links l-list l-grid l-g8"><li><Link to={`/medications/orders/${String(r.order_id)}`}>Medication order {labels.order_id}</Link></li></ul></Panel>}
+        <Panel title="Container"><Facts items={([['Prescription number', String(r.rx_number ?? '')], ['Pharmacy', String(r.pharmacy ?? '')], ['Prescriber', String(r.prescriber_name ?? '')], ['Date filled', formatDate(r.filled_on)], ['Refills', r.refills === null || r.refills === undefined ? '' : String(r.refills)], ['Lot number', String(r.lot_number ?? '')], ['Program', labels.program_id ?? ''], ['Site', labels.site_id ?? ''], ['Storage', String(r.storage ?? '')], ['Custody and control instructions', String(r.custody ?? '')], ['Received', formatDate(r.received_on)]] as Array<[string, string]>).filter(([, v]) => v)} /></Panel>
       </>}>
-        <p className="md-balance"><b>{Number(r.on_hand)}</b> {amountOf(r.on_hand, unit).replace(/^\S+\s*/, '')} on hand</p>
-        <Section title="Entries">
-          <DataTable<Entry> rowKey="id" dataSource={d.entries} opens={null} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Quantity', 'Balance']} locale={{ emptyText: 'No entries' }} columns={[{ title: 'Entry', render: (_, e) => <b>{option('med_movement_type', e.type)?.label}</b> }, { title: 'Time', render: (_, e) => formatDateTime(e.at) }, { title: 'Quantity', align: 'right', render: (_, e) => `${Number(e.quantity) > 0 ? '+' : ''}${Number(e.quantity)}` }, { title: 'Balance', align: 'right', render: (_, e) => Number(e.balance) }, { title: 'Recorded by', dataIndex: 'by_name' }, { title: 'Second person', render: (_, e) => e.witness && <span className="md-tags">{e.witness} <MedStatus list="witness_status" value={e.witness_status} /></span> }, { title: 'Reason', render: (_, e) => [e.reason, e.given_to].filter(Boolean).join('. ') }]} />
-        </Section>
+        <Panel title="Entries">
+          <DataTable<Entry> className="pg-rows" rowKey="id" dataSource={d.entries} opens={null} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Quantity', 'Balance']} locale={{ emptyText: 'No entries' }} columns={[{ title: 'Entry', render: (_, e) => <b>{option('med_movement_type', e.type)?.label}</b> }, { title: 'Time', render: (_, e) => formatDateTime(e.at) }, { title: 'Quantity', align: 'right', render: (_, e) => `${Number(e.quantity) > 0 ? '+' : ''}${Number(e.quantity)}` }, { title: 'Balance', align: 'right', render: (_, e) => Number(e.balance) }, { title: 'Recorded by', dataIndex: 'by_name' }, { title: 'Second person', render: (_, e) => e.witness && <span className="md-tags">{e.witness} <MedStatus list="witness_status" value={e.witness_status} /></span> }, { title: 'Reason', render: (_, e) => [e.reason, e.given_to].filter(Boolean).join('. ') }]} />
+        </Panel>
       </Columns>
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
     </Page>
@@ -110,7 +117,7 @@ export function Counts({ canManage }: { canManage: boolean }) {
   const q = useQuery({ queryKey: ['meds', 'counts'], queryFn: () => listRecords('med_count', { pageSize: 200, sort: [{ field: 'at', dir: 'desc' }] }) }); const label = (r: RecordRow, k: string) => (r._labels as Record<string, string> | undefined)?.[k] ?? '';
   return (
     <>
-      <DataTable<RecordRow> rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} opens={{ run: setSeen }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Program']} locale={{ emptyText: q.error ? problem(q.error, 'Counts could not be loaded.') : 'No counts' }} columns={[{ title: 'Counted', render: (_, r) => <strong>{formatDateTime(r.at)}</strong> }, { title: 'Program', render: (_, r) => label(r, 'program_id') }, { title: 'Status', render: (_, r) => <MedStatus list="med_count_status" value={r.status} /> }, { title: 'Counted by', render: (_, r) => label(r, 'counted_by') }, { title: 'Second person', render: (_, r) => label(r, 'second_id') }, { title: 'Number', dataIndex: 'number' }]} />
+      <DataTable<RecordRow> className="pg-rows" rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} opens={{ run: setSeen }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Program']} locale={{ emptyText: q.error ? problem(q.error, 'Counts could not be loaded.') : <Nothing sign="check" title="No counts" /> }} columns={[{ title: 'Counted', render: (_, r) => <strong>{formatDateTime(r.at)}</strong> }, { title: 'Program', render: (_, r) => label(r, 'program_id') }, { title: 'Status', render: (_, r) => <MedStatus list="med_count_status" value={r.status} /> }, { title: 'Counted by', render: (_, r) => label(r, 'counted_by') }, { title: 'Second person', render: (_, r) => label(r, 'second_id') }, { title: 'Number', dataIndex: 'number' }]} />
       {seen && !resolving && <Modal open title={`Count ${String(seen.number)}`} width={640} onCancel={() => setSeen(null)} footer={<div className="md-foot"><Button onClick={() => setSeen(null)}>Close</Button>{seen.status === 'difference' && canManage && seen.counted_by !== meta.user.id && <Button type="primary" onClick={() => setResolving(true)}>Resolve difference</Button>}</div>}><p><MedStatus list="med_count_status" value={seen.status} /></p><CountLines lines={(seen.lines as CountLine[] | null) ?? []} />{Boolean(seen.resolution) && <p>{String(seen.resolution)}</p>}</Modal>}
       {seen && resolving && <StepDialog step={{ label: 'Resolve difference', warning: 'The balance becomes the amount both people counted.', asks: [{ key: 'resolution', label: 'What was found', type: 'textarea', required: true }], run: async (v) => { await api(`/api/meds/counts/${seen.id}/resolve`, { json: v }); } }} onClose={() => { setResolving(false); setSeen(null); }} />}
     </>
@@ -140,7 +147,7 @@ export function ToConfirm() {
   const answer = async (w: Waiting, agree: boolean, reason?: unknown) => { await api('/api/meds/confirm', { json: { kind: w.kind, id: w.id, agree, reason: reason ?? null } }); }; const say = (w: Waiting) => (w.kind === 'movement' ? `${option('med_movement_type', w.detail)?.label ?? ''}, ${amountOf(w.quantity, option('med_unit', w.unit)?.label ?? '')}${w.reason ? `. ${w.reason}` : ''}` : w.kind === 'dose' ? w.detail : `${w.lines?.length ?? 0} counted`); const confirm = (w: Waiting) => void answer(w, true).then(() => { setOpen(null); void message.success('Confirmed'); }, (e: unknown) => void message.error(problem(e)));
   return (
     <>
-      <DataTable<Waiting> rowKey="id" loading={q.isLoading} dataSource={q.data?.items ?? []} opens={{ run: setOpen, when: (w) => w.kind === 'count' }} pagination={false} scroll={{ x: 'max-content' }} cards={['Entry', 'Time']} locale={{ emptyText: q.error ? problem(q.error, 'Entries could not be loaded.') : 'Nothing to confirm' }} columns={[{ title: 'Medication', render: (_, w) => <strong>{w.what}</strong> }, { title: 'Entry', render: (_, w) => say(w) }, { title: 'Number', dataIndex: 'number' }, { title: 'Time', render: (_, w) => formatDateTime(w.at) }, { title: 'Recorded by', dataIndex: 'by_name' }, { title: 'Actions', align: 'right', render: (_, w) => <Space wrap><Button onClick={() => setRefuse(w)}>Do not confirm</Button><Button onClick={() => (w.kind === 'count' ? setOpen(w) : confirm(w))}>{w.kind === 'count' ? 'Review' : 'Confirm'}</Button></Space> }]} />
+      <DataTable<Waiting> className="pg-rows" rowKey="id" loading={q.isLoading} dataSource={q.data?.items ?? []} opens={{ run: setOpen, when: (w) => w.kind === 'count' }} pagination={false} scroll={{ x: 'max-content' }} cards={['Entry', 'Time']} locale={{ emptyText: q.error ? problem(q.error, 'Entries could not be loaded.') : <Nothing sign="check" title="Nothing to confirm" /> }} columns={[{ title: 'Medication', render: (_, w) => <strong>{w.what}</strong> }, { title: 'Entry', render: (_, w) => say(w) }, { title: 'Number', dataIndex: 'number' }, { title: 'Time', render: (_, w) => formatDateTime(w.at) }, { title: 'Recorded by', dataIndex: 'by_name' }, { title: 'Actions', align: 'right', render: (_, w) => <Space wrap><Button onClick={() => setRefuse(w)}>Do not confirm</Button><Button onClick={() => (w.kind === 'count' ? setOpen(w) : confirm(w))}>{w.kind === 'count' ? 'Review' : 'Confirm'}</Button></Space> }]} />
       {open && <Modal open title={`Count ${open.number}`} width={640} okText="Confirm" onOk={() => confirm(open)} onCancel={() => setOpen(null)}><CountLines lines={open.lines ?? []} /></Modal>}
       {refuse && <StepDialog step={{ label: 'Do not confirm', danger: true, asks: [{ key: 'reason', label: 'Reason', type: 'textarea', required: true }], run: (v) => answer(refuse, false, v.reason) }} onClose={() => setRefuse(null)} />}
     </>

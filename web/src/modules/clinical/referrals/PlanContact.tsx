@@ -5,7 +5,7 @@ import { agencyToday, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
-import { MoreActions, Section, Status, type Tone } from '../../../ui/Page';
+import { Fold, Folds, MoreActions, Section, Status, type Tone } from '../../../ui/Page';
 import { FormDialog, required } from '../../billing/shared';
 import { act } from '../../cards/data';
 import { FileField, ProofLink, type ProofFile } from '../../planforms/ProofFields';
@@ -19,11 +19,11 @@ const methodOf = (v: string | null) => METHODS.find((m) => m.value === v)?.label
 export type PlanAsk = 'answer' | 'inquiry' | 'notice' | { inquiry: PlanLine };
 const DUTY: Record<PlanDuty['state'], [Tone, string]> = { done: ['good', 'Received'], waiting: ['none', 'Expected'], overdue: ['warn', 'Overdue at the plan'], later: ['none', 'After closing'] };
 
-export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'Health plan' }: { duties: PlanDuty[]; lines: PlanLine[]; confirmed: boolean; notice?: { how: string | null; confirmed: boolean } | null; onAsk?: (ask: PlanAsk) => void; title?: string }) {
+export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'Health plan’s decision' }: { duties: PlanDuty[]; lines: PlanLine[]; confirmed: boolean; notice?: { how: string | null; confirmed: boolean } | null; onAsk?: (ask: PlanAsk) => void; title?: string }) {
   const label = usePickLabel(); const source = duties[0]?.source;
   return (
-    <Section title={title} extra={onAsk && <span className="bl-row"><MoreActions label="Record contact with the plan" items={[{ key: 'n', label: 'Record notice', onClick: () => onAsk('notice') }]}><Button data-saves onClick={() => onAsk('inquiry')}>Record inquiry</Button><Button data-saves onClick={() => onAsk('answer')}>Record decision</Button></MoreActions></span>}>
-      {duties.length > 0 && <ul className="cr-lines">{duties.map((d) => <li key={d.key}><div><b>{d.label}</b><small>{d.note}</small></div><span className="cr-when">{d.due && d.state !== 'done' && `Expected from the plan by ${formatDate(d.due)}`}</span><Status tone={DUTY[d.state][0]}>{DUTY[d.state][1]}</Status></li>)}</ul>}
+    <Section title={title} extra={onAsk && <span className="bl-row"><MoreActions label="Record contact with the plan" items={[{ key: 'i', label: 'Record inquiry', onClick: () => onAsk('inquiry') }, { key: 'n', label: 'Record notice', onClick: () => onAsk('notice') }]}><Button data-saves onClick={() => onAsk('answer')}>Record plan’s decision</Button></MoreActions></span>}>
+      {duties.length > 0 && <ul className="cr-lines">{duties.map((d) => <li key={d.key}><div><b>{d.label}</b><small>{d.note}</small></div><span className="cr-when">{d.due && d.state !== 'done' && <b>{`Due from the plan ${formatDate(d.due)}${d.due === agencyToday() ? ', today' : ''}`}</b>}</span>{d.state === 'waiting' && d.due ? d.due === agencyToday() && <Status tone="warn">Due today</Status> : <Status tone={DUTY[d.state][0]}>{DUTY[d.state][1]}</Status>}</li>)}</ul>}
       {lines.length > 0 && <ul className="cr-lines">{lines.map((l) => (
         <li key={l.id}>
           <div><b>{l.kind === 'authorization' ? label('plan_auth_status', l.status) : l.kind === 'inquiry' ? 'Status inquiry' : l.notice_kind === 'closure' ? 'Closure notice' : l.notice_kind === 'member_decision' ? 'Member told of the decision' : 'Authorization notice'}</b>
@@ -33,7 +33,7 @@ export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'He
           {l.document_id && <ProofLink id={l.document_id} label="File" />}{l.kind === 'inquiry' && !l.answered_on && onAsk && <Button data-saves size="small" onClick={() => onAsk({ inquiry: l })}>Record answer</Button>}
         </li>
       ))}</ul>}
-      {source && <p className="cr-source">Source: {source}. {confirmed ? 'Business days follow the plan’s own holiday list.' : 'Business days follow the agency’s calendar. The plan’s holidays are not confirmed.'}{notice && !notice.confirmed && ' How the plan sends closure notices is not confirmed.'}{notice?.confirmed && notice.how && ` Closure notices come by ${notice.how}.`}</p>}
+      {source && <Folds><Fold title="About this rule" summary="Source"><p className="cr-source">Source: {source}. {confirmed ? 'Business days follow the plan’s own holiday list.' : 'Business days follow the agency’s calendar. The plan’s holidays are not confirmed.'}{notice && !notice.confirmed && ' How the plan sends closure notices is not confirmed.'}{notice?.confirmed && notice.how && ` Closure notices come by ${notice.how}.`}</p></Fold></Folds>}
     </Section>
   );
 }

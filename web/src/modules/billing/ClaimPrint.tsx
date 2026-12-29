@@ -147,7 +147,7 @@ function Ub04Outline() {
 
 function BenefitsSheet({ b }: { b: Benefits }) {
   return (
-    <article className="bl-doc bl-doc-page">
+    <article className="bl-doc ss-box bl-doc-page">
       <header className="bl-doc-head"><strong className="bl-doc-agency">Explanation of benefits from {b.payer}</strong><div className="bl-doc-meta"><div>Claim {b.claim}</div>{b.payer_claim && <div>Payer claim {b.payer_claim}</div>}<div>{b.member}{b.member_id ? `, ${b.member_id}` : ''}</div>{b.payments.map((p) => <div key={p.number}>Paid {formatDate(p.date)}{p.reference ? `, ${p.reference}` : ''}</div>)}</div></header>
       <table className="bl-doc-table"><thead><tr><th>Service</th><th>Code</th><th>Adjustments</th><th className="bl-num">Charged</th><th className="bl-num">Allowed</th><th className="bl-num">Paid</th><th className="bl-num">Member</th></tr></thead>
         <tbody>{b.lines.map((l, i) => <tr key={i}><td>{formatDate(l.service_date)}</td><td>{l.code}</td><td>{l.adjustments.map((a) => <div key={a.code}>{a.code} {money(a.amount)}</div>)}{l.remarks.length > 0 && <div>{l.remarks.join(', ')}</div>}</td><td className="bl-num">{money(l.charged)}</td><td className="bl-num">{l.allowed === null ? '' : money(l.allowed)}</td><td className="bl-num">{money(l.paid)}</td><td className="bl-num">{money(l.member)}</td></tr>)}

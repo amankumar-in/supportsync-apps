@@ -106,6 +106,17 @@ describe('the questions', () => {
     expect(made.filter((g) => /pain/i.test(`${g.title} ${g.text}`))).toHaveLength(1); const pain = made.find((g) => g.key === 'f_own_pain')!; expect(pain).toMatchObject({ mine: true, wants: 'now', problem: 'Pain gets in the way of the day. Would like to: Have less pain.' }); expect(pain.objectives[0]!.text).toBe('See the doctor about pain this month'); expect(pain.interventions[0]!.description).toBe('Book the visit about pain');
     expect(made.find((g) => g.text === 'Go to bed at the same time 5 nights a week')).toMatchObject({ key: 'm_i2', problem: 'Would like to: Sleep better.' }); expect(firstGoals(made).filter((g) => g.first).map((g) => g.key)).toEqual(expect.arrayContaining(['f_own_pain', 'm_i2']));
   });
+  it('name one thing once, offer a step toward another goal as its first task, and start with goals from different areas', async () => {
+    const { goalsFromFindings, firstGoals } = await import('../../src/modules/clinical/plan-start.js'); const from = (given: Answers, minor = false) => { const e = ask({ visit_version: 'adult', ...given }); return firstGoals(goalsFromFindings(e.values, { label: 'A', path: '/a', mayRead: true, reads: true, found: { list: e.findings, clear: new Set(), minor, notes: planNotes(ownAssessment, e) } } as any).goals); };
+    const named = { goals_one_thing: 'Get my blood sugar under control so I can work full days again.', goals_top: [{ goal: 'Check blood sugar every morning' }, { goal: 'See Dr. Ruiz every month' }, { goal: 'Have enough food at home' }] };
+    const g = from({ ...named, food_ate_less: 'yes', food_help: 'now', money_rides: 'yes', transportation_help: 'now', health_pain: 'yes' }); const texts = g.map((x) => x.text);
+    expect(texts).not.toContain('Check blood sugar every morning'); expect(texts).not.toContain('Have enough healthy food every week.'); expect(texts.filter((t) => /food/.test(t))).toEqual(['Have enough food at home']);
+    const sugar = g.find((x) => x.text.startsWith('Get my blood sugar'))!; expect(sugar).toMatchObject({ first: true, domain: 'physical_developmental' }); expect(sugar.interventions[0]).toEqual({ description: 'Check blood sugar every morning', responsible_type: 'member', frequency: null, days: 7 }); expect(sugar.interventions[1]).toMatchObject({ description: 'See Dr. Ruiz every month', responsible_type: 'member' });
+    const food = g.find((x) => x.text === 'Have enough food at home')!; expect(food).toMatchObject({ key: 'f_food', first: true, mine: true, domain: 'food' }); expect(food.interventions.find((a) => a.responsible_type === 'staff')).toMatchObject({ days: 7 });
+    expect(g.filter((x) => x.first).map((x) => x.domain).sort()).toEqual(['food', 'physical_developmental', 'transportation']);
+    // Nothing to join: each stays a goal of its own. What is restricted is never joined.
+    const alone = from({ goals_top: [{ goal: 'Check blood sugar every morning' }, { goal: 'Stop smoking' }], use_tobacco: 'yes' }); expect(alone.map((x) => x.text)).toEqual(expect.arrayContaining(['Check blood sugar every morning', 'Stop smoking'])); expect(alone.find((x) => x.key === 'f_tobacco')?.mine).toBeUndefined();
+  });
   it('ask the short hospital questions only after a yes, and never offer words that sound like a date to skip one', () => {
     const v = (a: string) => ask({ visit_version: 'adult', hospital_last_30: a }).visible; const more = ['hospital_kind', 'hospital_when', 'hospital_name', 'hospital_reason'];
     for (const k of more) { expect(v('yes')[k], k).toBe(true); expect(v('declined')[k], k).toBe(false); expect(v('not_sure')[k], k).toBe(false); }
@@ -304,6 +315,21 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
     await flag(false); expect(await mine(cm)).toBeUndefined(); await flag(true);
   });
 
+  it('fills the plan’s form from the signed assessment, leaves what staff entered, and says when the assessment changed', async () => {
+    const { id, episode, member } = await start(); await finish(id, { hospital_last_30: 'yes', hospital_reason: 'ZZTEST fall', falls_afraid: 'no', falls_last_month: 'no', home_living: 'homeless', acuity_tier: 'high', acuity_override_reason: 'ZZTEST' });
+    const own = await import('../../src/modules/planforms/own-fill.js'); const { builtInSets } = await import('../../src/modules/planforms/maps.js'); const { loadSubject } = await import('../../src/modules/planforms/facts.js'); const { sha256 } = await import('../../src/modules/planforms/own-to-form-c.js');
+    const form = builtInSets().flatMap((x) => x.forms).find((f) => f.sha256 === sha256)!; const subject = await loadSubject(cm, { memberId: member.id, episodeId: episode.id }); const empty = { text: {}, checks: {}, attested: {} } as any;
+    // Before the clinician signed there is nothing to copy.
+    expect((await own.assessmentBehind(cm, form, subject, empty, true)).ready).toBeNull(); await expect(own.fillFromOwn(cm, form, subject, empty, {})).rejects.toThrow(/no signed assessment/);
+    await forms.reviewResponse(supervisor, id, 'approved'); expect((await own.assessmentBehind(cm, form, subject, empty, true)).ready!.id).toBe(id);
+    const first = await own.fillFromOwn(cm, form, subject, { ...empty, text: { Text636: 'ZZTEST by hand' } }, {}); expect(first.filled).toBeGreaterThan(5); expect(first.next.text.Text636).toBe('ZZTEST by hand'); expect(first.kept).toContain('Text636'); expect(first.next.checks['Check Box614']).toBeUndefined();
+    // Yes and No for each line: open until every line has its answer. Boxes to check: answered with the first. Left empty on purpose: gone.
+    const line = { key: 'zz', boxes: ['A|1', 'A|2', 'B|1', 'B|2'], ask: 'x', said: null, why: null }; const box = { ...line, key: 'yy', boxes: ['C|1', 'D|1'] }; const e = { ...empty, assessment: { ...first.next.assessment!, open: [line, box], aside: [] as string[] } }; const left = (checks: Record<string, string>, aside: string[] = []) => own.openBoxes({ ...e, checks, assessment: { ...e.assessment, aside } }).map((o) => o.key);
+    expect(left({})).toEqual(['zz', 'yy']); expect(left({ A: '1' })).toEqual(['zz', 'yy']); expect(left({ A: '1', B: '2', C: '1' })).toEqual([]); expect(left({}, ['zz'])).toEqual(['yy']);
+    // Offered, not entered; and a changed assessment changes no form by itself.
+    const offer = own.ownOffers(form, first.next).find((x) => x.label === 'Homeless')!; expect(offer).toMatchObject({ from: 'the assessment', check: true }); expect(first.next.checks.Group600).toBeUndefined(); expect(own.ownOffers(form, own.setAside(first.next, 'Group600')).some((x) => x.label === 'Homeless')).toBe(false);
+    expect((await own.assessmentBehind(cm, form, subject, first.next, true)).behind).toMatchObject({ id, changed: false }); await db.query(`update o_form_response set content_hash = 'zz' where id = $1`, [id]); expect((await own.assessmentBehind(cm, form, subject, first.next, true)).behind!.changed).toBe(true);
+  });
   it('keeps what a young person said in private off every copy, and marks its goal', async () => {
     const { id, episode, def } = await start({ date_of_birth: '2011-05-01' }); await license(clinician, 'lmft');
     await finish(id, { visit_version: 'under_21', use_any: 'yes', use_which: 'ZZTEST secret words', pregnancy_now: 'no', conditions_new: 'yes', acuity_why: 'ZZTEST Seen every week at school' }); await forms.reviewResponse(supervisor, id, 'approved');

@@ -358,7 +358,10 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const memberId = object === 'member' ? String(record.id) : stringOrNull(record.member_id); const episodeId = object === 'episode' ? String(record.id) : stringOrNull(record.episode_id);
       if (dryRun) return done(`Would make the document “${template.name}”.`);
       const { generateLetter } = await import('../documents/templates.js');
-      const { document, missing } = await generateLetter(ctx, template.id, { memberId, episodeId, object, recordId: String(record.id), ...(action.title ? { name: render(action.title, scope, options) } : {}) });
+      let made: Awaited<ReturnType<typeof generateLetter>>;
+      try { made = await generateLetter(ctx, template.id, { memberId, episodeId, object, recordId: String(record.id), ...(action.title ? { name: render(action.title, scope, options) } : {}) }); }
+      catch (error) { const parts = gapsIn(error); if (!parts || !memberId) throw error; return { ...base, ...await askForLetter(actionEnv, template, parts, { memberId, episodeId, record }, 'is not made') }; }
+      const { document, missing } = made;
       return done(`Made the document “${template.name}”.${missing.length ? ` Not on file yet: ${missing.join(', ')}.` : ''}`, { document_id: document.id });
     }
     case 'webhook': {
@@ -410,7 +413,10 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         catch (error) { if (error instanceof HttpError && error.statusCode < 500) return { ...base, status: 'skipped', detail: `“${template.name}” was not sent: ${error.message}`, ...(/already waiting for a signature/.test(error.message) ? {} : { tell: true as const }) }; throw error; }
       }
       const { createRequest, sendRequest } = await import('../documents/esign.js');
-      const made = await createRequest(ctx, { templateId: action.templateId, memberId, episodeId: object === 'episode' ? recordId : stringOrNull(record.episode_id), object, recordId, signers: [{ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), member_id: memberId, email: stringOrNull(member.email), phone: stringOrNull(member.phone) }] });
+      const episodeId = object === 'episode' ? recordId : stringOrNull(record.episode_id);
+      let made: Awaited<ReturnType<typeof createRequest>>;
+      try { made = await createRequest(ctx, { templateId: action.templateId, memberId, episodeId, object, recordId, signers: [{ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), member_id: memberId, email: stringOrNull(member.email), phone: stringOrNull(member.phone) }] }); }
+      catch (error) { const parts = gapsIn(error); if (!parts) throw error; return { ...base, ...await askForLetter(actionEnv, { id: action.templateId, name: template.name }, parts, { memberId, episodeId, record }, 'is not sent') }; }
       await sendRequest(ctx, made.id); return done(`Sent “${template.name}” to the member to sign.`, { request_id: made.id });
     }
     case 'run_rule': {
@@ -451,6 +457,24 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'wait':
       return { ...base, status: 'waiting', detail: `Waits ${lengthWords(action.duration.amount, action.duration.unit)}, then continues.` };
   }
+}
+
+const gapsIn = (error: unknown): string[] | null => (error instanceof HttpError ? (error as HttpError & { details?: { gaps?: string[] } }).details?.gaps ?? null : null);
+
+/** A paper that a step could not make for want of words is not forgotten: somebody who can open the member gets a task that names what is missing, and the steps after it go on. */
+async function askForLetter(actionEnv: ActionEnv, template: { id: string; name: string }, parts: string[], about: { memberId: string; episodeId: string | null; record: Record<string, unknown> }, not: 'is not made' | 'is not sent'): Promise<{ status: 'skipped'; detail: string; tell?: true }> {
+  const { ctx } = actionEnv; const agencyId = ctx.agency.id;
+  const [lead] = await query<{ care_manager_id: string }>(`select care_manager_id from o_episode where agency_id = $1 and deleted_at is null and care_manager_id is not null and (id = $2::uuid or member_id = $3) order by (id = $2::uuid) desc nulls last, created_at desc limit 1`, [agencyId, about.episodeId, about.memberId]);
+  const { holdersOf } = await import('../../platform/by-role.js'); const { opensRecord } = await import('../../platform/opens.js');
+  const tried = [lead?.care_manager_id, stringOrNull(about.record.owner_id), actionEnv.triggeringUserId, ...(await holdersOf(agencyId, 'supervisor')).map((h) => h.user_id)];
+  let who: string | null = null;
+  for (const user of tried) if (user && await opensRecord(agencyId, user, 'member', about.memberId)) { who = user; break; }
+  const why = `“${template.name}” ${not}: ${parts.map((p) => `“${p}”`).join(' and ')} ${parts.length === 1 ? 'has' : 'have'} nothing written.`;
+  if (!who) return { status: 'skipped', detail: `${why} Nobody who can open the member could be asked to write it.`, tell: true };
+  const { createTask } = await import('../clinical/common.js');
+  await createTask(ctx, { subject: `Write and send “${template.name}”`, assignee_id: who, member_id: about.memberId, episode_id: about.episodeId, due_date: agencyToday(ctx), source: actionEnv.source.label.slice(0, 120), source_key: `letter:${template.id}:${about.record.id}`,
+    lines: [['Missing', parts.join(', ')], ['Why', 'It was to be made by itself. Nothing was filed or sent.'], { open: 'Open the member', to: `/o/member/${about.memberId}` }] });
+  return { status: 'skipped', detail: `${why} A task asks for it.` };
 }
 
 /** Runs actions in order from an index. Stops at a wait (to be resumed later) and carries on past a failed action so one bad step does not hide the rest. */

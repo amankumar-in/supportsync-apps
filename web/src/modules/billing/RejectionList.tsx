@@ -34,7 +34,7 @@ export function RejectionList({ query, filtered }: { query: ReturnType<typeof us
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rejections" />;
   return (
     <>
-      <DataTable<RejectionGroup> rowKey="key" loading={query.isLoading} dataSource={query.data?.groups ?? []} scroll={{ x: 'max-content' }} opens={{ run: setOpen }} cards={['Payer', 'Claims', 'Amount', 'Where to correct']} locale={{ emptyText: <Nothing title={filtered ? 'No rejected claims found' : 'No rejected claims'} /> }} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={[
+      <DataTable<RejectionGroup> rowKey="key" loading={query.isLoading} dataSource={query.data?.groups ?? []} scroll={{ x: 'max-content' }} opens={{ run: setOpen }} cards={['Payer', 'Claims', 'Amount', 'Where to correct']} locale={{ emptyText: <Nothing sign={filtered ? 'search' : 'check'} title={filtered ? 'No rejected claims found' : 'No rejected claims'} /> }} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={[
         { title: 'Reason', key: 'r', render: (_, g) => <b className="bl-needs">{reasonText(g)}</b> }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Where to correct', key: 'w', render: (_, g) => where(g) }, { title: 'First filing deadline', key: 'd', render: (_, g) => <DeadlineTag date={g.deadline} /> },
         { title: 'Claims', key: 'n', align: 'right', render: (_, g) => g.claims.length }, { title: 'Amount', key: 'a', align: 'right', render: (_, g) => <Money value={g.amount} strong /> },
       ]} />

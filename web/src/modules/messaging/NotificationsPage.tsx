@@ -5,7 +5,7 @@
 import { Stopped } from '../../platform/Stopped';
 import { BellOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Dropdown, Input, Pagination, Select, Skeleton, Space, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Dropdown, Input, Pagination, Select, Skeleton, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -19,12 +19,14 @@ import { SnoozeDialog } from './Dialogs';
 import { NoticePhone } from './NoticePhone';
 import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
-import { Icon } from '../../ui/Icon';
+import { Icon, type IconName } from '../../ui/Icon';
+import { MoreFilters, States } from '../../platform/Views';
+import { MyDanger, useMyCrises } from '../crisis/CrisisMark';
 import { useSize } from '../../ui/size';
-import { Head, Nothing, Page } from '../../ui/Page';
+import { Head, Nothing, Notice as Warnings, Page } from '../../ui/Page';
 import '../../styles/messaging.css';
 
-interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean; severity: string | null; rule: { id: string; label: string }; /** Older ones about the same record. */ more?: Array<{ id: string; title: string; created_at: string; read_at: string | null }> }
+interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean; /** An alarm that the care team has closed. */ over?: boolean; severity: string | null; rule: { id: string; label: string }; /** Older ones about the same record. */ more?: Array<{ id: string; title: string; created_at: string; read_at: string | null }> }
 const idsOf = (n: Notice) => [n.id, ...(n.more ?? []).map((m) => m.id)];
 interface Prefs {
   events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'daily' | 'weekly'; text: 'off' | 'instant' | 'hourly' | 'daily'; push: boolean }>; text: { connected: boolean; phone: string | null; waiting: boolean }; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
@@ -39,6 +41,11 @@ const TEXT_CHOICES = [{ value: 'off', label: 'No text' }, { value: 'instant', la
 const STATES: Array<[Filter, string]> = [['all', 'All'], ['unread', 'Unread'], ['snoozed', 'Snoozed'], ['archived', 'Archived']];
 /** What kind it is: one word beside the tabs, so that ten tabs are four. */
 const KINDS: Array<[Filter, string]> = [['priority', 'By priority'], ['assigned', 'Assigned to me'], ['mentions', 'Mentions'], ['approvals', 'Approvals'], ['system', 'System'], ['bookmarked', 'Bookmarked']];
+/** What it is about, drawn before the words are read. */
+const SIGNS: Array<[RegExp, IconName]> = [[/^safety|crisis/, 'warning'], [/^task/, 'tasks'], [/^calendar|visit|reminder/, 'calendar'], [/^message/, 'inbox'], [/^chat/, 'chat'], [/^referral|lead/, 'referrals'], [/^authorization/, 'seal'], [/approval/, 'signature'], [/claim|billing/, 'billing'], [/escalation/, 'late'], [/action/, 'todo'], [/automation/, 'automation']];
+/** A reminder is written minutes before its time and read whenever: once the time has passed it says so. */
+const said = (n: Notice): string | null => { const [, many, unit] = /^Starts in (\d+) (minute|hour)s?$/.exec(n.body ?? '') ?? []; if (!many) return n.body; const start = dayjs(n.created_at).add(Number(many), unit as 'minute' | 'hour'); return start.isAfter(dayjs()) ? n.body : `Was due to start ${fromNow(start.toISOString())}`; };
+const signOf = (n: Notice): IconName => SIGNS.find(([is]) => is.test(n.event && n.event !== 'general' ? n.event : n.kind))?.[1] ?? 'bell';
 function Centre() {
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
@@ -51,7 +58,7 @@ function Centre() {
   const [replying, setReplying] = useState<string | null>(null);
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
-  const phone = useSize() === 'phone';
+  const phone = useSize() === 'phone'; const crises = useMyCrises().data?.crises;
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-centre', filter, from, page], queryFn: () => api<{ items: Notice[]; people: Array<{ id: string; name: string }>; total: number; unread: number }>(`/api/messaging/notifications?filter=${filter}&page=${page}${from ? `&from=${encodeURIComponent(from)}` : ''}`), refetchInterval: 30_000 });
   const update = async (body: Record<string, unknown>, done?: string) => {
     try { await api('/api/messaging/notifications/update', { json: body }); if (done) message.success(done); setSelected([]); await refetch(); void client.invalidateQueries({ queryKey: ['notifications'] }); }
@@ -91,15 +98,20 @@ function Centre() {
   const today = agencyToday(); const yesterday = dayjs(today).subtract(1, 'day').format('YYYY-MM-DD');
   const dayOf = (n: Notice) => { const day = zoned(n.created_at).format('YYYY-MM-DD'); return day >= today ? 'Today' : day === yesterday ? 'Yesterday' : formatDate(day); };
   const days: Array<{ day: string | null; rows: Notice[] }> = [];
-  for (const n of items) { const day = filter === 'priority' ? null : dayOf(n); const last = days[days.length - 1]; if (last && last.day === day) last.rows.push(n); else days.push({ day, rows: [n] }); }
+  // Somebody who may be in danger stands on top, whatever came later, until the care team has closed the alarm.
+  const now = ['all', 'unread'].includes(filter) ? items.filter((n) => n.kind === 'crisis' && !n.over) : [];
+  for (const n of items.filter((x) => !now.includes(x))) { const day = filter === 'priority' ? null : dayOf(n); const last = days[days.length - 1]; if (last && last.day === day) last.rows.push(n); else days.push({ day, rows: [n] }); }
   const unread = data?.unread ?? 0; const whole = filter === 'all' && !from && (data?.total ?? 0) > 0;
   // Marking everything read cannot be taken back as it was, so it asks and says how many.
   const readAll = () => modal.confirm({ title: `Mark ${count(unread, 'notification')} as read?`, content: 'They stay in the list.', okText: 'Mark all as read', onOk: () => update({ all: true, read: true }, 'All marked as read') });
   const archiveAll = () => modal.confirm({ title: 'Archive all notifications?', content: 'They move to Archived, where you can bring any of them back.', okText: 'Archive all', onOk: () => update({ all: true, archived: true }, 'Archived') });
   const tools = [{ key: 'settings', label: 'Notification settings', onClick: () => navigate('/settings/notifications') }, ...(whole && unread > 0 && phone ? [{ key: 'read', label: 'Mark all as read', onClick: readAll }] : []), ...(whole ? [{ key: 'archive', label: 'Archive all', onClick: archiveAll }] : [])];
+  const kinds = <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [kind ? filter : 'all'], onClick: ({ key }) => pick(key), items: [{ key: 'all', label: 'All kinds' }, { type: 'divider' as const }, ...KINDS.map(([key, label]) => ({ key, label }))] }}>
+          <Button type="text" icon={<Icon name="filter" />} className={kind ? 'ls-on' : undefined}>{kind ? kind[1] : 'All kinds'}</Button>
+        </Dropdown>;
+  const whose = (people.length > 1 || from) && <Select className="ss-narrow notice-from" variant="borderless" popupMatchSelectWidth={false} aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />;
   return (<>
-    <Head title="Notifications" tab="Notifications" actions={<Dropdown trigger={['click']} menu={{ items: tools }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>} />
-    <Tabs activeKey={kind ? 'all' : filter} onChange={pick} items={STATES.map(([key, label]) => ({ key, label: key === 'unread' && data?.unread && filter !== 'archived' ? `${label} (${data.unread})` : label }))} />
+    <Head title="Notifications" tab="Notifications" actions={<>{phone && !selected.length && <MoreFilters active={(kind ? 1 : 0) + (from ? 1 : 0)}>{kinds}{whose}</MoreFilters>}<Dropdown trigger={['click']} menu={{ items: tools }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown></>} />
     <div className={`ss-list-toolbar notice-bar${selected.length ? ' is-picked' : ''}`}>
       {selected.length > 0 ? <>
         <span className="msg-quiet">{selected.length} selected</span>
@@ -108,24 +120,25 @@ function Centre() {
         <Button type="text" onClick={() => setSnoozing(selected)}>Snooze</Button>
         <Button type="text" onClick={() => void update({ ids: allOf(selected), archived: filter !== 'archived' }, filter === 'archived' ? 'Unarchived' : 'Archived')}>{filter === 'archived' ? 'Unarchive' : 'Archive'}</Button>
       </> : <>
-      <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [kind ? filter : 'all'], onClick: ({ key }) => pick(key), items: [{ key: 'all', label: 'All kinds' }, { type: 'divider' as const }, ...KINDS.map(([key, label]) => ({ key, label }))] }}>
-          <Button type="text" icon={<Icon name="filter" />} className={kind ? 'ls-on' : undefined}>{kind ? kind[1] : 'All kinds'}</Button>
-        </Dropdown>
-        {(people.length > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />}
+        <States keeps value={kind ? 'all' : filter} go={pick} options={STATES.map(([value, label]) => ({ value, label, count: value === 'unread' ? unread : undefined }))} />
+        {!phone && <>{kinds}{whose}</>}
         {whole && unread > 0 && !phone && <span className="l-flex l-g4 l-push"><Button type="text" icon={<Icon name="check" />} onClick={readAll}>Mark all as read</Button></span>}
       </>}
     </div>
-    {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <Nothing title="No notifications" /> : (
-      days.map(({ day, rows }) => (<section key={day ?? 'all'} className="notice-day" aria-label={day ?? 'Notifications'}>
-      {day && <h2>{day}</h2>}
+    {['all', 'unread'].includes(filter) && <MyDanger />}
+    <Warnings of={now.filter((n) => !crises?.some((c) => c.task_id === n.task_id)).map((n) => ({ tone: 'bad', title: n.title, why: `${n.body ? `${n.body} ` : ''}${fromNow(n.created_at)}`, action: <Button type="primary" onClick={() => void open(n)}>Open urgent task</Button> }))} />
+    {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <section className="pg-panel"><Nothing title={filter === 'unread' ? 'You have read everything' : 'No notifications'} sign={filter === 'unread' ? 'check' : 'bell'} /></section> : (
+      days.map(({ day, rows }) => (<section key={day ?? 'all'} className="pg-panel notice-day" aria-label={day ?? 'Notifications'}>
+      {day && <header><h2>{day}</h2></header>}
       <ul className="notice-list">
         {rows.map((n) => (
-          <li key={n.id} className={`notice-row ${n.read_at ? '' : 'is-new'}`}>
-            <Checkbox checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
+          <li key={n.id} className={`notice-row ${n.read_at ? '' : 'is-new'} ${selected.includes(n.id) ? 'is-picked' : ''}`}>
+            <span className="notice-sign" aria-hidden><Icon name={signOf(n)} size={20} /></span>
+            <Checkbox className="notice-pick" checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
             <div className="notice-words l-min0 l-any">
-              <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{n.title}</button>
-              {n.body && <p>{n.body}</p>}
-              {(n.more?.length ?? 0) > 0 && <details className="notice-more l-quiet l-small"><summary>{n.more!.length} earlier about the same record</summary><ul>{n.more!.map((m) => <li key={m.id}>{m.title}, {fromNow(m.created_at)}</li>)}</ul></details>}
+              <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{n.over ? 'Somebody may have been in danger' : n.title}</button>
+              {n.over ? <p>The care team has closed this alarm.</p> : said(n) && <p>{said(n)}</p>}
+              {!n.over && (n.more?.length ?? 0) > 0 && <details className="notice-more l-quiet l-small"><summary>{n.more!.length} earlier about the same record</summary><ul>{n.more!.map((m) => <li key={m.id}>{m.title}, {fromNow(m.created_at)}</li>)}</ul></details>}
               {replying === n.id && (
                 <form className="notice-reply l-flex l-wrap l-g8 l-mt8" onSubmit={(e) => { e.preventDefault(); void send(n); }}>
                   <Input autoFocus value={reply} maxLength={5000} aria-label={`Comment on the task: ${n.title}`} placeholder="Comment on the task" onChange={(e) => setReply(e.target.value)} />
@@ -224,7 +237,7 @@ export function NotificationsPage() {
   if (params.get('tab') === 'preferences') return <Navigate to="/settings/notifications" replace />;
   if (params.get('tab') === 'messaging') return <Navigate to="/settings/signature" replace />;
   return (
-    <Page className="notice-page">
+    <Page cards className="notice-page">
       <Centre />
     </Page>
   );

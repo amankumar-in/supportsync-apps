@@ -19,16 +19,16 @@ import { step, useExchangeRefresh, useFile, useOptions } from './data';
 import { FileSends } from './Deliveries';
 import { AddProof, Answers, BillingCompare, Grid, LastFile, ListedCoverage, PROOF_KINDS, ProofList, ValidationReport } from './FileParts';
 import { RowsSection } from './Rows';
-import { bytes, FILE_ROUTES, FileStatus, Fingerprint, heldForReview, isLastFor, paths, period, routeWord } from './shared';
+import { bytes, FILE_ROUTES, FileName, FileStatus, Fingerprint, heldForReview, isLastFor, paths, period, routeWord } from './shared';
 import { SentHow } from './start';
 import type { FileRow, FileView, Options, SendRoute } from './types';
 
 export function FilePage() {
   const { id } = useParams(); const { can } = useMeta(); const file = useFile(id); const options = useOptions();
-  if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
+  if (!can('exchange_file.view')) return <Page cards parts><NoAccess what="see health plan files" /></Page>;
   const error = file.error ?? options.error;
-  if (error) return <Page><Head title="Health plan file" back={{ to: paths.list, label: 'Health plan files' }} /><LoadError error={error} onRetry={() => { void file.refetch(); void options.refetch(); }} title="Could not load the file" /></Page>;
-  if (!file.data || !options.data) return <Page><Head title="Health plan file" back={{ to: paths.list, label: 'Health plan files' }} /></Page>;
+  if (error) return <Page cards parts><Head title="Health plan file" back={{ to: paths.list, label: 'Health plan files' }} /><LoadError error={error} onRetry={() => { void file.refetch(); void options.refetch(); }} title="Could not load the file" /></Page>;
+  if (!file.data || !options.data) return <Page cards parts><Head title="Health plan file" back={{ to: paths.list, label: 'Health plan files' }} /></Page>;
   return <Opened key={file.data.file.id} view={file.data} options={options.data} />;
 }
 
@@ -49,7 +49,7 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
     if (removed) return null;
     if (!out) return work && ['checked', 'applied'].includes(f.status) && left > 0 ? <Button type="primary" onClick={() => setAsk('apply')}>Apply {count(left, 'row')}</Button> : null;
     if (!send) return null;
-    if (f.status === 'draft') return <Button type="primary" disabled={!ready} onClick={() => setAsk('submit')}>Submit for approval</Button>;
+    if (f.status === 'draft') return ready && <Button type="primary" onClick={() => setAsk('submit')}>Submit for approval</Button>;
     if (f.status === 'awaiting_approval') return <Button type="primary" disabled={own} loading={busy === 'approve'} onClick={() => void approve()}>Approve</Button>;
     if (f.status === 'approved') return <Button type="primary" loading={busy === 'generate'} onClick={() => void make()}>Generate file</Button>;
     if (f.status === 'generated') return real ? <Button type="primary" onClick={() => setAsk('send')}>{staffSend(view.route) ? 'Record submission' : 'Send file'}</Button> : <Button type="primary" onClick={() => setAsk('hand')}>Record manual submission</Button>;
@@ -76,24 +76,27 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
   ].filter(Boolean) as Array<{ key: string; label: string; onClick: () => void }>;
 
   const at = out ? { draft: 0, awaiting_approval: 1, approved: 2, generated: 3, sent: 4, recorded: 4, acknowledged: 5, accepted: 5, rejected: 5 }[f.status] : { received: 1, blocked: 1, checked: 2, applied: 3 }[f.status];
+  const practice = Boolean(f.practice) && ['generated', 'checked'].includes(f.status);
+  // A step still to do is named by what is to be done, a step behind it by what happened.
+  const word = (i: number, todo: string, done: string) => ((at ?? 0) > i ? done : todo);
   const failed = (f.header_problems ?? []).filter((p) => p.level === 'error'); const pending = (s.review ?? 0) + (s.invalid ?? 0);
   return (
-    <Page>
-      <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={{ ...f, counts: s as FileRow['counts'] }} />} about={[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).join(', ')}
+    <Page cards parts>
+      <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={{ ...f, practice: practice ? null : f.practice, counts: s as FileRow['counts'] }} />} about={<span className="pg-who">{[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).map((x) => <span key={x} className="ss-keep">{x}</span>)}</span>}
         actions={<><MoreActions items={[...items, historyItem('exchange_file', f.id)]}>{send && f.status === 'awaiting_approval' && <Button onClick={() => setAsk('return')}>Return</Button>}</MoreActions>{next}</>} />
       {at !== undefined && <Stages label="File progress" at={at} items={out ? [
-        { key: 'p', label: 'Prepared', note: f.prepared_by_name }, { key: 'a', label: 'Approved', note: f.approved_at && formatDate(f.approved_at) }, { key: 'm', label: 'File generated', note: f.generated_at && formatDate(f.generated_at) }, { key: 's', label: 'Sent', note: f.delivered_at && formatDate(f.delivered_at) }, { key: 'c', label: f.status === 'rejected' ? 'Rejected by plan' : f.status === 'accepted' ? 'Accepted by plan' : 'Received by plan', note: f.ack_on && formatDate(f.ack_on) },
-      ] : [{ key: 'r', label: 'Received', note: formatDate(f.created_at) }, { key: 'c', label: 'Checked', note: null }, { key: 'a', label: heldForReview({ status: f.status, counts: s as FileRow['counts'] }) ? 'Held for review' : 'Applied', note: f.applied_at && formatDate(f.applied_at) }]} />}
+        { key: 'p', label: word(0, 'Prepare', 'Prepared'), note: f.prepared_by_name }, { key: 'a', label: word(1, 'Approve', 'Approved'), note: f.approved_at && formatDate(f.approved_at) }, { key: 'm', label: word(2, 'Generate file', 'File generated'), note: f.generated_at && formatDate(f.generated_at) }, { key: 's', label: word(3, 'Send', 'Sent'), note: f.delivered_at && formatDate(f.delivered_at) }, { key: 'c', label: f.status === 'rejected' ? 'Rejected by plan' : f.status === 'accepted' ? 'Accepted by plan' : word(4, 'Plan response', 'Received by plan'), note: f.ack_on && formatDate(f.ack_on) },
+      ] : [{ key: 'r', label: 'Received', note: formatDate(f.created_at) }, { key: 'c', label: word(1, 'Check', 'Checked'), note: null }, { key: 'a', label: heldForReview({ status: f.status, counts: s as FileRow['counts'] }) ? 'Held for review' : word(2, 'Apply', 'Applied'), note: f.applied_at && formatDate(f.applied_at) }]} />}
       <Notice of={[
         error && { tone: 'bad', title: error },
         removed && { tone: 'info', title: 'This file was removed' },
         failed.length > 0 && { tone: 'bad', title: 'The file could not be read', details: <ul>{failed.map((p) => <li key={p.message}>{p.message}</li>)}</ul> },
-        view.outOfDate && f.status !== 'cancelled' && { tone: 'warn', title: view.outOfDate, action: send && f.status === 'draft' && <Button size="small" loading={busy === 'refresh'} onClick={() => void run('refresh', () => step(f.id, 'refresh'), 'Updated from records')}>Update from records</Button> },
+        out && f.status === 'draft' && (s.errors ?? 0) > 0 && { tone: 'warn', title: `${count(s.rowsWithErrors ?? 0, 'row')} to fix`, why: 'The file can be submitted once they are fixed or excluded.' },
+        view.outOfDate && f.status !== 'cancelled' && { tone: 'warn', title: 'Records changed after this file was prepared', why: view.outOfDate, action: send && f.status === 'draft' && <Button size="small" loading={busy === 'refresh'} onClick={() => void run('refresh', () => step(f.id, 'refresh'), 'Updated from records')}>Update from records</Button> },
         send && f.status === 'awaiting_approval' && own && { tone: 'info', title: 'Another person approves this file' },
-        out && f.status === 'draft' && (s.errors ?? 0) > 0 && { tone: 'warn', title: `${count(s.rowsWithErrors ?? 0, 'row')} to fix` },
         out && f.status === 'draft' && !(s.included ?? 0) && { tone: 'info', title: 'No members to report for this period' },
-        f.practice && ['generated', 'checked'].includes(f.status) && { tone: 'warn', title: 'Practice file', why: view.warning },
-        !out && pending > 0 && may.rows && { tone: 'warn', title: `${count(pending, 'row')} to review`, action: <Link to={paths.tab('rows')}>Review rows</Link> },
+        practice && { tone: 'warn', title: 'Practice file', why: view.warning },
+        !out && pending > 0 && may.rows && { tone: 'warn', title: `${count(pending, 'row')} to review`, action: <Button onClick={() => navigate(paths.tab('rows'))}>Match or accept rows</Button> },
         (f.header_problems ?? []).length > failed.length && { tone: 'info', title: 'The header differs from the setup', details: <ul>{f.header_problems!.filter((p) => p.level !== 'error').map((p) => <li key={p.message}>{p.message}</li>)}</ul> },
       ]} />
       <Columns side={<Aside view={view} options={options} />}>
@@ -121,7 +124,7 @@ function Aside({ view, options }: { view: FileView; options: Options }) {
   const f = view.file; const out = f.direction === 'outbound'; const s = view.summary;
   return <>
     <Side title="Details"><Facts items={([
-      ['Health plan', f.payer_name], ['File setup', f.profile_id && options.can.setup ? <Link to={paths.plan(f.profile_id)}>{f.profile_name}{f.profile_version ? `, version ${f.profile_version}` : ''}</Link> : f.profile_name], Boolean(f.file_name) && ['File name', <span key="n" className="bl-break">{f.file_name}</span>], Boolean(f.size_bytes) && ['Size', bytes(f.size_bytes)], Boolean(f.sha256) && ['File hash', <Fingerprint key="h" value={f.sha256} />],
+      ['Health plan', f.payer_name], ['File setup', f.profile_id && options.can.setup ? <Link to={paths.plan(f.profile_id)}>{f.profile_name}{f.profile_version ? `, version ${f.profile_version}` : ''}</Link> : f.profile_name], Boolean(f.file_name) && ['File name', <FileName key="n" of={f.file_name!} />], Boolean(f.size_bytes) && ['Size', bytes(f.size_bytes)], Boolean(f.sha256) && ['File hash', <Fingerprint key="h" value={f.sha256} />],
       ['Rows', out ? `${s.included ?? 0}${s.excluded ? `, ${s.excluded} excluded` : ''}` : f.row_count], !out && ['Lists', f.scope === 'full' ? 'All assigned members' : f.scope === 'additions' ? 'New members only' : null],
       out ? ['Prepared by', f.prepared_by_name] : ['Received by', f.received_by_name ?? (f.source === 'sftp' ? 'Collected automatically' : null)], out && ['Approved by', f.approved_by_name], out && ['Submission method', routeWord(f.delivery_route ?? view.route)], !out && ['Applied by', f.applied_by_name], out && ['Confirmation number', f.ack_reference ?? f.delivery_reference],
     ] as Array<[string, React.ReactNode] | false>).filter((x): x is [string, React.ReactNode] => Boolean(x && x[1]))} /></Side>

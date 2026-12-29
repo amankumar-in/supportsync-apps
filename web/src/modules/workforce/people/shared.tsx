@@ -1,4 +1,5 @@
 // Shared by the Staff screens: the page frame, the data calls and the labels for states.
+import { PartsFrame } from '../../../platform/PartsFrame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Avatar, Typography } from 'antd';
 import type { ReactNode } from 'react';
@@ -8,7 +9,7 @@ import { initials, formatNumber } from '../../../lib/format';
 import '../../../styles/workforce.css';
 import { toneOf } from '../../../ui/tone';
 import { Status, Head, Page } from '../../../ui/Page';
-import { ViewTabs, viewPath, type ViewDef } from '../../../platform/Views';
+import { viewPath, type ViewDef } from '../../../platform/Views';
 
 /** A page of the Staff area. */
 export function StaffPageFrame({ title, about, actions, children, tag }: { title: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode }) {
@@ -16,10 +17,10 @@ export function StaffPageFrame({ title, about, actions, children, tag }: { title
 }
 
 /** Staff, the page the area opens: the directory, the onboarding and offboarding checklists and productivity were pages of their own until 2026-12-26 and are its views (`platform/Views.tsx`). */
-export type PeopleView = 'directory' | 'onboarding' | 'productivity';
-export const PEOPLE_VIEWS: Array<ViewDef<PeopleView>> = [{ key: 'directory', label: 'Directory' }, { key: 'onboarding', label: 'Onboarding', may: ['workforce.manage', 'workforce.hr'] }, { key: 'productivity', label: 'Productivity' }];
+export type PeopleView = 'directory' | 'files' | 'onboarding' | 'productivity';
+export const PEOPLE_VIEWS: Array<ViewDef<PeopleView>> = [{ key: 'directory', label: 'Directory' }, { key: 'files', label: 'Files' }, { key: 'onboarding', label: 'Onboarding', may: ['workforce.manage', 'workforce.hr'] }, { key: 'productivity', label: 'Productivity' }];
 export const peopleView = (view: PeopleView, query = '') => viewPath('/workforce/staff', 'directory', view, query);
-export function PeopleFrame({ actions, children }: { actions?: ReactNode; children: ReactNode }) { return <Page className="l-flex l-col l-g12"><Head title="Staff" actions={actions} /><ViewTabs views={PEOPLE_VIEWS} />{children}</Page>; }
+export function PeopleFrame({ actions, bare, children }: { actions?: ReactNode; bare?: boolean; children: ReactNode }) { return <PartsFrame className="wf-page" title="Staff" views={PEOPLE_VIEWS} bare={bare} actions={actions}>{children}</PartsFrame>; }
 
 export const useWorkforce = <T,>(path: string, enabled = true) => useQuery({ queryKey: ['workforce', path], queryFn: () => api<T>(`/api/workforce/${path}`), enabled });
 export function useWorkforceRefresh() {
@@ -30,7 +31,7 @@ export function useWorkforceRefresh() {
 export interface Person {
   user_id: string; name: string; email: string; image: string | null; role_key: string; role_name: string; team_name: string | null; account_status: string; last_sign_in?: string | null; profile_id: string | null;
   preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; site_name?: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
-  supervisor_id: string | null; supervisor_name?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
+  supervisor_id: string | null; supervisor_name?: string | null; /** By full name with the letters of the license. */ clinical_supervisor?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
   work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null; program_ids: string[]; availability_note: string | null; about: string | null; pronouns: string | null;
   /** Roles beside the main one, by name. */ more_roles?: string[]; /** Sensitive tags they may open, for whoever manages users. */ tags?: string[]; caseload?: number; caseload_backup?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
 }

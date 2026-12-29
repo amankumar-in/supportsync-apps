@@ -1,5 +1,8 @@
+import { useViews } from '../../platform/Views';
+import { useSearchParams } from 'react-router';
 // Small building blocks used across the calendar screens.
 import { Head } from '../../ui/Page';
+import { ListHead, ViewSwitch } from '../../ui/ListBar';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Button, Dropdown, InputNumber, Select, Space, Tag, Tooltip, Typography } from 'antd';
@@ -257,6 +260,21 @@ export const isSideView = (key: string): key is SideView => SIDE_VIEWS.some((v) 
 export const sideViewPath = (view: SideView, date?: string | null) => `/calendar/${view}${date ? `/${date}` : ''}`;
 /** Who waits for a time is one page: the waitlist and the recall list are its views (two pages until 2026-12-26). */
 export const TO_SCHEDULE: ViewDef[] = [{ key: 'waitlist', label: 'Waitlist', may: 'waitlist_entry.view' }, { key: 'recalls', label: 'Recall list', may: 'recall.view' }];
+
+/** A list of the calendar's area (to schedule, booking pages): the head of a list (ui/ListBar.tsx), the view as the title, with
+ *  search and Filter beside it and the one button in the top bar. */
+export function CalList({ title, views, actions, tools, children }: { title: string; views?: ViewDef[]; actions?: ReactNode; tools?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="ss-page ss-list ls-led">
+      <ListHead title={title} actions={actions} view={views ? <ListViews views={views} /> : <ViewSwitch views={[{ key: 'all', name: title }]} value="all" />}>{tools}</ListHead>
+      {children}
+    </div>
+  );
+}
+function ListViews({ views }: { views: ViewDef[] }) {
+  const { mine, view } = useViews(views); const [, setParams] = useSearchParams();
+  return <ViewSwitch label="List" views={mine.map((v) => ({ key: v.key, name: v.label }))} value={view ?? ''} onChange={(key) => setParams(key === mine[0]?.key ? {} : { view: key })} />;
+}
 
 /** The frame of the calendar's side screens (day sheet, settings, waitlist…). */
 /** A calendar side page. The area's tabs (Calendar, Day sheet, Waitlist…) sit above it, so it has no back link of its own. */

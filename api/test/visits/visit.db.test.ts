@@ -317,6 +317,10 @@ describe.skipIf(!url)('video visits', () => {
     expect(note.end_time).toBeNull();
     expect(String(note.participants)).toMatch(/Luz Interpreter \(Interpreter\)/);
     expect((note.visit_facts as any).checks).toMatchObject({ consent: 'Verbal consent given at the start', location: { at_home: true, state: 'CA' } });
+    // Begun while the visit still ran, the note is offered no end; it learns the end once the visit is over.
+    const [row] = await db.query<any>(`select * from video_visit where id::text = $1`, [String(note.visit_id)]); const running = await care.visitFacts(ana, { ...row, ended_at: null });
+    expect(running).toMatchObject({ end_time: null, minutes: null, ended_at: null });
+    const learned = await care.withVisitEnd(ana, { ...note, visit_facts: running }); expect((learned.visit_facts as any).end_time.slice(0, 5)).toBe('10:31');
     v = await visits.visitView(ana, id);
     expect(v.note).toMatchObject({ id: started.id, status: 'draft' });
     await expect(care.saveStaffNotes(ana, id, 'more')).rejects.toThrow(/Continue in the note/);
@@ -384,7 +388,7 @@ describe.skipIf(!url)('video visits', () => {
     const mine = (await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!;
     expect(mine).toMatchObject({ mine: true, memberName: 'Zztest Rivera', window: 'open', status: 'not_started', appointment: { status: 'scheduled', own: null } });
     // Confirmed on the calendar is confirmed here, under the agency's own name for it when it has one.
-    await db.query(`update o_calendar_event set status = 'confirmed' where id = $1`, [eventId]); expect((await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!.appointment).toEqual({ status: 'confirmed', own: null }); await db.query(`update o_calendar_event set status = 'scheduled' where id = $1`, [eventId]);
+    await db.query(`update o_calendar_event set status = 'confirmed' where id = $1`, [eventId]); expect((await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!.appointment).toMatchObject({ status: 'confirmed', own: null }); await db.query(`update o_calendar_event set status = 'scheduled' where id = $1`, [eventId]);
     expect((mine.waiting as Array<{ name: string }>).map((w) => w.name)).toEqual(['Zed R.']);
     expect((await visits.queue(outsider)).visits).toHaveLength(0);
     // The appointment's staff are told someone is waiting, with no health detail in the notification.

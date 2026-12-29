@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { count, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { ListViews } from '../../ui/ListBar';
+import { ListViews, NewButton } from '../../ui/ListBar';
 import { Nothing, Page, Panel, Section } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
 import { PageHead, Problem, ListCard, QueryState, Status } from '../bits';
@@ -26,7 +26,7 @@ export function RuleChangesPage() {
   ]} />;
   return (
     <Page cards sheet className="lk">
-      <PageHead title="Rule changes" actions={may && (view === 'sources' ? <Button type="primary" onClick={() => setSource('new')}>Add a source</Button> : <Button type="primary" onClick={() => setAdding({})}>Add a change</Button>)} />
+      <PageHead title="Rule changes" actions={may && (view === 'sources' ? <NewButton words="Add a source" onClick={() => setSource('new')} /> : <NewButton words="Add a change" onClick={() => setAdding({})} />)} />
       <Problem error={problem} />
       <QueryState query={query}>{(d) => {
         const open = d.changes.filter((c) => c.open); const soon = open.filter((c) => c.effectiveOn && c.effectiveOn >= d.today && c.effectiveOn <= d.soon); const later = open.filter((c) => c.effectiveOn && c.effectiveOn > d.soon); const none = open.filter((c) => !c.effectiveOn); const past = open.filter((c) => c.effectiveOn && c.effectiveOn < d.today).reverse();
@@ -39,7 +39,7 @@ export function RuleChangesPage() {
           {view === 'sources' && <ListCard><DataTable<Watch> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} cards={['Next look', 'Who looks']} dataSource={d.watches} opens={may ? { run: (w) => setSource(w) } : null} locale={{ emptyText: 'No sources' }} columns={[
             { title: 'Source', render: (_, w) => <><a href={w.link} target="_blank" rel="noopener noreferrer">{w.title}</a><div className="pc-quiet">{w.publisher}</div></> }, { title: 'Who looks', render: (_, w) => w.owner ?? <span className="pc-quiet">Nobody</span> }, { title: 'How often', render: (_, w) => `Every ${count(w.every, 'day')}` },
             { title: 'Last looked', render: (_, w) => (w.lastOn ? <>{formatDate(w.lastOn)}<div className="pc-quiet">{w.lastBy}, {w.lastResult === 'change' ? 'found a change' : 'nothing new'}</div></> : 'Never') }, { title: 'Next look', render: (_, w) => (w.late ? <Status tone="bad">Late since {formatDate(w.due)}</Status> : w.due === d.today ? <Status tone="warn">Today</Status> : formatDate(w.due)) },
-            ...(may ? [{ title: 'Result', render: (_: unknown, w: Watch) => <Space><Button data-saves size="small" disabled={busy} aria-label={`Nothing new, ${w.title}`} onClick={() => void save(`${ROOT}/sources/${w.id}/nothing`, 'POST', {}, 'Saved')}>Nothing new</Button><Button size="small" aria-label={`Found a change, ${w.title}`} onClick={() => setAdding({ watch: w })}>Found a change</Button></Space> }] : []),
+            ...(may ? [{ title: 'Result', render: (_: unknown, w: Watch) => <Space className="pc-two"><Button data-saves size="small" disabled={busy} aria-label={`Nothing new, ${w.title}`} onClick={() => void save(`${ROOT}/sources/${w.id}/nothing`, 'POST', {}, 'Saved')}>Nothing new</Button><Button size="small" aria-label={`Found a change, ${w.title}`} onClick={() => setAdding({ watch: w })}>Found a change</Button></Space> }] : []),
           ]} /></ListCard>}
           {adding && <ChangeDrawer start={adding.watch ? { publisher: adding.watch.publisher, source_link: adding.watch.link } : {}} watchId={adding.watch?.id} onClose={() => setAdding(null)} onSaved={(id) => go(`/console/rule-changes/${id}`)} />}
           {source && <WatchDrawer source={source === 'new' ? null : source} people={d.people} onClose={() => setSource(null)} />}

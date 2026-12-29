@@ -1,21 +1,21 @@
 /* Notes: list, editor, sign dialog, group session (classes start "cln-") */
-.cln-tags { display: inline-flex; flex-wrap: wrap; gap: 4px 0; align-items: center; }
-.cln-filter { width: 200px; max-width: 100%; }
+.cln-tags { display: inline-flex; flex-wrap: wrap; gap: var(--ss-4) 0; align-items: center; }
+.cln-filter { width: var(--ss-w-200); max-width: 100%; }
 
 /* Editor */
-.cln-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.cln-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cln-grid { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-16); }
+.cln-field { display: flex; flex-direction: column; gap: var(--ss-4); min-width: 0; }
 .cln-field-wide { grid-column: 1 / -1; }
-.cln-field-label { font-weight: 550; }
+.cln-field-label { font-weight: var(--ss-weight-strong); }
 .cln-field-hint { font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
-.cln-switch-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
-.cln-icd { display: inline-flex; gap: 6px; align-items: baseline; white-space: normal; }
-.cln-plain-list { margin: 4px 0 0; padding-inline-start: 20px; display: grid; gap: 4px; }
+.cln-switch-row { display: flex; align-items: center; gap: var(--ss-12); min-height: 32px; }
+.cln-icd { display: inline-flex; gap: var(--ss-8); align-items: baseline; white-space: normal; }
+.cln-plain-list { margin: var(--ss-4) 0 0; padding-inline-start: var(--ss-20); display: grid; gap: var(--ss-4); }
 
-@media (max-width: 991px) {
-  .cln-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) {
+  .cln-grid { grid-template-columns: var(--ss-cols-two); }
 }
-@media (max-width: 575px) {
+@media (max-width: 600px) {
   .cln-grid { grid-template-columns: var(--ss-cols-one); }
   .cln-filter { width: 100%; }
 }
@@ -23,7 +23,6 @@
 /* The line that says who is writing, over the note. */
 .ss-page.cln-pen { padding-bottom: 0; }
 .cln-dx { display: flex; align-items: center; gap: var(--ss-4); }
-.cln-dx > .ant-select { flex: 1; min-width: 0; }
 .cln-star { color: var(--ant-color-text-tertiary); }
 .cln-star.is-on { color: var(--ant-color-primary); }
 .cln-icd-facts { color: var(--ant-color-text-secondary); }

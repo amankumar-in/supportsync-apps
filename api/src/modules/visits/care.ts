@@ -55,6 +55,8 @@ const ENCOUNTER: Record<Outcome, string> = { completed: 'completed', interrupted
 
 /** What the visit knows, for the note: times, who took part and how, and the telehealth checks. */
 export async function visitFacts(ctx: Ctx, visit: VisitRow) {
+  // While the visit runs it has no end and no length yet: the moment at which somebody opens its note is neither.
+  const over = Boolean(visit.ended_at);
   const seats = (await seatsOf(visit.id)).filter((s) => s.admitted_at);
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
   const outside = visit.place !== 'video'; const until = visit.ended_at ? new Date(visit.ended_at) : now();
@@ -64,7 +66,7 @@ export async function visitFacts(ctx: Ctx, visit: VisitRow) {
   const location = visit.location_check as { description?: string; state?: string; atHome?: boolean } | null;
   return {
     visit_id: visit.id, place: visit.place, entered_by_hand: visit.by_hand ? { phone: visit.by_hand.phone, by: visit.by_hand.byName, at: visit.by_hand.at } : null, modality: visit.modality, outcome: visit.outcome, started_at: visit.started_at, ended_at: visit.ended_at,
-    service_date: day(together.start ?? (visit.started_at ? new Date(visit.started_at) : now()), tz), start_time: together.start ? clock(together.start, tz) : null, end_time: together.end ? clock(together.end, tz) : null, minutes: together.minutes,
+    service_date: day(together.start ?? (visit.started_at ? new Date(visit.started_at) : now()), tz), start_time: together.start ? clock(together.start, tz) : null, end_time: over && together.end ? clock(together.end, tz) : null, minutes: over ? together.minutes : null,
     attendees, checks: {
       consent: visit.consent_check ? (visit.consent_check as { note?: string }).note ?? null : null,
       identity: visit.identity_check ? ((visit.identity_check as { identifiers?: string[] }).identifiers ?? []) : null,
@@ -72,6 +74,14 @@ export async function visitFacts(ctx: Ctx, visit: VisitRow) {
       callback: visit.callback_check ? (visit.callback_check as { phone?: string }).phone ?? null : null,
     },
   };
+}
+
+/** A draft that was begun while its visit was still running learns the end once the visit is over. */
+export async function withVisitEnd<T extends { id: unknown; author_id?: unknown; status?: unknown; visit_id?: unknown; visit_facts?: unknown }>(ctx: Ctx, note: T): Promise<T> {
+  const known = note.visit_facts as { ended_at?: string | null } | null | undefined; if (note.status !== 'draft' || note.author_id !== ctx.user.id || !note.visit_id || !known || known.ended_at) return note;
+  const [visit] = await query<VisitRow>(`select * from video_visit where id::text = $1 and agency_id = $2 and ended_at is not null`, [String(note.visit_id), ctx.agency.id]); if (!visit) return note;
+  const facts = await visitFacts(ctx, visit); await updateRecord(ctx, 'note', String(note.id), { visit_facts: facts }, { system: true, reason: 'The visit ended' });
+  return { ...note, visit_facts: facts };
 }
 
 /** Starts the visit note, filled in from the visit, or returns the one already started. One note per visit. */
@@ -119,7 +129,7 @@ export async function followUpAfterOutcome(ctx: Ctx, visit: VisitRow, outcome: O
   await createRecord(ctx, 'task', { subject: `Reschedule video visit: ${OUTCOMES[outcome].toLowerCase()}`, member_id: visit.member_id, episode_id: visit.episode_id ?? null, assignee_id: visit.host_id ?? ctx.user.id, due_date: due, priority: 'normal', status: 'open', source_key: key, description: `Video visit outcome: ${OUTCOMES[outcome]}. Contact the member and book a new time.` }, { system: true });
 }
 
-export interface HistoryFilter { memberId?: string | null; staffId?: string | null; from?: string | null; to?: string | null; outcome?: string | null; q?: string | null; noteStatus?: 'none' | 'draft' | 'signed' | null; /** Only the person's own ended sessions that still need an outcome or a signed note. */ toFinish?: boolean }
+export interface HistoryFilter { memberId?: string | null; staffId?: string | null; from?: string | null; to?: string | null; outcome?: string | null; q?: string | null; noteStatus?: 'none' | 'draft' | 'signed' | null; /** Only the person's own ended sessions that still need an outcome or a signed note. */ toFinish?: boolean; /** Video and phone sessions only. */ away?: boolean }
 
 /** Every video session the person may see, newest first, with its outcome, length and note. */
 export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
@@ -128,6 +138,7 @@ export async function sessionHistory(ctx: Ctx, filter: HistoryFilter = {}) {
   const where = ['v.agency_id = $1', `(v.started_at is not null or v.outcome is not null or v.status <> 'not_started')`]; const params: unknown[] = [ctx.agency.id];
   const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace(/\?/g, `$${params.length}`)); };
   if (filter.memberId) add('v.member_id = ?', filter.memberId);
+  if (filter.away) where.push(`coalesce(v.place, 'video') <> 'in_person'`);
   if (filter.staffId) add('(v.host_id = ? or e.staff_id = ?)', filter.staffId);
   if (filter.from) { params.push(ctx.agency.timezone, filter.from); where.push(`(coalesce(v.started_at, e.start_at) at time zone $${params.length - 1})::date >= $${params.length}::date`); };
   if (filter.to) { params.push(ctx.agency.timezone, filter.to); where.push(`(coalesce(v.started_at, e.start_at) at time zone $${params.length - 1})::date <= $${params.length}::date`); }

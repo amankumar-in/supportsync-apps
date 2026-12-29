@@ -49,7 +49,7 @@ export function DayRoute({ day }: { day: string }) {
       {error ? <Alert type="error" showIcon title="Could not load the route" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : !stops.length ? <Empty description={`No in-person visits on ${longDate(date)}`} /> : (
         <>
           {data!.problem && <Alert type="warning" showIcon className="ss-gap-bottom" title={data!.problem} />}
-          <Typography.Paragraph type="secondary">{[`${stops.length} ${stops.length === 1 ? 'visit' : 'visits'}`, drive > 0 && `${durationText(drive)} driving`, miles > 0 && `${Math.round(miles * 10) / 10} miles`, !data!.map_connected && 'Map service: Not connected'].filter(Boolean).join(' · ')}</Typography.Paragraph>
+          <Typography.Paragraph type="secondary">{[`${stops.length} ${stops.length === 1 ? 'visit' : 'visits'}`, drive > 0 && `${durationText(drive)} driving`, miles > 0 && `${Math.round(miles * 10) / 10} miles`, !data!.map_connected && 'Driving times need a map service, which is not connected'].filter(Boolean).join(' · ')}</Typography.Paragraph>
           <Timeline className="cal-route" items={stops.map((s, i) => ({
             key: s.instance_id, color: s.short_by ? 'orange' : 'blue',
             content: (
@@ -58,7 +58,8 @@ export function DayRoute({ day }: { day: string }) {
                 <div className="cal-route-stop">
                   <div>
                     <Typography.Text strong>{timeRange(s.start_at, s.end_at, tz, format)}</Typography.Text> ·{' '}
-                    <button type="button" className="calf-linklike" onClick={() => void open(s)}><strong>{s.member_name ?? s.title}</strong></button> <StatusTag status={s.status} own={s.agency_status} />
+                    <button type="button" className="calf-linklike" onClick={() => void open(s)}><strong>{s.member_name ?? s.title}</strong></button>
+                    <div><StatusTag status={s.status} own={s.agency_status} /></div>
                     <div>{s.address ?? <Typography.Text type="secondary">{s.address_note === 'confidential' ? 'Address is confidential' : 'No address'}</Typography.Text>}{s.address_note === 'confidential' && s.member_id && can('address.reveal') && <> <button type="button" className="calf-linklike" onClick={() => setShow(s.member_id)}>Show address</button></>}</div>
                     <Typography.Text type="secondary">{[option('event_location_type', s.location_type)?.label, s.title !== s.member_name ? s.title : null, s.location_notes].filter(Boolean).join(' · ')}</Typography.Text>
                   </div>

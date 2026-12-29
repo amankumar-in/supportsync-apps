@@ -1,4 +1,6 @@
 // Compliance screens: registers with a case page each, the program, and what other screens show from them.
+import { useReviewState } from './reviewState';
+import { useRetentionBasis } from './retention';
 import { ToView } from '../../platform/Views';
 import { later, lazy } from '../../lib/ahead';
 import { registerListAction, registerListColumn, registerListViews, registerModule, registerRecordExtras } from '../registry';
@@ -26,8 +28,10 @@ registerModule({ routes: [
 
 registerRecordExtras('plan_requirement', (record, _def, can) => ({ tabs: can('compliance.manage') && record.payer_id ? [{ key: 'grievance-log', label: 'Grievance log', children: <GrievanceLayout payerId={String(record.payer_id)} /> }] : [] }));
 registerRecordExtras('disclosure', (record) => ({ actions: <DisclosureActions record={record} />, banner: <DisclosureNotice record={record} /> }));
-registerListColumn('disclosure', { title: 'Status', useValues: useEntryStates });
-for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request']) registerListColumn(register, { title: 'Time left', useValues: useTimeLeft });
+registerListColumn('retention_rule', { title: 'Counted from and source', last: true, wide: true, useValues: useRetentionBasis });
+registerListColumn('access_review', { title: 'Where it stands', optional: true, useValues: useReviewState });
+registerListColumn('disclosure', { title: 'Information and legal basis', last: true, useValues: useEntryStates });
+for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request', 'compliance_duty']) registerListColumn(register, { title: 'Time left', optional: true, useValues: useTimeLeft });
 for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action', 'corrective_plan']) registerListViews(register, [{ id: 'overdue', name: 'Overdue', config: { filters: [{ field: 'overdue', op: 'eq', value: true }], sort: [{ field: 'next_due_on', dir: 'asc' }] } }]);
 registerListAction('privacy_incident', () => <LogAttempts />);
 registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: ['records_request', 'grievance', 'incident_report'].some((o) => can(`${o}.view`)) ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));

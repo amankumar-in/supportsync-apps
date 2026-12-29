@@ -1,18 +1,20 @@
 // One message template: its words in each language, what waits for approval, and every wording it has had. Precedent: a template's page in a business texting console, with the approval beside the words.
 import { historyItem } from '../../platform/FieldValue';
-import { App, Button, Checkbox, Form, Input, Modal, Segmented, Skeleton, Tabs } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useDeleteRecord, useSaveRecord } from '../../lib/records';
+import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { PersonPicker, type PersonChoice } from './Bits';
 import { errorText, PURPOSE_LABELS, useBootstrap, useRefreshMessaging } from './data';
 import { TemplateForm, type FormStart } from './TemplateForm';
+import { States } from '../../platform/Views';
 import { DateInput } from '../../platform/FieldInput';
 import { CHANNEL_NAME, needsApproval, standing, STATE, type TemplateRow, useSample, useTemplateOverview, useTemplates, useTemplateVersions, type Version, type Versions } from './templates';
 import { EmailSheet } from './EmailSheet';
@@ -51,7 +53,7 @@ function Preview({ id, channel, draft, stamp, mayTest, onlySample }: { id: strin
   const { message } = App.useApp(); const [who, setWho] = useState<'sample' | 'person'>('sample'); const sample = useSample(id, draft, stamp); const [busy, setBusy] = useState(false); const s = sample.data;
   const test = async () => { setBusy(true); try { const { sent_to } = await act<{ sent_to: string }>('send_template_test', { template_id: id, draft }); void message.success(`Test sent to ${sent_to}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
-    <Side title="Preview" extra={!onlySample && <Segmented size="small" value={who} onChange={(v) => setWho(v as 'sample' | 'person')} options={[{ value: 'sample', label: 'Sample' }, { value: 'person', label: 'A person' }]} />}>
+    <Side title="Preview" extra={!onlySample && <Choose view label="Whose details" value={who} onChange={setWho} options={[{ value: 'sample', label: 'Sample' }, { value: 'person', label: 'A person' }]} />}>
       {who === 'person' && !onlySample ? <ForPerson id={id} channel={channel} /> : sample.error ? <p className="msg-late" role="alert">{errorText(sample.error)}</p> : !s ? <Skeleton active /> : <>
         {s.shown.html ? <><p className="msg-quiet">{s.shown.subject}</p><EmailSheet html={s.shown.html} /></> : <Letter channel={channel === 'any' ? 'sms' : channel} subject={s.shown.subject}>{s.shown.body}</Letter>}
         {s.shown.characters !== null && <p className="msg-quiet">{s.shown.characters} characters, {s.shown.segments === 1 ? '1 text' : `${s.shown.segments} texts`}</p>}
@@ -96,10 +98,10 @@ export function TemplatePage() {
   const back = { to: root?.used_for ? '/messages/templates?tab=appointments' : root?.channel === 'todo' ? '/messages/templates?tab=todo' : '/messages/templates', label: 'Message templates' };
   const v = versions.data; const waiting = v?.versions.find((x) => x.state === 'waiting'); const last = v?.versions[0];
   const stamp = `${t?.updated_at ?? ''}:${last?.id ?? ''}:${last?.state ?? ''}`; const sample = useSample(t?.id, Boolean(waiting), stamp).data;
-  if (!mayView) return <Page><Nothing title="Your role cannot see message templates" /></Page>;
-  const failed = list.error ?? overview.error ?? versions.error; if (failed) return <Page><Head title="Message template" back={back} /><Nothing title="The template could not load" action={<Button onClick={() => { void list.refetch(); void overview.refetch(); void versions.refetch(); }}>Try again</Button>}>{errorText(failed)}</Nothing></Page>;
-  if (!list.data || !overview.data) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
-  if (!root || !t) return <Page><Head title="Message template" back={back} /><Nothing title="This template was deleted" /></Page>;
+  if (!mayView) return <Page cards parts className="msg-ground"><Nothing title="Your role cannot see message templates" /></Page>;
+  const failed = list.error ?? overview.error ?? versions.error; if (failed) return <Page cards parts className="msg-ground"><Head title="Message template" back={back} /><Nothing title="The template could not load" action={<Button onClick={() => { void list.refetch(); void overview.refetch(); void versions.refetch(); }}>Try again</Button>}>{errorText(failed)}</Nothing></Page>;
+  if (!list.data || !overview.data) return <Page cards parts className="msg-ground"><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (!root || !t) return <Page cards parts className="msg-ground"><Head title="Message template" back={back} /><Nothing title="This template was deleted" /></Page>;
 
   const done = async () => { await Promise.all([list.refetch(), overview.refetch(), versions.refetch()]); void refresh(); }; const language = (x: TemplateRow) => option('language', x.language ?? 'english')?.label ?? 'English'; const edit = can('message_template.edit');
  const inUse = v?.versions.find((x) => x.state === 'approved'); const place = standing(t, overview.data); const off = root.active === false;
@@ -112,7 +114,7 @@ export function TemplatePage() {
   const missingLanguage = edit && !off && <Button type="text" icon={<Icon name="plus" />} onClick={() => setForm({ variantOf: root, taken: all.map((x) => x.language ?? 'english') })}>Add language</Button>;
   const wait = needsApproval(t) && (waiting ?? (!t.approved && last?.state !== 'returned' ? { written_by_name: null, written_at: null, subject: t.subject, body: t.body } : undefined));
   return (
-    <Page>
+    <Page cards parts className="msg-ground">
       <Head back={back} tab="Message template" title={root.name} status={<Status tone={place.tone}>{place.label}</Status>} about={[CHANNEL_NAME[root.channel], root.used_for ? `Sent for: ${option('template_use', root.used_for)?.label ?? ''}` : root.channel === 'todo' ? option('todo_kind', root.todo_kind ?? '')?.label : PURPOSE_LABELS[root.purpose]].filter(Boolean).join(' · ')} actions={<>
         <MoreActions items={[
           ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Retire', onClick: () => void change({ active: false }, 'Template retired') }] : []),
@@ -122,7 +124,7 @@ export function TemplatePage() {
         ]}>{edit && <Button onClick={() => setForm({ record: t })}>Edit</Button>}</MoreActions>
         {wait && mayDecide && !v?.written_by_me && <><Button onClick={() => setDeciding('return')} disabled={!waiting}>Return</Button><Button type="primary" onClick={() => setDeciding('approve')}>Approve</Button></>}
       </>} />
-      {(all.length > 1 || missingLanguage) && <Tabs activeKey={t.id} onChange={(key) => setParams(key === root.id && id === root.id ? {} : { version: key }, { replace: true })} tabBarExtraContent={missingLanguage} items={all.map((x) => ({ key: x.id, label: language(x) }))} />}
+      {(all.length > 1 || missingLanguage) && <div className="l-flex l-mid l-g8 l-wrap msg-languages">{all.length > 1 && <States value={t.id} go={(key) => setParams(key === root.id && id === root.id ? {} : { version: key }, { replace: true })} options={all.map((x) => ({ value: x.id, label: language(x) }))} />}{missingLanguage}</div>}
       <Notice of={[
         off && { tone: 'info', title: root.used_for ? 'Not in use: the standard wording is sent' : 'Inactive: can’t be selected' },
         !off && last?.state === 'returned' && { tone: 'bad', title: `Returned${last.decided_by_name ? ` by ${last.decided_by_name}` : ''}`, why: last.note },

@@ -6,6 +6,7 @@ import { TextFromPhone } from '../../platform/TextFromPhone';
 import { AcceptFromQueue } from './AcceptFromQueue';
 import { AddToCampaign, CampaignsOf } from './Campaign';
 import '../../styles/crm.css';
+import './list-look';
 import { RecordNotice, UndoMerges } from './Duplicates';
 import { HiddenLeads } from './HiddenLeads';
 import { LeadAttempts } from './LeadAttempts';

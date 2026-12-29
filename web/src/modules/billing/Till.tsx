@@ -5,7 +5,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, UserInput } from '../../platform/FieldInput';
-import { Facts, Nothing, Notice, Section } from '../../ui/Page';
+import { Facts, Nothing, Notice, Section, Sums } from '../../ui/Page';
 import { billingPost, useAlone, useBilling } from './data';
 import type { Till } from './memberData';
 import { useDone, type Filters } from './memberShared';
@@ -22,12 +22,12 @@ export function TillTab({ filters, canTake }: { filters: Filters; canTake: boole
   return (
     <>
       <div className="ss-list-toolbar"><div className="bl-filter"><DateInput value={t.day} max="today" onChange={(d) => filters.set({ day: (d as string | null) ?? null })} /></div>{t.can_choose && <div className="bl-filter"><UserInput value={t.user_id} onChange={(v) => filters.set({ user: (v as string | null) ?? null })} /></div>}
-        {c ? t.can_reopen && !mustOther && <Button onClick={reopen}>Reopen till</Button> : canTake && t.user_id === meta.user.id && <Button onClick={() => setClosing(true)}>Count and close</Button>}</div>
+        {c ? t.can_reopen && !mustOther && <Button onClick={reopen}>Reopen till</Button> : null}</div>
       <Notice of={[nobody, !c && t.reopened.length > 0 && { tone: 'info', title: 'This till was reopened', why: t.reopened.map((r) => r.explanation).filter(Boolean).join(' ') || undefined }]} />
-      <div className="bl-totals ss-gap-bottom"><Facts items={[['Expected', <b key="e">{money(t.expected_total)}</b>], ['Cash', money(t.expected.cash)], ['Checks', money(t.expected.check)], ['Money orders', money(t.expected.money_order)]]} /></div>
+      <Sums of={[['Expected', money(t.expected_total), 'main'], ['Cash', money(t.expected.cash)], ['Checks', money(t.expected.check)], t.expected.money_order > 0 && ['Money orders', money(t.expected.money_order)]]} />
       {c && <Section title="Counted"><Facts items={[['Closed', `${formatDateTime(c.closed_at)}, ${c.number}`], ['Cash', money(c.counted_cash)], ['Checks', money(c.counted_check)], ['Money orders', money(c.counted_money_order)], ['Difference', over(c.difference)], c.explanation && ['Explanation', c.explanation]]} /></Section>}
-      <Section title="Receipts" count={t.receipts.length}>
-        <DataTable<Till['receipts'][number]> opens={{ to: (r) => (r.member ? paths.memberAccount(r.member.id) : ''), when: (r) => Boolean(r.member) }} rowKey="id" dataSource={t.receipts} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'receipt') }} scroll={{ x: 'max-content' }} cards={['Member', 'Payment method', 'Amount']} locale={{ emptyText: <Nothing title={`${personName(t.user_id)} took no cash, check or money order on ${formatDate(t.day)}`} /> }} columns={[
+      <Section title="Receipts" count={t.receipts.length} extra={!c && canTake && t.user_id === meta.user.id && <Button size="small" onClick={() => setClosing(true)}>Count and close</Button>}>
+        <DataTable<Till['receipts'][number]> className="pg-rows" opens={{ to: (r) => (r.member ? paths.memberAccount(r.member.id) : ''), when: (r) => Boolean(r.member) }} rowKey="id" dataSource={t.receipts} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'receipt') }} scroll={{ x: 'max-content' }} cards={['Member', 'Payment method', 'Amount']} locale={{ emptyText: <Nothing title={`${personName(t.user_id)} took no cash, check or money order on ${formatDate(t.day)}`} /> }} columns={[
           { title: 'Receipt', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'Member', key: 'w', render: (_, r) => r.member?.name ?? 'Restricted' }, { title: 'Payment method', key: 'm', render: (_, r) => [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
         ]} />
       </Section>

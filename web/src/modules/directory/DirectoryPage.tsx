@@ -1,6 +1,6 @@
 // The resource directory: community programs found by need, words and distance, as a list beside a map; the lists the agency keeps; what waits for a person who manages it.
 // Precedents: findhelp (need and ZIP code first, filters after), Google Maps (list and map move together).
-import { Button, Checkbox, Drawer, Form, Input, Pagination, Popover, Select, Skeleton, Tabs } from 'antd';
+import { Button, Checkbox, Drawer, Form, Input, Pagination, Popover, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -13,7 +13,8 @@ import { DataTable } from '../../platform/DataTable';
 import { LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
+import { NewButton, ViewHead } from '../../ui/ListBar';
+import { Count, MoreActions, Nothing, Notice, Page, Section, Status, Panel } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { NewReferralDrawer, useNeeds } from '../clinical/referrals/NewReferral';
@@ -29,13 +30,14 @@ export function Favorite({ id, on }: { id: string; on: boolean }) { const [now, 
 
 type Tab = 'find' | 'lists' | 'review'; const list = (v: string | null) => (v ? v.split(',').filter(Boolean) : []);
 export function DirectoryPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const manage = can('resources.manage'); const work = useWork().data; const [ask, setAsk] = useState<'new' | 'import' | 'list' | null>(null); const navigate = useNavigate();
+  const { can } = useMeta(); const phone = useSize() === 'phone'; const [params, setParams] = useSearchParams(); const manage = can('resources.manage'); const work = useWork().data; const [ask, setAsk] = useState<'new' | 'import' | 'list' | null>(null); const navigate = useNavigate();
   const tab: Tab = params.get('tab') === 'lists' ? 'lists' : params.get('tab') === 'review' && manage ? 'review' : 'find'; const waiting = (work?.suggestions ?? 0) + (work?.verify ?? 0);
   const items = [...(manage && can('data.import') && can('resource.import') ? [{ key: 'i', icon: <Icon name="upload" />, label: 'Import', onClick: () => setAsk('import') }] : []), ...(manage ? [{ key: 'n', icon: <Icon name="settings" />, label: 'Need categories', onClick: () => navigate('/admin/referrals') }] : [])];
   return (
-    <Page>
-      <Head title="Resource directory" actions={<>{items.length > 0 && <MoreActions items={items} />}{manage && (tab === 'lists' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsk('list')}>New list</Button> : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsk('new')}>New listing</Button>)}</>} />
-      <Tabs activeKey={tab} onChange={(k) => setParams((p) => { const n = new URLSearchParams(p); if (k === 'find') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true })} items={[{ key: 'find', label: 'Find' }, { key: 'lists', label: 'Lists' }, ...(manage ? [{ key: 'review', label: <>To review{waiting ? <Count n={waiting} /> : null}</> }] : [])]} />
+    <Page cards className={phone ? 'ss-list ls-led' : undefined}>
+      <ViewHead title="Resource directory" value={tab} onChange={(k) => setParams((p) => { const n = new URLSearchParams(p); if (k === 'find') n.delete('tab'); else n.set('tab', k); return n; }, { replace: true })}
+        views={[{ key: 'find', name: 'Find', title: 'Find programs' }, { key: 'lists', name: 'Lists', title: 'Program lists' }, ...(manage ? [{ key: 'review', name: 'To review', count: waiting || undefined }] : [])]}
+        actions={<>{items.length > 0 && <MoreActions items={items} />}{manage && (tab === 'lists' ? <NewButton words="New list" onClick={() => setAsk('list')} /> : <NewButton words="New listing" onClick={() => setAsk('new')} />)}</>} />
       {tab === 'find' ? <Find /> : tab === 'lists' ? <Lists manage={manage} /> : <Review />}
       {ask === 'new' && <ListingForm mode="manage" onClose={() => setAsk(null)} onSaved={(id) => navigate(`/directory/${id}`)} />}{ask === 'import' && <StartImport object="resource" onClose={() => setAsk(null)} />}{ask === 'list' && <ListDialog onClose={() => setAsk(null)} />}
     </Page>
@@ -64,9 +66,10 @@ function Find() {
       {filters > 0 && <Button onClick={() => set({ languages: null, groups: null, cost: null, open: null, accepting: null, favorites: null, state: null })}>Clear filters</Button>}
     </div>);
   // On a phone the row holds the search and one word; what narrows the list (needs, place, member) stands with the other filters in the sheet. Precedent: the search rows of Airbnb and Yelp.
-  const narrow = <><Select className="rd-needs" mode="multiple" maxTagCount="responsive" allowClear placeholder="Needs" aria-label="Needs" showSearch={searchBox(needs.length)} value={chosen} onChange={(v: string[]) => set({ needs: v.join(',') || null })} options={needs.map((n) => ({ value: n.id, label: String(n.name) }))} /><Input className="rd-zip" allowClear inputMode="numeric" maxLength={5} prefix={<Icon name="place" size={16} />} placeholder={near?.from === 'member' ? near.zip ?? 'ZIP code' : 'ZIP code'} aria-label="ZIP code" value={zip} status={zip && !goodZip && zip.length === 5 ? 'error' : undefined} onChange={(e) => setZip(e.target.value.replace(/\D/g, ''))} /><Select className="rd-miles" allowClear placeholder="Any distance" aria-label="Distance" disabled={!near?.place} value={search.miles ?? undefined} onChange={(v?: number) => set({ miles: v ? String(v) : null })} options={[2, 5, 10, 25, 50, 100].map((n) => ({ value: n, label: `Within ${n} miles` }))} />{can('member.view') && <div className="rd-member"><LookupInput object="member" placeholder="For a member" value={memberId ?? undefined} initialLabel={who?.name} onChange={(v) => set({ member: (v as string | null) ?? null })} /></div>}</>;
+  const narrow = <><Select className="rd-needs" mode="multiple" maxTagCount="responsive" allowClear placeholder="Needs" aria-label="Needs" showSearch={searchBox(needs.length)} value={chosen} onChange={(v: string[]) => set({ needs: v.join(',') || null })} options={needs.map((n) => ({ value: n.id, label: String(n.name) }))} /><Input className="rd-zip" allowClear inputMode="numeric" maxLength={5} prefix={<Icon name="place" size={16} />} placeholder={near?.from === 'member' ? near.zip ?? 'ZIP code' : 'ZIP code'} aria-label="ZIP code" value={zip} status={zip && !goodZip && zip.length === 5 ? 'error' : undefined} onChange={(e) => setZip(e.target.value.replace(/\D/g, ''))} />{near?.place && <Select className="rd-miles" allowClear placeholder="Any distance" aria-label="Distance" value={search.miles ?? undefined} onChange={(v?: number) => set({ miles: v ? String(v) : null })} options={[2, 5, 10, 25, 50, 100].map((n) => ({ value: n, label: `Within ${n} miles` }))} />}{can('member.view') && <div className="rd-member"><LookupInput object="member" placeholder="For a member" value={memberId ?? undefined} initialLabel={who?.name} onChange={(v) => set({ member: (v as string | null) ?? null })} /></div>}</>;
   return (
     <>
+      <Panel>
       <div className="ss-list-toolbar rd-toolbar">
         <Input className="rd-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search programs" aria-label="Search programs" value={q} onChange={(e) => { setQ(e.target.value); if (get('page')) set({}); }} />
         {!phone && narrow}
@@ -92,8 +95,9 @@ function Find() {
               </li>))}</ul> : <Nothing title="No programs found" action={(filters > 0 || chosen.length > 0 || search.miles || get('at')) && <Button onClick={() => set({ languages: null, groups: null, cost: null, open: null, accepting: null, favorites: null, state: null, needs: null, miles: null, at: null })}>Clear filters</Button>} />}
             {r.total > r.pageSize && <Pagination size="small" current={r.page} pageSize={r.pageSize} total={r.total} showSizeChanger={false} onChange={(n) => set({ page: String(n) })} />}
           </div>
-          <div className="rd-map-side"><CountyMap marks={marks} near={near ?? null} active={active} chosen={get('at')} onPick={(z) => set({ at: z })} /></div>
+          <div className="rd-map-side"><CountyMap marks={marks} place={(ids) => r?.listings.find((x) => ids.includes(x.id))?.city ?? null} near={near ?? null} active={active} chosen={get('at')} onPick={(z) => set({ at: z })} /></div>
         </div>)}
+      </Panel>
       {ask === 'share' && <ShareDialog ids={picked.map((x) => x.id)} member={who} onClose={() => setAsk(null)} onDone={() => setPicked([])} />}{ask === 'list' && <AddToListDialog ids={picked.map((x) => x.id)} onClose={() => setAsk(null)} onDone={() => setPicked([])} />}
       {ask === 'refer' && refer && <ReferToListing listing={refer} member={who} onClose={() => setAsk(null)} />}
     </>

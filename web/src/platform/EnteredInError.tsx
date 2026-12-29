@@ -35,21 +35,28 @@ export function useMarkInError(object: string, id: string, onDone: () => void) {
   return { items, dialog };
 }
 
-/** The "Entered in error" list of one kind of record: who marked each, when and why. */
-export function EnteredInError({ object }: { object: string }) {
+/** The "Entered in error" list of one kind of record: who marked each, when and why. As an entry of "…" (`items`), with its dialog (`modal`) to stand in the page. */
+export function useEnteredInError(object: string) {
   const [open, setOpen] = useState(false);
   const q = useQuery({ queryKey: ['in-error', object], enabled: open, queryFn: () => api<{ records: RecordRow[] }>(`/api/o/${object}/query`, { json: { inError: true, pageSize: 200 } }) });
-  if (!ERROR_TYPES.includes(object)) return null;
+  const known = ERROR_TYPES.includes(object);
   const labels = (r: RecordRow) => (r._labels ?? {}) as Record<string, string | null>;
-  return <>
-    <Button onClick={() => setOpen(true)}>Entered in error</Button>
-    <Modal open={open} width={900} title="Entered in error" footer={null} onCancel={() => setOpen(false)} destroyOnHidden>
+  return {
+    show: () => setOpen(true),
+    items: known ? [{ key: 'in-error', label: 'Entered in error', onClick: () => setOpen(true) }] : [],
+    modal: known && <Modal open={open} width={900} title="Entered in error" footer={null} onCancel={() => setOpen(false)} destroyOnHidden>
       <DataTable<RecordRow> rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} opens={{ to: (r) => `/entered-in-error/${object}/${r.id}` }} cards={['Member', 'Marked', 'Reason']} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No records' }} columns={[
         { title: 'Record', key: 'name', render: (_, r) => <strong>{String(r._name ?? r.number ?? '')}</strong> },
         { title: 'Member', key: 'member', render: (_, r) => labels(r).member_id ?? labels(r).organization_id ?? '' },
         { title: 'Marked', key: 'at', render: (_, r) => <>{formatDateTime(String(r.error_at))}<br />{String(r.error_by_name ?? '')}</> },
         { title: 'Reason', key: 'why', render: (_, r) => String(r.error_reason ?? '') },
       ]} />
-    </Modal>
-  </>;
+    </Modal>,
+  };
+}
+
+export function EnteredInError({ object }: { object: string }) {
+  const list = useEnteredInError(object);
+  if (!list.items.length) return null;
+  return <><Button onClick={list.show}>Entered in error</Button>{list.modal}</>;
 }

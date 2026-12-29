@@ -354,3 +354,38 @@ export function evaluateSource(source: string, data: Record<string, unknown>, to
   }
   return renderTemplate(trimmed, data, today).text.trim();
 }
+
+/** The parts of a finished text that say nothing: a heading with nothing under it, or a list mark with no words after it. Such a paper neither goes to a member nor is filed, because a PDF cannot be completed afterwards. */
+/** Parts that can honestly have nothing in them. Left empty, the heading is not in the finished letter. */
+// In Spanish too: an agency writes its own appointment letter under either heading.
+const MAY_BE_EMPTY = ['What to bring', 'Qué traer', 'Qué llevar'];
+
+/** The headings and bare list marks of a text that have nothing under them, each with its line. */
+function emptyLines(text: string): Array<{ at: number; part: string }> {
+  const lines = text.split('\n').map((l) => l.trim());
+  // 1-6 a heading, 7 a line in bold alone, 8 a label in bold with its answer on the same line.
+  const level = (line: string) => (/^\*\*[^*]+\*\*$/.test(line) ? 7 : /^\*\*[^*]+:\*\*/.test(line) ? 8 : /^(#{1,6})\s+\S/.exec(line)?.[1]!.length ?? 0);
+  const words = (line: string) => line.replace(/^#+\s*|\*\*|:(?=\*\*$)/g, '').trim();
+  const out: Array<{ at: number; part: string }> = []; let heading = '';
+  lines.forEach((line, at) => {
+    const own = level(line);
+    if (own && own < 8) {
+      heading = words(line);
+      // The answer to "**Label:**" stands directly under it; a heading may leave a line free first.
+      const next = line.endsWith(':**') ? lines[at + 1] : lines.slice(at + 1).find(Boolean);
+      const bound = next ? level(next) : 0;
+      if (!next || (bound > 0 && bound <= Math.max(own, line.endsWith(':**') ? 8 : own))) out.push({ at, part: heading });
+    } else if (/^([-•*]|\d+[.)])$/.test(line)) out.push({ at, part: heading || 'a list' });
+  });
+  return out;
+}
+
+/** The required parts of a text that say nothing. */
+export const emptyParts = (text: string): string[] => [...new Set(emptyLines(text).map((e) => e.part).filter((p) => !MAY_BE_EMPTY.includes(p)))];
+
+/** The text without the parts that may be empty and are. */
+export function dropEmptyOptional(text: string): string {
+  const gone = new Set(emptyLines(text).filter((e) => MAY_BE_EMPTY.includes(e.part)).map((e) => e.at));
+  return gone.size ? text.split('\n').filter((_, at) => !gone.has(at)).join('\n').replace(/\n{3,}/g, '\n\n') : text;
+}
+export const emptySentence = (name: string, parts: string[]) => `“${name}” has nothing under ${parts.map((p) => `“${p}”`).join(' and ')}.`;

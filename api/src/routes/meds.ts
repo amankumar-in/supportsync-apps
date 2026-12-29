@@ -41,7 +41,7 @@ export async function medRoutes(app: FastifyInstance) {
   installMeds(); installOnFile();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = every(() => { runMedsJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Medication checks failed')); }, 5 * 60_000);
+    timer = every(() => runMedsJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Medication checks failed')), 5 * 60_000);
   });
   const id = (request: { params: unknown }) => uuid.parse((request.params as { id: string }).id);
 

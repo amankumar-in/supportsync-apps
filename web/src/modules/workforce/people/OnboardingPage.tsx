@@ -20,7 +20,7 @@ import { PeopleFrame, useWorkforce, useWorkforceRefresh, type Person } from './s
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 import { Icon } from '../../../ui/Icon';
-import { Notice, Status } from '../../../ui/Page';
+import { Nothing, Notice, Status } from '../../../ui/Page';
 import { toneOf } from '../../../ui/tone';
 
 interface Task { id: string; subject: string; status: string; due_date: string | null; assignee: string | null; access_removal: boolean }
@@ -37,16 +37,17 @@ export function Onboarding() {
   const [starting, setStarting] = useState(false);
   const manage = can('workforce.manage');
   const [params] = useSearchParams(); const tab = params.get('tab') === 'templates' && can('staff_checklist_template.view') ? 'templates' : 'runs';
+  const start = <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>Start checklist</Button>;
   return (
-    <PeopleFrame actions={manage ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>Start checklist</Button> : undefined}>
-      <Loading query={runs}>
+    <PeopleFrame bare actions={manage && !(tab === 'runs' && runs.data?.runs.length === 0) ? start : undefined}>
+      {can('staff_checklist_template.view') && <States value={tab} onChange={refresh} options={[{ value: 'runs', label: 'Checklists' }, { value: 'templates', label: 'Templates' }]} />}
+      <section className="pg-sheet"><Loading query={runs}>
         {(d) => (
           <>
-            {can('staff_checklist_template.view') && <div className="ss-list-toolbar"><States value={tab} onChange={refresh} options={[{ value: 'runs', label: 'Checklists' }, { value: 'templates', label: 'Templates' }]} /></div>}
-            {tab === 'templates' ? <Templates /> : <RunsTable runs={d.runs} />}
+            {tab === 'templates' ? <Templates /> : d.runs.length ? <RunsTable runs={d.runs} /> : <Nothing sign="list" title="No checklists" action={manage && start}>A checklist gives each step of somebody joining or leaving to the person who does it, with its date.</Nothing>}
           </>
         )}
-      </Loading>
+      </Loading></section>
       {starting && <StartDialog onClose={() => setStarting(false)} onDone={refresh} />}
     </PeopleFrame>
   );
@@ -73,7 +74,7 @@ function RunsTable({ runs }: { runs: Run[] }) {
         <Select allowClear placeholder="Type" aria-label="Type" value={kind} onChange={setKind} options={[{ value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }]} />
         <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'in_progress', label: 'In progress' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Canceled' }, { value: 'all', label: 'All' }]} />
       </div>
-      <DataTable<Run> opens={null} rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No checklists' }} cards={[]} scroll={{ x: 'max-content' }}
+      <DataTable<Run> opens={null} rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: status === 'all' ? 'No checklists' : `No checklists ${status === 'in_progress' ? 'in progress' : status === 'completed' ? 'completed' : 'canceled'}` }} cards={[]} scroll={{ x: 'max-content' }}
         expandable={{ rowExpandable: (r) => r.tasks.length > 0, expandedRowRender: (r) => (
           <DataTable<Task> opens={{ to: (t) => `/o/task/${t.id}` }} rowKey="id" size="small" pagination={false} dataSource={r.tasks} cards={[]} scroll={{ x: 'max-content' }} columns={[
             { title: 'Item', key: 'i', render: (_, t) => <span><Link to={`/o/task/${t.id}`} className="ss-row-link">{t.subject}</Link>{t.access_removal ? <span className="wf-tag-gap"><Status tone="bad">Access removal</Status></span> : null}</span> },

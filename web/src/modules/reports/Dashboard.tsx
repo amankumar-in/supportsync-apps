@@ -25,6 +25,7 @@ import { chartPoints } from './ReportChart';
 import { DashboardVersions } from './VersionHistory';
 import { HowCounted } from './HowCounted';
 import { QueueLink, useQueue, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
+import { Sheet } from './Frame';
 
 // Each widget is a card: 16 px of its own all round, which the room of a chart leaves out.
 const ROW_HEIGHT = 56; const MARGIN = 20; const GUTTER = 20;
@@ -48,7 +49,7 @@ function TasksWidget() {
   // The same work for several members stands once, with how many; one task names its member. The soonest comes first.
   const work = new Map<string, typeof tasks.data.records>();
   for (const t of tasks.data.records) work.set(String(t.subject), [...(work.get(String(t.subject)) ?? []), t]);
-  return <ul className="rp-tasks">{[...work].slice(0, 8).map(([subject, [t, ...more]]) => <li key={t!.id}>{more.length ? <Link to="/tasks">{subject}, {count(more.length + 1, t!.member_id && new Set([t, ...more].map((x) => x!.member_id)).size === more.length + 1 ? 'member' : 'task')}</Link> : <Link to={recordPath('task', t!.id)}>{subject}{t!._labels?.member_id && !subject.includes(t!._labels.member_id) ? ` · ${t!._labels.member_id}` : ''}</Link>}{t!.due_date ? (String(t!.due_date) < today ? <Status tone="bad">Overdue {formatDate(t!.due_date)}</Status> : <span>{String(t!.due_date) === today ? 'Today' : formatDate(t!.due_date)}</span>) : null}</li>)}</ul>;
+  return <ul className="rp-tasks">{[...work].slice(0, 8).map(([subject, [t, ...more]]) => <li key={t!.id}>{more.length ? <Link to="/tasks">{subject}, {count(more.length + 1, t!.member_id && new Set([t, ...more].map((x) => x!.member_id)).size === more.length + 1 ? 'member' : 'task')}</Link> : <Link to={recordPath('task', t!.id)}>{subject}{t!._labels?.member_id && !subject.includes(t!._labels.member_id) ? ` · ${t!._labels.member_id}` : ''}</Link>}{t!.due_date ? (String(t!.due_date) < today ? <Status tone="bad">Overdue {formatDate(t!.due_date)}</Status> : <span className="l-nowrap">{String(t!.due_date) === today ? 'Today' : formatDate(t!.due_date)}</span>) : null}</li>)}</ul>;
 }
 
 /** A refusal of the role is no failure to load: asking again changes nothing. */
@@ -133,7 +134,7 @@ function LargeWidget({ widget, title, reading, onClose, onDrill }: { widget: Wid
 }
 
 /** One figure in the list a phone shows: its name, how it stands, and the records behind it one press away. */
-function CountRow({ widget, title, reading, onDrill, more }: { widget: WidgetSpec; title: ReactNode; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void; more: ReactNode }) {
+function CountRow({ widget, title, reading, onDrill, more }: { widget: WidgetSpec; title: ReactNode; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void; more?: ReactNode }) {
   const { definition, run, result, error } = useWidget(widget, reading); const target = !result || result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
   return <li><span>{title}</span><div>{refused(error) ? <em>{(error as Error).message}</em> : error ? <Button size="small" onClick={() => void run.refetch()}>Try again</Button> : !result || !definition ? <Skeleton.Button active size="small" /> : result.missing ? <em>{result.missing.message}</em> : <ReportVisual result={result} definition={definition} type="metric" height={40} onDrill={target} />}</div>{more}</li>;
 }
@@ -210,7 +211,7 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
   const actions = editing ? (
     <><MoreActions items={[{ key: 'settings', label: 'Dashboard settings', onClick: () => setSettings(true) }]}><Button onClick={stop}>Cancel</Button><Button icon={<Icon name="plus" />} onClick={() => setAdding({ widget: null })}>Add widget</Button></MoreActions><Button type="primary" loading={saving} onClick={() => void save({ definition: { ...draft, filters, compare } }).then((ok) => { if (ok) setEditing(false); })}>Save dashboard</Button></>
   ) : full ? <Button onClick={toggleFull}>Exit full screen</Button> : (
-    <><MoreActions items={[...everyday, ...(embedded && can('data.export') ? [{ key: 'pdf', label: 'Download PDF', onClick: pdf }] : []), ...(dashboard.canChange && !embedded ? [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }, ...(can('reports.run_as') && dashboard.visibility === 'shared' ? [{ key: 'reader', label: 'Whose numbers', onClick: () => setPanel('reader') }] : [])] : []), ...(menu ?? [])]}>{dashboard.canChange && <Button icon={<Icon name="edit" />} onClick={edit}>Edit</Button>}{extraActions}</MoreActions>{!embedded && can('data.export') && widgets.length > 0 && <Button type="primary" icon={<Icon name="download" />} onClick={pdf}>Download PDF</Button>}</>
+    <><MoreActions items={[...everyday, ...(embedded && can('data.export') ? [{ key: 'pdf', label: 'Download PDF', onClick: pdf }] : []), ...(dashboard.canChange && !embedded ? [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }, ...(can('reports.run_as') && dashboard.visibility === 'shared' ? [{ key: 'reader', label: 'Whose numbers', onClick: () => setPanel('reader') }] : [])] : []), ...(menu ?? [])]}>{dashboard.canChange && <Button icon={<Icon name="edit" />} onClick={edit}>Edit</Button>}{extraActions}{!embedded && can('data.export') && widgets.length > 0 && <Button icon={<Icon name="download" />} onClick={pdf}>Download PDF</Button>}</MoreActions></>
   );
   const status = editing ? <Status tone="warn">Editing</Status> : dashboard.archived_at ? <Status tone="none">Archived</Status> : dashboard.official_at ? <Status tone="good">Official</Status> : dashboard.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
@@ -226,14 +227,14 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
             {!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}
           </MoreFilters>
         </div>
-      ) : <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} people={definition.people} />{!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}</div>}
+      ) : <div className="rp-bar"><DashboardFilterBar fold value={filters} onChange={setFilters} people={definition.people} extraSet={Boolean(compare)} extra={!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />} /></div>}
       {!widgets.length ? <Nothing title="No widgets yet" action={dashboard.canChange && !editing && <Button onClick={() => { edit(); setAdding({ widget: null }); }}>Add widget</Button>} />
         : home ? (
           // On Home the parts make one board: figures first, charts two across at one height, and what has nothing to show as a line at the foot.
           <div className="ss-dash-board">{inOrder.map((w) => <HomeSlot key={w.id} widget={w} reading={reading}>{tile({ ...w, h: Math.min(w.h, 4) })}</HomeSlot>)}</div>
         )
         : phone && !editing ? <div className="ss-dash-stack l-grid l-g12 l-one">
-          {widgets.some((w) => w.kind === 'metric') && <ul className="rp-counts l-list">{widgets.filter((w) => w.kind === 'metric').map((w) => <CountRow key={w.id} widget={w} title={<WidgetTitle widget={w} reading={reading} />} reading={reading} onDrill={(target, source) => setDrill({ target, source })} more={<MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={menuOf(w)} />} />)}</ul>}
+          {widgets.some((w) => w.kind === 'metric') && <Sheet><ul className="rp-counts l-list">{widgets.filter((w) => w.kind === 'metric').map((w) => <CountRow key={w.id} widget={w} title={<WidgetTitle widget={w} reading={reading} />} reading={reading} onDrill={(target, source) => setDrill({ target, source })} />)}</ul></Sheet>}
           {widgets.filter((w) => !['metric', 'report'].includes(w.kind)).map((w) => <div key={w.id} className="ss-dash-stack-item is-figure">{tile(w)}</div>)}
           {widgets.some((w) => w.kind === 'report') && <Section title="Reports"><ul className="rp-counts l-list">{widgets.filter((w) => w.kind === 'report').map((w) => <li key={w.id}><button type="button" className="rp-counts-open" onClick={() => setLarge(w)}><WidgetTitle widget={w} reading={reading} /><Icon name="right" size={16} /></button></li>)}</ul></Section>}
         </div>

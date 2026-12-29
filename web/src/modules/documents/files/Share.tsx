@@ -81,7 +81,7 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
 
   const choices = who === 'role' ? overview.data?.roles ?? [] : overview.data?.teams ?? [];
   return (
-    <Modal open title={link === 'invite' ? `Invite people to ${target.name}` : link === 'view' ? `Link to ${target.name}` : link === 'request' ? `Request files for ${target.name}` : `Share ${target.name}`} width={640} onCancel={onClose} footer={link ? null : <Button onClick={onClose}>Close</Button>} destroyOnHidden>
+    <Modal open title={link === 'invite' ? `Invite people to ${target.name}` : link === 'view' ? `Link to ${target.name}` : link === 'request' ? `Request files for ${target.name}` : `Share ${target.name}`} width={640} className="dx-dialog" onCancel={onClose} footer={null} destroyOnHidden>
       {q.isLoading ? <Skeleton active /> : q.error || !data ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : (
         <div className="l-grid l-g12">
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
@@ -103,7 +103,7 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
               <Button type="primary" loading={busy} disabled={who !== 'agency' && !whoId} onClick={() => void share({ who_type: who, who_id: whoId ?? '' }, level, 'Shared').then((ok) => { if (ok) setWhoId(undefined); })}>Share</Button>
             </div>
           )}
-          {data.also.map((words) => <p key={words} className="dx-also">{words}{onMove && <Button type="link" size="small" onClick={onMove}>Move</Button>}</p>)}
+          {data.also.map((words) => <p key={words} className="dx-also">{words}{onMove && <> <Button type="link" size="small" className="dx-inline" onClick={onMove}>Move the file elsewhere</Button></>}</p>)}
           <ul className="dx-people l-list l-grid l-g4">
             {data.owner && <li><Icon name="person" /><span><b>{data.owner.name}</b></span><span className="l-quiet">Owner</span></li>}
             {data.direct.map((e) => row(e, false))}
@@ -128,7 +128,7 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
                 {target.type === 'folder' && library?.upload_links && can('document.create') && <Button onClick={() => { setMade(null); setLink('request'); }}>Request files</Button>}
               </Fold>
               {target.type === 'file' && data.owner && (
-                <Fold title="Owner" summary={data.owner.name}>
+                <Fold title="Transfer ownership">
                   <UserInput placeholder="New owner" aria-label="New owner" onChange={(v) => { const id = v as string | undefined; if (id) modal.confirm({ title: 'Transfer ownership?', content: 'The new owner manages this document. You keep editor access.', okText: 'Transfer ownership', onOk: () => run(() => act('transfer_document_ownership', { document_id: target.id, user_id: id }), 'Ownership transferred') }); }} />
                 </Fold>
               )}

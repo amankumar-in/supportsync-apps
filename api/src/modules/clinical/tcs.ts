@@ -364,7 +364,7 @@ async function planNotice(ctx: Ctx, r: Record<string, unknown>): Promise<{ appli
 }
 async function planClock(ctx: Ctx, r: Record<string, unknown>, today: string): Promise<PregnancyClock[]> {
   const n = await planNotice(ctx, r); if (!n.applies) return []; const told = toDay(r.plan_told_on); const late = Boolean(n.confirmed && n.due && (told ?? today) > n.due);
-  return [{ key: 'plan', label: 'Plan notified of the pregnancy', due: n.due, done: told, state: told ? (late ? 'met_late' : 'met') : !n.due ? 'waiting' : late ? 'late' : 'due', required: n.confirmed, note: n.days === null ? 'Not yet researched: the plan’s deadline is not on file' : `${n.days} days after the first prenatal visit${n.confirmed ? '' : '. The plan has not confirmed this deadline'}${r.first_visit_on ? '' : '. Add the date of the first prenatal visit'}` }];
+  return [{ key: 'plan', label: 'Plan notified of the pregnancy', due: n.due, done: told, state: told ? (late ? 'met_late' : 'met') : !n.due ? 'waiting' : late ? 'late' : 'due', required: n.confirmed, note: n.days === null ? 'The plan’s deadline is not on file' : `${n.days} days after the first prenatal visit${n.confirmed ? '' : '. The plan has not confirmed this deadline'}${r.first_visit_on ? '' : '. Add the date of the first prenatal visit'}` }];
 }
 const factsOf = (r: Record<string, unknown>, today: string) => ({ path: pathOf(r), identifiedOn: toDay(r.identified_on)!, dueDate: toDay(r.due_date), endedOn: toDay(r.ended_on), contactOn: toDay(r.contact_on), closedOn: toDay(r.closed_on), laterDischarge: toDay(r.later_discharge_on), startedOn: toDay(r.started_on), today });
 async function askRescreen(ctx: Ctx, memberId: string, why: string): Promise<void> {

@@ -26,7 +26,7 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
   const change = can('supervision_assignment.edit') && can('supervision_assignment.create');
   const over = overview.supervisors.filter((s) => s.over_limit);
   return (
-    <div className="wf-stack l-flex l-col l-g16">
+    <>
       <Notice of={over.map((s) => ({ tone: 'warn' as const, title: `${s.name} supervises ${s.counted} people individually or in pairs`, why: `The limit in a non-exempt setting is ${overview.limit.persons}. ${overview.limit.source}.` }))} />
       <DataTable<Card> opens={{ run: (c) => onHours(c.user_id) }} rowKey="user_id" size="middle" dataSource={overview.cards} pagination={false} locale={{ emptyText: 'No supervisees' }} cards={['Needs attention', 'Supervisors of record']} scroll={{ x: 'max-content' }}
         columns={[
@@ -56,7 +56,7 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
       {ending && <PlacementEnd who={ending} onClose={() => setEnding(null)} />}
       {hiring && <Hire who={hiring} onClose={() => setHiring(null)} />}
       {changing && <ChangeSupervisor card={changing} supervisors={overview.supervisors} onClose={() => setChanging(null)} />}
-    </div>
+    </>
   );
 }
 
@@ -76,7 +76,7 @@ function ChangeSupervisor({ card, supervisors, onClose }: { card: Card; supervis
       }).catch(() => null)}>
       <Form form={form} layout="vertical" initialValues={{ kind: 'new', start_on: agencyToday() }}>
         <Form.Item name="kind" required label="Type"><Choose options={[{ value: 'new', label: 'New supervisor' }, { value: 'substitute', label: 'Substitute' }]} label="Type" /></Form.Item>
-        <Form.Item name="supervisor_id" label={kind === 'substitute' ? 'Substitute' : 'Supervisor'} rules={[{ required: true, message: 'Supervisor is required.' }]}><Select options={options} showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} notFoundContent={<>No other supervisors. Turn on “May be a supervisor of record” on a <Link to="/workforce/staff">staff profile</Link>.</>} /></Form.Item>
+        <Form.Item name="supervisor_id" label={kind === 'substitute' ? 'Substitute' : 'Supervisor'} rules={[{ required: true, message: 'Supervisor is required.' }]}><Select options={options} showSearch={options.length > 7 ? { optionFilterProp: 'label' } : false} notFoundContent={<>No other clinical supervisors. HR makes someone one in their <Link to="/workforce/staff?view=files">staff file</Link>.</>} /></Form.Item>
         <Form.Item name="start_on" label="Start date" rules={[{ required: true, message: 'Start date is required.' }]}><DateInput /></Form.Item>
         {kind === 'substitute' && <Form.Item name="end_on" label="End date" rules={[{ required: true, message: 'End date is required.' }]}><DateInput /></Form.Item>}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={300} /></Form.Item>

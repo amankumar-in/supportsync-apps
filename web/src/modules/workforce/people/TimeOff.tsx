@@ -11,6 +11,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, addDays, useActions, usePick } from './helpers';
 import { count, useWorkforce, useWorkforceRefresh } from './shared';
+import { useSize } from '../../../ui/size';
 import { States } from '../../../platform/Views';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
@@ -18,7 +19,7 @@ import { MyBalances, TeamBalances } from '../../time/Balances';
 import { Icon } from '../../../ui/Icon';
 import { toneOf } from '../../../ui/tone';
 import { Choose } from '../../../ui/Choose';
-import { Notice, Status } from '../../../ui/Page';
+import { Nothing, Notice, Status } from '../../../ui/Page';
 
 interface Request { id: string; number: string | null; user_id: string; person: string; /** Empty for someone who may only know that the person is off. */ type: string | null; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean; /** Members’ appointments that stand on these days. */ appointments?: Array<{ id: string; at: string; title: string }>; /** Colleagues who are off or asked to be on these days. */ also_off?: Array<{ id: string; person: string; start_date: string; end_date: string; pending: boolean }> }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
@@ -33,24 +34,21 @@ export function TimeOff() {
   const refresh = useWorkforceRefresh();
   const data = useWorkforce<Overview>('time-off');
   const manage = can('workforce.manage') || can('scheduling.manage_others');
-  const [asking, setAsking] = useState(false);
-  const d = data.data;
+  // The button stands in the page's head (TimePage) and in an empty list, and asks by the address.
+  const asking = params.get('ask') === '1'; const setAsking = (on: boolean) => setParams((now) => { const next = new URLSearchParams(now); if (on) next.set('ask', '1'); else next.delete('ask'); return next; }, { replace: true });
+  const d = data.data; const phone = useSize() === 'phone';
   const states = [
-    { value: 'mine', label: 'My time off' },
-    ...(d && (d.toDecide.length > 0 || manage) ? [{ value: 'decide', label: 'Pending requests', count: d.toDecide.length }] : []),
-    { value: 'calendar', label: 'Team calendar' },
+    { value: 'mine', label: phone ? 'Mine' : 'My time off' },
+    ...(d && (d.toDecide.length > 0 || manage) ? [{ value: 'decide', label: phone ? 'Pending' : 'Pending requests', count: d.toDecide.length }] : []),
+    { value: 'calendar', label: phone ? 'Calendar' : 'Team calendar' },
     ...(manage || can('time.manage') || (d?.toDecide.length ?? 0) > 0 ? [{ value: 'balances', label: 'Balances' }] : []),
-    ...(manage ? [{ value: 'all', label: 'All requests' }] : []),
+    ...(manage ? [{ value: 'all', label: phone ? 'All' : 'All requests' }] : []),
   ];
   const asked = params.get('state') ?? 'mine'; const state = states.some((x) => x.value === asked) ? asked : 'mine';
   return (
     <>
-      <div className="ss-list-toolbar">
-        <States value={state} options={states} go={(x) => { refresh(); setParams((now) => { const next = new URLSearchParams(now); if (x === 'mine') next.delete('state'); else next.set('state', x); return next; }, { replace: true }); }} />
-        <span className="ss-toolbar-spacer" />
-        <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsking(true)}>Request time off</Button>
-      </div>
-      {state === 'balances' ? <TeamBalances /> : state === 'decide' && d ? <Decide rows={d.toDecide} /> : <Loading query={data}>{(o) => (state === 'calendar' ? <TeamCalendar overview={o} /> : state === 'all' ? <AllRequests rows={o.all} /> : <Mine overview={o} />)}</Loading>}
+      <States value={state} options={states} go={(x) => { refresh(); setParams((now) => { const next = new URLSearchParams(now); if (x === 'mine') next.delete('state'); else next.set('state', x); return next; }, { replace: true }); }} />
+      <section className="pg-sheet">{state === 'balances' ? <TeamBalances /> : state === 'decide' && d ? <Decide rows={d.toDecide} /> : <Loading query={data}>{(o) => (state === 'calendar' ? <TeamCalendar overview={o} /> : state === 'all' ? <AllRequests rows={o.all} /> : <Mine overview={o} onAsk={() => setAsking(true)} />)}</Loading>}</section>
       {asking && <RequestDialog manage={can('workforce.manage')} needsApproval={d?.needsApproval ?? true} onClose={() => setAsking(false)} onDone={refresh} />}
     </>
   );
@@ -61,7 +59,7 @@ function StatusTag({ status }: { status: string }) {
   return <Status tone={toneOf(STATUS_COLOR[status])}>{pick('wf_time_off_status', status)}</Status>;
 }
 
-function Mine({ overview }: { overview: Overview }) {
+function Mine({ overview, onAsk }: { overview: Overview; onAsk: () => void }) {
   const pick = usePick();
   const refresh = useWorkforceRefresh();
   const act = useActions();
@@ -79,7 +77,7 @@ function Mine({ overview }: { overview: Overview }) {
   return (
     <div className="wf-stack l-flex l-col l-g16">
       <MyBalances />
-      <DataTable<Request> opens={null} rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: 'No time off requests' }} cards={[]} scroll={{ x: 'max-content' }} />
+      <DataTable<Request> opens={null} rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: <Nothing sign="calendar" title="No time off requests" action={<Button type="primary" icon={<Icon name="plus" />} onClick={onAsk}>Request time off</Button>}>Ask for the days you will be away. You see here what was decided.</Nothing> }} cards={[]} scroll={{ x: 'max-content' }} />
     </div>
   );
 }

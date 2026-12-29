@@ -120,7 +120,7 @@ export async function nightlySignals(): Promise<void> { await onOneServer('agenc
 
 type P = { Params: { signal: string } };
 export async function signalRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => { nightlySignals().catch(logFailure('Agency signals')); }, 30 * 60_000); });
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => nightlySignals().catch(logFailure('Agency signals')), 30 * 60_000); });
   const note = z.string().trim().min(3, 'Note is required.').max(1000); const idOf = (request: FastifyRequest<P>) => z.uuid().parse(request.params.signal); const root = '/api/console/signals';
   app.get(root, async (request) => signalPage(await requireOperator(request)));
   app.get<{ Params: { id: string } }>('/api/console/agencies/:id/signals', async (request) => { const o = await requireOperator(request); const id = z.uuid().parse(request.params.id); assertAgencyScope(o, id); return { signals: await signalsOf(id) }; });

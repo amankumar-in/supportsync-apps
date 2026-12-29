@@ -7,23 +7,23 @@ import { Link, Navigate, useSearchParams } from 'react-router';
 import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography, Flex } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography, Flex } from 'antd';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { EmbedDialog } from './EmbedDialog';
 import { useMeta } from '../../lib/meta';
 import { useInvalidateRecords } from '../../lib/records';
+import { phoneCells } from '../../lib/phoneTable';
 import { DataTable } from '../../platform/DataTable';
 import { cal, errorText, useCalContext } from './api';
-import { CalPage, HoursEditor, hoursProblem, RecordSelect, StaffSelect, ZoneSelect } from './shared';
+import { NewButton } from '../../ui/ListBar';
+import { CalList, HoursEditor, hoursProblem, RecordSelect, StaffSelect, ZoneSelect } from './shared';
 import type { WeekHours } from './types';
 import { BookingSpanish, type SpanishWords } from './BookingSpanish';
 import { GuestReminders, RoutingEditor, type GuestReminder, type Routing } from './BookingRouting';
 
 interface PageRow { id: string; name: string; slug: string; mode: string; assignment: string; active: boolean; staff_ids: string[]; appointment_type_ids: string[]; url: string }
 export interface Question { key: string; label: string; type: 'text' | 'textarea' | 'dropdown' | 'multiselect' | 'checkbox' | 'phone'; required: boolean; options?: string[]; before?: boolean }
-
-const ASSIGNMENT: Record<string, string> = { one: 'One person', round_robin_availability: 'Round robin, soonest free', round_robin_equal: 'Round robin, shared evenly', collective: 'Everyone together' };
 
 export function BookingPagesPage() {
   const { boot } = useCalContext();
@@ -45,23 +45,24 @@ export function BookingPagesPage() {
   const copy = (text: string) => { void navigator.clipboard.writeText(text); void message.success('Link copied'); };
   const typeName = (id: string) => boot?.appointment_types.find((t) => t.id === id)?.name ?? 'Appointment';
   return (
-    <CalPage title="Booking pages" extra={may('create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>New booking page</Button> : null}>
+    <CalList title="Booking pages" actions={may('create') ? <NewButton words="New booking page" onClick={() => setEditing('new')} /> : null}>
       {pages.error ? <Alert type="error" showIcon title={errorText(pages.error)} /> : pages.isPending ? <Skeleton active /> : pages.data!.pages.length === 0 ? (
         <Empty description="No booking pages yet">{may('create') && <Button type="primary" onClick={() => setEditing('new')}>New booking page</Button>}</Empty>
       ) : (
-        <DataTable<PageRow> size="middle" rowKey="id" pagination={false} scroll={{ x: 900 }} dataSource={pages.data!.pages} opens={may('edit') ? { run: (p) => setEditing(p.id) } : null}
-          columns={[
-            { title: 'Name', dataIndex: 'name', render: (_, p) => <Space size={8}><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag>Off</Tag>}</Space> },
-            { title: 'Link', dataIndex: 'url', render: (_, p) => <Space size={4}><a href={p.url} target="_blank" rel="noopener noreferrer">{new URL(p.url, window.location.origin).pathname}</a><Tooltip title="Copy link"><Button type="text" size="small" icon={<CopyOutlined />} aria-label={`Copy link to ${p.name}`} onClick={() => copy(p.url)} /></Tooltip></Space> },
-            { title: 'Appointment types', key: 'types', render: (_, p) => (p.appointment_type_ids ?? []).map(typeName).join(', ') || (p.active ? <Tag color="error">Nothing to book</Tag> : 'None') },
-            { title: 'Staff', key: 'staff', render: (_, p) => (p.staff_ids ?? []).length },
-            { title: 'Assignment', dataIndex: 'assignment', render: (v: string) => ASSIGNMENT[v] ?? v },
+        <DataTable<PageRow> size="middle" rowKey="id" cards={[]} pagination={false} dataSource={pages.data!.pages} opens={may('edit') ? { run: (p) => setEditing(p.id) } : null}
+          columns={phoneCells<PageRow>([
+            { title: 'Name', dataIndex: 'name', render: (_, p) => <><Typography.Text strong>{p.name}</Typography.Text>{!p.active && <Tag className="ss-gap-left">Off</Tag>}<br />{(p.appointment_type_ids ?? []).length ? <Typography.Text type="secondary">{p.appointment_type_ids.map(typeName).join(', ')}</Typography.Text> : p.active ? <Tag color="error">Nothing to book</Tag> : null}</> },
+            { title: 'Staff', key: 'staff', render: (_, p) => (p.staff_ids ?? []).map((id) => boot?.staff.find((x) => x.id === id)?.name).filter(Boolean).join(', ') || 'Nobody' },
             { title: 'Booking', dataIndex: 'mode', render: (v: string) => (v === 'instant' ? 'Instant' : 'Approval required') },
-            { title: '', key: 'more', width: 56, render: (_, p) => <Dropdown trigger={['click']} menu={{ items: [
-              ...(may('edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
-              { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) }, { key: 'record', label: <Link to={`/o/booking_page/${p.id}?record=1`}>All fields and files</Link> },
-            ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown> },
-          ]} />
+            { title: '', key: 'more', width: 200, render: (_, p) => <Space size={4}>
+              <Button size="small" icon={<CopyOutlined />} onClick={() => copy(p.url)}>Copy link</Button>
+              <Dropdown trigger={['click']} menu={{ items: [
+                { key: 'open', label: <a href={p.url} target="_blank" rel="noopener noreferrer">Open page</a> },
+                ...(may('edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
+                { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) }, { key: 'record', label: <Link to={`/o/booking_page/${p.id}?record=1`}>All fields and files</Link> },
+              ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown>
+            </Space> },
+          ])} />
       )}
       {/* Who may only read a booking page reads it on the general page, as before. */}
       {want && !may('edit') && <Navigate replace to={`/o/booking_page/${want}?record=1`} />}
@@ -69,7 +70,7 @@ export function BookingPagesPage() {
       {stats && <StatsDrawer page={stats} onClose={() => setStats(null)} />}
       {embed && <EmbedDialog page={embed} onClose={() => setEmbed(null)} />}
       {linkFor && <PersonalLink page={linkFor} onClose={() => setLinkFor(null)} />}
-    </CalPage>
+    </CalList>
   );
 }
 
@@ -129,15 +130,14 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: false, access: 'public', cancel_cutoff_hours: 24, offer_text_consent: true, follow_up_hours: 2, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
-      extra={id ? <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button> : null}
-      footer={<Flex justify="flex-end" gap={8}><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>{id ? 'Save' : 'Create booking page'}</Button></Flex>}>
+      footer={<Flex justify="flex-end" gap={8}>{id && <Button type="text" icon={<DeleteOutlined />} aria-label="Delete booking page" onClick={remove} />}<span className="ss-toolbar-spacer" /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>{id ? 'Save' : 'Create booking page'}</Button></Flex>}>
       <Form form={form} layout="vertical" initialValues={initial}>
         <Row gutter={16}>
           <Col xs={24} md={14}><Form.Item name="name" label="Page title" rules={[{ required: true, message: 'Page title is required.' }]}><Input maxLength={120} placeholder="ECM intake visit" /></Form.Item></Col>
           <Col xs={24} md={10}><Form.Item name="slug" label="URL ending" rules={[{ required: true, message: 'URL ending is required.' }, { pattern: /^[a-z0-9-]{3,60}$/, message: 'Enter lowercase letters, numbers, and dashes.' }]}><Input maxLength={60} placeholder="ecm-intake" /></Form.Item></Col>
         </Row>
         <Form.Item name="description" label="Introduction"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
-        <Typography.Title level={5}>Staff and types</Typography.Title>
+        <Typography.Title level={4}>Staff and types</Typography.Title>
         <Form.Item name="staff_ids" label="Staff" rules={[{ required: true, message: 'Staff is required.' }]}><StaffSelect multiple placeholder="Select staff" /></Form.Item>
         <Form.Item name="appointment_type_ids" label="Appointment types" rules={[{ required: true, message: 'Appointment types is required.' }]}>
           <Select mode="multiple" options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, disabled: !t.online_bookable && !((loaded?.appointment_type_ids as string[] | undefined) ?? []).includes(t.id), label: `${t.name} · ${t.default_duration} min${t.online_bookable ? '' : ' (Online booking is off)'}` }))} placeholder="Select types" />
@@ -149,7 +149,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="client_rule" required label="Eligibility"><Select options={opts('booking_client_rule').length ? opts('booking_client_rule') : [{ value: 'anyone', label: 'Anyone' }, { value: 'new', label: 'New only' }, { value: 'existing', label: 'Existing members (personal link)' }]} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="access" required label="Who can open it"><Select options={opts('booking_access')} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="program_id" label="Program"><RecordSelect object="program" placeholder="Program" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="program_id" label="Program"><RecordSelect object="program" placeholder="Any program" /></Form.Item></Col>
         </Row>
         {assignment?.startsWith('round_robin') && (staffIds?.length ?? 0) > 1 && <Form.Item label="Priority" extra="A higher number gets more bookings."><div className="calf-weights">{staffIds!.map((id) => <label key={id}><span>{boot?.staff.find((s) => s.id === id)?.name}</span><InputNumber min={1} max={10} value={weightsNow[id] ?? 1} onChange={(n) => setWeights({ ...weightsNow, [id]: Number(n ?? 1) })} /></label>)}</div></Form.Item>}
         <Collapse ghost size="small" className="ss-gap-bottom" items={[{ key: 'm', label: 'Different rules for existing members', children: (
@@ -158,24 +158,24 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
             <Col xs={24} md={12}><Form.Item label="Staff"><Select mode="multiple" allowClear placeholder="All on this page" value={memberNow.staff_ids ?? []} onChange={(v) => setMemberRules({ ...memberNow, staff_ids: v })} options={(boot?.staff ?? []).filter((x) => staffIds?.includes(x.id)).map((x) => ({ value: x.id, label: x.name }))} /></Form.Item></Col>
             <Col xs={24} md={12}><Form.Item label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" placeholder="Same as others" value={memberNow.min_notice_minutes ?? null} onChange={(n) => setMemberRules({ ...memberNow, min_notice_minutes: n })} /></Form.Item></Col>
           </Row>) }]} />
-        <Typography.Title level={5}>Availability</Typography.Title>
+        <Typography.Title level={4}>Availability</Typography.Title>
         <Row gutter={16}>
-          <Col xs={12} md={6}><Form.Item name="window_days" label="Booking window (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="min_notice_minutes" label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="max_per_day" label="Maximum per day"><InputNumber min={1} max={100} className="ss-full" placeholder="No limit" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="slot_increment" label="Start time interval"><Select options={[10, 15, 20, 30, 60].map((m) => ({ value: m, label: `${m} min` }))} /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="buffer_before" label="Buffer before (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="buffer_after" label="Buffer after (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="window_days" label="Booking window (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="min_notice_minutes" label="Minimum notice (minutes)"><InputNumber min={0} max={20160} step={60} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="max_per_day" label="Maximum per day"><InputNumber min={1} max={100} className="ss-full" placeholder="No limit" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="slot_increment" label="Start time interval"><Select options={[10, 15, 20, 30, 60].map((m) => ({ value: m, label: `${m} min` }))} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="buffer_before" label="Buffer before (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="buffer_after" label="Buffer after (min)"><InputNumber min={0} max={240} className="ss-full" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="time_zone" label="Time zone"><ZoneSelect allowClear placeholder="Agency default" /></Form.Item></Col>
         </Row>
         <Checkbox checked={Boolean(customHours)} onChange={(e) => setHours(e.target.checked ? (boot?.staff.length ? Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, [{ start: '09:00', end: '17:00' }]])) : {}) : null)}>Use custom hours (otherwise each person’s working hours)</Checkbox>
         {customHours && <div className="ss-gap-top"><HoursEditor value={customHours} onChange={setHours} format={format} /></div>}
-        <Typography.Title level={5} className="ss-gap-top">Location</Typography.Title>
+        <Typography.Title level={4} className="ss-gap-top">Location</Typography.Title>
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="location_type" label="Location type"><Select allowClear options={opts('event_location_type')} placeholder="Appointment type default" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="site_id" label="Site"><Select allowClear options={(boot?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} placeholder="Any site" /></Form.Item></Col>
         </Row>
-        <Typography.Title level={5}>Questions</Typography.Title>
+        <Typography.Title level={4}>Questions</Typography.Title>
         <Typography.Paragraph type="secondary">Name, email, and phone are always asked. Don’t ask for diagnoses or other health details.</Typography.Paragraph>
         <Space wrap className="ss-gap-bottom">
           <Form.Item name="ask_date_of_birth" valuePropName="checked" noStyle><Checkbox>Ask for date of birth</Checkbox></Form.Item>
@@ -190,7 +190,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         <QuestionsEditor value={qs} onChange={setQuestions} />
         <RoutingEditor value={rules} onChange={setRouting} questions={qs} types={(boot?.appointment_types ?? []).filter((t) => typeIds?.includes(t.id)).map((t) => ({ value: t.id, label: t.name }))} />
         <Form.Item name="privacy_note" label="Privacy notice" className="ss-gap-top"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Do not include health details here. Your contact details are used only for this appointment." /></Form.Item>
-        <Typography.Title level={5} className="ss-gap-top">After booking</Typography.Title>
+        <Typography.Title level={4} className="ss-gap-top">After booking</Typography.Title>
         <Form.Item name="confirmation_message" label="Confirmation message"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thanks! We will see you then. Call us if anything changes." /></Form.Item>
         {qs.some((q) => q.before) && <Form.Item name="contact_message" label="Message after a contact request"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} placeholder="Thank you for contacting us. We will be in touch." /></Form.Item>}
         <Form.Item name="calendar_title" label="Title in the visitor’s calendar"><Input maxLength={80} placeholder="Appointment" /></Form.Item>

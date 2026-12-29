@@ -10,6 +10,7 @@ import { forbidden, logFailure } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { openSql } from '../../platform/engine.js';
+import { listedName } from '../../platform/member-name.js';
 import { folderAccess } from './access.js';
 import { allFolders, getDocument, linkDocument, listDocuments } from './files.js';
 import { assertClean, type Received } from './storage.js';
@@ -24,21 +25,23 @@ const READ_UP_TO = 15 * 1024 * 1024;
 const words = (value: string) => ` ${value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
 const stem = (name: string) => words(name.replace(/\.[a-z0-9]{1,8}$/i, ''));
 
-type Named = { id: string; first_name: string; last_name: string };
+type Named = { id: string; first_name: string; preferred_name: string | null; last_name: string };
 
 /** Which of these people a text names. In a letter the two names stand together; in a file's name they may stand apart ("Consent Ortiz 2027 Ana"). */
 function namedIn(rows: Named[], text: string, together: boolean): Array<{ id: string; name: string }> {
   return rows.filter((row) => {
-    const [first, last] = [words(row.first_name), words(row.last_name)];
-    return together ? text.includes(`${first.trimEnd()}${last}`) || text.includes(`${last.trimEnd()}${first}`) : text.includes(first) && text.includes(last);
-  }).map((row) => ({ id: row.id, name: `${row.last_name}, ${row.first_name}` }));
+    const last = words(row.last_name);
+    // A letter or a file's name may use the legal first name or the name the member goes by.
+    return [row.first_name, row.preferred_name ?? ''].filter((given) => given.trim()).map(words).some((first) =>
+      together ? text.includes(`${first.trimEnd()}${last}`) || text.includes(`${last.trimEnd()}${first}`) : text.includes(first) && text.includes(last));
+  }).map((row) => ({ id: row.id, name: listedName(row) }));
 }
 
 /** Only people this person may open are ever named back to them. With a text, the last name narrows the list in the database. */
 async function people(ctx: Ctx, text?: string): Promise<Named[]> {
   const params: unknown[] = [ctx.agency.id]; const p = (value: unknown) => { params.push(value); return `$${params.length}`; };
   const near = text === undefined ? '' : `and strpos(${p(text)}, lower(split_part(btrim(last_name), ' ', 1))) > 0`;
-  return query<Named>(`select id, first_name, last_name from o_member where agency_id = $1 and deleted_at is null and coalesce(first_name, '') <> '' and coalesce(last_name, '') <> ''
+  return query<Named>(`select id, first_name, preferred_name, last_name from o_member where agency_id = $1 and deleted_at is null and coalesce(first_name, '') <> '' and coalesce(last_name, '') <> ''
     ${near} and ${openSql(ctx, 'member', 'id', p)} limit ${text === undefined ? 20000 : 500}`, params);
 }
 

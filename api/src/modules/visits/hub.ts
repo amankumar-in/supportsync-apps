@@ -735,6 +735,7 @@ export function startHub(): void {
       if (!conn.alive) { try { conn.socket.terminate(); } catch { /* closed */ } continue; }
       conn.alive = false; try { conn.socket.ping(); } catch { /* closed */ }
     }
+    return Promise.resolve();
   }, 20_000);
 }
 export const __rooms = rooms;

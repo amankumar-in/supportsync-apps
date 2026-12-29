@@ -3,11 +3,12 @@
 import { Stopped } from '../../platform/Stopped';
 import { EditOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Col, Descriptions, Row, Skeleton, Tabs, Tag, Timeline, Typography, type MenuProps, type TabsProps } from 'antd';
+import { App, Button, Descriptions, Skeleton, Tabs, Timeline, Typography, type MenuProps, type TabsProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { RecordBack } from '../../platform/RecordBack';
-import { MoreActions } from '../../ui/Page';
+import { Columns, Head, MoreActions, Page, Side as Block, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { toneOf } from '../../ui/tone';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -24,7 +25,7 @@ import { OrRestricted } from '../../modules/security/RestrictedRecords';
 
 export function StatusTag({ list, value }: { list: string; value: unknown }) {
   const { option } = useMeta(); const o = option(list, value); if (!value) return null;
-  return <Tag color={!o?.color || o.color === 'default' ? undefined : o.color}>{o?.label ?? String(value)}</Tag>;
+  return <Status tone={toneOf(o?.color)}>{o?.label ?? String(value)}</Status>;
 }
 const empty = (v: unknown) => v === null || v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length);
 
@@ -38,20 +39,20 @@ export function Facts({ def, record, more = [] }: { def: ObjectDef; record: Reco
 }
 
 const DONE: Record<string, string> = { submit: 'Sent for approval', send_back: 'Sent back', take_back: 'Payment taken back' };
-interface Parts { title?: ReactNode; /** What belongs beside the title, such as the home of a placement. */ sub?: string | null; tabs: NonNullable<TabsProps['items']>; side: ReactNode; banner?: ReactNode; actions?: MenuProps['items']; more?: Array<{ label: string; fields: string[] }>; noEdit?: boolean; files?: boolean }
+interface Parts { title?: ReactNode; /** The title says what kind of record it is: the line under it gives the number only. */ named?: boolean; /** What belongs beside the title, such as the home of a placement. */ sub?: string | null; tabs: NonNullable<TabsProps['items']>; side: ReactNode; banner?: ReactNode; actions?: MenuProps['items']; more?: Array<{ label: string; fields: string[] }>; noEdit?: boolean; files?: boolean; /** What stands first at the right: what still has to be done. */ first?: { title: string; body: ReactNode } | false; /** The next step waits for something on the page: until then it stands among More actions. */ later?: boolean; /** Its own tabs bring a card for each of their parts. */ open?: boolean }
 /** Another area that works its items the same way says where its items are read, where their steps go and what its home is called. */
 interface Base { record: RecordRow; steps: OpenStep[]; can_edit?: boolean }
 export interface Area { path: (id: string) => string; home: string; homeName: string }
 const FOSTER = (object: string): Area & { step: (id: string, key: string) => string } => ({ path: (id) => `/api/foster/case/${object}/${id}`, step: (id, key) => `/api/foster/case/${object}/${id}/${key}`, home: '/foster-care', homeName: 'foster care' });
-export function CaseFrame<D extends Base = Detail>({ object, back, area, children }: { object: Kind | (string & {}); back: string; area?: Area; children: (d: D, step: (key: string) => ReactNode) => Parts }) {
+export function CaseFrame<D extends Base = Detail>({ object, back, backName, area, children }: { object: Kind | (string & {}); back: string; /** A shorter name for where it leads. */ backName?: string; area?: Area; children: (d: D, step: (key: string, short?: string) => ReactNode) => Parts }) {
   const { id } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const [params, setParams] = useSearchParams();
-  const { object: getObject, option } = useMeta(); const def = getObject(object);
+  const { object: getObject, option } = useMeta(); const phone = useSize() === 'phone'; const def = getObject(object);
   const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false);
   const from = area ? { ...area, step: (x: string, step: string) => `${area.path(x)}/steps/${step}` } : FOSTER(object); const key = [area ? 'case' : 'foster', 'case', object, id];
   const q = useQuery({ queryKey: key, queryFn: () => api<D>(from.path(id!)), enabled: Boolean(id && def) });
   const d = q.data; const r = d?.record; const number = r?.number ? String(r.number) : '';
   useEffect(() => { if (def) setPageTitle([def.label, number].filter(Boolean).join(' ')); }, [def, number]);
-  if (def && q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
+  if (def && q.isLoading) return <Page cards parts><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!def || !d || !r) return <OrRestricted object={object} id={id} status={q.error}><Stopped error={q.error ?? undefined} kind={q.error ? undefined : 'missing'} onRetry={() => void q.refetch()} to={{ path: from.home, label: from.homeName }} /></OrRestricted>;
 
   const start = (step: OpenStep) => setDialog({ ...step, run: async (values) => {
@@ -61,41 +62,32 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
   } });
   const main = d.steps.find((s) => s.primary && !s.danger); const others = d.steps.filter((s) => s !== main); 
   /** A step's own button, for the part of the page it belongs to. Nothing when the step is not open. */
-  const button = (k: string) => { const s = d.steps.find((x) => x.key === k); return s && s !== main ? <Button size="small" onClick={() => start(s)}>{s.label}</Button> : null; };
+  const button = (k: string, short?: string) => { const s = d.steps.find((x) => x.key === k); return s && s !== main ? <Button size="small" aria-label={short ? s.label : undefined} onClick={() => start(s)}>{short ?? s.label}</Button> : null; };
   const parts = children(d, button);
   const status = def.fields.find((f) => f.key === 'status'); const closed = Boolean(option(status?.picklist, r.status)?.closed);
+  /** The step of the whole record leads on its first part. On the others it steps back, on a phone among More actions. */ const at = params.get('tab'); const leads = !at || at === parts.tabs[0]?.key; const stands = !parts.later && (leads || !phone);
   const lines = [...((r.steps as StepLine[] | null) ?? [])].reverse();
-  const menu: MenuProps['items'] = [...(d.can_edit && !closed && !parts.noEdit ? [{ key: 'edit', icon: <EditOutlined />, label: 'Edit', onClick: () => setEditing(true) }] : []), ...(parts.actions ?? []), ...others.map((s) => ({ key: s.key, label: s.label, danger: s.danger, onClick: () => start(s) }))];
+  const menu: MenuProps['items'] = [...(d.can_edit && !closed && !parts.noEdit ? [{ key: 'edit', icon: <EditOutlined />, label: 'Edit', onClick: () => setEditing(true) }] : []), ...(parts.actions ?? []), ...(!stands && main ? [main] : []).concat(others).map((s) => ({ key: s.key, label: s.label, danger: s.danger, onClick: () => start(s) }))];
   const items = [...parts.tabs, { key: 'details', label: 'Details', children: <Facts def={def} record={r} more={parts.more} /> }, ...(parts.files === false ? [] : [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={r.id} label={number} /> }]), { key: 'history', label: 'History', children: <RecordHistory object={object} id={r.id} /> }];
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : items[0]!.key;
+  const own = parts.tabs.some((t) => t.key === tab);
   return (
-    <div className="ss-page ss-record">
-      <header className="ss-record-head">
-        <div className="ss-record-title">
-          <RecordBack object={object} record={r} to={back} label={def.plural} />
-          <div>
-            <Typography.Title level={1} className="ss-page-title">{parts.title ?? number} <StatusTag list={status?.picklist ?? ''} value={r.status} /></Typography.Title>
-            <Typography.Text type="secondary" className="ss-record-kind">{def.label}{parts.title ? ` ${number}` : ''}{parts.sub ? `, ${parts.sub}` : ''}</Typography.Text>
-          </div>
-        </div>
-        <div className="ss-record-actions">
-          {main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}
-          <MoreActions items={menu} />
-        </div>
-      </header>
+    <Page cards parts>
+      <Head title={parts.title ?? number} back={{ to: back, label: backName ?? def.plural }} status={<StatusTag list={status?.picklist ?? ''} value={r.status} />}
+        about={<><span>{parts.named ? number : `${def.label}${parts.title ? ` ${number}` : ''}`}</span>{parts.sub && <span>{parts.sub}</span>}</>}
+        actions={<><MoreActions items={menu} />{main && stands && <Button type={leads ? 'primary' : 'default'} className={leads ? undefined : 'pg-later'} onClick={() => start(main)}>{main.label}</Button>}</>} />
       {parts.banner}
-      <Row gutter={[16, 16]}>
-        <Col xs={24} xl={16}><Card className="ss-record-card"><Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} /></Card></Col>
-        <Col xs={24} xl={8}>
-          <Card className="ss-record-card" title="Dates and people"><dl className="cp-side l-grid l-g12 l-m0">{parts.side}</dl></Card>
-          <Card className="ss-record-card ss-gap-top" title="Steps">
-            {lines.length === 0 ? <Typography.Text type="secondary">No steps recorded</Typography.Text> : <Timeline items={lines.map((l) => ({ key: l.at, content: <><strong>{l.label}</strong><div><Typography.Text type="secondary">{l.by_name}, {formatDateTime(l.at)}</Typography.Text></div>{l.note && <div className="ss-longtext">{l.note}</div>}</> }))} />}
-          </Card>
-        </Col>
-      </Row>
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={items.map(({ key: k, label }) => ({ key: k, label }))} />
+      <Columns side={<>
+        {parts.first && <Block title={parts.first.title}>{parts.first.body}</Block>}
+        <Block title="Dates and people"><dl className="cp-side l-grid l-g12 l-m0">{parts.side}</dl></Block>
+        {lines.length > 0 && <Block title="Steps"><Timeline items={lines.map((l) => ({ key: l.at, content: <><strong>{l.label}</strong><div className="l-quiet">{l.by_name}, {formatDateTime(l.at)}</div>{l.note && <div className="ss-longtext">{l.note}</div>}</> }))} /></Block>}
+      </>}>
+        {own && parts.open ? items.find((i) => i.key === tab)?.children : <section className="pg-section">{items.find((i) => i.key === tab)?.children}</section>}
+      </Columns>
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
       <RecordForm object={object} open={editing} record={r} onClose={() => setEditing(false)} />
-    </div>
+    </Page>
   );
 }
 

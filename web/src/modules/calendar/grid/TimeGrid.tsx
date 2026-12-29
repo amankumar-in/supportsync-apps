@@ -13,7 +13,7 @@ import { cv, cx } from '../dyncss';
 import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
 import type { CalendarInfo, CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
-import { chipDetail, chipTime, eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
+import { chipDetail, chipTime, eventClasses, eventKind, eventLabel, eventTitle, eventWho, type LookContext, entryProps } from './appearance';
 import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
 export interface GridColumn {
@@ -125,7 +125,7 @@ export function TimeGrid(props: Props) {
   }), [columns, events, tasks, tz, mode, maxLanes]);
 
   // All-day row: all-day entries, timed entries of a day or longer, holidays and all-day tasks.
-  type BannerItem = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday };
+  type BannerItem = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday } | { kind: 'tasks'; day: Day; list: CalEvent[] };
   const banners = useMemo(() => {
     if (mode !== 'days') {
       // Staff and room columns are all the same day: banners go in the columns they belong to.
@@ -137,10 +137,15 @@ export function TimeGrid(props: Props) {
     }
     const items: BannerItem[] = [
       ...holidays.map((holiday) => ({ kind: 'holiday' as const, holiday })),
-      ...[...events, ...tasks.filter((t) => t.all_day)].filter((e) => !isTimedOnGrid(e)).map((event) => ({ kind: 'event' as const, event })),
+      ...events.filter((e) => !isTimedOnGrid(e)).map((event) => ({ kind: 'event' as const, event })),
     ];
+    // Several tasks of one day are one line with their number (Google Calendar's “3 tasks”): they never push the visits down.
+    const byDay = new Map<Day, CalEvent[]>();
+    for (const t of tasks.filter((t) => t.all_day && !isTimedOnGrid(t))) { const d = t.start_date ?? dayOf(t.start_at, tz); byDay.set(d, [...(byDay.get(d) ?? []), t]); }
+    for (const [day, list] of byDay) items.push(list.length === 1 ? { kind: 'event', event: list[0]! } : { kind: 'tasks', day, list });
     const range = (item: BannerItem) => {
       if (item.kind === 'holiday') return { first: diffDays(firstDay, item.holiday.start_date), last: diffDays(firstDay, item.holiday.end_date) };
+      if (item.kind === 'tasks') { const at = columnDays.indexOf(item.day); return at < 0 ? { first: -1, last: -2 } : { first: at, last: at }; }
       const e = item.event;
       const a = e.all_day ? (e.start_date ?? dayOf(e.start_at, tz)) : dayOf(e.start_at, tz);
       const b = e.all_day ? (e.end_date ?? a) : dayOf(new Date(new Date(e.end_at).getTime() - 1), tz);
@@ -167,15 +172,17 @@ export function TimeGrid(props: Props) {
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const key = `${columns.length}:${firstDay}:${hourHeight}`;
+    const first = segments.reduce((min, c) => c.placed.reduce((m, p) => Math.min(m, p.start), min), Infinity);
+    const key = `${columns.length}:${firstDay}:${hourHeight}:${first === Infinity ? 'empty' : 'full'}`;
     if (scrolledFor.current === key) return;
     const keepMinute = scrolledFor.current ? (el.scrollTop + el.clientHeight / 2) / (hourHeight / 60) : null;
     scrolledFor.current = key;
     const showsToday = columns.some((c) => c.day === today);
     // Open on the hour before now (or 7 am), so an hour label and the first entries are not cut off.
-    const minute = keepMinute ?? (showsToday ? Math.max(0, Math.floor((minuteOf(Date.now(), tz) - 90) / 60) * 60 - 10) : 7 * 60 - 10);
+    // With entries on these days the first of them is in sight, at the top.
+    const minute = keepMinute ?? (first !== Infinity ? Math.max(0, Math.floor(first / 60) * 60 - 10) : showsToday ? Math.max(0, Math.floor((minuteOf(Date.now(), tz) - 90) / 60) * 60 - 10) : 7 * 60 - 10);
     el.scrollTop = keepMinute !== null ? Math.max(0, minute * (hourHeight / 60) - el.clientHeight / 2) : minute * (hourHeight / 60);
-  }, [columns, firstDay, hourHeight, today, tz]);
+  }, [columns, firstDay, hourHeight, today, tz, segments]);
 
   // ----- Geometry -----
   const pointAt = useCallback((clientX: number, clientY: number) => {
@@ -514,6 +521,21 @@ export function TimeGrid(props: Props) {
                 </button>
               );
             }
+            if (item.kind === 'tasks') {
+              return (
+                <Popover key={`tasks-${item.day}`} trigger="click" placement="bottom" classNames={{ root: 'cal-mv-more-pop' }} content={(
+                  <div className="cal-mv-daylist">
+                    {item.list.map((t) => (
+                      <button type="button" key={t.instance_id} className={cx('cal-yv-item', eventClasses(t, look))} onClick={() => onOpen(t)} {...entryProps(t, look)}>
+                        <span className="cal-mv-dot" aria-hidden /><span className="cal-yv-title">{eventTitle(t)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}>
+                  <button type="button" className={cx('cal-banner cal-k-task', cv.token('info'), cv.col(first + 1), cv.span(1), cv.row(b.row + 1))}><BorderOutlined /><span className="cal-banner-title">{item.list.length} tasks</span></button>
+                </Popover>
+              );
+            }
             const e = item.event;
             const draggable = canDrag(e);
             return (
@@ -587,9 +609,9 @@ export function TimeGrid(props: Props) {
                         onKeyDown={(ev) => onEventKey(ev, e)}
                         onFocus={() => props.onFocusEvent?.(e)}
                       >
-                        <span className="cal-ev-title">{eventIcon(e)} {eventTitle(e)}{short && <span className="cal-ev-time-inline">, {clock(minuteOf(e.start_at, tz), format, true)}</span>}</span>
-                        {!short && <span className="cal-ev-time">{chipTime(e, tz, format)}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
-                        {!short && pixels >= 64 && detail && <span className="cal-ev-detail">{detail}</span>}
+                        <span className="cal-ev-title">{eventIcon(e)} {eventWho(e)}{short && <span className="cal-ev-time-inline">, {clock(minuteOf(e.start_at, tz), format, true)}</span>}</span>
+                        {!short && <span className="cal-ev-time">{e.status === 'no_show' ? 'No-show · ' : ''}{eventKind(e) ?? chipTime(e, tz, format)}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
+                        {!short && pixels >= 64 && (eventKind(e) || detail) && <span className="cal-ev-detail">{eventKind(e) ? [clock(minuteOf(e.start_at, tz), format, true), detail].filter(Boolean).join(' · ') : detail}</span>}
                         {draggable && !p.clippedEnd && (
                           <span
                             className="cal-ev-resize" aria-hidden

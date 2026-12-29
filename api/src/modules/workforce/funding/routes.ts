@@ -67,7 +67,7 @@ async function nightly(log: { warn: (o: object, m: string) => void }) {
 
 export async function fundingRoutes(app: FastifyInstance) {
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') {
-    app.addHook('onReady', async () => { timer = every(() => void nightly(app.log), 24 * 60 * 60 * 1000); once(() => void nightly(app.log), 90_000); });
+    app.addHook('onReady', async () => { timer = every(() => nightly(app.log), 24 * 60 * 60 * 1000); once(() => nightly(app.log), 90_000); });
     app.addHook('onClose', async () => { if (timer) timer.stop(); });
   }
 

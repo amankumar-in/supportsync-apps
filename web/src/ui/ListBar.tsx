@@ -1,7 +1,7 @@
 // The head of a list (Attio's, Stripe's and Linear's list pages): the view is the title, then search and Filter as plain words and
 // icons, and nothing with a border. On a phone the top bar names the view and adds, and one quiet row stands under the tabs. The
 // record lists (platform/ObjectListPage.tsx) and the work queues look the same because both use these parts.
-import { Button, Dropdown, Input, Popover } from 'antd';
+import { Button, Dropdown, Input, Popover, Tabs } from 'antd';
 import { useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { w } from '../lib/own-words';
@@ -10,9 +10,9 @@ import { Chips, type ChipItem } from './Cards';
 import { Drop } from './Drop';
 import { ActsSlot, NameSlot } from './Frame';
 import { Icon } from './Icon';
-import { Head } from './Page';
+import { Count, Head } from './Page';
 
-export interface ViewChoice { key: string; name: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean; /** What the listed ones add up to, beside the count. */ sum?: string | null }
+export interface ViewChoice { key: string; name: string; /** What the top bar of a phone calls it, where the name alone does not say what is listed. */ title?: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean; /** What the listed ones add up to, beside the count. */ sum?: string | null }
 
 export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: Array<ViewChoice | false | null | undefined>; value: string; onChange?: (key: string) => void; label?: string }) {
   const bar = useContext(NameSlot);
@@ -22,7 +22,7 @@ export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: 
   // A list with one view has nothing to switch: its name is the title.
   const shown = all.length < 2 ? <span className={w(now.name).length > 18 ? 'ls-view is-one is-long' : 'ls-view is-one'}><b>{w(now.name)}</b>{counted(now)}</span> : (
     <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [now.key], onClick: ({ key }) => onChange?.(key), items: all.map((v) => ({ key: v.key, label: <span className="ls-view-line"><span>{w(v.name)}</span>{counted(v)}</span> })) }}>
-      <button type="button" className={w(now.name).length > 18 ? 'ls-view is-long' : 'ls-view'} aria-label={`${label}: ${w(now.name)}`}><b>{w(now.name)}</b>{counted(now)}<Icon name="down" size={12} /></button>
+      <button type="button" className={w(now.title ?? now.name).length > 18 ? 'ls-view is-long' : 'ls-view'} aria-label={`${label}: ${w(now.name)}`}><b>{w(now.title ?? now.name)}</b>{counted(now)}<Icon name="down" size={12} /></button>
     </Dropdown>
   );
   return bar ? createPortal(shown, bar) : shown;
@@ -98,3 +98,19 @@ export const Said = ({ words, children, className }: { words: ReactNode; childre
  *  the row (a payer's answer, what a check found): they open with a press. */
 export const Cut = ({ children, title, more }: { children: ReactNode; title?: string; more?: string | null }) =>
   (more && more !== children ? <Said words={more} className="ls-cut">{children}</Said> : <span className="ls-cut" title={title ?? (typeof children === 'string' ? children : undefined)}>{children}</span>);
+
+/** The head of a page whose views are tabs under its title. A phone says the page's name once: the view stands in the top bar with its count and a press opens the others, so
+ *  neither the title nor a row of cut-off tabs stands over the list. The page takes `className="ss-list ls-led"` there. The main button is a `NewButton`. */
+export function ViewHead({ title, views, value, onChange, actions, tabs = true }: {
+  title: string; views: ViewChoice[]; value: string; onChange: (key: string) => void; actions?: ReactNode;
+  /** A page that lists its views another way on the web. */ tabs?: boolean;
+}) {
+  const bar = useContext(NameSlot);
+  if (bar) return <><ViewSwitch views={views} value={value} onChange={onChange} /><Head title={title} />{actions && createPortal(actions, bar)}</>;
+  return (
+    <>
+      <Head title={title} actions={actions} />
+      {tabs && <Tabs activeKey={value} onChange={onChange} items={views.map((v) => ({ key: v.key, label: <>{v.name}{v.count ? <Count n={v.count} tone={v.late ? 'late' : undefined} /> : null}</> }))} />}
+    </>
+  );
+}

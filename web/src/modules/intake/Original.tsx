@@ -23,7 +23,7 @@ export function Original({ referralId }: { referralId: string }) {
   }, [doc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!doc) return null;
   return (
-    <section className="ri-card ri-original" aria-label="Original document">
+    <section className="ri-original" aria-label="Original document">
       <Typography.Title level={5}>{doc.name}</Typography.Title>
       {problem ? <p role="alert">{problem}</p> : !file ? <Skeleton active />
         : previewKind(doc) === 'pdf' ? <PdfPages data={file.data} className="ri-original-pages" /> : <img src={file.url} alt={doc.name} className="ri-original-image" />}

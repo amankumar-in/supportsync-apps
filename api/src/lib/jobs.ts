@@ -16,6 +16,8 @@ const atStop: Array<() => Promise<unknown>> = [];
 /** Runs when the server leaves, after the running work. */
 export const onStop = (run: () => Promise<unknown>): void => { atStop.push(run); };
 interface Held { start(): void; /** Runs the work once, without its timer. */ run(): unknown }
+/** A job gives back the promise of its work, so that a server that leaves can wait for it. */
+type Run = () => Promise<unknown>;
 
 let running = false;
 const held = new Set<Held>(); const going = new Set<() => void>(); const working = new Set<Promise<unknown>>();
@@ -28,12 +30,18 @@ function job(run: () => unknown, set: () => NodeJS.Timeout, clear: (t: NodeJS.Ti
 }
 
 /** Notes work that has begun, so that a server that leaves can let it finish. */
-const work = (run: () => unknown) => { const one = Promise.resolve(asJob(run)).catch(() => undefined).finally(() => working.delete(one)); working.add(one); };
+const note = (begun: unknown) => { const one = Promise.resolve(begun).catch(() => undefined).finally(() => working.delete(one)); working.add(one); };
+const work = (run: () => unknown) => note(asJob(run));
+
+/** For work that goes on after its request was answered (a send, a bulk change): a server that leaves lets it finish. */
+export const inBackground = (begun: Promise<unknown>): void => note(begun);
+/** Waits until nothing runs, also what running work began meanwhile. */
+export async function finished(): Promise<void> { while (working.size) await Promise.allSettled([...working]); }
 
 /** Runs again and again, counted from the start of the jobs. */
-export const every = (run: () => unknown, ms: number): Job => job(run, () => setInterval(() => work(run), ms), clearInterval);
+export const every = (run: Run, ms: number): Job => job(run, () => setInterval(() => work(run), ms), clearInterval);
 /** Runs once, this long after the start of the jobs. */
-export const once = (run: () => unknown, ms: number): Job => (endsAsking(), job(run, () => setTimeout(() => work(run), ms), clearTimeout));
+export const once = (run: Run, ms: number): Job => (endsAsking(), job(run, () => setTimeout(() => work(run), ms), clearTimeout));
 
 /** Only server.ts calls this, after the tables are done. */
 export function startJobs(): void {
@@ -41,7 +49,7 @@ export function startJobs(): void {
 }
 
 /** The server leaves: nothing new begins, and what runs is given the time to finish. The next server takes up the rest. */
-export async function stopJobs(): Promise<void> { running = false; for (const halt of [...going]) halt(); await Promise.allSettled([...working]); await Promise.allSettled(atStop.map((run) => run())); }
+export async function stopJobs(): Promise<void> { running = false; for (const halt of [...going]) halt(); await finished(); await Promise.allSettled(atStop.map((run) => run())); }
 
 /** Waits, and keeps no server alive by it. */
 export const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref(); });

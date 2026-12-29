@@ -1,10 +1,11 @@
 // The file browser, modelled on Google Drive: folders first, then files, as a list or a grid with thumbnails, with search
 // and filters, one menu for each row (also on right-click), drag onto folders, and multi-select. The same browser shows
 // the Documents workspace and the files of one record (a member, a referral, a case).
-import { App, Button, Checkbox, Dropdown, Form, Input, Modal, Popover, Segmented, Select, Tag, TreeSelect, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Grid, Input, Modal, Popover, Segmented, Select, Tag, TreeSelect, type MenuProps } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -12,6 +13,7 @@ import { useMeta } from '../../../lib/meta';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Status } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
+import { ActsSlot, NameSlot } from '../../../ui/Frame';
 import { DateInput, LookupInput, UserInput } from '../../../platform/FieldInput';
 import { act, bulkDocuments, downloadDocument, downloadZip, errorText, formatBytes, patchDocument, type DocumentRow, type Folder } from '../api';
 import { count, fileTypeLabel, isSearch, needsReason, useDocumentList, useOverview, useRefreshDocuments, type BrowserRow, type FileItem, type Filters, type FolderItem, type Scope, type Sort } from './data';
@@ -69,6 +71,8 @@ export interface BrowserProps {
   compact?: boolean;
   emptyText?: ReactNode;
   toolbarExtra?: ReactNode;
+  /** The browser is the whole page: its buttons to add stand in the top bar, as on every list. */
+  top?: boolean;
   /** Stands under the search, and steps aside while somebody searches or filters. */
   intro?: ReactNode;
   /** Only these categories, chosen from a record's folders. */
@@ -77,7 +81,9 @@ export interface BrowserProps {
   adding?: { open: boolean; onClose: () => void; ask?: () => void; about: string };
 }
 
-export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories, adding }: BrowserProps) {
+export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories, adding, top }: BrowserProps) {
+  const acts = useContext(ActsSlot).el;
+  const nameSlot = useContext(NameSlot);
   const { message, modal } = App.useApp();
   const { can, option, picklist, personName } = useMeta();
   const phone = useSize() === 'phone';
@@ -114,6 +120,11 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const fileInput = useRef<HTMLInputElement | null>(null);
   const folderInput = useRef<HTMLInputElement | null>(null);
   const [form] = Form.useForm<{ name: string; tag: string }>();
+
+  useEffect(() => {
+    const wait = window.setTimeout(() => { const q = search.trim() || undefined; setFilters((f) => (f.q === q ? f : { ...f, q })); setPage(1); }, 400);
+    return () => window.clearTimeout(wait);
+  }, [search]);
 
   const list = useDocumentList(scope, categories?.length ? { ...filters, category: categories.join(',') } : filters, sort, page, pageSize);
   const docs = useMemo(() => list.data?.documents ?? [], [list.data]);
@@ -277,6 +288,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
 
   const sorted = (key: string) => ({ key, sorter: true, sortOrder: sort.key === key ? (sort.dir === 'asc' ? 'ascend' as const : 'descend' as const) : null });
   const file = (draw: (d: FileItem) => ReactNode) => (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? draw(row) : null);
+  const wide = Grid.useBreakpoint().xxl;
   const columns: ColumnsType<BrowserRow> = [
     { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
     ...(compact ? [
@@ -287,10 +299,11 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(compact ? [{ title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }] : [
       { title: 'Member', key: 'member', width: 180, render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
       { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
-      { title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d) => personName(d.owner_id ?? d.created_by)) },
+      // Owner, type and size stand only where they fit; the details of a file have them.
+      ...(wide ? [{ title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d: FileItem) => personName(d.owner_id ?? d.created_by)) }] : []),
     ]),
-    ...(compact ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, render: file((d) => fileTypeLabel(d)) }]),
-    { title: 'Size', ...sorted('size'), width: 90, responsive: ['xxl'], render: file((d) => formatBytes(d.size)) },
+    ...(compact || !wide ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, render: file((d) => fileTypeLabel(d)) }]),
+    ...(wide ? [{ title: 'Size', ...sorted('size'), width: 90, render: file((d: FileItem) => formatBytes(d.size)) }] : []),
     { title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 48, align: 'right', render: (_, row) => more(row) },
   ];
 
@@ -328,6 +341,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   );
   const empty = list.error ? <Nothing title={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : <Nothing title={emptyText ?? (blind ? 'You can add files here. You can’t see what is in it.' : searching ? 'No documents found' : EMPTY[scope.view])} />;
   const total = list.data?.total ?? 0;
+  const show = (next: 'list' | 'grid') => { setLayout(next); localStorage.setItem(VIEW_KEY, next); };
   // With no template in use the entry is not there for somebody who cannot add one.
   const mayWrite = Boolean(scope.record && can('document_template.view') && (letters.data?.length || can('document_template.create'))); const mayLink = Boolean(scope.record && canEdit);
   const newItems: MenuProps['items'] = [
@@ -338,22 +352,29 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(mayLink ? [{ key: 'attach', label: 'Link existing document', onClick: () => { setAttachId(null); setAttach(true); } }] : []),
   ];
 
+  // Over the whole page: one way in that shows, the others behind "…", so that the bar has no second "New".
+  const upload = <Button type={compact ? 'default' : 'primary'} icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>;
+  const addButtons = canUpload && !adding ? (top
+    ? <>{upload}<Dropdown trigger={['click']} menu={{ items: newItems }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown></>
+    : <><Dropdown trigger={['click']} menu={{ items: newItems }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>{upload}</>
+  ) : null;
+  // On a phone one plus in the top bar holds every way to add, as on every list.
+  const addPlus = canUpload && !adding ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'upload', label: 'Upload files', onClick: () => fileInput.current?.click() }, ...newItems] }}><Button type="text" className="ls-plus" icon={<Icon name="plus" />} aria-label="Add" /></Dropdown> : null;
+
   return (
     <div className={`dx-browser l-min0 l-rel${over ? ' is-over' : ''}`} onDragOver={(e) => { if (canUpload && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
       onDrop={(e) => { setOver(false); if (!canUpload || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); if (e.dataTransfer.items?.length) void uploads.addEntries(e.dataTransfer.items, target); else uploads.add(e.dataTransfer.files, target); }}>
       <div className="dx-toolbar">
-        <Input.Search className="dx-search" allowClear placeholder="Search documents" value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onSearch={(v) => set({ q: v.trim() || undefined })} aria-label="Search documents" />
-        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />}>Filter</Button></Popover>
+        <Input className="dx-search" allowClear prefix={<Icon name="search" />} placeholder="Search documents" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search documents" />
+        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />} aria-label="Filter">{!phone && 'Filter'}</Button></Popover>
         <span className="dx-toolbar-end">
           {toolbarExtra}
-          <Segmented aria-label="View" value={layout} onChange={(v) => { setLayout(v as 'list' | 'grid'); localStorage.setItem(VIEW_KEY, String(v)); }} options={[{ value: 'list', icon: <Icon name="list" />, title: 'List' }, { value: 'grid', icon: <Icon name="board" />, title: 'Grid' }]} />
-          {canUpload && !adding && (
-            <>
-              <Dropdown trigger={['click']} menu={{ items: newItems }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
-              <Button type={compact ? 'default' : 'primary'} icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>
-            </>
-          )}
+          {phone
+            ? <Button type="text" icon={<Icon name={layout === 'list' ? 'board' : 'list'} />} aria-label={layout === 'list' ? 'Show as grid' : 'Show as list'} onClick={() => show(layout === 'list' ? 'grid' : 'list')} />
+            : <Segmented aria-label="View" value={layout} onChange={(v) => show(v as 'list' | 'grid')} options={[{ value: 'list', icon: <Icon name="list" />, title: 'List' }, { value: 'grid', icon: <Icon name="board" />, title: 'Grid' }]} />}
+          {!top && addButtons}
         </span>
+        {top && (nameSlot ? createPortal(addPlus, nameSlot) : acts && createPortal(addButtons, acts))}
         <input ref={fileInput} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
         <input ref={folderInput} type="file" multiple hidden aria-hidden tabIndex={-1} {...{ webkitdirectory: '' }} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
       </div>

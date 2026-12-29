@@ -7,6 +7,8 @@ import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
+import { Sums } from '../../../ui/Page';
+import { useSize } from '../../../ui/size';
 import { Blank, Loadable, MemberLink, PickTag, StatLine } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
 import { AssignDialog } from '../../members/AssignDialog';
@@ -28,15 +30,15 @@ type CountKey = Exclude<keyof Manager, 'care_manager_id' | 'care_manager_name' |
 const CASE_METRICS: Array<{ key: Exclude<CaseMetric, `stage:${string}` | 'total'>; label: string; short: string }> = [
   { key: 'assessments_overdue', label: 'Assessments overdue', short: 'Assessments overdue' },
   { key: 'care_plans_overdue', label: 'Care plans overdue', short: 'Care plans overdue' },
-  { key: 'no_due_date', label: 'Enrolled without an assessment or care plan due date', short: 'No due date' },
+  { key: 'no_due_date', label: 'Enrolled without an assessment or care plan due date', short: 'No due\u00a0date' },
   { key: 'no_contact_this_month', label: 'No contact this month', short: 'No contact this month' },
   { key: 'contact_overdue', label: 'Contact overdue', short: 'Contact overdue' },
   { key: 'consents_expiring', label: 'Consents ending within 30 days', short: 'Consents ending' },
   { key: 'authorizations_ending', label: 'Authorizations ending within 30 days', short: 'Authorizations ending' },
 ];
-const WORK_METRICS: Array<{ key: CountKey; label: string }> = [
-  { key: 'overdue_tasks', label: 'Overdue tasks' }, { key: 'unsigned_notes', label: 'Unsigned notes' }, { key: 'unsigned_notes_overdue', label: 'Unsigned notes past due' },
-  { key: 'notes_waiting_cosign', label: 'Notes pending co-signature' }, { key: 'referrals_follow_up_overdue', label: 'Overdue referral follow-ups' }, { key: 'transitions_follow_up_overdue', label: 'Overdue transition follow-ups' },
+const WORK_METRICS: Array<{ key: CountKey; label: string; short?: string }> = [
+  { key: 'overdue_tasks', label: 'Overdue tasks' }, { key: 'unsigned_notes', label: 'Unsigned notes' }, { key: 'unsigned_notes_overdue', label: 'Unsigned notes past due', short: 'Notes overdue' },
+  { key: 'notes_waiting_cosign', label: 'Notes pending co-signature', short: 'Notes to co-sign' }, { key: 'referrals_follow_up_overdue', label: 'Overdue referral follow-ups', short: 'Referrals overdue' }, { key: 'transitions_follow_up_overdue', label: 'Overdue transition follow-ups', short: 'Transitions overdue' },
 ];
 
 const undated = (c: CaseRow, what: 'assessment' | 'care_plan') => c.stage === 'enrolled' && !c[`${what}_due`] && !c[`${what}_done`];
@@ -57,7 +59,12 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
   }
 }
 
+/** Numbers that are no fault by themselves. */
+const FINE: string[] = ['consents_expiring', 'authorizations_ending', 'unsigned_notes', 'notes_waiting_cosign'];
+/** "1 transition overdue", never "1 transitions". */
+const one = (words: string, n: number) => (n === 1 ? words.replace(/(assessment|care plan|task|note|follow-up|transition|referral)s\b/, '$1') : words);
 export function Caseload() {
+  const phone = useSize() === 'phone';
   const { option, can } = useMeta(); const label = (list: string, value: string) => (value ? option(list, value)?.label ?? value : ''); const [assigning, setAssigning] = useState<CaseRow | null>(null);
   const query = useClinical<CaseloadView>(['caseload'], '/caseload?detail=1');
   const [drill, setDrill] = useState<{ managerId: string | null; metric: CaseMetric } | null>(null);
@@ -76,13 +83,19 @@ export function Caseload() {
     return <Button type="link" size="small" className={`cls-count ss-num${bad ? ' cls-bad' : ''}`} aria-label={`${value}: cases for ${m.care_manager_name}`} onClick={() => setDrill({ managerId: m.care_manager_id, metric })}>{value}</Button>;
   };
   const columns: ColumnsType<Manager> = [
-    { title: 'Care manager', dataIndex: 'care_manager_name', fixed: 'left', sorter: (a, b) => a.care_manager_name.localeCompare(b.care_manager_name), render: (name: string, m) => <Button type="link" className="cls-name" onClick={() => setDrill({ managerId: m.care_manager_id, metric: 'total' })}>{name}</Button> },
+    { title: 'Care manager', dataIndex: 'care_manager_name', fixed: 'left', sorter: (a, b) => a.care_manager_name.localeCompare(b.care_manager_name), render: (name: string, m) => <><strong>{name}</strong>{!phone && m.care_manager_id && m.backup > 0 && <span className="cls-under">Backup for {m.backup}</span>}</> },
     { title: 'Open cases', dataIndex: 'total', align: 'right', sorter: (a, b) => a.total - b.total, defaultSortOrder: 'descend', render: (v: number, m) => number(m, v, 'total') },
-    { title: 'Backup', dataIndex: 'backup', align: 'right', render: (v: number, m) => (m.care_manager_id ? v || '' : '') },
     ...stages.map((stage) => ({ title: stageLabel(stage), key: `stage-${stage}`, align: 'right' as const, sorter: (a: Manager, b: Manager) => (a.stages[stage] ?? 0) - (b.stages[stage] ?? 0), render: (_: unknown, m: Manager) => number(m, m.stages[stage] ?? 0, `stage:${stage}`) })),
-    ...shownCases.map((metric) => ({ title: metric.short, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => a[metric.key] - b[metric.key], render: (_: unknown, m: Manager) => number(m, m[metric.key], metric.key, metric.key !== 'consents_expiring' && metric.key !== 'authorizations_ending') })),
-    ...shownWork.map((metric) => ({ title: metric.label, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => Number(a[metric.key]) - Number(b[metric.key]), render: (_: unknown, m: Manager) => number(m, Number(m[metric.key]), null, metric.key !== 'unsigned_notes' && metric.key !== 'notes_waiting_cosign') })),
+    ...shownCases.map((metric) => ({ title: metric.key === 'no_contact_this_month' ? 'No contact' : metric.key === 'no_due_date' ? 'Dates missing' : metric.short, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => a[metric.key] - b[metric.key], render: (_: unknown, m: Manager) => number(m, m[metric.key], metric.key, metric.key !== 'consents_expiring' && metric.key !== 'authorizations_ending') })),
+    ...shownWork.map((metric) => ({ title: metric.short ?? metric.label, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => Number(a[metric.key]) - Number(b[metric.key]), render: (_: unknown, m: Manager) => number(m, Number(m[metric.key]), null, metric.key !== 'unsigned_notes' && metric.key !== 'notes_waiting_cosign') })),
   ];
+
+  // On a phone a care manager is a name and two lines: the cases, and what is wrong.
+  const lines: ColumnsType<Manager> = [columns[0]!, { title: 'Status', key: 'open', render: (_, m) => `${m.total} open` }, { title: 'Cases', key: 'cases', render: (_: unknown, m: Manager) => {
+    const kinds: Array<{ key: (typeof CASE_METRICS | typeof WORK_METRICS)[number]['key']; label: string; short?: string }> = [...shownCases, ...shownWork];
+    const late = (x: { label: string; short?: string }) => /overdue/i.test(x.short ?? x.label); const first = (x: { key: string; label: string; short?: string }) => (x.key === 'overdue_tasks' ? 2 : Number(late(x))); const wrong = kinds.filter((x) => Number(m[x.key]) && !FINE.includes(x.key)).sort((a, b) => first(b) - first(a));
+    return wrong.length ? <span className="cls-wrong">{wrong.map((x) => <span key={x.key} className={late(x) ? 'is-late' : undefined}>{Number(m[x.key])} {one((x.short ?? x.label).toLowerCase(), Number(m[x.key]))}</span>)}</span> : stages.filter((x) => m.stages[x]).map((x) => `${m.stages[x]} ${stageLabel(x).toLowerCase()}`).join(' · ');
+  } }];
 
   const drillManager = drill ? managers.find((m) => m.care_manager_id === drill.managerId) : undefined;
   const drillCases = drill && drillManager ? drillManager.cases.filter((c) => matches(c, drill.metric, today)) : [];
@@ -107,30 +120,22 @@ export function Caseload() {
     <>
     <Loadable query={query} isEmpty={(d) => d.managers.length === 0} empty={<Blank>No open cases</Blank>}>
       {() => (
-        <div className="cl-stack">
-          <StatLine items={[
-            { label: 'open cases', value: sum('total') },
-            sum('assessments_overdue') > 0 && { label: 'assessments overdue', value: sum('assessments_overdue'), tone: sum('assessments_overdue') ? 'bad' : undefined },
-            sum('care_plans_overdue') > 0 && { label: 'care plans overdue', value: sum('care_plans_overdue'), tone: sum('care_plans_overdue') ? 'bad' : undefined },
-            sum('no_contact_this_month') > 0 && { label: 'no contact this month', value: sum('no_contact_this_month'), tone: sum('no_contact_this_month') ? 'warn' : undefined },
-            sum('unsigned_notes_overdue') > 0 && { label: 'unsigned notes past due', value: sum('unsigned_notes_overdue'), tone: sum('unsigned_notes_overdue') ? 'bad' : undefined },
-            sum('notes_waiting_cosign') > 0 && { label: 'notes pending co-signature', value: sum('notes_waiting_cosign') },
-          ]} />
-          <div className="cl-table">
+        <>
+          {/* On a computer the row "All" says the same under each column. */}
+          {phone && <><Sums of={[['Open cases', sum('total')], ['Overdue tasks', sum('overdue_tasks'), sum('overdue_tasks') ? 'bad' : undefined]]} /><div className="ss-list-toolbar cls-people"><b>Care managers</b><span className="ls-sort-slot" /></div></>}
+          {!phone && managers.length === 1 && <StatLine items={[{ label: 'open cases', value: sum('total') }, ...[...shownCases, ...shownWork].filter((x) => !FINE.includes(x.key)).map((x) => ({ label: one((x.short ?? x.label).toLowerCase(), sum(x.key as CountKey)), value: sum(x.key as CountKey), tone: /overdue/i.test(x.short ?? x.label) ? 'bad' as const : 'warn' as const }))]} />}
             <DataTable<Manager> opens={{ run: (m) => setDrill({ managerId: m.care_manager_id, metric: 'total' }) }}
-              rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={columns} dataSource={managers} pagination={false} cards={['Open cases', 'Backup']} scroll={{ x: 'max-content' }} showSorterTooltip={false}
-              summary={managers.length > 1 ? () => (
+              rowKey={(m) => m.care_manager_id ?? 'unassigned'} size="middle" columns={phone ? lines : columns} dataSource={managers} pagination={false} cards={['Status', 'Cases']} className="cls-many" tableLayout="auto" scroll={{ x: true }} showSorterTooltip={false}
+              summary={managers.length > 1 && !phone ? () => (
                 <DataTable.Summary.Row className="cls-total-row">
-                  <DataTable.Summary.Cell index={0}>All care managers</DataTable.Summary.Cell>
+                  <DataTable.Summary.Cell index={0}>All</DataTable.Summary.Cell>
                   <DataTable.Summary.Cell index={1} align="right"><span className="ss-num">{sum('total')}</span></DataTable.Summary.Cell>
-                  <DataTable.Summary.Cell index={2} align="right"><span className="ss-num">{sum('backup')}</span></DataTable.Summary.Cell>
-                  {stages.map((stage, i) => <DataTable.Summary.Cell key={stage} index={3 + i} align="right"><span className="ss-num">{managers.reduce((n, m) => n + (m.stages[stage] ?? 0), 0)}</span></DataTable.Summary.Cell>)}
-                  {[...shownCases, ...shownWork].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={3 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
+                  {stages.map((stage, i) => <DataTable.Summary.Cell key={stage} index={2 + i} align="right"><span className="ss-num">{managers.reduce((n, m) => n + (m.stages[stage] ?? 0), 0)}</span></DataTable.Summary.Cell>)}
+                  {[...shownCases, ...shownWork].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={2 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
                 </DataTable.Summary.Row>
               ) : undefined}
             />
-          </div>
-          <Typography.Text type="secondary" className="l-tiny">As of {formatDate(today)}</Typography.Text>
+          <p className="cls-asof l-quiet">As of {formatDate(today)}</p>
           <Drawer open={Boolean(drill)} onClose={() => setDrill(null)} size="large" title={drillManager ? `${drillManager.care_manager_name}: ${drillLabel}` : 'Cases'} destroyOnHidden>
             {drillManager && (
               <div className="cl-stack">
@@ -145,7 +150,7 @@ export function Caseload() {
               </div>
             )}
           </Drawer>
-        </div>
+        </>
       )}
     </Loadable>
     {assigning && <AssignDialog episodeId={assigning.episode_id} member={[assigning.first_name, assigning.last_name].filter(Boolean).join(' ')} onClose={(changed) => { setAssigning(null); if (changed) void query.refetch(); }} />}

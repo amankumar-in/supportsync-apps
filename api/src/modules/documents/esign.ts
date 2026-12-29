@@ -28,7 +28,7 @@ import { checkIdentity, MEANINGS } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
 import { authorityFor, basisOf, emancipatedOf, helperProblem, type Authority } from './who-signs.js';
-import { childSignsToo, mayPermitOwnSud, underOwnAge } from './minor-rules.js';
+import { childSignsToo, mayPermitOwnSud, paperAloneSql, underOwnAge } from './minor-rules.js';
 import { basisFor, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
 import { ageOn } from '../portal/access.js';
 import { ascmiForms, isAscmi } from '../clinical/rules.js';
@@ -62,7 +62,7 @@ import {
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { assertOffered } from '../setup/offered.js';
 import { assertWordingApproved, getTemplate } from './templates.js';
-import { renderTemplate } from './template.js';
+import { dropEmptyOptional, emptyParts, emptySentence, renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
 
 // ---------- Settings ----------
@@ -248,6 +248,7 @@ export const givesOwnConsent = (request: RequestRow, s: SignerRow) => givesConse
 /** The member's own paper about their substance use information (consents/send.ts). */
 export const ownPart2 = (request: { payload?: unknown }): boolean => (request.payload as { own_part2?: boolean } | null)?.own_part2 === true;
 
+const ALONE_PAPER = 'This document holds what the member said in private. A parent or helper cannot get it, also not to sign it.';
 /** Why this person may not sign for the member on this request, or null. */
 export async function signerProblem(ctx: Ctx, memberId: string | null, signer: { kind: string; role: SignerRole; contact_id: string | null }, both = false): Promise<string | null> {
   if (!memberId || signer.kind === 'staff' || signer.role === 'witness') return null;
@@ -289,7 +290,7 @@ export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentR
     // A photo or scan becomes a PDF copy for signing; the picture itself stays as it was uploaded.
     const pdf = await imageToPdf(await readBlob(ctx.agency.id, doc.sha256), doc.mime, doc.name);
     const links = await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [doc.id, ctx.agency.id]);
-    return createDocumentFromBuffer(ctx, pdf, { name: `${doc.name.replace(/\.[a-z0-9]+$/i, '')}.pdf`, mime: 'application/pdf', folderId: doc.folder_id, category: doc.category, kind: 'generated', source: 'system', memberId: doc.member_id, sensitive: Boolean(doc.sensitive), links: links.map((l) => ({ object: l.object, recordId: l.record_id })), description: `PDF copy of “${doc.name}” made for signing.` });
+    return createDocumentFromBuffer(ctx, pdf, { name: `${doc.name.replace(/\.[a-z0-9]+$/i, '')}.pdf`, mime: 'application/pdf', folderId: doc.folder_id, category: doc.category, kind: 'generated', source: 'system', memberId: doc.member_id, sensitive: Boolean(doc.sensitive), links: links.map((l) => ({ object: l.object, recordId: l.record_id })), description: `PDF copy of “${doc.name}” made for signing.`, from: [doc.id] });
   }
   throw badRequest('Only PDF files and pictures (PNG or JPG) can be sent for signature. Save this file as a PDF first.');
 }
@@ -328,13 +329,15 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     } else {
       const data = await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null });
       const merged = renderTemplate(template.body!, data, String(data.today));
+      const empty = emptyParts(merged.text); if (empty.length) throw Object.assign(badRequest(`${emptySentence(template.name, empty)} Write it on the template, or make the letter first, write it there and send that file for signature.`), { details: { gaps: empty } });
+      const body = dropEmptyOptional(merged.text);
       const relation = await relationWords(ctx.agency.id);
       const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);
-      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
+      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
       const today = todayIn(ctx.agency.timezone);
       const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
-      document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? UNNAMED, kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
-      explanation = { ...explain, font_size: template.font_size ?? 11, anchors, template_body_sha256: sha256Of(Buffer.from(template.body!, 'utf8')), words: { body: merged.text, closing: null, questions: [] } };
+      document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? UNNAMED, kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: body, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
+      explanation = { ...explain, font_size: template.font_size ?? 11, anchors, template_body_sha256: sha256Of(Buffer.from(template.body!, 'utf8')), words: { body, closing: null, questions: [] } };
     }
     await query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [template.id, ctx.agency.id]);
   } else if (input.text) {
@@ -361,11 +364,13 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
       if ([subject.memberId, ...files.map((f) => f.member_id)].some((m) => m && original.member_id && m !== original.member_id)) throw badRequest(`“${original.name}” belongs to another member.`);
       files.push(await signablePdf(ctx, original));
     }
+    // One paper of several would no longer say what it holds.
+    if (files.length > 1 && (await query(`select 1 from o_document d where d.agency_id = $1 and d.id = any($2::uuid[]) and ${paperAloneSql('d')} limit 1`, [ctx.agency.id, ids])).length) throw badRequest('One of these documents holds what the member said in private. Send it for signature by itself.');
     if (files.length === 1) document = files[0]!;
     else {
       const joined = await joinPdfs(await Promise.all(files.map(async (f) => ({ bytes: await readBlob(ctx.agency.id, f.sha256), id: f.id, name: f.name }))));
       parts = joined.parts;
-      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${count(files.length, 'document')} joined for signing: ${files.map((f) => f.name).join(', ')}.` });
+      document = await createDocumentFromBuffer(ctx, joined.bytes, { name: `${input.title?.trim() || files[0]!.name.replace(/\.pdf$/i, '')} and ${files.length - 1} more.pdf`, mime: 'application/pdf', category: files[0]!.category, kind: 'generated', source: 'system', memberId: subject.memberId ?? files.find((f) => f.member_id)?.member_id ?? null, sensitive: files.some((f) => Boolean(f.sensitive)), description: `${count(files.length, 'document')} joined for signing: ${files.map((f) => f.name).join(', ')}.`, from: files.map((f) => f.id) });
     }
   } else throw badRequest('Choose a document or a template to sign.');
 
@@ -662,6 +667,7 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   { const why = await paymentProblem(ctx, request, signers, fields); if (why) throw badRequest(why); }
   // An editor places what is missing; it is checked again when they pass the request on.
   const edited = signers.some((s) => s.role === 'editor');
+  if (signers.some((s) => s.kind === 'helper') && (await query(`select 1 from o_document d where d.agency_id = $1 and d.id = $2 and ${paperAloneSql('d')}`, [ctx.agency.id, document.id])).length) throw badRequest(ALONE_PAPER);
   for (const signer of signers) {
     if (!edited && signs(signer.role) && !fields.some((f) => f.signer_id === signer.id && f.type === 'signature')) throw badRequest(`Place a signature box for ${signer.name}.`);
     const problem = await signerProblem(ctx, request.member_id, signer, ownPart2(request) || needsBoth(request, member as Record<string, unknown> | null, todayIn(ctx.agency.timezone)));
@@ -1465,7 +1471,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     ...kept, name: `${request.title.replace(/\.pdf$/i, '')} (signed).pdf`, mime: 'application/pdf', folderId: sourceDoc?.folder_id ?? null, category: request.category ?? sourceDoc?.category ?? UNNAMED, kind: 'signed', source: 'esign',
     locked: true, lockReason: 'This signed copy is locked. It can’t be changed or deleted.', memberId: request.member_id ?? sourceDoc?.member_id ?? null, sensitive: Boolean(sourceDoc?.sensitive),
     links: links.map((l) => ({ object: l.object, recordId: l.record_id })), signatureStatus: 'completed', ownerId: request.owner_id, documentDate: todayIn(tz, completedAt),
-    description: `Signed copy of ${request.number}, with its certificate of completion.`,
+    description: `Signed copy of ${request.number}, with its certificate of completion.`, ...(request.document_id ? { from: [String(request.document_id)] } : {}),
   });
   await transaction(async (q) => {
     await appendEvent(q, agency.id, { requestId: request.id, signerId: null, kind: 'completed', body: { by_name: 'SupportSync', signed_sha256: kept.sha256, signed_document_id: signedDoc.id, source_sha256: request.source_sha256 }, at: completedAt });

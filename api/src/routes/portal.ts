@@ -114,7 +114,7 @@ export async function portalRoutes(app: FastifyInstance) {
   // Once a day: a to-do past its due date with no response becomes one follow-up for staff.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || overdueTimer) return;
-    const tick = () => { portal.flagOverdueTodos().then((n) => { if (n) app.log.info({ todos: n }, 'Overdue member to-dos flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Overdue to-do check failed')); };
+    const tick = () => portal.flagOverdueTodos().then((n) => { if (n) app.log.info({ todos: n }, 'Overdue member to-dos flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Overdue to-do check failed'));
     overdueTimer = every(tick, 6 * 60 * 60 * 1000);
     once(tick, 60_000);
   });

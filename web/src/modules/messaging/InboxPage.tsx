@@ -8,11 +8,11 @@ import {
   CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Checkbox, Dropdown, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { fromNow, initials } from '../../lib/format';
+import { count, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { channelIcon, SlaTag } from './Bits';
 import { Conversation, type ConversationHandle } from './Conversation';
@@ -24,7 +24,7 @@ import { DiscussDialog, ShortcutsDialog, SnoozeDialog } from './Dialogs';
 import { CHANNEL_LABELS, errorText, shortWhen, type Thread, useBootstrap, useRefreshMessaging, type View, VIEW_LABELS } from './data';
 import { setPageTitle } from '../../lib/title';
 import { Icon } from '../../ui/Icon';
-import { Count, Head } from '../../ui/Page';
+import { Count, Head, Nothing } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import '../../styles/messaging.css';
 
@@ -46,54 +46,75 @@ const EMPTY_TEXT: Record<View, string> = {
 };
 
 function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }: { t: Thread; active: boolean; cursor: boolean; selected: boolean; onOpen: () => void; onSelect: (checked: boolean, shift: boolean) => void; selectable: boolean }) {
-  const who = t.person_name ?? t.external_address ?? (t.member_name ? 'Staff discussion' : 'No contact');
+  const { meta } = useMeta();
+  const who = t.person_name ?? t.external_address ?? (t.member_name ? 'Staff discussion' : 'No contact'); const closed = t.status === 'closed';
   return (
-    <li className={`msg-row ${active ? 'msg-row-active' : ''} ${cursor ? 'msg-row-cursor' : ''} ${t.unread ? 'msg-row-unread' : ''} ${t.crisis ? 'msg-row-crisis' : ''}`} data-thread={t.id}>
-      {selectable && <Checkbox className="msg-row-check" checked={selected} onClick={(e) => e.stopPropagation()} onChange={(e) => onSelect(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select ${t.subject}`} />}
-      <span className="msg-row-face" aria-hidden><Face name={who} /></span>
+    <li className={`msg-row ${active ? 'msg-row-active' : ''} ${cursor ? 'msg-row-cursor' : ''} ${t.unread ? 'msg-row-unread' : ''} ${t.crisis ? 'msg-row-crisis' : ''} ${selected ? 'is-picked' : ''}`} data-thread={t.id}>
       <button type="button" className="msg-row-button" onClick={onOpen} aria-current={active ? 'true' : undefined}>
+        {/* How it came stands as a small sign on the face (Intercom), so that no row repeats it in words. A secure message, the usual way, has none. */}
+        <span className="msg-row-face"><Face name={who} />{t.channel && t.channel !== 'secure' && <span className="msg-row-way" title={CHANNEL_LABELS[t.channel]} role="img" aria-label={CHANNEL_LABELS[t.channel]}>{channelIcon(t.channel)}</span>}</span>
         <span className="msg-row-top">
-          <span className="msg-row-who">{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{who}{t.member_name ? <span className="msg-quiet"> {t.person_name ? 'for' : 'about'} {t.member_name}</span> : null}</span>
+          <span className="msg-row-who">{who}{t.member_name ? <span className="msg-quiet"> {t.person_name ? 'for' : 'about'} {t.member_name}</span> : null}</span>
           <time className="msg-row-time" dateTime={t.last_message_at ?? t.created_at}>{shortWhen(t.last_message_at ?? t.created_at)}</time>
+          {t.unread ? <span className="msg-dot" role="img" aria-label="Unread" /> : null}
         </span>
         <span className="msg-row-subject l-cut">{t.subject}</span>
-        <span className="l-cut l-faint l-small">{t.sensitive ? <><LockOutlined /> Sensitive</> : t.last_preview ?? 'No messages yet'}</span>
+        <span className="msg-row-first l-cut">{t.sensitive ? <><LockOutlined /> Sensitive</> : t.last_preview ?? 'No messages yet'}</span>
         <span className="msg-row-tags">
           {t.crisis ? <Tag color="red" variant="solid" icon={<Icon name="warning" size={12} />}>{t.crisis}</Tag> : null}
-          {t.waiting_since && t.status !== 'closed' ? <span className="msg-row-needs"><Icon name="reply" size={12} />Needs reply · {waitWords(t.waiting_since)}</span> : null}
-          {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
+          {t.waiting_since && !closed ? <span className="msg-row-needs"><Icon name="reply" size={12} />Needs reply · {waitWords(t.waiting_since)}</span> : null}
           {t.words_only ? <span className="msg-quiet">Not read for danger by AI</span> : null}
           <SlaTag sla={t.sla} />{t.escalated_at ? <Tag color="red" variant="filled">Escalated</Tag> : null}
-          {t.waiting_since && t.status !== 'closed' ? null
-            : t.status === 'pending' ? <span className="msg-quiet">Waiting for their reply · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}
-          {t.status === 'closed' ? <Tag variant="filled">Closed</Tag> : null}
+          {!t.waiting_since && t.status === 'pending' ? <span className="msg-quiet">No answer yet · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}
+          {closed ? <Tag variant="filled">Closed</Tag> : null}
           {t.snoozed ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed</Tag> : null}
           {t.priority === 'urgent' ? <Tag color="red" variant="filled">Urgent</Tag> : t.priority === 'high' ? <Tag color="orange" variant="filled">High</Tag> : null}
           {(t.tags ?? []).slice(0, 2).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
           {t.has_attachments ? <PaperClipOutlined aria-label="Has attachments" /> : null}
-          <span className="l-mid l-iflex l-push">{t.assignee_name ? <Tooltip title={`Assigned to ${t.assignee_name}`}><Avatar size={20} className="msg-owner-avatar">{initials(t.assignee_name)}</Avatar></Tooltip> : <span className="msg-quiet">{t.queue_name ?? 'Unassigned'}</span>}</span>
+          {t.assignee_id === meta.user.id ? null : <span className="msg-quiet">{t.assignee_name ? `With ${t.assignee_name}` : t.queue_name ?? 'Unassigned'}</span>}
         </span>
       </button>
+      {selectable && <Checkbox className="msg-row-check" checked={selected} onClick={(e) => e.stopPropagation()} onChange={(e) => onSelect(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select ${t.subject}`} />}
     </li>
   );
 }
 
+/** The view holds nothing: said once, in the middle of the page (on a phone in the list). */
+const NoThreads = ({ found, view }: { found: boolean; view: View }) => <Nothing title={found ? 'No conversations' : EMPTY_TEXT[view]} sign={found ? 'search' : ['waiting', 'unassigned', 'mine', 'failed'].includes(view) ? 'check' : 'inbox'} />;
+/** Nothing is open yet: how many wait for an answer, and the one who waits longest. Opening marks a message as read, so the page never opens one by itself. */
+function StartHere({ threads, whole, onOpen }: { threads: Thread[]; whole: boolean; onOpen: (id: string) => void }) {
+  const waiting = threads.filter((t) => t.waiting_since && t.status !== 'closed').sort((a, b) => String(a.waiting_since).localeCompare(String(b.waiting_since))); const first = waiting[0];
+  if (!first) return threads.length ? <Nothing title="Nobody is waiting for a reply" sign="check">Choose a conversation to read it.</Nothing> : null;
+  const name = first.person_name ?? first.external_address ?? first.member_name ?? 'Unknown sender';
+  return (
+    <div className="msg-start">
+      <Face name={name} size="head" />
+      <h2>{!whole ? 'People are waiting for a reply' : waiting.length === 1 ? `${name} is waiting for a reply` : `${waiting.length} people are waiting for a reply`}</h2>
+      <p>{waiting.length === 1 ? `For ${longWait(first.waiting_since!)}.` : `${name} has waited longest, ${longWait(first.waiting_since!)}.`}</p>
+      <Button size="large" onClick={() => onOpen(first.id)}>Read {name}’s message</Button>
+    </div>
+  );
+}
+
 interface DraftRow extends Draft { thread_id: string | null; preview: string | null; mine: boolean; user_name: string; updated_at: string; subject: string | null; sensitive: boolean | null; person_name: string | null }
-function DraftList({ rows, error, onOpen }: { rows?: DraftRow[]; error: unknown; onOpen: (d: DraftRow) => void }) {
+function DraftList({ rows, error, onOpen, beside }: { rows?: DraftRow[]; /** The page beside the list says that there is nothing. */ beside?: boolean; error: unknown; onOpen: (d: DraftRow) => void }) {
   if (error) return <Stopped error={error} />;
   if (!rows) return <Skeleton active paragraph={{ rows: 4 }} className="msg-pad" />;
-  if (!rows.length) return <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No drafts" />;
+  if (!rows.length) return beside ? null : <Nothing title="No drafts" sign="file" />;
   return (
     <ul className="l-list">{rows.map((d) => (
       <li key={d.id} className="msg-row"><button type="button" className="msg-row-button" onClick={() => onOpen(d)}>
+        <span className="msg-row-face"><Face name={d.person_name ?? d.content.to?.name ?? (d.content.address || '?')} /></span>
         <span className="msg-row-top"><span className="msg-row-who">{d.person_name ?? d.content.to?.name ?? (d.content.address || 'No recipient')}</span><time className="msg-row-time" dateTime={d.updated_at}>{shortWhen(d.updated_at)}</time></span>
         <span className="msg-row-subject l-cut">{d.content.subject || d.subject || 'New message'}</span>
-        <span className="l-cut l-faint l-small">{d.sensitive ? <><LockOutlined /> Sensitive</> : d.preview || 'No text yet'}</span>
+        <span className="msg-row-first l-cut">{d.sensitive ? <><LockOutlined /> Sensitive</> : d.preview || 'No text yet'}</span>
         {d.shared && <span className="msg-row-tags"><Tag variant="filled">{d.mine ? 'Shared' : `Shared by ${d.user_name}`}</Tag></span>}
       </button></li>
     ))}</ul>
   );
 }
+/** The same in full words. */
+function longWait(since: string): string { const min = Math.max(1, dayjs().diff(since, 'minute')); return min < 60 ? count(min, 'minute') : min < 1440 ? count(Math.floor(min / 60), 'hour') : count(Math.floor(min / 1440), 'day'); }
 /** How long somebody waits, in the largest whole unit. */
 function waitWords(since: string): string { const min = Math.max(1, dayjs().diff(since, 'minute')); return min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`; }
 
@@ -107,8 +128,8 @@ export function InboxPage() {
   const [params, setParams] = useSearchParams();
   const view = ([...DAILY, ...REST].includes(params.get('view') as Shown) ? params.get('view') : 'mine') as Shown;
   const [allViews, setAllViewsState] = useState(() => localStorage.getItem(MORE_KEY) === '1');
-  const roomy = useSyncExternalStore((f) => { ROOMY.addEventListener('change', f); return () => ROOMY.removeEventListener('change', f); }, () => ROOMY.matches); const [panel, setPanelState] = useState(() => localStorage.getItem(PANEL_KEY) !== '0');
-  const togglePanel = () => { localStorage.setItem(PANEL_KEY, panel ? '0' : '1'); setPanelState(!panel); };
+  const roomy = useSyncExternalStore((f) => { ROOMY.addEventListener('change', f); return () => ROOMY.removeEventListener('change', f); }, () => ROOMY.matches); const [asked, setPanelState] = useState(() => localStorage.getItem(PANEL_KEY)); const panel = asked ? asked === '1' : roomy;
+  const togglePanel = () => { localStorage.setItem(PANEL_KEY, panel ? '0' : '1'); setPanelState(panel ? '0' : '1'); };
   const setAllViews = (open: boolean) => { localStorage.setItem(MORE_KEY, open ? '1' : '0'); setAllViewsState(open); }; const [everything, setEverything] = useState(false);
   const openId = params.get('c');
   const [q, setQ] = useState(params.get('q') ?? '');
@@ -206,7 +227,7 @@ export function InboxPage() {
   /** One conversation in a window of its own, to write beside other work (COMM-047). */
   const solo = params.get('solo') === '1' && Boolean(openId);
   const showList = !solo && (!(phone || stacked) || !openId);
-  const showConversation = Boolean(openId); const aside = wide && !solo && panel && showConversation; const rail = wide && !solo && (roomy || !panel);
+  const showConversation = Boolean(openId); const aside = wide && !solo && panel && showConversation; const rail = wide && !solo && roomy && !aside;
 
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
@@ -257,7 +278,7 @@ export function InboxPage() {
 
   return (
     <div className={`msg-inbox ${picking || selected.length ? 'is-picking' : ''} ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? 'msg-inbox-stacked' : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
-      {wide && !solo && <Head title="Messages" actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
+      {wide && !solo && <Head title="Messages" actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
       {!(wide && !solo) && <h1 className="ss-sr-only">Messages</h1>}
       {rail && views}
       {showList && (
@@ -297,17 +318,17 @@ export function InboxPage() {
             )}
           </header>
           <div className="msg-rows-scroll">
-            {view === 'drafts' ? <DraftList rows={drafts.data?.drafts} error={drafts.error} onOpen={(d) => (d.thread_id ? open(d.thread_id) : setDraft(d))} />
+            {view === 'drafts' ? <DraftList rows={drafts.data?.drafts} beside={!phone && !stacked} error={drafts.error} onOpen={(d) => (d.thread_id ? open(d.thread_id) : setDraft(d))} />
               : list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} className="msg-pad" />
               : list.error ? <Stopped error={list.error} onRetry={() => void list.refetch()} />
-              : threads.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description={q || activeFilters ? 'No conversations' : EMPTY_TEXT[view as View]} />
+              : threads.length === 0 ? (phone || stacked ? <NoThreads found={Boolean(q || activeFilters)} view={view as View} /> : null)
               : <ul className="l-list">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={canEdit} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
           </div>
           {view !== 'drafts' && (list.data?.total ?? 0) > 30 && <footer className="msg-list-foot"><Pagination simple size="small" current={page} pageSize={30} total={list.data?.total ?? 0} onChange={setPage} /></footer>}
         </section>
       )}
       {showConversation && boot ? <Conversation ref={conversation} key={openId} id={openId!} boot={boot} onBack={phone || !wide ? () => open(null) : undefined} onChanged={() => void list.refetch()} aside={aside} onAside={wide && !solo ? togglePanel : undefined} />
-        : !phone && !stacked && <section className="msg-conversation msg-conversation-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversation selected" /></section>}
+        : !phone && !stacked && <section className="msg-conversation msg-conversation-empty">{view === 'drafts' ? drafts.data && (drafts.data.drafts.length ? <Nothing title="Choose a draft to go on writing" sign="file" /> : <Nothing title="No drafts" sign="file" />) : list.data && !threads.length ? <NoThreads found={Boolean(q || activeFilters)} view={view as View} /> : list.data && <StartHere threads={threads} whole={list.data.total <= threads.length} onOpen={open} />}</section>}
 
       <DiscussDialog open={dialog === 'discuss'} onClose={() => setDialog(null)} onDone={(id) => { void refresh(); go({ c: id }); }} />
       <ComposeWindow open={dialog === 'new' || Boolean(draft)} draft={draft} onClose={() => { setDialog(null); setDraft(null); void drafts.refetch(); }} boot={boot} onSent={(id) => { void refresh(); go({ c: id, ...(view === 'drafts' ? { view: 'sent' } : {}) }); }} />

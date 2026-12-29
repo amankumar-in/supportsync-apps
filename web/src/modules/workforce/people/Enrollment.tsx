@@ -77,10 +77,12 @@ export function Rosters() {
   if (!manage) return <Nothing title="Your role cannot see this" />;
   const remove = (t: Template) => modal.confirm({ title: `Delete ${t.name}?`, content: 'The layout is removed. Files that were downloaded stay as they are.', okText: 'Delete template', okButtonProps: { danger: true }, onOk: async () => { if (await actions.save(() => act('delete_roster_template', { template_id: t.id }), 'Template deleted')) void data.refetch(); } });
   return (
-    <Section title="Provider rosters" count={data.data?.templates.length || undefined} extra={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing('new')}>Add template</Button>}>
+    <>
       <Loading query={data} rows={3}>
-        {(d) => (
-          <DataTable<Template> opens={{ run: (t) => setMaking(t) }} rowKey="id" size="middle" dataSource={d.templates} pagination={false} locale={{ emptyText: 'No roster templates' }} cards={['p', 's', 'm']}
+        {(d) => (!d.templates.length
+          ? <Nothing sign="file" title="No roster templates" action={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing('new')}>Add template</Button>}>A template is the columns one payer asks for. Download the file with your providers and send it to the payer.</Nothing>
+          : <Section title="Templates" count={d.templates.length} extra={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing('new')}>Add template</Button>}>
+          <DataTable<Template> opens={{ run: (t) => setMaking(t) }} rowKey="id" size="middle" dataSource={d.templates} pagination={false} cards={['p', 's', 'm']}
             columns={[
               { title: 'Template', key: 'n', render: (_, t) => <><b>{t.name}</b><span className="wf-sub l-quiet l-block l-small">{count(t.columns.length, 'column')} · {option('wf_roster_file', t.file_type)?.label}</span></> },
               { title: 'Payer', key: 'p', render: (_, t) => t.payer },
@@ -88,11 +90,12 @@ export function Rosters() {
               { title: 'Last downloaded', key: 'm', render: (_, t) => (t.last_made_at ? <>{formatDateTime(t.last_made_at)}<span className="wf-sub l-quiet l-block l-small">{t.last_made_by}</span></> : '') },
               { title: '', key: 'a', align: 'right', render: (_, t) => <MoreActions label={`More for ${t.name}`} items={[{ key: 'edit', label: 'Edit template', onClick: () => setEditing(t) }, { key: 'delete', label: 'Delete template', danger: true, onClick: () => remove(t) }]} /> },
             ]} />
+          </Section>
         )}
       </Loading>
       {editing && <TemplateDialog template={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => void data.refetch()} />}
       {making && <RosterDialog template={making} onClose={() => { setMaking(null); void data.refetch(); }} />}
-    </Section>
+    </>
   );
 }
 

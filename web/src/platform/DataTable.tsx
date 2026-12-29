@@ -139,7 +139,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   // A table that did not ask to scroll and stands in a narrow column does the same: nothing is cut off at the edge.
   const [spills, setSpills] = useState(false); const sideways = Boolean(scroll?.x) || spills; const set = !phone && widths && Object.keys(widths.of).length > 0 ? widths.of : null; const fits = sideways && !phone && !set;
   // On a phone no table scrolls sideways: a row is a short block, its name first and its values with their column names under it.
-  const stack = phone && (props.columns?.length ?? 0) > 2 && !props.virtual && !props.columns?.some((c) => 'children' in c);
+  const stack = phone && (props.columns?.length ?? 0) > (cards ? 1 : 2) && !props.virtual && !props.columns?.some((c) => 'children' in c);
   const short = stack && opens !== null && !aside;
   // Choosing several rows on a phone starts with a long press on one (Gmail). Until then no row gives its left edge to a checkbox.
   const chosen = props.rowSelection?.selectedRowKeys?.length ?? 0; const [choosing, setChoosing] = useState(false); const press = useRef<number | undefined>(undefined);

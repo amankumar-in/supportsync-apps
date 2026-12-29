@@ -7,7 +7,10 @@ import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Facts, Head, Nothing, Page, Section } from '../../ui/Page';
+import { Head, Nothing, Page, Section, Sums } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
+import { ViewSwitch } from '../../ui/ListBar';
+import { useSize } from '../../ui/size';
 import { UserInput } from '../../platform/FieldInput';
 import { ListInput } from '../../platform/ListInput';
 import { FormPanel } from '../programs/FormPanel';
@@ -28,12 +31,18 @@ const DETAILS = [{ value: 'document_date', label: 'Document date' }, { value: 'e
 const CHARTS = [{ key: 'member', label: 'Folder for members' }, { key: 'organization', label: 'Folder for organizations' }, { key: 'staff_profile', label: 'Folder for staff' }, { key: 'claim', label: 'Folder for claims' }];
 const COLORS = ['blue', 'green', 'gold', 'orange', 'red', 'purple', 'cyan'].map((v) => ({ value: v, label: v === 'cyan' ? 'Teal' : v === 'gold' ? 'Yellow' : v.charAt(0).toUpperCase() + v.slice(1) }));
 
+/** A setting that is on or off: its words and the switch on one line. */
+const Toggle = ({ name, label, note }: { name: string; label: string; note?: string }) => (
+  <div className="dx-toggle"><span>{label}{note && <small className="dx-note">{note}</small>}</span><Form.Item name={name} valuePropName="checked" noStyle><Switch aria-label={label} /></Form.Item></div>
+);
+
 export function DocumentAdminPage() {
   const { message } = App.useApp();
   const { can, meta } = useMeta();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'rules';
+  const phone = useSize() === 'phone';
   const q = useQuery({ queryKey: ['documents', 'setup'], queryFn: () => act<Setup>('read_document_setup'), enabled: can('setup.customize') });
   const [editing, setEditing] = useState<Category | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,25 +54,23 @@ export function DocumentAdminPage() {
     finally { setBusy(false); }
   };
 
-  if (!can('setup.customize')) return <Page><Head title="Documents" /><Nothing title="Your role can’t change document settings"><AskAdmin /></Nothing></Page>;
-  if (q.isLoading) return <Page><Head title="Documents" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
-  if (q.error || !q.data) return <Page><Head title="Documents" /><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Document settings" /><Nothing title="Your role can’t change document settings"><AskAdmin /></Nothing></Page>;
+  if (q.isLoading) return <Page><Head title="Document settings" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  if (q.error || !q.data) return <Page><Head title="Document settings" /><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const d = q.data;
-
-  return (
-    <Page>
-      <Head title="Documents" />
-      <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
+  const go = (key: string) => setParams({ tab: key }, { replace: true });
+  const note = (c: Category) => [c.access.length && `Only ${c.access.map((a) => a.name).join(', ')}`, c.required_fields.length && `Requires ${c.required_fields.map((f) => DETAILS.find((x) => x.value === f)?.label).join(', ')}`, c.folders.member && `Member folder: ${c.folders.member}`].filter(Boolean).join(' · ');
+  const parts = [
         { key: 'rules', label: 'Rules', children: (
           <Form key={JSON.stringify(d.settings)} layout="vertical" className="dx-admin" initialValues={d.settings} onFinish={(v: Partial<Setup['settings']>) => void run(async () => {
             // Only what the form shows is sent; every other setting stays as it is.
             await act('update_library_settings', v);
           }, 'Settings saved')}>
             <Section title="Sharing">
-              <Form.Item name="public_links" label="Links for anyone, for documents about no member" valuePropName="checked"><Switch /></Form.Item>
-              <Form.Item name="guest_links" label="Email invitations to outside people, for documents about no member" valuePropName="checked"><Switch /></Form.Item>
-              <Form.Item name="share_domains" label="Share only with addresses at these domains" extra="With a domain here, links for anyone stop working." rules={[{ validator: (_, v: string[] | undefined) => ((v ?? []).every((x) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(x.trim())) ? Promise.resolve() : Promise.reject(new Error('Type a domain such as partner.example.org.'))) }]}><Select mode="tags" tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Any domain" /></Form.Item>
-              <Form.Item name="upload_links" label="Upload links for outside people" valuePropName="checked"><Switch /></Form.Item>
+              <Toggle name="public_links" label="Public links" note="Never for member documents" />
+              <Toggle name="guest_links" label="Email invitations to outside people" note="Never for member documents" />
+              <Toggle name="upload_links" label="Upload links for outside people" />
+              <Form.Item name="share_domains" label="Allowed email domains" extra="With a domain here, links for anyone stop working." rules={[{ validator: (_, v: string[] | undefined) => ((v ?? []).every((x) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(x.trim())) ? Promise.resolve() : Promise.reject(new Error('Type a domain such as partner.example.org.'))) }]}><Select mode="tags" tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Any domain" /></Form.Item>
             </Section>
             <Section title="Retention">
               <Form.Item name="trash_days" label="Days in Trash before permanent delete" rules={[{ required: true, message: 'Days in Trash is required.' }]}><InputNumber min={1} max={3650} /></Form.Item>
@@ -77,17 +84,16 @@ export function DocumentAdminPage() {
         ) },
         { key: 'categories', label: 'Categories and tags', children: (
           <>
-            <DataTable<Category> opens={{ run: setEditing }} rowKey="value" dataSource={d.categories} pagination={false} cards={['Who can open it', 'Required details']} columns={[
-              { title: 'Category', dataIndex: 'label', render: (v: string) => <b>{v}</b> },
-              { title: 'Who can open it', width: '30%', render: (_, c) => c.access.map((a) => a.name).join(', ') || 'Everyone who can open documents' },
-              { title: 'Required details', render: (_, c) => c.required_fields.map((f) => DETAILS.find((x) => x.value === f)?.label).join(', ') },
-              { title: 'Member folder', render: (_, c) => c.folders.member },
-            ]} />
+            {/* A column that says the same on every row is left out, and what it said stands once above the list. */}
+            {!d.categories.some((c) => c.access.length) && <p className="dx-quiet">Everyone who can open documents can open every category.</p>}
+            <ul className="dx-cats">
+              {[...d.categories].sort((a, b) => Number(a.label.startsWith('Other')) - Number(b.label.startsWith('Other')) || a.label.localeCompare(b.label)).map((c) => <li key={c.value}><button type="button" onClick={() => setEditing(c)}><span>{c.label}{note(c) && <small>{note(c)}</small>}</span><Icon name="right" size={16} /></button></li>)}
+            </ul>
             <Section title="Tag colors">
-              <Form layout="inline" className="dx-admin-row" onFinish={(v: { tag: string; color: string }) => void run(() => act('set_document_tag_color', v), 'Tag color saved')}>
-                <Form.Item name="tag" label="Tag" rules={[{ required: true, whitespace: true, message: 'Tag is required.' }]}><Input maxLength={40} /></Form.Item>
-                <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select className="dx-level-pick" options={COLORS} /></Form.Item>
-                <Button htmlType="submit" loading={busy}>Save color</Button>
+              <Form layout="vertical" className="dx-admin-row dx-tag-form" onFinish={(v: { tag: string; color: string }) => void run(() => act('set_document_tag_color', v), 'Tag color saved')}>
+                <Form.Item name="tag" label="Tag" rules={[{ required: true, whitespace: true, message: 'Tag is required.' }]}><Input maxLength={40} placeholder="Tag name" /></Form.Item>
+                <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select className="dx-level-pick" options={COLORS} placeholder="Choose" /></Form.Item>
+                <Button type="primary" htmlType="submit" loading={busy}>Save color</Button>
               </Form>
               <ul className="dx-people l-list l-grid l-g4">
                 {d.tags.map((t) => <li key={t.tag}><span><b>{t.tag}</b></span><span className="l-quiet">{COLORS.find((c) => c.value === t.color)?.label}</span><Button onClick={() => void run(() => act('set_document_tag_color', { tag: t.tag, color: null }), 'Tag color removed')}>Remove</Button></li>)}
@@ -99,17 +105,23 @@ export function DocumentAdminPage() {
         { key: 'stopped', label: 'Virus check', children: <StoppedFiles /> },
         { key: 'usage', label: 'Usage', children: (
           <>
-            <Facts items={[['Used', `${formatBytes(d.usage.bytes)}`], ['Documents', formatNumber(d.usage.documents)], ['Versions', formatNumber(d.usage.versions)], ['In trash', formatNumber(d.usage.trashed)]]} />
-            <DataTable opens={null} rowKey={(r) => r.category ?? 'none'} dataSource={d.usage.byCategory} pagination={false} columns={[
-              { title: 'Category', render: (_, r) => <b>{d.categories.find((c) => c.value === r.category)?.label ?? 'No category'}</b> },
-              { title: 'Documents', dataIndex: 'documents', align: 'right' },
-              { title: 'Size', align: 'right', render: (_, r) => formatBytes(r.bytes) },
-            ]} />
+            <Sums of={[['Used', formatBytes(d.usage.bytes)], ['Documents', formatNumber(d.usage.documents)], ['Versions', formatNumber(d.usage.versions)], ['In trash', formatNumber(d.usage.trashed)]]} />
+            <Section title="By category">
+              <ul className="dx-cats is-figures">
+                {d.usage.byCategory.map((r) => <li key={r.category ?? 'none'}><span>{d.categories.find((c) => c.value === r.category)?.label ?? 'No category'}<small>{formatNumber(r.documents)} {r.documents === 1 ? 'document' : 'documents'} · {formatBytes(r.bytes)}</small></span></li>)}
+              </ul>
+            </Section>
           </>
         ) },
         { key: 'reports', label: 'Outside sharing', children: <Report /> },
         { key: 'access', label: 'Copy access', children: <CopyAccess /> },
-      ]} />
+  ];
+  // A phone has no room for six tabs: the top bar names the part, and a press opens the others.
+  return (
+    <Page cards sheet>
+      <Head title="Document settings" />
+      {phone ? <><ViewSwitch label="Part" views={parts.map((p) => ({ key: p.key, name: p.label }))} value={tab} onChange={go} /><div className="dx-sheet">{(parts.find((p) => p.key === tab) ?? parts[0]!).children}</div></>
+        : <Tabs activeKey={tab} onChange={go} items={parts} />}
       {editing && (
         <FormPanel title={editing.label} ok="Save" done="Category saved" onClose={() => setEditing(null)} initial={{ required_fields: editing.required_fields, folders: editing.folders, role: idsOf(editing, 'role'), team: idsOf(editing, 'team'), user: idsOf(editing, 'user') }}
           run={async (v: CategoryForm) => {

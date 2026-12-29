@@ -58,7 +58,7 @@ registerModule({
     { path: '/billing/follow-up', element: page(() => import('./FollowUpPage'), 'FollowUpPage') },
     { path: '/billing/follow-up/:id', element: page(() => import('./FollowUpItem'), 'FollowUpItemPage') },
     { path: '/billing/follow-up/:id/letter', element: page(() => import('./LetterPage'), 'LetterPage') },
-    { path: '/billing/playbook', element: () => <Navigate replace to="/billing/follow-up?tab=playbook" /> },
+    { path: '/billing/playbook', element: () => <Navigate replace to="/billing/follow-up?view=playbook" /> },
     { path: '/billing/balances', element: toHome('balances') },
     { path: '/billing/program-overlaps', element: toCharges('overlaps') },
     { path: '/billing/overpayments', element: toPayments('overpayments') },

@@ -33,7 +33,7 @@ export function SupportAccessList() {
     <>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title={q.error instanceof ApiError ? q.error.message : 'The list could not be loaded.'} />}
       <Tabs activeKey={view} onChange={show} items={[label('waiting', 'Waiting'), label('open', 'Approved'), label('review', 'To review'), label('past', 'Past')]} />
-      <DataTable<SupportRow> rowKey="id" loading={q.isLoading} dataSource={of(view)} opens={{ run: (a) => setPicked(a.id) }} cards={['Requested by', 'Access to', 'Status']} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No support access' }} columns={[
+      <DataTable<SupportRow> rowKey="id" loading={q.isLoading} dataSource={of(view)} opens={{ run: (a) => setPicked(a.id) }} cards={['Requested by', 'Access to', 'Status']} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No support access to show. SupportSync opens your records only after you approve a request here.' }} columns={[
         { title: 'Requested by', render: (_, a) => <><strong>{a.operator_name}</strong><br />{a.name}</> }, { title: 'Access to', render: (_, a) => a.what }, { title: 'Ticket', dataIndex: 'reference' }, { title: 'Requested', render: (_, a) => formatDateTime(a.requested_at) },
         { title: 'Status', render: (_, a) => <Status tone={SUPPORT_STATE[a.state][1]}>{SUPPORT_STATE[a.state][0]}</Status> }, ...(view === 'waiting' ? [] : [{ title: 'Members opened', render: (_: unknown, a: SupportRow) => (a.opened_at ? a.members : '') }]),
       ]} />

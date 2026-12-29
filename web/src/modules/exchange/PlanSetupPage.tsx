@@ -1,7 +1,8 @@
 // How one plan packages the state's files: format, names, timing, columns and values. Changes are collected on the page and saved as one version
 // with its reason and date. Precedent: the companion guide setup of the leading EDI tools: the standard stays, the partner's differences stand beside it.
+import { States } from '../billing/PaymentsFrame';
 import { historyItem } from '../../platform/FieldValue';
-import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Tabs, Upload } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Upload } from 'antd';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api, download } from '../../lib/api';
@@ -17,7 +18,7 @@ import { FileField, ProofLink, type ProofFile } from '../planforms/ProofFields';
 import { uploadFile, useExchangeRefresh, useOptions, useProfile, useSchemas } from './data';
 import { PROOF_KINDS } from './FileParts';
 import { SendMenu } from './Deliveries';
-import { nameOf, paths, ProfileTag, SourceWords } from './shared';
+import { FileName, nameOf, paths, ProfileTag, SourceWords } from './shared';
 import type { Cadence, ExtraColumn, FileKind, FilePackaging, Files, Options, ProfileDetail, SchemaColumn, Schemas } from './types';
 
 const KINDS: FileKind[] = ['MIF', 'ECM_RTF', 'OUTREACH', 'CS_AUTH', 'CS_RTF'];
@@ -28,12 +29,16 @@ const ENCODINGS: Record<string, string> = { 'utf-8': 'UTF-8', 'utf-8-bom': 'UTF-
 const EVERY: Record<Cadence['every'], string> = { month: 'Monthly', quarter: 'Quarterly', week: 'Weekly', two_weeks: 'Every two weeks', as_agreed: 'As agreed' };
 const MEANS: Record<string, string> = { by_letter: 'Outreach or services, by its first letter', outreach: 'Outreach', services: 'Services' };
 
+/** Five files side by side: their long names stand on the page itself. */
+const SHORT: Partial<Record<FileKind, string>> = { MIF: 'Member information', ECM_RTF: 'ECM return', OUTREACH: 'Outreach', CS_AUTH: 'CS authorizations', CS_RTF: 'CS return' };
+const shortName = (k: FileKind, name: string) => SHORT[k] ?? name;
+
 export function PlanSetupPage() {
   const { id } = useParams(); const { can } = useMeta(); const profile = useProfile(id); const options = useOptions(); const schemas = useSchemas(); const back = { to: paths.setup, label: 'File setup' };
-  if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
+  if (!can('exchange_file.view')) return <Page cards parts><NoAccess what="see health plan files" /></Page>;
   const error = profile.error ?? options.error ?? schemas.error;
-  if (error) return <Page><Head title="Plan setup" back={back} /><LoadError error={error} onRetry={() => { void profile.refetch(); void options.refetch(); void schemas.refetch(); }} title="Could not load the setup" /></Page>;
-  if (!profile.data || !options.data || !schemas.data) return <Page><Head title="Plan setup" back={back} /></Page>;
+  if (error) return <Page cards parts><Head title="Plan setup" back={back} /><LoadError error={error} onRetry={() => { void profile.refetch(); void options.refetch(); void schemas.refetch(); }} title="Could not load the setup" /></Page>;
+  if (!profile.data || !options.data || !schemas.data) return <Page cards parts><Head title="Plan setup" back={back} /></Page>;
   return <Opened key={id} detail={profile.data} options={options.data} schemas={schemas.data} />;
 }
 
@@ -54,7 +59,7 @@ function Opened({ detail, options, schemas }: { detail: ProfileDetail; options: 
   ].filter(Boolean) as Array<{ key: string; label: string; onClick: () => void }>;
   const fileLine = [spec.format === 'xlsx' ? `Excel${spec.sheet ? `, sheet ${spec.sheet}` : ''}` : `CSV, ${(DELIMITERS[spec.delimiter ?? ','] ?? spec.delimiter ?? '').toLowerCase()}`].join('');
   return (
-    <Page>
+    <Page cards parts>
       <Head back={{ to: paths.setup, label: 'File setup' }} title={p.name} tab="Plan setup" status={<ProfileTag status={p.status} />} about={detail.payerName ?? 'For all plans'}
         actions={<><MoreActions items={[...items, historyItem('exchange_profile', p.id)]}>{dirty && <Button onClick={() => { setFiles(p.files ?? {}); setDirty(false); }}>Discard</Button>}</MoreActions>{dirty ? <Button type="primary" onClick={() => setAsk('save')}>Save changes</Button> : edit && p.status === 'not_confirmed' && p.payer_id ? <Button type="primary" onClick={() => setAsk('confirm')}>Record confirmation</Button> : null}</>} />
       <Notice of={[
@@ -62,16 +67,16 @@ function Opened({ detail, options, schemas }: { detail: ProfileDetail; options: 
         planned && { tone: 'info', title: `A change takes effect on ${formatDate(planned.effective_on)}`, why: planned.reason },
         p.status === 'not_confirmed' && { tone: 'warn', title: 'The plan has not confirmed this layout', why: 'Files made with it are for practice.', details: detail.askFor.length > 0 && <ul>{detail.askFor.map((a) => <li key={a.kind}>{nameOf(options, a.kind)}: {a.why}</li>)}</ul> },
       ]} />
-      <Tabs className="ss-view-tabs" activeKey={kind} onChange={(k) => setParams({ file: k }, { replace: true })} items={KINDS.map((k) => ({ key: k, label: nameOf(options, k) }))} />
+      <States value={kind} go={(k) => setParams({ file: k }, { replace: true })} options={KINDS.map((k) => ({ value: k, label: shortName(k, nameOf(options, k)) }))} />
       <Columns side={<>
-        <Side title="Plan"><Facts items={[p.status === 'confirmed' && ['Confirmed by', p.confirmation_ref], p.status === 'confirmed' && ['Date', formatDate(p.confirmed_on)], Boolean(p.confirmation_document_id) && ['Document', <ProofLink key="d" id={p.confirmation_document_id!} label="Open" />], ['Plan holidays', p.holidays?.length ? count(p.holidays.length, 'day') : 'None'], Boolean(p.notes) && ['Notes', p.notes]]} /></Side>
+        <Side title="Plan"><Facts items={[p.status === 'confirmed' && ['Confirmed by', p.confirmation_ref], p.status === 'confirmed' && ['Date', formatDate(p.confirmed_on)], Boolean(p.confirmation_document_id) && ['Document', <ProofLink key="d" id={p.confirmation_document_id!} label="Open" />], ['Plan holidays', p.holidays?.length ? count(p.holidays.length, 'day') : 'None']]} />{p.notes && <p className="ss-quiet ss-gap-top">{p.notes}</p>}</Side>
         {detail.versions.length > 0 && <Side title="Versions"><ul className="exch-lines">{detail.versions.map((v) => <li key={v.id}><span>{v.version === null ? 'Planned' : `Version ${v.version}`}, {formatDate(v.effective_on)}</span><span className="ss-quiet">{v.changed_by_name}, {formatDateTime(v.changed_at)}: {v.reason}</span></li>)}</ul></Side>}
       </>}>
-        <Section title="File" extra={edit && <Button onClick={() => setAsk('file')}>Edit</Button>}>
-          <Facts items={[['Used with this plan', spec.enabled === false ? 'No' : 'Yes'], ['Format', fileLine], ['File name', <span key="n" className="bl-code bl-break">{spec.fileName || 'Standard'}</span>], ['Example', <span key="x" className="bl-code bl-break">{dirty ? 'Shown after saving' : detail.exampleNames[kind]}</span>], ['Column headers', spec.header === 'id' ? 'Column codes' : 'State element names'], ['Date format', spec.dateFormat ?? 'MM/DD/YYYY'], out && ['Submission method', options.routes.find((r) => r.value === (spec.route ?? 'not_set'))?.label], kind === 'MIF' && Boolean(p.payer_id) && ['Authorization number is for', spec.authorizationNumber ? <>{MEANS[spec.authorizationNumber.means]}{!spec.authorizationNumber.confirmed && <span className="bl-under">Not confirmed</span>}</> : 'Not confirmed'], Boolean(spec.source) && ['Source', <SourceWords key="s" source={spec.source!} />], Boolean(spec.notes) && ['Notes', spec.notes]].filter(Boolean) as Array<[string, React.ReactNode]>} />
+        <Section title={nameOf(options, kind)} extra={edit && <Button onClick={() => setAsk('file')}>Edit</Button>}>
+          <Facts items={[['Used with this plan', spec.enabled === false ? 'No' : 'Yes'], ['Format', fileLine], ['File name', spec.fileName ? <FileName key="n" of={spec.fileName} /> : 'Standard'], ['Example', dirty ? 'Shown after saving' : detail.exampleNames[kind] ? <FileName key="x" of={detail.exampleNames[kind]!} /> : null], ['Column headers', spec.header === 'id' ? 'Column codes' : 'State element names'], ['Date format', spec.dateFormat ?? 'MM/DD/YYYY'], out && ['Submission method', options.routes.find((r) => r.value === (spec.route ?? 'not_set'))?.label], kind === 'MIF' && Boolean(p.payer_id) && ['Authorization number is for', spec.authorizationNumber ? <>{MEANS[spec.authorizationNumber.means]}{!spec.authorizationNumber.confirmed && <span className="bl-under">Not confirmed</span>}</> : 'Not confirmed'], Boolean(spec.source) && ['Source', <SourceWords key="s" source={spec.source!} />], Boolean(spec.notes) && ['Notes', spec.notes]].filter(Boolean) as Array<[string, React.ReactNode]>} />
         </Section>
         <Section title="Timing" count={cadences.length || undefined} extra={edit && <Button onClick={() => setTiming(cadences.length)}>Add</Button>}>
-          <DataTable<{ i: number; c: Cadence }> rowKey="i" dataSource={cadences.map((c, i) => ({ i, c }))} pagination={false} opens={edit ? { run: (r) => setTiming(r.i) } : null} cards={['Due', 'Status']} locale={{ emptyText: <Nothing title="No timing" >State guidance: {schema.cadenceAsPrinted}</Nothing> }} columns={[
+          <DataTable<{ i: number; c: Cadence }> rowKey="i" dataSource={cadences.map((c, i) => ({ i, c }))} pagination={false} opens={edit ? { run: (r) => setTiming(r.i) } : null} cards={['Due', 'Status']} locale={{ emptyText: <Nothing title="No due date set">State guidance: {schema.cadenceAsPrinted}</Nothing> }} columns={[
             { title: 'File', key: 'l', render: (_, { c }) => <><b>{c.label || EVERY[c.every]}</b>{c.fileName && <span className="bl-under bl-code bl-break">{c.fileName}</span>}</> }, { title: 'Due', key: 'd', render: (_, { c }) => <><span className="bl-needs">{dueWords(c)}</span>{out && c.reports && <span className="bl-under">{c.reports === 'previous_month' ? 'For the previous month' : 'For the same month'}</span>}</> },
             { title: 'Status', key: 's', render: (_, { c }) => <><Status tone={c.confirmed ? 'good' : 'warn'}>{c.confirmed ? 'Confirmed by plan' : 'Not confirmed'}</Status>{(c.source || c.basis) && <span className="bl-under">{c.source ? <SourceWords source={c.source} /> : c.basis}</span>}</> },
             ...(edit ? [{ title: <span className="ss-sr-only">Actions</span>, key: 'x', render: (_: unknown, { i, c }: { i: number; c: Cadence }) => <SendMenu name={c.label ?? 'timing'} items={[{ key: 'r', label: 'Remove', onClick: () => patch({ cadences: cadences.filter((_x, n) => n !== i) }) }]} /> }] : []),

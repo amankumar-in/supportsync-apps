@@ -148,3 +148,21 @@ export const URGENT_DAYS = 3;
 export const FIRST_GOALS = 3;
 /** Checkups, screenings and learning about one's own health, in the order in which one is taken: every first plan has one of them. */
 export const HEALTH_GOALS = ['primary_care', 'own_health_words', 'chronic_condition', 'dental', 'medicines'];
+
+/** What a goal in the member’s own words is about: the goals of the library that are about the same, and the words that say so. Where one of them was found too, both become one goal; where none was, it says only which area of life it is.
+ *  Words about mental health, substances and memory are left as they are said: a need there is told in general words, and a match would name it. */
+export const TOPICS: Array<{ goals: string[]; words: RegExp }> = [
+  { goals: ['chronic_condition', 'asthma'], words: /blood sugar|\b(diabet\w*|insulin|a1c|blood pressure|hypertension|cholesterol|heart failure|copd|asthma|inhalers?)\b/i },
+  { goals: ['own_pain'], words: /\b(pain|hurts?|aches?)\b/i }, { goals: ['dental'], words: /\b(dentist|dental|teeth|tooth)\b/i }, { goals: ['medicines'], words: /\b(medicines?|medications?|meds|pills?|prescriptions?|refills?)\b/i },
+  { goals: ['primary_care'], words: /\b(dr\b|doctors?|check-?ups?|primary care|pcp)/i }, { goals: ['own_falls'], words: /\b(falls?|falling|balance|steady)\b/i }, { goals: ['ihss', 'stay_home'], words: /\b(help at home|home help|ihss)\b/i },
+  { goals: ['find_housing', 'keep_housing', 'interim_housing'], words: /\b(housing|apartment|(place|somewhere) to (live|sleep|stay)|(my )?own place|rent|evict\w*|shelter)\b/i }, { goals: ['food'], words: /\b(food|groceries|calfresh|pantry|hungry)\b/i }, { goals: ['transport'], words: /\b(rides?|transportation|bus pass|to my (appointments|visits))\b/i },
+  { goals: ['education_work'], words: /\b(jobs?|work|school|college|training|ged)\b/i }, { goals: ['benefits'], words: /\b(bills?|benefits|income|ssi|money)\b/i }, { goals: ['connections'], words: /\b(friends?|lonely|meet people)\b/i }, { goals: ['legal'], words: /\b(court|lawyer|legal)\b/i },
+];
+/** The goals that somebody’s words are about, by the first thing they name. What stands after “so I can” is why they want it, not what. */
+export function aboutGoals(said: string): string[] {
+  const what = said.split(/ so (?:that )?(?:i|we|he|she|they)\b| because | in order to /i)[0]!; const at = TOPICS.map((t) => ({ goals: t.goals, i: what.search(t.words) })).filter((t) => t.i >= 0).sort((a, b) => a.i - b.i); return at[0]?.goals ?? [];
+}
+/** Something a person does, once or again and again (“Check blood sugar every morning”), and not what they want to reach: a step toward the goal that is about the same. */
+export const isStep = (said: string): boolean => /^(i (want|need|would like|’d like|'d like|plan) to )?(check|test|measure|see|visit|call|book|schedule|make an? (appointment|visit)|go to|take|ask|apply|fill (in|out)|pick up|refill|sign up|write down|keep a log|attend) /i.test(said.trim());
+/** The area of life of a goal. Everything about the body is one: three goals to start with should not all be about it. */
+export const lifeArea = (g: { key: string; domain: string }): string => (['physical_developmental', 'medications', 'oral_health', 'palliative'].includes(g.domain) ? 'health' : g.domain === 'other' ? g.key : g.domain);

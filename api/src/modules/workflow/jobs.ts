@@ -44,7 +44,7 @@ export async function runJobsOnce(agencyId?: string): Promise<TickResult> {
 export function startJobs(log: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void }): void {
   if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
   const tick = () =>
-    void runJobsOnce().then((result) => {
+    runJobsOnce().then((result) => {
       if (result.error) log.warn({ err: result.error }, 'Workflow jobs failed');
       else if (result.ran && (result.workflows!.timers || result.workflows!.reminders || result.workflows!.escalations || result.automation!.dateRuns || result.automation!.scheduleRuns || result.automation!.inactivityRuns || result.automation!.resumed)) log.info({ ...result.workflows, ...result.automation }, 'Workflow jobs did work');
     });

@@ -1,10 +1,11 @@
 // Shared by the front-desk screens: the day sheet, waitlist, requests, a member's appointments and
 // the group roster. One set of row actions and one "move to another time" dialog for all of them.
+import { useSize } from '../../../ui/size';
 import {
   CalendarOutlined, CheckCircleOutlined, CheckOutlined, CloseCircleOutlined, EditOutlined, EyeOutlined, FileTextOutlined, LoginOutlined, MoreOutlined,
   PlayCircleOutlined, RollbackOutlined, StopOutlined, UserDeleteOutlined,
 } from '@ant-design/icons';
-import { App, Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography, Segmented } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Modal, Select, Typography, Segmented } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRowOpens, type RowOpens } from '../../../platform/DataTable';
@@ -30,8 +31,7 @@ export function useNow(everyMs = 30_000): number {
 
 /** True on phones and small tablets, where tables become cards. */
 export function usePhone(): boolean {
-  const screens = Grid.useBreakpoint();
-  return screens.md === false;
+  return useSize() === 'phone';
 }
 
 export const OPEN_STATUSES = ['requested', 'scheduled', 'confirmed'];
@@ -52,7 +52,7 @@ export function useWhere(): (event: CalEvent) => string {
     const kind = event.location_type ? option('event_location_type', event.location_type)?.label ?? event.location_type : '';
     if (event.location_type === 'site' || (!event.location_type && labels.site_id)) return [labels.site_id ?? kind, labels.room_id].filter(Boolean).join(' · ');
     if (event.location_type === 'address' || event.location_type === 'community') return [kind, event.address].filter(Boolean).join(' · ');
-    return [kind, event.home_address, event.home_phone ? formatPhone(event.home_phone) : null, labels.room_id].filter(Boolean).join(' · ');
+    return [kind, event.home_address, event.home_phone ? formatPhone(event.home_phone).replace(/ /g, '\u00a0').replace(/-/g, '\u2011') : null, labels.room_id].filter(Boolean).join(' · ');
   };
 }
 
@@ -74,7 +74,7 @@ export function EventWho({ event, link = true }: { event: CalEvent; link?: boole
 export function EventType({ event }: { event: CalEvent }) {
   const { option } = useMeta();
   const name = event._labels?.appointment_type_id ?? (event.kind !== 'appointment' ? option('event_kind', event.kind)?.label ?? '' : event.location_type === 'member_home' ? 'Home visit' : '');
-  if (!name) return null;
+  if (!name) return <span className="l-quiet">Appointment</span>;
   return <span className="l-mid l-iflex l-g6"><ColorDot color={event.color ?? event.calendar_color} /> {name}</span>;
 }
 
@@ -240,7 +240,7 @@ export function EventCard({ event, tz, format, get, withDate, extra, staffName, 
   const quiet = event.kind !== 'appointment' || event.access === 'busy';
   const place = where(event);
   return (
-    <div {...row} className={[quiet ? 'calf-card calf-quiet' : 'calf-card', row.className].filter(Boolean).join(' ')}>
+    <div {...row} className={[quiet ? 'calf-card ss-box calf-quiet' : 'calf-card ss-box', row.className].filter(Boolean).join(' ')}>
       <div className="calf-card-top l-mid l-flex l-g8 l-between">
         <EventTime event={event} tz={tz} format={format} withDate={withDate} />
         {extra}

@@ -57,7 +57,7 @@ export function CheckPanel({ initialMemberId, initialDate, onOpenCheck }: { init
         history.error && { tone: 'warn', title: 'Coverage could not be loaded', why: errorText(history.error, '') },
         none && { tone: 'warn', title: 'This member has no coverage on file', why: 'Add it, or choose a payer to ask with the Medi-Cal ID.', action: can('coverage.create') ? <Button size="small" onClick={() => setAddCoverage(true)}>Add coverage</Button> : undefined },
       ]} />
-      <Form layout="vertical" onFinish={() => void run()} disabled={!canRun || busy} className="elig-ask">
+      <Form layout="vertical" onFinish={() => void run()} disabled={!canRun || busy} className="pg-sheet elig-ask">
         <Form.Item required label="Member" htmlFor="elig-member" className="is-wide">
           {linked && member.isLoading ? <Skeleton.Input active block /> : <LookupInput key={linked ? memberName || 'linked' : 'member'} id="elig-member" object="member" value={memberId ?? undefined} initialLabel={linked ? memberName || undefined : undefined} placeholder="Name, Medi-Cal ID or phone" onChange={(next) => { setMemberId(next); setCoverageId(null); setPayerId(null); setResult(null); setProblem(null); }} />}
         </Form.Item>
@@ -74,7 +74,7 @@ export function CheckPanel({ initialMemberId, initialDate, onOpenCheck }: { init
         {/* While the answer to this question stands below, asking again is the answer's own button. */}
         {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button>{!payer?.manual && memberId && (chosen || payerId) && can('eligibility.evidence') && <Button type="text" disabled={busy} onClick={() => { setRefusal(null); setManualOpen(true); }}>Record manual check</Button>}</Form.Item>}
       </Form>
-      <div ref={resultRef}>{shown ? <ResultCard data={shown} justAsked={result?.duplicate} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} /> : busy ? <Skeleton active paragraph={{ rows: 6 }} /> : null}</div>
+      <div ref={resultRef} className="elig-answer" hidden={!shown && !busy}>{shown ? <ResultCard data={shown} justAsked={result?.duplicate} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} /> : busy ? <Skeleton active paragraph={{ rows: 6 }} /> : null}</div>
       {options.data?.simulator && !payer?.manual && !shown && (
         <Folds><Fold title="Test answers" summary="This agency holds fictional records, so answers are simulated">
           <DataTable opens={null} size="middle" pagination={false} rowKey="scenario" dataSource={options.data.simulator.guide} columns={[{ title: 'Answer', dataIndex: 'label', render: (v: string) => <strong>{v}</strong> }, { title: 'Member ID ends with', dataIndex: 'memberIdEnding' }, { title: 'Last name contains', dataIndex: 'lastNameContains' }]} />

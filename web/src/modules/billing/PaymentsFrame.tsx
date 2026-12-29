@@ -1,10 +1,43 @@
 // Billing › Payments: one page for the money that came in. Follows the payment posting area of a billing system: remittances, batches, deposits,
 // unapplied money, posted payments and overpayments are views of one page, under one head (`Views.tsx`).
-import type { ReactNode } from 'react';
-import { Navigate, useLocation } from 'react-router';
-import { useViews, viewPath, ViewsFrame, type ViewDef } from '../../platform/Views';
+// Billing stands on the quiet ground of Home and Tasks: the views are the title, the states of a view stand on one tray with their count and their money, and the list lies on one white sheet.
+// Layout after Stripe's invoices (a state is a tile with its count, and choosing it filters the list), Midday's (the money of each state in the same tile) and Airwallex's (filters inside the sheet of the list).
+import { Dropdown } from 'antd';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Navigate, useLocation, useSearchParams } from 'react-router';
+import { formatMoney, formatNumber } from '../../lib/format';
+import { PartsFrame } from '../../platform/PartsFrame';
+import { States as Pills, useLeave, useViews, viewPath, type ViewDef } from '../../platform/Views';
+import { Icon } from '../../ui/Icon';
 
-export { States } from '../../platform/Views';
+/** Where the states of a view are drawn: between the title and the sheet, whichever part of the page names them. */
+const TraySlot = createContext<HTMLElement | null>(null);
+interface State<V extends string> { value: V; label: string; count?: number; late?: boolean; /** The money behind the count. Null for whoever may not see amounts. */ sum?: number | null }
+/** The states of a view. With money they are tiles on one tray, without it the pills that every page has. */
+export function States<V extends string>({ options, value, onChange, go }: { options: Array<State<V> | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void }) {
+  const slot = useContext(TraySlot); const [, setParams] = useSearchParams(); const shown = options.filter((o): o is State<V> => Boolean(o));
+  // On a phone the tray is wider than the screen: it opens with the chosen state in sight, also after the figures arrive.
+  const tray = useRef<HTMLDivElement>(null); const sizes = shown.map((o) => o.count).join();
+  useEffect(() => { const box = tray.current; const on = box?.querySelector<HTMLElement>('[aria-checked="true"], .is-on'); if (box && on && (on.offsetLeft + on.offsetWidth > box.clientWidth + box.scrollLeft || on.offsetLeft < box.scrollLeft)) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes, slot]);
+  const leave = useLeave(); const pick = (v: V) => leave(() => { if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); });
+  // Every tile holds a figure. The states without one stand together behind the last tile, which names the chosen one.
+  const tiles = shown.filter((o) => o.count !== undefined); const quiet = shown.filter((o) => o.count === undefined); const chosen = quiet.find((o) => o.value === value);
+  const drawn = shown.some((o) => o.sum !== undefined)
+    ? <div className="bl-tray" ref={tray}><div role="radiogroup" aria-label="Show">{tiles.map((o) => (
+      <button key={o.value} type="button" role="radio" aria-checked={o.value === value} className={[!o.count && 'is-none', o.late && o.count && 'is-late'].filter(Boolean).join(' ') || undefined} onClick={() => pick(o.value)}>
+        <span>{o.label}</span><b>{formatNumber(o.count!)}</b>{o.sum !== undefined && o.sum !== null && o.count !== 0 && <small>{formatMoney(o.sum)}</small>}
+      </button>))}</div>
+      {quiet.length > 0 && <Dropdown trigger={['click']} menu={{ selectedKeys: chosen ? [chosen.value] : [], items: quiet.map((o) => ({ key: o.value, label: o.label, onClick: () => pick(o.value) })) }}><button type="button" className={chosen ? 'bl-tray-more is-on' : 'bl-tray-more'}><span>{chosen?.label ?? 'More'}</span><Icon name="down" size={12} /></button></Dropdown>}</div>
+    : <Pills<V> options={options} value={value} go={go} onChange={onChange} />;
+  return slot ? createPortal(drawn, slot) : drawn;
+}
+
+/** Billing's pages: the shared frame of views and a sheet, with the tray of the states between them. */
+export function BillFrame<K extends string>(props: Omit<Parameters<typeof PartsFrame<K>>[0], 'between'>) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return <TraySlot.Provider value={slot}><PartsFrame {...props} className="bl-ground" between={<div ref={setSlot} className="pg-slot" />} /></TraySlot.Provider>;
+}
 export type PaymentsView = 'remittances' | 'batches' | 'deposits' | 'unapplied' | 'posted' | 'overpayments' | 'rules';
 export const PAYMENT_VIEWS: Array<ViewDef<PaymentsView>> = [
   { key: 'remittances', label: 'Remittances', may: 'remittance.view' }, { key: 'batches', label: 'Batches', may: 'payment_batch.view' }, { key: 'deposits', label: 'Bank deposits', may: 'bank_deposit.view' },
@@ -15,22 +48,22 @@ export const PAYMENT_VIEWS: Array<ViewDef<PaymentsView>> = [
 export const payments = (view: PaymentsView, query = '') => viewPath('/billing/remittances', 'remittances', view, query);
 export const usePaymentsView = () => useViews(PAYMENT_VIEWS);
 /** Who may open only the posting rules sees the page under their name, as on its old page. */
-export function PaymentsFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { const { mine } = usePaymentsView(); return <ViewsFrame title={mine.length === 1 && mine[0]!.key === 'rules' ? 'Posting rules' : 'Payments'} views={PAYMENT_VIEWS} {...props} />; }
+export function PaymentsFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { const { mine } = usePaymentsView(); return <BillFrame title={mine.length === 1 && mine[0]!.key === 'rules' ? 'Posting rules' : 'Payments'} views={PAYMENT_VIEWS} {...props} />; }
 
 export type ClaimsView = 'claims' | 'batches' | 'files';
 export const CLAIM_VIEWS: Array<ViewDef<ClaimsView>> = [{ key: 'claims', label: 'Claims', may: 'claim.view' }, { key: 'batches', label: 'Batches', may: 'claim.view' }, { key: 'files', label: 'Payer files', may: 'claim.view&feature.agency_pages', off: '/billing/files' }];
 export const claimsView = (view: ClaimsView, query = '') => viewPath('/billing/claims', 'claims', view, query);
-export function ClaimsFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <ViewsFrame title="Claims" views={CLAIM_VIEWS} {...props} />; }
+export function ClaimsFrame(props: { notice?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <BillFrame title="Claims" views={CLAIM_VIEWS} {...props} />; }
 
 export type ChargesView = 'charges' | 'overlaps';
 export const CHARGE_VIEWS: Array<ViewDef<ChargesView>> = [{ key: 'charges', label: 'Charges', may: 'service_line.view' }, { key: 'overlaps', label: 'Program overlaps', may: 'service_line.view' }];
 export const chargesView = (view: ChargesView, query = '') => viewPath('/billing/charges', 'charges', view, query);
-export function ChargesFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <ViewsFrame title="Charges" views={CHARGE_VIEWS} {...props} />; }
+export function ChargesFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <BillFrame title="Charges" views={CHARGE_VIEWS} {...props} />; }
 
 export type HomeView = 'home' | 'balances' | 'close';
 export const HOME_VIEWS: Array<ViewDef<HomeView>> = [{ key: 'home', label: 'Overview', may: ['claim.view', 'service_line.view', 'reports.view'] }, { key: 'balances', label: 'Open balances', may: ['service_line.view', 'billing.request_write_off', 'billing.write_off'] }, { key: 'close', label: 'Month close', may: 'reports.view' }];
 export const homeView = (view: HomeView, query = '') => viewPath('/billing', 'home', view, query);
-export function HomeFrame(props: { status?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <ViewsFrame title="Billing" views={HOME_VIEWS} {...props} />; }
+export function HomeFrame(props: { bare?: boolean; status?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <BillFrame title="Billing" views={HOME_VIEWS} {...props} />; }
 
 /** The old address of a page that is a view now, with what it was asked for. */
 export function ToPayments({ view }: { view: PaymentsView }) { const { search } = useLocation(); return <Navigate replace to={payments(view, search.slice(1))} />; }

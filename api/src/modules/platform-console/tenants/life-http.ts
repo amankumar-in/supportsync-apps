@@ -10,6 +10,7 @@ import { changeClosing, closingOf, confirmExport, cutConnections, finishClosing,
 import { askDeletion, certificateBlocks, certificatePdf, certificateText, confirmProvider, decideDeletion, deletionBlocks, deletionOf, endHold, getDeletion, lastBackupTimes, listDeletions, recordBackups, recordSent, resumeDeletion, runDeletion, signCertificate } from './deletion.js';
 import { askRecovery, decideRecovery, recoveryOf, saveContacts } from './admin-recovery.js';
 import { setNightlyReset } from './copies.js';
+import { inBackground } from '../../../lib/jobs.js';
 
 type P = { Params: Record<string, string> }; const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'); const reason = z.string().trim().min(3, 'Reason is required.').max(1000);
 export async function lifeRoutes(app: FastifyInstance) {
@@ -35,7 +36,7 @@ export async function lifeRoutes(app: FastifyInstance) {
   // Deleted agencies. They have no page of their own any more, so these addresses name the deletion.
   const one = async (request: FastifyRequest<P>, confirm = false): Promise<{ o: Operator; id: string }> => { const o = await requireOperator(request, 'tenants.manage'); const id = z.uuid().parse(request.params.id); assertAgencyScope(o, (await getDeletion(id)).agency_id); if (confirm) await requireConfirmed(request, o); return { o, id }; };
   // A large agency takes minutes: the answer does not wait, and the console's timer goes on where a restart stopped it.
-  const work = (id: string) => { void across('jobs', () => runDeletion(id)).catch((error: unknown) => app.log.error(error, 'Deleting an agency failed')); };
+  const work = (id: string) => inBackground(across('jobs', () => runDeletion(id)).catch((error: unknown) => app.log.error(error, 'Deleting an agency failed')));
   app.get('/api/console/deletions', async (request) => { const o = await requireOperator(request, 'tenants.manage'); return { deletions: (await listDeletions()).filter((d) => !o.scopeAgencyId || d.agency_id === o.scopeAgencyId) }; });
   app.get<P>('/api/console/deletions/:id', async (request) => { const { o, id } = await one(request); const d = await getDeletion(id); const blocks = certificateBlocks(d); return { deletion: d, mine: d.asked_by === o.user.id, me: o.user.name, blocks, backup_times: await lastBackupTimes(), draft: d.state === 'deleted' && !blocks.length ? certificateText(d, { name: o.user.name, title: '', at: now() }) : null }; });
   app.post<P>('/api/console/deletions/:id/decide', async (request) => { const { o, id } = await one(request, true); const i = z.object({ approve: z.boolean(), name: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body); await decideDeletion(o, id, i); if (i.approve) work(id); return { ok: true }; });

@@ -1,86 +1,8 @@
 {
- "src/modules/calendar/SettingsPage.tsx": {
-  "color": 2
- },
- "src/modules/calendar/_parts/settings.css": {
-  "size": 4,
-  "corner": 1,
-  "space": 18,
-  "width": 4,
-  "columns": 4,
-  "screen": 4,
-  "part": 3,
-  "capitals": 3
- },
- "src/modules/calendar/dyncss.ts": {
-  "color": 77
- },
  "src/modules/clinical/_styles/builder.css": {
   "weight": 3,
   "columns": 7,
   "part": 2
- },
- "src/modules/clinical/_styles/careplan.css": {
-  "size": 1,
-  "weight": 4,
-  "space": 26,
-  "width": 1,
-  "columns": 4,
-  "screen": 1,
-  "card": 1
- },
- "src/modules/clinical/_styles/chart.css": {
-  "space": 2,
-  "columns": 3,
-  "screen": 1
- },
- "src/modules/clinical/_styles/consents.css": {
-  "weight": 4,
-  "corner": 1,
-  "space": 25,
-  "width": 1,
-  "columns": 5,
-  "screen": 2,
-  "part": 3,
-  "card": 2
- },
- "src/modules/clinical/_styles/forms-chart.css": {
-  "size": 5,
-  "weight": 5,
-  "corner": 1,
-  "space": 34,
-  "shadow": 1,
-  "width": 3,
-  "columns": 7,
-  "screen": 1,
-  "part": 3
- },
- "src/modules/clinical/_styles/forms.css": {
-  "weight": 3,
-  "columns": 5,
-  "part": 1
- },
- "src/modules/clinical/_styles/notes.css": {
-  "weight": 1,
-  "space": 8,
-  "width": 1,
-  "columns": 2,
-  "screen": 2
- },
- "src/modules/clinical/_styles/supervision.css": {
-  "weight": 4,
-  "space": 32,
-  "width": 3,
-  "columns": 6,
-  "screen": 1,
-  "part": 3,
-  "card": 1
- },
- "src/modules/documents/sign/SignaturePad.tsx": {
-  "color": 1
- },
- "src/modules/reports/RequiredOne.tsx": {
-  "color": 1
  },
  "src/modules/visits/Whiteboard.tsx": {
   "color": 7
@@ -88,24 +10,6 @@
  "src/styles/ai.css": {
   "space": 7,
   "screen": 1
- },
- "src/styles/app.css": {
-  "size": 3,
-  "weight": 2,
-  "corner": 1,
-  "space": 23,
-  "shadow": 2,
-  "motion": 2,
-  "width": 1,
-  "columns": 9,
-  "screen": 5,
-  "part": 9,
-  "card": 1
- },
- "src/styles/assessment.css": {
-  "weight": 6,
-  "columns": 5,
-  "part": 3
  },
  "src/styles/assistant.css": {
   "corner": 1,
@@ -115,42 +19,6 @@
   "part": 5,
   "card": 1
  },
- "src/styles/benefits.css": {
-  "columns": 2
- },
- "src/styles/billing.css": {
-  "size": 7,
-  "family": 3,
-  "space": 16,
-  "width": 1,
-  "columns": 20,
-  "screen": 11,
-  "part": 4
- },
- "src/styles/calendar-public.css": {
-  "size": 8,
-  "space": 10,
-  "shadow": 1,
-  "width": 5,
-  "columns": 1,
-  "screen": 3,
-  "part": 9,
-  "card": 2
- },
- "src/styles/calendar.css": {
-  "size": 33,
-  "family": 1,
-  "corner": 6,
-  "space": 91,
-  "shadow": 19,
-  "motion": 1,
-  "width": 8,
-  "columns": 37,
-  "screen": 14,
-  "part": 25,
-  "card": 1,
-  "capitals": 1
- },
  "src/styles/cards.css": {
   "space": 2,
   "shadow": 1,
@@ -158,58 +26,10 @@
   "columns": 2,
   "screen": 1
  },
- "src/styles/careplan.css": {
-  "weight": 25,
-  "corner": 3,
-  "space": 3,
-  "shadow": 1,
-  "columns": 25,
-  "screen": 1,
-  "part": 3
- },
- "src/styles/chart.css": {
-  "corner": 3,
-  "space": 2
- },
- "src/styles/clinical.css": {
-  "size": 6,
-  "weight": 6,
-  "space": 11,
-  "shadow": 2,
-  "columns": 4,
-  "screen": 2,
-  "part": 12,
-  "card": 2
- },
- "src/styles/compliance.css": {
-  "space": 1,
-  "columns": 3,
-  "screen": 5,
-  "part": 3
- },
- "src/styles/consents.css": {
-  "size": 1,
-  "space": 23,
-  "width": 1,
-  "columns": 6,
-  "screen": 2,
-  "part": 2
- },
  "src/styles/console.css": {
   "width": 1,
   "columns": 2,
   "screen": 1
- },
- "src/styles/county.css": {
-  "space": 3,
-  "columns": 1,
-  "screen": 1
- },
- "src/styles/crm.css": {
-  "weight": 1,
-  "space": 2,
-  "columns": 4,
-  "part": 2
  },
  "src/styles/day.css": {
   "columns": 2
@@ -233,54 +53,6 @@
   "screen": 2,
   "part": 2
  },
- "src/styles/directory.css": {
-  "columns": 5,
-  "screen": 2
- },
- "src/styles/document.css": {
-  "space": 3,
-  "shadow": 4,
-  "columns": 2,
-  "part": 2
- },
- "src/styles/documents-files.css": {
-  "size": 4,
-  "space": 33,
-  "width": 3,
-  "columns": 8,
-  "screen": 2,
-  "part": 3,
-  "card": 1
- },
- "src/styles/documents-merge.css": {
-  "space": 4,
-  "shadow": 2
- },
- "src/styles/documents-sign.css": {
-  "size": 9,
-  "family": 5,
-  "corner": 1,
-  "space": 16,
-  "shadow": 2,
-  "width": 4,
-  "columns": 4,
-  "screen": 1,
-  "part": 20,
-  "card": 1
- },
- "src/styles/documents.css": {
-  "size": 1,
-  "space": 1
- },
- "src/styles/eligibility.css": {
-  "size": 7,
-  "family": 2,
-  "weight": 1,
-  "space": 2,
-  "columns": 2,
-  "screen": 3,
-  "part": 3
- },
  "src/styles/export.css": {
   "space": 1,
   "screen": 1
@@ -292,30 +64,11 @@
  "src/styles/foster.css": {
   "space": 1
  },
- "src/styles/frame.css": {
-  "size": 1,
-  "weight": 2,
-  "corner": 2,
-  "space": 16,
-  "motion": 1,
-  "screen": 4,
-  "name": 7,
-  "part": 22,
-  "card": 1
- },
  "src/styles/guidance.css": {
   "corner": 1,
   "space": 7,
   "width": 1,
   "screen": 1
- },
- "src/styles/health-exchange.css": {
-  "size": 4,
-  "space": 3,
-  "width": 2,
-  "columns": 1,
-  "screen": 1,
-  "card": 2
  },
  "src/styles/health-record.css": {
   "weight": 2,
@@ -327,53 +80,17 @@
   "screen": 1,
   "part": 1
  },
- "src/styles/home.css": {
-  "weight": 5,
-  "space": 3,
-  "columns": 25,
-  "screen": 6,
-  "name": 23,
-  "part": 1,
-  "card": 3
- },
- "src/styles/immunizations.css": {
-  "space": 1,
-  "columns": 2,
-  "screen": 2
- },
  "src/styles/imports.css": {
   "width": 1,
   "columns": 2,
   "screen": 1,
   "part": 3
  },
- "src/styles/intake.css": {
-  "size": 1,
-  "space": 16,
-  "columns": 2,
-  "screen": 3,
-  "part": 2
- },
  "src/styles/integrations.css": {
   "screen": 1
  },
- "src/styles/interview.css": {
-  "weight": 21,
-  "space": 8,
-  "layer": 2,
-  "columns": 23,
-  "screen": 3,
-  "name": 2,
-  "part": 9,
-  "card": 2
- },
  "src/styles/lock.css": {
   "weight": 1
- },
- "src/styles/meds.css": {
-  "space": 2,
-  "columns": 6,
-  "part": 1
  },
  "src/styles/members.css": {
   "weight": 3,
@@ -384,32 +101,8 @@
   "screen": 1,
   "card": 1
  },
- "src/styles/messaging.css": {
-  "size": 3,
-  "family": 2,
-  "weight": 6,
-  "corner": 2,
-  "space": 58,
-  "width": 1,
-  "columns": 14,
-  "screen": 3,
-  "part": 17
- },
  "src/styles/nav.css": {
   "space": 2
- },
- "src/styles/note.css": {
-  "weight": 12,
-  "corner": 2,
-  "space": 2,
-  "shadow": 1,
-  "layer": 2,
-  "columns": 10,
-  "part": 7
- },
- "src/styles/notes.css": {
-  "weight": 1,
-  "columns": 1
  },
  "src/styles/offline.css": {
   "weight": 1,
@@ -423,33 +116,10 @@
   "screen": 1,
   "part": 1
  },
- "src/styles/partners.css": {
-  "columns": 1
- },
- "src/styles/planforms.css": {
-  "size": 3,
-  "corner": 2,
-  "space": 2,
-  "shadow": 3,
-  "columns": 1,
-  "part": 2
- },
  "src/styles/portal-staff.css": {
   "space": 4,
   "columns": 1,
   "screen": 2
- },
- "src/styles/portal.css": {
-  "weight": 53,
-  "corner": 6,
-  "space": 62,
-  "shadow": 3,
-  "layer": 2,
-  "width": 2,
-  "columns": 36,
-  "screen": 15,
-  "part": 33,
-  "card": 6
  },
  "src/styles/presence.css": {
   "shadow": 1
@@ -457,39 +127,9 @@
  "src/styles/programs.css": {
   "part": 1
  },
- "src/styles/quality.css": {
-  "size": 1,
-  "space": 2,
-  "columns": 2,
-  "screen": 1
- },
  "src/styles/record.css": {
   "space": 1,
   "part": 3
- },
- "src/styles/referrals.css": {
-  "columns": 1,
-  "card": 1
- },
- "src/styles/reports.css": {
-  "size": 3,
-  "weight": 2,
-  "corner": 4,
-  "space": 6,
-  "shadow": 1,
-  "columns": 6,
-  "screen": 4,
-  "part": 5,
-  "card": 1
- },
- "src/styles/required.css": {
-  "size": 1,
-  "space": 2,
-  "part": 1
- },
- "src/styles/rx.css": {
-  "space": 1,
-  "columns": 1
  },
  "src/styles/security.css": {
   "space": 3,
@@ -503,46 +143,12 @@
   "screen": 2,
   "part": 6
  },
- "src/styles/slot-picker.css": {
-  "size": 9,
-  "space": 6,
-  "width": 3,
-  "columns": 2,
-  "part": 1
- },
- "src/styles/supervision.css": {
-  "space": 2,
-  "columns": 2,
-  "screen": 1,
-  "part": 3
- },
  "src/styles/support-now.css": {
-  "part": 1
- },
- "src/styles/tasks.css": {
-  "width": 2,
-  "columns": 18,
-  "screen": 10,
-  "part": 13,
-  "card": 1,
-  "capitals": 1
- },
- "src/styles/time.css": {
-  "screen": 2,
   "part": 1
  },
  "src/styles/visit.css": {
   "space": 1,
   "columns": 1
- },
- "src/styles/visits.css": {
-  "color": 9,
-  "shadow": 1,
-  "columns": 10,
-  "screen": 4,
-  "name": 1,
-  "part": 3,
-  "card": 1
  },
  "src/styles/why.css": {
   "part": 1
@@ -554,13 +160,6 @@
   "columns": 1,
   "screen": 3,
   "card": 1
- },
- "src/styles/workforce.css": {
-  "space": 3,
-  "width": 1,
-  "columns": 2,
-  "screen": 4,
-  "part": 1
  },
  "src/styles/writing.css": {
   "part": 3

@@ -23,6 +23,6 @@ export async function warnOfEnds(): Promise<void> {
 let started = false;
 export function startDeveloperJobs(log: { error: (o: object, m: string) => void }): void {
   if (started) return; started = true;
-  const repeat = (ms: number, what: string, run: () => Promise<unknown>) => { let busy = false; every(() => { if (busy) return; busy = true; run().catch((e: Error) => log.error({ error: e.message }, `${what} failed`)).finally(() => { busy = false; }); }, ms); };
+  const repeat = (ms: number, what: string, run: () => Promise<unknown>) => { let busy = false; every(() => { if (busy) return Promise.resolve(); busy = true; return run().catch((e: Error) => log.error({ error: e.message }, `${what} failed`)).finally(() => { busy = false; }); }, ms); };
   repeat(5000, 'Sending webhooks', sendDue); repeat(5000, 'Load jobs of the API', runJobs); repeat(3_600_000, 'Upkeep of the API', async () => { await tidy(); await warnOfEnds(); });
 }

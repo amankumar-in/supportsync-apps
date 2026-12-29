@@ -1,16 +1,19 @@
 // Working hours and time off. Weekly hours (several blocks a day), schedules that start or end on a
 // date, single days that differ, daily and weekly limits, and time off. People who manage others can
 // edit anyone's hours and apply a saved template to several people at once.
-import { CalendarOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Input, InputNumber, List, Modal, Popconfirm, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Collapse, Empty, Input, InputNumber, List, Modal, Popconfirm, Space, Tag, Typography } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { cal, errorText, useCalContext } from './api';
 import { CalHost, useCalHost } from './host';
-import { BlocksEditor, CalPage, DayPicker, HoursEditor, hoursProblem, StaffSelect, ZoneSelect } from './shared';
+import { MoreActions } from '../../ui/Page';
+import { NewButton } from '../../ui/ListBar';
+import { Icon } from '../../ui/Icon';
+import { BlocksEditor, CalList, DayPicker, HoursEditor, hoursProblem, StaffSelect, ZoneSelect } from './shared';
 import { hoursSummary, blocksText, Loading, Failed } from './settings/common';
 import { addDays, longDate, today as todayIn, whenText, instantAt, type Day } from './time';
 import { HoursTemplates } from './HoursTemplates';
@@ -32,7 +35,6 @@ function Availability() {
   const [params, setParams] = useSearchParams();
   const manager = Boolean(boot?.me.can_manage_others || boot?.permissions.staff_availability.edit && boot?.me.is_scheduler);
   const staffId = (manager && params.get('staff')) || boot?.me.id || '';
-  const person = boot?.staff.find((s) => s.id === staffId);
   const data = useQuery({ queryKey: ['cal', 'availability', staffId], queryFn: () => cal<AvailabilityResult>(`/api/calendar/availability?staff_id=${staffId}`), enabled: Boolean(staffId) });
   const timeOff = useQuery({
     queryKey: ['cal', 'events', 'time-off', staffId],
@@ -48,13 +50,14 @@ function Availability() {
 
   const schedules = (data.data?.schedules ?? []).slice().sort((a, b) => (b.effective_from ?? '').localeCompare(a.effective_from ?? ''));
   return (
-    <CalPage
-      title="Working hours and time off" subtitle={person ? (staffId === boot?.me.id ? 'Your hours' : `${person.name}'s hours`) : undefined}
-      extra={<>
-        {manager && <StaffSelect value={staffId} onChange={(v: never) => { const p = new URLSearchParams(params); p.set('staff', v); setParams(p, { replace: true }); }} allowClear={false} className="calf-staff-select" />}
-        {manager && <Button icon={<CopyOutlined />} onClick={() => setTemplateOpen(true)}>Templates</Button>}
-        <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'out_of_office', all_day: true, staff_id: staffId, start_date: todayIn(tz), end_date: todayIn(tz), start_at: instantAt(todayIn(tz), 0, tz).toISOString(), end_at: instantAt(addDays(todayIn(tz), 1), 0, tz).toISOString() })}>Add time off</Button>
-      </>}
+    <CalList
+      title="Working hours and time off"
+      actions={<NewButton words="Add time off" onClick={() => host.newEntry({ kind: 'out_of_office', all_day: true, staff_id: staffId, start_date: todayIn(tz), end_date: todayIn(tz), start_at: instantAt(todayIn(tz), 0, tz).toISOString(), end_at: instantAt(addDays(todayIn(tz), 1), 0, tz).toISOString() })} />}
+      tools={manager ? <>
+        <span className="ss-toolbar-spacer" />
+        <StaffSelect value={staffId} onChange={(v: never) => { const p = new URLSearchParams(params); p.set('staff', v); setParams(p, { replace: true }); }} allowClear={false} className="calf-staff-select" />
+        <MoreActions items={[{ key: 'templates', label: 'Templates', icon: <Icon name="copy" />, onClick: () => setTemplateOpen(true) }]} />
+      </> : null}
     >
       <div className="cals-content cals-content-wide">
         {data.isPending ? <Loading /> : data.error ? <Failed error={data.error} retry={() => void data.refetch()} /> : (
@@ -79,7 +82,7 @@ function Availability() {
         )}
       </div>
       {templateOpen && <HoursTemplates templates={data.data?.templates ?? []} onClose={() => setTemplateOpen(false)} onChanged={() => void data.refetch()} />}
-    </CalPage>
+    </CalList>
   );
 }
 
@@ -94,17 +97,17 @@ function ScheduleCard({ schedule, format, weekStart, onSave, onDelete }: { sched
       title={<Input variant="borderless" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={80} aria-label="Schedule name" className="cals-schedule-name" />}
       extra={<Space>
         <Typography.Text type="secondary" className="cals-hours-summary">{hoursSummary(schedule.hours, format)}</Typography.Text>
-        <Popconfirm title="Remove this schedule?" okText="Remove" okButtonProps={{ danger: true }} onConfirm={onDelete}><Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove schedule" /></Popconfirm>
+        <Popconfirm title="Remove this schedule?" okText="Remove" okButtonProps={{ danger: true }} onConfirm={onDelete}><Button type="text" icon={<DeleteOutlined />} aria-label="Remove schedule" /></Popconfirm>
       </Space>}
     >
-      <div className="cals-schedule-fields">
+      <HoursEditor value={draft.hours} onChange={(hours) => setDraft({ ...draft, hours })} format={format} weekStart={weekStart} extra={(block, change) => <BlockLimits block={block} onChange={change} />} />
+      <Collapse ghost className="ss-gap-top" items={[{ key: 'more', label: 'Dates, time zone and limits', forceRender: true, children: <div className="cals-schedule-fields">
         <label className="cals-field"><span className="cals-small">Starts</span><DayPicker ariaLabel="Starts" allowClear placeholder="In effect now" value={draft.effective_from} onChange={(d) => setDraft({ ...draft, effective_from: d })} /></label>
         <label className="cals-field"><span className="cals-small">Ends</span><DayPicker ariaLabel="Ends" allowClear placeholder="No end" value={draft.effective_to} min={draft.effective_from ?? undefined} onChange={(d) => setDraft({ ...draft, effective_to: d })} /></label>
         <label className="cals-field"><span className="cals-small">Time zone</span><ZoneSelect allowClear placeholder="Agency default" value={draft.time_zone} onChange={(z) => setDraft({ ...draft, time_zone: z })} /></label>
         <label className="cals-field"><span className="cals-small">Maximum per day</span><InputNumber min={1} max={50} value={draft.max_per_day ?? undefined} onChange={(n) => setDraft({ ...draft, max_per_day: n ?? null })} placeholder="No limit" /></label>
         <label className="cals-field"><span className="cals-small">Maximum per week</span><InputNumber min={1} max={200} value={draft.max_per_week ?? undefined} onChange={(n) => setDraft({ ...draft, max_per_week: n ?? null })} placeholder="No limit" /></label>
-      </div>
-      <HoursEditor value={draft.hours} onChange={(hours) => setDraft({ ...draft, hours })} format={format} weekStart={weekStart} extra={(block, change) => <BlockLimits block={block} onChange={change} />} />
+      </div> }]} />
       <div className="cals-schedule-foot">
         {problem && <Typography.Text type="danger">{problem}</Typography.Text>}
         <span className="ss-toolbar-spacer" />

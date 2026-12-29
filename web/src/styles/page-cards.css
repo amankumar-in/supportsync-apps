@@ -28,14 +28,39 @@
 .pg-cards .pg-section { margin: 0; }
 .pg-cards .pg-facts > div { padding-block: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .pg-cards .pg-facts > div:first-child { border-top: 0; }
-.pg-cards .pg-side .pg-facts dd { font-weight: var(--ss-weight-strong); text-align: end; }
+/* A value that is changed in place reads from the left like any other box. */
+.pg-cards .pg-side .pg-facts dd:has(.ant-select, .ant-picker) { font-weight: var(--ss-weight-plain); text-align: start; }
+.pg-cards .pg-side .pg-facts dd:not(:has(.ant-select, .ant-picker)) { font-weight: var(--ss-weight-strong); text-align: end; }
 /* A page of one table or one record on the same ground (ui/Page.tsx, sheet): its columns are the cards, and what a table can show stands over it as pills. */
 .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)) { box-sizing: border-box; padding: var(--ss-20) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+/* A record of sections where each one is a card (ui/Page.tsx, parts). What the page is about in money stands above them in large figures (ui/Page.tsx, Sums). */
+.pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .pg-sheet, .ant-table-wrapper), .pg-pair > .pg-sheet, .pg-cards.is-parts .pg-main > :is(.pg-section, .pg-sheet, .pg-sums, .ant-tabs, .pg-fold, .pg-folds, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { box-sizing: border-box; min-width: 0; margin: 0; padding: var(--ss-16) var(--cd-pad) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums, .ant-table-wrapper) { margin-bottom: var(--ss-16); }
+.pg-cards.is-parts > .pg-section:last-child { margin-bottom: 0; }
+.pg-cards.is-parts > .cd-band { margin-bottom: var(--ss-16); }
+.pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-16); }
+.pg-cards.is-parts :is(.pg-section, .pg-block) > header { border-bottom: 0; }
+.pg-cards.is-parts > .pg-notice > :is(.pg-notice-more, .pg-notice-details) { margin-inline-start: calc(var(--ss-face) + var(--ss-16)); }
+.pg-cards.is-parts > .pg-stages { padding: var(--ss-24) var(--cd-pad); }
+.pg-sums { padding: var(--ss-20) var(--cd-pad) var(--ss-24); }
+.pg-sums > dl { display: flex; flex-wrap: wrap; gap: var(--ss-16) var(--ss-48); margin: 0; }
+.pg-sums dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pg-sums dd { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-greeting); line-height: var(--ss-line-greeting); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); font-variant-numeric: tabular-nums; }
+.pg-sums dd * { font: inherit; } .pg-sums .is-bad dd { color: var(--ss-bad); }
+.ant-drawer-body .pg-sums { padding: 0 0 var(--ss-24); }
+.pg-sums > dl + * { margin: var(--ss-24) 0 0; }
+/* The states of a list are the head of its sheet on a computer, as plain words with a line under the open one (after Stripe's invoices and Mercury's transactions): under the views on their tray no second kind of pill. Over parts of a page they stand on the ground with the same line. */
+@media (min-width: 601px) {
+  :root:root :is(.pg-cards.is-parts > .ss-states, .pg-cards.is-parts > .pg-slot > .ss-states:only-child) { border-bottom: 1px solid var(--ss-line); }
+  .pg-cards.is-parts :is(.ss-states:not(.pg-slot > *), .pg-slot:has(> .ss-states:only-child)):has(+ :is(.pg-sheet, .ant-table-wrapper)) { position: relative; box-sizing: border-box; margin: 0 !important; padding: var(--ss-8) var(--cd-pad) 0; border-radius: var(--ss-radius-card) var(--ss-radius-card) 0 0; border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-raised); }
+  .pg-cards.is-parts .pg-slot:has(> .ss-states:only-child):has(+ :is(.pg-sheet, .ant-table-wrapper)) > .ss-states.ss-states.ss-states { margin: 0; border-bottom: 0; }
+  .pg-cards.is-parts :is(.ss-states, .pg-slot:has(> .ss-states:only-child)) + :is(.pg-sheet, .ant-table-wrapper) { border-start-start-radius: 0; border-start-end-radius: 0; }
+}
 :root:root .pg-cards .ss-states { gap: var(--ss-8); margin-bottom: var(--ss-16); }
 :root:root .pg-cards .ss-list-toolbar > .ss-states { margin-bottom: var(--ss-8); }
 :root:root .pg-cards .ss-states > .ant-radio-button-wrapper::before { content: none; }
 /* A choice of two or three about the whole list is one control: a track with the chosen word on it, never a second row of pills. */
-:root:root :is(.pg-cards, .ss-drop) .pg-choose.ss-states { display: inline-flex; gap: var(--ss-2); margin: 0; padding: var(--ss-2); border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
+:root:root :is(.pg-cards, .ss-drop, .ss-form-drawer) .pg-choose.ss-states { display: inline-flex; gap: var(--ss-2); margin: 0; padding: var(--ss-2); border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
 .pg-cards .ss-view-tabs { margin-bottom: var(--ss-8); }
 /* A name is ink in every list of people; the row says that it opens. */
 .pg-cards .lk-words > strong a:not(:hover) { color: var(--ss-ink); }
@@ -44,7 +69,9 @@
 .pg-cards .pg-notice { margin: 0; padding: var(--ss-12) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-warn-bg); }
 .pg-cards .pg-panel-body > .pg-notice:not(:last-child) { margin-bottom: var(--ss-12); }
 .pg-cards .pg-notice.is-bad { background: var(--ss-bad-bg); }
-.pg-cards .pg-notice.is-info { background: var(--ss-info-bg); }
+/* Lines that open inside a card are its lines: no gap over them and no line at its end. */
+.pg-cards .pg-panel-body > .pg-folds { margin-top: 0; border-top: 0; } .pg-cards .pg-panel-body > .pg-folds > .pg-fold:last-child { border-bottom: 0; }
+.pg-cards .pg-notice.is-info { background: var(--ss-surface-raised); }
 
 /* What to do now on a quiet page (a member, a record that draws its own first line): a gray block on a computer and a white card on a phone, a small line, the title, one gray line, one button. */
 .cd-now { display: flex; align-items: center; gap: var(--ss-16) var(--ss-24); min-width: 0; padding: var(--ss-16) var(--ss-20) var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-surface-sunken); color: var(--ss-ink); }
@@ -81,12 +108,12 @@
 :is(.cd-rows, .cd-path) > li { display: flex; align-items: center; min-width: 0; margin-inline: calc(var(--ss-12) * -1); border-radius: var(--ss-radius); }
 :is(.cd-rows, .cd-path) > li + li { position: relative; }
 :is(.cd-rows, .cd-path) > li + li::before { content: ''; position: absolute; inset: 0 var(--ss-12) auto; border-top: 1px solid var(--ss-line); }
-:is(.cd-rows, .cd-path) > li:is(.is-next, .is-now)::before, :is(.cd-rows, .cd-path) > li:is(.is-next, .is-now) + li::before { border-color: transparent; }
+.cd-rows > li.is-next::before, .cd-rows > li.is-next + li::before { border-color: transparent; }
 .cd-row { flex: 1; display: flex; align-items: center; gap: var(--ss-12); min-width: 0; min-height: var(--ss-row-two); box-sizing: border-box; padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; text-align: start; }
 a.cd-row, button.cd-row { cursor: pointer; }
 a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--ss-ink); text-decoration: none; }
-:is(.cd-rows, .cd-path) > li:is(.is-next, .is-now) { background: var(--ss-coral-tint); }
-:is(.cd-rows, .cd-path) > li:is(.is-next, .is-now) > .cd-row:hover { background: var(--ss-coral-soft); }
+.cd-rows > li.is-next { background: var(--ss-coral-tint); }
+.cd-rows > li.is-next > .cd-row:hover { background: var(--ss-coral-soft); }
 .cd-row-words { flex: 1; display: grid; gap: var(--ss-2); min-width: 0; }
 .cd-row-words > b { font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
 .cd-row-words > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; overflow-wrap: anywhere; }
@@ -97,7 +124,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 
 .cd-step-mark { flex: none; display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); box-sizing: border-box; border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-strong); font-variant-numeric: tabular-nums; }
 .is-done > .cd-row > .cd-step-mark { border-color: transparent; background: var(--ss-good-bg); color: var(--ss-good); }
-.is-now > .cd-row > .cd-step-mark { border-color: transparent; background: var(--ss-coral-fill); color: var(--ss-hero-ink); }
+.is-now > .cd-row > .cd-step-mark { border-color: var(--ss-ink); color: var(--ss-ink); }
 
 .cd-leaf { flex: none; display: grid; justify-items: center; align-content: center; width: var(--ss-48); height: var(--ss-48); border-radius: var(--ss-radius); background: var(--ss-coral-tint); color: var(--ss-coral-text); line-height: 1.1; }
 .cd-leaf.is-past { background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
@@ -114,8 +141,12 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-band-do { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .cd-band .cd-band-do > a { text-decoration: none; }
 .cd-band :is(a, button):focus-visible { outline: 2px solid var(--ss-hero-ink); outline-offset: 2px; }
-.cd-band.is-calm { background: var(--ss-coral-tint); color: var(--ss-ink); }
-.cd-band.is-calm .cd-band-words > div { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
+/* Nothing to do for this person: one quiet line on white, never the color of a warning. */
+.cd-band.is-calm { gap: var(--ss-8) var(--ss-16); padding: var(--ss-12) var(--ss-24); background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-shadow-lift); }
+.cd-band.is-calm h2 { font-family: inherit; font-size: var(--ss-text-section); line-height: 22px; font-weight: var(--ss-weight-strong); letter-spacing: normal; }
+.cd-band.is-calm .cd-band-mark > .ss-icon, .pg-cards .cd-band.is-calm .cd-band-mark > .ss-icon { padding: var(--ss-control-step); background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
+.cd-band.is-calm .cd-band-mark > .is-good.ss-icon, .pg-cards .cd-band.is-calm .cd-band-mark > .is-good.ss-icon { background: var(--ss-good-bg); color: var(--ss-good); }
+.cd-band.is-calm .cd-band-words > div { margin-top: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); font-weight: var(--ss-weight-plain); }
 .cd-band.is-calm :is(a, button):focus-visible { outline-color: var(--ss-focus); }
 
 .cd-ring { position: relative; display: grid; place-items: center; width: var(--ss-face-large); height: var(--ss-face-large); }
@@ -155,9 +186,35 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards .pg-columns, .pg-cards :is(.pg-main, .pg-side) { gap: var(--ss-8); }
   .pg-cards .pg-panel, .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)), .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: auto; margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
   .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: calc(100% + var(--ss-pad) * 2); }
+  .pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .pg-sheet, .ant-table-wrapper), .pg-pair > .pg-sheet, .pg-cards.is-parts .pg-main > :is(.pg-section, .pg-sheet, .pg-sums, .ant-tabs, .pg-fold, .pg-folds, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
+  .pg-cards.is-parts > .ant-table-wrapper, .pg-cards.is-parts .pg-main > .ant-table-wrapper { width: auto; max-width: none; }
+  .pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums) { margin-bottom: var(--ss-8); } .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-8); }
+  .pg-cards.is-parts { --cd-pad: var(--ss-pad); }
+  .pg-cards.is-parts > .pg-stages { padding: var(--ss-16) var(--cd-pad) var(--ss-40); } .pg-cards.is-parts > .pg-stages :is(.is-here, .is-end) span { inset: auto auto var(--ss-12) var(--cd-pad); }
+  .pg-cards.is-parts > .cd-band { margin-bottom: var(--ss-8); }
+  /* Whose record it is, in as few lines as it takes: the name opens the record, so the summary button is left out. */
+  .pg-cards.is-parts > .pg-head .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); } .pg-cards.is-parts > .pg-head .pg-who .pg-who { display: contents; } .pg-cards.is-parts > .pg-head .pg-who .mb-card-open { display: none; }
+  .pg-cards.is-parts > .ss-view-tabs { margin-bottom: 0; } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-nav { margin-bottom: var(--ss-8); } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: var(--ss-16); }
+  /* The dots of a page stand on the line of its title, not of the button beside it. */
+  .pg-cards.is-parts > .pg-head > .pg-actions:not(:has(> .ant-btn:not([aria-label='More actions'], .ant-btn-icon-only))) { margin-block-start: calc(-1 * var(--ss-8)); }
+  .pg-cards.is-parts > .pg-head:has(> .pg-actions > .ant-btn-icon-only:only-child) { flex-wrap: nowrap; align-items: flex-start; }
+  /* A row that is named by its member: the name leads, what it is about stands under it in plain words. */
+  .pg-cards.is-parts .pg-rows .ss-card-title { margin: 0; font-size: var(--ss-text-body); } .pg-cards.is-parts .pg-rows .ss-has-card-title .ss-row-link { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
+  /* The name of the stage stands under its own part of the bar. */
+  .pg-sums .pg-stages li.is-here { position: relative; } .pg-sums .pg-stages li.is-here > div > span { inset: auto auto calc(var(--ss-24) * -1) 0; overflow: visible; max-width: none; white-space: nowrap; } .pg-sums .pg-stages li.is-here:last-child > div > span { inset-inline: auto 0; }
+  .pg-sums .pg-stages li.is-here:last-child > div:has(> small) { position: absolute; inset: auto 0 calc(var(--ss-24) * -1) auto; display: flex; gap: var(--ss-8); align-items: baseline; width: auto; padding: 0; white-space: nowrap; } .pg-sums .pg-stages li.is-here:last-child > div > small, .pg-sums .pg-stages li.is-here:last-child > div:has(> small) > span { position: static; width: auto; height: auto; clip-path: none; font-size: var(--ss-text-small); }
+  .pg-cards.is-parts .ss-short tbody > tr > td:is([data-place='first'], [data-place='right']) { align-self: start; }
+  /* A figure with lines of its own under it stands beside the whole row and pushes nothing apart; the dots stand on its first line. */
+  .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='right'] { grid-row: 1 / 3; } .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='under'] { grid-column: 1 / 2; }
+  .pg-cards.is-parts > .pg-sheet:has(> .dt-empty) { min-height: 70dvh; }
+  .pg-cards.is-parts > .pg-notice > .pg-notice-fold:not(.is-others) { padding-inline-start: calc(var(--ss-face) + var(--ss-12)); }
+  .pg-sums > dl { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-12); } .pg-sums > dl:has(> :nth-child(4):last-child) { grid-template-columns: var(--ss-cols-two); } .pg-sums dd { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .pg-cards .pg-panel .pg-panel, .pg-cards.is-sheet > .pg-columns .pg-panel { margin-inline: 0; }
   /* What to do now is no colored block on a small screen: the sign carries the color, the words stand in the column of all words (--rc-words) and the button is as wide as its word. */
   .pg-cards .cd-band { align-items: flex-start; gap: var(--ss-12); margin-inline: calc(var(--ss-pad) * -1); padding: var(--ss-16) var(--ss-pad); border-radius: 0; background: var(--ss-surface-raised); color: var(--ss-ink); }
+  .pg-cards .cd-band.is-calm { align-items: center; padding: var(--ss-12) var(--ss-pad); box-shadow: none; }
+  /* The sign stands beside the words and the action, so its height makes no gap between them. */
+  .pg-cards.is-parts.is-parts > .pg-notice li:has(> .pg-notice-do) > .ss-icon { grid-row: 1 / 3; align-self: start; }
   .pg-cards .cd-band h2 { font-size: var(--ss-text-section); line-height: 22px; font-weight: var(--ss-weight-strong); }
   .pg-cards .cd-band .cd-band-words { flex: 1 1 60%; }
   .pg-cards .cd-band .cd-band-words > div { margin-top: var(--ss-2); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
@@ -223,3 +280,37 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 }
 /* A head whose buttons stand in the bar is as high as its title. */
 @media (min-width: 601px) { .pg-cards:not(.rc-placed) > .pg-head:not(:has(> .pg-actions > *)) { min-height: 0; margin-bottom: var(--ss-20); } }
+
+@media (max-width: 600px) {
+  /* On a phone the notice is one more strip of the page, like the parts under it. */
+  .pg-cards.is-parts.is-parts > .pg-notice.pg-notice { margin: 0 calc(var(--ss-pad) * -1) var(--ss-8); padding: var(--ss-4) var(--ss-pad); border-radius: 0; box-shadow: none; }
+  .pg-cards.is-parts.is-parts > .pg-notice .pg-notice-do :is(.ant-btn:not(.ant-btn-primary), a) { padding-inline: 0; }
+  .pg-cards.is-parts.is-parts > .pg-notice :is(.pg-notice-more, .pg-notice-details) { margin-inline-start: calc(var(--ss-face) + var(--ss-12)); }
+}
+
+/* The views of a page as its title, and the white sheet that holds a list with its bar (platform/PartsFrame.tsx). */
+.pg-top { display: flex; align-items: center; gap: var(--ss-12); min-height: var(--ss-48); margin-bottom: var(--ss-16); }
+.pg-top > .pg-head { flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; }
+.pg-top > .pg-head > .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pg-top .pg-actions { margin-inline-start: auto; }
+.pg-views { flex: none; margin: 0; padding: 0; border: 0; background: none; font-family: var(--ss-font-display); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); color: var(--ss-ink); }
+.pg-views > b { font-weight: inherit; }
+/* The views beside the title: one tray, the open view white on it. */
+.pg-tray { display: flex; min-width: 0; margin-inline-start: var(--ss-12); padding: var(--ss-2); border-radius: var(--ss-radius-pill); background: var(--ss-fill-second); }
+.pg-tray > :is(a, button) { display: inline-flex; align-items: center; gap: var(--ss-4); padding: var(--ss-4) var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: none; font: inherit; font-weight: var(--ss-weight-medium); white-space: nowrap; color: var(--ant-color-text-secondary); cursor: pointer; }
+.pg-tray > :is(a, button):hover { color: var(--ss-ink); }
+.pg-tray > a[aria-current] { background: var(--ss-surface); color: var(--ss-ink); box-shadow: var(--ss-shadow-low); }
+button.pg-views { display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-touch); cursor: pointer; }
+.pg-views-about { min-width: 0; color: var(--ant-color-text-secondary); }
+.pg-slot:not(:empty) { margin-bottom: var(--ss-16); }
+.pg-sheet > .ss-list-toolbar { margin-bottom: var(--ss-8); }
+/* Rows with room: as high as in every record list, with one line between them. The name of a member is ink; the row says that it opens. */
+.pg-rows :is(b, strong) { text-wrap: balance; } :root:root:root .pg-rows .ant-table-tbody > tr > td:is(:first-child, :last-child) { border-radius: 0; }
+@media (min-width: 601px) { .pg-rows .ant-table-tbody > tr.ant-table-row > td { height: var(--ss-row-two); box-sizing: border-box; padding-block: var(--ss-8); vertical-align: middle; } .pg-rows .ant-table-tbody > tr.ant-table-row + tr.ant-table-row > td { border-top: 1px solid var(--ss-line); } }
+@media (max-width: 600px) {
+  .pg-top { gap: var(--ss-8); margin-bottom: var(--ss-8); } .pg-views-about { display: none; } .pg-cards .pg-top .pg-actions { flex-wrap: nowrap; width: auto; }
+}
+/* A list and what is open in it, each on a sheet of its own; a phone shows one of them. */
+.pg-pair { display: grid; grid-template-columns: var(--ss-cols-list-open); gap: var(--ss-16); align-items: start; }
+.pg-pair.is-one, .pg-pair:has(> :only-child) { grid-template-columns: var(--ss-cols-one); }
+@media (max-width: 900px) { .pg-pair { grid-template-columns: var(--ss-cols-one); } }

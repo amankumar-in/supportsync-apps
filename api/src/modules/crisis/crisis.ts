@@ -260,7 +260,7 @@ export async function remindCrisis(agencyId?: string): Promise<number> {
   for (const r of rows) await inAgency(r.agency_id, async () => {
     await query(`update o_task set reminded_at = $2 where agency_id = $1 and id = any($3::uuid[])`, [r.agency_id, at, r.ids]);
     const bosses = (await holdersOf(r.agency_id, ['supervisor'])).map((s) => s.user_id).filter((u) => !r.people.includes(u));
-    await tellTeam(r.agency_id, [...r.ids.map((id, i) => ({ id, assignee_id: r.people[i] ?? null })), ...bosses.map((u) => ({ id: r.ids[0]!, assignee_id: u }))], 'Nobody of the care team has started on it yet.');
+    await tellTeam(r.agency_id, [...r.ids.map((id, i) => ({ id, assignee_id: r.people[i] ?? null })), ...bosses.map((u) => ({ id: r.ids[0]!, assignee_id: u }))], 'No one on the care team has started on it yet.');
   }).catch(logFailure('Reminder of a possible crisis'));
   return rows.length;
 }

@@ -14,7 +14,8 @@ import { formSets } from '../planforms/maps.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
-import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
+import { formatWhen } from '../scheduling/message-language.js';
+import { dropEmptyOptional, emptyParts, emptySentence, evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
 import { assertOffered } from '../setup/offered.js';
 import { sampleMergeData } from './sample.js';
@@ -34,7 +35,7 @@ const bumpUse = (ctx: Ctx, id: string) => query(`update o_document_template set 
 
 // ---------- Letters and packets ----------
 
-export interface Preview { text: string; missing: string[]; fields: string[]; held: Array<{ field: string; reason: string }>; /** What stops the text from being put in use: fields that do not exist and open blanks, in one sentence. */ stops: string | null; /** The paths of the fields that do not exist. */ unknown: string[] }
+export interface Preview { text: string; missing: string[]; fields: string[]; held: Array<{ field: string; reason: string }>; /** What stops the text from being put in use: fields that do not exist and open blanks, in one sentence. */ stops: string | null; /** The paths of the fields that do not exist. */ unknown: string[]; /** Headings with nothing written under them: whoever sends the letter has to write it. */ unwritten: string[] }
 
 /** The data for a preview or a letter the person has agreed to make with fields left out. */
 const shown = async (ctx: Ctx, subject: MergeSubject) => ({ ...(await buildMergeData(ctx, subject)), _accept_held: true }) as Record<string, unknown>;
@@ -45,7 +46,7 @@ export async function previewText(ctx: Ctx, body: string, subject: MergeSubject,
   if (marked) data._mark_gaps = true;
   const result = renderTemplate(body, data, String(data.today));
   const held = heldFields(body, data); const faults = await templateFaults(ctx.agency.id, body);
-  return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held, stops: faultSentence(faults), unknown: faults.unknown.map((f) => f.slice(2, -2)) };
+  return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held, stops: faultSentence(faults), unknown: faults.unknown.map((f) => f.slice(2, -2)), unwritten: emptyParts(body) };
 }
 
 /** What a person signs or consents to keeps the approved words. */
@@ -70,14 +71,15 @@ function fillsOnlyGaps(marked: string, words: string, short: boolean): boolean {
   return ends.has(said.length);
 }
 
-export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false, words?: string): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held']; ownWords: boolean }> {
+export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false, words?: string, filed = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held']; ownWords: boolean }> {
   if (!template.body?.trim()) throw badRequest('This template has no text yet.');
   const data = (sample ? await sampleMergeData(ctx) : await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null })) as Record<string, unknown>;
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);
   // The words as the person finished them on screen, where they did.
-  const final = words ?? merged.text;
+  // A part that may be empty stays on screen, to be written in, and is not in the filed letter.
+  const final = filed ? dropEmptyOptional(words ?? await fillKnown(ctx, merged.text, subject)) : words ?? merged.text;
   // The server compares, whatever the screen allowed: a changed document to sign is refused, a changed letter is filed as the writer's own words and names no approved version.
   const ownWords = words !== undefined && !fillsOnlyGaps(renderTemplate(template.body, { ...data, _mark_gaps: true }, String(data.today)).text, words, binds(template as Record<string, unknown>));
   if (ownWords && binds(template as Record<string, unknown>)) throw badRequest('This is a document to sign. Fill in its gaps only; the approved words stay as they are.');
@@ -102,15 +104,31 @@ export async function assertWordingApproved(ctx: Ctx, template: { id: string; na
   const can = ctx.can('setup.customize'); throw Object.assign(new HttpError(409, 'template_not_approved', `“${template.name}” is not approved for real members yet.${can ? '' : ' An administrator approves it.'}`), { details: { template_id: template.id, name: template.name, language: template.language ?? 'English', can_approve: can } });
 }
 
+/** A refusal for want of words. It names them, so that a step that works by itself can ask somebody for them. */
+export const gaps = (message: string, parts: string[]) => Object.assign(badRequest(message), { details: { gaps: parts } });
+
+/** A letter about an appointment says when and where from the appointment itself, where the template left those lines open. */
+async function fillKnown(ctx: Ctx, text: string, subject: MergeSubject): Promise<string> {
+  if (subject.object !== 'calendar_event' || !subject.recordId) return text;
+  const [event] = await query<{ start_at: Date; time_zone: string | null; all_day: boolean | null; address: string | null; site: string | null; street: string | null; city: string | null }>(
+    `select e.start_at, e.time_zone, e.all_day, e.address, s.name as site, s.street, s.city from o_calendar_event e left join o_site s on s.id = e.site_id and s.agency_id = e.agency_id where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, subject.recordId]);
+  if (!event) return text;
+  const when = formatWhen(new Date(event.start_at), event.time_zone || ctx.agency.timezone, Boolean(event.all_day)).text;
+  const where = event.address?.trim() || [event.site, event.street, event.city].filter(Boolean).join(', ');
+  return text.replace(/^(\*\*Date and time:\*\*)[ \t]*$/m, (_, label: string) => `${label} ${when}`).replace(/^(\*\*Where:\*\*)[ \t]*$/m, (line, label: string) => (where ? `${label} ${where}` : line));
+}
+
 export async function generateLetter(ctx: Ctx, templateId: string, input: GenerateInput): Promise<{ document: DocumentRow; missing: string[]; own_words: boolean }> {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
   const template = await getTemplate(ctx, templateId);
   if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
   await assertOffered(ctx, template, input); await assertWordingApproved(ctx, template, input);
-  const { pdf, text, missing, ownWords } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text);
+  const { pdf, text, missing, ownWords } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text, true);
   // A finished PDF cannot be corrected, so a gap never goes into one.
   if (input.text !== undefined && /\[[^\]\n]+\]/.test(input.text)) throw badRequest('Fill in or remove what stands in square brackets.');
+  if (input.text === undefined && /\[[^\]\n]+\]/.test(text)) throw gaps(`“${template.name}” still has words to fill in, in square brackets.`, [...new Set(text.match(/\[[^\]\n]+\]/g))]);
+  const empty = emptyParts(text); if (empty.length) throw gaps(`${emptySentence(template.name, empty)} Write it in the text, or remove the heading.`, empty);
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {
     name: `${input.name?.trim() || (ownWords ? 'Letter' : template.name)} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
@@ -362,6 +380,11 @@ export async function ensureStarterLetters(agencyId?: string): Promise<number> {
   const names = LETTER_STARTERS.filter((l) => l.first).map((l) => l.name);
   const agencies = await query<{ id: string }>(`select a.id from agency a where ($1::uuid is null or a.id = $1) and (select count(distinct t.name) from o_document_template t where t.agency_id = a.id and t.name = any($2::text[])) < $3`, [agencyId ?? null, names, names.length]);
   const { systemCtx } = await import('../workflow/store.js'); for (const a of agencies) await addStarterLetters(await systemCtx(a.id));
+  // Better wording reaches a copy that is still word for word as it came. One that an agency changed or approved stays as it is.
+  for (const l of LETTER_STARTERS.filter((x) => x.was)) {
+    const untouched = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_document_template where ($1::uuid is null or agency_id = $1) and name = $2 and btrim(body, E' \n') = btrim($3, E' \n') and deleted_at is null and approved_at is null and coalesce(lawyer_approval, '') = ''`, [agencyId ?? null, l.name, l.was]);
+    for (const t of untouched) await updateRecord(await systemCtx(t.agency_id), 'document_template', t.id, { body: l.body }, { system: true });
+  }
   return agencies.length;
 }
 

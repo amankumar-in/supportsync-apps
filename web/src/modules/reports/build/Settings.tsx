@@ -50,7 +50,7 @@ export function ReportSettings({ definition: d, objects, onChange, onObject, loc
     <>
       <Part title="Records"><Select className="ss-full" aria-label="Records" value={d.object} disabled={lockObject} showSearch={{ optionFilterProp: 'label' }} options={objects.objects.map((o) => ({ value: o.key, label: o.plural }))} onChange={onObject} /></Part>
       <Part title="Rows">{groups('rows', 3, 'row group')}</Part>
-      <Part title="Columns">{d.rows.length || d.cols.length ? groups('cols', 2, 'column group') : <p className="rp-note">Group the rows first.</p>}</Part>
+      {(d.rows.length > 0 || d.cols.length > 0) && <Part title="Columns">{groups('cols', 2, 'column group')}</Part>}
       <Part title="Figures" extra={d.measures.some((m) => m.fn === 'formula') ? <FormulaHelp where="summary" /> : undefined}>
         <Entries<MeasureSpec> items={d.measures} word="figure" onChange={(measures) => onChange({ measures })} entry={(m, i) => ({
           key: m.id, label: nameOf(m), name: nameOf(m), wrong: m.fn === 'formula' ? (m.formula?.trim() ? undefined : 'Formula is required.') : m.fn !== 'count' && !m.field ? 'Field is required.' : m.field && !about(m.field) ? GONE : undefined,
@@ -70,7 +70,7 @@ export function ReportSettings({ definition: d, objects, onChange, onObject, loc
         })} />
         {d.measures.length < 12 && <Dropdown trigger={['click']} menu={{ items: [{ key: 'count', label: 'Number of records' }, { key: 'field', label: 'Figure from a field' }, { key: 'formula', label: 'Formula from other figures' }], onClick: ({ key }) => { const ids = d.measures.map((m) => m.id); onChange({ measures: [...d.measures, key === 'count' ? { id: slugId('count', ids), fn: 'count' } : key === 'field' ? { id: slugId('total', ids), fn: 'sum' } : { id: slugId('formula', ids), fn: 'formula', formula: '', format: 'percent', decimals: 1 }] }); } }}><Button icon={<Icon name="plus" />}>Add figure</Button></Dropdown>}
       </Part>
-      <Part title="Other records beside them"><Blocks definition={d} objects={objects} onChange={onChange} /></Part>
+      {(d.rows.length === 1 || Boolean(d.blocks?.length)) && <Part title="Other records beside them"><Blocks definition={d} objects={objects} onChange={onChange} /></Part>}
       <Part title="List of records" extra={<Checkbox checked={d.showDetails !== false} onChange={(e) => onChange({ showDetails: e.target.checked })}>Show</Checkbox>}>
         {d.showDetails !== false && <>
           <Entries items={d.columns} word="column" onChange={(columns) => onChange({ columns })} entry={(c, i) => { const info = about(c.field); return { key: c.field, label: info?.label ?? c.field, name: c.label || info?.label || c.field, wrong: info ? undefined : GONE, settings: <div className="rb-line"><label>Heading</label><Input value={c.label} placeholder={info?.label} maxLength={80} aria-label="Heading" onChange={(e) => onChange({ columns: replaced(d.columns, i, { label: e.target.value || undefined }) })} /></div> }; }} />

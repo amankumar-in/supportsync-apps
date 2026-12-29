@@ -17,6 +17,7 @@ import { db, query, queryAs } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
 import { askedAt } from '../lib/own-addresses.js';
 import { env } from '../env.js';
+import { inBackground } from '../lib/jobs.js';
 
 const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null, country: countryOf(request?.headers.get('cf-ipcountry')), place: placeOf(request?.headers) });
 
@@ -80,7 +81,7 @@ export const auth = betterAuth({
     // every other message, so it is logged and sent by the messaging module.
     resetPasswordTokenExpiresIn: 30 * 60,
     // Not waited for: the time of the answer must not tell whether the address has an account.
-    sendResetPassword: async ({ user, url, token }) => { void sendResetEmail(user, url, token).catch((error: unknown) => console.error('A password reset email could not be made', error)); },
+    sendResetPassword: async ({ user, url, token }) => { inBackground(sendResetEmail(user, url, token).catch((error: unknown) => console.error('A password reset email could not be made', error))); },
   },
   // Limits per network address: sign-in attempts and reset requests cannot be repeated rapidly.
   rateLimit: {

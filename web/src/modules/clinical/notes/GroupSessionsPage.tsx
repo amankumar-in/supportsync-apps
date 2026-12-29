@@ -1,6 +1,6 @@
 // Group sessions and their notes (/notes/groups). The sessions are those of the calendar; a session that was never booked is put there first, so that who
 // came has one place. Precedent: the "encounters to close" list of the leading health records.
-import { States } from '../../../platform/Views';
+import { Narrow } from '../../../platform/Views';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Radio } from 'antd';
 import { useMemo, useState } from 'react';
@@ -9,7 +9,8 @@ import { agencyToday, formatClock, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput, LookupInput, TimeInput, UserInput } from '../../../platform/FieldInput';
-import { Status } from '../../../ui/Page';
+import { Icon } from '../../../ui/Icon';
+import { Nothing, Status } from '../../../ui/Page';
 import { RecordSelect } from '../../calendar/shared';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
@@ -50,12 +51,12 @@ export function GroupSessions() {
   return (
     <>
       <div className="ss-list-toolbar">
-        <States options={[{ value: 'open', label: 'To finish', count: todo.length }, { value: 'all', label: 'All sessions' }]} value={tab} onChange={setState} />
+        <Narrow label="Show" value={tab} onChange={setState} options={[{ value: 'open', label: todo.length ? `To finish (${todo.length})` : 'To finish' }, { value: 'all', label: 'All sessions' }]} />
         <span className="ss-toolbar-spacer" />
-        {can('calendar_event.create') && can('note.create') && <Button data-saves onClick={() => setRecording(true)}>Record a past session</Button>}
+        {can('calendar_event.create') && can('note.create') && <Button type="text" icon={<Icon name="plus" />} onClick={() => setRecording(true)}>Record a past session</Button>}
       </div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : (
-        <DataTable<Session> rowKey="instance_id" loading={q.isLoading} opens={{ run: (s) => { if (s.notes_id) void navigate(`/notes/groups/${s.notes_id}`); else if (!s.over) void navigate(`/calendar?event=${encodeURIComponent(s.instance_id)}`); else void start(s.instance_id); } }} dataSource={tab === 'all' ? all : todo} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: tab === 'all' ? 'No group sessions in the last 60 days' : 'No group sessions to finish' }} cards={['Status', 'Date', 'Attendance']}
+        <DataTable<Session> rowKey="instance_id" loading={q.isLoading} opens={{ run: (s) => { if (s.notes_id) void navigate(`/notes/groups/${s.notes_id}`); else if (!s.over) void navigate(`/calendar?event=${encodeURIComponent(s.instance_id)}`); else void start(s.instance_id); } }} dataSource={tab === 'all' ? all : todo} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing sign="check" title={tab === 'all' ? 'No group sessions in the last 60 days' : 'No group sessions to finish'} /> }} cards={['Status', 'Date', 'Attendance']}
           columns={[
             { title: 'Group', key: 'g', render: (_, s) => <><b>{s.title}</b>{s.topic && <div className="nt-hint">{s.topic}</div>}</> }, { title: 'Date', key: 'd', render: (_, s) => `${formatDate(s.start_at)}, ${formatClock(s.start_at)}` }, { title: 'Led by', key: 'l', render: (_, s) => (s.staff_id ? personName(s.staff_id) : '') },
             { title: 'Attendance', key: 'c', render: (_, s) => (s.marked ? `${s.came} of ${s.enrolled}` : `${s.enrolled} enrolled`) }, { title: 'Status', key: 's', render: (_, s) => state(s) },

@@ -1,27 +1,27 @@
 /* An assessment held as a conversation (modules/clinical/interview): the topics at the left, one part of the questions in the middle, what was heard at the right. */
-.iv { display: grid; grid-template-columns: 208px minmax(0, 640px) minmax(0, 272px); justify-content: space-between; gap: var(--ss-32); align-items: start; }
+.iv { display: grid; grid-template-columns: 208px minmax(0, 640px) minmax(0, 272px); justify-content: space-between; gap: var(--ss-32); align-items: start; } /* own: a conversation keeps its questions at reading width between the topics and what was heard */
 .iv-left, .iv-right { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100dvh - var(--ss-top) - var(--ss-32)); }
 .iv-left { overflow-y: auto; }
 .iv-right { display: flex; }
 .iv-main { display: grid; gap: var(--ss-16); min-width: 0; outline: 0; }
 
 /* The topics. */
-.iv-topics ol { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.iv-topics button { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: 40px; padding: var(--ss-4) var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; line-height: 1.3; text-align: start; cursor: pointer; }
+.iv-topics ol { display: grid; gap: var(--ss-2); margin: 0; padding: 0; list-style: none; }
+.iv-topics button { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-40); padding: var(--ss-4) var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; line-height: 1.3; text-align: start; cursor: pointer; }
 .iv-topics button:hover { background: var(--ss-hover); color: var(--ss-ink); }
-.iv-topics .is-here > button { color: var(--ss-ink); font-weight: 600; }
-.iv-dot { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-weight: 600; }
-.iv-dot.is-started { background: var(--ss-coral-soft); color: var(--ss-coral-text); }
+.iv-topics .is-here > button { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.iv-dot { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); }
+.iv-dot.is-started { outline: 1px solid var(--ss-edge); outline-offset: -1px; }
 .iv-dot.is-full { background: var(--ss-good-bg); color: var(--ss-good); }
 .iv-dot.is-miss { background: var(--ss-bad-bg); color: var(--ss-bad); }
-.is-here > button > .iv-dot:not(.is-full, .is-miss) { background: var(--ss-coral-fill); color: var(--ss-hero-ink); }
-.iv-topics ol ol { margin: 0 0 var(--ss-8) 19px; padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-line); }
-.iv-topics ol ol button { min-height: 32px; font-size: var(--ss-text-small); font-weight: 400; }
-.iv-topics ol ol button[aria-current] { color: var(--ss-coral-text); font-weight: 600; }
+.is-here > button > .iv-dot:not(.is-full, .is-miss) { background: var(--ss-ink); color: var(--ss-surface); }
+.iv-topics ol ol { margin: 0 0 var(--ss-8) var(--ss-20); padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-line); }
+.iv-topics ol ol button { min-height: var(--ss-32); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
+.iv-topics ol ol button[aria-current] { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 
 /* A topic opens with words to say. */
-.iv-open { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: center; gap: var(--ss-24); padding: var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-coral-tint); }
-.iv-open blockquote { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 1.4; text-wrap: balance; }
+.iv-open { display: grid; grid-template-columns: var(--ss-cols-label-wide); align-items: center; gap: var(--ss-24); padding: var(--ss-16) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-coral-tint); }
+.iv-open blockquote { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-strong); line-height: 1.4; text-wrap: balance; }
 .iv-open blockquote::before { content: '“'; }
 .iv-open blockquote::after { content: '”'; }
 .iv-art { display: block; width: 100%; height: auto; }
@@ -37,54 +37,78 @@
 .iv-art .is-handle { stroke: var(--ss-hero-a); stroke-width: 7; }
 .iv-art .is-pole { stroke: var(--ss-hero-deep); }
 .iv-art .is-ink { stroke: var(--ss-hero-deep); stroke-width: 3; }
-.iv-before, .iv-exact { display: flex; gap: var(--ss-8); margin: 0; color: var(--ant-color-text-secondary); }
-.iv-before { padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); color: var(--ss-ink); }
-.iv-before .ss-icon, .iv-exact .ss-icon { flex: none; margin-top: 3px; }
-.iv-exact { margin-bottom: var(--ss-20, 20px); }
+.iv-exact, .iv-you { display: flex; gap: var(--ss-8); margin: 0; color: var(--ant-color-text-secondary); }
+.iv-before { display: flex; gap: var(--ss-12); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); color: var(--ss-ink); }
+.iv-before p { margin: 0; }
+.iv-before p + p { margin-top: var(--ss-4); }
+:is(.iv-before, .iv-exact, .iv-you) > .ss-icon { flex: none; margin-top: var(--ss-2); }
+.iv-exact { margin-bottom: var(--ss-20); }
 
 /* The questions: large words, answers as buttons. */
-.iv-card { padding: var(--ss-24) var(--ss-32) var(--ss-32); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); }
-.iv-card > h2 { margin: 0 0 var(--ss-16); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 650; line-height: 1.3; }
+.iv-card { padding: var(--ss-24) var(--ss-32) var(--ss-32); }
+.iv-card > h2 { margin: 0 0 var(--ss-16); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-title); line-height: 1.3; }
 :is(.iv, .iv-tool) .cl-form-section { margin: 0; }
-:is(.iv, .iv-tool) .cl-form-grid { gap: var(--ss-32) var(--ss-16); }
-:is(.iv, .iv-tool) .cl-ff-label { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; line-height: 1.4; }
+:is(.iv, .iv-tool) .cl-form-grid { grid-template-columns: var(--ss-cols-one); gap: var(--ss-32); }
+:is(.iv, .iv-tool) .cl-form-grid > * { grid-column: 1; }
+:is(.iv, .iv-tool) .cl-ff-label { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); line-height: 1.4; }
 :is(.iv, .iv-tool) .cl-ff-label :is(.cl-ff-req, .ant-tag.cl-ff-tag) { display: none; }
 /* Wins over the app's quiet buttons (styles/design.css): here a button is an answer or a step. */
 :is(.iv, .iv-tool) .cl-ff-mark { padding: 0; border: 0; background: none; }
-:is(.iv, .iv-tool) .cl-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 156px), 1fr)); gap: var(--ss-8); width: 100%; }
-:is(.iv, .iv-tool) .cl-choices.iv-tiers { grid-template-columns: minmax(0, 1fr); }
-:is(.iv, .iv-tool) .cl-choices.ant-radio-group:not(.iv-tiers) { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
-:is(.iv, .iv-tool) .cl-choice:is(.ant-radio-wrapper, .ant-checkbox-wrapper) { min-width: 0; min-height: 48px; margin: 0; padding: var(--ss-8) var(--ss-16); border-color: transparent; background: var(--ss-surface-sunken); border-radius: var(--ss-radius); font-size: var(--ss-text-body); line-height: 1.35; }
-:is(.iv, .iv-tool) .cl-choice.ant-radio-wrapper > .ant-radio { display: none; }
-:is(.iv, .iv-tool) .cl-choice.ant-radio-wrapper > span:last-child { padding: 0; }
-:is(.iv, .iv-tool) .cl-choice.ant-radio-wrapper { justify-content: center; }
-:is(.iv, .iv-tool) .cl-choice:is(.ant-radio-wrapper-checked, .ant-checkbox-wrapper-checked) { border-color: var(--ss-coral-fill); background: var(--ss-coral-tint); color: var(--ss-coral-text); font-weight: 600; }
+/* One answer of a few: every answer is the same tile with the same round mark, wherever it stands. How many stand side by side is worked out from their words (columnsFor). */
+:is(.iv, .iv-tool) .cl-choices { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); width: 100%; }
+:is(.iv, .iv-tool) .cl-choices.is-2 { grid-template-columns: var(--ss-cols-two); }
+:is(.iv, .iv-tool) .cl-choices.is-3 { grid-template-columns: var(--ss-cols-three); }
+:is(.iv, .iv-tool) .cl-choices.is-4 { grid-template-columns: var(--ss-cols-four); }
+/* Several answers: one box with the list in it. */
+.cl-checks { display: grid; width: 100%; border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
+.cl-checks-part { min-width: 0; padding: var(--ss-4); }
+.cl-checks-part + .cl-checks-part { border-top: 1px solid var(--ss-line); }
+.cl-checks-part.is-2 > div { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-4); }
+.cl-checks h4, .cl-lines h4 { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.cl-checks h4 { padding: var(--ss-8) var(--ss-8) var(--ss-4); }
+.cl-lines h4 { width: 100%; padding: var(--ss-20) 0 var(--ss-4); }
+.cl-lines h4:first-child { padding-top: var(--ss-4); }
+/* One question over several lists: said once, the lists under their names. */
+:is(.iv, .iv-tool) .cl-ff-lead { margin: 0 0 var(--ss-8); }
+:is(.iv, .iv-tool) .cl-ff-label.is-part { font-size: var(--ss-text-body); }
+:is(.iv, .iv-tool) .is-next-part { margin-top: calc(var(--ss-12) * -1); }
+
+/* A danger stands under the answer that raised it, in the shape it has in an open task (styles/tasks.css). */
+.iv .pg-notice.is-bad { margin: var(--ss-4) 0 0; padding: var(--ss-16); border-radius: var(--ss-radius-card); }
+.iv .pg-notice.is-bad li { display: grid; grid-template-columns: var(--ss-cols-sign-text); align-items: start; gap: var(--ss-12); padding: 0; }
+.iv .pg-notice.is-bad li > .ss-icon { align-self: start; margin-top: var(--ss-2); }
+.iv .pg-notice.is-bad b { display: block; margin: 0 0 var(--ss-2); }
+.iv .pg-notice.is-bad a { white-space: nowrap; }
+.iv .pg-notice.is-bad .pg-notice-do { grid-column: 2; margin: 0; }
 
 /* What is on file already: read out and confirmed, not asked again. */
 .iv-known { display: grid; justify-items: start; gap: var(--ss-16); }
 .iv-known + .cl-form { margin-top: var(--ss-32); }
 /* Who it is about: said once, in one block, not asked. */
-.iv-who { display: flex; flex-wrap: wrap; gap: var(--ss-12) var(--ss-32); width: 100%; margin: 0; padding: var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); list-style: none; }
-.iv-who li { display: grid; }
+.iv-who { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-12) var(--ss-16); width: 100%; margin: 0; padding: var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); list-style: none; }
+.iv-who:has(> li:nth-child(4):last-child) { grid-template-columns: var(--ss-cols-two); }
+.iv-who:has(> li:only-child) { grid-template-columns: var(--ss-cols-one); }
+.iv-who li { display: grid; align-content: start; }
 .iv-who span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); }
-.iv-who b { color: var(--ss-ink); font-weight: 600; }
+.iv-who b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .iv-known dl { width: 100%; margin: 0; }
-.iv-known dl > div { display: grid; grid-template-columns: 172px minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-16); min-height: 52px; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.iv-known dl > div { display: grid; grid-template-columns: var(--ss-cols-label-wide) auto; align-items: center; gap: var(--ss-4) var(--ss-16); min-height: 52px; padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .iv-known dl > div:last-child { border-bottom: 0; }
 .iv-known dt { color: var(--ant-color-text-secondary); }
-.iv-known dd { margin: 0; color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
-.iv-known dd small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-weight: 400; }
+.iv-known dd { margin: 0; color: var(--ss-ink); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
+.iv-known dd small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-plain); }
 .iv-known-do { display: flex; align-items: center; gap: var(--ss-4); }
 .iv-known-do > .ss-icon { color: var(--ss-good); }
 
 /* What would help, area by area. */
 .iv-helps, .iv-say, .iv-heard ul { margin: 0; padding: 0; list-style: none; }
 .iv-helps { display: grid; gap: var(--ss-32); }
-.iv-helps h3, .iv-finish h3 { margin: 0 0 var(--ss-4); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.iv-helps h3, .iv-finish h3 { margin: 0 0 var(--ss-4); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
 .iv-helps p { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
-.iv-you { margin: 0 0 var(--ss-24); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-canvas); color: var(--ss-ink); }
+.iv-card > .iv-you, .iv-card > div > .iv-you { margin-bottom: var(--ss-20); }
 .iv-helps .iv-ask { margin-bottom: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .iv-from { display: block; margin-top: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.iv-source { margin: var(--ss-24) 0 0; padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .iv-write { display: grid; gap: var(--ss-8); padding: var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-coral-soft); }
 .iv-write > div { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .iv-rewrite .ant-input { flex: 1 1 14rem; min-width: 0; }
@@ -111,12 +135,12 @@
 .iv-pause p { flex: 1; margin: 0; }
 .iv-pause .ss-icon { flex: none; }
 
-.iv-foot { position: sticky; bottom: var(--ss-bottom); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-12) 0; background: linear-gradient(transparent, var(--iv-ground, var(--ss-surface)) 24%); }
+.iv-foot { position: sticky; bottom: var(--ss-bottom); z-index: var(--ss-layer-5); display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-12) 0; background: linear-gradient(transparent, var(--iv-ground, var(--ss-surface)) 24%); }
 .iv-saved { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .iv-foot .ant-btn { min-width: 8em; }
 
 /* What was heard. */
-.iv-heard { flex: 1; min-width: 0; overflow-y: auto; padding: var(--ss-16) var(--ss-20, 20px); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
+.iv-heard { flex: 1; min-width: 0; overflow-y: auto; padding: var(--ss-16) var(--ss-20); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
 .iv-notes { display: flex; flex: 1; flex-direction: column; gap: var(--ss-16); min-width: 0; overflow-y: auto; }
 .iv-notes > .iv-heard { flex: none; }
 .iv-plan > div + div { margin-top: var(--ss-16); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
@@ -124,45 +148,37 @@
 .iv-plan p { margin-top: var(--ss-8); font-size: var(--ss-text-small); }
 .iv-heard.iv-plan ul { display: grid; gap: var(--ss-4); padding-inline-start: var(--ss-20); list-style: disc; }
 .iv-heard.iv-plan li { display: list-item; padding: 0; border: 0; overflow-wrap: anywhere; }
-.iv-heard h2 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: 600; }
+.iv-heard h2 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .iv-heard p { margin: 0; color: var(--ant-color-text-secondary); }
-.iv-heard li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--ss-8); padding: var(--ss-12) 0; border-top: 1px solid var(--ss-line); }
-.iv-heard li > span { grid-column: 1 / -1; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.iv-heard em, .iv-say em { flex: none; padding: 1px var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-style: normal; font-weight: 600; }
+.iv-heard li { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: 0 var(--ss-8); min-height: var(--ss-32); padding: var(--ss-4) 0; color: var(--ss-ink); }
+.iv-heard li > small { grid-column: 1 / -1; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.iv-more { display: flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-32); margin-top: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); cursor: pointer; }
+.iv-more:hover { color: var(--ss-ink); }
+.iv-more.is-title { justify-content: space-between; width: 100%; margin: 0; color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
+.iv-heard em, .iv-say em { flex: none; padding: 0 var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-style: normal; font-weight: var(--ss-weight-strong); }
 :is(.iv-heard, .iv-say) em.is-now { background: var(--ss-coral-soft); color: var(--ss-coral-text); }
-.iv-safety { display: grid; justify-items: start; gap: var(--ss-8); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-bad-bg); color: var(--ss-ink); }
-.iv-safety p { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-8); margin: 0; }
-.iv-safety p > span { flex: 1; min-width: 60%; }
-.iv-safety p > .ss-icon { flex: none; margin-top: 3px; color: var(--ss-bad); }
 
 /* The end: said back, then the tier and the summary. */
-.iv.is-last { grid-template-columns: 208px minmax(0, 1fr); }
+.iv.is-last { grid-template-columns: var(--ss-cols-menu-detail); }
 .iv-finish { display: grid; gap: var(--ss-32); }
 .iv-finish > div { display: grid; gap: var(--ss-32); min-width: 0; }
-.iv-finish > .iv-said { grid-template-columns: 148px minmax(0, 1fr); gap: var(--ss-24); }
+.iv-finish > .iv-said { grid-template-columns: var(--ss-cols-label-wide); gap: var(--ss-24); }
 .iv-said blockquote { margin-bottom: var(--ss-16); font-size: var(--ss-text-lead); }
-.iv-said h3 { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.iv-said h3 { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .iv-said ol { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; counter-reset: goal; }
-.iv-said li { display: flex; align-items: center; gap: var(--ss-8); min-height: 32px; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; counter-increment: goal; }
+.iv-said li { display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-32); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); counter-increment: goal; }
 .iv-said li::before { content: counter(goal); display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ss-coral-fill); color: var(--ss-hero-ink); font-size: var(--ss-text-tag); }
-.iv-say > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-16); padding: var(--ss-16) 0; border-bottom: 1px solid var(--ss-line); }
+.iv-say > li { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: var(--ss-4) var(--ss-16); padding: var(--ss-16) 0; border-bottom: 1px solid var(--ss-line); }
 .iv-say > li { break-inside: avoid; }
 .iv-say li ul { grid-column: 1 / -1; margin: 0; padding: 0; color: var(--ant-color-text-secondary); list-style: none; }
-.iv-say li li + li { margin-top: 2px; }
+.iv-say li li + li { margin-top: var(--ss-2); }
 .iv-suggest { margin: var(--ss-8) 0 var(--ss-16); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 .iv-suggest ul { margin: var(--ss-4) 0 0; padding-inline-start: var(--ss-16); }
-.iv-finish .cl-choice small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
-.iv .iv-finish .cl-choice.ant-radio-wrapper { justify-content: flex-start; }
-:is(.iv, .iv-tool) textarea.ant-input { padding: var(--ss-12) var(--ss-16); }
-:is(.iv, .iv-tool) textarea.ant-input:not(:focus, .ant-input-status-error) { border-color: transparent; background: var(--ss-surface-sunken); }
-.iv-tiers ul { margin: var(--ss-8) 0 0; padding-inline-start: var(--ss-16); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: 400; }
+.iv-finish .cl-choice small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
+.iv-tiers ul { margin: var(--ss-8) 0 0; padding-inline-start: var(--ss-16); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .iv-tier { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-4) var(--ss-8); }
-.iv .iv-tiers .cl-choice.ant-radio-wrapper { align-items: flex-start; gap: var(--ss-12); padding: var(--ss-16); border-color: var(--ss-line); background: var(--ss-surface-raised); }
-.iv .iv-tiers .cl-choice.is-suggested { border-color: transparent; background: var(--ss-coral-tint); }
-.iv .iv-tiers .cl-choice.ant-radio-wrapper-checked { border-color: var(--ss-coral-fill); background: var(--ss-coral-tint); }
-.iv .iv-tiers .cl-choice.ant-radio-wrapper > .ant-radio { display: inline-flex; align-self: flex-start; margin-top: 2px; }
-.iv .iv-tiers .cl-choice.ant-radio-wrapper > span:last-child { flex: 1; min-width: 0; padding: 0; }
-.iv-left-open { display: grid; gap: var(--ss-8); padding: var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-coral-soft); }
+.iv-say li > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.iv-left-open { display: grid; gap: var(--ss-8); padding: var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-warn-bg); }
 .iv-left-open > div { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .iv-missing { margin: 0; color: var(--ant-color-text-secondary); }
 .iv-left-open ul { margin: var(--ss-8) 0 0; padding-inline-start: var(--ss-16); }
@@ -171,25 +187,25 @@
 /* The parts of a form that only an interview uses. */
 .cl-lines { display: grid; justify-items: end; }
 .cl-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); width: 100%; min-height: 52px; padding: var(--ss-4) 0; border-bottom: 1px solid var(--ss-line); }
-.cl-line > .ant-radio-group { flex: none; }
+:is(.iv, .iv-tool) .cl-line > .cl-choices { display: flex; flex: none; flex-direction: row; width: auto; }
+:is(.iv, .iv-tool) .cl-line > .cl-choices > .cl-choice { flex: 1 0 auto; }
 .cl-short { display: grid; gap: var(--ss-8); margin: 0; padding: 0; list-style: none; counter-reset: line; }
 .cl-short li { display: flex; align-items: center; counter-increment: line; }
 .cl-short li > * { flex: 1; min-width: 0; }
 .cl-short li::before { content: counter(line); flex: 0 0 var(--ss-20); color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-strong); }
 /* Questions are asked aloud; the few that staff answer for themselves stand on their own ground, with two words that say so. */
 .iv .is-staff { padding: var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-canvas); }
-.iv .is-staff .cl-choice:not(.ant-radio-wrapper-checked, .ant-checkbox-wrapper-checked) { background: var(--ss-surface); }
-.cl-ff-staff { margin-inline-start: var(--ss-8); padding: var(--ss-2) var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-ink); color: var(--ss-surface); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); white-space: nowrap; }
-@media (max-width: 600px) { .cl-line:has(.ant-radio-button-wrapper:nth-child(4)) { flex-wrap: wrap; gap: var(--ss-4); padding: var(--ss-8) 0; } .cl-line:has(.ant-radio-button-wrapper:nth-child(4)) > span { width: 100%; } }
+.cl-ff-staff { display: inline-block; padding: var(--ss-2) var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-ink); color: var(--ss-surface); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); white-space: nowrap; }
+@media (max-width: 600px) { .cl-line.is-wide { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); padding: var(--ss-12) 0; } :is(.iv, .iv-tool) .cl-line.is-wide > .cl-choices { display: grid; grid-template-columns: var(--ss-cols-two); width: 100%; } }
 .cl-lines-rest { margin-top: var(--ss-12); }
-.cl-contact { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--ss-12); }
+.cl-contact { display: grid; grid-template-columns: var(--ss-cols-fit-s); gap: var(--ss-12); }
 .cl-contact-unknown { grid-column: 1; justify-self: start; }
 .cl-contact label:not(.cl-contact-unknown) { display: grid; gap: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cl-about { display: flex; gap: var(--ss-8); max-width: var(--ss-side); }
 .cl-about > .ant-select { flex: 1; min-width: 0; }
 .cl-tools { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 /* A screening is one line: its name, and the buttons that open it. A result has the whole line under the name. */
-:is(.iv, .iv-tool) .cl-form-grid > :has(.cl-tools, .cl-tool-done) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-8) var(--ss-12); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+:is(.iv, .iv-tool) .cl-form-grid > :has(.cl-tools, .cl-tool-done) { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: var(--ss-8) var(--ss-12); padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 :is(.iv, .iv-tool) .cl-form-grid > :has(.cl-tool-done) { grid-template-columns: var(--ss-cols-one); }
 .cl-tool { display: grid; gap: var(--ss-8); min-width: 0; }
 :is(.iv, .iv-tool) .cl-form-grid > :has(.cl-tools, .cl-tool-done) + :has(.cl-tools, .cl-tool-done) { margin-top: calc(var(--ss-16) * -1); }
@@ -197,81 +213,68 @@
 .cl-tool-done > .ss-icon { color: var(--ss-good); }
 
 /* On a phone the conversation has the whole screen, like a video visit: Back and Continue stand where the menu was. */
-@media (max-width: 600px) { :root:has(.iv) { --ss-bottom: 0px; } :root:has(.iv) :is(.fr-bottom, .fr-ask) { display: none; } :root:has(.iv) .fr::after { display: none; } }
+@media (max-width: 600px) { :root:has(.iv) { --ss-bottom: 0px; } :root:has(.iv) :is(.fr-bottom, .fr-ask) { display: none; } :root:has(.iv) .fr::after { display: none; } } /* own: the menu is gone, so nothing stands under the page */
 /* The strip of topics says where one is: the page's own kept line would say it twice. */
-@media (max-width: 899px) { .ss-page:has(> .iv) { padding-bottom: 0; } .fr-body:has(.iv) .fr-kept { display: none; } .fr-body:has(.iv) .ss-content { --ss-top: calc(var(--ss-bar) - 1px + var(--ss-notices, 0px)); } }
-@media (min-width: 900px) { .iv-finish .iv-say { columns: 2; column-gap: var(--ss-48, 48px); } }
-@media (max-width: 1439px) { .iv.is-last { grid-template-columns: 192px minmax(0, 1fr); } .iv { grid-template-columns: 192px minmax(0, 640px); justify-content: start; } .iv-right { position: static; grid-column: 2; max-height: none; } }
-@media (max-width: 899px) {
+@media (max-width: 900px) { .ss-page:has(> .iv) { padding-bottom: 0; } .fr-body:has(.iv) .fr-kept { display: none; } .fr-body:has(.iv) .ss-content { --ss-top: calc(var(--ss-bar) - 1px + var(--ss-notices, 0px)); } } /* own: the page has no line that stays under the bar */
+@media (min-width: 901px) { .iv-finish .iv-say { columns: 2; column-gap: var(--ss-48); } }
+@media (max-width: 1439px) { .iv { grid-template-columns: 192px minmax(0, 640px); justify-content: start; } .iv-right { position: static; grid-column: 2; max-height: none; } } /* own: what was heard goes under the questions as soon as three columns no longer fit */
+@media (max-width: 900px) {
   /* The bar with Continue stands at the bottom of the screen, also under a short topic. */
   .ss-page:has(> .iv) { display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(100dvh - var(--ss-bar) - var(--ss-notices, 0px)); }
   .iv { display: flex; flex: 1; flex-direction: column; }
-  .iv-card { padding: 0; border: 0; border-radius: 0; background: none; }
+  .iv-card { padding: 0; border: 0; border-radius: 0; background: none; } /* own: on a phone the questions stand straight on the page */
   .iv-main { display: flex; flex: 1; flex-direction: column; gap: var(--ss-16); }
   .iv-main > .iv-foot { margin-top: auto; }
   .iv-card > h2 { font-size: var(--ss-text-title); }
-  .iv-top { position: sticky; top: var(--ss-top); z-index: 6; margin-inline: calc(var(--ss-16) * -1); padding: var(--ss-8) var(--ss-16) var(--ss-12); border-bottom: 1px solid var(--ss-line); background: var(--iv-ground, var(--ss-surface)); }
-  .iv-top button { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: 40px; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; }
+  .iv-top { position: sticky; top: var(--ss-top); z-index: var(--ss-layer-10); margin-inline: calc(var(--ss-16) * -1); padding: var(--ss-8) var(--ss-16) var(--ss-12); border-bottom: 1px solid var(--ss-line); background: var(--iv-ground, var(--ss-surface)); }
+  .iv-top button { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: var(--ss-40); padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; }
   .iv-top button > span { display: flex; flex: none; align-items: center; gap: var(--ss-4); color: var(--ant-color-text-secondary); }
   .iv-bars { display: flex; gap: var(--ss-4); }
   .iv-bars i { flex: 1; height: 4px; border-radius: var(--ss-radius-pill); background: var(--ss-line); }
-  .iv-bars .is-past { background: var(--ss-hero-b); }
-  .iv-bars .is-here { background: var(--ss-coral-fill); }
-  .iv-open { grid-template-columns: 96px minmax(0, 1fr); gap: var(--ss-16); padding: var(--ss-16); }
+    .iv-bars :is(.is-past, .is-here) { background: var(--ss-coral-fill); }
+  .iv-open { grid-template-columns: var(--ss-cols-label-short); gap: var(--ss-16); padding: var(--ss-16); }
   .iv-open blockquote { font-size: var(--ss-text-section); }
-  .iv .cl-choice:is(.ant-radio-wrapper, .ant-checkbox-wrapper) { min-height: 48px; font-size: var(--ss-text-section); }
+  .iv .iv-meds .cl-choices.is-3 { grid-template-columns: var(--ss-cols-one); }
   .iv-med-form.is-new { grid-template-columns: var(--ss-cols-two); }
   .iv-med-form .is-name { grid-column: 1 / -1; }
-  .iv .iv-meds .cl-choices.ant-radio-group { grid-template-columns: var(--ss-cols-three); }
-  .iv .iv-three.cl-choices { grid-template-columns: minmax(0, 1fr); }
-  .iv-known dl > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .iv-who { grid-template-columns: var(--ss-cols-two); }
+  .iv-who:has(> li:only-child) { grid-template-columns: var(--ss-cols-one); }
+  .iv-known dl > div { grid-template-columns: var(--ss-cols-text-end); }
   .iv-known dt { grid-column: 1; font-size: var(--ss-text-small); }
   .iv-known dd { grid-column: 1; }
   .iv-known-do { grid-area: 1 / 2 / span 2; }
-  .iv .cl-choice.ant-radio-wrapper { padding-inline: var(--ss-8); }
-  .iv .cl-choices.ant-radio-group:not(.iv-tiers, .iv-three) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .iv-finish > .iv-said { display: block; }
   .iv-said .iv-art { float: inline-end; width: 84px; }
   .iv-said ol { clear: both; }
-  .iv .cl-choices:not(.iv-tiers, .iv-three) > .cl-choice:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .iv-foot { padding-bottom: calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); background: var(--iv-ground, var(--ss-surface)); border-top: 1px solid var(--ss-line); }
   .iv-foot { margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16); }
   .iv-foot .ant-btn { min-width: 0; }
   .iv-foot .ant-btn-primary { flex: 1; max-width: 16em; }
   .iv-pause { flex-wrap: wrap; }
+  .iv-pause p { flex-basis: calc(100% - var(--ss-40)); }
   .iv-sheet { display: grid; gap: var(--ss-24); }
 }
 
 /* The topics of a started assessment, on the member's page (interview/StartCard.tsx). */
 .iv-parts { display: grid; grid-template-columns: var(--ss-cols-fill-wide); gap: var(--ss-4) var(--ss-16); margin: 0; padding: 0; list-style: none; }
-.iv-parts a { display: flex; align-items: center; gap: var(--ss-12); min-height: 40px; color: var(--ss-ink); }
+.iv-parts a { display: flex; align-items: center; gap: var(--ss-12); min-height: var(--ss-40); color: var(--ss-ink); }
 .iv-parts a:hover { text-decoration: underline; }
 /* Setup (interview/WhichAssessment.tsx). */
 .iv-which { display: grid; gap: var(--ss-32); max-width: var(--ss-record-wide); }
-.iv-which h2 { margin: 0 0 var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
-.iv-uses.ant-radio-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ss-12); }
-.iv-uses .ant-radio-wrapper { position: relative; display: flex; justify-content: center; margin: 0; padding: var(--ss-24) var(--ss-16) var(--ss-16); text-align: center; border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); }
-.iv-uses .ant-radio-wrapper-checked { border-color: var(--ss-coral-fill); background: var(--ss-coral-tint); }
+.iv-which h2 { margin: 0 0 var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
 .iv-uses .iv-art { width: min(100%, 10em); margin: 0 auto var(--ss-12); }
-.iv-uses .ant-radio { position: absolute; top: var(--ss-16); inset-inline-end: var(--ss-16); }
-.iv-uses b { display: block; color: var(--ss-ink); font-weight: 600; }
+.iv-uses b { display: block; color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .iv-plans { margin: 0; padding: var(--ss-4) var(--ss-24); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); list-style: none; }
-.iv-plans li { display: grid; grid-template-columns: minmax(0, 1fr) 240px auto; align-items: center; gap: var(--ss-8) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
+.iv-plans li { display: grid; grid-template-columns: var(--ss-cols-main-aside) auto; align-items: center; gap: var(--ss-8) var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
 .iv-plans li:last-child { border-bottom: 0; }
 .iv-plans li > div:first-child { display: grid; }
 .iv-plans span:not([class]) { color: var(--ant-color-text-secondary); }
 .iv-plans li.is-text { grid-template-columns: var(--ss-cols-text-end); align-items: start; }
-.iv-signers.ant-checkbox-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 0 var(--ss-24); }
-.iv-signers .ant-checkbox-wrapper { align-items: center; min-height: 40px; margin: 0; }
 .pl-wants { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); }
-.pl-wants b { color: var(--ss-coral-text); font-weight: 600; }
+.pl-wants b { color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
 @media (max-width: 600px) {
-  .iv-uses.ant-radio-group { grid-template-columns: minmax(0, 1fr); }
-  .iv-uses .ant-radio-wrapper { justify-content: flex-start; align-items: center; padding: var(--ss-12) var(--ss-16); text-align: start; }
-  .iv-uses .ant-radio { top: calc(50% - 8px); }
   .iv-plans { padding-inline: var(--ss-16); }
-  .iv-plans li { grid-template-columns: minmax(0, 1fr) auto; }
+  .iv-plans li { grid-template-columns: var(--ss-cols-text-end); }
   .iv-plans li > .ant-select { grid-row: 2; grid-column: 1 / -1; }
-  .iv-uses .ant-radio-wrapper > span:last-child { display: flex; align-items: center; gap: var(--ss-12); }
   .iv-uses .iv-art { width: 72px; margin: 0; }
 }

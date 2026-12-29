@@ -4,6 +4,7 @@ import { Typography } from 'antd';
 import { useParams } from 'react-router';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { useOnMember } from '../../../lib/on-member';
 import { LoadError, PrintPage, usePickLabel } from '../shared';
 import { usePlan, type ActionRow, type GoalRow } from './data';
 
@@ -13,7 +14,7 @@ export function CarePlanPrintPage() {
   const { id } = useParams();
   const query = usePlan(id);
   const { meta, personName } = useMeta();
-  const label = usePickLabel();
+  const label = usePickLabel(); useOnMember('care_plan', query.data?.plan);
   if (query.isLoading) return <div className="ss-page"><Typography.Text type="secondary">Loading the plan…</Typography.Text></div>;
   if (query.error || !query.data) return <LoadError page error={query.error} onRetry={() => void query.refetch()} />;
   const { plan, goals, team } = query.data;

@@ -111,6 +111,6 @@ describe.skipIf(!url)('a new order that meets restricted information', () => {
     expect((await signals()).filter((x) => x.user_id !== nurse.user.id)).toEqual([]); await db.query(`delete from privacy_signal where agency_id = $1`, [agencyId]); await db.query(`delete from restricted_match where agency_id = $1`, [agencyId]); const names = ['Zztestazine', 'Zztestbutal', 'Zztestcodol']; for (const name of names) await line(name, true, other);
     // The same name again counts once.
     for (const name of [...names, 'zztestazine']) await med.checkMedication(nurse, other, name, {});
-    await expect.poll(signals).toEqual([{ user_id: nurse.user.id, facts: [{ name: 'Medication attempts for one member today', value: 3 }] }]);
+    await expect.poll(signals).toEqual([{ user_id: nurse.user.id, facts: [{ name: 'Medication attempts for one member that day', value: 3 }] }]);
   });
 });

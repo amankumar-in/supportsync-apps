@@ -5,7 +5,7 @@ import { act, errorText, type DocumentRow } from '../api';
 import { documentsKey } from './data';
 import { Details } from './Details';
 import { Preview } from './Preview';
-import { Thumb } from './Thumb';
+import { FileIcon } from './FileIcon';
 
 export function Suggested() {
   const suggested = useQuery({ queryKey: [...documentsKey, 'suggested'], queryFn: () => act<{ documents: Array<DocumentRow & { reason: string }> }>('list_suggested_documents') });
@@ -17,15 +17,13 @@ export function Suggested() {
   return (
     <>
       <h2 className="dx-part">Suggested</h2>
-      <ul className="dx-grid">
-        {worth.map((d, index) => (
+      <ul className="dx-worth">
+        {worth.slice(0, 3).map((d, index) => (
           <li key={d.id}>
-            <button type="button" className="dx-card" onClick={() => setOpen(index)}><Thumb doc={d} /><span className="dx-name-text l-cut">{d.name}</span></button>
-            <span className="dx-card-foot"><small>{d.reason}</small></span>
+            <button type="button" onClick={() => setOpen(index)}><FileIcon doc={d} /><span><b className="l-cut">{d.name}</b><small className="l-cut">{d.reason}</small></span></button>
           </li>
         ))}
       </ul>
-      <h2 className="dx-part">Recent</h2>
       {open !== null && <Preview docs={worth} index={open} onIndex={setOpen} onClose={() => setOpen(null)} onDetails={(d) => { setOpen(null); setDetails(d.id); }} />}
       {details && <Details key={details} id={details} folders={[]} onClose={() => setDetails(null)} />}
     </>

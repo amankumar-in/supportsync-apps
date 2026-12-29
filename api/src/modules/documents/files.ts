@@ -26,6 +26,7 @@ import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
 import { refuseSigned, whoIs } from './signed-papers.js';
+import { keepClosed } from './said-alone.js';
 import { cleanName, extensionOf, keepBuffer, readStored, sealBlobs, sha256Of, type Received } from './storage.js';
 import { extractText } from './text.js';
 import './tables.js';
@@ -39,7 +40,7 @@ export interface DocumentRow {
   kind: string; mime: string; extension: string | null; size: number; sha256: string; version: number; current_version_id: string | null; pages: number | null;
   locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null;
   owner_id: string | null; created_at: string; created_by: string | null; updated_at: string; updated_by: string | null; deleted_at: string | null; /** With a record entered in error (signed-papers.ts). */ error_at?: string | null;
-  custom: Record<string, unknown>; sensitive_tags?: string[] | null;
+  custom: Record<string, unknown>; sensitive_tags?: string[] | null; /** Closed to parents and helpers for good (said-alone.ts). */ said_alone?: boolean | null;
 }
 
 export const todayIn = dayIn;
@@ -135,6 +136,8 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   if (!canSeeSensitive(ctx)) where.push(`(coalesce(d.sensitive, false) = false${orOpened('d')})`);
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
+  // The papers of a staff file are for HR and the person who brought them; everybody else reaches one only through its record, whose own rules then say.
+  if (!ctx.can('workforce.hr') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object in ('staff_document', 'staff_credential')))`);
   if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not ${aboutProspectSql('d.id')})`); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not exists (select 1 from o_consent oc where oc.agency_id = d.agency_id and oc.document_id = d.id))`); }
   // What waits in the unfiled queue may be about anyone: only the people who file, and whoever added it.
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
@@ -348,6 +351,8 @@ export interface NewDocument {
   text?: string | null;
   /** Sensitive tags of what it was made from, on top of those of the records it is linked to. */
   sensitiveTags?: string[];
+  /** The documents it was made from. What one of them keeps from parents and helpers, it keeps too. */
+  from?: string[];
 }
 
 /** The tags of the records a file is linked to: a copy of a tagged note is as closed as the note. */
@@ -403,6 +408,7 @@ export async function createDocument(ctx: Ctx, input: NewDocument): Promise<Docu
     await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, record.id, link.object, link.recordId, ctx.user.id, at]);
   }
   await indexDocument(ctx.agency.id, record.id, typeof input.text === 'string' ? { text: input.text, with: 'known' } : await extractText(() => readStored(ctx.agency.id, input.sha256), input.mime));
+  await keepClosed(ctx.agency.id, record.id, input.from);
   // Tags of the case came with the save; those of the linked records and of what it was made from are added here.
   const tags = new Set([...((record.sensitive_tags as string[] | null) ?? []), ...(input.sensitiveTags ?? []), ...(await tagsOfLinks(ctx, input.links ?? []))]);
   if (tags.size) { await closeFile(ctx, record.id, [...tags]); return openTags('inherit', () => getDocument(ctx, record.id, { viaRecord: true })); }
@@ -566,6 +572,7 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
 export async function fileOn(ctx: Ctx, doc: { id: string; member_id?: unknown; sensitive_tags?: unknown }, object: string, recordId: string): Promise<void> {
   const id = doc.id;
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
+  await keepClosed(ctx.agency.id, id);
   // A file on a tagged record is as closed as the record, also when it was filed first.
   const had = (doc.sensitive_tags as string[] | null | undefined) ?? []; const tags = new Set([...had, ...(await tagsOfLinks(ctx, [{ object, recordId }]))]); if (tags.size > had.length) await closeFile(ctx, id, [...tags]);
   const memberId = await memberOfRecord(ctx, object, recordId);
@@ -578,6 +585,8 @@ export async function unlinkDocument(ctx: Ctx, id: string, object: string, recor
   // Taking the member or the Episode off a file would take it out of the hold.
   if (object === 'member' || object === 'episode') await refuseHeld(ctx, 'document', { id });
   await refuseSigned(whoIs(ctx), id, 'take away', object === 'member' ? undefined : { object, id: recordId });
+  // Whose request a records copy was made for says who may read it (portal/wired.ts).
+  if (object === 'records_request') throw badRequest('This file was made for a records request and stays with it.');
   await query(`delete from doc_link where agency_id = $1 and document_id = $2 and object = $3 and record_id = $4`, [ctx.agency.id, id, object, recordId]);
   if (object === 'member' && doc.member_id === recordId) await query(`update o_document set member_id = null where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await logAccess(ctx, doc, 'unlink', `Removed from ${an(getObject(object)?.label.toLowerCase() ?? 'record')}`);

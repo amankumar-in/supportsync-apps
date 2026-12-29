@@ -31,7 +31,7 @@ type P = { Params: { id: string } };
 
 export async function addedRegistryRoutes(app: FastifyInstance) {
   // Another server sees a new plan or program within half a minute.
-  let timer: Job | null = null; const again = () => void loadAdded().catch((error: unknown) => app.log.warn({ err: String(error) }, 'The added health plans and programs could not be read'));
+  let timer: Job | null = null; const again = () => loadAdded().catch((error: unknown) => app.log.warn({ err: String(error) }, 'The added health plans and programs could not be read'));
   app.addHook('onReady', async () => { await loadAdded().catch(() => app.log.warn('The added health plans and programs could not be read')); if (process.env.NODE_ENV !== 'test') { timer = every(again, 30_000); } });
   app.addHook('onClose', async () => { if (timer) timer.stop(); });
 

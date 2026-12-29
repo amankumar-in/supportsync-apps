@@ -12,10 +12,10 @@ import { ApiError } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { agencyToday } from '../../../lib/format';
 import { Icon } from '../../../ui/Icon';
-import { Status } from '../../../ui/Page';
+import { Notice, Status, type Situation } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { displayValue, formWords, isEmpty, isHidden, isInput, labelOf, openQuestions, planNotes, splitNext, suggestTier, testCondition, tr, type Answers, type FormDefinition, type FormEvaluation, type FormField, type FormPage, type FormSection, type PlanNotes, type ToolAnswer } from '../forms-eval';
-import { FormRenderer } from '../FormRenderer';
+import { columnsFor, FormRenderer } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
 import { pagesOf, stepsOf, topicState, type Step } from './steps';
 import { Medicines } from './Medicines';
@@ -27,11 +27,12 @@ export interface Carried { from: string; values: Answers; sources?: Record<strin
 interface Props {
   view: ResponseView; def: FormDefinition; answers: Answers; evaluation: FormEvaluation; ctx: Record<string, unknown>; carried: Carried | null; memberName: string;
   onChange: (next: Answers) => void; confirm: (keys: string[]) => void; save: () => Promise<void>; reload: () => Promise<unknown>;
-  showErrors: boolean; marks: Record<string, ReactNode>; saved: ReactNode; safety: ReactNode; busy: boolean; goTo: { field: string; n: number } | null; onFinish: () => void; onStop: () => void;
+  showErrors: boolean; marks: Record<string, ReactNode>; saved: ReactNode; /** The button that opens the crisis protocol. */ crisis: ReactNode; /** What an answer says about somebody’s safety: said at its question, and above the questions everywhere else. */ safety: Array<Situation & { key: string }>; busy: boolean; goTo: { field: string; n: number } | null; onFinish: () => void; onStop: () => void;
   /** Somebody else is writing, or this person may only read: the same pages with the answers as they stand. */ reading?: boolean; /** Who signs it, when this person may not. */ signs?: string | null;
 }
 const HELP = [['now', 'Wants help now'], ['later', 'Later'], ['no', 'No thanks']] as const;
 const helpAreas = (s: FormSection) => (s.key.startsWith('help_') ? s.fields.filter((f) => f.key.endsWith('_help')).map((f) => f.key.slice(0, -5)) : []);
+const three = (words: string[], narrow: boolean) => `cl-choices is-${columnsFor(words, narrow)}`;
 const only = (def: FormDefinition, page: FormPage, fields: FormField[]): FormDefinition => ({ ...def, instructions: undefined, prefill: undefined, pages: [{ key: page.key, sections: [{ key: 'part', fields }] }] });
 
 export function Interview(p: Props) {
@@ -61,6 +62,7 @@ export function Interview(p: Props) {
   const opening = step.page.opening?.find((o) => testCondition(o.when, scope)); const firstAsked = steps.find((s) => s.page.key === step.page.key && s.fields.some((f) => !f.staffOnly)); const opens = firstAsked?.key === step.key;
   const last = at === steps.length - 1; const closesPage = steps[at + 1]?.page.key !== step.page.key;
   const known = step.fields.filter((f) => p.carried?.sources?.[f.key] && !changing.has(f.key) && !isEmpty(answers[f.key]) && !isHidden(answers[f.key])); const who = known.filter((f) => !wasAsked(f)); const told = known.filter(wasAsked); const toConfirm = known.filter((f) => f.key in (p.carried?.values ?? {})); const rest = step.fields.filter((f) => !known.includes(f));
+  const sources = (step.section.sources ?? []).filter((s) => testCondition(s.when, scope)).map((s) => s.name);
   const areas = helpAreas(step.section).filter((a) => evaluation.visible[`${a}_help`]); const heard = evaluation.findings ?? [];
   // What the member already said about help is filled in when the page opens, not asked again; and an offered step that no longer fits the answers makes way for the one that does.
   const asked = (a: string) => def.saidHelp?.find((x) => x.area === a && testCondition(x.when, scope))?.help;
@@ -80,7 +82,10 @@ export function Interview(p: Props) {
   const toRecord = async (field: FormField) => { setBusy(field.key); try { await p.save(); await runAction('update_record_from_answer', { response_id: view.response.id, field: field.key }); void message.success('Member record updated'); setKept((k) => ({ ...k, [field.key]: JSON.stringify(answers[field.key]) })); setChanging((c) => { const n = new Set(c); n.delete(field.key); return n; }); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
   // Also for an answer that the record did not hold yet: without it a new name or phone number would stay in the assessment alone.
   const forRecord = (f: FormField) => Boolean(f.record) && !isEmpty(answers[f.key]) && (changing.has(f.key) || !p.carried?.sources?.[f.key]) && kept[f.key] !== JSON.stringify(answers[f.key]);
-  const marks = reading ? {} : { ...p.marks, ...Object.fromEntries(rest.filter(forRecord).map((f) => [f.key, <Button key={f.key} type="link" size="small" loading={busy === f.key} onClick={() => void toRecord(f)}>Save to the member record too</Button>])) };
+  const marks: Record<string, ReactNode> = reading ? {} : { ...p.marks, ...Object.fromEntries(rest.filter(forRecord).map((f) => [f.key, <Button key={f.key} type="link" size="small" loading={busy === f.key} onClick={() => void toRecord(f)}>Save to the member record too</Button>])) };
+  // A warning stands at the last question of this part that it was read from.
+  const raisedBy = (key: string) => { const when = JSON.stringify(def.alerts?.find((a) => a.key === key)?.when ?? null); return rest.filter((f) => when.includes(`"${f.key}"`) && !isEmpty(answers[f.key])).at(-1)?.key; }; const here = new Map<string, Situation[]>(); const elsewhere: Situation[] = [];
+  for (const x of p.safety) { const at = raisedBy(x.key); if (at) here.set(at, [...(here.get(at) ?? []), x]); else elsewhere.push(x); } for (const [key, of] of here) marks[key] = <>{marks[key]}<Notice of={of} /></>;
   const draw = (fields: FormField[]) => fields.length > 0 && <FormRenderer def={only(def, step.page, fields)} answers={answers} onChange={reading ? undefined : (next) => p.onChange(next)} readOnly={reading} evaluation={evaluation} ctx={p.ctx} showErrors={p.showErrors} marks={marks} tiles attachTo={{ object: 'form_response', id: view.response.id }}
     tool={(field, key) => { const at = answers[field.key] as ToolAnswer | undefined; const same = at?.form_key === key; return <Button type={same && at?.done ? 'text' : 'default'} loading={busy === `${field.key}.${key}`} onClick={() => void openTool(field, key)}>{!same ? 'Start' : at?.done ? 'Redo' : 'Continue'} {TOOL_NAMES[key] ?? key}</Button>; }} />;
 
@@ -92,28 +97,30 @@ export function Interview(p: Props) {
       </li>); })}</ol></nav>
   );
   const forPlan = planNotes(def, evaluation, { ctx: p.ctx, today: agencyToday() }); const hasPlan = Object.values(forPlan).some((x) => x.length);
-  const notes = <div className="iv-notes"><Heard def={def} answers={answers} findings={heard} />{hasPlan && <ForPlan notes={forPlan} />}</div>;
+  const notes = <div className="iv-notes"><Heard def={def} answers={answers} findings={heard} />{hasPlan && <ForPlan notes={forPlan} open={narrow} />}</div>;
 
   return (
     <div className={last ? 'iv is-last' : 'iv'}>
       {!narrow && <aside className="iv-left">{topics}</aside>}
       <div className="iv-main" ref={top} tabIndex={-1}>
         {narrow && <div className="iv-top"><button type="button" onClick={() => setList(true)}><strong>{tr(step.page.title, 'en')}</strong><span>{pageAt + 1} of {pages.length}<Icon name="down" size={12} /></span></button><div className="iv-bars" aria-hidden>{pages.map((x, i) => <i key={x.key} className={i < pageAt ? 'is-past' : i === pageAt ? 'is-here' : undefined} />)}</div></div>}
-        {p.safety && <div className="iv-safety">{p.safety}</div>}
-        {opens && opening && <div className="iv-open"><TopicArt name={step.page.picture ?? step.page.key} /><blockquote>{tr(opening.text, 'en')}</blockquote></div>}
-        {opens && step.page.before && <p className="iv-before"><Icon name="lock" /><span>{tr(step.page.before, 'en')}</span></p>}
-        <section className="iv-card" aria-labelledby="iv-title">
+        {p.crisis && <div>{p.crisis}</div>}
+        <Notice of={elsewhere} />
+        {opens && opening && !step.page.before && <div className="iv-open"><TopicArt name={step.page.picture ?? step.page.key} /><blockquote>{tr(opening.text, 'en')}</blockquote></div>}
+        {/* What has to be said before private questions: both texts in one quiet place, so that the first question stays near the top. */}
+        {opens && step.page.before && <div className="iv-before"><Icon name="lock" /><div><p>{tr(step.page.before, 'en')}</p>{opening && <p>“{tr(opening.text, 'en')}”</p>}</div></div>}
+        <section className="iv-card ss-box" aria-labelledby="iv-title">
           <h2 id="iv-title" className={last ? 'ss-sr-only' : undefined}>{last ? 'Goals and next steps' : areas.length ? 'Based on what they said' : tr(step.section.title, 'en')}</h2>
-          {!last && !areas.length && step.fields.every((f) => f.staffOnly) && <p className="iv-you"><b>This page is for staff.</b></p>}
+          {!last && !areas.length && step.fields.every((f) => f.staffOnly) && <p className="iv-you"><Icon name="lock" />This page is for staff.</p>}
           {rest.some((f) => f.exact && f.type !== 'tool') && <p className="iv-exact"><Icon name="quote" />Read each question exactly as it’s written.</p>}
           {last ? <Finish {...p} steps={steps} heard={heard} toField={toField} answerMissing={answerMissing} draw={draw} /> : areas.length ? (
-            <><p className="iv-you"><b>This page is for staff.</b> Only read the words in quotes out loud.</p>
+            <><p className="iv-you"><Icon name="lock" />This page is for staff. Only read the words in quotes out loud.</p>
             <ul className="iv-helps">{areas.map((a) => { const help = `${a}_help`; const next = `${a}_next`; const given = String(answers[help] ?? ''); const said = heard.filter((x) => x.area === a); const set = (key: string, v: unknown) => { const n = { ...answers }; if (isEmpty(v)) delete n[key]; else n[key] = v; p.onChange(n); }; return (
               <li key={a} data-field={help}>
                 <h3 id={`iv-${a}`}>{tr(def.areas?.[a], 'en') || a}</h3>
                 {said.length > 0 && <p>From their answers: {said.map((x) => x.words).join('. ')}.</p>}
                 {!asked(a) && !reading && <p className="iv-ask">“Would you like help with this?”</p>}
-                <Radio.Group aria-labelledby={`iv-${a}`} disabled={reading} className="cl-choices iv-three" value={given || undefined} onChange={(e) => p.onChange(helped(a, e.target.value as string, answers))}>{HELP.map(([v, w]) => <Radio key={v} value={v} className="cl-choice">{w}</Radio>)}</Radio.Group>
+                <Radio.Group aria-labelledby={`iv-${a}`} disabled={reading} className={three(HELP.map(([, w]) => w), narrow)} value={given || undefined} onChange={(e) => p.onChange(helped(a, e.target.value as string, answers))}>{HELP.map(([v, w]) => <Radio key={v} value={v} className="cl-choice">{w}</Radio>)}</Radio.Group>
                 {given && !reading && asked(a) === given && <small className="iv-from">Filled in from their answer. Change it if that’s not right.</small>}
                 {evaluation.visible[next] && (reading ? !isEmpty(answers[next]) && <p><b>Next:</b> {String(answers[next]).split('; ').join('. ')}</p> : <NextStep area={tr(def.areas?.[a], 'en') || a} value={String(answers[next] ?? '')} steps={stepsNow(a)} large={narrow} onChange={(v) => set(next, v)} />)}
               </li>); })}</ul></>
@@ -127,6 +134,7 @@ export function Interview(p: Props) {
             </div>}
             {runs(rest).map((x) => (Array.isArray(x) ? <Fragment key={x[0]!.key}>{draw(x)}</Fragment> : <Medicines key={x.key} memberId={String(view.response.member_id)} said={answers.medicine_list as string | undefined} typing={typing} reading={reading} />))}
           </Phrases>}
+          {sources.length > 0 && <p className="iv-source">{sources.length === 1 ? 'Source' : 'Sources'}: {sources.join('; ')}</p>}
         </section>
         {closesPage && step.page.pause && !reading && <div className="iv-pause"><Icon name="pause" /><p>{tr(step.page.pause, 'en')}</p><Button onClick={p.onStop}>Save and finish later</Button></div>}
         <footer className="iv-foot">
@@ -151,19 +159,23 @@ const TOOL_NAMES: Record<string, string> = { phq2: 'PHQ-2', phq9: 'PHQ-9', phq_a
 
 const shortly = (words: string[]) => (words.length > 3 ? `${words.slice(0, 2).join('. ')}, and ${words.length - 2} more` : words.join('. '));
 
-/** What the answers point to, as they are given: it becomes the start of the care plan. */
+/** What the answers point to, as they are given: it becomes the start of the care plan. Beside the questions stand the names alone; what was said about each opens on a press. */
 function Heard({ def, answers, findings }: { def: FormDefinition; answers: Answers; findings: FormEvaluation['findings'] }) {
-  const areas = [...new Set((findings ?? []).map((f) => f.area))];
+  const [open, setOpen] = useState(false); const areas = [...new Set((findings ?? []).map((f) => f.area))];
   return (
     <section className="iv-heard"><h2>Needs help with</h2>{!areas.length && <p>None yet</p>}<ul>{areas.map((a) => { const help = HELP.find(([v]) => v === answers[`${a}_help`]); return (
-      <li key={a}><b>{tr(def.areas?.[a], 'en') || a}</b>{help && <em className={`is-${help[0]}`}>{help[1]}</em>}<span>{shortly(findings!.filter((f) => f.area === a).map((f) => f.words))}</span></li>); })}</ul></section>
+      <li key={a}><span>{tr(def.areas?.[a], 'en') || a}</span>{help && <em className={`is-${help[0]}`}>{help[1]}</em>}{open && <small>{shortly(findings!.filter((f) => f.area === a).map((f) => f.words))}</small>}</li>); })}</ul>
+      {areas.length > 0 && <button type="button" className="iv-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Show details'}<Icon name={open ? 'up' : 'down'} size={12} /></button>}</section>
   );
 }
 
 const PLAN_PARTS: Array<[keyof PlanNotes, string]> = [['follow', 'Come back to'], ['strength', 'Strengths'], ['step', 'Small steps to choose from'], ['why', 'Why it matters to them'], ['staff', 'How staff can help'], ['barrier', 'What gets in the way'], ['culture', 'What to respect']];
 /** Strengths and small steps, as they are said: they go to the care plan with the needs. */
-function ForPlan({ notes }: { notes: PlanNotes }) {
-  return <section className="iv-heard iv-plan"><h2>For the care plan</h2>{PLAN_PARTS.filter(([k]) => notes[k].length).map(([k, title]) => <div key={k}><h3>{title}</h3><ul>{notes[k].map((n) => <li key={n.text}>{n.own ? `“${n.text}”` : n.text}</li>)}</ul>{k === 'step' && <p>Choose 2 or 3 together. Change the numbers to fit the member.</p>}</div>)}</section>;
+function ForPlan({ notes, open: first }: { notes: PlanNotes; open: boolean }) {
+  const [open, setOpen] = useState(first); const parts = PLAN_PARTS.filter(([k]) => notes[k].length); const offered = notes.step.filter((n) => !n.own).length;
+  return <section className="iv-heard iv-plan"><button type="button" className="iv-more is-title" aria-expanded={open} onClick={() => setOpen(!open)}><span>For the care plan</span><Icon name={open ? 'up' : 'down'} size={12} /></button>
+    {open ? parts.map(([k, title]) => <div key={k}><h3>{title}</h3><ul>{notes[k].map((n) => <li key={n.text}>{n.own ? `“${n.text}”` : n.text}</li>)}</ul>{k === 'step' && offered > 1 && <p>Choose 2 or 3 together. Change the numbers to fit the member.</p>}</div>)
+      : <p>{parts.map(([k, title]) => `${title}: ${notes[k].length}`).join('. ')}</p>}</section>;
 }
 
 /** The offer to write the summary. The draft is read first: it reaches the assessment only when the person uses it. */
@@ -184,7 +196,7 @@ function NextStep({ area, value, steps, large, onChange }: { area: string; value
   const [all, setAll] = useState(false); const { picked, own } = splitNext(value, steps); const put = (p: string[], o: string) => onChange([...p, ...(o ? [o] : [])].join('; ')); const shown = steps.filter((s, i) => all || i < NEXT_SHOWN || picked.includes(s));
   return <div className="iv-next"><b>What should happen next?</b>
     {steps.length > 0 && <><small>Pick what fits. It goes to the care plan.</small>
-      <Checkbox.Group className="cl-choices iv-steps" aria-label={`${area}: what should happen next?`} value={picked} onChange={(v) => put(steps.filter((s) => v.includes(s)), own)}>{shown.map((s) => <Checkbox key={s} value={s} className="cl-choice" disabled={!picked.includes(s) && value.length + s.length + 2 > NEXT_LONGEST}>{s}</Checkbox>)}</Checkbox.Group>
+      <Checkbox.Group className="cl-checks iv-steps" aria-label={`${area}: what should happen next?`} value={picked} onChange={(v) => put(steps.filter((s) => v.includes(s)), own)}><div className="cl-checks-part"><div>{shown.map((s) => <Checkbox key={s} value={s} className="cl-choice" disabled={!picked.includes(s) && value.length + s.length + 2 > NEXT_LONGEST}>{s}</Checkbox>)}</div></div></Checkbox.Group>
       {shown.length < steps.length && <Button type="link" size="small" className="l-p0" onClick={() => setAll(true)}>More choices</Button>}</>}
     <Input size={large ? 'large' : 'middle'} aria-label={`${area}: something else`} placeholder={steps.length ? 'Something else' : undefined} maxLength={Math.max(own.length, NEXT_LONGEST - (value.length - own.length) - 2)} value={own} onChange={(e) => put(picked, e.target.value)} /></div>;
 }
@@ -192,24 +204,25 @@ function NextStep({ area, value, steps, large, onChange }: { area: string; value
 function Finish({ def, answers, evaluation, ctx, view, reading, onChange, save, steps, heard, toField, answerMissing, draw, showErrors }: Props & { steps: Step[]; heard: NonNullable<FormEvaluation['findings']>; toField: (field: string) => void; /** Goes through the questions without an answer, from this one or from the first. */ answerMissing: (field?: string) => void; draw: (fields: FormField[]) => ReactNode }) {
   const goals = (Array.isArray(answers.goals_top) ? answers.goals_top as Array<{ goal?: string }> : []).map((g) => g.goal).filter(Boolean); const firstStep = steps.flatMap((x) => x.fields).filter((f) => f.key.startsWith('goals_one_thing') && !isEmpty(answers[f.key])).map((f) => displayValue(f, answers[f.key], 'en')); const together = String(answers.goals_work_together ?? '').trim(); const areas = [...new Set(heard.map((f) => f.area))]; const finish = steps.at(-1)!.fields; const field = (k: string) => finish.find((f) => f.key === k);
   const [listed, setListed] = useState(false); const tiers = view.tier?.set; const s = tiers ? suggestTier({ ...def, contactTiers: [{ ...tiers, plans: [] }] }, evaluation, null, { ctx, today: agencyToday() }) : null; const chosen = answers.acuity_tier as string | undefined; const lead = s?.set.tiers.find((x) => x.key === s.tier); const open = openQuestions(def, evaluation);
+  const notAsked = areas.filter((a) => evaluation.visible[`${a}_help`] !== false && isEmpty(answers[`${a}_help`]));
   const set = (key: string, v: unknown) => onChange({ ...answers, [key]: v }); const nameOf = (a: string) => tr(def.areas?.[a], 'en') || a; const bad = (k: string) => (showErrors ? evaluation.errors.find((e) => e.field === k)?.message : undefined);
   return (
     <div className="iv-finish">
       <div className="iv-open iv-said"><TopicArt name="goals" /><div><blockquote>Here’s what I heard. Did I get that right?</blockquote>{firstStep.length > 0 && <><h3>To do first</h3><p>{firstStep.join('. ')}</p></>}{together && <><h3>To do together</h3><p>{together}</p></>}{goals.length > 0 && <><h3>Top goals</h3><ol>{goals.map((g, i) => <li key={i}>{g}</li>)}</ol></>}{!firstStep.length && !together && !goals.length && <p>No goals written yet.{!reading && <> <Button type="link" className="l-p0" onClick={() => toField('goals_one_thing')}>Go back to Goals</Button></>}</p>}</div></div>
       <div className="iv-needs">
-      {areas.length > 0 && <div><h3>What you may want help with</h3><p className="iv-from">A summary of the answers in this assessment.</p><ul className="iv-say">{areas.map((a) => { const help = HELP.find(([v]) => v === answers[`${a}_help`]); return (
-        <li key={a}><b>{nameOf(a)}</b>{help ? <em className={`is-${help[0]}`}>{help[1]}</em> : !reading && <Button size="small" onClick={() => toField(`${a}_help`)}>Ask if they want help</Button>}<ul>{heard.filter((f) => f.area === a).map((f) => <li key={f.words}>{f.words}</li>)}{!isEmpty(answers[`${a}_next`]) && <li>Next: {String(answers[`${a}_next`]).split('; ').join('. ')}</li>}</ul></li>); })}</ul></div>}
+      {areas.length > 0 && <div><h3>What you may want help with</h3><p className="iv-from">A summary of the answers in this assessment.</p>{!reading && notAsked.length > 0 && <Button onClick={() => toField(`${notAsked[0]!}_help`)}>{notAsked.length === areas.length ? 'Ask what they want help with' : `Ask about the other ${notAsked.length}`}</Button>}<ul className="iv-say">{areas.map((a) => { const help = HELP.find(([v]) => v === answers[`${a}_help`]); return (
+        <li key={a}><b>{nameOf(a)}</b>{help ? <em className={`is-${help[0]}`}>{help[1]}</em> : notAsked.length < areas.length && <small>Not asked yet</small>}<ul>{heard.filter((f) => f.area === a).map((f) => <li key={f.words}>{f.words}</li>)}{!isEmpty(answers[`${a}_next`]) && <li>Next: {String(answers[`${a}_next`]).split('; ').join('. ')}</li>}</ul></li>); })}</ul></div>}
       </div><div className="iv-decide">
-      <p className="iv-you"><b>This part is for staff.</b> It isn’t read out loud.</p>
+      <p className="iv-you"><Icon name="lock" />This part is for staff. It isn’t read out loud.</p>
+      {open.length > 0 && <div className="iv-left-open"><b>{open.length} {open.length === 1 ? 'question has' : 'questions have'} no answer yet</b><div>{!reading && <Button onClick={() => answerMissing()}>{open.length === 1 ? 'Answer it now' : 'Answer them now'}</Button>}<Button type="link" aria-expanded={listed} onClick={() => setListed(!listed)}>{listed ? 'Hide the list' : 'See the list'}</Button></div>{listed && <ul>{open.map((q) => <li key={q.field}><Button type="link" size="small" className="l-p0" onClick={() => (reading ? toField(q.field) : answerMissing(q.field))}>{q.label}</Button></li>)}</ul>}</div>}
       {s && <div data-field="acuity_tier"><h3 id="iv-tier">How often to contact them</h3>
         {!lead && <div className="iv-suggest"><b>Not enough answers yet to suggest one</b><ul>{s.open.map((o) => <li key={o.label}><Button type="link" size="small" className="l-p0" onClick={() => toField(o.fields[0]!)}>{o.label}</Button></li>)}</ul></div>}
-        <Radio.Group aria-labelledby="iv-tier" disabled={reading} className="cl-choices iv-tiers" value={chosen} onChange={(e) => set('acuity_tier', e.target.value)}>{s.set.tiers.map((x) => <Radio key={x.key} value={x.key} className={`cl-choice${x === lead && !chosen ? ' is-suggested' : ''}`}><span className="iv-tier"><b>{tr(x.label, 'en')}</b>{x === lead && <Status tone="warn">Suggested</Status>}</span><small>{tr(x.contact, 'en')}</small>{x === lead && <ul>{s.reasons.filter((r) => r.tier === x.key).map((r) => <li key={r.key}>{r.label}</li>)}</ul>}</Radio>)}</Radio.Group>
+        <Radio.Group aria-labelledby="iv-tier" disabled={reading} className="cl-choices is-1 iv-tiers" value={chosen} onChange={(e) => set('acuity_tier', e.target.value)}>{s.set.tiers.map((x) => <Radio key={x.key} value={x.key} className={`cl-choice${x === lead && !chosen ? ' is-suggested' : ''}`}><span className="iv-tier"><b>{tr(x.label, 'en')}</b>{x === lead && <Status tone="warn">Suggested</Status>}</span><small>{tr(x.contact, 'en')}</small>{x === lead && <ul>{s.reasons.filter((r) => r.tier === x.key).map((r) => <li key={r.key}>{r.label}</li>)}</ul>}</Radio>)}</Radio.Group>
         {bad('acuity_tier') && <div className="cl-ff-error" role="alert">Choose how often to contact them.</div>}
         {chosen && s.tier && chosen !== s.tier && <label className="iv-next" data-field="acuity_why"><span>Why a different tier?</span><Input.TextArea readOnly={reading} autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} value={String(answers.acuity_why ?? '')} onChange={(e) => set('acuity_why', e.target.value)} /></label>}
       </div>}
       {(areas.length > 0 || goals.length > 0 || firstStep.length > 0 || together) && isEmpty(answers.summary_narrative) && !reading && <WriteSummary id={view.response.id} save={save} hidden={[...new Set(heard.filter((f) => f.restricted).map((f) => nameOf(f.area)))]} onUse={(text) => set('summary_narrative', text)} />}
       {draw(['summary_narrative'].map(field).filter((f): f is FormField => Boolean(f)))}
-      {open.length > 0 && <div className="iv-left-open"><b>{open.length} {open.length === 1 ? 'question has' : 'questions have'} no answer yet</b><div>{!reading && <Button onClick={() => answerMissing()}>{open.length === 1 ? 'Answer it now' : 'Answer them now'}</Button>}<Button type="link" aria-expanded={listed} onClick={() => setListed(!listed)}>{listed ? 'Hide the list' : 'See the list'}</Button></div>{listed && <ul>{open.map((q) => <li key={q.field}><Button type="link" size="small" className="l-p0" onClick={() => (reading ? toField(q.field) : answerMissing(q.field))}>{q.label}</Button></li>)}</ul>}</div>}
     </div></div>
   );
 }

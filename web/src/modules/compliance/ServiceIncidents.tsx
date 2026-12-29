@@ -9,7 +9,7 @@ import { ApiError } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Facts, Section, Status } from '../../ui/Page';
+import { Facts, Nothing, Section, Status } from '../../ui/Page';
 
 interface Row { id: string; number: string; title: string; severity: string; component: string; state: string; state_name: string; started_at: string; resolved_at: string | null; cause: string | null; follow_up: string | null; affected: 'yes' | 'no' | 'undecided'; answered_at: string | null; notice_due: string | null; updates: Array<{ at: string; state: string; text: string }>; own: { id: string; number: string } | null }
 interface Data { notice_days: number; confirmed: boolean; incidents: Row[] }
@@ -19,7 +19,7 @@ export function ServiceIncidents() {
   const [picked, setPicked] = useState<string | null>(null); const q = useQuery({ queryKey: ['compliance', 'service-incidents'], queryFn: () => act<Data>('list_service_incidents', {}) }); const open = q.data?.incidents.find((i) => i.id === picked);
   return (
     <>
-      <DataTable<Row> rowKey="id" loading={q.isLoading} dataSource={q.data?.incidents ?? []} opens={{ run: (i) => setPicked(i.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Started', 'Personal information affected']} locale={{ emptyText: q.isError ? (q.error instanceof ApiError ? q.error.message : 'The list could not be loaded.') : 'No SupportSync incidents' }} columns={[
+      <DataTable<Row> rowKey="id" loading={q.isLoading} dataSource={q.data?.incidents ?? []} opens={{ run: (i) => setPicked(i.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Started', 'Personal information affected']} locale={{ emptyText: q.isError ? (q.error instanceof ApiError ? q.error.message : 'The list could not be loaded.') : <Nothing title="No SupportSync incidents">One that touches your agency is reported here.</Nothing> }} columns={[
         { title: 'Incident', render: (_, i) => <><strong>{i.title}</strong><br />{i.number}</> }, { title: 'Severity', dataIndex: 'severity' }, { title: 'Area', dataIndex: 'component' }, { title: 'Status', render: (_, i) => <Status tone={i.state === 'resolved' ? 'good' : 'warn'}>{i.state_name}</Status> },
         { title: 'Started', render: (_, i) => formatDateTime(i.started_at) }, { title: 'Resolved', render: (_, i) => formatDateTime(i.resolved_at) }, { title: 'Personal information affected', render: (_, i) => (i.affected === 'yes' ? <Status tone="bad">Yes</Status> : AFFECTED[i.affected]) }, { title: 'In your register', render: (_, i) => i.own?.number },
       ]} />

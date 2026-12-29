@@ -1,12 +1,15 @@
 // Staff › Training. Follows Relias and the BambooHR training tab: a person's assigned and completed courses with
 // their transcript, a people-by-courses matrix for managers, the course catalog with each requirement's source,
 // and the completions waiting for someone to verify the proof.
+import { PartsFrame } from '../../../platform/PartsFrame';
+import { FilterFold } from '../../../platform/Views';
+import { useSize } from '../../../ui/size';
 import { SyncOutlined } from '@ant-design/icons';
-import { Badge, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Space, Tabs, Tooltip, Typography, Upload } from 'antd';
+import { Button, Card, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Space, Tooltip, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -16,7 +19,7 @@ import type { RecordRow } from '../../../lib/types';
 import { RecordForm } from '../../../platform/RecordForm';
 import { downloadDocument, uploadFile } from '../../documents/api';
 import { Loading, errorText, useActions, usePick } from './helpers';
-import { count, PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { count, PersonCell, useWorkforce, useWorkforceRefresh } from './shared';
 import { DateInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
@@ -39,7 +42,7 @@ const GROUPS: Array<[string, string]> = [['blocking', 'Needed before a case is a
 const REQUIREMENT_FIELDS: Array<[string, string]> = [['source_type', 'Source type'], ['source_title', 'Source title'], ['source_section', 'Source section'], ['source_url', 'Source reference'], ['source_checked_on', 'Source check date'], ['source_checked_by', 'Source checked by']];
 
 export function TrainingPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const { can, meta } = useMeta();
   const refresh = useWorkforceRefresh();
   const matrix = useWorkforce<Matrix>('training/matrix');
@@ -54,12 +57,16 @@ export function TrainingPage() {
     { key: 'mine', label: 'My training', children: <MyTraining userId={person ?? meta.user.id} self={!person || person === meta.user.id} /> },
     ...(showTeam ? [{ key: 'team', label: 'Team', children: <TeamTab manage={manage} /> }] : []),
     ...(manage ? [{ key: 'courses', label: 'Courses and requirements', children: <CoursesTab /> }] : []),
-    ...(can('training_completion.view') && (manage || waiting > 0) ? [{ key: 'verify', label: <Badge count={waiting} size="small" offset={[8, -2]}>To verify</Badge>, children: <VerifyTab rows={pending.data?.records ?? []} manage={manage} /> }] : []),
+    ...(can('training_completion.view') && (manage || waiting > 0) ? [{ key: 'verify', label: 'To verify', children: <VerifyTab rows={pending.data?.records ?? []} manage={manage} /> }] : []),
   ];
+  const shown = items.find((i) => i.key === tab) ?? items[0]!;
+  // Another view shows what is on file now, not what was loaded when the page opened.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { refresh(); }, [shown.key]);
   return (
-    <StaffPageFrame title="Training">
-      <Tabs activeKey={items.some((i) => i.key === tab) ? tab : 'mine'} onChange={(key) => { refresh(); setParams(key === 'mine' ? (person ? { person } : {}) : { tab: key }, { replace: true }); }} items={items} />
-    </StaffPageFrame>
+    <PartsFrame className="wf-page" title="Training" by="tab" views={items.map((i) => ({ key: i.key, label: i.label }))} count={{ verify: waiting }}>
+      {shown.children}
+    </PartsFrame>
   );
 }
 
@@ -76,7 +83,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
   const [why, setWhy] = useState<Item | null>(null);
   const [arranging, setArranging] = useState<Item | null>(null);
   const start = async (i: Item) => { try { await namedAct('start_training', { assignment_id: i.assignment_id }); refresh(); } catch (e) { void act.message.error(errorText(e)); } };
-  const manage = can('training.manage');
+  const manage = can('training.manage'); const phone = useSize() === 'phone';
   return (
     <Loading query={data}>
       {(d) => {
@@ -108,17 +115,21 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
           { title: 'Score', dataIndex: 'score', responsive: ['lg'], align: 'right', render: (v) => (v == null ? '' : `${v}%`) },
           { title: 'Hours', dataIndex: 'hours', responsive: ['md'], align: 'right', render: (v) => v ?? '' },
           { title: 'Valid until', key: 'x', responsive: ['lg'], render: (_, t) => formatDate(t.expires_on) },
-          ...(manage ? [{ title: '', key: 'fix', align: 'right' as const, render: (_: unknown, t: TranscriptRow) => <Button size="small" type="link" onClick={() => setCorrecting(t)}>Correct</Button> }] : []),
+          ...(manage ? [{ title: '', key: 'fix', align: 'right' as const, render: (_: unknown, t: TranscriptRow) => <Button size="small" type="link" onClick={() => setCorrecting(t)}>Edit record</Button> }] : []),
         ];
+        // A column that no completion has anything in is left out.
+        const has: Record<string, (t: TranscriptRow) => boolean> = { score: (t) => t.score != null, hours: (t) => t.hours != null, x: (t) => Boolean(t.expires_on) };
+        const kept = transcriptColumns.filter((c) => { const test = has[String(c.key ?? (c as { dataIndex?: string }).dataIndex)]; return !test || d.transcript.some(test); });
+        const files = [['csv', 'Export CSV'], ['pdf', 'Download PDF']].map(([key, label]) => ({ key: key!, label: label!, onClick: () => void act.download(`/api/workforce/training/transcript/${userId}?format=${key}`) }));
         return (
           <div className="wf-stack l-flex l-col l-g16">
             {!self && <Notice of={[{ tone: 'info', title: <span>Training for <strong>{d.person.name}</strong> · {d.person.role}. <Link to="/workforce/training">Back to my training</Link></span> }]} />}
             {!d.gate.allowed && d.gate.message ? <Notice of={[{ tone: 'warn', title: d.gate.message }]} /> : null}
-            <div className="wf-filters">
-              <Typography.Text>{d.items.filter((i) => i.group !== 'completed').length} assigned · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
-              <Button data-saves icon={<Icon name="plus" />} onClick={() => setRecording({ external: true })}>Record external training</Button>
+            <div className="wf-filters l-between">
+              <Typography.Text>{grouped.length ? `${d.items.filter((i) => i.group !== 'completed').length} assigned` : 'No assigned training'} · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
+              <Button data-saves type="primary" icon={<Icon name="plus" />} onClick={() => setRecording({ external: true })}>Record external training</Button>
             </div>
-            {grouped.length === 0 ? <Typography.Text type="secondary">No assigned training</Typography.Text> : grouped.map((g) => (
+            {grouped.map((g) => (
               <section key={g.key} aria-label={g.title}>
                 <Typography.Title level={5}>{g.title} ({g.rows.length})</Typography.Title>
                 <DataTable<Item> opens={null} rowKey="assignment_id" size="small" columns={itemColumns(g.key)} dataSource={g.rows} pagination={false} cards={['s', 'd', 'src']} />
@@ -127,10 +138,10 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
             <section aria-label="Transcript">
               <div className="wf-filters l-between">
                 <Typography.Title level={5}>Transcript</Typography.Title>
-                <span className="wf-filters"><Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
-                <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=pdf`)}>Download PDF</Button></span>
+                {phone && <span className="ss-toolbar-spacer" />}{phone && <span className="ls-sort-slot" />}
+                {phone ? <MoreActions label="Transcript files" items={files} /> : <span className="wf-filters">{files.map((f) => <Button key={f.key} icon={<Icon name="download" />} onClick={f.onClick}>{f.label}</Button>)}</span>}
               </div>
-              <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }} />
+              <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={kept} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }} />
             </section>
             {recording && <CompletionDialog userId={userId} self={self} manage={manage} items={d.items} initial={recording} onClose={() => setRecording(null)} onDone={refresh} />}
             {why && <WhyDialog item={why} onClose={() => setWhy(null)} />}
@@ -279,6 +290,7 @@ function TeamTab({ manage }: { manage: boolean }) {
   const programs = useRecords('program', { pageSize: 100 });
   const qs = new URLSearchParams({ ...(role ? { role } : {}), ...(programId ? { programId } : {}), ...(siteId ? { siteId } : {}) }).toString();
   const data = useWorkforce<Matrix>(`training/matrix${qs ? `?${qs}` : ''}`);
+  const phone = useSize() === 'phone';
   const roleOptions = useMemo(() => [...new Map((data.data?.rows ?? []).map((r) => [r.role_key, r.role])).entries()].map(([value, label]) => ({ value, label })), [data.data]);
   return (
     <Loading query={data}>
@@ -286,10 +298,15 @@ function TeamTab({ manage }: { manage: boolean }) {
         const rows = d.rows.filter((r) => !q.trim() || r.name.toLowerCase().includes(q.trim().toLowerCase()));
         const labelOf = new Map<string, string>();
         for (const r of d.rows) for (const c of Object.values(r.cells)) labelOf.set(c.status, c.label);
-        const totals = Object.entries(d.totals).filter(([status]) => status !== 'not_required');
+        const totals = Object.entries(d.totals).filter(([status, n]) => status !== 'not_required' && n > 0); const all = totals.reduce((sum, [, n]) => sum + n, 0);
+        const mayExport = manage || can('workforce.manage');
+        const sync = () => { setSyncing(true); void act.save(() => api<{ created: number; closed: number; updated: number }>('/api/workforce/training/sync', { json: {} }), (r: { created: number; closed: number; updated: number }) => `Assignments synced: ${r.created} added, ${r.updated} updated, ${r.closed} closed`).then(() => { refresh(); setSyncing(false); }); };
         const columns: ColumnsType<Matrix['rows'][number]> = [
           { title: 'Staff member', key: 'n', fixed: 'left', width: 220, sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <PersonCell own person={{ user_id: r.user_id, name: r.name }} sub={r.role} /> },
-          { title: 'Complete', key: 'p', width: 110, sorter: (a, b) => (a.percent ?? -1) - (b.percent ?? -1), render: (_, r) => (r.required ? `${r.done} of ${r.required}` : '') },
+          // Only when a course is required of somebody; an empty column reads as data that did not load.
+          ...(d.rows.some((r) => r.required) ? [{ title: 'Required done', key: 'p', width: 140, sorter: (a: Matrix['rows'][number], b: Matrix['rows'][number]) => (a.percent ?? -1) - (b.percent ?? -1), render: (_: unknown, r: Matrix['rows'][number]) => (r.required ? `${r.done} of ${r.required}` : <Typography.Text type="secondary">None required</Typography.Text>) }] : []),
+          // A phone row has room for one answer: how this person stands over all the courses.
+          ...(phone ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Matrix['rows'][number]) => { const cells = Object.values(r.cells).filter((c) => c.status !== 'not_required'); const done = cells.filter((c) => c.status === 'complete').length; return !cells.length ? <Status tone="none">None assigned</Status> : <Status tone={cells.some((c) => c.status === 'overdue') ? 'bad' : done === cells.length ? 'good' : 'warn'}>{done} of {cells.length} done</Status>; } }] : []),
           ...d.courses.map((c) => ({
             title: <Tooltip title={[c.issuer, c.version ? `Version ${c.version}` : null].filter(Boolean).join(' · ')}>{c.title}</Tooltip>, key: c.id, width: 150,
             render: (_: unknown, r: Matrix['rows'][number]) => {
@@ -302,15 +319,19 @@ function TeamTab({ manage }: { manage: boolean }) {
         ];
         return (
           <div className="wf-stack l-flex l-col l-g16">
-            <div className="wf-filters">
+            <div className={phone ? 'wf-filters is-line' : 'wf-filters'}>
               <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
-              <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roleOptions} />
-              <Select allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgramId} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name ?? '') }))} />
-              {(sites.data?.records.length ?? 0) > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={siteId} onChange={setSiteId} options={(sites.data?.records ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name ?? '') }))} />}
-              {(manage || can('workforce.manage')) && <Button icon={<Icon name="download" />} onClick={() => setExporting(true)}>Export</Button>}
-              {can('training.manage') && <Button icon={<SyncOutlined />} loading={syncing} onClick={() => { setSyncing(true); void act.save(() => api<{ created: number; closed: number; updated: number }>('/api/workforce/training/sync', { json: {} }), (r: { created: number; closed: number; updated: number }) => `Assignments synced: ${r.created} added, ${r.updated} updated, ${r.closed} closed`).then(() => { refresh(); setSyncing(false); }); }}>Sync assignments</Button>}
+              <FilterFold active={[role, programId, siteId].filter(Boolean).length}>
+                <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roleOptions} />
+                <Select allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgramId} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name ?? '') }))} />
+                {(sites.data?.records.length ?? 0) > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={siteId} onChange={setSiteId} options={(sites.data?.records ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name ?? '') }))} />}
+              </FilterFold>
+              {phone ? <><span className="ls-sort-slot" /><MoreActions items={[...(mayExport ? [{ key: 'e', label: 'Export', onClick: () => setExporting(true) }] : []), ...(can('training.manage') ? [{ key: 's', label: 'Sync assignments', onClick: sync }] : [])]} /></> : <>
+                {mayExport && <Button icon={<Icon name="download" />} onClick={() => setExporting(true)}>Export</Button>}
+                {can('training.manage') && <Button icon={<SyncOutlined />} loading={syncing} onClick={sync}>Sync assignments</Button>}
+              </>}
             </div>
-            {totals.length > 0 && <div className="wf-filters">{totals.map(([status, n]) => (status === 'overdue' ? <Status key={status} tone="bad">{n} overdue</Status> : <span key={status}>{n} {(labelOf.get(status) ?? status).toLowerCase()}</span>))}</div>}
+            {totals.length > 0 && <div className="wf-filters">{totals.map(([status, n]) => (status === 'overdue' ? <Status key={status} tone="bad">{n} overdue</Status> : <span key={status}>{n} of {all} assignments {(labelOf.get(status) ?? status).toLowerCase()}</span>))}</div>}
             <DataTable opens={{ to: (r) => `/workforce/training?person=${r.user_id}` }} rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
             {d.courses.length === 0 && <Typography.Text type="secondary">No courses</Typography.Text>}
             {exporting && <ExportDialog courses={d.courses} filters={qs} onClose={() => setExporting(false)} />}

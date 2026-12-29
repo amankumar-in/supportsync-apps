@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
 import { TagApprovals } from './TagApprovals';
+import { Nothing } from '../../ui/Page';
 import '../../styles/security.css';
 
 interface Opening {
@@ -36,9 +37,10 @@ export function RestrictedAccessTab() {
   const { meta } = useMeta();
   return (
     <>
-      <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_decide', label: 'To decide' }, { value: 'all', label: 'All' }, { value: 'tags', label: 'Sensitive tags' }]} />{status !== 'tags' && q.data && <Button onClick={() => setSetup(true)}>Medical emergency: {on ? 'on' : 'off'}</Button>}</div>
+      <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_decide', label: 'To decide' }, { value: 'all', label: 'All' }, { value: 'tags', label: 'Sensitive tags' }]} /></div>
+      {status !== 'tags' && q.data && <div className="cp-bar cp-setting"><span>Medical emergency access is {on ? 'on' : 'off'}</span><Button size="small" onClick={() => setSetup(true)}>Change</Button></div>}
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title="The list could not be loaded. Try again." />}
-      {status === 'tags' ? <TagApprovals me={meta.user.id} /> : <DataTable<Opening> rowKey="id" loading={q.isLoading} dataSource={q.data?.openings ?? []} cards={['user', 'kind']} opens={{ run: (o) => setPicked(o) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requests or openings' }} columns={[
+      {status === 'tags' ? <TagApprovals me={meta.user.id} /> : <DataTable<Opening> rowKey="id" loading={q.isLoading} dataSource={q.data?.openings ?? []} cards={['user', 'kind']} opens={{ run: (o) => setPicked(o) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <Nothing title="No requests or openings">Requests to open sensitive records are decided here.</Nothing> }} columns={[
         { title: 'Staff', key: 'user', render: (_, o) => <strong>{o.user_name}</strong> }, { title: 'Type', key: 'kind', render: (_, o) => KIND[o.kind] }, { title: 'Member', dataIndex: 'member_name' }, { title: 'Date and time', key: 'at', render: (_, o) => formatDateTime(o.created_at) },
         { title: 'Decision', key: 'decision', render: (_, o) => { const d = o.decision ? DECIDED[o.decision] : null; return d ? <Tag color={d[1]}>{d[0]}</Tag> : 'To decide'; } },
       ]} />}

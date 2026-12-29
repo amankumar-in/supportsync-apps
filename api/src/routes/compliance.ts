@@ -1,5 +1,6 @@
 // Compliance routes: the steps of each register, the lists around them, and the program. Reading and adding records goes
 // through the generic record routes, which obey each register's own row rule.
+import { assertClean } from '../modules/documents/storage.js';
 import '../modules/guidance/library.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -73,7 +74,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   work.installCompliance();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = every(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000);
+    timer = every(() => work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')), 15 * 60_000);
   });
 
   app.get('/api/compliance/items', async (request) => { const ctx = await requireMember(request); return { items: await work.openItems(ctx, z.object({ mine: z.enum(['true', 'false']).default('false') }).parse(request.query).mine === 'true'), manages: manages(ctx) }; });
@@ -137,7 +138,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   // The log names members, so the password is asked for first (RELEASE_ROUTES).
   app.post('/api/compliance/reports/grievance-log', async (request, reply) => { const b = z.object({ from: day, to: day, payer_id: z.uuid().nullish() }).parse(request.body); const f = await grievanceLog(await requireMember(request), b.from, b.to, b.payer_id ?? null); return reply.header('content-type', f.mime).header('cache-control', 'no-store').header('content-disposition', `attachment; filename="${f.name}"`).send(f.bytes); });
   // The plan's own blank: only its headings are read, nothing is kept.
-  app.post('/api/compliance/grievance-layout/read', async (request) => { const ctx = await requireMember(request); if (!request.isMultipart()) throw badRequest('Choose the plan’s file.'); const part = await request.file(); if (!part) throw badRequest('Choose the plan’s file.'); const data = await part.toBuffer(); if (part.file.truncated) throw badRequest('This file is too large.'); return readLayout(ctx, data, part.filename || 'file'); });
+  app.post('/api/compliance/grievance-layout/read', async (request) => { const ctx = await requireMember(request); if (!request.isMultipart()) throw badRequest('Choose the plan’s file.'); const part = await request.file(); if (!part) throw badRequest('Choose the plan’s file.'); const data = await part.toBuffer(); if (part.file.truncated) throw badRequest('This file is too large.'); await assertClean(data); return readLayout(ctx, data, part.filename || 'file'); });
   app.get('/api/compliance/breach-log', async (request) => { const ctx = await requireMember(request); return { rows: await work.breachLog(ctx, z.object({ year: z.coerce.number().int().min(2000).max(2100) }).parse(request.query).year) }; });
   // The kit to print before an outage: procedure, log sheets, blank forms and what is due.
   app.post('/api/compliance/downtime-kit', async (request, reply) => {

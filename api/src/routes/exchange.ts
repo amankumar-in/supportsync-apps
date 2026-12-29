@@ -221,9 +221,9 @@ export async function exchangeRoutes(app: FastifyInstance) {
         for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null and ${moduleOpen('agency_id', 'exchange')}`)) await inAgency(a.id, async () => { const ctx = await systemCtx(a.id); await makeReportingTasks(ctx); await tellBackup(ctx); await followUpSentFiles(ctx); });
       } catch (error) { app.log.error({ error: (error as Error).message }, 'Reporting task check failed'); }
     };
-    reportingTimer = every(() => { void tick(); }, 6 * 60 * 60 * 1000);
-    once(() => { void tick(); }, 90_000);
-    pickupTimer ??= every(() => { void collectDuePlanFiles().catch((error: Error) => app.log.error({ error: error.message }, 'Collecting plan files failed')); void retryDueSends().catch((error: Error) => app.log.error({ error: error.message }, 'Sending plan files again failed')); }, 10 * 60 * 1000);
+    reportingTimer = every(tick, 6 * 60 * 60 * 1000);
+    once(tick, 90_000);
+    pickupTimer ??= every(() => Promise.all([collectDuePlanFiles().catch((error: Error) => app.log.error({ error: error.message }, 'Collecting plan files failed')), retryDueSends().catch((error: Error) => app.log.error({ error: error.message }, 'Sending plan files again failed'))]), 10 * 60 * 1000);
   });
   // ---------- what every screen needs ----------
   app.get('/api/exchange/options', async (request) => {

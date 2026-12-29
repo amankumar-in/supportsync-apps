@@ -1,15 +1,18 @@
 import { useMeta } from '../../lib/meta';
 // Clinical › Immunization registry: every vaccine to report to the state, what is missing, and what the registry answered.
 // Precedent: the registry submission queues of athenaOne and Office Practicum.
-import { SettingOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, Modal, Switch, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, Modal, Switch, Tag } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
+import { PartsFrame } from '../../platform/PartsFrame';
+import { States } from '../../platform/Views';
+import { Icon } from '../../ui/Icon';
+import { MoreActions, Nothing, Notice, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
 import '../../styles/immunizations.css';
@@ -17,6 +20,7 @@ import { STATE, useReports, type Report, type State } from './data';
 import { SharingDialog } from './Sharing';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
+const NONE: Record<State, string> = { needs: 'No vaccine is missing information', ready: 'No vaccines to send', rejected: 'No rejected vaccines', warning: 'No vaccines with warnings', accepted: 'No accepted vaccines' };
 const ORDER: State[] = ['needs', 'ready', 'rejected', 'warning', 'accepted'];
 export function RegistryPage() {
   const { data, isLoading, error, refetch } = useReports(); const [params, setParams] = useSearchParams(); const { message, modal } = App.useApp(); const client = useQueryClient(); const go = useNavigate();
@@ -25,20 +29,17 @@ export function RegistryPage() {
   const tab = (ORDER.includes(params.get('tab') as State) ? params.get('tab') : 'needs') as State; const refresh = () => client.invalidateQueries({ queryKey: ['immunization-registry'] }); const n = data?.counts;
   const send = () => modal.confirm({ title: `Send ${n!.ready} ${n!.ready === 1 ? 'vaccine' : 'vaccines'} to the registry?`, okText: 'Send', onOk: async () => { setBusy(true); try { const r = await act<{ sent: number; rejected: number; failed: number }>('send_registry_reports', {}); if (r.failed) void message.error(`${r.failed} not sent. The registry could not be reached.`); else void message.success(`${r.sent} accepted${r.rejected ? `, ${r.rejected} rejected` : ''}`); void refresh(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } } });
   return (
-    <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Immunization registry</Typography.Title>
-        <div className="ss-record-actions">{data?.can_set && data.on && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{data?.on && data.can_send && <Button type="primary" loading={busy} disabled={!data.connected || !n?.ready} onClick={send}>Send vaccines that are ready</Button>}</div></header>
-      {data && !data.on && <Alert type="info" showIcon className="ss-gap-bottom" title="Reporting is off" description="Turn it on in Settings after the state registry (CAIR2) confirms your enrollment." action={data.can_set ? <Button size="small" onClick={() => setSettings(true)}>Settings</Button> : undefined} />}
-      {data?.on && !data.connected && <Alert type="warning" showIcon className="ss-gap-bottom" title="Not connected" description="Vaccines wait here until the registry’s web address and sign-in are set." />}
-      <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={ORDER.map((k) => ({ key: k, label: `${STATE[k][0]}${n?.[k] ? ` (${n[k]})` : ''}` }))} />
-      <DataTable<Report> rowKey="id" loading={isLoading} dataSource={(data?.reports ?? []).filter((r) => r.state === tab)} opens={{ run: (r) => setOpen(r) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No vaccines' }} columns={[
-        { title: 'Member', render: (_, r) => <strong>{r.member_name}</strong> }, { title: 'Vaccine', render: (_, r) => <>{r.vaccine}{r.action === 'D' && <Tag className="cl-tag-inline" color="red">Removal</Tag>}{r.action === 'U' && <Tag className="cl-tag-inline">Correction</Tag>}</> }, { title: 'Given', render: (_, r) => formatDate(r.given_on) },
+    <PartsFrame title="Immunization registry" actions={<>{data?.can_set && data.on && <MoreActions items={[{ key: 'settings', label: 'Registry settings', icon: <Icon name="settings" />, onClick: () => setSettings(true) }]} />}{data?.on && data.can_send && <Button type="primary" loading={busy} disabled={!data.connected || !n?.ready} onClick={send}>Send vaccines that are ready</Button>}</>}
+      between={<States value={tab} go={(k) => setParams({ tab: k }, { replace: true })} options={ORDER.map((k) => ({ value: k, label: STATE[k][0], count: n?.[k], late: k === 'rejected' }))} />}
+      notice={data && <Notice of={[!data.on && { tone: 'info', title: 'Reporting is off', why: 'Turn it on in the registry settings after the state registry (CAIR2) confirms your enrollment.', action: data.can_set ? <Button onClick={() => setSettings(true)}>Registry settings</Button> : undefined }, data.on && !data.connected && { tone: 'warn', title: 'Not connected', why: 'Vaccines wait here until the registry’s web address and sign-in are set.' }]} />}>
+      <DataTable<Report> className="pg-rows" rowKey="id" loading={isLoading} dataSource={(data?.reports ?? []).filter((r) => r.state === tab)} opens={{ run: (r) => setOpen(r) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Vaccine', 'Given']} locale={{ emptyText: <Nothing sign="check" title={NONE[tab]} /> }} columns={[
+        { title: 'Member', render: (_, r) => <strong>{r.member_name}</strong> }, { title: 'Vaccine', render: (_, r) => <>{r.vaccine}{r.action === 'D' && <> <Status tone="bad">Removal</Status></>}{r.action === 'U' && <> <Status tone="none">Correction</Status></>}</> }, { title: 'Given', render: (_, r) => formatDate(r.given_on) },
         ...(['needs', 'rejected', 'warning', 'ready'].includes(tab) ? [{ title: tab === 'needs' ? 'Missing' : 'Message', key: 'm', render: (_: unknown, r: Report) => <ul className="ir-list">{r.messages.filter((m) => tab !== 'needs' || m.level === 'needed').map((m) => <li key={m.message}>{m.message}</li>)}</ul> }] : []),
         ...(['accepted', 'warning', 'rejected'].includes(tab) ? [{ title: 'Sent', key: 's', render: (_: unknown, r: Report) => (r.sent_at ? formatDateTime(r.sent_at) : '') }] : []),
       ]} />
       {open && <ReportDialog report={open} canSend={Boolean(data?.can_send)} onOpenMember={() => go(`/o/member/${open.member_id}?tab=care&sub=chart-health&section=immunizations`)} onClose={() => { setOpen(null); void refresh(); }} />}
       {settings && <SettingsDialog onClose={() => { setSettings(false); void refresh(); }} />}
-    </div>
+    </PartsFrame>
   );
 }
 

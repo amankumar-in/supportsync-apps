@@ -302,6 +302,9 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   return done;
 }
 
+/** A referral whose case is already there, as in a new agency's made-up records: nobody is asked anything. */
+export const acceptedWithCase = (ctx: Ctx, id: string, episodeId: string) => updateRecord(ctx, 'referral', id, { status: 'converted', episode_id: episodeId }, { system: true });
+
 export async function decline(ctx: Ctx, id: string, input: { reason: string; outcome?: 'declined' | 'referred_elsewhere' | 'unable_to_contact' }) {
   const r = await referralFor(ctx, id);
   if (!isOpen(r.status)) throw badRequest('This referral is already decided.');

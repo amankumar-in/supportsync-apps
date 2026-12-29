@@ -12,5 +12,5 @@ const SHOW: Record<ReportsView, () => React.ReactNode> = { library: () => <Repor
 
 export function ReportsPage() {
   const { view, closed } = useReportsView();
-  return view ? SHOW[view]() : <Page><Head title="Reports" /><Nothing title={closed ? `Your role cannot open ${closed}` : 'Your role cannot open reports'}><AskAdmin /></Nothing></Page>;
+  return view ? SHOW[view]() : <Page open className="rp-page"><Head title="Reports" /><Nothing title={closed ? `Your role cannot open ${closed}` : 'Your role cannot open reports'}><AskAdmin /></Nothing></Page>;
 }

@@ -31,7 +31,7 @@ export function EncountersTab() {
         <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Search members" aria-label="Search members" value={find} onChange={(e) => setFind(e.target.value)} />
         <DatePicker picker="month" allowClear={false} aria-label="Month" format="MMMM YYYY" value={dayjs(`${month}-01`)} disabledDate={(d) => d.isAfter(agencyDay(), 'month')} onChange={(d) => set({ month: d?.format('YYYY-MM') })} />
         <Choose value={below ? 'below' : 'all'} onChange={(v) => set({ show: v === 'below' ? 'below' : null })} options={[{ value: 'all', label: `All members ${all.length}` }, { value: 'below', label: `Below target ${few}` }]} />
-        {phone ? <MoreFilters active={on}>{filters}</MoreFilters> : filters}{on > 0 && <Button type="text" onClick={() => set({ payer: null, staff: null })}>Clear</Button>}
+        {phone ? <MoreFilters active={on}>{filters}</MoreFilters> : filters}<span className="ls-sort-slot" />{on > 0 && <Button type="text" onClick={() => set({ payer: null, staff: null })}>Clear</Button>}
       </div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load the encounters" /> :
         <DataTable<Row> rowKey={(r) => `${r.member_id}:${r.payer_id}`} loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Reported', 'Contacts on file', 'Charges']} locale={{ emptyText: <Nothing title={all.length ? 'No members match' : 'No members were enrolled in ECM that month'} /> }}

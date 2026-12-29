@@ -59,5 +59,5 @@ export async function measureDanger(): Promise<string | null> {
 }
 /** Some minutes after the start, when the server has time. The job itself ends at once, so that a server that leaves does not wait for a measurement. */
 export function startMeasureJob(): void {
-  const run = () => { void measureDanger().catch((e) => console.error('Danger check could not be measured', e)); }; once(run, 4 * 60_000); every(run, 60 * 60_000);
+  const run = () => { void measureDanger().catch((e) => console.error('Danger check could not be measured', e)); return Promise.resolve(); }; once(run, 4 * 60_000); every(run, 60 * 60_000);
 }

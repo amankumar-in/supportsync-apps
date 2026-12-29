@@ -170,7 +170,7 @@ defineObject({
     { key: 'what', label: 'Grievance', columns: 2, fields: ['kind', 'priority', 'received_on', 'method', 'category', 'subject_user_id', 'program_id', 'site_id', 'own_words', 'wanted_outcome'] },
     { key: 'appeal', label: 'Service appealed', columns: 2, fields: ['decision_type', 'service_appealed', 'authorization_id', 'notice_on', 'effective_on', 'continue_services', 'continue_asked_on', 'work_item_id'] },
   ],
-  listColumns: ['number', 'kind', 'received_on', 'category', 'member_id', 'status', 'assigned_to', 'next_due_on'], defaultSort: { field: 'received_on', dir: 'desc' },
+  listColumns: ['number', 'member_id', 'status', 'received_on', 'category', 'assigned_to'], defaultSort: { field: 'received_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: register('assigned_to'),
   hooks: ((base: ObjectHooks): ObjectHooks => ({ ...base, beforeSave: (ctx, next, existing) => {
     const value = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
@@ -199,7 +199,7 @@ defineObject({
     { key: 'what', label: 'Incident', columns: 2, fields: ['type', 'severity', 'member_id', 'occurred_at', 'place', 'place_detail', 'site_id', 'subject_user_id', 'people_present'] },
     { key: 'detail', label: 'Description', columns: 1, fields: ['description', 'immediate_action', 'injuries', 'medical_attention', 'emergency_services', 'people_notified'] },
   ],
-  listColumns: ['number', 'occurred_at', 'type', 'severity', 'member_id', 'status', 'supervisor_id', 'assigned_to'], defaultSort: { field: 'occurred_at', dir: 'desc' },
+  listColumns: ['type', 'member_id', 'occurred_at', 'severity', 'status', 'number'], defaultSort: { field: 'occurred_at', dir: 'desc' },
   ownAccessRule: true, rowFilter: register('assigned_to', ['supervisor_id']),
   hooks: {
     ...viaSteps('incident report', () => false),
@@ -232,7 +232,7 @@ defineObject({
     ...clockFields('privacy_incident'),
   ],
   sections: [{ key: 'what', label: 'Privacy incident', columns: 2, fields: ['category', 'occurred_on', 'discovered_at', 'phi_involved', 'ongoing', 'subject_user_id', 'vendor_id', 'device', 'reported_from', 'reporter_member_id', 'reporter_name', 'report_method', 'what_happened', 'done_so_far', 'practice'] }],
-  listColumns: ['number', 'discovered_on', 'category', 'severity', 'stage', 'assigned_to', 'affected_count', 'decision', 'next_due_on'], defaultSort: { field: 'created_at', dir: 'desc' },
+  listColumns: ['category', 'severity', 'stage', 'assigned_to', 'next_due_on', 'number'], defaultSort: { field: 'created_at', dir: 'desc' },
   ownAccessRule: true, rowFilter: register('assigned_to'), hooks: dayOfDiscovery(viaSteps('privacy incident', (r) => r.stage === 'closed', ['what_happened', 'done_so_far', 'containment', 'risk_information', 'risk_recipient', 'risk_acquired', 'risk_mitigation', 'decision_reason', 'root_cause', 'lessons', 'timeline', 'fixes', 'tests_added', 'false_alarm_reason'])),
 });
 
@@ -263,7 +263,7 @@ defineObject({
     { key: 'who', label: 'Requester', columns: 2, fields: ['member_id', 'requester', 'requester_name', 'requester_organization_id', 'contact_id', 'requester_phone', 'requester_email', 'deliver_to'] },
     { key: 'what', label: 'Request', columns: 2, fields: ['kind', 'received_on', 'method', 'format', 'scope', 'from_date', 'to_date', 'for_benefits', 'benefit_program', 'request_note', 'amend_to'] },
   ],
-  listColumns: ['number', 'member_id', 'kind', 'status', 'received_on', 'assigned_to', 'due_on'], defaultSort: { field: 'due_on', dir: 'asc' },
+  listColumns: ['number', 'member_id', 'kind', 'status', 'due_on', 'assigned_to'], defaultSort: { field: 'due_on', dir: 'asc' },
   ownAccessRule: true, rowFilter: register('assigned_to', ['second_reviewer'], (me) => `exists (select 1 from records_request_item ri where ri.request_id = t.id and ri.reviewer_id = ${me})`), hooks: viaSteps('records request', (r) => ['completed', 'denied', 'withdrawn'].includes(String(r.status))),
 });
 
@@ -339,7 +339,7 @@ defineObject({
     area('instructions', 'Instructions'), text('requirement_source', 'Requirement source', { placeholder: 'Contract, law or policy' }), text('evidence', 'Evidence required', { placeholder: 'Signed report, test result', help: 'What must be on file to mark it done.' }), text('standard_key', 'Standard duty', { readOnly: true }), bool('active', 'Active', { default: true }), date('last_done_on', 'Last completed', { readOnly: true }), json('completions', 'Completions', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Compliance duty', columns: 2, fields: ['name', 'area', 'frequency', 'next_due', 'assignee_id', 'remind_days', 'requirement_source', 'evidence', 'active', 'instructions', 'last_done_on'] }],
-  listColumns: ['name', 'area', 'frequency', 'next_due', 'assignee_id', 'last_done_on', 'active'], defaultSort: { field: 'next_due', dir: 'asc' }, ownAccessRule: true, rowFilter: managersOnly, writePermission: 'compliance.manage',
+  listColumns: ['name', 'next_due', 'assignee_id', 'area', 'frequency', 'last_done_on', 'active'], defaultSort: { field: 'next_due', dir: 'asc' }, ownAccessRule: true, rowFilter: managersOnly, writePermission: 'compliance.manage',
 });
 defineObject({
   key: 'policy', label: 'Policy', plural: 'Policies', group: 'compliance', icon: 'book', numberPrefix: 'POL', hidden: true, noClone: true, dateField: 'review_due',
@@ -349,7 +349,7 @@ defineObject({
     user('assignee_id', 'Policy owner', { required: true, default: '$me' }), ref('document_id', 'Policy document', 'document'), area('summary', 'Summary'), multi('ack_roles', 'Only these roles', 'wf_role', { help: 'Leave empty to ask all staff.' }), bool('needs_ack', 'Staff must acknowledge', { default: true }), num('ack_days', 'Days to acknowledge', { min: 1, max: 365, visibleWhen: { field: 'needs_ack', in: ['true'] } }), bool('is_runbook', 'Incident runbook'), user('approved_by', 'Approved by', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Policy', columns: 2, fields: ['name', 'area', 'document_id', 'review_due', 'assignee_id', 'needs_ack', 'ack_days', 'ack_roles', 'is_runbook', 'summary', 'status', 'version', 'effective_on', 'approved_by'] }],
-  listColumns: ['name', 'area', 'status', 'version', 'effective_on', 'review_due', 'assignee_id'], defaultSort: { field: 'name', dir: 'asc' },
+  listColumns: ['name', 'area', 'status', 'assignee_id', 'review_due'], defaultSort: { field: 'name', dir: 'asc' },
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });
 list('hold_scope', 'Records covered', [c('member', 'One member'), c('episode', 'One Episode'), c('folder', 'One folder of documents'), c('agency', 'The whole agency')], true);
@@ -364,7 +364,7 @@ defineObject({
     date('released_on', 'Released date', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), area('release_reason', 'Release reason', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Legal hold', columns: 2, fields: ['matter', 'matter_reference', 'ordered_by', 'placed_on', 'placed_by', 'reason', 'order_file_id'] }, { key: 'scope', label: 'Records covered', columns: 2, fields: ['scope', 'member_id', 'episode_id', 'folder_id', 'from_on', 'to_on'] }, { key: 'released', label: 'Release', columns: 2, fields: ['released_on', 'released_by', 'release_reason'] }],
-  listColumns: ['matter', 'scope', 'member_id', 'record_count', 'placed_on', 'placed_by', 'status', 'number'], defaultSort: { field: 'placed_on', dir: 'desc' },
+  listColumns: ['matter', 'member_id', 'placed_on', 'placed_by', 'status', 'scope'], defaultSort: { field: 'placed_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('compliance.manage') || ctx.can('compliance.legal_hold') ? null : 'false'),
   writePermission: 'compliance.legal_hold', hooks: { ...viaSteps('legal hold', (r) => Boolean(r.released_on)), beforeSave: async (ctx, next, existing) => {
     await viaSteps('legal hold', (r) => Boolean(r.released_on)).beforeSave!(ctx, next, existing); const all = { ...existing, ...next };

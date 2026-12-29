@@ -19,7 +19,7 @@ export async function taskRoutes(app: FastifyInstance) {
   installTaskEvents();
   installMyTasks();
   if (!timer && process.env.NODE_ENV !== 'test' && !['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) {
-    timer = every(() => void runTaskJobsForAll(), 60_000);
+    timer = every(runTaskJobsForAll, 60_000);
   }
 
   app.post<{ Params: { id: string } }>('/api/tasks/:id/comments', async (request, reply) => {

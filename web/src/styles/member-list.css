@@ -52,7 +52,7 @@
   .lk-card .lk-bar, .lk-card.is-rows .lk-bar { gap: 0; min-height: var(--ss-48); margin: 0 calc(var(--ss-8) * -1) var(--ss-4) 0; padding: 0; border-bottom: 0; }
   :root:root:root .lk-bar > .lk-search { height: var(--ss-touch); min-height: var(--ss-touch); margin-inline-end: var(--ss-4); padding-inline: var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
   .lk-bar > .lk-search .ant-input-prefix { margin-inline-end: var(--ss-8); }
-  .lk-bar > .lk-count { flex: 1; color: var(--ant-color-text-secondary); }
+  .lk-bar > .lk-count { flex: none; color: var(--ant-color-text-secondary); }
 
   /* A row: the face, the name with how the case stands at its right, under it when and what to do next; the call stands at the end, as high as the row. */
   .lk-card .ss-short.ant-table-wrapper { width: calc(100% + var(--ss-pad) * 2); max-width: none; margin-inline: calc(var(--ss-pad) * -1); }
@@ -66,8 +66,15 @@
   .lk-card .ss-short tbody > tr > td[data-place='first'] :is(.lk-who .ss-row-link, .lk-words > strong a) { display: inline; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-size: var(--ss-text-section); line-height: 22px; }
   .lk-list .lk-words { grid-template-columns: var(--ss-cols-text-end); gap: 0 var(--ss-8); align-items: baseline; }
   .lk-list .lk-words > :is(.lk-step, .lk-line) { grid-column: 1 / -1; min-width: 0; }
+  /* A record whose facts stand under it: its name has the whole line, how it stands is at the end of the next one. */
+  .lk-list .lk-words:has(> .lk-facts) > .lk-stage { grid-area: 1 / 2; }
+  :root:root:root .lk-card .ss-short.lk-list tbody > tr.ant-table-row:is(:has(.lk-facts), :not(:has(.ss-face))) > td[data-place='act'] { display: flex; align-items: center; justify-content: flex-end; align-self: start; width: var(--ss-40) !important; height: var(--ss-24) !important; margin: 0; overflow: visible !important; }
   .lk-words > small { display: none; }
   .lk-stage { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; white-space: nowrap; }
+  .lk-list .lk-words > .lk-facts { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: 0 var(--ss-12); min-width: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; }
+  .lk-facts :is(.ss-face, .ss-avatar) { display: none; }
+  .lk-facts a { color: inherit !important; text-decoration: none !important; }
+  .lk-who.is-bare { grid-template-columns: var(--ss-cols-one); }
   .lk-step { min-height: 20px; line-height: 20px; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* When and what are one text of two lines at most. */
   .lk-card .ss-short.lk-list tbody > tr > td[data-place='first'] .lk-step > .ls-next { display: block; line-height: 20px; }

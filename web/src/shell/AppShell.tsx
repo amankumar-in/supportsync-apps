@@ -47,8 +47,9 @@ import { BrandLogo, BrandMark } from './Brand';
 import { SetupWatch } from './SetupWatch';
 import { useAskAdmin, useTurnedOff } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
-import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, listed, locate, permissionOfPage, phoneAreas, frontAreas, settingsFor } from './nav';
+import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, listed, locate, permissionOfPage, phoneAreas, frontAreas, settingsFor, standing } from './nav';
 import { useMarked } from '../lib/way-back';
+import { cameFrom, stoodIn } from '../lib/trail';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
 import { later, loadPage, loadParts } from '../lib/ahead';
@@ -77,6 +78,7 @@ const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ de
 /** An open note, assessment or care plan has the places of its member beside it (modules/members/Paper.tsx). */
 const PAPER = /^\/(notes|forms\/responses|care-plans)\/[0-9a-f-]{36}\/?$/;
 const hasPlaces = (path: string) => { if (PAPER.test(path)) return true; const [, object, id] = /^\/o\/([^/]+)\/([^/]+)\/?$/.exec(path) ?? []; return Boolean(id && layoutFor(object!)?.some((g) => g.icon)); };
+const OWN_LIST = ['/o/member']; const NO_PLACE: readonly string[] = [];
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
   const { meta, can } = useMeta(); const paper = can('feature.print');
@@ -135,9 +137,11 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   useSnippets(can('note.view') || can('conversation.view'));
   const marked = useMarked();
   // A form, a plan or a note that is opened from a member belongs to Members from the first moment: the menu does not turn to Clinical and back while the page loads.
-  const [held, setHeld] = useState<string | null>(null); const at = marked ?? (location.pathname.startsWith('/o/member') ? '/o/member' : /^\/(forms\/responses|care-plans|notes|plan-forms|referrals-out)\/./.test(location.pathname) ? held : null);
-  if (at !== held) setHeld(at);
-  const where = locate(at ?? location.pathname, areas, adminGroups, admin);
+  const here = useMemo(() => [location.pathname], [location.pathname]);
+  const places = marked.length ? marked : location.pathname.startsWith('/o/member') ? OWN_LIST : /^\/(forms\/responses|care-plans|notes|plan-forms|referrals-out)\/./.test(location.pathname) ? here : NO_PLACE;
+  const came = useMemo(() => cameFrom(location.pathname), [location.pathname]);
+  const where = standing({ pathname: location.pathname, places, came }, meta.objects, areas, adminGroups, admin);
+  const stood = where.area?.key ?? (location.pathname === '/' ? 'home' : undefined); useEffect(() => { stoodIn(location.pathname, stood); }, [location.pathname, stood]);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
   const [, kindKey, kindId] = /^\/o\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? []; const kind = kindKey ? meta.objects.find((o) => o.key === kindKey) : undefined;
   const place = nameOf(location.pathname) ?? (kind ? (kindId ? kind.label : kind.plural) : where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? null);
@@ -163,7 +167,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   } : where.kind === 'settings' ? {
     label: 'Settings', back: home, area: location.pathname.split('/')[2] ?? 'profile',
     areas: settingsFor(meta).map((x) => ({ key: x.key, label: x.label, icon: x.icon, path: `/settings/${x.key}`, pages: [] })),
-  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas: listed(areas).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a)), front, pin: (p) => <PageStar path={p.path} label={p.label} />, kept: (onGo) => <FavoriteLinks onGo={onGo} icon={(to) => locate(to.split('?')[0]!, areas, adminGroups, admin).area?.icon} /> };
+  } : { label: 'Main', area: stood, page: where.page?.key, areas: listed(areas).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a)), front, pin: (p) => <PageStar path={p.path} label={p.label} />, kept: (onGo) => <FavoriteLinks onGo={onGo} icon={(to) => locate(to.split('?')[0]!, areas, adminGroups, admin).area?.icon} /> };
   // The pages the search finds by their name and by the words people use for them (keywords in nav.tsx): the menu, and Admin for who has it.
   const findable = useMemo(() => [...areas.flatMap((a) => a.pages.flatMap((p) => [{ label: p.label, under: a.label, path: p.path, words: p.keywords ?? '' }, ...(p.views ?? []).map((v) => ({ label: v.label, under: a.label === p.label ? a.label : `${a.label}, ${p.label}`, path: v.to, words: v.keywords ?? '' }))])), ...adminGroups.flatMap((g) => g.pages.map((p) => ({ label: p.label, under: `Admin, ${g.label}`, path: p.path, words: p.keywords ?? '' }))), ...settingsFor(meta).map((x) => ({ label: x.label, under: 'Settings', path: `/settings/${x.key}`, words: '' }))], [areas, adminGroups, meta]);
   // A star stands beside the title of every page that can be a favorite.
@@ -203,6 +207,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
       // For a screen that others can see: one setting for Home and the lists of members, kept in this browser.
       ...(can('member.view') ? [{ key: 'privacy', icon: privacy ? <Icon name="check" /> : <span className="ss-icon-gap" />, label: 'Names as initials', onClick: () => setPrivacy(!privacy) }] : []),
+      ...(isCompany(meta) ? [] : [{ key: 'file', icon: <Icon name="file" />, label: <Link to="/workforce/my-file">My file</Link> }]),
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },

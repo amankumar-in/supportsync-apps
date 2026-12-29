@@ -15,6 +15,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { formatValue, type ExportFormat } from './export.js';
 import { describeSchedule, nextRun, type ScheduleSpec } from './schedule.js';
+import { MISCOUNTS } from './library-views.js';
 import { exportDashboard, exportReport, runSaved, type ExportedFile } from './service.js';
 import { ctxForUser, fullName, getDashboard, getReport, notify, queueEmail, type DashboardRow, type ReportRow } from './store.js';
 import type { DashboardFilters } from './types.js';
@@ -92,7 +93,7 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
   if (schedule.deliver_in_app) { await notify(schedule.agency_id, person.user.id, alertLine ? `Alert: ${title}` : `${title} is ready`, alertLine ?? `${describeSchedule(schedule.spec)}.`, link, alertLine ? 'alert' : 'report'); via.push('app'); }
   if (schedule.deliver_email) {
     // The email names neither the report nor a figure: staff type report names, and a name could hold a person's. It carries the link only.
-    await queueEmail({ agencyId: schedule.agency_id, to: person.user.email, subject: alertLine ? 'A report alert was triggered' : 'A scheduled report is ready', body: mailIn('en', alertLine ? 'A report alert was triggered' : 'Your report is ready', alertLine ? 'A number you watch in SupportSync crossed the limit you set.' : 'A report that is scheduled for you in SupportSync is ready.', button('Open report', `${publicBaseUrl()}${link}`)), relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id } });
+    await queueEmail({ agencyId: schedule.agency_id, to: person.user.email, subject: alertLine ? 'A report alert was triggered' : 'A scheduled report is ready', body: mailIn('en', alertLine ? 'A report alert was triggered' : 'Your report is ready', alertLine ? 'A number you watch in SupportSync crossed the limit you set.' : 'A report that is scheduled for you in SupportSync is ready.', ...(target.kind !== 'dashboard' && MISCOUNTS[target.row.library_key ?? ''] ? [`${MISCOUNTS[target.row.library_key!]!.words} ${publicBaseUrl()}${MISCOUNTS[target.row.library_key!]!.to}`] : []), button('Open report', `${publicBaseUrl()}${link}`)), relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id } });
     via.push('email');
   }
   return { status: 'sent', message: alertLine, via, file, filePath, met: schedule.alert ? true : undefined };
@@ -179,7 +180,7 @@ export async function runDueSchedules(): Promise<number> {
 
 export function startReportJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
   if (timer) return;
-  const tick = () => { runDueSchedules().then((n) => { if (n) log.info({ runs: n }, 'Scheduled reports delivered'); }).catch((error: Error) => log.error({ error: error.message }, 'Scheduled reports failed')); };
+  const tick = () => runDueSchedules().then((n) => { if (n) log.info({ runs: n }, 'Scheduled reports delivered'); }).catch((error: Error) => log.error({ error: error.message }, 'Scheduled reports failed'));
   timer = every(tick, 60_000);
   once(tick, 20_000);
 }

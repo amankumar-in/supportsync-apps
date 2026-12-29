@@ -11,6 +11,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Notice, Page } from '../../ui/Page';
 import { ReasonDialog, RequestDialog, RxTable } from './parts';
 import { RxDrawer } from './RxDrawer';
@@ -22,14 +23,14 @@ const TABS: Array<[string, string, string]> = [['approval', 'To approve', 'No pr
 /** The page shows the view that is asked for (`?view=`). */
 export function PrescriptionsPage() {
   const { view, closed } = useRxView();
-  return view === 'access' ? <AccessView /> : view === 'reports' ? <ReportsView /> : view ? <Queue /> : <Page><Head title="Prescriptions" /><Nothing title={`Your role cannot open ${closed ?? 'prescriptions'}`} /></Page>;
+  return view === 'access' ? <AccessView /> : view === 'reports' ? <ReportsView /> : view ? <Queue /> : <Page cards parts><Head title="Prescriptions" /><Nothing title={`Your role cannot open ${closed ?? 'prescriptions'}`} /></Page>;
 }
 
 function Queue() {
   const { can, option } = useMeta(); const navigate = useNavigate(); const { message } = App.useApp(); const [params] = useSearchParams();
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'approval';
   const [mine, setMine] = useState(false); const [find, setFind] = useState(''); const [adding, setAdding] = useState(false); const [recording, setRecording] = useState(false); const [denying, setDenying] = useState<RequestRow | null>(null);
-  const q = useQuery({ queryKey: ['rx', 'list', tab, mine, find], queryFn: () => act<RxList>('list_prescriptions', { tab: tab === 'requests' ? 'approval' : tab, mine, search: find || null }), placeholderData: (old) => old });
+  const q = useQuery({ queryKey: ['rx', 'list', tab, mine, find], queryFn: () => act<RxList>('list_prescriptions', { tab: tab === 'requests' ? 'approval' : tab, mine, search: find.trim() || null }), placeholderData: (old) => old });
   const requests = useQuery({ queryKey: ['rx', 'requests'], queryFn: () => act<{ rows: RequestRow[] }>('list_pharmacy_requests'), enabled: tab === 'requests' });
   const d = q.data;
   const choices = useQuery({ queryKey: ['rx', 'form', undefined], queryFn: () => act<FormData>('get_prescription_form'), enabled: recording });
@@ -41,11 +42,12 @@ function Queue() {
   ];
   const starts = Boolean(d?.on && d.can_prepare);
   return (
-    <RxFrame actions={<><MoreActions items={links} />{starts && <Button type="primary" onClick={() => (tab === 'requests' ? setRecording(true) : setAdding(true))}>{tab === 'requests' ? 'Record request' : 'New prescription'}</Button>}</>}>
-      {d && <Notice of={[!d.on && { tone: 'info', title: d.problem ?? 'Prescribing is off for this agency.', action: can('setup.agency') ? <Button onClick={() => navigate('/admin/prescribing')}>Prescribing settings</Button> : undefined }]} />}
+    <RxFrame actions={<><MoreActions items={links} />{starts && <Button type="primary" onClick={() => (tab === 'requests' ? setRecording(true) : setAdding(true))}>{tab === 'requests' ? 'Record request' : 'New prescription'}</Button>}</>}
+      between={<States value={tab} options={TABS.map(([key, label]) => ({ value: key, label, count: d?.counts[key], late: key === 'failed' }))} />}
+      notice={d && <Notice of={[!d.on && { tone: 'info', title: d.problem ?? 'Prescribing is off for this agency.', action: can('setup.agency') ? <Button onClick={() => navigate('/admin/prescribing')}>Prescribing settings</Button> : undefined }]} />}>
       {!d ? <Skeleton active /> : <>
-        <div className="ss-list-toolbar"><States value={tab} options={TABS.map(([key, label]) => ({ value: key, label, count: d.counts[key] }))} /><span className="ss-toolbar-spacer" />{tab !== 'requests' && <><Narrow label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All prescribers' }, { value: 'mine', label: 'My prescriptions' }]} /><Input.Search allowClear className="rx-find" placeholder="Medication or number" aria-label="Search prescriptions" onSearch={setFind} /></>}</div>
-        {tab !== 'requests' ? <RxTable rows={d.rows} loading={q.isLoading} empty={TABS.find(([k]) => k === tab)![2]} /> : <DataTable<RequestRow> rowKey="id" loading={requests.isLoading} dataSource={requests.data?.rows ?? []} opens={{ to: (r) => (r.result_id ? `/prescriptions/${String(r.result_id)}` : `/o/member/${String(r.member_id)}?tab=chart-health`) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Member', 'Request']} locale={{ emptyText: 'No pharmacy requests' }} columns={[
+        {tab !== 'requests' && <div className="ss-list-toolbar"><Input className="ss-list-search" prefix={<Icon name="search" />} allowClear placeholder="Medication or number" aria-label="Search prescriptions" value={find} onChange={(e) => setFind(e.target.value)} /><Narrow label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All prescribers' }, { value: 'mine', label: 'My prescriptions' }]} /></div>}
+        {tab !== 'requests' ? <RxTable rows={d.rows} loading={q.isLoading} empty={TABS.find(([k]) => k === tab)![2]} /> : <DataTable<RequestRow> className="pg-rows" rowKey="id" loading={requests.isLoading} dataSource={requests.data?.rows ?? []} opens={{ to: (r) => (r.result_id ? `/prescriptions/${String(r.result_id)}` : `/o/member/${String(r.member_id)}?tab=chart-health`) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Member', 'Request']} locale={{ emptyText: <Nothing sign="check" title="No pharmacy requests" /> }} columns={[
           { title: 'Medication', render: (_, r) => <strong>{r.medication || String(r.number)}</strong> },
           { title: 'Member', render: (_, r) => (r._labels as Record<string, string> | undefined)?.member_id ?? '' },
           { title: 'Request', render: (_, r) => `${option('rx_request_kind', r.kind)?.label}: ${String(r.message)}` },

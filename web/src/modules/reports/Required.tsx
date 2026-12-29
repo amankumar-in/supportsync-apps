@@ -2,20 +2,22 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Skeleton, Switch } from 'antd';
 import { States } from '../../platform/Views';
-import { ReportsFrame } from './Frame';
+import { ReportsFrame, Sheet } from './Frame';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { formatDate } from '../../lib/format';
+import { count } from './format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, UserInput } from '../../platform/FieldInput';
 import { DatePicker } from '../../platform/pickers';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Nothing, Notice, Status, type Tone } from '../../ui/Page';
+import { Nothing, Notice, Status, type Tone, MoreActions } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { ChecksInput, checksOf, checksShown, LayoutInput, layoutOf, layoutShown, type Check, type ChecksShown, type Layout, type LayoutShown } from './RequiredFile';
 import '../../styles/required.css';
@@ -39,24 +41,31 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(
 const Owner = ({ name }: { name: string | null }) => (name ? <>{name}</> : <Status tone="warn">No owner</Status>);
 
 export function RequiredReportsPage() {
-  const [params] = useSearchParams(); const navigate = useNavigate(); const [form, setForm] = useState<{ rule?: Rule } | null>(null);
+  const [params] = useSearchParams(); const navigate = useNavigate(); const [form, setForm] = useState<{ rule?: Rule } | null>(null); const phone = useSize() === 'phone';
   const q = useQuery({ queryKey: ['reports', 'required'], queryFn: () => act<Answer>('list_required_reports', {}) }); const d = q.data;
   const tab = ['sent', 'all'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'due'; const sent = tab === 'sent';
+  // Dates that nobody confirmed are a warning over the list, with what to do; said there once, not again on every row.
+  const due = d?.due ?? []; const noneSure = !sent && due.length > 1 && due.every((r) => !r.confirmed);
+  // A window that has opened is due now; it is late only after its last day.
+  // A window inside one month says the month and the year once.
+  const span = (from: string, to: string) => (from.slice(0, 7) === to.slice(0, 7) ? formatDate(from).replace(`, ${from.slice(0, 4)}`, '') + ` to ${dayjs(to).date()}, ${to.slice(0, 4)}` : `${formatDate(from)} to ${formatDate(to)}`);
+  const soon = (first: string, last: string, sure: boolean) => { if (last < d!.today) return <Status tone={sure ? 'bad' : 'none'}>{sure ? 'Overdue' : 'Past this date'}</Status>; const n = dayjs(first).diff(dayjs(d!.today), 'day'); return n > 7 ? null : <Status tone="warn">{n > 0 ? `Due in ${count(n, 'day')}` : first === last ? 'Due today' : 'Due now'}</Status>; };
   return (
-    <ReportsFrame actions={d?.can_edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({})}>Add report</Button>}>
+    <ReportsFrame actions={d?.can_edit && (phone ? <MoreActions items={[{ key: 'add', label: 'Add report', onClick: () => setForm({}) }]} /> : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({})}>Add report</Button>)}>
       <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'due', label: 'Due', count: d?.due.length }, { value: 'sent', label: 'Sent', count: d?.sent.length }, { value: 'all', label: 'All reports', count: d?.reports.length }]} /></div>
+      <Notice of={[noneSure && { tone: 'warn', title: 'The due dates are not confirmed', why: 'Check each one against its contract or guide before you count on it.', action: <Link to="?tab=all">See the sources</Link> }]} />
       {q.error ? <Nothing title="Could not load the required reports" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : !d ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'all' ? (
-        <DataTable<Listed> rowKey={(r) => r.id ?? `${r.name}${r.goes_to}`} dataSource={d.reports} opens={{ run: (r) => (r.path ? navigate(r.path) : r.edit && d.can_edit ? setForm({ rule: r.edit }) : undefined) }} pagination={false} cards={['Goes to', 'Frequency', 'Owner']} locale={{ emptyText: 'No required reports' }} columns={[
+        <Sheet><DataTable<Listed> rowKey={(r) => r.id ?? `${r.name}${r.goes_to}`} dataSource={d.reports} opens={{ run: (r) => (r.path ? navigate(r.path) : r.edit && d.can_edit ? setForm({ rule: r.edit }) : undefined) }} pagination={false} cards={['Goes to', 'Frequency', 'Owner']} locale={{ emptyText: 'No required reports' }} columns={[
           { title: 'Report', dataIndex: 'name', render: (v: string, r) => <div className="rp-name"><b>{v}</b>{!r.active && <Status tone="none">Off</Status>}</div> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Frequency', dataIndex: 'every', width: 150 },
           { title: 'Source of the date', key: 's', width: 300, render: (_, r) => <div className="rq-source">{r.source}{!r.confirmed && <Status tone="warn">Not confirmed</Status>}</div> }, { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
-        ]} />
+        ]} /></Sheet>
       ) : (
-        <DataTable<Line> rowKey="key" dataSource={sent ? d.sent : d.due} opens={{ to: (r) => r.path }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} cards={sent ? ['Period', 'Sent', 'Status'] : ['Period', 'Due', 'Status']} locale={{ emptyText: sent ? 'No sent reports' : 'No reports due' }} columns={[
-          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <Link to={r.path} className="ss-row-link"><b>{v}</b></Link> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Period', dataIndex: 'period', width: 190 },
-          { title: 'Due', dataIndex: 'due', width: 230, render: (v: string, r) => <div className="rq-due">{r.due_from && r.due_from !== v ? `${formatDate(r.due_from)} to ${formatDate(v)}` : formatDate(v)}{' '}{!sent && v < d.today && <Status tone="bad">Overdue</Status>}{' '}{!sent && !r.confirmed && <Status tone="none">Date not confirmed</Status>}</div> },
+        <Sheet><DataTable<Line> rowKey="key" dataSource={sent ? d.sent : d.due} opens={{ to: (r) => r.path }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} cards={sent ? ['Period', 'Sent', 'Status'] : ['Due', 'Period', 'Status']} locale={{ emptyText: sent ? 'No sent reports' : 'No reports due' }} columns={[
+          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <Link to={r.path} className="ss-row-link">{v}</Link> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Period', dataIndex: 'period', width: 190 },
+          { title: 'Due', dataIndex: 'due', width: 230, render: (v: string, r) => phone ? <span className="rq-due">{r.period}, due {formatDate(v)}</span> : <div className="rq-due"><span className="l-nowrap">{r.due_from && r.due_from !== v ? span(r.due_from, v) : formatDate(v)}</span>{' '}{!sent && soon(r.due_from ?? v, v, r.confirmed)}{' '}{!sent && !r.confirmed && !noneSure && <Status tone="none">Date not confirmed</Status>}</div> },
           ...(sent ? [{ title: 'Sent', dataIndex: 'sent_on', width: 200, render: (v: string | null, r: Line) => <div className="rq-due">{v ? formatDate(v) : ''}{' '}{v && v > r.due && <Status tone="warn">Late</Status>}</div> }] : []),
-          { title: 'Status', key: 'st', width: 190, render: (_, r) => <StateTag s={r.status} /> }, { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
-        ]} />
+          { title: 'Status', key: 'st', width: 190, render: (_, r) => (phone && !sent ? soon(r.due_from ?? r.due, r.due, r.confirmed) ?? (r.status.text === 'Not started' ? null : <StateTag s={r.status} />) : <StateTag s={r.status} />) }, { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
+        ]} /></Sheet>
       )}
       {form && d && <ReportForm rule={form.rule} figures={d.figures} onClose={(saved) => { setForm(null); if (saved) void q.refetch(); }} />}
     </ReportsFrame>

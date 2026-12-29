@@ -16,11 +16,12 @@ export function HomePage() {
   const { can, personName } = useMeta(); const { message } = App.useApp(); const [dialog, setDialog] = useState<Dialog | null>(null); const today = agencyToday();
   return (
     <>
-      <CaseFrame object="foster_home" back="/foster-care?tab=homes">{(d) => {
+      <CaseFrame object="foster_home" back="/foster-care?tab=homes" backName="Homes">{(d) => {
         const r = d.record; const name = String(r.name); const list = (object: string, extra: Record<string, unknown> = {}) => can(`${object}.view`) && <ObjectListPage object={object} embedded fixedFilters={[{ field: 'home_id', op: 'eq', value: r.id }, ...Object.entries(extra).map(([field, value]) => ({ field, op: 'eq' as const, value }))]} defaults={{ home_id: r.id, ...extra }} defaultLabels={{ home_id: name }} />;
         const needed = (d.requirements ?? []).filter((x) => ['needed', 'failed'].includes(x.status)).length; const file = (from: string, to: string, reason: string) => download(`/api/foster/homes/${r.id}/licensing-file`, { from, to, reason });
         return {
-          title: name,
+          title: name, named: true, later: needed > 0 && r.status !== 'approved',
+          first: needed > 0 && { title: 'Next step', body: <p className="l-m0">Start with <b>{(d.requirements ?? []).find((x) => ['needed', 'failed'].includes(x.status))?.name}</b>. {needed === 1 ? 'Then' : `When all ${needed} are complete,`} send the home for approval.</p> },
           banner: r.status === 'approved' && d.missing?.length ? <Alert type="warning" showIcon className="ss-gap-bottom" title={`No new placements until this is on file: ${d.missing.join('; ')}.`} /> : r.on_hold_until && String(r.on_hold_until).slice(0, 10) >= today ? <Alert type="info" showIcon className="ss-gap-bottom" title={`No placements until ${formatDate(r.on_hold_until)}${r.hold_reason ? `: ${String(r.hold_reason)}` : ''}`} /> : null,
           actions: d.manages ? [{ key: 'file', label: 'Export licensing file', onClick: () => setDialog({ label: 'Export licensing file', asks: [{ key: 'from', label: 'From date', type: 'date', required: true, initial: `${today.slice(0, 4)}-01-01` }, { key: 'to', label: 'To date', type: 'date', required: true, initial: today }, { key: 'reason', label: 'Reason', type: 'text', required: true }], run: async (v) => { await file(String(v.from), String(v.to), String(v.reason)); void message.success('Licensing file downloaded'); } }) }] : [],
           tabs: [

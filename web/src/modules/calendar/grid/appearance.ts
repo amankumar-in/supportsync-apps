@@ -62,15 +62,21 @@ export function memberName(event: CalEvent): string | null {
   return name ?? null;
 }
 
-/** “Walter G.”: the member as written on an entry, where there is room for little. */
-export const shortName = (name: string): string => { const words = name.trim().split(/\s+/); return words.length > 1 ? `${words.slice(0, -1).join(' ')} ${words.at(-1)![0]}.` : name; };
-
-/** What an entry says on the calendar: the member first, for those who may open them, then what kind of visit it is. */
-export function eventTitle(event: CalEvent): string {
+/** The first line of an entry: the member, for those who may open them, else its own words. */
+export function eventWho(event: CalEvent): string {
   if (event.access !== 'details') return event.title || 'Busy';
-  const title = event.title || '(No title)';
-  const name = memberName(event);
-  return name && !title.includes(name.split(' ')[0]!) ? `${shortName(name)} · ${title}` : title;
+  return memberName(event) ?? (event.title || '(No title)');
+}
+/** What kind of visit it is, under the member's name. */
+export function eventKind(event: CalEvent): string | null {
+  const name = event.access === 'details' ? memberName(event) : null;
+  return name && event.title && !event.title.includes(name.split(' ')[0]!) ? event.title : null;
+}
+
+/** What an entry says on one line: the member first, then what kind of visit it is. */
+export function eventTitle(event: CalEvent): string {
+  const kind = eventKind(event);
+  return kind ? `${eventWho(event)} · ${kind}` : event.access === 'details' ? event.title || '(No title)' : event.title || 'Busy';
 }
 
 /** What is said and shown when someone points at or focuses an entry. */
@@ -102,7 +108,7 @@ export function eventLabel(event: CalEvent, ctx: LookContext): string {
 /** The short line under the title on a chip: the place. The member is in the title. */
 export function chipDetail(event: CalEvent): string | null {
   if (event.access !== 'details') return null;
-  const bits = [event._labels?.room_id ?? (event.location_type === 'telehealth' ? 'Video' : event.location_type === 'phone' ? 'Phone' : event.location_type === 'member_home' ? 'Home visit' : event.address ?? null)].filter(Boolean);
+  const bits = [event._labels?.room_id ?? (event.location_type === 'telehealth' ? 'Video' : event.location_type === 'phone' ? 'Phone' : event.location_type === 'member_home' ? 'Home visit' : event.address ?? null)].filter((bit) => bit && !event.title?.includes(bit));
   return bits.length ? bits.join(' · ') : null;
 }
 

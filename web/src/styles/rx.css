@@ -1,16 +1,27 @@
 /* Prescribing: the queue, one prescription, and the prescription form. */
-.rx-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-8); margin-bottom: var(--ss-12); }
-.rx-find { width: var(--ss-card); }
+.rx-bar { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-12); }
+
 .rx-plain li + li { margin-top: var(--ss-4); }
 .rx-late { color: var(--ant-color-error-text); }
 .rx-sig { margin: 0 0 var(--ss-16); }
 .rxd-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
-.rxd-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--ss-8); align-items: end; }
+.rxd-step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--ss-8); align-items: end; } /* own: one step of the directions and its cross */
 .rxd-foot > :last-child { margin-inline-start: auto; }
 @media (max-width: 600px) {
   .rxd-two { grid-template-columns: var(--ss-cols-one); }
   .rxd-step { grid-template-columns: var(--ss-cols-text-end); }
-  .rx-find { flex: 1 1 0; width: auto; min-width: 0; }
+
 }
 .rx-unchecked { display: flex; align-items: flex-start; gap: var(--ss-8); margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
-.rx-unchecked .ss-icon { flex: none; margin-top: 3px; }
+.rx-unchecked .ss-icon { flex: none; margin-top: var(--ss-4); }
+.rx-date { flex: 0 1 10rem; min-width: 0; }
+.rx-when { display: grid; gap: var(--ss-4); min-width: 0; color: var(--ant-color-text-secondary); } .rx-when > .rx-date { flex: none; width: 100%; }
+@media (min-width: 601px) { :root .rx-access :is(th, td:first-child, td:first-child strong) { white-space: nowrap; } }
+@media (max-width: 600px) {
+  .rx-when { flex: 1 1 0; }
+  /* What a prescriber still needs, one fact to a line: its name at the left, how it stands beside it; the button has the whole width. */
+  .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='value'] { display: grid; grid-template-columns: var(--ss-cols-two-three); width: 100%; padding-block: var(--ss-4); }
+  .rx-access td[data-place='value'] > * { justify-self: start; }
+  .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='act'] { margin-top: var(--ss-12); }
+  .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='act'], .rx-access td[data-place='act'] :is(.pg-line-do, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
+}

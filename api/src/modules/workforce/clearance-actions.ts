@@ -1,5 +1,4 @@
 // The screens' questions about clearance, and the agency's rules for it (clearance.ts).
-import { ableTo } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -10,6 +9,7 @@ import { createRecord, onRecordEvent } from '../../platform/engine.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { agencyClearance, clearanceFor, clearanceRules, CLEARANCE_ITEMS, forViewer } from './clearance.js';
+import { hrFor } from './hr.js';
 import { saveWorkforceSettings, workforceSettings } from './settings.js';
 
 // A duty is a task for its owner until it is marked done; a repeating one then moves to its next date (WORK-331).
@@ -39,7 +39,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object !== 'exclusion_screening' || type === 'deleted') return;
   const key = `exclusion:${record.id}:review`;
   if (record.result !== 'possible_match') return closeTask(ctx, key);
-  const [who] = await ableTo(ctx.agency.id, 'credentialing.manage', { first: ['agency_admin'], not: String(record.user_id) });
+  const who = await hrFor(ctx.agency.id, String(record.user_id));
   if (who) await createTask(ctx, { subject: `Review a possible exclusion list match, screening ${String(record.number)}`, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
 });
 
@@ -50,13 +50,19 @@ export async function tellIfNotCleared(agencyId: string, userId: string): Promis
   if (!c || !c.enforced || c.cleared) return closeTask(ctx, key);
   const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
   if (!person) return closeTask(ctx, key);
-  const [who] = await ableTo(agencyId, 'credentialing.manage', { first: ['agency_admin'], not: userId });
+  const who = await hrFor(agencyId, userId);
   if (who) await createTask(ctx, { subject: `Clear ${person.name} to work with members`, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key,
-    lines: [['Missing', forViewer(c, false).missing.map((i) => i.label).join('; ')], { open: 'Open staff page', to: `/workforce/staff/${userId}` }] });
+    lines: [{ open: 'Open the staff file', to: `/workforce/staff/${userId}?tab=file` }] });
 }
 onRecordEvent(async ({ object, record }) => {
   if (!['staff_profile', 'staff_credential', 'exclusion_screening', 'training_completion', 'clearance_override'].includes(object) || !record.user_id) return;
   await tellIfNotCleared(String(record.agency_id), String(record.user_id));
+});
+
+// What a worker added to their file and HR verified, or that was deleted, is no work any more (staff-file-actions.ts).
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (!['staff_credential', 'staff_document'].includes(object)) return; const kind = object === 'staff_credential' ? 'credential' : 'document';
+  if (type === 'deleted' || record.verification_status === 'verified' || record.status === 'accepted') await (await import('./staff-file-actions.js')).settleFileTask(ctx, kind, String(record.id));
 });
 
 const manages = (ctx: Ctx) => ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr');
@@ -75,7 +81,7 @@ defineAction({
     const c = (await clearanceFor(ctx.agency.id, [i.user_id])).get(i.user_id);
     if (!c) throw badRequest('That person does not work here.');
     // Who records what is missing, so that the person knows whom to ask.
-    const [recorder] = await ableTo(ctx.agency.id, 'credentialing.manage', { first: ['agency_admin'], not: i.user_id });
+    const recorder = await hrFor(ctx.agency.id, i.user_id);
     const [named] = recorder ? await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, recorder]) : [];
     // Only a course that is assigned can be taken: without one the page would say that there is nothing to do.
     const course = await query(`select 1 from o_training_assignment a join o_training_course c on c.id = a.course_id and c.agency_id = a.agency_id

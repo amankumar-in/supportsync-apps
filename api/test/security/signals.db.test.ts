@@ -47,7 +47,7 @@ describe.skipIf(!url)('signals to the privacy officer', () => {
     for (const back of [3, 2]) { clock.setClockOffset(-back * DAY); await open(randomUUID()); await open(randomUUID()); } clock.setClockOffset(0);
     const same = randomUUID(); for (let i = 0; i < 9; i += 1) await open(same); for (let i = 0; i < 9; i += 1) await open(randomUUID(), false);
     for (let i = 0; i < 4; i += 1) await open(randomUUID()); expect(await about('Many restricted records opened')).toEqual([]);
-    await open(randomUUID()); const [seen] = await about('Many restricted records opened'); expect(seen!.facts).toEqual([{ name: 'Restricted records opened today', value: 6 }, { name: 'Usual number in a day', value: 2 }]);
+    await open(randomUUID()); const [seen] = await about('Many restricted records opened'); expect(seen!.facts).toEqual([{ name: 'Restricted records opened that day', value: 6 }, { name: 'Usual number in a day', value: 2 }]);
     expect((await call('pat', 'POST', '/api/actions/review_privacy_signal', { signal_id: seen!.id, outcome: 'explained', note: 'Covered for a colleague.' })).s).toBe(200);
     await open(randomUUID()); expect(await about('Many restricted records opened')).toEqual([]);
   });
@@ -65,7 +65,7 @@ describe.skipIf(!url)('signals to the privacy officer', () => {
     for (let i = 0; i < 2; i += 1) expect((await call('sam', 'POST', '/api/o/member', { first_name: `ZZTEST Row${i}`, last_name: 'Out', date_of_birth: `198${i}-02-01` })).s).toBeLessThan(300);
     const out = () => call('sam', 'POST', '/api/o/member/export', { columns: ['last_name'], format: 'csv' });
     expect((await out()).s).toBe(200); expect(await about('Large export')).toEqual([]); await out();
-    const [seen] = await about('Large export'); expect(seen!.facts).toEqual([{ name: 'Records exported today', value: 6 }, { name: 'Files today', value: 2 }]);
+    const [seen] = await about('Large export'); expect(seen!.facts).toEqual([{ name: 'Records exported that day', value: 6 }, { name: 'Files that day', value: 2 }]);
     expect(await incidents()).toBe(0);
     const bad = await call('pat', 'POST', '/api/actions/review_privacy_signal', { signal_id: seen!.id, outcome: 'incident', note: 'No reason found.' }); expect(bad.s).toBe(400); expect(JSON.stringify(bad.b)).toContain('Category is required.');
     const [category] = (await call('pat', 'GET', '/api/meta')).b.picklists.find((p: { key: string }) => p.key === 'privacy_category').options as Array<{ value: string }>;

@@ -248,7 +248,7 @@ export async function exportUpkeep(): Promise<void> {
 }
 const dropFiles = async (r: ExportRow) => { for (const f of r.files) await dropBuffer(r.agency_id, f.sha256); await query(`update data_export set files = '[]' where id = $1`, [r.id]); };
 let timer: Job | null = null; let busy = false;
-export function startExportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => { if (busy) return; busy = true; exportUpkeep().catch((e: Error) => log.error({ error: e.message }, 'Data export job failed')).finally(() => { busy = false; }); }, 20_000); }
+export function startExportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => { if (busy) return Promise.resolve(); busy = true; return exportUpkeep().catch((e: Error) => log.error({ error: e.message }, 'Data export job failed')).finally(() => { busy = false; }); }, 20_000); }
 
 // ---------- Actions ----------
 const may = ['setup.agency', 'data.export']; const asks = (ctx: Ctx) => may.every((p) => ctx.can(p)); const decides = (ctx: Ctx) => ctx.can('data.approve_export'); const HEALTH = 'data.export_health';

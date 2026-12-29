@@ -61,6 +61,7 @@ const ONE_OF: Record<string, Array<{ boxes: number[]; asks: string }>> = {
   'FORM-E': [{ boxes: [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], asks: 'Reason for discontinuation' }],
   'REF-ADULT': [{ boxes: [36, 42, 37], asks: 'Does the referring organization recommend that the Member be assigned to it as their ECM Provider?' }],
   'REF-CHILD': [{ boxes: [37, 42, 38], asks: 'Does the referring organization recommend that the Member be assigned to it as their ECM Provider?' }],
+  'FORM-H-EN': [{ boxes: [75, 76], asks: 'Does Member or AR have any cultural, religious and/or spiritual beliefs that are important to your family’s health and wellness?' }],
   'FORM-C-EN': [{ boxes: [372, 373, 374, 375], asks: 'Over the past month (30 days), how many days have you felt lonely?' }],
   'FORM-C-ENES': [{ boxes: [370, 371, 372, 373], asks: 'Over the past month (30 days), how many days have you felt lonely?' }],
 };
