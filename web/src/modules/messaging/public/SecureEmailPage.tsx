@@ -1,6 +1,6 @@
 // What a person sees who opens the link of a secure email: their password, then the words and files. English and Spanish.
 import { FileOutlined } from '@ant-design/icons';
-import { Button, ConfigProvider, Form, Input, Result, Skeleton } from 'antd';
+import { Button, ConfigProvider, Form, Input, Skeleton } from 'antd';
 import esES from 'antd/locale/es_ES';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -8,6 +8,7 @@ import { useParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { tappable } from '../../../lib/tel';
 import { fileSize } from '../data';
+import { Nothing } from '../../../ui/Page';
 import { useDark } from '../../../lib/appearance';
 import { buildTheme } from '../../../theme';
 import '../../../styles/messaging.css';
@@ -49,7 +50,7 @@ export function SecureEmailPage() {
   return (
     <ConfigProvider theme={buildTheme(undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
       <PublicFrame sheet="narrow" agency={{ name: p?.agency ?? ended.agency ?? '', branding: p?.branding ?? null }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
-        {q.isPending ? <Skeleton active /> : !p && q.error instanceof ApiError && q.error.status === 429 ? <Result status="warning" title={t.busy} extra={<Button onClick={() => void q.refetch()}>{t.again}</Button>} /> : failed === 404 || !p ? <Result status="warning" title={t.gone} subTitle={ended.agency && ended.phone ? tappable(t.callAt(ended.agency, ended.phone), ended.phone) : t.call} /> : p.locked ? (
+        {q.isPending ? <Skeleton active /> : !p && q.error instanceof ApiError && q.error.status === 429 ? <Nothing sign="clock" title={t.busy} action={<Button onClick={() => void q.refetch()}>{t.again}</Button>} /> : failed === 404 || !p ? <Nothing sign="link" title={t.gone}>{ended.agency && ended.phone ? tappable(t.callAt(ended.agency, ended.phone), ended.phone) : t.call}</Nothing> : p.locked ? (
           <div className="calb-checkin calb-intro se-ask">
             <h1>{t.title}</h1><p>{t.why(p.agency)}</p>
             <Form layout="vertical" requiredMark={false} onFinish={() => { if (typed) opening.mutate(typed); }}>
