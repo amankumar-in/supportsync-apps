@@ -5,7 +5,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { createGzip } from 'node:zlib';
+import { createGzip, gunzipSync } from 'node:zlib';
 import { fillConsole } from './fill-console.mjs';
 
 const root = path.resolve(import.meta.dirname, '..'); const api = path.join(root, 'api'); const dist = path.join(root, 'web/dist');
@@ -28,20 +28,20 @@ const consoleOnce = async (db) => { if ((await db.query(`select 1 from pc_flag w
 })().catch((e) => console.error('test copy: not filled', e));
 
 const WAS = '/tmp/was/web/dist';
-// Looking without a sign-in: the pages of the branch claude/joshua-copy with recorded answers (look/), and no server behind them. /look/refresh fetches that branch of this repository again.
+// Looking without a sign-in: the pages of the branch claude/members-redo with recorded answers (look/), and no server behind them. /look/refresh fetches that branch of this repository again.
 const LOOK = '/tmp/look'; let looks = { sha: 'first', dist, at: path.join(root, 'test-copy/look') }; let last = 0; let state = 'ready';
 async function refresh() {
   if (Date.now() - last < 60_000 || state === 'building') return state; last = Date.now(); state = 'building';
   const sh = (cmd) => new Promise((done) => { spawn('sh', ['-c', cmd], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: '/tmp', NODE_ENV: 'production', NODE_OPTIONS: '--max-old-space-size=1100' } }).on('exit', (code) => done(code === 0)); }); const to = `${LOOK}/${last}`;
-  const ok = await sh(`mkdir -p ${to} && curl -fsSL https://codeload.github.com/amankumar-in/supportsync-apps/tar.gz/refs/heads/claude/joshua-copy | tar xz --strip-components=1 -C ${to} && ln -s ${root}/web/node_modules ${to}/web/node_modules && cd ${to}/web && node node_modules/vite/bin/vite.js build --logLevel warn`);
+  const ok = await sh(`mkdir -p ${to} && curl -fsSL https://codeload.github.com/amankumar-in/supportsync-apps/tar.gz/refs/heads/claude/members-redo | tar xz --strip-components=1 -C ${to} && ln -s ${root}/web/node_modules ${to}/web/node_modules && cd ${to}/web && node node_modules/vite/bin/vite.js build --logLevel warn`);
   if (ok) looks = { sha: String(last), dist: `${to}/web/dist`, at: `${to}/test-copy/look` }; state = ok ? `ready ${last}` : 'failed'; console.log(`test copy: look ${state}`); return state;
 }
 function look(req, res) {
   const to = new URL(req.url, here); const send = (code, type, body) => { res.writeHead(code, { ...QUIET, 'content-type': type, 'cache-control': 'no-store' }); res.end(body); }; const asked = to.pathname;
   if (asked === '/look/refresh') { void refresh(); return send(200, 'text/plain', state); }
   if (asked === '/look/phone') return send(200, TYPES['.html'], `<!doctype html><title>Phone</title><body style="margin:0;background:#888"><iframe title="Phone" src="${encodeURI(to.searchParams.get('to') ?? '/console/today').replace(/["<>]/g, '')}" style="width:390px;height:844px;border:0;background:#fff"></iframe>`);
-  if (asked === '/look/on' || asked === '/look/off') { res.writeHead(302, { ...QUIET, location: '/console/today', 'set-cookie': `look=${asked === '/look/on' ? 1 : 0}; Path=/; HttpOnly; Secure; SameSite=Lax` }); return res.end(); }
-  if (asked === '/look/answers.json') return send(200, 'application/json', readFileSync(path.join(looks.at, 'answers.json')));
+  if (asked === '/look/on' || asked === '/look/off') { res.writeHead(302, { ...QUIET, location: to.searchParams.get('to')?.startsWith('/') ? to.searchParams.get('to') : '/workforce/my-file?as=care_manager', 'set-cookie': `look=${asked === '/look/on' ? 1 : 0}; Path=/; HttpOnly; Secure; SameSite=Lax` }); return res.end(); }
+  if (asked === '/look/answers.json') return send(200, 'application/json', gunzipSync(readFileSync(path.join(looks.at, `answers-${/^[a-z_]+$/.exec(to.searchParams.get('as') ?? '')?.[0] ?? 'hr'}.json.gz`))));
   if (asked === '/look/stub.js') return send(200, 'text/javascript', readFileSync(path.join(looks.at, 'stub.js')));
   const file = path.join(looks.dist, path.normalize(decodeURIComponent(asked))); if (file.startsWith(looks.dist + path.sep) && existsSync(file) && statSync(file).isFile()) { res.writeHead(200, { ...QUIET, 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }); return createReadStream(file).pipe(res); }
   if (asked.startsWith('/assets/')) return send(404, 'text/plain', '');
