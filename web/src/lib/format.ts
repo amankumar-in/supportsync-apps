@@ -29,6 +29,8 @@ export const formatDate = (value: unknown) => {
   return dayWords(new Intl.DateTimeFormat('en-CA', { timeZone: displayZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(moment));
 };
 /** Two days as people write them: the month and the year are said once where they are the same ("Dec 1–31, 2026"). */
+/** A sentence whose dates stay whole: "Jan 24, 2027" goes to the next line in one piece. For words on screen only. */
+export const wholeDates = (text: string) => text.replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b(, (\d{4}))?/g, (_, m: string, d: string, y?: string, year?: string) => `${m}\u00a0${d}${y ? `,\u00a0${year}` : ''}`);
 export const formatSpan = (from: string, to: string): string => {
   const [a, b] = [formatDate(from), formatDate(to)]; if (from.slice(0, 10) === to.slice(0, 10)) return a; if (dateLook !== 'words' || from.slice(0, 4) !== to.slice(0, 4)) return `${a} – ${b}`;
   const start = a.replace(/, \d{4}$/, ''); return from.slice(0, 7) === to.slice(0, 7) ? `${start}–${b.replace(/^\D+/, '')}` : `${start} – ${b}`;

@@ -273,7 +273,7 @@ export function SuggestedPlan({ open = [] }: { /** The areas the plan has neithe
   const number = current ? t.view.goals.length + items.indexOf(current) + 1 : 0; const of = t.view.goals.length + items.length;
   const lines: string[] = s.uncovered.length ? s.uncovered.map((u) => `${u.label}. ${u.why}`)
     : left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return `${area}: ${seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no goal covers it yet.` : 'nothing on file.'}`; });
-  const still = lines.length > 0 && !s.working.length && <div className="cpw-open"><b>Still open</b><ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>{!s.uncovered.length && <p>Add a goal, or record “No need identified” where there is none.</p>}</div>;
+  const still = lines.length > 0 && !s.working.length && <div className="cpw-open"><b><Icon name="error" on />Still open</b><ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>{!s.uncovered.length && <p>Add a goal, or record “No need identified” where there is none.</p>}</div>;
   return (
     <div className="cpw-write">
       {!current && <Making />}

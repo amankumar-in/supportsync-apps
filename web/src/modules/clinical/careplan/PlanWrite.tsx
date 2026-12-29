@@ -13,6 +13,7 @@ import { Day, Remove, Spans } from './fields';
 import { fromPlain, keyOf } from './plan-doc';
 import { PartContext } from './PlanSteps';
 import { GoalMore, useTools } from './Slots';
+import { usePickLabel } from '../shared';
 import { Making, SuggestButton, useWriting, Waiting, type SuggestField } from './suggest';
 import type { useWords } from './useWords';
 
@@ -91,7 +92,7 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
       {a ? <Who action={a} label={label} /> : <span className="cpw-who" />}
       {a ? <Day label={`${label}: due date`} on={t.edit} value={a.due_date} save={(due_date) => void t.run(() => saveRow('care_plan_intervention', a.id, { due_date }))} /> : <span />}
       {t.edit && <Remove label={`Remove ${label.toLowerCase()}`} onClick={() => (a ? t.remove({ action: a }) : t.drop(id))} />}
-      {a && t.edit && Boolean(list.length) && !list.some((o) => o.id && o.id === a.step_id) && <Select className="cpw-forstep" allowClear placeholder="For which step" aria-label={`${label}: for step`} onChange={(n: number | undefined) => { if (n) void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, n - 1) })); }} options={list.map((o, k) => ({ value: k + 1, label: `Step ${k + 1}: ${o.text}` }))} />}
+      {a && t.edit && Boolean(list.length) && !list.some((o) => o.id && o.id === a.step_id) && <Select className="cpw-forstep" variant="borderless" popupMatchSelectWidth={false} allowClear placeholder="For which step" aria-label={`${label}: for step`} onChange={(n: number | undefined) => { if (n) void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: await stepId(goal, n - 1) })); }} options={list.map((o, k) => ({ value: k + 1, label: `Step ${k + 1}: ${o.text}` }))} />}
       {a && <Waiting goal={goal} field="assignee" action={a.id} />}
     </li>);
   const lineOf = (a: ActionRow): Line => ({ at: keyOf('care_plan_intervention', a.id, 'description'), a, id: a.id });
@@ -118,12 +119,13 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
     </div>}
     {stepped && <Waiting goal={goal} field="action" />}
     {stepped && <Making place={{ goal_id: goal.id, field: 'action' }} />}
-    {t.edit && stepped && <div className="l-flex l-mid l-wrap l-g8"><Button type="text" className="cpw-more" icon={<Icon name="plus" />} onClick={() => t.add('objective', goal.id)}>Add step</Button><Button type="text" onClick={() => t.steps(goal)}>Ideas</Button></div>}
+    {t.edit && stepped && <div className="l-flex l-mid l-wrap l-g8"><Button type="text" className="cpw-more" icon={<Icon name="plus" />} onClick={() => t.add('objective', goal.id)}>Add step</Button><Button type="text" icon={<Icon name="idea" />} onClick={() => t.steps(goal)}>Ideas</Button></div>}
   </Ask>;
 }
 
 export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: NewLine[] }) {
   const t = useTools(); const { picklist, can } = useMeta(); const index = t.view.goals.indexOf(goal); const levels = t.view.levels; const phone = useSize() === 'phone';
+  const area = usePickLabel()('care_domain', goal.domain);
   const part = useContext(PartContext); const writing = useWriting(t.view.plan.id, { goal_id: goal.id });
   const options = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const set = (v: Record<string, unknown>) => void t.run(() => saveRow('care_plan_goal', goal.id, v));
@@ -145,14 +147,14 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
   return (
     <div className="cpw-write" data-ask={`plan=${t.view.plan.id};goal=${goal.id}`}>
       {review}
-      {!phone && <div className="cpw-title"><h2>Goal {index + 1}</h2>{suggest}</div>}
+      <div className="cpw-title"><h2>Goal {index + 1}{area && `: ${area}`}</h2>{!phone && suggest}</div>
       <Making place={{ goal_id: goal.id }} />
       <Ask label={levels.goal.label} goal={goal} field="goal"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} disabled={!t.edit} /></Ask>
       {levels.need.shown && <Ask label="Reason" goal={goal} field="reason"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'problem')} value={goal.problem ?? ''} label="Reason" disabled={!t.edit} /></Ask>}
       <Ask label="How we will know it is working" goal={goal} field="measurable"><Saved goal={goal} field="measurable" label="How we will know it is working" disabled={!t.edit} /></Ask>
       <DueDate goal={goal} />
       {askEcm && ecm}
-      {t.edit && <Folds><Fold title="More" summary="Care domain, priority, member copy, ratings and notes">
+      {t.edit && <Folds><Fold title="More" summary="Priority, notes and more">
         <div className="pl-who-when">
           <label><span>Care domain</span><Select value={goal.domain} options={options('care_domain')} onChange={(domain) => set({ domain })} /></label>
           <label><span>Priority</span><Select value={goal.priority ?? 'normal'} options={options('priority')} onChange={(priority) => set({ priority })} /></label>

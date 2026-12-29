@@ -22,7 +22,7 @@
 .am-track > progress::-webkit-progress-bar { background: transparent; }
 .am-track > progress:first-child::-webkit-progress-bar { background: var(--ss-surface-sunken); }
 .am-track > progress::-webkit-progress-value { border-radius: var(--ss-radius-pill); background: var(--ss-edge); }
-.am-track > progress.am-booked::-webkit-progress-value { opacity: 0.5; }
+.am-track > progress.am-booked::-webkit-progress-value { background: var(--ss-ink); }
 .am-meter.is-good .am-track > progress:last-child::-webkit-progress-value { background: var(--ss-good); }
 .am .am-months { display: flex; align-items: end; gap: var(--ss-12); }
 .am-months li { display: grid; justify-items: center; gap: var(--ss-4); width: var(--ss-48); }

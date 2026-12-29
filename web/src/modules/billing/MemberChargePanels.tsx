@@ -5,7 +5,7 @@ import { App, Button, Drawer, Form, Input, InputNumber, Radio, Select, Skeleton 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../lib/api';
-import { agencyToday, formatDate, formatMoney } from '../../lib/format';
+import { agencyToday, formatDate, formatMoney, wholeDates } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -137,21 +137,21 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
       {!d || !claim || authQ.isLoading ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
         {(reason || work) && <section className="ch-why" role="status">
           <h3><Icon name="warning" size={20} />{short || 'The plan did not pay'}</h3>
-          <p>{[work?.received_on && `${payer ?? 'The plan'} answered on ${dayOf(work.received_on)}.`, work?.deadline && `Correct it by ${dayOf(work.deadline)}.`].filter(Boolean).join(' ')}</p>
+          <p>{wholeDates([work?.received_on && `${payer ?? 'The plan'} answered on ${dayOf(work.received_on)}.`, work?.deadline && `Correct it by ${dayOf(work.deadline)}.`].filter(Boolean).join(' '))}</p>
           {official && official !== short && <Button type="link" aria-expanded={wording} onClick={() => setWording(!wording)}>Plan’s wording</Button>}
-          {wording && <p>{[work?.payer_reason_codes, official].filter(Boolean).join(' ')}</p>}
+          {wording && <p>{wholeDates([work?.payer_reason_codes, official].filter(Boolean).join(' '))}</p>}
         </section>}
         <Form form={form} layout="vertical" requiredMark={false} initialValues={{ number: claim.authorization_number || known || '', reason: '', member: memberNow }} onFinish={() => void save()}>
           {none && work && <p>The plan’s answer names no part of the claim. Check each one.</p>}
           {show('member') && mayMember && <Form.Item name="member" label="Member ID" extra="Saved on the coverage"><Input autoComplete="off" spellCheck={false} /></Form.Item>}
           {show('member') && !mayMember && <p className="ch-total"><b>Member ID</b><b>{memberNow || 'Not recorded'}</b></p>}
-          {show('authorization') && <Form.Item name="number" label="Authorization number" extra={from}><Input autoComplete="off" spellCheck={false} /></Form.Item>}
-          {facts.map(([k, label, value]) => <p key={k} className="ch-total"><b>{label}</b><b>{value || 'Not recorded'}</b></p>)}
+          {show('authorization') && <Form.Item name="number" label="Authorization number" extra={from && wholeDates(from)}><Input autoComplete="off" spellCheck={false} /></Form.Item>}
+          {facts.map(([k, label, value]) => <p key={k} className="ch-total"><b>{label}</b><b>{wholeDates(value || 'Not recorded')}</b></p>)}
           {facts.length > 0 && !none && <p>Change it on the new claim before you send it.</p>}
           <Form.Item name="reason" label="Why it is corrected" rules={[{ required: true, whitespace: true, message: 'Why it is corrected is required.' }]}><Input.TextArea placeholder="What you changed" autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>
         </Form>
-        {lines.length > 1 && lines.map((l) => <p key={l.id} className="ch-visit"><span>{[formatDate(l.service_date), l.minutes ? `${l.minutes} min` : '', `${Number(l.units)} ${Number(l.units) === 1 ? 'unit' : 'units'}`].filter(Boolean).join(', ')}</span><span>{formatMoney(l.charge)}</span></p>)}
-        <p className="ch-total"><b>{lines.length > 1 ? `${lines.length} visits` : formatDate(claim.service_from)}{units ? `, ${units} ${units === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>
+        {lines.length > 1 && lines.map((l) => <p key={l.id} className="ch-visit"><span>{wholeDates([formatDate(l.service_date), l.minutes ? `${l.minutes} min` : '', `${Number(l.units)} ${Number(l.units) === 1 ? 'unit' : 'units'}`].filter(Boolean).join(', '))}</span><span>{formatMoney(l.charge)}</span></p>)}
+        <p className="ch-total"><b>{lines.length > 1 ? `${lines.length} visits` : wholeDates(formatDate(claim.service_from))}{units ? `, ${units} ${units === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>
       </>}
     </Drawer>
   );

@@ -83,7 +83,7 @@ button.cpw-day { cursor: pointer; }
 .cpw-who { display: flex; flex: none; align-items: center; gap: var(--ss-8); width: 12em; min-width: 0; }
 .cpw-who .ant-select { flex: 1; min-width: 0; }
 .cpw-nobody { display: grid; flex: none; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
-.cpw-forstep.ant-select { min-width: 10em; }
+.cpw-forstep.ant-select { min-width: 10em; font-size: var(--ss-text-small); }
 .cpw-loose { padding-top: var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cpw-x.ant-btn { flex: none; color: var(--ss-ink); }
 .cpw-more.ant-btn { justify-self: start; min-height: 48px; padding-inline: var(--ss-20); font-weight: var(--ss-weight-strong); }
@@ -139,6 +139,8 @@ button.cpw-day { cursor: pointer; }
 .cpw-decide .ant-btn { font-weight: var(--ss-weight-strong); }
 /* What no suggestion covers: a calm list in the color of a warning, above the buttons. */
 .cpw-open { display: grid; gap: var(--ss-4); color: var(--ss-warn); font-size: var(--ss-text-small); }
+.cpw-open b { display: flex; align-items: center; gap: var(--ss-12); }
+.cpw-open > :not(b) { padding-inline-start: calc(var(--ss-24) + var(--ss-12)); }
 .cpw-open ul { margin: 0; padding: 0; list-style: none; }
 .cpw-open p { margin: 0; color: var(--ant-color-text-secondary); }
 :root:root:root:root .cpw-decide .ant-btn-text:not(:disabled) { color: var(--ss-ink); }
@@ -214,7 +216,19 @@ button.cpw-day { cursor: pointer; }
   .cpw-sg ul > li > .cpw-name { order: 2; width: auto; margin-inline-start: calc(var(--ss-24) + var(--ss-4)); }
   .cpw-sg ul > li > .cpw-name::after { content: ','; }
   .cpw-sg ul > li > .cpw-when { order: 3; text-align: start; }
-  .cpw-check { flex-wrap: wrap; }
+  /* The sign on the line of the heading, the button under the words. */
+  .cpw-check { flex-wrap: wrap; align-items: flex-start; }
+  .cpw-check p { flex-basis: calc(100% - var(--ss-24) - var(--ss-12)); }
+  .cpw-check > .ant-btn { margin-inline-start: calc(var(--ss-24) + var(--ss-12)); }
+  /* Words scroll away under the head: they fade there. */
+  .cpw-top::before { content: ''; position: absolute; inset-inline: 0; top: 100%; height: var(--ss-12); background: linear-gradient(var(--ss-surface), transparent); pointer-events: none; }
+  /* An action stands under its step: set in and smaller. Its cross shows once the action is opened, so two equal crosses never stand under each other. */
+  .cpw-step .cpw-action { padding-inline-start: var(--ss-20); }
+  :root:root:root .cpw-step .cpw-action textarea.ant-input { font-size: var(--ss-text-body); }
+  .cpw-action:not(:focus-within) .cpw-x { visibility: hidden; transition: visibility 0s 0.3s; } /* own: the delay keeps it there for the tap on it */
+  .cpw-action .cpw-forstep { order: 4; flex-basis: 100%; }
+  .cpw-write .l-flex > .cpw-more, .cpw-write .cpw-step + .cpw-more { padding-inline-start: 0; }
+  .cpw-write > div:last-child { padding-bottom: var(--ss-16); }
   .cpw-decide { position: sticky; bottom: var(--ss-bottom); z-index: var(--ss-layer-5); margin-inline: calc(-1 * var(--ss-16)); padding: var(--ss-12) var(--ss-16) calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ss-line); background: var(--ss-surface); }
   .cpw-decide .ant-btn:not(:first-child) { flex: 1; }
   /* The writing page has no menu under it: Stop stands at the foot of the screen. */

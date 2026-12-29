@@ -20,7 +20,7 @@ export function Comments({ responseId }: { responseId: string }) {
     finally { setBusy(false); }
   };
   return (
-    <Panel title="Comments of staff" className="cl-no-print">
+    <Panel title="Staff comments" className="cl-no-print">
       {(q.data?.comments ?? []).map((c) => <div key={c.id} className="cl-comment"><b>{c.by_name}</b><span>{formatDateTime(c.at)}</span><p>{c.body}</p></div>)}
       <Input.TextArea aria-label="Comment" placeholder="Add a comment" autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
       {body.trim() && <Button className="ss-gap-top" loading={busy} onClick={() => void add()}>Add comment</Button>}

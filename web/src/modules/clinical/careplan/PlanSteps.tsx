@@ -39,20 +39,23 @@ export function useGoalNames(view: PlanView): (goal: { id: string; domain: strin
 }
 
 /** What the assessment holds, beside the goals: what the member said, which goal answers which need, and what helps. */
-function Heard({ view, at }: { view: PlanView; at: string }) {
+function Heard({ view, at, waiting }: { view: PlanView; at: string; /** The suggested goal that is being changed: its own words and need stand here. */ waiting?: { name: string; number: number; words?: string } }) {
   const record = useRecord('form_response', view.plan.assessment_id ?? undefined).data; const name = useGoalNames(view); const label = usePickLabel();
-  const goal = view.goals.find((g) => `goal:${g.id}` === at); const said = goal?.member_words || view.plan.member_words || view.goals.find((g) => g.member_words)?.member_words;
+  const goal = view.goals.find((g) => `goal:${g.id}` === at); // A goal’s page shows its own words and its own need, never another goal’s; without words of its own there is no quote.
+  const said = waiting ? waiting.words : goal ? goal.member_words : view.plan.member_words || view.goals.find((g) => g.member_words)?.member_words;
   const found = view.goals.flatMap((g) => g.found_in ?? []).find((f) => /^Assessment /.test(f.label))?.label;
   const day = record?.signed_at ? formatDate(record.signed_at).replace(/, \d{4}$/, '') : /signed (\w{3} \d+)/.exec(found ?? '')?.[1];
-  const open = view.domainCoverage.filter((d) => d.state === 'missing' && d.findings.length);
+  const open = goal || waiting ? [] : view.domainCoverage.filter((d) => d.state === 'missing' && d.findings.length);
+  const needs = view.goals.map((g, n) => ({ g, n })).filter(({ g }) => !waiting && (!goal || g.id === goal.id));
   const strengths = [...new Set([view.plan.strengths, ...view.goals.map((g) => g.strengths)].filter((s): s is string => Boolean(s?.trim())))];
-  if (!said && !view.goals.length && !strengths.length && !open.length && !day) return null;
+  if (!said && !waiting && !view.goals.length && !strengths.length && !open.length && !day) return null;
   return (
     <div className="cpw-heard">
       {(day || view.plan.assessment_id) && <h2>Assessment{day ? `, ${day}` : ''}</h2>}
       {said && <blockquote>{`“${said.replace(/^["“]+|["”]+$/g, '')}”`}</blockquote>}
-      {(view.goals.length > 0 || open.length > 0) && <section><h3>Needs</h3><ul>
-        {view.goals.map((g, n) => <li key={g.id}><span>{name(g)}</span><small>Goal {n + 1}</small></li>)}
+      {(needs.length > 0 || open.length > 0 || waiting) && <section><h3>Needs</h3><ul>
+        {waiting && <li><span>{waiting.name}</span><small>Goal {waiting.number}</small></li>}
+        {needs.map(({ g, n }) => <li key={g.id}><span>{name(g)}</span><small>Goal {n + 1}</small></li>)}
         {open.map((d) => <li key={d.key}><span>{d.label || label('care_domain', d.key)}</span><small>No goal</small></li>)}
       </ul></section>}
       {strengths.length > 0 && <section><h3>Strengths</h3><ul>{strengths.map((s) => <li key={s}><span className="l-pre">{s}</span></li>)}</ul></section>}
@@ -150,7 +153,8 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
   const bars = writing ? 0 : suggested ? of : goals.length;
   const filled = (k: number) => (suggested ? k < position : isGoal ? k === n : true);
   const who = view.head.member ? `${view.head.member}’s care plan` : 'Care plan';
-  const side = !suggested || writing || changing ? <Heard view={view} at={step.key} /> : <SuggestedSide />;
+  const own = changing && current ? { name: current.label, number: position, words: current.list[0]!.member_words?.text } : undefined;
+  const side = !suggested || writing || changing ? <Heard view={view} at={step.key} waiting={own} /> : <SuggestedSide />;
   return (
     <SuggestedContext value={{ items, current, choose, drafts, all, changing, change }}>
       <PartContext value={part}>
@@ -168,7 +172,7 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
             {narrow && !phone && <div className="iv-top"><button type="button" onClick={() => setList(true)}><strong>{title}</strong><span>Parts of the plan<Icon name="down" size={12} /></span></button></div>}
             <section className={`cpw-card${isGoal ? ' is-goal' : ''}${suggested ? ' is-ai' : ''}`} aria-label={step.title}>
               {writing ? <WritingPlan name={firstName((view.plan._labels as Record<string, string> | undefined)?.member_id) || 'the member'} run={whole!} number={goals.length + arrived.length + 1} />
-                : changing ? <DraftWrite key={current!.id} x={current!.list[0]!} number={position} part={changing} draft={drafts.of(current!.list[0]!)} change={drafts.change(current!.list[0]!)} /> : children}
+                : changing ? <DraftWrite key={current!.id} x={current!.list[0]!} area={current!.label} number={position} part={changing} draft={drafts.of(current!.list[0]!)} change={drafts.change(current!.list[0]!)} /> : children}
             </section>
             {changing && <footer className="iv-foot cpw-foot">
               <Button size="large" type="text" shape="round" onClick={() => change(changing === 'steps' ? 'goal' : null)}>Back</Button>

@@ -96,10 +96,10 @@ a.as-words:hover { color: var(--ss-ink); }
 .as-search { display: flex; flex: 0 1 var(--ss-w-240); align-items: center; gap: var(--ss-8); height: var(--ss-32); padding-inline: var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); color: var(--ant-color-text-secondary); }
 .as-search:focus-within { border-color: var(--ss-ink); }
 .as-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ss-ink); font: inherit; }
-.as-none { padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); text-align: start; }
-.as-none .as-open summary { justify-content: flex-start; }
-.as-signed .as-none > p { margin-bottom: var(--ss-8); }
-.as-none h4 { margin: var(--ss-12) 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
+.as-noneed { padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); text-align: start; }
+.as-noneed .as-open summary { justify-content: flex-start; }
+.as-signed .as-noneed > p { margin-bottom: var(--ss-8); }
+.as-noneed h4 { margin: var(--ss-12) 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .as-topics { columns: 2; column-gap: var(--ss-48); }
 .as-topics .as-topic { display: grid; margin-bottom: var(--ss-24); break-inside: avoid; }
 .as-topic header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--ss-4) var(--ss-12); margin-bottom: var(--ss-8); }
@@ -110,7 +110,9 @@ a.as-words:hover { color: var(--ss-ink); }
 .as-open summary { display: flex; align-items: center; justify-content: flex-end; gap: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); list-style: none; cursor: pointer; }
 .as-open[open] { flex-basis: 100%; }
 .as-open dd { color: var(--ant-color-text-secondary); }
-.as-more > summary { cursor: pointer; font-weight: var(--ss-weight-strong); }
+.as-more > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); list-style: none; cursor: pointer; font-weight: var(--ss-weight-strong); }
+.as-more > summary::-webkit-details-marker { display: none; }
+.as-more[open] > summary .ss-icon { rotate: 180deg; }
 
 /* On a computer the search field keeps clear of the headings under it. */
 @media (min-width: 601px) { .as-answers > header { padding-bottom: var(--ss-8); } }
@@ -126,6 +128,9 @@ a.as-words:hover { color: var(--ss-ink); }
   .as-topic[open] > summary .ss-icon { rotate: 180deg; }
   .as-topic > dl { padding-bottom: var(--ss-12); }
   .as-open summary { justify-content: flex-start; padding-bottom: var(--ss-12); }
+  /* The areas without a need are the last row of the answers: nothing stands under them. */
+  .as-noneed { padding-top: 0; }
+  .as-noneed > .as-topic[open] > .as-open > summary .ss-icon { rotate: none; }
 }
 .as-more > div { display: flex; flex-direction: column; gap: var(--ss-16); margin-top: var(--ss-16); }
 .as-more .pg-panel:has(.rs-sections) { display: none; }

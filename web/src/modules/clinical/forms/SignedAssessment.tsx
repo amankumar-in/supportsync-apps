@@ -7,6 +7,7 @@ import { Panel } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
 import { useSize } from '../../../ui/size';
 import { displayValue, isEmpty, isHidden, isInput, isSignature, otherKey, tr, type FormDefinition, type FormEvaluation, type FormField, type Lang, type Unanswered, unansweredWords } from '../forms-eval';
+import { count } from '../../../lib/format';
 import { useNeeds } from './MemberForms';
 import '../../../styles/assessments-member.css';
 
@@ -34,8 +35,10 @@ export function SignedAssessment({ memberId, responseId, def, evaluation, lang, 
 
   // A topic that says no more than "no need" stands with the others of its kind in one line; what was not answered in them stays to open.
   const quiet = found.filter((t) => t.lines.length === 1 && t.lines[0]!.none); const told = found.filter((t) => !quiet.includes(t)); const left = quiet.filter((t) => t.open.length); const unsaid = left.reduce((n, t) => n + t.open.length, 0);
-  const none = quiet.length > 0 && <div className="as-none"><p>No need found in: {quiet.map((t) => t.title).join(', ')}</p>
-    {unsaid > 0 && <details className="as-open"><summary>{unsaid} not answered<Icon name="down" size={12} /></summary>{left.map((t) => <section key={t.key}><h4>{t.title}</h4><dl>{t.open.map((l) => <div key={l.key}><dt>{l.label}</dt><dd>{l.why}</dd></div>)}</dl></section>)}</details>}
+  const rest = unsaid > 0 && <details className="as-open"><summary>{unsaid} not answered<Icon name="down" size={12} /></summary>{left.map((t) => <section key={t.key}><h4>{t.title}</h4><dl>{t.open.map((l) => <div key={l.key}><dt>{l.label}</dt><dd>{l.why}</dd></div>)}</dl></section>)}</details>;
+  const none = quiet.length > 0 && <div className="as-noneed">{phone
+      ? <details className="as-topic"><summary><span><b>{count(quiet.length, 'area')} without a need</b></span><Icon name="down" size={16} /></summary><p className="l-quiet">{quiet.map((t) => t.title).join(', ')}</p>{rest}</details>
+      : <><p>No need found in: {quiet.map((t) => t.title).join(', ')}</p>{rest}</>}
   </div>;
 
   const block = (title: string, children: ReactNode, extra?: ReactNode, of?: string) => <section className={of}><h3>{title}{extra}</h3><ul>{children}</ul></section>;

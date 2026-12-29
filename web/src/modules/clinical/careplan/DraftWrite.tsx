@@ -23,7 +23,7 @@ function Field({ label, of, field, draft, change, children }: { label: string; o
 const Words = ({ label, value, onChange, hint, focus, disabled }: { label: string; value: string; onChange: (v: string) => void; hint?: string; focus?: boolean; disabled: boolean }) =>
   <Input.TextArea aria-label={label} autoSize={{ minRows: 1, maxRows: 12 }} value={value} placeholder={hint} autoFocus={focus} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
 
-export function DraftWrite({ x, number, part, draft, change }: { x: Suggestion; number: number; part: Part; draft: Draft; change: (d: Partial<Draft>) => void }) {
+export function DraftWrite({ x, area, number, part, draft, change }: { x: Suggestion; /** Its topic, as the list names it. */ area: string; number: number; part: Part; draft: Draft; change: (d: Partial<Draft>) => void }) {
   const t = useTools(); const phone = useSize() === 'phone'; const name = useWhoName(); const levels = t.view.levels; const off = !t.edit;
   const put = { draft, change, of: x.id };
   const step = (i: number, d: Partial<Draft['steps'][number]>) => change({ steps: draft.steps.map((v, j) => (j === i ? { ...v, ...d } : v)) });
@@ -57,7 +57,7 @@ export function DraftWrite({ x, number, part, draft, change }: { x: Suggestion; 
     </Field>
   </div>;
   return <div className="cpw-write">
-    {!phone && <div className="cpw-title"><h2>Goal {number}</h2><SuggestButton pill goal={x.id}>Suggest this goal</SuggestButton></div>}
+    <div className="cpw-title"><h2>Goal {number}{area && `: ${area}`}</h2>{!phone && <SuggestButton pill goal={x.id}>Suggest this goal</SuggestButton>}</div>
     <Making place={{ goal_id: x.id }} />
     <Field label={levels.goal.label} field="goal" {...put}><Words label={levels.goal.label} value={draft.value} disabled={off} onChange={(value) => change({ value })} /></Field>
     {levels.need.shown && <Field label="Reason" field="reason" {...put}><Words label="Reason" value={draft.reason} disabled={off} onChange={(reason) => change({ reason })} /></Field>}

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Drawer } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { agencyToday, count, formatDate } from '../../lib/format';
+import { agencyToday, count, formatDate, wholeDates } from '../../lib/format';
 import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
@@ -59,8 +59,8 @@ export function Summary({ a, called }: { a: RecordRow; called: string }) {
           <h2>{figure !== null ? <><b>{figure}</b> {approved === null ? `${figure === 1 ? 'unit' : 'units'} used` : `${figure === 1 ? 'unit' : 'units'} left`}{!phone && <>{until}{approved !== null && booked ? `, after ${booked} booked` : ''}</>}</> : word}</h2>
           {figure !== null && <Status tone={tone}>{word}</Status>}
         </div>
-        {phone && figure !== null && (until || (approved !== null && booked)) ? <p>{[until.trim().replace(/^u/, 'U'), approved !== null && booked ? `${booked} booked` : ''].filter(Boolean).join(', ')}</p> : null}
-        {pace && <p className={losing ? 'am-lost' : undefined}>{pace}</p>}
+        {phone && figure !== null && until ? <p>{wholeDates(until.trim().replace(/^u/, 'U'))}</p> : null}
+        {pace && <p className={losing ? 'am-lost' : undefined}>{wholeDates(pace)}</p>}
         {!given && a.requested_on ? <p>Asked on {formatDate(day(a.requested_on))}</p> : null}
         {q.error && <p>What is left could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
         {given && u && (approved !== null || all !== null) && <div className="am-meters">
