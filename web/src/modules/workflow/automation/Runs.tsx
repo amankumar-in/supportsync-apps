@@ -41,7 +41,7 @@ export function Runs({ ruleId }: { ruleId?: string }) {
   if (error) return <Nothing title="The runs could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{said(error, '')}</Nothing>;
   return (
     <>
-      <div className="ss-list-toolbar">
+      <section className="pg-sheet"><div className="ss-list-toolbar">
         <Input.Search className="ss-list-search" allowClear placeholder="Search records" aria-label="Search records" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) first(setWords)(''); }} onSearch={first(setWords)} />
         <FilterFold active={[rule, status, from, to].filter(Boolean).length}>
         {!ruleId && <Select className="au-filter" allowClear placeholder="Rule" aria-label="Rule" value={rule} options={rules.map((r) => ({ value: r.id, label: r.name }))} showSearch={searchBox(rules.length)} popupMatchSelectWidth={false} onChange={first(setRule)} />}
@@ -49,14 +49,14 @@ export function Runs({ ruleId }: { ruleId?: string }) {
         <DateInput className="au-filter" aria-label="From" placeholder="From" value={from ?? undefined} onChange={(v) => first(setFrom)(v ?? null)} /><DateInput className="au-filter" aria-label="To" placeholder="To" value={to ?? undefined} onChange={(v) => first(setTo)(v ?? null)} />
         </FilterFold>
       </div>
-      <DataTable<RuleRun> opens={{ run: setOpen }} rowKey="id" loading={isLoading} dataSource={data?.runs} cards={['Record']} locale={{ emptyText: <Nothing title={filtered ? 'No runs found' : 'No runs'} /> }} pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
+      <DataTable<RuleRun> className="pg-rows" opens={{ run: setOpen }} rowKey="id" loading={isLoading} dataSource={data?.runs} cards={['Record']} locale={{ emptyText: <Nothing title={filtered ? 'No runs found' : 'No runs'} /> }} pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
         { title: 'Rule', key: 'rule', width: '26%', render: (_, r) => <b>{r.rule_name}</b> },
         { title: 'Record', key: 'record', render: (_, r) => r.record_name ?? (r.record_id ? 'Restricted' : '') },
         { title: 'Started by', key: 'by', render: (_, r) => RUN_START[r.trigger_type] ?? 'An older version' },
         { title: 'Outcome', key: 'outcome', render: (_, r) => <Outcome status={r.status} /> },
         { title: 'Version', key: 'version', align: 'right', render: (_, r) => r.rule_version },
         { title: 'Started', key: 'at', render: (_, r) => formatDateTime(r.started_at) },
-      ]} />
+      ]} /></section>
       {open && <RunPanel run={open} onClose={() => setOpen(null)} />}
     </>
   );

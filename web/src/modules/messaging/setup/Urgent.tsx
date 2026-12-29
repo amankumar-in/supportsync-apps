@@ -14,7 +14,7 @@ export function Urgent() {
   return (
     <>
       <p className="msg-quiet">Urgent notifications come through a staff member’s quiet hours and time off.</p>
-      <DataTable<Kind> opens={null} rowKey="key" size="small" pagination={false} dataSource={data.events} columns={[{ title: 'Notification', dataIndex: 'label', render: (v: string) => <b>{v}</b> }, { title: 'Area', dataIndex: 'group' }, { title: 'Urgent', align: 'center', render: (_, k) => <Switch size="small" checked={k.urgent} onChange={(on) => void set(k, on)} aria-label={`${k.label}: urgent`} /> }]} />
+      <DataTable<Kind> className="pg-rows" opens={null} rowKey="key" size="small" pagination={false} dataSource={data.events} columns={[{ title: 'Notification', dataIndex: 'label', render: (v: string) => <b>{v}</b> }, { title: 'Area', dataIndex: 'group' }, { title: 'Urgent', align: 'center', render: (_, k) => <Switch size="small" checked={k.urgent} onChange={(on) => void set(k, on)} aria-label={`${k.label}: urgent`} /> }]} />
     </>
   );
 }

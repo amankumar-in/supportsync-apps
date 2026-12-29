@@ -1,15 +1,11 @@
 /* Guidance library. Tokens only. */
-.gd-bar { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: 14px; }
-.gd-bar > .ant-input-search { flex: 1 1 320px; max-width: var(--ss-w-640); }
-.gd-bar > .ant-select { width: var(--ss-w-220); }
-.gd-hits { list-style: none; margin: 0; padding: 0; max-width: var(--ss-w-860); display: grid; gap: 18px; }
-.gd-hits p { margin: 6px 0 0; white-space: pre-line; }
+.gd-hits { list-style: none; margin: 0; padding: 0; max-width: var(--ss-w-860); display: grid; gap: var(--ss-20); }
+.gd-hits p { margin: var(--ss-8) 0 0; white-space: pre-line; }
 .gd-hit-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); font-weight: var(--ss-weight-strong); }
 .gd-small { font-size: var(--ss-text-tag); margin-right: var(--ss-8); }
-.gd-hits mark { background: var(--ant-color-warning-bg); color: inherit; padding: 0 1px; border-radius: 2px; }
-.gd-title { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: var(--ss-w-520); white-space: normal; }
-.gd-caution.ant-tag { margin-left: var(--ss-8); }
+.gd-hits mark { background: var(--ant-color-warning-bg); color: inherit; padding: 0 var(--ss-2); border-radius: var(--ss-radius-tight); }
+.gd-title { display: inline-flex; flex-wrap: wrap; gap: var(--ss-8); max-width: var(--ss-w-520); white-space: normal; }
 .gd-turn { display: flex; justify-content: center; margin: var(--ss-12) 0; }
-.gd-page { max-width: 820px; margin: 0 auto; padding: 28px var(--ss-32); background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); line-height: 1.6; overflow-wrap: anywhere; }
-.gd-page p { margin: 0 0 10px; }
-@media (max-width: 575px) { .gd-page { padding: var(--ss-16); } .gd-bar > .ant-select { width: 100%; } }
+.gd-page { max-width: var(--ss-w-860); margin: 0 auto; padding: var(--ss-24) var(--ss-32); background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); line-height: 1.6; overflow-wrap: anywhere; }
+.gd-page p { margin: 0 0 var(--ss-12); }
+@media (max-width: 600px) { .gd-page { padding: var(--ss-16); } }

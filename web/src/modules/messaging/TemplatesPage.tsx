@@ -63,7 +63,7 @@ export function TemplatesPage() {
             ...(tab === 'todo' ? [{ title: 'Type', dataIndex: 'todo_kind', render: (v: string | null) => option('todo_kind', v ?? '')?.label ?? 'Not set' }] : ['all', 'waiting'].includes(tab) ? [{ title: 'Channel', dataIndex: 'channel', render: (v: string) => CHANNEL_NAME[v] }] : []),
             { title: 'Message', dataIndex: 'body', render: (v: string) => <span className="msg-cell-body">{plainWords(v, fields)}</span> },
             { title: 'Languages', render: (_, t) => versions(t).map((v) => language(v.language)).join(', ') },
-            { title: 'Status', render: (_, t) => (phone && worst(t) !== t ? <Status tone={standing(worst(t), overview.data).tone}>{standing(worst(t), overview.data).label}</Status> : status(worst(t))) },
+            { title: 'Status', render: (_, t) => status(worst(t)) },
             ...(phone ? [] : origin),
             { title: 'Used', dataIndex: 'use_count', align: 'right', render: (v: number | null) => v ?? 0 },
             ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Retire', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),

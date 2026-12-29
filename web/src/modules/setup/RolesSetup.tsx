@@ -19,18 +19,18 @@ function Roles() {
   const origin = useOrigin<Role>('roles', (r) => r.name);
   const navigate = useNavigate(); const { data, isLoading, error, refetch } = useAllRoles(); const [search, setSearch] = useState(''); const all = data?.roles ?? []; const term = search.trim().toLowerCase(); const rows = all.filter((r) => !term || `${r.name} ${r.description ?? ''}`.toLowerCase().includes(term));
   return (
-    <Page>
+    <Page cards parts>
       <Head title="Roles and permissions" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => navigate('/setup/roles/new')}>New role</Button>} />
       {error ? <Nothing title="The roles could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : <>
-        {all.length > 7 && <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search roles" aria-label="Search roles" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
-        <DataTable<Role> opens={{ to: (r) => `/setup/roles/${r.id}` }} rowKey="id" loading={isLoading} dataSource={rows} pagination={false} cards={['about', 'people', 'reach']} locale={{ emptyText: <Nothing title={all.length ? 'No roles found' : 'No roles'} /> }} columns={[
+        <section className="pg-sheet">{all.length > 7 && <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search roles" aria-label="Search roles" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
+        <DataTable<Role> className="pg-rows" opens={{ to: (r) => `/setup/roles/${r.id}` }} rowKey="id" loading={isLoading} dataSource={rows} pagination={false} cards={['about', 'people', 'reach']} locale={{ emptyText: <Nothing title={all.length ? 'No roles found' : 'No roles'} /> }} columns={[
           { title: 'Role', key: 'name', width: '24%', render: (_, r) => <><b>{r.name}</b>{r.retired && <> <Status tone="none">Retired</Status></>}</> },
           { title: 'Description', key: 'about', width: '38%', render: (_, r) => r.description },
           { title: 'Record access', key: 'reach', render: (_, r) => REACH[r.record_access] },
           ...(origin.length ? origin : [{ title: 'Type', key: 'kind', render: (_: unknown, r: Role) => (r.system ? 'Standard' : 'Custom') }]),
           { title: 'People', key: 'people', align: 'right', render: (_, r) => r.people },
           { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => (r.retired ? null : <Dropdown trigger={['click']} menu={{ items: [{ key: 'copy', label: 'Copy', onClick: () => navigate(`/setup/roles/new?from=${r.id}`) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown>) },
-        ]} />
+        ]} /></section>
       </>}
     </Page>
   );

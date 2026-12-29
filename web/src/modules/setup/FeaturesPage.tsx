@@ -10,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/setup.css';
 import { Icon } from '../../ui/Icon';
-import { Head, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
+import { Head, MoreActions, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
 import { useSaved } from './home/saved';
 
 interface State { on: boolean; programs_off: string[]; sites_off: string[] }
@@ -31,13 +31,13 @@ export function FeaturesPage() {
     const failed = (e: unknown) => void modal.error({ title: e instanceof Error ? e.message : 'Could not save.' });
     if (on) void set().catch(failed); else modal.confirm({ title: `Turn off ${f.name.toLowerCase()} for the whole agency?`, content: 'Nobody can start a new one. Records on file stay and can be opened.', okText: 'Turn off', onOk: () => set().catch(failed) });
   };
-  return <Page>
-    <Head title="Features" tab="Features" actions={<Link to="/setup/history?kind=feature"><Button>History</Button></Link>} />
+  return <Page cards parts>
+    <Head title="Features" tab="Features" actions={<MoreActions items={[]}><Link to="/setup/history?kind=feature"><Button>History</Button></Link></MoreActions>} />
     <Notice of={[q.error && { tone: 'bad', title: q.error.message, action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} />
     {!d ? !q.error && <Skeleton active /> : GROUPS.map(([kind, title]) => <Section key={kind} title={title}>
-      <DataTable<Feature> rowKey="key" pagination={false} dataSource={d.features.filter((f) => f.kind === kind)} opens={{ run: (f) => setPicked(f.key) }} cards={['Status', 'Why']} columns={[
-        { title: 'Feature', key: 'name', render: (_, f) => <><strong>{f.name}</strong><div className="st-about">{f.about}</div></> }, { title: 'Status', key: 'on', width: 180, render: (_, f) => { const [t, tone] = word(f); return <Status tone={tone}>{t}</Status>; } }, { title: 'Why', key: 'why', render: (_, f) => why(f) },
-        ...(kind === 'switch' && d.can_edit ? [{ title: 'Use', key: 'use', width: 90, render: (_: unknown, f: Feature) => <Switch aria-label={`Use ${f.name}`} checked={f.state?.on ?? true} onChange={(on) => turn(f, on)} /> }] : []),
+      <DataTable<Feature> className="pg-rows" rowKey="key" pagination={false} dataSource={d.features.filter((f) => f.kind === kind)} opens={{ run: (f) => setPicked(f.key) }} cards={['Use', 'Status', 'Why']} columns={[
+        { title: 'Feature', key: 'name', render: (_, f) => <><strong>{f.name}</strong><div className="st-about">{f.about}</div></> }, ...(kind === 'switch' && d.can_edit ? [] : [{ title: 'Status', key: 'on', width: 180, render: (_: unknown, f: Feature) => { const [t, tone] = word(f); return <Status tone={tone}>{t}</Status>; } }]), ...(d.features.some((f) => f.kind === kind && why(f)) ? [{ title: 'Why', key: 'why', render: (_: unknown, f: Feature) => why(f) }] : []),
+        ...(kind === 'switch' && d.can_edit ? [{ title: 'Use', key: 'use', className: 'ls-right', width: 90, render: (_: unknown, f: Feature) => <Switch aria-label={`Use ${f.name}`} checked={f.state?.on ?? true} onChange={(on) => turn(f, on)} /> }] : []),
       ]} />
     </Section>)}
     {open && d && <Panel key={open.key} f={open} d={d} onClose={() => setPicked(null)} onSaved={async () => { setPicked(null); await q.refetch(); }} />}

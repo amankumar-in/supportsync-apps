@@ -75,7 +75,7 @@ export function AssignRules({ adding, onAdded, said }: { adding: boolean; onAdde
   if (list.error) return <Nothing title="The rules could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} />;
   return (
     <>
-      <DataTable<Rule> opens={edit ? { run: setOpen } : null} rowKey="id" pagination={false} dataSource={list.data?.rules ?? []} loading={list.isPending} scroll={{ x: 'max-content' }} cards={['When', 'Action', 'Status']} locale={{ emptyText: 'No assignment rules' }} columns={[
+      <DataTable<Rule> className="pg-rows" opens={edit ? { run: setOpen } : null} rowKey="id" pagination={false} dataSource={list.data?.rules ?? []} loading={list.isPending} scroll={{ x: 'max-content' }} cards={['When', 'Action', 'Status']} locale={{ emptyText: 'No assignment rules' }} columns={[
         { title: 'Rule', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'When', render: (_, r) => when(r) }, { title: 'Action', render: (_, r) => then(r) },
         { title: 'Used', dataIndex: 'matched_count', align: 'right' }, { title: 'Last used', dataIndex: 'last_matched_at', render: (v: string | null) => (v ? formatDateTime(v) : 'Never') }, { title: 'Status', dataIndex: 'active', render: (v: boolean) => <Status tone={v ? 'good' : 'none'}>{v ? 'On' : 'Off'}</Status> },
         ...(edit ? [{ title: '', key: 'more', width: 48, render: (_: unknown, r: Rule) => <Dropdown trigger={['click']} menu={{ items: [

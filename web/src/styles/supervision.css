@@ -27,7 +27,7 @@
 .sv-goals { display: grid; gap: var(--ss-12); margin: 0; padding-inline-start: var(--ss-20); }
 .sv-goals ul { margin: var(--ss-4) 0 0; padding-inline-start: var(--ss-20); color: var(--ant-color-text-secondary); }
 .sv-past span { display: block; color: var(--ant-color-text-secondary); }
-.sv-rows > div { display: grid; grid-template-columns: var(--ss-cols-halves-end); gap: 0 var(--ss-12); align-items: end; }
+.sv-rows > div:not(.sv-add) { display: grid; grid-template-columns: var(--ss-cols-halves-end); gap: 0 var(--ss-12); align-items: end; }
 .sv-narrow { max-width: var(--ss-panel-wide); }
 .sv-back.sv-back { margin: 0 0 var(--ss-8) calc(var(--ss-12) * -1); }
 .cls-warnings { display: grid; gap: var(--ss-4); margin: 0; padding: var(--ss-12) var(--ss-16) var(--ss-12) var(--ss-32); border-radius: var(--ss-radius); background: var(--ss-warn-bg); color: var(--ss-warn); }
@@ -49,7 +49,7 @@
 .cls-action-card { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-12); align-items: end; }
 .cls-cases { display: grid; gap: var(--ss-8); margin: 0; padding-inline-start: var(--ss-20); }
 @media (max-width: 900px) { .sv-queue { position: static; } .sv-list { max-height: none; } .sv-do { width: 100%; } .sv-do > button:not(:last-child) { flex: 1; } }
-@media (max-width: 600px) { .cls-form-grid, .sv-rows > div { grid-template-columns: var(--ss-cols-one); } }
+@media (max-width: 600px) { .cls-form-grid, .sv-rows > div:not(.sv-add) { grid-template-columns: var(--ss-cols-one); } }
 /* A trainee's screen prints nothing, whichever way printing is asked for. */
 @media print { .no-paper body > * { display: none !important; } .no-paper body::before { content: 'Trainees can’t print. Ask your supervisor.'; } }
 /* The next deadline of a transition: what it is over its day and how long there is. */

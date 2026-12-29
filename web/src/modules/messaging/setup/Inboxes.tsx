@@ -64,7 +64,7 @@ export function Inboxes({ data, adding, onAdded }: { data: { settings: Settings 
   const { can, personName } = useMeta(); const { data: boot } = useBootstrap(); const [open, setOpen] = useState<Queue | null>(null); const edit = can('message_queue.edit');
   return (
     <>
-      <DataTable<Queue> opens={edit || boot?.queues.some((q) => q.manages) ? { run: setOpen } : null} rowKey="id" pagination={false} dataSource={(boot?.queues ?? []).filter((q) => edit || q.manages || can('setup.customize'))} loading={!boot} scroll={{ x: 'max-content' }} cards={['Staff', 'Reply within', 'Hours']} locale={{ emptyText: 'No team inboxes' }} columns={[
+      <DataTable<Queue> className="pg-rows" opens={edit || boot?.queues.some((q) => q.manages) ? { run: setOpen } : null} rowKey="id" pagination={false} dataSource={(boot?.queues ?? []).filter((q) => edit || q.manages || can('setup.customize'))} loading={!boot} scroll={{ x: 'max-content' }} cards={['Staff', 'Reply within', 'Hours']} locale={{ emptyText: 'No team inboxes' }} columns={[
         { title: 'Name', dataIndex: 'name', render: (v: string, q) => <span className="msg-inline"><strong>{v}</strong>{q.is_default && <Status tone="none">Default</Status>}{q.active === false && <Status tone="none">Not in use</Status>}</span> },
         { title: 'Staff', dataIndex: 'member_ids', render: (v: string[] | null) => (v?.length ? v.map((u) => personName(u)).join(', ') : 'None') },
         { title: 'Email address', dataIndex: 'email_address', render: (v: string | null) => v ?? 'None' },

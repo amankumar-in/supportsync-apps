@@ -89,7 +89,7 @@ export function ApprovalProcesses() {
   const origin = useOrigin<ApprovalProcess>('approvals', (r) => r.name);
   const { can, personName, object: getObject } = useMeta(); const words = useWords(); const { message } = App.useApp(); const client = useQueryClient(); const allowed = can('setup.customize'); const [open, setOpen] = useState<ApprovalProcess | 'new' | null>(null); const [busy, setBusy] = useState<string | null>(null);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['approvals', 'processes', '__all'], queryFn: () => api<{ processes: ApprovalProcess[] }>('/api/approvals/processes').then((r) => r.processes), enabled: allowed }); const roles = useBuilderOptions(allowed).data?.roles;
-  if (!allowed) return <Page><Head title="Approval processes" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
+  if (!allowed) return <Page cards parts><Head title="Approval processes" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
   const failed = (e: unknown) => void message.error(e instanceof Error ? e.message : 'This could not be saved. Try again.'); const reload = () => client.invalidateQueries({ queryKey: ['approvals'] });
   const toggle = async (p: ApprovalProcess, enabled: boolean) => {
     const { gate, ...body } = p.body!; setBusy(p.id);
@@ -98,10 +98,10 @@ export function ApprovalProcesses() {
   const starter = async () => { try { const { created } = await api<{ created: string[] }>('/api/approvals/starter', { json: {} }); void message.success(created.length ? 'Starter approvals added' : 'They are here already'); await reload(); } catch (e) { failed(e); } };
   const who = (p: ApprovalProcess, a: Approver) => (a.type === 'agency_role' ? roles?.find((r) => r.key === a.roleKey)?.name ?? 'A role that no longer exists' : a.type === 'user' ? personName(a.userId) : a.type === 'record_field' ? getObject(p.object)?.fields.find((f) => f.key === a.field)?.label ?? (a.field === 'owner_id' ? 'Owner' : 'A field that no longer exists') : APPROVERS.find((t) => t.value === a.type)?.label);
   return (
-    <Page>
+    <Page cards parts>
       <Head title="Approval processes" actions={<><MoreActions items={[{ key: 'starter', label: 'Add starter approvals', onClick: () => void starter() }]} /><Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>New approval</Button></>} />
       {isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : error ? <Nothing title="The approvals could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{error.message}</Nothing> : (
-        <DataTable<ApprovalProcess> opens={{ run: setOpen }} rowKey="id" dataSource={data} pagination={false} cards={['on', 'who']} locale={{ emptyText: <Nothing title="No approvals" /> }} columns={[
+        <DataTable<ApprovalProcess> className="pg-rows" opens={{ run: setOpen }} rowKey="id" dataSource={data} pagination={false} cards={['on', 'who']} locale={{ emptyText: <Nothing title="No approvals" /> }} columns={[
           { title: 'Approval', key: 'name', width: '28%', render: (_, p) => <b>{p.name}</b> },
           { title: 'Record type', key: 'type', render: (_, p) => words.typeName(p.object) },
           { title: 'Approvers', key: 'who', render: (_, p) => (p.body?.steps ?? []).map((s) => who(p, s.approver)).join(', then ') },

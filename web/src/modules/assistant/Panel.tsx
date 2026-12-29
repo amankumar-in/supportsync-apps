@@ -105,7 +105,7 @@ function Card({ step, busy, here = {}, added, onDecide, onTake }: { step: CardSt
   // A step that only now needs a signature goes on by itself after the person's click.
   const asked = useRef(step.card); useEffect(() => { if (!asked.current && step.card && waiting && !busy) { asked.current = step.card; onTake({}); } });
   return (
-    <section className="as-card" aria-label={step.title}>
+    <section className="as-step" aria-label={step.title}>
       <h4>{step.title}{waiting && !asks.length ? '?' : ''} {here.running ? ENDED.running : lost ? <Tag color="orange">Check this</Tag> : ENDED[step.status]}</h4>
       {step.details.length > 0 && <dl>{step.details.filter((d) => /* What stood there before the step is no longer so. */ d.label !== 'Status' || step.status !== 'done').map((d, i) => <div key={i}><dt>{d.label}</dt><dd>{d.path ? <Link to={d.path}>{d.value}</Link> : d.value}</dd></div>)}</dl>}
       {step.status === 'failed' && step.result && <p className="as-why">{step.result}</p>}
@@ -277,7 +277,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
                   if (x.kind === 'ask') return <Ask key={b.key} questions={x.questions} open={x === last && !chat.busy} onAnswer={(t) => void chat.say(t)} />;
                   return <p key={b.key} className="as-error"><WarningOutlined /> {x.text}</p>;
                 })}
-                {chat.links.length > 0 && <section className="as-card" aria-label="Private links"><h4>Private link</h4><Given items={chat.links} /></section>}
+                {chat.links.length > 0 && <section className="as-step" aria-label="Private links"><h4>Private link</h4><Given items={chat.links} /></section>}
                 {chat.live && <Words text={chat.live} />}
                 {chat.busy && !chat.live && !(chat.working && blocks.length && 'steps' in blocks.at(-1)!) && <Steps items={[]} working={chat.working ?? 'Working'} />}
               </div>

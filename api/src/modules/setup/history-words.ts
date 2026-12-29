@@ -27,7 +27,7 @@ const named = (v: Bag): string | null => { for (const k of ['label', 'name', 'ti
 export function plainLines(before: Bag | null, after: Bag | null, label: (key: string) => string = wordsOf): ChangeLine[] {
   const [a, b] = [before ?? {}, after ?? {}];
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !sameState(a[k], b[k]) && !(empty(a[k]) && empty(b[k])) && !/^(id|key|version|hash|updated_at|updated_by)$/.test(k)).flatMap((k): ChangeLine[] => {
-    const [x, y] = [a[k], b[k]]; if (isBag(x) || isBag(y)) { const inner = plainLines(isBag(x) ? x : null, isBag(y) ? y : null).map((l) => (l.from === null && l.to === null ? `${l.label} changed` : `${l.label}: ${l.from ?? 'empty'} to ${l.to ?? 'empty'}`)); return inner.length ? [{ field: k, label: label(k), from: null, to: null, inside: inner.length > 12 ? [...inner.slice(0, 12), `${inner.length - 12} more`] : inner }] : []; }
+    const [x, y] = [a[k], b[k]]; if (isBag(x) || isBag(y)) { const inner = plainLines(isBag(x) ? x : null, isBag(y) ? y : null).map((l) => (l.from === null && l.to === null ? `${l.label} changed` : l.from === null ? `${l.label}: ${l.to}` : `${l.label}: ${l.from} to ${l.to ?? 'empty'}`)); return inner.length ? [{ field: k, label: label(k), from: null, to: null, inside: inner.length > 12 ? [...inner.slice(0, 12), `${inner.length - 12} more`] : inner }] : []; }
     if (Array.isArray(x) || Array.isArray(y)) { const keyOf = (v: unknown) => (isBag(v) ? String(v.id ?? v.key ?? v.value ?? named(v) ?? JSON.stringify(v)) : String(v)); const [p, q] = [(x as unknown[] | null) ?? [], (y as unknown[] | null) ?? []]; const [was, is] = [new Map(p.map((v) => [keyOf(v), v])), new Map(q.map((v) => [keyOf(v), v]))]; const word = (v: unknown) => say(v) ?? 'an entry';
       const inside = [...[...is].filter(([i]) => !was.has(i)).map(([, v]) => `Added ${word(v)}`), ...[...was].filter(([i]) => !is.has(i)).map(([, v]) => `Removed ${word(v)}`), ...[...is].filter(([i, v]) => was.has(i) && !sameState(was.get(i), v)).map(([, v]) => `Changed ${word(v)}`)]; return [{ field: k, label: label(k), from: null, to: null, inside: inside.length ? inside.slice(0, 20) : ['Order changed'] }]; }
     return [{ field: k, label: label(k), from: say(x), to: say(y) }];
@@ -106,5 +106,11 @@ export async function changeWords(ctx: Ctx, kind: string, item: string, before: 
   if (kind === 'agency') return plainLines(flatAgency(before), flatAgency(after), (k) => AGENCY[k] ?? wordsOf(k)).map((l) => (PICTURES[l.field] ? { ...l, from: l.from ? `Earlier ${PICTURES[l.field]}` : null, to: l.to ? `New ${PICTURES[l.field]}` : null } : l));
   return plainLines(before, after);
 }
+/** Words of a template, or a whole paragraph: the list only says that they changed, and the change itself shows them. */
+const longText = (v: string | null) => Boolean(v && (v.length > 60 || /\{\{|\n|^#/.test(v)));
 /** One short line for the list. */
-export const lineWords = (l: ChangeLine): string => (l.inside?.length ? (l.inside.length > 1 ? `${l.label}: ${l.inside[0]}, ${l.inside.length - 1} more` : `${l.label}: ${l.inside[0]}`) : `${l.label}: ${l.from ?? 'empty'} to ${l.to ?? 'empty'}`);
+export const lineWords = (l: ChangeLine): string => {
+  if (l.inside?.length) return l.inside.length > 2 || longText(l.inside[0]!) ? `${l.label}: ${count(l.inside.length, 'change')}` : `${l.label}: ${l.inside.join(', ')}`;
+  if (longText(l.from) || longText(l.to)) return `${l.label} changed`;
+  return l.from === null ? `${l.label}: ${l.to ?? 'empty'}` : `${l.label}: ${l.from} to ${l.to ?? 'empty'}`;
+};

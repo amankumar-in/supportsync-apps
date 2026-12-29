@@ -14,11 +14,19 @@ import { copyText, count, errorText, FormDialog, Loaded, required } from '../bil
 import { act } from '../cards/data';
 import { FileField, ProofLink, type ProofFile } from '../planforms/ProofFields';
 import { rowsOf, useExchangeRefresh, useRows } from './data';
-import { paths } from './shared';
+import { groupsOf, paths, type FileIssue, type IssueGroup } from './shared';
 import type { DataRow, FileRow, FileView, Proof, Reply } from './types';
 
-interface Issue { row: number; member: string | null; column: string | null; column_id: string | null; level: 'error' | 'warning'; rule: string; message: string; page: number | string | null }
-interface Report { issues: Issue[]; total: { errors: number; warnings: number }; columns: Array<{ id: string; label: string; n: number }> }
+interface Report { issues: FileIssue[]; total: { errors: number; warnings: number }; columns: Array<{ id: string; label: string; n: number }> }
+/** What is wrong with the whole file, first on its page: each fault once, with the rows it stands in. `todo` says what a person does about it. */
+export function FileIssues({ fileId, rows, title, todo }: { fileId: string; rows: number; title: string; todo: string }) {
+  const query = useQuery({ queryKey: ['exchange', 'report', fileId, ''], queryFn: () => api<Report>(`/api/exchange/files/${fileId}/report?`) }); const groups = groupsOf(query.data?.issues ?? []); const mixed = new Set(groups.map((g) => g.level)).size > 1;
+  if (query.data && !groups.length) return null;
+  return <Section title={title}><p className="l-quiet">{todo}</p><Loaded query={query} rows={3} title="Could not load the issues">{() => <DataTable<IssueGroup> className="pg-rows" rowKey="key" opens={null} dataSource={groups} pagination={false} cards={['Rows']} columns={[
+    { title: 'Issue', key: 'i', render: (_, g) => <><b className="exch-issue">{g.title}{mixed && g.level === 'warning' && <Status tone="warn">Warning</Status>}</b>{g.about && <span className="bl-under l-clamp">{g.about}</span>}</> },
+    { title: 'Rows', key: 'r', align: 'right', width: 120, render: (_, g) => <span className="bl-nowrap">{g.rows === rows && rows > 1 ? `All ${rows}` : g.rows}</span> },
+  ]} />}</Loaded></Section>;
+}
 export function ValidationReport({ fileId }: { fileId: string }) {
   const { message } = App.useApp(); const [level, setLevel] = useState<string>(); const [column, setColumn] = useState<string>(); const q = new URLSearchParams({ ...(level ? { level } : {}), ...(column ? { column } : {}) }).toString();
   const query = useQuery({ queryKey: ['exchange', 'report', fileId, q], queryFn: () => api<Report>(`/api/exchange/files/${fileId}/report?${q}`), placeholderData: (p) => p });
@@ -28,7 +36,7 @@ export function ValidationReport({ fileId }: { fileId: string }) {
       <Select allowClear aria-label="Column" placeholder="Column" value={column} onChange={setColumn} popupMatchSelectWidth={false} showSearch={searchBox(d.columns.length)} options={d.columns.map((c) => ({ value: c.id, label: `${c.label} (${c.n})` }))} />
       <Button onClick={() => void download(`/api/exchange/files/${fileId}/report?download=1${q ? `&${q}` : ''}`).catch((e) => message.error(errorText(e)))}>Download report</Button>
     </div>
-    <DataTable<Issue & { key: number }> rowKey="key" opens={null} dataSource={d.issues.map((i, key) => ({ ...i, key }))} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} cards={['Severity', 'Column', 'Issue']} locale={{ emptyText: <Nothing title="No issues" /> }}
+    <DataTable<FileIssue & { key: number }> rowKey="key" opens={null} dataSource={d.issues.map((i, key) => ({ ...i, key }))} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} cards={['Severity', 'Column', 'Issue']} locale={{ emptyText: <Nothing title="No issues" /> }}
       columns={[{ title: 'Row', key: 'r', render: (_, i) => <><b>{i.row}</b>{i.member && <span className="bl-under">{i.member}</span>}</> }, { title: 'Severity', key: 'l', render: (_, i) => <Status tone={i.level === 'error' ? 'bad' : 'warn'}>{i.level === 'error' ? 'Error' : 'Warning'}</Status> }, { title: 'Column', key: 'c', render: (_, i) => <span className="bl-needs">{i.column}</span> }, { title: 'Issue', key: 'm', render: (_, i) => <><span className="bl-needs">{i.message}</span><span className="bl-under">{i.rule}</span></> }, { title: 'Page in the guide', key: 'p', align: 'right', render: (_, i) => i.page }]} />
   </>}</Loaded>;
 }

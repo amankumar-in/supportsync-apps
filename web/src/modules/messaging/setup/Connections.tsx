@@ -27,7 +27,7 @@ function One({ c, data }: { c: Connection; data: SettingsData }) {
   return (
     <Section title={sms ? 'Texting' : 'Email'} extra={<Status tone={c.connected ? 'good' : c.mode === 'simulator' ? 'warn' : 'bad'}>{c.connected ? 'Connected' : c.mode === 'simulator' ? 'Test only' : 'Not connected'}</Status>}>
       <Facts items={[['Sends from', c.connected ? from : sms ? (data.numbers.length ? data.numbers.map((n) => formatPhone(n.address)).join(', ') : 'Not set') : (s.inboundEmail ?? 'Not set')]]} />
-      <Folds><Fold title="Webhook addresses" summary={sms ? 'Incoming texts, delivery reports' : 'Delivery reports, incoming email'}>
+      <Folds><Fold title="Webhook addresses">
         <Facts items={sms ? [['Incoming texts', <Address key="in" text={data.webhooks.smsInbound} />], ['Delivery reports', <Address key="st" text={data.webhooks.smsStatus} />]] : [['Delivery, bounce and complaint reports', <Address key="st" text={data.webhooks.emailReports} />], ['Report check', data.webhooks.emailReportsSigned ? 'On' : 'Off: reports are refused until ZEPTOMAIL_WEBHOOK_KEY is set'], ['Incoming email', <Address key="in" text={data.webhooks.emailInbound} />], ['Incoming email check', data.webhooks.emailSigned ? 'On' : 'Off: incoming email is refused until RESEND_WEBHOOK_SECRET is set']]} />
       </Fold></Folds>
     </Section>

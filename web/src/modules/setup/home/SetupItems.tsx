@@ -9,7 +9,9 @@ import { DataTable } from '../../../platform/DataTable';
 import { Notice, Status } from '../../../ui/Page';
 
 export type Origin = 'shipped' | 'changed' | 'own';
-export const ORIGIN: Record<Origin, [string, 'none' | 'info' | 'good']> = { shipped: ['Shipped', 'none'], changed: ['Changed by your agency', 'info'], own: ['Created by your agency', 'good'] };
+export const ORIGIN: Record<Origin, [string, 'none' | 'info' | 'good']> = { shipped: ['Shipped', 'none'], changed: ['Changed', 'info'], own: ['Yours', 'good'] };
+/** What is as shipped is the usual case and stays quiet; what the agency changed or made is marked. */
+export const OriginMark = ({ of }: { of: Origin }) => (of === 'shipped' ? <span className="l-quiet">{ORIGIN.shipped[0]}</span> : <Status tone={ORIGIN[of][1]}>{ORIGIN[of][0]}</Status>);
 interface Item { key: string; label: string; origin: Origin; from: string | null; can_reset: boolean; to: string }
 export interface Group { key: string; label: string; items: Item[]; counts: Record<Origin, number> }
 type Row = Item & { group: string; group_label: string };
@@ -28,15 +30,15 @@ export function SetupItems() {
   const rows = groups.filter((g) => !kind || g.key === kind).flatMap((g) => g.items.map((i): Row => ({ ...i, group: g.key, group_label: g.label }))).filter((i) => show === 'all' || (show === 'mine' ? i.origin !== 'shipped' : i.origin === show)).filter((i) => i.label.toLowerCase().includes(find.trim().toLowerCase()));
   return <>
     <Notice of={[q.error && { tone: 'bad', title: q.error.message, action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} />
-    <div className="ss-list-toolbar">
+    <section className="pg-sheet"><div className="ss-list-toolbar">
       <Input.Search allowClear placeholder="Search" aria-label="Search items" className="ss-list-search" value={find} onChange={(e) => setFind(e.target.value)} />
       <Select allowClear placeholder="Kind" aria-label="Kind" className="fs-show" value={kind} showSearch={{ optionFilterProp: 'label' }} options={groups.map((g) => ({ value: g.key, label: g.label }))} onChange={(v) => set('kind', v)} />
       <Segmented value={show} onChange={(v) => set('show', v === 'mine' ? null : v)} options={[{ value: 'mine', label: 'Changed or created' }, { value: 'shipped', label: 'Shipped' }, { value: 'all', label: 'All' }]} />
     </div>
-    <DataTable<Row> rowKey={(r) => `${r.group}:${r.key}`} loading={q.isLoading} dataSource={rows} opens={{ to: (r) => r.to }} cards={['Kind', 'Version']} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: show === 'mine' ? 'Everything is as shipped' : 'No items' }} columns={[
+    <DataTable<Row> className="pg-rows" rowKey={(r) => `${r.group}:${r.key}`} loading={q.isLoading} dataSource={rows} opens={{ to: (r) => r.to }} cards={['Kind', 'Version']} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: show === 'mine' ? 'Everything is as shipped' : 'No items' }} columns={[
       { title: 'Item', key: 'label', render: (_, r) => <strong>{r.label}</strong> }, { title: 'Kind', key: 'kind', render: (_, r) => r.group_label },
-      { title: 'Version', key: 'origin', render: (_, r) => <Status tone={ORIGIN[r.origin][1]}>{ORIGIN[r.origin][0]}</Status> }, { title: 'Starter package', key: 'from', render: (_, r) => r.from ?? '' },
+      { title: 'Version', key: 'origin', render: (_, r) => <OriginMark of={r.origin} /> }, { title: 'Starter package', key: 'from', render: (_, r) => r.from ?? '' },
       { title: '', key: 'do', render: (_, r) => r.can_reset && <Button size="small" onClick={() => reset(r.group, r)} aria-label={`Reset ${r.label} to shipped`}>Reset to shipped</Button> },
-    ]} />
+    ]} /></section>
   </>;
 }

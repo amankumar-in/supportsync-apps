@@ -34,9 +34,12 @@
 /* A page of one table or one record on the same ground (ui/Page.tsx, sheet): its columns are the cards, and what a table can show stands over it as pills. */
 .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)) { box-sizing: border-box; padding: var(--ss-20) var(--cd-pad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 /* A record of sections where each one is a card (ui/Page.tsx, parts). What the page is about in money stands above them in large figures (ui/Page.tsx, Sums). */
-.pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .pg-sheet, .ant-table-wrapper), .pg-pair > .pg-sheet, .pg-cards.is-parts .pg-main > :is(.pg-section, .pg-sheet, .pg-sums, .ant-tabs, .pg-fold, .pg-folds, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { box-sizing: border-box; min-width: 0; margin: 0; padding: var(--ss-16) var(--cd-pad) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
+.pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .pg-sheet, .ant-table-wrapper, .dt-empty, .pg-nothing), .pg-cards.is-parts > form:not(:has(> :is(.pg-section, .pg-columns, div > .pg-section))), .pg-cards.is-parts > form > .pg-section, .pg-cards.is-parts .pg-main > form > .pg-section, .pg-pair > .pg-sheet, .pg-cards.is-parts .pg-main > div > .pg-section, .pg-cards.is-parts .pg-main > :is(.pg-section, .pg-sheet, .pg-sums, .ant-tabs, .pg-fold, .pg-folds, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { box-sizing: border-box; min-width: 0; margin: 0; padding: var(--ss-16) var(--cd-pad) var(--ss-20); border: 0; border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
 .pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums, .ant-table-wrapper) { margin-bottom: var(--ss-16); }
 .pg-cards.is-parts > .pg-section:last-child { margin-bottom: 0; }
+/* A form that holds parts is no part itself: its parts stand on the gray ground, one under the other. */
+.pg-cards.is-parts > form:has(> .pg-section), .pg-cards.is-parts .pg-main > form:has(> .pg-section) { display: grid; gap: var(--ss-16); }
+.pg-cards.is-parts > form:has(> .pg-section) { margin-bottom: var(--ss-16); }
 .pg-cards.is-parts > .cd-band { margin-bottom: var(--ss-16); }
 .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-16); }
 .pg-cards.is-parts :is(.pg-section, .pg-block) > header { border-bottom: 0; }
@@ -186,7 +189,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards .pg-columns, .pg-cards :is(.pg-main, .pg-side) { gap: var(--ss-8); }
   .pg-cards .pg-panel, .pg-cards.is-sheet > .pg-columns > :is(.pg-main, .pg-side), .pg-cards.is-sheet > :is(.pg-section, .ss-tabs, .ant-tabs:not(.ss-view-tabs)), .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: auto; margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
   .pg-cards :is(.plc-part, .plc-stack, .mb-stack, .pg-main) > .ant-skeleton { width: calc(100% + var(--ss-pad) * 2); }
-  .pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .pg-sheet, .ant-table-wrapper), .pg-pair > .pg-sheet, .pg-cards.is-parts .pg-main > :is(.pg-section, .pg-sheet, .pg-sums, .ant-tabs, .pg-fold, .pg-folds, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
+  .pg-cards.is-parts > :is(.pg-section, .pg-stages, .pg-sums, .pg-sheet, .ant-table-wrapper, .dt-empty, .pg-nothing), .pg-cards.is-parts > form:not(:has(> :is(.pg-section, .pg-columns, div > .pg-section))), .pg-cards.is-parts > form > .pg-section, .pg-cards.is-parts .pg-main > form > .pg-section, .pg-pair > .pg-sheet, .pg-cards.is-parts .pg-main > div > .pg-section, .pg-cards.is-parts .pg-main > :is(.pg-section, .pg-sheet, .pg-sums, .ant-tabs, .pg-fold, .pg-folds, .ant-table-wrapper), .pg-cards.is-parts .pg-side > .pg-block { margin-inline: calc(var(--ss-pad) * -1); border-radius: 0; box-shadow: none; }
   .pg-cards.is-parts > .ant-table-wrapper, .pg-cards.is-parts .pg-main > .ant-table-wrapper { width: auto; max-width: none; }
   .pg-cards.is-parts > :is(.pg-notice, .pg-section, .pg-stages, .pg-sums) { margin-bottom: var(--ss-8); } .pg-cards.is-parts .pg-columns, .pg-cards.is-parts :is(.pg-main, .pg-side) { gap: var(--ss-8); }
   .pg-cards.is-parts { --cd-pad: var(--ss-pad); }
@@ -195,9 +198,12 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   /* Whose record it is, in as few lines as it takes: the name opens the record, so the summary button is left out. */
   .pg-cards.is-parts > .pg-head .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); } .pg-cards.is-parts > .pg-head .pg-who .pg-who { display: contents; } .pg-cards.is-parts > .pg-head .pg-who .mb-card-open { display: none; }
   .pg-cards.is-parts > .ss-view-tabs { margin-bottom: 0; } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-nav { margin-bottom: var(--ss-8); } .pg-cards.is-parts > .ss-view-tabs .ant-tabs-tab + .ant-tabs-tab { margin-inline-start: var(--ss-16); }
+  /* The last part goes on to the bottom of the screen: no band of gray under a short page. */
+  .pg-cards.is-parts > :is(.pg-section, .pg-sheet, .ant-table-wrapper, .dt-empty, .pg-nothing):last-child { box-shadow: 0 0 0 100vmax var(--ss-surface-raised); clip-path: inset(0 0 -100vmax 0); /* own: the white of the last part goes on to the bottom of the phone */ }
   /* The dots of a page stand on the line of its title, not of the button beside it. */
   .pg-cards.is-parts > .pg-head > .pg-actions:not(:has(> .ant-btn:not([aria-label='More actions'], .ant-btn-icon-only))) { margin-block-start: calc(-1 * var(--ss-8)); }
   .pg-cards.is-parts > .pg-head:has(> .pg-actions > .ant-btn-icon-only:only-child) { flex-wrap: nowrap; align-items: flex-start; }
+  .pg-cards.is-parts > .pg-head .pg-title > h1 { flex: 0 1 auto; }
   /* A row that is named by its member: the name leads, what it is about stands under it in plain words. */
   .pg-cards.is-parts .pg-rows .ss-card-title { margin: 0; font-size: var(--ss-text-body); } .pg-cards.is-parts .pg-rows .ss-has-card-title .ss-row-link { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
   /* The name of the stage stands under its own part of the bar. */
@@ -225,6 +231,8 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards .cd-band .cd-ring .is-done { stroke: var(--ss-coral-fill); }
   .pg-cards .cd-band .cd-band-do { flex: 1 1 100%; box-sizing: border-box; flex-direction: row-reverse; justify-content: flex-end; padding-inline-start: calc(var(--ss-face) + var(--ss-12)); }
   .pg-cards .cd-band .cd-band-do > * { flex: none; }
+  /* One short step stands beside the words, at the right. */
+  .pg-cards .cd-band.is-calm > .cd-band-words { flex: 1 1 10rem; min-width: 0; } .pg-cards .cd-band.is-calm > .cd-band-do:has(> :only-child) { flex: 0 0 auto; width: auto; padding-inline-start: 0; }
   .pg-cards .cd-band :is(a, button):focus-visible { outline-color: var(--ss-focus); }
   .pg-cards .cd-finished .cd-band.is-calm { margin-inline: 0; border-radius: var(--ss-radius-card); }
   /* A tag at the end of a row would squeeze the words beside it: it stands under them. */
@@ -309,6 +317,10 @@ button.pg-views { display: flex; align-items: center; gap: var(--ss-8); min-heig
 @media (min-width: 601px) { .pg-rows .ant-table-tbody > tr.ant-table-row > td { height: var(--ss-row-two); box-sizing: border-box; padding-block: var(--ss-8); vertical-align: middle; } .pg-rows .ant-table-tbody > tr.ant-table-row + tr.ant-table-row > td { border-top: 1px solid var(--ss-line); } }
 @media (max-width: 600px) {
   .pg-top { gap: var(--ss-8); margin-bottom: var(--ss-8); } .pg-views-about { display: none; } .pg-cards .pg-top .pg-actions { flex-wrap: nowrap; width: auto; }
+  /* A button in words that has no room beside the name of the view takes the next line, as wide as the page. */
+  .pg-top:has(> .pg-head > .pg-actions > .ant-btn-primary > span:only-child:not(.ant-btn-icon)) { flex-wrap: wrap; }
+  .pg-top:has(> .pg-head > .pg-actions > .ant-btn-primary > span:only-child:not(.ant-btn-icon)) > .pg-head { flex: 1 0 auto; min-width: min-content; }
+  .pg-top:has(> .pg-head > .pg-actions > .ant-btn-primary > span:only-child:not(.ant-btn-icon)) > .ant-btn-icon-only { margin-inline: calc(-1 * var(--ss-4)); }
 }
 /* A list and what is open in it, each on a sheet of its own; a phone shows one of them. */
 .pg-pair { display: grid; grid-template-columns: var(--ss-cols-list-open); gap: var(--ss-16); align-items: start; }

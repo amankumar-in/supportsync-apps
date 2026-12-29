@@ -35,7 +35,7 @@ export function SetupRequests() {
   return <>
     <Notice of={[q.error && { tone: 'bad', title: q.error.message }, sent && { tone: 'info', title: 'Request sent', why: 'You get a notification when SupportSync answers.' }]} />
     {q.data?.may_ask && <div className="ss-list-toolbar"><Button type="primary" onClick={() => asking('setup')}>Ask SupportSync</Button></div>}
-    <DataTable<SetupRequest> rowKey="id" loading={q.isLoading} dataSource={q.data?.requests ?? []} opens={{ run: (r) => setPicked(r.id) }} cards={['Status', 'Asked by']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No requests' }} columns={[
+    <DataTable<SetupRequest> className="pg-rows" rowKey="id" loading={q.isLoading} dataSource={q.data?.requests ?? []} opens={{ run: (r) => setPicked(r.id) }} cards={['Status', 'Asked by']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No requests' }} columns={[
       { title: 'Subject', key: 'title', render: (_, r) => <strong>{r.title}</strong> }, { title: 'About', key: 'area', render: (_, r) => REQUEST_AREAS[r.area] ?? r.area }, { title: 'Status', key: 'state', render: (_, r) => <RequestStatus r={r} /> }, { title: 'Asked by', dataIndex: 'asked_by_name' }, { title: 'Last answer', key: 'at', render: (_, r) => formatDateTime(r.updated_at) },
     ]} />
     {ask && q.data?.may_ask && <AskSupportSync area={ask} onClose={() => asking(null)} onSent={() => { asking(null); setSent(true); void q.refetch(); }} />}

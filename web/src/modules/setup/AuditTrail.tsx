@@ -13,7 +13,7 @@ import { useMeta } from '../../lib/meta';
 import { Changes, type ChangeLine } from '../../platform/Changes';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
-import { Head, Notice, Page } from '../../ui/Page';
+import { Head, MoreActions, Notice, Page } from '../../ui/Page';
 import { RecordSelect } from '../calendar/shared';
 import { act } from '../cards/data';
 
@@ -28,7 +28,7 @@ export const needsReason = (error: unknown): boolean => error instanceof ApiErro
 export function ReasonToOpen({ onOpened }: { onOpened: () => Promise<unknown> }) {
   const [form] = Form.useForm<{ reason: string }>(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const open = async ({ reason }: { reason: string }) => { setBusy(true); setProblem(null); try { await act('open_audit_log', { reason }); await onOpened(); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not open the audit log.'); } finally { setBusy(false); } };
-  return <Form form={form} layout="vertical" className="ss-narrow-page" onFinish={(v) => void open(v)}>
+  return <Form form={form} layout="vertical" onFinish={(v) => void open(v)}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Form.Item name="reason" label="Reason for opening the audit log" extra="The reason is kept in the audit log." rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoFocus maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>
     <Button type="primary" htmlType="submit" loading={busy}>Open audit log</Button>
@@ -43,11 +43,11 @@ export function AuditTrail() {
   const query = useQuery({ queryKey: ['audit', asked, page], retry: (n, e) => !(e instanceof ApiError) && n < 2, queryFn: () => api<Answer>('/api/audit/query', { json: { ...asked, page, pageSize: 50 } }) }); const d = query.data; const closed = needsReason(query.error);
   const set = (patch: Partial<typeof filters>) => { setFilters({ ...filters, ...patch }); setPage(1); };
   const save = async () => { setBusy(true); try { await download('/api/audit/export', asked); } catch (e) { message.error(e instanceof Error ? e.message : 'The download failed.'); } finally { setBusy(false); } };
-  return <Page>
-    <Head title="Audit log" tab="Audit log" actions={!closed && can('data.export') && <Button loading={busy} disabled={!d?.total} onClick={() => void save()}>Export</Button>} />
+  return <Page cards parts>
+    <Head title="Audit log" tab="Audit log" actions={!closed && can('data.export') && <MoreActions items={[]}><Button loading={busy} disabled={!d?.total} onClick={() => void save()}>Export</Button></MoreActions>} />
     {closed ? <ReasonToOpen onOpened={() => query.refetch()} /> : <>
       <Notice of={[query.error && { tone: 'bad', title: (query.error as Error).message }, d?.check && !d.check.intact && { tone: 'bad', title: `The check on ${formatDateTime(d.check.at)} found an entry that was changed or removed. Contact support.` }]} />
-      <div className="ss-list-toolbar">
+      <section className="pg-sheet"><div className="ss-list-toolbar">
         <Input.Search allowClear placeholder="Search" aria-label="Search audit log" onSearch={(v) => set({ q: v.trim() })} className="ss-list-search" />
         <FilterFold active={[...Object.values(rest), range].filter(Boolean).length}>
         <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="User" aria-label="User" className="ss-filter-field" value={filters.userId} onChange={(userId) => set({ userId })} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
@@ -58,7 +58,7 @@ export function AuditTrail() {
         <DatePicker.RangePicker format={DATE_FORMATS} value={range ?? null} onChange={(v) => set({ range: v as [Dayjs, Dayjs] | null })} />
         </FilterFold>
       </div>
-      <DataTable<Entry> opens={null} rowKey="id" size="small" loading={query.isFetching} dataSource={d?.entries ?? []} scroll={{ x: 'max-content' }} cards={['Details', 'User', 'Action']} locale={{ emptyText: 'No entries' }}
+      <DataTable<Entry> className="pg-rows" opens={null} rowKey="id" size="small" loading={query.isFetching} dataSource={d?.entries ?? []} scroll={{ x: 'max-content' }} cards={['Details', 'User', 'Action']} locale={{ emptyText: 'No entries' }}
         pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${formatNumber(t)} ${t === 1 ? 'entry' : 'entries'}` }}
         expandable={{ rowExpandable: (row) => row.lines.length > 0, expandedRowRender: (row) => <Changes lines={row.lines} /> }}
         columns={[
@@ -71,7 +71,7 @@ export function AuditTrail() {
           { title: 'Details', dataIndex: 'summary', render: (v: string | null, row) => v ?? (row.lines.length ? row.lines.slice(0, 3).map((l) => l.label).join(', ') + (row.lines.length > 3 ? ` and ${row.lines.length - 3} more` : '') : '') },
           { title: 'Reason', dataIndex: 'reason' },
           { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) },
-        ]} />
+        ]} /></section>
     </>}
   </Page>;
 }

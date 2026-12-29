@@ -13,7 +13,8 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import '../../styles/setup.css';
-import { Facts, Head, Notice, Page, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { Facts, Head, MoreActions, Notice, Page, Status } from '../../ui/Page';
 
 interface Line { field: string; label: string; from: string | null; to: string | null; inside?: string[] }
 interface Entry { id: string; kind: string; kind_label: string; item: string; label: string; number: number; what: 'added' | 'changed' | 'deleted' | 'restored'; lines: Line[]; words: string; note: string | null; user_name: string | null; at: string; can_restore: { before: boolean; after: boolean }; to: string | null }
@@ -29,10 +30,11 @@ export function HistoryPage() {
     setBusy(true); try { const file = await act<{ name: string; csv: string; lines: number; total: number }>('export_setup_history', filter); const url = URL.createObjectURL(new Blob([file.csv], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); URL.revokeObjectURL(url); if (file.lines < file.total) message.info(`The file holds the newest ${formatNumber(file.lines)} changes.`); }
     catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); } finally { setBusy(false); }
   };
-  return <Page>
-    <Head title="Setup history" tab="Setup history" actions={can('data.export') && <Button loading={busy} disabled={!d?.total} onClick={() => void download()}>Export</Button>} />
+  const phone = useSize() === 'phone';
+  return <Page cards parts>
+    <Head title="Setup history" tab="Setup history" actions={can('data.export') && <MoreActions items={[]}><Button loading={busy} disabled={!d?.total} onClick={() => void download()}>Export</Button></MoreActions>} />
     <Notice of={[query.error && { tone: 'bad', title: (query.error as Error).message }]} />
-    <div className="ss-list-toolbar">
+    <section className="pg-sheet"><div className="ss-list-toolbar">
       <Input.Search key={params.get('q') ?? ''} allowClear defaultValue={params.get('q') ?? ''} placeholder="Search" aria-label="Search setup history" className="ss-list-search" onSearch={(q) => set('q', q.trim())} />
       <FilterFold active={[params.get('kind'), params.get('user'), range?.[0] || range?.[1]].filter(Boolean).length}>
       <Select allowClear aria-label="Kind" placeholder="Kind" className="fs-show" value={params.get('kind')} showSearch={{ optionFilterProp: 'label' }} options={d?.kinds ?? []} onChange={(v) => set('kind', v)} />
@@ -40,13 +42,13 @@ export function HistoryPage() {
       <DatePicker.RangePicker allowEmpty={[true, true]} format={DATE_FORMATS} value={range} onChange={(v) => { setPage(1); setRange(v as [Dayjs | null, Dayjs | null] | null); }} />
       </FilterFold>
     </div>
-    <DataTable<Entry> rowKey="id" loading={query.isFetching} dataSource={d?.entries ?? []} cards={['By']} opens={{ run: setOpen }} locale={{ emptyText: 'No changes' }} pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, showSizeChanger: false, hideOnSinglePage: true, onChange: setPage }} columns={[
-      { title: 'Item', key: 'label', render: (_, e) => <strong>{e.label}</strong> },
+    <DataTable<Entry> className="pg-rows" rowKey="id" loading={query.isFetching} dataSource={d?.entries ?? []} cards={['What changed', 'By']} opens={{ run: setOpen }} locale={{ emptyText: 'No changes' }} pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, showSizeChanger: false, hideOnSinglePage: true, onChange: setPage }} columns={[
+      { title: 'Item', key: 'label', width: phone ? undefined : '26%', render: (_, e) => <><strong>{e.label}</strong>{phone && <small className="l-quiet l-block">{e.kind_label}</small>}</> },
       { title: 'Kind', dataIndex: 'kind_label' },
-      { title: 'What changed', key: 'words', className: 'fs-words', render: (_, e) => e.words || WHAT[e.what][0] },
+      { title: 'What changed', key: 'words', width: '38%', render: (_, e) => <span className="l-clamp">{e.words || WHAT[e.what][0]}</span> },
       { title: 'By', key: 'by', render: (_, e) => e.user_name ?? 'SupportSync' },
       { title: 'When', key: 'at', className: 'l-nowrap', render: (_, e) => formatDateTime(e.at) },
-    ]} />
+    ]} /></section>
     {open && <ChangePanel key={open.id} entry={open} onClose={() => setOpen(null)} onRestored={async () => { setOpen(null); await query.refetch(); }} />}
   </Page>;
 }
