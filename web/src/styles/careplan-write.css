@@ -376,3 +376,5 @@ button.cpw-day { cursor: pointer; }
 }
 @media (max-width: 600px) { .cpw-step .cpw-action .cpw-who { flex: 1 0 auto; } }
 @media (max-width: 600px) { .cpw-action .cpw-menu.cpw-x { margin-block: calc(-1 * var(--ss-12)); } }
+/* The person and date stand close under the words of their own action. */
+@media (max-width: 600px) { .cpw-step .cpw-action { row-gap: 0; } }
