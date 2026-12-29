@@ -63,9 +63,9 @@ function DueList({ items, loading }: { items: Due[]; loading: boolean }) {
   };
   const whose = { title: 'For', render: (_: unknown, i: Due) => (phone || first.has(i.key) ? <><strong>{i.about}</strong><div className="l-quiet l-small">{i.kind}</div></> : null) };
   const what = { title: 'Requirement', dataIndex: 'what' };
-  return <DataTable<Due> rowKey="key" loading={loading} dataSource={rows} opens={{ to: (i) => i.path }} pagination={false} cards={['For', 'Due']} columns={[
+  return <DataTable<Due> rowKey="key" loading={loading} dataSource={rows} opens={{ to: (i) => i.path }} pagination={false} cards={['For']} when={phone ? due : undefined} columns={[
     ...(phone ? [{ ...what, render: (v: string) => <strong>{v}</strong> }, { title: 'For', render: (_: unknown, i: Due) => i.about }] : [whose, what]),
-    { title: 'Due', render: (_: unknown, i: Due) => due(i) }, ...(phone ? [] : [{ title: 'Social worker', dataIndex: 'worker' }]),
+    ...(phone ? [] : [{ title: 'Due', render: (_: unknown, i: Due) => due(i) }, { title: 'Social worker', dataIndex: 'worker' }]),
   ]} />;
 }
 
