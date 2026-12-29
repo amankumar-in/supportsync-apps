@@ -52,6 +52,8 @@
   .cpw > .iv-main > .iv-foot { margin-top: auto; }
 }
 @media (min-width: 601px) { .cpw > .iv-main > .iv-foot { border-top: 1px solid var(--ss-line); background: var(--ss-surface); } }
+/* Words that scroll under the footer fade out above it, so none looks cut in half. */
+@media (min-width: 601px) { .cpw > .iv-main > .iv-foot::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--ss-48); background: linear-gradient(transparent, var(--ss-surface)); pointer-events: none; } }
 .cpw-card:is(.is-goal, .is-ai) > .l-flex.l-mid.l-between { display: none; }
 .cpw-write { display: grid; gap: var(--ss-24); min-width: 0; }
 .cpw-write h2, .cpw-write h3, .cpw-write h4, .cpw-write p, .cpw-write ul, .cpw-write ol { margin: 0; }
@@ -86,7 +88,7 @@ button.cpw-day { cursor: pointer; }
 .cpw-who { display: flex; flex: none; align-items: center; gap: var(--ss-8); width: 12em; min-width: 0; }
 .cpw-who .ant-select { flex: 1; min-width: 0; }
 .cpw-nobody { display: grid; flex: none; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
-.cpw-write p.cpw-loose { display: flex; align-items: center; padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
+.cpw-write p.cpw-loose { display: flex; align-items: center; padding-block: var(--ss-12); border-bottom: 1px solid var(--ss-line); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
 .cpw-x.ant-btn { flex: none; color: var(--ss-ink); } /* own: the cross that removes an action is ink, as drawn */
 .cpw-more.ant-btn { justify-self: start; min-height: 48px; padding-inline: var(--ss-20); font-weight: var(--ss-weight-strong); } /* own: Add step and Add action are tall targets at the start of the column */
 .cpw-step .cpw-more.ant-btn { padding-inline: var(--ss-20); } /* own: inside a step the Add action pill keeps the same side room as Add step */
