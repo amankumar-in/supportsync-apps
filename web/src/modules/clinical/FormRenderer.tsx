@@ -4,7 +4,7 @@
 import { WriteWithAi, type Place } from '../ai/WriteWithAi';
 import { useQuery } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Checkbox, Grid, Input, InputNumber, Radio, Select, Slider, Tag, Typography, Upload } from 'antd';
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { RichRead } from './RichRead';
@@ -162,22 +162,11 @@ const optionValue = (o: FormOption) => o.value;
 const choiceWords = (o: FormOption, lang: Lang) => (o.hint ? <>{tr(o.label, lang)}<small className="cl-choice-hint">{tr(o.hint, lang)}</small></> : tr(o.label, lang));
 const sameValue = (a: unknown, b: unknown) => String(a) === String(b);
 
-/** How many answers of an interview stand side by side: as many as fit in one line, or in full rows. None stands alone on a row, else they all stand under each other. */
-export const columnsFor = (words: string[], narrow: boolean): 1 | 2 | 3 | 4 => {
-  const n = words.length; const longest = Math.max(0, ...words.map((w) => w.length)); const fits = narrow ? { 2: 13, 3: 3, 4: 0 } : { 2: 30, 3: 18, 4: 11 };
-  return ([4, 3, 2] as const).find((c) => n % c === 0 && n / c <= 2 && longest <= fits[c]) ?? 1;
-};
-/** The choices or lines of a long list under their headings, in the order in which the headings first come; what has none stands last. */
-function underGroups<T extends { group?: LText }>(list: T[], lang: Lang): Array<[group: string, items: T[]]> {
-  const out = new Map<string, T[]>(); for (const x of list) { const g = x.group ? tr(x.group, lang) : ''; out.set(g, [...(out.get(g) ?? []), x]); } const none = out.get(''); if (none) { out.delete(''); out.set('', none); } return [...out];
-}
-
 function ChoiceList({ field, value, onChange, id, c, labelledBy }: { field: FormField; value: unknown; onChange: (v: unknown) => void; id: string; c: InputCtx; labelledBy: string }) {
   const options = field.options ?? [];
   const selected = options.find((o) => sameValue(o.value, value));
-  const lined = c.tiles ? ` is-${columnsFor(options.map((o) => tr(o.label, c.lang)), c.narrow)}` : options.length <= 4 && !c.narrow && options.every((o) => tr(o.label, c.lang).length < 28) ? ' cl-choices-row' : '';
   return (
-    <Radio.Group id={id} aria-labelledby={labelledBy} className={`cl-choices${lined}`} value={selected ? optionValue(selected) : undefined} onChange={(e) => onChange(e.target.value)}>
+    <Radio.Group id={id} aria-labelledby={labelledBy} className={`cl-choices${options.length <= 4 && !c.narrow && !c.tiles && options.every((o) => tr(o.label, c.lang).length < 28) ? ' cl-choices-row' : ''}`} value={selected ? optionValue(selected) : undefined} onChange={(e) => onChange(e.target.value)}>
       {options.map((o) => <Radio key={String(o.value)} value={o.value} className="cl-choice">{choiceWords(o, c.lang)}</Radio>)}
     </Radio.Group>
   );
@@ -198,14 +187,6 @@ function MultiChoice({ field, value, onChange, c, labelledBy }: { field: FormFie
       value={list.map(String)} options={options.map((o) => ({ value: String(o.value), label: tr(o.label, c.lang) }))}
       onSelect={(v: string) => { const o = options.find((x) => String(x.value) === v); if (o) toggle(o, true); }} onDeselect={(v: string) => { const o = options.find((x) => String(x.value) === v); if (o) toggle(o, false); }} />
   );
-  const box = (o: FormOption) => <Checkbox key={String(o.value)} className="cl-choice" checked={list.some((v) => sameValue(v, o.value))} onChange={(e) => toggle(o, e.target.checked)}>{choiceWords(o, c.lang)}</Checkbox>;
-  // In an interview: one box with the list in it, and the answer that clears the others on a line of its own at the end.
-  if (c.tiles) { const last = options.filter((o) => o.exclusive); const groups = underGroups(options.filter((o) => !o.exclusive), c.lang); return (
-    <div className="cl-checks" role="group" aria-labelledby={labelledBy}>
-      {groups.map(([group, items]) => <div key={group} className={!c.narrow && (groups.length > 1 || items.length > 3) ? 'cl-checks-part is-2' : 'cl-checks-part'}>{group && <h4>{group}</h4>}<div>{items.map(box)}</div></div>)}
-      {last.length > 0 && <div className="cl-checks-part is-none"><div>{last.map(box)}</div></div>}
-    </div>
-  ); }
   return (
     <div className="cl-choices" role="group" aria-labelledby={labelledBy}>
       {options.map((o) => <Checkbox key={String(o.value)} className="cl-choice" checked={list.some((v) => sameValue(v, o.value))} onChange={(e) => toggle(o, e.target.checked)}>{choiceWords(o, c.lang)}</Checkbox>)}
@@ -232,7 +213,7 @@ function LineIdeas({ options, field, value, onChange, c, labelledBy }: { options
     <div className="cl-ideas">
       <button type="button" className={open ? 'cl-ideas-open is-open' : 'cl-ideas-open'} aria-expanded={open} aria-describedby={labelledBy} onClick={() => setOpen(!open)}><Icon name="idea" size={20} />{open ? 'Hide ideas' : 'Ideas'}{picked > 0 && <b aria-label={`${picked} chosen`}>{picked}</b>}<Icon name={open ? 'up' : 'down'} size={12} /></button>
       {open && <><p>{full ? 'All the lines are full. Clear one to pick another.' : 'Tap one to add it. You can change the words.'}</p>
-        <div className="cl-checks" role="group" aria-labelledby={labelledBy}><div className={!c.narrow && options.length > 5 ? 'cl-checks-part is-2' : 'cl-checks-part'}><div>{options.map((o) => <Checkbox key={String(o.value)} className="cl-choice" checked={on(o)} disabled={full && !on(o)} onChange={(e) => onChange(e.target.checked ? [...rows, { [key]: tr(o.label, c.lang) }] : rows.filter((r) => String(r[key]).trim() !== tr(o.label, c.lang)))}>{choiceWords(o, c.lang)}</Checkbox>)}</div></div></div></>}
+        <div className="cl-choices" role="group" aria-labelledby={labelledBy}>{options.map((o) => <Checkbox key={String(o.value)} className="cl-choice" checked={on(o)} disabled={full && !on(o)} onChange={(e) => onChange(e.target.checked ? [...rows, { [key]: tr(o.label, c.lang) }] : rows.filter((r) => String(r[key]).trim() !== tr(o.label, c.lang)))}>{choiceWords(o, c.lang)}</Checkbox>)}</div></>}
     </div>
   );
 }
@@ -281,13 +262,11 @@ function ChoiceGrid({ rows, options, values, onPick, c, errors, idFor }: { rows:
 }
 
 /** A list of things that are there or not: each line has its answer beside it, and what was not named can be answered with one press. */
-function Lines({ rows, options, values, onChange, c, id, labelledBy }: { rows: Array<{ key: string; label: LText; group?: LText }>; options: FormOption[]; values: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void; c: InputCtx; id: string; labelledBy: string }) {
+function Lines({ rows, options, values, onChange, c, id, labelledBy }: { rows: Array<{ key: string; label: LText }>; options: FormOption[]; values: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void; c: InputCtx; id: string; labelledBy: string }) {
   const no = options.find((o) => o.value === 'no'); const left = rows.filter((r) => isEmpty(values[r.key]));
   return (
     <div className="cl-lines" role="group" aria-labelledby={labelledBy}>
-      {underGroups(rows, c.lang).map(([group, items]) => <Fragment key={group}>{group && <h4>{group}</h4>}{items.map((r) => (
-        <div key={r.key} className={options.length > 3 ? 'cl-line is-wide' : 'cl-line'}><span id={`${id}-${r.key}-l`}>{tr(r.label, c.lang)}</span>
-          <Radio.Group aria-labelledby={`${id}-${r.key}-l`} className="cl-choices" value={options.find((o) => sameValue(o.value, values[r.key]))?.value} onChange={(e) => onChange({ ...values, [r.key]: e.target.value })}>{options.map((o) => <Radio key={String(o.value)} value={o.value} className="cl-choice">{tr(o.label, c.lang)}</Radio>)}</Radio.Group></div>))}</Fragment>)}
+      {rows.map((r) => <div key={r.key} className="cl-line"><span id={`${id}-${r.key}-l`}>{tr(r.label, c.lang)}</span><Radio.Group aria-labelledby={`${id}-${r.key}-l`} optionType="button" value={options.find((o) => sameValue(o.value, values[r.key]))?.value} onChange={(e) => onChange({ ...values, [r.key]: e.target.value })} options={options.map((o) => ({ value: o.value, label: tr(o.label, c.lang) }))} /></div>)}
       {no && left.length > 0 && <Button className="cl-lines-rest" onClick={() => onChange({ ...values, ...Object.fromEntries(left.map((r) => [r.key, no.value])) })}>{left.length === rows.length ? 'No to all' : 'No to the rest'}</Button>}
     </div>
   );
@@ -546,7 +525,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'yes_no': {
       const v = normalizeYesNo(value);
       return (
-        <Radio.Group id={id} aria-labelledby={labelledBy} className={c.tiles ? 'cl-choices is-2' : 'cl-choices cl-choices-row'} value={v === 'yes' || v === 'no' ? v : undefined} onChange={(e) => onChange(e.target.value)}>
+        <Radio.Group id={id} aria-labelledby={labelledBy} className="cl-choices cl-choices-row" value={v === 'yes' || v === 'no' ? v : undefined} onChange={(e) => onChange(e.target.value)}>
           <Radio value="yes" className="cl-choice">{t.yes}</Radio><Radio value="no" className="cl-choice">{t.no}</Radio>
         </Radio.Group>
       );
@@ -694,9 +673,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   };
 
   const everyField = def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)); const ideasOf = (field: FormField) => everyField.find((f) => f.ideasFor === field.key && visible(f.key) && !isHidden(answers[f.key]));
-  // One question asked of several lists, “… any of these? (heart and lungs)”, is drawn once with the lists under it. Each list still carries the whole question for a screen reader.
-  const asksOnce = (f: FormField | undefined) => (tiles && f && f.type === 'multi_choice' ? /^(.+\?) \((.+)\)$/.exec(words(labelOf(f, evaluation)) as string) : null);
-  const renderField = (field: FormField, before?: FormField, after?: FormField) => {
+  const renderField = (field: FormField) => {
     // Ideas stand under the question they belong to while it can be answered; a form that is read lists them as an answer.
     if (field.ideasFor && editable && !isHidden(answers[field.key]) && everyField.some((f) => f.key === field.ideasFor && !f.readOnly)) return null;
     const id = fieldDomId(idPrefix, field.key);
@@ -750,22 +727,21 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     const ideas = !locked && !hidden && field.type === 'long_text' ? ideasOf(field) : undefined; const offeredIdeas = (f: FormField): FormField => { const now = evaluation?.options?.[f.key]; return now ? { ...f, options: f.options?.filter((o) => now.includes(o.value)) } : f; };
     // The ideas of the first goal question, for the top goals too. One that was already chosen there is not offered twice.
     const source = tiles && !locked && !hidden && field.ideasFrom ? everyField.find((f) => f.key === field.ideasFrom && visible(f.key)) : undefined; const had = source && Array.isArray(answers[source.key]) ? (answers[source.key] as unknown[]).map(String) : []; const lineIdeas = source ? (offeredIdeas(source).options ?? []).filter((o) => !had.includes(String(o.value))) : [];
-    const asks = asksOnce(field); const isFirst = Boolean(asks) && asksOnce(before)?.[1] !== asks![1]; const shares = Boolean(asks) && (!isFirst || asksOnce(after)?.[1] === asks![1]);
     const head = (
-        <label className={shares ? 'cl-ff-label is-part' : 'cl-ff-label'} id={`${id}-l`} htmlFor={['short_text', 'long_text', 'number', 'currency', 'url', 'barcode', 'date', 'time', 'dropdown', 'email', 'phone', 'lookup'].includes(field.type) && !locked ? id : undefined}>
-          {field.number && <span className="cl-ff-num">{field.number}.</span>} {shares ? <><span className="ss-sr-only">{asks![1]} </span>{asks![2]!.charAt(0).toUpperCase()}{asks![2]!.slice(1)}</> : label}
+        <label className="cl-ff-label" id={`${id}-l`} htmlFor={['short_text', 'long_text', 'number', 'currency', 'url', 'barcode', 'date', 'time', 'dropdown', 'email', 'phone', 'lookup'].includes(field.type) && !locked ? id : undefined}>
+          {field.number && <span className="cl-ff-num">{field.number}.</span>} {label}
           {required && isInput(field) && editable ? <span className="cl-ff-req" title={t.required} aria-label={t.required}> *</span> : null}
           {field.sensitive && <Tag className="cl-ff-tag" variant="outlined">Restricted</Tag>}
-          {tiles && field.staffOnly && mixed && <> <span className="cl-ff-staff">For staff</span></>}
+          {tiles && field.staffOnly && mixed && <span className="cl-ff-staff">For staff</span>}
         </label>
     );
     return (
-      <div key={field.key} className={`l-flex l-col l-g6 l-min0 cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}${tiles && field.staffOnly && mixed ? ' is-staff' : ''}${shares && !isFirst ? ' is-next-part' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
+      <div key={field.key} className={`l-flex l-col l-g6 l-min0 cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}${tiles && field.staffOnly && mixed ? ' is-staff' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
         {ai && field.type === 'long_text' && !locked && !field.sensitive ? <WriteWithAi {...ai} field={field.key} name={label} value={(answers[field.key] as string) ?? ''} onChange={(v) => set(field.key, v)} label={head}>
           {help && <div className="l-quiet l-small">{words(help)}</div>}
           {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
           {body}
-        </WriteWithAi> : <>{shares && isFirst && <p className="cl-ff-label cl-ff-lead" aria-hidden>{asks![1]}</p>}{head}
+        </WriteWithAi> : <>{head}
         {help && field.type !== 'terms' && <div className="l-quiet l-small">{words(help)}</div>}
         {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
         {body}</>}
@@ -803,7 +779,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
           i = j; continue;
         }
       }
-      out.push(renderField(field, fields[i - 1], fields[i + 1]));
+      out.push(renderField(field));
       i++;
     }
     return out;

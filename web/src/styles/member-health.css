@@ -29,11 +29,7 @@
 .mhl-sheet .cd-row { min-height: var(--ss-48); }
 /* An entry of a record from another place: what the chart has beside it stands on a line of its own. */
 .mhl-beside { display: block; }
-.mhl-more > ul { margin-top: var(--ss-4); }
 .mhl-beside b { display: block; color: var(--ss-warn); }
-/* What differs, side by side: the chart at the left, the arriving record at the right. */
-.mhl-pair { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-4) var(--ss-16); margin-top: var(--ss-8); padding: var(--ss-12); border-radius: var(--ss-radius-tight); background: var(--ss-surface-sunken); }
-.mhl-pair > i { font-style: normal; font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
 @media (max-width: 600px) {
   .mhl { gap: var(--ss-16); }
   .mhl .mb-all { display: inline-flex; align-items: center; padding-top: 0; }
@@ -43,5 +39,3 @@
   .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row { flex: 1 1 0; }
   .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row-acts { flex: none; }
 }
-.mhl-decide .cd-row { align-items: flex-start; }
-@media (max-width: 600px) { .mhl-decide .cd-row-acts { padding-inline-end: var(--ss-12); } }

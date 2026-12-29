@@ -88,7 +88,7 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
   if (q.isPending) body = <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   else if (q.error) body = <Panel><Nothing title="The visits could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Panel>;
   else body = <>
-    {next && step ? <Band mark={<Leaf day={day(next)} />} title={`${kind(next)} ${GOING.includes(next.status) ? 'has started' : 'today'}`} actions={<Acts get={get} event={next} label={kind(next)} solid />}>{line(next)}<button type="button" className="mc-inline is-on-band" onClick={() => host.showEvent(next)}>See everything about it</button></Band>
+    {next && step ? <Band mark={<Leaf day={day(next)} />} title={`${kind(next)} ${GOING.includes(next.status) ? 'has started' : 'today'}`} actions={<Acts get={get} event={next} label={kind(next)} solid />}>{line(next)} <button type="button" className="mc-inline is-on-band" onClick={() => host.showEvent(next)}>See everything about it</button></Band>
       : next ? <Panel title={planned ? 'Today' : 'Next visit'}><Rows items={[{ ...row(next), next: true, end: state(next) }]} /></Panel>
         : none ? <Panel><Nothing sign="calendar" title="No visits yet" action={mayBook && <Button onClick={() => book()}>Book visit</Button>}>Book a home, office, video or phone visit with {name}.</Nothing></Panel>
           : <Panel><Nothing title="No visit is planned" /></Panel>}

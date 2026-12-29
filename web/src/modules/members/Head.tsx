@@ -91,14 +91,14 @@ export function useLookAt(member: RecordRow): Situation[] {
 }
 
 /** Who the member is, for a screen that is about a member but is not the record: a note, a care plan, a form, a visit, a conversation, a claim. Alerts and a safety hold are never folded; the rest is one press away. */
-export function MemberFacts({ id, asked }: { id: string; /** The page says in a notice that nobody asked about allergies: it is not said twice. */ asked?: boolean }) {
+export function MemberFacts({ id }: { id: string }) {
   const { can } = useMeta(); const member = useRecord('member', can('member.view') ? id : undefined).data; const chart = useChart(can('allergy.view') ? id : undefined).data; const alerts = useAlerts(member ? id : undefined); const named = useContext(InPaper); if (!member || named) return null;
   const a = chart?.allergies; const born = member.date_of_birth ? String(member.date_of_birth) : null; const age = born ? ageWords(born, agencyToday(), yearsOld(born, agencyToday())) : '';
   return (
     <span className="pg-who">
       <KeptMember member={member} />
       {born && <span>Born {formatDate(born)}, {age}</span>}
-      {a && (a.list.length > 0 || a.noKnownAllergies || asked !== false) && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${allergyWords(a.list, 2)}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
+      {a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${allergyWords(a.list, 2)}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
       {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
       <Dangers flags={chart?.flags} />
       {alerts.map((n) => <span key={n.id} className="is-alert"><Icon name="warning" />{n.text}</span>)}

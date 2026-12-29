@@ -504,3 +504,5 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
 }
 @media (max-width: 600px) { .tk-cause-head { display: grid; gap: var(--ss-4); padding: var(--ss-12) var(--ss-4) var(--ss-16); border-bottom: 1px solid var(--ss-line); } .tk-cause-head h2 { margin: 0; font-family: var(--ss-font-display); font-size: var(--ss-text-section); font-weight: var(--ss-weight-bold); text-wrap: balance; } .tk-cause-head p { margin: 0; color: var(--ant-color-text-secondary); } .tk-cause-head p + p { margin-top: var(--ss-8); color: var(--ss-ink); } 
 }
+/* In a member's tasks the name of the person stands in the line, so on a phone the face would only say it again under the row. */
+@media (max-width: 600px) { .mc-list .tk-row > .tk-face { display: none; } }

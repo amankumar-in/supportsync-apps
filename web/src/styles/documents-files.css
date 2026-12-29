@@ -229,7 +229,6 @@
   .dx-main { padding: 0; border-radius: 0; background: none; box-shadow: none; }
   .dx-toolbar { flex-wrap: nowrap; }
   .dx-table thead { display: none; }
-  .dx-table .dx-line { padding-inline-start: calc(var(--ss-24) + var(--ss-4)); }
   .dx-table .dx-name { min-width: 0; }
   .dx-table .dx-name-text { white-space: normal; overflow-wrap: anywhere; }
   .dx-grid { grid-template-columns: var(--ss-cols-two); }

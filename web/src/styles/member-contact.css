@@ -75,7 +75,7 @@
 .mc-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 /* The buttons of a part that stands on another record's page, where no title of a place holds them. */
 .mc-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); }
-.mc-place .cd-row-words > b .pg-tag { margin-inline-start: var(--ss-4); }
+.mc-place .cd-row-words > b .pg-tag { margin-inline: var(--ss-4); } .mc-place .cd-row-words > b > .pg-tag:first-child { margin-inline-start: 0; }
 
 /* The page of one referral: parts that other pages use too (the plan's steps, the secure link, the plan's forms) are its cards here. */
 .mc-page.pg-cards > :is(.cd-band, .pg-notice) { margin-bottom: var(--ss-24); }

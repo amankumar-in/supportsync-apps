@@ -46,16 +46,7 @@ export function Head(props: Parameters<typeof WholeHead>[0]) {
 }
 function PaperHead({ title, status, about, actions, reach }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; reach?: ReactNode }) {
   const phone = useSize() === 'phone'; useEffect(() => { if (typeof title === 'string') setPageTitle(w(title)); }, [title]);
-  return <header className="pp-head"><div><h2>{typeof title === 'string' ? w(title) : title}{status && <span className="pg-status">{status}</span>}</h2>{about && <div className="pp-about">{pieces(about)}</div>}</div>{(actions || (phone && reach)) && <div className="pp-do">{actions}{phone && reach}</div>}</header>;
-}
-/** The facts under a title: what a page joins with a dot becomes one piece each, which never breaks in its middle, and of "Backup: Marisol Ibarra" the name stands out. */
-function pieces(about: ReactNode): ReactNode {
-  const flat = (n: ReactNode): ReactNode[] => Children.toArray(n).flatMap((c) => (isValidElement<{ children?: ReactNode; className?: string }>(c) && (c.type === Fragment || (c.type === 'span' && !c.props.className)) ? flat(c.props.children) : [c]));
-  const all = flat(about); if (!all.some((c) => typeof c === 'string' && /(^|\s)·(\s|$)/.test(c))) return about;
-  const out: ReactNode[][] = [[]];
-  for (const c of all) { if (typeof c !== 'string') { out.at(-1)!.push(c); continue; } c.split(/(?:^|\s+)·(?:\s+|$)/).forEach((words, i) => { if (i) out.push([]); if (words.trim()) out.at(-1)!.push(words); }); }
-  const said = (words: ReactNode) => { const pair = typeof words === 'string' ? /^([A-Z][^:]{1,24}): (.+)$/.exec(words) : null; return pair ? <>{pair[1]} <b>{pair[2]}</b></> : words; };
-  return out.filter((p) => p.length).map((p, i) => <span key={i} className="pg-piece">{p.length === 1 ? said(p[0]) : p.map((x, k) => <Fragment key={k}>{x}</Fragment>)}</span>);
+  return <header className="pp-head"><div><h2>{typeof title === 'string' ? w(title) : title}{status && <span className="pg-status">{status}</span>}</h2>{about && <div className="pp-about">{about}</div>}</div>{(actions || (phone && reach)) && <div className="pp-do">{actions}{phone && reach}</div>}</header>;
 }
 function WholeHead({ title: given, status, about, actions, back, photo, tab, reach, stay }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }; photo?: ReactNode; tab?: string; reach?: ReactNode; /** The actions belong to the head itself (a person's: call, message, add) and stand in it at every width. */ stay?: boolean }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
@@ -78,7 +69,7 @@ function WholeHead({ title: given, status, about, actions, back, photo, tab, rea
         {photo}
         <div className="pg-head-words">
           <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}{typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}</div>
-          {about && <div className="pg-about">{pieces(about)}</div>}
+          {about && <div className="pg-about">{about}</div>}
         </div>
       </div>
       {reach && bar.phone && !own && createPortal(<div className="pg-actions is-bar is-reach">{reach}</div>, bar.phone)}
@@ -155,7 +146,7 @@ export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'none';
 /** Status in words on a tint, one per item. good: finished or fine. info: moving, nothing to do. warn: needs attention soon, or not finished. bad: an error or late. none: not started or waiting. */
 export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`pg-tag is-${tone}`}>{children}</span>;
 /** The same as a plain word, for pages of cards (docs/design-rules.md, 14): red only for what is late or went wrong, nothing else has a color. */
-export const Standing = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={tone === 'bad' ? 'pg-tag is-word is-bad' : 'pg-tag is-word'}>{children}</span>;
+export const Standing = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`pg-tag is-${tone}`}>{children}</span>;
 
 /** Level one of a page: the state in plain words, why, and the one thing to do. Late work gets the `late` icon, never a ticked box. */
 export function Lead({ icon, tone, title, children, actions }: { icon: IconName; tone?: 'bad' | 'warn' | 'good' | 'here'; title: ReactNode; children?: ReactNode; actions?: ReactNode }) {
@@ -172,7 +163,7 @@ export function Notice({ of, others }: { of: Array<Situation | null | false | un
   const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => WEIGHT[a.tone] - WEIGHT[b.tone]); const [open, setOpen] = useState(false); const [shown, setShown] = useState(false); if (!all.length) return null; const details = all.filter((x) => x.details); const more = all.filter((x, i) => i > 0 && !x.next && x.tone !== 'bad').length;
   return (
     <section className={`pg-notice is-${all[0]!.tone}${shown ? ' is-shown' : ''}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
-      {(others || more > 0) && <button type="button" className={others ? 'pg-notice-fold is-others' : more === 1 ? 'pg-notice-fold is-one' : 'pg-notice-fold'} aria-expanded={shown} onClick={() => setShown(!shown)}><Icon name="warning" />{others ? <span>{all.length === 1 ? '1 other notice' : `${all.length} other notices`}</span> : <><b>{all[0]!.title}</b><span>{shown ? 'Show less' : `and ${more} more`}</span></>}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}
+      {(others || more > 0) && <button type="button" className={others ? 'pg-notice-fold is-others' : 'pg-notice-fold'} aria-expanded={shown} onClick={() => setShown(!shown)}><Icon name="warning" />{others ? <span>{all.length === 1 ? '1 other notice' : `${all.length} other notices`}</span> : <><b>{all[0]!.title}</b><span>{shown ? 'Show less' : `and ${more} more`}</span></>}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}
       <ul>{all.map((x, i) => <li key={i} className={x.next ? `is-${x.tone} is-next` : `is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{breaks(x.title)}</b>{x.why && <span className="pg-notice-why">{x.why}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
       {details.length > 0 && <><button type="button" className="pg-notice-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Show details'}<Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="pg-notice-details">{details.map((x, i) => <div key={i}>{x.details}</div>)}</div>}</>}
     </section>

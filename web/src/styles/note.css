@@ -119,14 +119,13 @@
 .nt-last p { display: -webkit-box; margin: 0; overflow: hidden; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; }
 .nt-none { margin: 0; color: var(--ant-color-text-secondary); }
 /* What is missing to sign, in one line under the head, where the side column stands under the paper. */
-.nt-nextline { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-touch); margin-bottom: var(--ss-8); padding: 0 var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-warn-bg); font: inherit; font-weight: var(--ss-weight-strong); color: var(--ss-warn); cursor: pointer; }
-.nt-nextline.is-late { background: var(--ss-bad-bg); color: var(--ss-bad); }
+.nt-nextline { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-touch); margin-bottom: var(--ss-8); padding: 0 var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: none; font: inherit; font-weight: var(--ss-weight-medium); color: var(--ant-color-text); cursor: pointer; }
+.nt-nextline.is-late { color: var(--ant-color-error-text); border-color: var(--ant-color-error-border); }
 
 /* While a note is written: the facts of the contact as one quiet sentence with one Edit, after the text (NoteDetails.tsx). */
 .nt-details { margin-block: var(--ss-16) var(--ss-24); padding-block: var(--ss-12); border-block: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
 .nt-details p { margin: 0; }
-.nt-details-line > h3 { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
-.nt-facts { grid-template-columns: var(--ss-cols-fit-s); gap: var(--ss-12) var(--ss-16); margin: var(--ss-12) 0 0; color: var(--ss-ink); }
+
 .nt-details-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-top: var(--ss-8) !important; }
 .nt-ask { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-32); padding: 0; border: 0; background: none; color: var(--ss-warn); font: inherit; font-weight: var(--ss-weight-strong); cursor: pointer; }
 .nt-details-times { display: grid; grid-template-columns: var(--ss-cols-three); gap: 0 var(--ss-12); }
@@ -144,4 +143,9 @@ fieldset.nt-done-row > legend { padding: 0; margin-bottom: var(--ss-4); font-siz
 .nt [contenteditable='true'] .dc-part.is-text:focus-within { border-color: var(--ant-color-primary); }
 .nt .dc-slot.is-done .pg-section { margin-block: 0 var(--ss-16); }
 .nt .dc-slot.is-done .pg-section > header { margin-top: 0; }
-@media (max-width: 600px) { .nt-details-times, .nt-facts { grid-template-columns: var(--ss-cols-two); } }
+@media (max-width: 600px) { .nt-details-times { grid-template-columns: var(--ss-cols-two); } .nt-details-open > .ant-btn { max-width: 100%; height: auto; min-height: var(--ss-touch); padding-block: var(--ss-4); white-space: normal; text-align: start; } } /* own: the visit's times are a sentence, so on a phone the button takes two lines */
+
+.nt-details-line > p { flex: 1 1 auto; min-width: 0; color: var(--ss-ink); }
+.nt-group .pl-letter { margin-bottom: var(--ss-16); }
+@media (max-width: 900px) { .dc.has-margin.nt-group .dc-cols { grid-template-columns: var(--ss-cols-one); } .nt-aside { order: -1; } }
+@media (max-width: 600px) { .nt .dc-bar { display: none; position: fixed; z-index: var(--ss-layer-30); top: auto; inset-inline: 0; bottom: max(var(--dc-lift, 0px), calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-16))); margin: 0; padding-inline: var(--ss-8); } .nt .dc:focus-within .dc-bar { display: flex; } }

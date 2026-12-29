@@ -24,27 +24,28 @@ export const DETAIL_FIELDS = ['nt-type', 'nt-date', 'nt-time', 'nt-method', 'nt-
 export const openDetails = (field: string) => window.dispatchEvent(new CustomEvent(OPEN, { detail: field }));
 const FIRST: Record<string, string> = { 'nt-time': 'nt-start', 'nt-who': 'nt-participants' };
 
+const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
 export function NoteDetails() {
   const { note, set, view, edit, needed } = useTools(); const label = usePickLabel(); const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { const on = (e: Event) => setOpen(String((e as CustomEvent).detail || 'nt-date')); window.addEventListener(OPEN, on); return () => window.removeEventListener(OPEN, on); }, []);
   const status = note.encounter_status ?? 'completed'; const f = note.visit_facts; const measured = f?.ended_at && f.start_time && f.end_time && minutesBetween(f.start_time, f.end_time) ? { start: f.start_time, end: f.end_time } : null;
   const noTime = !note.start_time && !note.end_time && !note.duration_minutes; const asksTime = view.rules.logTimes || needed.has('time');
   const take = (t: { start: string; end: string }) => { const minutes = minutesBetween(t.start.slice(0, 5), t.end.slice(0, 5)); set({ start_time: t.start, end_time: t.end, ...(minutes !== null ? { duration_minutes: minutes } : {}) }); };
-  // Short labeled facts, so that each is found at a glance.
-  const facts: Array<[string, string | null]> = [
-    ['Date', note.service_date ? formatDate(note.service_date) : null], ['Time', timeWords(note) || null], ['Contact', note.contact_method ? label('outreach_method', note.contact_method) : null],
-    ['Place', [note.place_of_service && label('place_of_service', note.place_of_service).replace(/^\d+\s+/, ''), note.mobile_team && 'staff went to the member'].filter(Boolean).join(', ') || null], ['Outcome', label('encounter_status', status)], ['With', participantsOf(note).replace(/; /g, ', ')],
-    ['Note type', label('note_type', note.type) || 'Not chosen'], ['Case', note._labels?.episode_id ? String(note._labels.episode_id) : null],
-  ];
+  const known = [
+    note.service_date ? formatDate(note.service_date) : null, timeWords(note) || null, note.contact_method ? lower(label('outreach_method', note.contact_method)) : null,
+    note.place_of_service ? lower(label('place_of_service', note.place_of_service).replace(/^\d+\s+/, '')) : null, note.mobile_team ? 'went to the member' : null, lower(label('encounter_status', status)), participantsOf(note).toLowerCase() === 'member' ? 'with the member' : `with ${participantsOf(note)}`,
+  ].filter(Boolean).join(', ');
   // What signing asks for and is not there yet is named here, each with the one press that leads to its field.
   const missing: Array<[string, string]> = [
     ...(needed.has('service_date') ? [['nt-date', 'Choose the date'] as [string, string]] : []), ...(noTime && asksTime ? [['nt-time', 'Add the time'] as [string, string]] : []),
     ...(needed.has('contact_method') ? [['nt-method', 'Choose how'] as [string, string]] : []), ...(needed.has('place_of_service') ? [['nt-place', 'Choose the place'] as [string, string]] : []), ...(needed.has('episode_id') ? [['nt-episode', 'Choose the case'] as [string, string]] : []),
   ];
+  const more = [`Note type: ${label('note_type', note.type) || 'Not chosen'}`, note._labels?.episode_id ? `Case: ${note._labels.episode_id}` : null].filter(Boolean).join(' · ');
   return (
     <section className="nt-details" aria-label="Visit details">
-      <div className="nt-details-line l-base l-flex l-g12"><h3>Visit details</h3>{edit && <Button type="link" size="small" id="nt-details-edit" aria-label="Edit visit details" onClick={() => setOpen('nt-date')}>Edit</Button>}</div>
-      <dl className="cp-side l-grid nt-facts">{facts.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      <div className="nt-details-line l-base l-flex l-g12"><p>{known}</p>{edit && <Button type="link" size="small" id="nt-details-edit" aria-label="Edit visit details" onClick={() => setOpen('nt-date')}>Edit</Button>}</div>
+      <p className="l-small">{more}</p>
       {edit && (missing.length > 0 || (noTime && (view.booked || measured))) && (
         <p className="nt-details-open">
           {missing.map(([id, words]) => <button key={id} type="button" className="nt-ask" onClick={() => setOpen(id)}><Icon name="warning" />{words}</button>)}

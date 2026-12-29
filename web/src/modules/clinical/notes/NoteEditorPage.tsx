@@ -55,6 +55,7 @@ const press = (id: string) => { if (DETAIL_FIELDS.includes(id)) { see(document.g
 /** Where a field stands on the page, for a link that asks for one (?field=duration_minutes), such as from a billing check. */
 const FACT: Record<string, string> = { type: 'nt-type', service_date: 'nt-date', contact_method: 'nt-method', start_time: 'nt-time', end_time: 'nt-time', duration_minutes: 'nt-time', place_of_service: 'nt-place', episode_id: 'nt-episode', participants: 'nt-who', core_services: 'nt-core' };
 const BILLED = ['service_code', 'modifiers', 'units', 'diagnosis_code', 'authorization_id', 'billable'];
+const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 function toPart(core: Core | null, key: string) { if (!core || core.isDestroyed) return; let at = -1; core.state.doc.forEach((n, pos) => { if (n.type.name === 'part' && n.attrs.key === key) at = pos; }); if (at >= 0) core.chain().focus(at + 2).scrollIntoView().run(); }
 
 function NoteBody({ view, reload, tab, writing, stopped, pen, onDone }: { /** Signed, co-signed or returned: the page says so and what comes next. */ onDone: (done: NoteDone) => void; view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen }) {
@@ -166,7 +167,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, onDone }: { /** Si
     signature.data?.signed && signature.data.intact === false && { tone: 'bad', title: 'This note differs from its signed copy', why: 'Tell your privacy officer. The audit trail shows what changed.' },
     draft && note.returned_at && note.return_comment && { tone: 'warn', title: `Returned ${formatDateTime(note.returned_at)}`, why: note.return_comment }, corrections.situation, frozen && { tone: 'warn', title: 'This note is locked', why: frozen.message, action: frozen.canReopen ? <Button size="small" onClick={() => void reopen()}>Reopen</Button> : undefined }, mayEdit && others, mayEdit || !draft || frozen ? null : { tone: 'info', title: 'You can read this draft', why: 'Your role cannot change it.' },
   ];
-  const lock = note.status === 'pending_cosign' ? 'Locked when the author signed it.' : ['signed', 'amended'].includes(note.status) ? `Locked since it was signed on ${formatDate(note.signed_at)}. Changes are added below it.` : null; const v = view.head.visit; const who = view.head.member;
+  const lock = note.status === 'pending_cosign' ? 'Locked when the author signed it.' : ['signed', 'amended'].includes(note.status) ? `Locked when it was signed on ${formatDateTime(note.signed_at)}. Changes are added below the note.` : null; const v = view.head.visit; const who = view.head.member;
   // The title says whose and what, the same from Start visit to Sign note. The kind of visit comes from the appointment; the note type is a fact among the details.
   const title = v?.kind === 'group' ? v.group || 'Group visit' : v && who ? `${who}’s ${v.kind}` : who ? `Note for ${who}` : 'Note';
   const signTip = stopped ?? (failed ? 'Save the note first' : !view.can.sign ? 'Only the author can sign this note' : !can('notes.sign') && !cosign.required ? 'Your role cannot sign notes' : undefined);
@@ -175,7 +176,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, onDone }: { /** Si
   const toSession = async () => { if (!(await save())) return; setBusy(true); try { const r = await act<{ visit_id: string }>('open_note_session', { note_id: id }); navigate(`/visits/${r.visit_id}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   // On a phone the signature stands in the top bar, so that it stays within reach while the keyboard is open.
   const size = useSize(); const phone = size === 'phone';
-  const signButton = draft && (mayEdit || view.can.sign) ? <Button type={problems.length ? 'default' : 'primary'} icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : null;
+  const signButton = draft && (mayEdit || view.can.sign) ? <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : null;
   // The step of this page stands in the phone's top bar, whatever state the note is in: beside the title it would squeeze the name.
   const main = draft ? signButton : view.can.cosign ? <Button type="primary" icon={<Icon name="signature" />} loading={busy} onClick={() => void cosignNow()}>Co-sign</Button> : view.can.amend ? <Button onClick={() => setOpen('amend')}>Amend note</Button> : null;
   const actions = (
@@ -191,6 +192,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, onDone }: { /** Si
   // What the note is about, in one line that opens it: the page of a note and the page of its visit must not be taken for each other.
   // Under it: the day and where the note stands, then the way to the appointment or visit, so that neither page is taken for the other.
   const day = note.service_date ? formatDate(note.service_date) : null;
+  const stands = note.signed_at ? `Signed ${formatDate(note.signed_at)}` : [day, draft ? 'note not signed' : lower(label('note_status', note.status))].filter(Boolean).join(', ');
   const about = note.visit_id ? <Link to={`/visits/${note.visit_id}`}>Visit{note.service_date ? ` on ${formatDate(note.service_date)}` : ''}</Link> : note.appointment_id && can('calendar_event.view') ? <Link to={`/calendar?event=${note.appointment_id}`}>Appointment{note.service_date ? ` on ${formatDate(note.service_date)}` : ''}</Link> : null;
   const root = { object: 'note', record_id: id }; const formatName = template ? tr(template.title) : templates.data?.forms.find((f) => f.id === note.template_form_id)?.name ?? null;
   const formatPick = edit ? <Dropdown trigger={['click']} menu={{ className: 'nt-menu', selectedKeys: [note.template_form_id ?? '-'], items: [{ key: '-', label: 'No template', onClick: () => changeTemplate(null) }, ...(templates.data?.forms ?? []).map((f) => ({ key: f.id, label: f.name, onClick: () => changeTemplate(f.id) }))] }}><Button type="link" size="small">Change</Button></Dropdown> : undefined;
@@ -198,7 +200,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, onDone }: { /** Si
   return (
     <div className="pl nt">
       <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions} reach={phone ? main : undefined}
-        tab="Note" about={<span className="pg-who"><span>{[note.signed_at || about ? null : day, note.number].filter(Boolean).join(' · ')}</span>{note.member_id && <MemberFacts id={note.member_id} />}{about}{note.member_id && <MemberLink id={note.member_id} name={who ? `${who}’s record` : undefined} />}{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
+        tab="Note" about={<span className="pg-who"><span>{stands} · {note.number}</span>{note.member_id && <MemberFacts id={note.member_id} />}{about}{note.member_id && <MemberLink id={note.member_id} name={who ? `${who}’s record` : undefined} />}{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       <Notice of={situations} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       <input ref={picker} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { void files(e.target.files); e.target.value = ''; }} />

@@ -122,7 +122,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   }, [params, mayAsk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (q.error || !q.data) return <Panel title="Account"><Nothing title="The member website could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Panel>;
+  if (q.error || !q.data) return <Panel title="Member website"><Nothing title="The member website could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Panel>;
   const d = q.data;
   const active = d.account?.status === 'active';
   const waiting = d.invites.find((i) => i.state === 'waiting' && !i.contact_id);
@@ -140,8 +140,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const act = (todoId: string, action: 'reopen', done: string) => void run(() => api(`/api/members/${id}/portal/todos/${todoId}/action`, { json: { action } }), done);
 
   return (
-    <Panel className="mpp-rows" title="Account" extra={<span className="mpp-acts">
-      {d.account ? <Status tone={active ? 'good' : 'none'}>{active ? 'Has an account' : 'Account closed'}</Status> : waiting ? <Status tone="info">Invited</Status> : null}
+    <Panel className="mpp-rows" title="Member website" extra={<span className="mpp-acts">
+      {d.account ? <Status tone={active ? 'good' : 'none'}>{active ? 'Has an account' : 'Account closed'}</Status> : waiting ? <Status tone="info">Invited</Status> : <Status tone="none">No account</Status>}
       <MoreActions label="More actions for the member website" items={[
         { key: 'preview', label: 'See what the member sees', onClick: () => open({ kind: 'preview', name: d.member.name }) },
         ...(editable && active ? [{ key: 'code', label: 'Give a sign-in code', onClick: () => { setCode(null); codeForm.resetFields(); open({ kind: 'code', accountId: d.account!.id, name: d.member.name }); } }, { type: 'divider' as const },
@@ -210,12 +210,12 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <Part title="To-dos for the member" extra={editable && <Button type="link" onClick={() => open({ kind: 'todo' })}>New to-do</Button>}>
         {d.change && <Rows items={[{ key: 'change', icon: 'phone', tone: 'warn', next: true, title: 'New contact details from the member, not verified', note: d.change.fields.map((f) => <span key={f.field} className="mpp-line">{f.label}: {f.sent ?? 'Removed'} (on file: {f.now ?? 'not recorded'})</span>), actions: editable && <Button size="small" onClick={() => void review(d.change!.id)}>Review</Button> }]} />}
-        {!d.todo_notice.sent && d.todos.some((t) => ['open', 'returned'].includes(t.status)) && <p className="mpp-warn">No text or email reaches this member. {d.account || waiting ? d.todo_notice.reasons[0] : 'Tell them yourself.'}</p>}
+        {!d.todo_notice.sent && d.todos.some((t) => ['open', 'returned'].includes(t.status)) && <p className="mpp-warn">No text or email reaches this member. {d.todo_notice.reasons[0]}</p>}
         {d.todos.some((t) => t.status === 'reported') && <p className="l-quiet">Answers that wait for review are what the member said. They are not verified.</p>}
         {d.todos.length === 0 && !d.change ? <p className="l-quiet">Nothing is asked of the member. A to-do can ask a question, a file or a confirmation.</p> : <Rows label="To-dos" items={d.todos.filter((t) => canceled || t.status !== 'cancelled').slice(0, 30).map((t) => ({
           key: t.id, icon: t.kind === 'upload' ? 'file' : 'tasks', tone: ['verified', 'done'].includes(t.status) ? 'good' : t.status === 'cancelled' ? 'none' : 'coral', title: t.title, end: <Status tone={TODO_TONE[t.status] ?? 'none'}>{TODO_STATUS[t.status] ?? t.status}</Status>,
           note: <>
-            <span className="mpp-line">{KINDS[t.kind] ?? t.kind}{t.question ? `: ${t.question.replace(/\.$/, '')}` : ''}{t.due_on ? `. Due ${formatDate(t.due_on)}` : ''}. {t.created_by_name}, {formatDate(t.created_at)}</span>
+            <span className="mpp-line">{KINDS[t.kind] ?? t.kind}{t.question ? `: ${t.question}` : ''}{t.due_on ? `. Due ${formatDate(t.due_on)}` : ''}. {t.created_by_name}, {formatDate(t.created_at)}</span>
             {t.response && <span className="mpp-line mpp-answer">{said(t)}: {todoAnswer(t)}{t.response.file?.document_id && <> <Link to={`/o/document/${t.response.file.document_id}`}>Open file</Link></>}</span>}
             {t.notice && ['open', 'returned'].includes(t.status) && t.notice.sent !== d.todo_notice.sent && <span className={t.notice.sent ? 'mpp-line' : 'mpp-line mpp-warn'}>{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons[0] ?? ''}` : 'Not told by text or email.'}</span>}
             {['open', 'returned'].includes(t.status) && t.notice?.helpers?.map((h) => <span key={h.name} className={h.sent ? 'mpp-line' : 'mpp-line mpp-warn'}>{h.sent ? `${h.name} (helper) was told.` : `${h.name} (helper) was not told: ${h.reasons[0]}`}</span>)}

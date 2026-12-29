@@ -366,10 +366,10 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       onDrop={(e) => { setOver(false); if (!canUpload || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); if (e.dataTransfer.items?.length) void uploads.addEntries(e.dataTransfer.items, target); else uploads.add(e.dataTransfer.files, target); }}>
       <div className="dx-toolbar">
         <Input className="dx-search" allowClear prefix={<Icon name="search" />} placeholder="Search documents" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search documents" />
-        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />} aria-label="Filter">{!phone && 'Filter'}</Button></Popover>
+        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />} aria-label="Filter">{(!phone || !top) && 'Filter'}</Button></Popover>
         <span className="dx-toolbar-end">
           {toolbarExtra}
-          {phone
+          {phone && top
             ? <Button type="text" icon={<Icon name={layout === 'list' ? 'board' : 'list'} />} aria-label={layout === 'list' ? 'Show as grid' : 'Show as list'} onClick={() => show(layout === 'list' ? 'grid' : 'list')} />
             : <Segmented aria-label="View" value={layout} onChange={(v) => show(v as 'list' | 'grid')} options={[{ value: 'list', icon: <Icon name="list" />, title: 'List' }, { value: 'grid', icon: <Icon name="board" />, title: 'Grid' }]} />}
           {!top && addButtons}

@@ -55,7 +55,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
 
   const first = threads.find((t) => t.unread);
   const row = (t: Thread): RowItem => ({
-    key: t.id, icon: sign(t.channel), tone: t.unread ? 'coral' : 'none', next: t === first, title: <>{t.subject}{t.unread && <> <Status tone="info">New</Status></>}</>, onClick: () => put('conversation', t.id),
+    key: t.id, icon: sign(t.channel), tone: t.unread ? 'coral' : 'none', next: t === first, title: <>{t.unread && <><Status tone="info">New</Status> </>}{t.subject}</>, onClick: () => put('conversation', t.id),
     note: <><span className="mc-last">{t.sensitive ? 'Sensitive: open it to read' : t.last_preview || 'No words yet'}</span><span>{[CHANNEL_LABELS[t.channel ?? ''], t.assignee_name ?? t.queue_name ?? 'nobody has it yet', t.status !== 'open' && STATUS_LABELS[t.status]?.toLowerCase()].filter(Boolean).join(', ')} <SlaTag sla={t.sla} /></span></>,
     end: shortWhen(t.last_message_at ?? t.created_at), actions: <MoreActions label={`More for ${t.subject}`} items={[{ key: 'o', label: 'Open', onClick: () => put('conversation', t.id) }, { key: 'i', label: 'Open in the Inbox', onClick: () => void navigate(`/inbox?c=${t.id}`) }]} />,
   });
