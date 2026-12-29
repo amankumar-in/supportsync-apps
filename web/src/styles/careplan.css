@@ -283,9 +283,9 @@
 .pl-left { display: block; color: var(--ss-bad); font-size: var(--ss-text-small); }
 /* The foot ends the page's own content, so that it never cuts through a row or stacks on the phone's menu. */
 .pl-run .iv-main > .iv-foot { position: static; margin-top: var(--ss-16); padding-block: 0; background: none; border: 0; }
-/* The dots of a single line are quiet until the line is pointed at; the goal's own stay bold. */
-:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn { border-color: transparent; background: none; color: var(--ant-color-text-tertiary); } /* own: nine bold circles on one page were the loudest thing on it */
-:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn:is(:hover, :focus-visible, [aria-expanded='true'], .ant-dropdown-open) { border-color: var(--ss-edge); color: var(--ss-ink); } /* own: nine bold circles on one page were the loudest thing on it */
+/* The dots of a single line are black and bold without a ring: seen at once, and not the loudest thing on the page. The goal's own keep the ring. */
+:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn { border-color: transparent; background: none; color: var(--ss-ink); } /* own: nine ringed buttons were the loudest thing on the page */
+:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn:is(:hover, :focus-visible, .ant-dropdown-open) { background: var(--ss-surface-sunken); } /* own: what the line answers with when pointed at */
 .pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-head { margin-top: var(--ss-24); }
 .pl.is-steps .pl-cells.is-head .pl-cell.is-action { color: var(--ss-ink); font-size: var(--ss-text-body); }
 /* On a phone the lines carry their own names, and only the heading of the group stays. */
