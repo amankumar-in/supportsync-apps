@@ -87,7 +87,8 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
   return (
     <div className="pl-write">
       {t.edit && goal.steps_to_review && <Notice of={[{ tone: 'warn', title: `The steps and actions were made for “${goal.steps_for}”`, action: <Button size="small" onClick={() => t.steps(goal)}>Review</Button> }]} />}
-      <Ask label={levels.goal.label}><Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} rows={2} disabled={!t.edit} /></Ask>
+      {/* The heading above says which goal this is. */}
+      <Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} rows={2} disabled={!t.edit} />
       {levels.need.shown && <Ask label="Reason"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'problem')} value={goal.problem ?? ''} label="Reason" rows={2} disabled={!t.edit} /></Ask>}
       <DueDate goal={goal} />
       {levels.objective.shown && <StepList goal={goal} words={words} fresh={mine('objective')} />}

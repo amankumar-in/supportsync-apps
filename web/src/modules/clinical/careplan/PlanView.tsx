@@ -125,9 +125,10 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   const sendBack = view.can.approve && <Button loading={acts.busy} onClick={() => void acts.sendBack()}>Return</Button>;
   const actions = (
     <>
-      {shape === 'steps' && edit && !inPlace && <Button onClick={() => void words.flush().then((ok) => { if (ok) void navigate(back.to); })}>Save and finish later</Button>}
+      {shape === 'steps' && edit && !inPlace && !narrow && <Button onClick={() => void words.flush().then((ok) => { if (ok) void navigate(back.to); })}>Save and finish later</Button>}
       {shape === 'read' && (may.version || (view.can.edit && reads)) && <Button loading={acts.busy} onClick={() => (may.version ? void acts.newVersion() : setHelps(true))}>Edit</Button>}
       <MoreActions items={[
+        ...(shape === 'steps' && edit && !inPlace && narrow ? [{ key: 'later', label: 'Save and finish later', onClick: () => void words.flush().then((ok) => { if (ok) void navigate(back.to); }) }] : []),
         ...(shape === 'document' ? [{ key: 'short', label: view.can.edit && !reads ? 'Back to the steps' : 'Back to the plan', onClick: () => asShape(null) }] : [{ key: 'doc', label: 'Read or edit as one document', onClick: () => asShape('document') }]),
         ...(view.can.edit && othersReturn && helps ? [{ key: 'submit', label: 'Submit for approval', onClick: () => void openSubmit() }] : []),
         ...(edit ? [{ key: 'goal', label: 'Add goal', onClick: () => setGoalEdit({}) }, { key: 'library', label: 'Add from library', onClick: () => setLibraryOpen(true) }, { key: 'assessment', label: 'Add from assessment', onClick: () => void navigate(`${template}&from=assessment`) }, { key: 'template', label: 'Add from template', onClick: () => void navigate(template) }, { key: 'dates', label: 'Plan start and review cycle', onClick: () => setDates(true) }, { type: 'divider' as const }] : []),

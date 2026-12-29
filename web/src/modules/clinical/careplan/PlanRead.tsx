@@ -34,14 +34,14 @@ export function PlanRead({ view, next, foot, rest, onRecord }: { view: PlanView;
   const words = WORDS.filter(([key]) => view.plan[key]);
   return (
     <div className="pl-read">
-      <div className="pl-now pg-side">{next}</div>
+      <div className="pl-now pg-side ss-box pl-more-box">{next}</div>
       <div className="pl-readmain">
         <div className="pl-goals">{view.goals.map((g, i) => <Goal key={g.id} view={view} goal={g} n={i + 1} onRecord={onRecord} />)}</div>
         {!view.goals.length && <p className="l-quiet">No goals.</p>}
         {words.length > 0 && <section className="ss-box pl-more-box pl-wordsbox">{words.map(([key, title]) => <div key={key}><h4>{title}</h4><p className="l-pre l-m0">{view.plan[key]}</p></div>)}</section>}
         <section className="ss-box pl-more-box">{foot}</section>
       </div>
-      <div className="pl-rest pg-side">{rest}</div>
+      <div className="pl-rest pg-side ss-box pl-more-box">{rest}</div>
     </div>
   );
 }

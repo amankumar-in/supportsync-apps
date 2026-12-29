@@ -1,7 +1,7 @@
 // A draft is written the way the assessment is taken (../interview): the topics at the left, one of them in the middle with its fields, the plan so far at
 // the right, Back and Continue at the foot. It takes the interview's own frame. Precedents: our own assessment interview, which follows Mercury's application.
 import { Button, Drawer } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Icon } from '../../../ui/Icon';
 import { useSize } from '../../../ui/size';
 import { goalNamed } from './PlanSide';
@@ -22,9 +22,12 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, submit, s
   const narrow = useSize() !== 'web'; const [list, setList] = useState(false); const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
   const to = (key: string) => { setList(false); go(key); };
   const rail = (
-    <nav className="iv-topics" aria-label="Parts of the plan"><ol>{topics.map((t, n) => { const done = t.full && !t.missing && t.key !== step.key; return (
-      <li key={t.key} className={t.key === step.key ? 'is-here' : undefined}><button type="button" aria-current={t.key === step.key ? 'step' : undefined} onClick={() => to(t.key)}><span className={`iv-dot${done ? ' is-full' : ''}`}>{done ? <Icon name="check" size={12} /> : n + 1}</span><span><span className="l-clamp">{t.label}</span>{t.missing > 0 && <span className="pl-left">{t.missing} left</span>}</span></button></li>); })}</ol>
-      {onAddGoal && <Button type="text" icon={<Icon name="plus" />} onClick={() => { setList(false); onAddGoal(); }}>Add goal</Button>}</nav>
+    <nav className="iv-topics" aria-label="Parts of the plan"><ol>{topics.map((t, n) => { const done = t.full && !t.missing && t.key !== step.key; const goal = t.key === 'goals' || t.key.startsWith('goal:'); return (
+      <Fragment key={t.key}>
+        <li className={t.key === step.key ? 'is-here' : undefined}><button type="button" aria-current={t.key === step.key ? 'step' : undefined} onClick={() => to(t.key)}><span className={`iv-dot${done ? ' is-full' : ''}`}>{done ? <Icon name="check" size={12} /> : n + 1}</span><span><span className="l-clamp">{t.label}</span>{t.missing > 0 && <span className="pl-left">{t.missing} left</span>}</span></button></li>
+        {/* A new goal is added where it will stand: under the last one. */}
+        {onAddGoal && goal && topics[n + 1]?.key === 'about' && <li><Button type="text" icon={<Icon name="plus" />} onClick={() => { setList(false); onAddGoal(); }}>Add goal</Button></li>}
+      </Fragment>); })}</ol></nav>
   );
   const sofar = view.goals.length > 0 && (
     <div className="iv-notes">

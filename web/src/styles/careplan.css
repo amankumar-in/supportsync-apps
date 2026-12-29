@@ -257,6 +257,7 @@
 .pl-goalcard dd + dd { margin-top: var(--ss-4); }
 .pl-record { align-self: flex-start; margin-top: auto; }
 .pl-more-box { padding: var(--ss-20); }
+.pl-read .pg-side:empty { display: none; }
 .pl-wordsbox { display: grid; grid-template-columns: var(--ss-cols-fit-l); gap: var(--ss-8) var(--ss-24); }
 .pl-more-box .pl-foot h2 { margin-top: var(--ss-24); }
 .pl-more-box .pl-foot > section:first-child h2 { margin-top: 0; }
