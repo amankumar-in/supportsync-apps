@@ -119,6 +119,8 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-page .ss-stack td[data-place='act'] > .ant-btn { margin-inline-start: calc(-1 * var(--ss-8)); }
 /* The notice's one link stands close under its line: on a phone the banner took a third of the screen. */
 .cp-page .pg-notice .pg-notice-do { margin: 0; }
-.cp-page .ss-short td[data-place='under'] a { border: 0; text-decoration: none; }
+.cp-page .ss-short.ss-stack tbody > tr > td[data-place='under'] a { color: inherit; text-decoration: none; }
+.cp-page .ss-short.ss-stack tbody > tr > td[data-place='first'].ss-has-card-title a.ss-row-link { font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); color: var(--ant-color-text-secondary); }
 /* A word at the right of a part ends where the button above it does. */
 .cp-page .cp-flat.ant-btn { padding-inline: 0; } /* own: a word button at the right of a part ends where the button above it does */
+.cp-page .ss-short.ss-stack tbody > tr > td[data-place='first'].ss-has-card-title a.ss-row-link .ss-cell-text { font-size: inherit; color: inherit; }
