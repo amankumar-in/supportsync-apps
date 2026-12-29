@@ -65,6 +65,17 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
       });
     }
     danger.current = open.length ? key : '';
+    // What the AI wrote while the person was elsewhere (api ai/long-job): one toast each, with one press to where it stands.
+    for (const n of (items ?? []).filter((x) => (x.kind === 'ai_ready' || x.kind === 'ai_failed') && !x.read_at && at - new Date(x.created_at).getTime() < FRESH && !seen.current.has(x.id))) {
+      seen.current.add(n.id);
+      // Whoever stands on that page already sees it.
+      if (n.kind === 'ai_ready' && n.link?.split('?')[0] === window.location.pathname) { readAll([n.id]); continue; }
+      const failed = n.kind === 'ai_failed'; const close = () => { notification.destroy(n.id); readAll([n.id]); };
+      // The plain link opens what had arrived; only “Try again” carries the word that asks once more.
+      const open = (to: string) => { close(); navigate(to); };
+      notification.open({ key: n.id, type: failed ? 'warning' : 'success', title: n.title, description: n.body, duration: 0, onClose: () => readAll([n.id]),
+        actions: n.link && <Space><Button size="small" onClick={() => open(n.link!.replace(/&again=.*$/, ''))}>Open</Button>{failed && <Button size="small" onClick={() => open(n.link!)}>Try again</Button>}</Space> });
+    }
     for (const id of shown.current) if (due.length !== 1 || due[0]!.id !== id) notification.destroy(id);
     shown.current = [];
     if (due.length > 1) {

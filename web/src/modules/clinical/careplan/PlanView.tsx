@@ -37,7 +37,7 @@ import { PlanFinished } from './PlanFinished';
 import { PlanFoot } from './PlanFoot';
 import { PlanNext, PlanRest, short } from './PlanSide';
 import { PlanSteps, topicOf, topicsOf } from './PlanSteps';
-import { Making, SuggestButton, SuggestedPlan, useSuggestions } from './suggest';
+import { Making, SuggestButton, SuggestedPlan, useSuggestions, type SuggestField } from './suggest';
 import { AboutWrite, GoalWrite } from './PlanWrite';
 import { PlanRead } from './PlanRead';
 import { TopicArt } from '../interview/TopicArt';
@@ -109,6 +109,9 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   const [params, setParams] = useSearchParams(); const shape = params.get('view') === 'document' ? 'document' : view.can.edit && !reads ? 'steps' : 'read';
   const asShape = (to: 'document' | null) => void words.flush().then((ok) => { if (ok) setParams((q) => { if (to) q.set('view', to); else q.delete('view'); return q; }, { replace: true }); });
   const topics = topicsOf(view, blockers, suggestions.list.length, suggestions.working.length > 0 || suggestions.failed.length > 0 || suggestions.uncovered.length > 0 || suggestions.pressed); const [chosen, setChosen] = useState<string | null>(null);
+  // A notification leads to what the AI wrote (?at=suggested); “Try again” there asks once more for what failed.
+  const [query, setQuery] = useSearchParams(); const again = query.get('again'); const askAgain = suggestions.ask.mutate;
+  useEffect(() => { if (query.get('at') !== 'suggested') return; setChosen('suggested'); if (again === null) return; const [goal, field] = again.split(':'); askAgain({ goal_id: goal || null, field: (field || null) as SuggestField | null, more: true }); setQuery((q) => { q.delete('again'); return q; }, { replace: true }); }, [query, again, askAgain, setQuery]);
   const topic = topics.find((t) => t.key === chosen)?.key ?? (topics.find((t) => t.missing && t.key !== 'finish') ?? topics[0]!).key;
   const value = useMemo(() => planDoc(view, edit, JSON.parse(ghosts) as Ghosts, fresh), [view, edit, fresh, ghosts]);
   /** Another topic opens once what was typed here is saved. */
@@ -184,10 +187,10 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       <PlanToolsContext value={tools}>
         {shape === 'document' ? doc
-          : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} suggest={<SuggestButton row after={() => go('suggested')}>Suggest the whole plan</SuggestButton>} ask={suggestions.on} saved={state}
+          : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} suggest={<SuggestButton row after={() => go('suggested')}>Suggest the whole plan</SuggestButton>} saved={state}
             opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{g.member_words}</blockquote></div>)}
             submit={<Button size="large" type="primary" disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button>}>
-            <div className="l-flex l-mid l-between l-wrap l-g8"><h2>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
+            <div className="l-flex l-mid l-between l-wrap l-g8">{/* A phone says “Goal 1” over the steps already: there it is only read out. */}<h2 className={narrow && topic.startsWith('goal:') ? 'ss-sr-only' : undefined}>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
             {topic.startsWith('goal:') && <Making place={{ goal_id: topic.slice(5) }} />}
             {topic.startsWith('goal:') ? (() => { const goal = view.goals.find((g) => `goal:${g.id}` === topic)!; return <GoalWrite key={goal.id} goal={goal} words={words} fresh={fresh} />; })()
               : topic === 'about' ? <AboutWrite words={words} />

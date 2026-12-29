@@ -15,3 +15,5 @@ export function toYou(text: string | null | undefined, name?: string | null): st
     .replace(/\byou and their\b/g, 'you and your').replace(/\byour own\b|\btheir own\b/g, 'your own').replace(/\byou chooses\b/g, 'you choose')
     .replace(/(^|[.!?]\s+)you(r?)\b/g, (_m, before: string, r: string) => `${before}You${r}`);
 }
+/** The first name out of a member’s name as a record shows it, “Kenji Sato” or “Sato, Kenji”. */
+export const firstName = (label: unknown): string => String(label ?? '').replace(/^[^,]*,\s*/, '').split(' ')[0]!;

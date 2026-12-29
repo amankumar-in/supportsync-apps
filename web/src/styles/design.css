@@ -2325,7 +2325,7 @@ body:has(section.tk-pane) .pg-actions .ant-btn-primary:not(:disabled) { border-c
   :root .tk-drawer.tk-paper :is(.ant-drawer-header, .ant-drawer-body) { background: var(--ss-surface-sunken); } :root .tk-drawer .ant-drawer-footer { background: var(--ss-surface-raised); } :root .tk-drawer.tk-paper .tk-detail { gap: var(--ss-12); } :root .tk-drawer .ant-drawer-body { padding-inline: var(--ss-16); }
   :root .tk-drawer.tk-paper .tk-detail > :is(.tk-part, .tk-part.tk-work, .pg-folds) { padding: var(--ss-20); border: 0; border-radius: var(--ss-radius-tray); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
   :root .tk-drawer.tk-paper .tk-part.tk-work > .tk-needs { flex: 1 1 100%; padding-top: var(--ss-4); border-top: 1px solid var(--ss-line); } :root .tk-page > .pg-notice.pg-notice li { display: flex; flex-wrap: nowrap; align-items: center; } :root .tk-page > .pg-notice.pg-notice li > div:first-of-type { flex: 1 1 0; } :root .tk-page > .pg-notice.pg-notice li > .pg-notice-do { margin: 0; }
-  body:has(.tk-phone) .fr-top:not(.is-looking)::before { content: ''; position: absolute; inset: 100% 0 auto; height: var(--ss-20); background: linear-gradient(var(--ss-surface-sunken) 45%, transparent); pointer-events: none; z-index: var(--ss-layer-under-1); }
+  body:has(.tk-phone):not(:has(.ss-notices .ant-notification-notice)) .fr-top:not(.is-looking)::before { content: ''; position: absolute; inset: 100% 0 auto; height: var(--ss-20); background: linear-gradient(var(--ss-surface-sunken) 45%, transparent); pointer-events: none; z-index: var(--ss-layer-under-1); }
   :root .tk-drawer .tk-told .ss-richtext { line-height: 1.45; } :root .tk-drawer.tk-paper .tk-detail > .pg-folds.pg-folds { padding-block: var(--ss-4); } :root .tk-drawer .pg-folds > .pg-fold:last-child { border-bottom: 0; } :root .tk-drawer .pg-fold > button { min-height: 3.5rem; } :root .tk-drawer .pg-fold .tk-part { padding: 0; }
   :root .tk-paper .pg-fold > button > b > .ss-icon { display: inline-block; margin-inline-end: var(--ss-12); color: var(--ss-coral-text); vertical-align: middle; }
   :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default, :root .tk-drawer.tk-paper .tk-part.tk-work .ant-btn.ant-btn-default:hover { border-color: var(--ss-edge); background: var(--ss-surface-raised); color: var(--ss-ink); }
@@ -2547,3 +2547,26 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss
   .pg-cards.is-parts.is-parts > .pg-head > .pg-actions:has(> .ant-btn-primary [data-icon='plus']) > .ant-btn[aria-label='More actions'] { position: static; }
   .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) { flex: none; width: var(--ss-touch); padding-inline: 0; } .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/* ===== The AI is working (platform/AiWorking) ===== */
+:root { --ss-ai-glow: color-mix(in srgb, var(--ss-coral) 45%, var(--ss-warn)); --ss-ai-turn: 2.4s; --ss-ai-sweep: 1.5s; }
+@property --ss-ai-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes ss-ai-turn { to { --ss-ai-angle: 360deg; } }
+@keyframes ss-ai-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes ss-ai-breathe { 50% { opacity: 0.45; scale: 0.82; } }
+.ai-work { display: grid; gap: var(--ss-12); margin-block: var(--ss-8); padding: var(--ss-12) var(--ss-16) var(--ss-16); border: 2px solid transparent; border-radius: var(--ss-radius-panel); background: linear-gradient(var(--ss-coral-tint), var(--ss-coral-tint)) padding-box, conic-gradient(from var(--ss-ai-angle), var(--ss-coral), var(--ss-coral-soft) 25%, var(--ss-ai-glow) 50%, var(--ss-coral-soft) 75%, var(--ss-coral)) border-box; box-shadow: 0 0 var(--ss-24) color-mix(in srgb, var(--ss-coral) 22%, transparent); animation: ss-ai-turn var(--ss-ai-turn) linear infinite; } /* own: the glow of the AI at work, round its card */
+.ai-work-head { display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-32); }
+.ai-work-head > .ss-icon { flex: none; animation: ss-ai-breathe var(--ss-ai-sweep) ease-in-out infinite; }
+.ai-work-words { flex: 1; min-width: 0; color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+.ai-work-time { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
+.ai-work-lines { display: grid; gap: var(--ss-8); }
+.ai-work-lines > i { height: var(--ss-12); border-radius: var(--ss-radius-panel); background: linear-gradient(100deg, var(--ss-coral-soft) 25%, var(--ss-ai-glow) 42%, var(--ss-coral) 50%, var(--ss-ai-glow) 58%, var(--ss-coral-soft) 75%) 0 0 / 200% 100%; animation: ss-ai-sweep var(--ss-ai-sweep) linear infinite; }
+.ai-work-lines > i:nth-child(2) { width: 82%; animation-delay: 0.15s; }
+.ai-work-lines > i:nth-child(3) { width: 58%; animation-delay: 0.3s; }
+.ai-work-note { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.ai-work.is-line { display: block; margin-block: var(--ss-4); padding-block: var(--ss-4); }
+li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .ai-work, .ai-work-head > .ss-icon, .ai-work-lines > i { animation: none !important; } }
+/* The sign that it is still writing somewhere else (shell/AiJobs): at the foot of the page, above the phone's menu. */
+.ai-going { position: fixed; inset: auto auto calc(var(--ss-bottom) + var(--ss-12)) var(--ss-16); z-index: var(--ss-layer-89); display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-16) var(--ss-8) var(--ss-8); border: 2px solid transparent; border-radius: var(--ss-radius-panel); background: linear-gradient(var(--ss-surface-raised), var(--ss-surface-raised)) padding-box, conic-gradient(from var(--ss-ai-angle), var(--ss-coral), var(--ss-coral-soft) 25%, var(--ss-ai-glow) 50%, var(--ss-coral-soft) 75%, var(--ss-coral)) border-box; box-shadow: var(--ss-shadow-lift); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); animation: ss-ai-turn var(--ss-ai-turn) linear infinite; }
+.ai-going-ring { display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); color: var(--ss-coral); }
+@media (prefers-reduced-motion: reduce) { .ai-going { animation: none !important; } }

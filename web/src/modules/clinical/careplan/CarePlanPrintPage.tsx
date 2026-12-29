@@ -1,6 +1,6 @@
 // The member's copy of the care plan, in plain language, laid out for paper (/care-plans/:id/print).
 import { quoted } from '../../../lib/quote';
-import { toYou } from '../../../lib/to-you';
+import { firstName, toYou } from '../../../lib/to-you';
 import { Typography } from 'antd';
 import { useParams } from 'react-router';
 import { formatDate, formatPhone } from '../../../lib/format';
@@ -22,7 +22,7 @@ export function CarePlanPrintPage() {
   // A date stays on one line.
   const day = (d: string) => formatDate(d).replace(/ /g, '\u00a0');
   // Staff write about the member; their own copy speaks to them.
-  const you = (text?: string | null) => toYou(text, String(plan._labels?.member_id ?? '').split(' ')[0]);
+  const you = (text?: string | null) => toYou(text, firstName(plan._labels?.member_id));
   const shown = goals.filter((g) => g.status !== 'discontinued' && !g.withheld);
   const who = (a: ActionRow) => (a.responsible_type === 'staff' ? a.responsible_user_name ?? (a.responsible_user_id ? personName(a.responsible_user_id) : 'Your care team') : a.responsible_name || label('responsible_type', a.responsible_type));
   // A sentence of the member\u2019s that stands under several goals, or names more than one thing, is printed once, at the top.

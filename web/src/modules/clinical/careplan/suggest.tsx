@@ -5,7 +5,9 @@ import { App, Button, Input, Select } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { count, formatDate } from '../../../lib/format';
+import { firstName } from '../../../lib/to-you';
 import { DateInput } from '../../../platform/FieldInput';
+import { AiWorking } from '../../../platform/AiWorking';
 import { Suggested, type SuggestedSource } from '../../../platform/Suggested';
 import { Spark } from '../../assistant/Panel';
 import { AiButton } from '../../ai/AiButton';
@@ -29,8 +31,8 @@ const AS_IS: SuggestField[] = ['due_date', 'assignee', 'core_services', 'member_
 
 /** One press of a button: for the whole plan, a goal or a field. */
 interface Ask { goal_id?: string | null; field?: SuggestField | null; ask?: string | null; more?: boolean }
-interface Working extends Ask { answering: boolean; added: number }
-interface Listed { suggestions: Suggestion[]; shows?: Array<{ domain: string; words: string }>; working?: Working[]; failed?: Array<Ask & { message: string }>; left?: number; open?: Array<{ label: string; why: string }> }
+interface Working extends Ask { answering: boolean; added: number; phase?: 'reading' | 'waiting' | 'writing' | 'rest'; seconds?: number }
+interface Listed { suggestions: Suggestion[]; shows?: Array<{ domain: string; words: string }>; working?: Working[]; failed?: Array<Ask & { message: string }>; left?: number; nothing?: Ask[]; open?: Array<{ label: string; why: string }> }
 const at = (a: Ask) => `${a.goal_id ?? ''}:${a.field ?? ''}`;
 
 export function useSuggestions(planId: string) {
@@ -40,26 +42,42 @@ export function useSuggestions(planId: string) {
   // While the AI works the list is asked again and again, so that each suggestion shows as soon as it is whole. A press of an earlier visit counts too.
   const q = useQuery({ queryKey: key, queryFn: () => act<Listed>('list_plan_suggestions', { plan_id: planId }), enabled: on, refetchInterval: (x) => (pressed || x.state.data?.working?.length ? 1500 : false) });
   const ask = useMutation({
-    mutationKey: press, mutationFn: (v: Ask) => act<{ added: number; suggestions: Suggestion[] }>('suggest_for_plan', { plan_id: planId, ...v }),
-    onSuccess: (r, v) => { void client.invalidateQueries({ queryKey: key }); if (!r.added && !r.suggestions.some((x) => !v.field || x.field === v.field)) void message.info('Nothing to suggest from what is on file.'); },
+    mutationKey: press, mutationFn: (v: Ask) => act<{ added: number; suggestions: Suggestion[] }>('suggest_for_plan', { plan_id: planId, ...v, later: true }),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: key }); void client.invalidateQueries({ queryKey: ['ai-jobs'] }); },
     // What went wrong stands on the page, with what had arrived; a refusal before anything began is said here.
     onError: async (e) => { await client.invalidateQueries({ queryKey: key }); if (!client.getQueryData<Listed>(key)?.failed?.length) void message.error(errorText(e)); },
   });
   const gone = async (s: Suggestion, used: boolean) => { await act('decide_plan_suggestion', { id: s.id, used }); client.setQueryData<Listed>(key, (was) => ({ ...was, suggestions: (was?.suggestions ?? []).filter((x) => x.id !== s.id) })); };
   const stop = async () => { await act('stop_plan_suggestions', { plan_id: planId }); await client.invalidateQueries({ queryKey: key }); };
   const working = q.data?.working ?? [];
-  return { on, list: q.data?.suggestions ?? [], shows: q.data?.shows ?? [], working, failed: q.data?.failed ?? [], left: q.data?.left ?? 0, uncovered: q.data?.open ?? [], pressed, ask, gone, stop, busy: (a: Ask) => working.some((w) => at(w) === at(a)) };
+  return { on, pressing: pressed ? ask.variables ?? null : null, list: q.data?.suggestions ?? [], shows: q.data?.shows ?? [], working, failed: q.data?.failed ?? [], left: q.data?.left ?? 0, uncovered: q.data?.open ?? [], nothing: q.data?.nothing ?? [], pressed, ask, gone, stop, busy: (a: Ask) => working.some((w) => at(w) === at(a)) };
+}
+
+/** What is being done now, from where the server says it stands. */
+function doing(w: Working, name: string): string {
+  if (w.phase === 'reading') return `Reading ${name}’s record`;
+  if (w.phase === 'rest') return 'Looking again at what has no goal yet';
+  if (w.phase !== 'writing') return `Record read. Thinking about what ${name} needs`;
+  const one: Partial<Record<SuggestField, string>> = { goal: 'the goal', reason: 'the reason', due_date: 'the due date', step: 'steps', action: 'actions', assignee: 'who does it', new_goal: 'a new goal' };
+  return w.field ? `Writing ${one[w.field] ?? 'a suggestion'}` : w.goal_id ? 'Writing for this goal' : `Writing goal ${w.added + 1}`;
 }
 
 /** What the AI is doing, said as it is: with a way to stop it, and after a failure a way to go on from there. With `place` it speaks only of that button. */
 export function Making({ place }: { place?: Ask }) {
   const t = useTools(); const s = useSuggestions(t.view.plan.id);
   if (!t.edit) return null;
+  const name = firstName((t.view.plan._labels as Record<string, string> | undefined)?.member_id) || 'the member';
   const mine = <T extends Ask>(list: T[]) => list.filter((x) => !place || at(x) === at(place));
   const working = mine(s.working); const failed = mine(s.failed);
-  if (!working.length && !failed.length && (place || !s.left)) return null;
-  return <div className="sg-making" role="status">
-    {working.map((w) => <p key={at(w)} className="l-flex l-mid l-wrap l-g8"><span>{w.added ? `${count(w.added, 'suggestion')} so far. The AI is still writing.` : w.answering ? 'The AI is writing. The first suggestion shows here as soon as it is ready.' : 'The AI has not started answering yet. This can take a few minutes.'} You can leave this page.</span><Button type="text" onClick={() => void t.run(s.stop)}>Stop</Button></p>)}
+  // A press that the server has not listed yet counts too, so that something moves the moment the button is pressed.
+  const starting = !working.length && !failed.length && s.pressing && (!place || at(s.pressing) === at(place)) ? s.pressing : null;
+  const nothing = mine(s.nothing);
+  if (!working.length && !failed.length && !starting && !nothing.length && (place || !s.left)) return null;
+  const lines = (w: Ask) => (w.field ? 2 : 3);
+  return <div className="sg-making">
+    {starting && <AiWorking words={doing({ ...starting, answering: false, added: 0, phase: 'reading' }, name)} lines={lines(starting)} />}
+    {working.map((w) => <AiWorking key={at(w)} words={doing(w, name)} seconds={w.seconds} lines={lines(w)} onStop={() => void t.run(s.stop)} note={`${w.added ? `${count(w.added, 'suggestion')} ready. ` : w.field || w.goal_id ? '' : 'A whole plan takes a minute or two. '}You can leave this page: you will be told when ${w.field || w.goal_id ? 'it is' : 'the plan is'} ready.`} />)}
+    {nothing.map((n) => <p key={at(n)} className="l-quiet">Nothing to suggest from what is on file.</p>)}
     {failed.map((f) => <p key={at(f)} className="l-flex l-mid l-wrap l-g8"><span className="sg-open">{f.message} What had arrived is kept.</span><Button type="text" onClick={() => s.ask.mutate({ goal_id: f.goal_id, field: f.field, ask: f.ask, more: true })}>Try again</Button></p>)}
     {!place && s.left > 0 && !working.length && <p className="l-quiet">{count(s.left, 'suggestion')} left out: it could not be checked against the record.</p>}
   </div>;
@@ -70,11 +88,12 @@ export function SuggestButton({ goal, field, small, children = 'Suggest', name, 
   const t = useTools(); const s = useSuggestions(t.view.plan.id);
   if (!s.on || !t.edit) return null;
   const mine = { goal_id: goal, field }; const busy = s.busy(mine);
+  // While it writes, a press on the same button leads to what is being written and starts nothing.
   // Nothing waits for the answer here: the whole plan opens its page at once, where each goal arrives.
-  const press = () => { s.ask.mutate(mine); after?.(); };
+  const press = () => { if (!busy) s.ask.mutate(mine); after?.(); };
   return small
     ? <AiButton plain type="text" size="small" shape="circle" icon={<Spark />} hint={children} aria-label={name ?? children} loading={busy} onClick={press} />
-    : <AiButton type="text" size={row ? undefined : 'small'} aria-label={name} loading={busy} onClick={press}>{children}</AiButton>;
+    : <AiButton type="text" size={row ? undefined : 'small'} aria-label={name} loading={busy && !after} onClick={press}>{busy && after ? 'The AI is writing…' : children}</AiButton>;
 }
 
 /** A new goal as it will be written: every part can be changed or emptied before it is used. */
@@ -167,12 +186,13 @@ export function SuggestedPlan({ open = [] }: { /** The areas the plan has neithe
   const one = (x: Suggestion) => <One key={x.id} x={x} goal={goalOf(x)} draft={d.of(x)} change={d.change(x)} />;
   return (
     <div className="pl-write">
-      <Making />
+      {!ordered.length && <Making />}
       {!ordered.length ? !s.working.length && !s.pressed && <p className="l-quiet">Nothing is waiting.</p> : <p className="l-flex l-mid l-between l-wrap l-g8"><span className="l-quiet">Change any words first, or leave one out with Dismiss.</span>{ordered.length > 1 && !s.working.length && <Button className="sg-use" loading={busy} onClick={() => void all()}>Use all {ordered.length}</Button>}</p>}
       {s.uncovered.length > 0 && !s.working.length && <div className="sg-why"><b>Still open</b>{s.uncovered.map((u) => <p key={u.label}><span className="sg-open">{u.label}</span>. {u.why}</p>)}</div>}
       {!s.uncovered.length && left.length > 0 && !s.working.length && <div className="sg-why"><b>Still open</b>{left.map((area) => { const seen = [...new Set(s.shows.filter((f) => label('care_domain', f.domain) === area).map((f) => f.words.replace(/\.$/, '')))]; return <p key={area}>{area}: {seen.length ? `the assessment shows a need (“${seen.join('”, “')}”) and no suggestion covers it.` : 'nothing on file.'}</p>; })}<p>Add a goal, or record “No need identified” where there is none.</p></div>}
       {fresh.map(one)}
       {changed.map((c) => <section key={c.g.id}><h3>Changes to goal {c.n + 1}: {c.g.goal}</h3>{c.list.map(one)}</section>)}
+      {ordered.length > 0 && <Making />}
     </div>
   );
 }

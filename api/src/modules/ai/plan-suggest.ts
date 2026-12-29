@@ -17,6 +17,7 @@ import { agencySetup } from '../workflow/store.js';
 import { AREAS, findingsOf, signedAssessment } from '../clinical/plan-start.js';
 import { planArea } from '../clinical/rules.js';
 import { closedToAi, generate, readerOf } from './generate.js';
+import { dropJob, longJob, lookedAt } from './long-job.js';
 import { ourWords, withName, type Fault } from './mend.js';
 import { memberPicture, type Entry } from './member-picture.js';
 import { aiSettings } from './settings.js';
@@ -101,7 +102,7 @@ async function draftPlan(ctx: Ctx, id: string): Promise<Row> {
 
 interface Asked { goal_id?: string | null; field?: Field | 'new_goal' | null; ask?: string | null }
 /** One press of a button while it works, and how the last one ended. Kept in the server's memory: after a restart the person presses again, and what had arrived is on file. */
-interface Run extends Asked { stop: AbortController; answering: boolean; over: boolean; added: number; left: number; failed: string | null }
+interface Run extends Asked { stop: AbortController; answering: boolean; /** What is being done now, said on the page. */ phase: 'reading' | 'waiting' | 'writing' | 'rest'; since: number; over: boolean; added: number; left: number; failed: string | null }
 const runs = new Map<string, Run>();
 const placeOf = (ctx: Ctx, planId: string, i: Asked) => `${ctx.user.id}:${planId}:${i.goal_id ?? ''}:${i.field ?? ''}`;
 
@@ -251,9 +252,10 @@ async function make(ctx: Ctx, view: Row, i: Asked, run: Run, waiting: Suggestion
   /** What the answer says beside its suggestions: which items a goal of the plan already answers, and why one has none. */
   const beside = (v: unknown) => { const p = Answer.safeParse(v); if (!p.success) return; for (const c of p.data.covered_by_plan) { const g = goalKey.get(c.goal); if (g) covers.get(c.item)?.goals.push(String(g.id)); } for (const o of p.data.open) { const c = covers.get(o.item); if (c && /\balready\b[^.]*\b(?:covers?|suggested|written)\b|\bcovers\b/i.test(o.why)) claimed.add(o.item); else if (c && !/already_|must_cover|covered_by|\bN\d\b/.test(o.why)) c.why = withName(o.why, pronouns ? '' : name); } };
   const ask = async (want: string, think = true) => {
+    if (run.phase === 'reading') run.phase = 'waiting';
     const r = await generate(reader, {
       kind: 'draft_plan_part', material: { data, pronouns }, schema: Answer, answerAs: FORM, think, signal: AbortSignal.any([run.stop.signal, AbortSignal.timeout(600_000)]),
-      each: { key: 'suggestions', schema: Item, take: (x) => made(x as Item), left: (f) => { if (f.kind !== 'already_there') run.left += 1; }, began: () => { run.answering = true; }, mend: (x) => { mend(x as Item); for (const a of (x as Item).actions) a.what = a.what.replace(/\.+$/, ''); }, check: (x) => faults(x as Item), own: (x) => own(x as Item), fix: (x) => fix(x as Item), answer: beside },
+      each: { key: 'suggestions', schema: Item, take: (x) => made(x as Item), left: (f) => { if (f.kind !== 'already_there') run.left += 1; }, began: () => { run.answering = true; if (run.phase === 'waiting') run.phase = 'writing'; }, mend: (x) => { mend(x as Item); for (const a of (x as Item).actions) a.what = a.what.replace(/\.+$/, ''); }, check: (x) => faults(x as Item), own: (x) => own(x as Item), fix: (x) => fix(x as Item), answer: beside },
       task: `Answer by calling care_plan_answer once. Think briefly: settle which goals the record gives reason for, then answer. Do not draft the whole answer before giving it. You help a care manager write a member's care plan. Plan from everything on file, not only from the words already in the plan. Never suggest what is already done, already planned, already a task, already referred or already scheduled; build on it (follow up, not start again). Cite the record in which the fact happened (the visit, the call, the note), not a task that only follows up on it. When something on file stands in the way (a missed visit, a missed ride, a refusal, a denial), plan around it. Read the_plan_now first: never add a step or action that says what one already there says, even in other words; add only what comes before, after or beside it. Every need in assessment_findings gets a goal. Each step and action of a new_goal has its days from today, all before the goal is due. Every new_goal has its core_services, the findings it answers, and member_words only when one of the_members_own_words is really about that goal. For a goal of the plan, suggest what its "missing" names when the record has it, and leave it out when it does not. Cover every finding with a goal, or leave its area open. Suggest no treatment, medicine or diagnosis. The plan is the member\u2019s own, so value, reason, measurable, steps and actions speak to the member as \"you\": never their name, never \"the member\", never he, she or they for them. A goal starts with a verb; a step reads \"You ...\"; an action of staff or of somebody else reads such as \"Help you ...\"; an action of the member starts with a verb, such as \"Bring ...\". The reason never speaks of the assessment, the record or dates of records: it says to the member why this matters. Only \"why\" is for staff: there call the member by member.first_name. Do not write in the first person. Words in "value" are what goes into the field: a goal says what will be different and starts with a verb; a reason is the need in one or two sentences; a step is one thing that changes for the member, said as what the member has or does (never staff paperwork such as sending, documenting or confirming); an action is the work the staff, or somebody else, does to bring that about. Weigh missed_and_canceled_visits: plan around what kept the visit from happening. Never write about how this app or the agency is set up. A goal is about the member\u2019s life or health, never about office work: not a goal for a decision, a screening result, a referral answer, a form, papers or a record; such things are at most an action inside the goal they serve. Write as a good care manager would: actions change something in the person\u2019s life (arrange, book, sign up, set up, get the thing, visit, name who checks in), and are never only talking about it or finding out; think of what the trouble calls for, such as making the home safe, a way to call for help and somebody who looks in on a person who lives alone, where the record gives reason. Give the member one or two small actions of their own (who: member) where they fit. A visit at home comes to the member: never arrange a ride or a choice of phone for it. The agency\u2019s own work never stands in the plan: not the program\u2019s first service, signing or writing notes, paperwork, enrolment, authorizations or going over the care plan. Steps stand in the order they can happen and every action is due no later than the step it serves. \"measurable\" says what will be different for the person, with a number where the record has one (from how often now to how often in a stated time), never that something is counted, gathered, recorded or reviewed. An action of somebody outside the care team starts with who they are and says what they do with you, such as \"Your doctor goes over ... with you\"; never \"Agree with you\". No two actions or steps of a goal say the same thing. An action of somebody outside the care team starts with their name from the record, or without one with what kind they are, such as \"Your doctor\u2019s office\" or \"The housing program\", never \"outside provider\". No step only says something is safer or better: say what is different. Safety comes first in time: what to watch for, when to call and when to go to the emergency room is learned within the first two weeks. What has to be agreed, booked or set up comes before what uses it, and a ride is there before the first visit that needs it. Nothing is brought to a visit at home: it is had ready for the visit. A goal\u2019s own words and measure reach further than its first step. Where the measure starts from a number in the record, it names the number to reach. A goal, its measure and its steps each say something of their own. Never write that a diagnosis is missing. One goal for one thing: never two goals that largely say the same. A plan has only the goals the record gives reason for, usually three to six. Everything the member asked for help with, also where only the assessor\u2019s words say so, is dealt with by a goal or named in open. For an item of must_cover of kind diagnosis, illness or named, write a goal about that illness or trouble itself; a ride is at most a step toward it. An item of kind asked is the person\u2019s own wish: a goal, or a step or action of a goal, serves it, or it is named in open. Under that goal, once, say what is to be agreed with your doctor, in words that fit that one trouble and what it means for this person. No other goal repeats it, and no sentence stands under two goals. Never state a target, dose or treatment the data does not hold. Do not repeat anything in already_suggested. "why" says in one short sentence what on file leads to it. ${want}${i.ask ? ` The care manager asks: ${i.ask}` : ''}`,
       form: '{"suggestions": [{"goal": "G1 and so on; empty for new_goal", "field": "goal | reason | due_date | step | action | assignee | new_goal", "value": "the words; for due_date: a few words such as In three months; for assignee: member or staff; for new_goal: the goal", "months": "for due_date and new_goal: months from today", "action": "for assignee: A1 and so on", "actions": "for new_goal: [{\\"what\\": \\"\\", \\"who\\": \\"staff | member | family | outside_provider\\", \\"days\\": 14}]; for field action: one of these with value as what", "step_days": "for new_goal: days from today for each step, in order", "steps": "for new_goal: up to four short steps", "reason": "for new_goal: the need", "domain": "for new_goal: one of allowed_domains value", "core_services": "for new_goal and field core_services: values of core_services", "findings": "for new_goal and field found: F1 and so on", "member_words": "for new_goal and field member_words: M1 and so on, or empty", "measurable": "for new_goal: how it is measured", "covers": "for new_goal: items of must_cover that a step or action of this goal deals with", "why": "", "sources": [{"source": "R1 or G1", "quote": "words copied exactly from that source, at most 20 words"}]}], "covered_by_plan": [{"item": "N1", "goal": "G1, only for a goal already on the plan that deals with it"}], "open": [{"item": "N2", "why": "one short sentence: why no goal is written for it"}]}',
   check: (v) => v.suggestions.flatMap((s, n) => { mend(s); return faults(s).filter((f) => f.kind !== 'already_there').map((f) => `Suggestion ${n + 1}: ${f.words}`); }),
@@ -292,6 +294,7 @@ async function make(ctx: Ctx, view: Row, i: Asked, run: Run, waiting: Suggestion
   await judge(); broad();
   // What the first answer passed over is asked for once more, by itself. What is still without a goal after that is named as open, never filled with a goal that says nothing.
   if (missing().length) {
+    run.phase = 'rest';
     data.already_suggested.push(...sent.map((w) => ({ field: w.field, goal: '', words: [w.value, ...(w.goal?.objectives ?? []), ...(w.goal?.actions.map((a) => a.what) ?? [])].join(' ') })));
     try { await ask(`Suggest only new goals (field "new_goal") for these items of must_cover, which have no goal yet: ${missing().map((m) => m.key).join(', ')}. The most serious first. Name each in covers. Do not write a goal again that already_suggested holds. One that needs no goal goes in open with why.`, false); await judge(); broad(); }
     catch (e) { if (run.stop.signal.aborted) throw e; console.error('AI: the needs without a goal could not be asked again', e); }
@@ -300,8 +303,9 @@ async function make(ctx: Ctx, view: Row, i: Asked, run: Run, waiting: Suggestion
   const unfiled = new Set(must.filter((m) => m.kind === 'illness').flatMap((m) => covers.get(m.key)!.by));
   for (const h of held) if (unfiled.has(h.id) && h.s.goal && !/diagnosis/i.test(h.s.why)) { h.s.why = `${h.s.why} There is no diagnosis for this on file yet.`.trim(); await rewrite(h.id, h.s); }
   const items = must.map((m) => ({ label: m.kind === 'asked' ? `The member asked: ${m.label}` : m.label, ...covers.get(m.key)! }));
-  const had = await query<{ id: string }>(`select id::text from ai_draft where agency_id = $1 and kind = $2 and record_id = $3 and owner_id = $4 and status = 'ready'`, [ctx.agency.id, COVER, plan.id, ctx.user.id]);
-  if (had.length) await query(`update ai_draft set content = $3, made_at = $4 where agency_id = $1 and id = $2`, [ctx.agency.id, had[0]!.id, JSON.stringify({ items }), now()]);
+  // One row for this person and plan, whatever became of it before.
+  const had = await query<{ id: string }>(`select id::text from ai_draft where agency_id = $1 and kind = $2 and material = $3`, [ctx.agency.id, COVER, `${plan.id}:${ctx.user.id}:cover`]);
+  if (had.length) await query(`update ai_draft set content = $3, made_at = $4, status = 'ready', decided_at = null where agency_id = $1 and id = $2`, [ctx.agency.id, had[0]!.id, JSON.stringify({ items }), now()]);
   else await query(`insert into ai_draft (agency_id, kind, material, owner_id, member_id, record_type, record_id, status, tries, title, made_from, content, made_at, created_at) values ($1,$2,$3,$4,$5,'care_plan',$6,'ready',1,'Care plan needs',$7,$8,$9,$9)`, [ctx.agency.id, COVER, `${plan.id}:${ctx.user.id}:cover`, ctx.user.id, plan.member_id, plan.id, picture.made_from, JSON.stringify({ items }), now()]);
 }
 
@@ -317,12 +321,12 @@ async function stillOpen(ctx: Ctx, planId: string): Promise<Array<{ label: strin
 defineAction({
   name: 'suggest_for_plan', title: 'Suggest changes to a care plan draft', effect: 'draft', permission: ['care_plan.edit'],
   description: 'Plans from everything on file about the member and puts suggestions beside the fields of a draft care plan: for one field, one goal, or the whole plan (leave out goal_id and field; it also writes a plan that has no goals yet). Set field to the thing the person named: “a step” is step, “an action” is action, “the reason” is reason, “the date” is due_date, “who does it” is assignee, “a goal” is new_goal. When it is not clear which goal or which of these they mean, ask them before using this. Use it for any request to draft, improve, shorten or extend something in a care plan. The person uses, changes or dismisses each suggestion on the page; nothing is written into the plan by this step.',
-  input: z.object({ plan_id: z.uuid().describe('The draft care plan.'), goal_id: z.uuid().nullish().describe('Only this goal.'), field: z.enum([...FIELDS, 'new_goal']).nullish().describe('Only this field of the goal; new_goal for goals the plan does not have yet.'), ask: z.string().trim().max(500).nullish().describe('What the person asked for, in their words, such as “make this shorter” or “add a step for transport”.'), more: z.boolean().nullish().describe('True to go on after a try that stopped: what arrived stays and only the rest is asked for.') }),
+  input: z.object({ plan_id: z.uuid().describe('The draft care plan.'), goal_id: z.uuid().nullish().describe('Only this goal.'), field: z.enum([...FIELDS, 'new_goal']).nullish().describe('Only this field of the goal; new_goal for goals the plan does not have yet.'), ask: z.string().trim().max(500).nullish().describe('What the person asked for, in their words, such as “make this shorter” or “add a step for transport”.'), more: z.boolean().nullish().describe('True to go on after a try that stopped: what arrived stays and only the rest is asked for.'), later: z.boolean().nullish().describe('True from a page: answer at once and go on writing, the page shows each suggestion as it arrives.') }),
   run: async (ctx, i) => {
     const view = await draftPlan(ctx, i.plan_id); if (i.field && i.field !== 'new_goal' && !i.goal_id) throw badRequest('Choose the goal.');
     const place = placeOf(ctx, i.plan_id, i); const busy = runs.get(place);
     if (busy && !busy.over) return { added: 0, suggestions: (await rows(ctx, i.plan_id)).map(shown) };
-    const run: Run = { goal_id: i.goal_id, field: i.field, ask: i.ask, stop: new AbortController(), answering: false, over: false, added: 0, left: 0, failed: null };
+    const run: Run = { goal_id: i.goal_id, field: i.field, ask: i.ask, stop: new AbortController(), answering: false, phase: 'reading', since: now().getTime(), over: false, added: 0, left: 0, failed: null };
     runs.set(place, run);
     const waiting = i.more ? (await rows(ctx, i.plan_id)).map(shown) : [];
     // Each is on file the moment it is whole, so it can be used at once and is still there on coming back.
@@ -335,9 +339,16 @@ defineAction({
     };
     // The service now and then breaks off with words already on the page: one quiet try for the rest, then the page says so.
     const work = async () => { try { await closedToAi(() => make(ctx, view, i, run, waiting, keep)); } catch (e) { if (run.stop.signal.aborted || !run.added || !(e instanceof HttpError) || e.code !== 'ai_unreachable') throw e; const now_ = (await rows(ctx, i.plan_id)).map(shown); await closedToAi(() => make(ctx, view, i, run, now_, keep)); } };
-    try { await work(); }
-    catch (e) { if (!run.stop.signal.aborted) { run.failed = e instanceof HttpError ? e.message : aiText('writing_unreachable'); throw e; } }
-    finally { run.over = true; }
+    const job = async () => {
+      try { await work(); }
+      catch (e) { if (!run.stop.signal.aborted) { run.failed = e instanceof HttpError ? e.message : aiText('writing_unreachable'); throw e; } }
+      finally { run.over = true; }
+      return run.added;
+    };
+    const done = longJob(ctx, { key: place, what: `Care plan suggestions (${String((view.plan as Row).number)})`, link: `/care-plans/${i.plan_id}?at=suggested`, again: `&again=${i.goal_id ?? ''}:${i.field ?? ''}` }, job);
+    // From a page the answer goes back at once; the failure, if one comes, stands on the page and in the notification.
+    if (i.later) done.catch((e) => { if (!(e instanceof HttpError)) console.error('AI: care plan suggestions', e); });
+    else await done;
     return { added: run.added, suggestions: (await rows(ctx, i.plan_id)).map(shown) };
   },
 });
@@ -346,7 +357,7 @@ defineAction({
   name: 'stop_plan_suggestions', title: 'Stop suggesting for a care plan', effect: 'change', permission: ['care_plan.edit'], description: 'Stops the suggestions that are being made for this person on a care plan. What has arrived stays.',
   input: z.object({ plan_id: z.uuid().describe('The care plan.') }),
   run: async (ctx, i) => {
-    for (const [place, run] of runs) if (place.startsWith(`${ctx.user.id}:${i.plan_id}:`)) { run.stop.abort(); runs.delete(place); }
+    for (const [place, run] of runs) if (place.startsWith(`${ctx.user.id}:${i.plan_id}:`)) { run.stop.abort(); runs.delete(place); dropJob(place); }
     return { ok: true };
   },
 });
@@ -359,9 +370,10 @@ defineAction({
     // What the assessment shows by area, so that an area still open is never called empty when something was found there.
     const found = waiting.length && ctx.can('form_response.view') ? await findingsOf(ctx, String(plan.episode_id)) : [];
     // What is being made for this person, and what stopped short.
-    const own = [...runs].filter(([place]) => place.startsWith(`${ctx.user.id}:${i.plan_id}:`)).map(([, r]) => r);
-    const at = (r: Run) => ({ goal_id: r.goal_id ?? null, field: r.field ?? null, ask: r.ask ?? null, answering: r.answering, added: r.added, left: r.left });
-    return { suggestions: waiting, working: own.filter((r) => !r.over).map(at), failed: own.filter((r) => r.failed).map((r) => ({ ...at(r), message: r.failed! })), open: await stillOpen(ctx, i.plan_id), left: own.filter((r) => r.over && !r.failed).reduce((n, r) => n + r.left, 0), shows: found.filter((f) => f.quote).map((f) => ({ domain: planArea(f.domain), words: f.quote! })) };
+    const own = [...runs].filter(([place]) => place.startsWith(`${ctx.user.id}:${i.plan_id}:`)).map(([place, r]) => { lookedAt(place); return r; });
+    const at = (r: Run) => ({ goal_id: r.goal_id ?? null, field: r.field ?? null, ask: r.ask ?? null, answering: r.answering, phase: r.phase, seconds: Math.max(0, Math.round((now().getTime() - r.since) / 1000)), added: r.added, left: r.left });
+    const nothing = own.filter((r) => r.over && !r.failed && !r.added && !r.left).map((r) => ({ goal_id: r.goal_id ?? null, field: r.field ?? null }));
+    return { suggestions: waiting, nothing, working: own.filter((r) => !r.over).map(at), failed: own.filter((r) => r.failed).map((r) => ({ ...at(r), message: r.failed! })), open: await stillOpen(ctx, i.plan_id), left: own.filter((r) => r.over && !r.failed).reduce((n, r) => n + r.left, 0), shows: found.filter((f) => f.quote).map((f) => ({ domain: planArea(f.domain), words: f.quote! })) };
   },
 });
 

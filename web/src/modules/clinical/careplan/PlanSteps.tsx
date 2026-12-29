@@ -3,9 +3,7 @@
 import { Button, Drawer } from 'antd';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Icon } from '../../../ui/Icon';
-import { Spark } from '../../assistant/Panel';
 import { useSize } from '../../../ui/size';
-import { openAsk } from '../../../platform/ask-focus';
 import { goalNamed } from './PlanSide';
 import { gathered, type PlanView } from './data';
 import '../../../styles/interview.css';
@@ -20,7 +18,7 @@ export function topicsOf(view: PlanView, blockers: string[], /** How many sugges
 }
 const many = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 
-export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, ask, submit, saved, opening, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The assistant is on. */ ask?: boolean; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What the member said, over the fields, as each topic of the assessment opens. */ opening?: ReactNode; children: ReactNode }) {
+export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, submit, saved, opening, children }: { view: PlanView; blockers: string[]; topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** Asks for suggestions for the whole plan. */ suggest?: ReactNode; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; /** What the member said, over the fields, as each topic of the assessment opens. */ opening?: ReactNode; children: ReactNode }) {
   const size = useSize(); const narrow = size !== 'web'; const [list, setList] = useState(false); const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
   const to = (key: string) => { setList(false); go(key); };
   const rail = (
@@ -41,7 +39,7 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
     <div className="iv">
       {!narrow && <aside className="iv-left">{rail}</aside>}
       <div className="iv-main">
-        {narrow && <div className="iv-top">{ask && size === 'phone' && <Button shape="circle" type="text" icon={<Spark />} aria-label="Ask the assistant" className="pl-ask-top" onClick={openAsk} />}<button type="button" onClick={() => setList(true)}><strong>{step.title}</strong><span>{i + 1} of {topics.length}<Icon name="down" size={12} /></span></button><div className="iv-bars" aria-hidden>{topics.map((t, n) => <i key={t.key} className={n < i ? 'is-past' : n === i ? 'is-here' : undefined} />)}</div></div>}
+        {narrow && <div className="iv-top"><button type="button" onClick={() => setList(true)}><strong>{step.title}</strong><span>{i + 1} of {topics.length}<Icon name="down" size={12} /></span></button><div className="iv-bars" aria-hidden>{topics.map((t, n) => <i key={t.key} className={n < i ? 'is-past' : n === i ? 'is-here' : undefined} />)}</div></div>}
         {opening}
         <section className="iv-card ss-box" aria-label={step.title}>{children}</section>
         <footer className="iv-foot">

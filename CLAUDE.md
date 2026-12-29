@@ -553,6 +553,10 @@ permissions and agency. The audit trail names the person with "(assistant)".
 - **“Why?”** beside a hold, a block or a blank box is `platform/Why.tsx`. Its text is one entry in `api/src/platform/rules-why.ts` (name, reason, source, next steps), written with the rule and never by AI; a new gap, stop or clearance item without one fails a test.
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
 
+- **While the AI works** the screen shows it one way, `platform/AiWorking.tsx` (coral light going around, the lines to come, how long it has taken, Stop): its words say what is happening now, never a guess. `lines={0}` is one line by itself. A plain spinner for an AI call is not used on a new screen.
+- **AI work that may take a minute or more** does not hold the person on the page: it runs inside `longJob(ctx, { key, what, link, again }, work)` (`modules/ai/long-job.ts`) and the action answers at once. The page that shows it calls `lookedAt(key)` when it asks how it stands, and `dropJob(key)` when the person stops it.
+  Nobody looking at the end means a notification (bell and toast, with “Try again” after a failure); elsewhere `shell/AiJobs.tsx` says that the AI is writing. `what` carries no name and no health detail: it is the notification's title. The list of running jobs is in the server's memory, so a restart ends a job without a word.
+
 ## Who is cleared, and what arrives from outside
 - **Cleared to work with members** (`modules/workforce/clearance.ts`) is worked out, never stored: a missing item counts as not cleared. When the agency enforces it, `memberOf` takes member records out of the person's permissions and
   `assertAssignable` refuses them; code that gives members to staff asks it. A new requirement is a line in `CLEARANCE_ITEMS`. A health item is named only to HR (`forViewer`).
