@@ -19,6 +19,7 @@ import { Filling, themeClass, type FillView, type FormTheme, type Sent } from '.
 import '../../../styles/calendar-public.css';
 import '../../../styles/clinical.css';
 import { useSpanish } from '../../../lib/spanish';
+import { memberTitle } from './member-title';
 
 interface ListView { list: { title: string; agency: string; language: Lang; theme: FormTheme; items: Array<{ index: number; kind: string; name: string; state: string; required: boolean }> } }
 
@@ -89,7 +90,7 @@ export function PublicFormPage() {
                   <ul className="cl-todo">
                     {list.items.map((x) => (
                       <li key={x.index}>
-                        <span className="cl-todo-name">{x.name}{!x.required && <small>{t.optional}</small>}</span>
+                        <span className="cl-todo-name">{memberTitle(x.name)}{!x.required && <small>{t.optional}</small>}</span>
                         <Status tone={x.state === 'done' ? 'good' : x.state === 'open' ? 'none' : 'warn'}>{x.state === 'done' ? t.done : x.state === 'started' ? t.started : x.state === 'waiting_signature' ? t.signature : x.kind === 'consent' ? t.consent : t.todo}</Status>
                         {x.kind === 'form' && (x.state === 'open' || x.state === 'started') && <Button size="large" onClick={() => setItem(x.index)}>{t.open}</Button>}
                       </li>
@@ -100,7 +101,7 @@ export function PublicFormPage() {
               ) : form && (
                 <>
                   {item !== null && !only && <Button type="text" className="cl-no-print" icon={<Icon name="back" />} onClick={() => { setItem(null); void client.invalidateQueries({ queryKey: ['public-clinical-form', token] }); }}>{t.back}</Button>}
-                  <h1 className="cl-fill-title">{form.title}</h1>
+                  <h1 className="cl-fill-title">{memberTitle(form.title)}</h1>
                   <Filling key={address} view={form} shared={kiosk} storageKey={kiosk ? '' : address.slice(-24)} lang={lang} save={save} upload={upload} findAddress={(q) => api<{ found: FoundAddress[] }>(`/api/public/forms/${address}/addresses?q=${encodeURIComponent(q)}`, { headers }).then((r) => r.found)} assets={assets} onSent={kiosk ? (sent) => { if (!sent.sign) window.setTimeout(item === null ? end : () => setItem(null), THANKS_MS); } : undefined} onSign={(url) => window.location.assign(url)} />
                 </>
               )}

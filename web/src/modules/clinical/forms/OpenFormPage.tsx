@@ -16,6 +16,7 @@ import { directionOf, languageTag, tr, type Answers, type Lang } from '../forms-
 import { Filling, themeClass, type FillView, type FormTheme, type Sent } from './Filling';
 import '../../../styles/calendar-public.css';
 import '../../../styles/clinical.css';
+import { memberTitle } from './member-title';
 
 interface OpenView extends FillView { agency: string; theme: FormTheme; noticeUrl: string | null; challenge: Challenge | null }
 interface Who { first_name: string; last_name: string; date_of_birth: string; phone?: string; email?: string; other?: boolean; sent_by?: string; relation?: string; website?: string }
@@ -63,7 +64,7 @@ export function OpenFormPage() {
         {q.isPending ? <Skeleton active />
           : !view ? <LinkStopped title={status === 410 ? t.gone : status === 404 ? t.wrong : t.failed} action={status === 410 || status === 404 ? undefined : <Button onClick={() => void q.refetch()}>{t.retry}</Button>} />
             : <>
-              <h1 className="cl-fill-title" lang={languageTag(lang)} dir={directionOf(lang)}>{tr(view.definition.title, lang)}</h1>
+              <h1 className="cl-fill-title" lang={languageTag(lang)} dir={directionOf(lang)}>{memberTitle(tr(view.definition.title, lang))}</h1>
               {step === 'who' && <WhoForm lang={lang} notice={view.noticeUrl} value={who} refusal={refusal} onDone={(v) => { setWho(v); setRefusal([]); setStep('form'); window.scrollTo({ top: 0 }); }} />}
               {/* Kept while the name is changed, so that no answer is lost. */}
               {who && <div hidden={step === 'who'}>

@@ -22,6 +22,7 @@ import { Start } from './Start';
 import { StepPanel } from './StepPanel';
 import { Steps } from './Steps';
 import { Versions, viewOf } from './Versions';
+import { useSize } from '../../../ui/size';
 
 const NO_ALIASES: Alias[] = [];
 const NO_PEOPLE: Responsibility[] = [];
@@ -43,6 +44,7 @@ function Settings({ detail, onClose }: { detail: Detail; onClose: () => void }) 
 }
 
 export function DefinitionEditor() {
+  const size = useSize();
   const { id = '' } = useParams();
   const client = useQueryClient();
   const refreshAll = useRefreshWorkflows();
@@ -181,8 +183,10 @@ export function DefinitionEditor() {
     } catch (e) { message.error(errorText(e)); }
     return false;
   };
+  const phone = size === 'phone';
   const versions = [...detail.versions].sort((a, b) => b.version - a.version); const waiting = tab === 'review' && review.waiting;
-  const about = [`${words.typeName(d.subject_object)} workflow`, d.program_name, d.payer_name, detail.published && `Version ${detail.published.version} in use since ${formatDate(detail.published.publishedAt)}`, count(d.running, 'active case')].filter(Boolean).join(' · ');
+  // On a phone the head keeps two facts, so that the list starts high on the screen.
+  const about = [...(phone ? [] : [`${words.typeName(d.subject_object)} workflow`, d.program_name, d.payer_name]), detail.published && `Version ${detail.published.version} in use since ${formatDate(detail.published.publishedAt)}`, count(d.running, 'active case')].filter(Boolean).join(' · ');
   const main = !detail.draft ? { label: 'Create draft', run: () => void openDraft() } : readOnly ? { label: 'Open draft', run: () => setViewing('draft') } : tab === 'review' ? review.main : { label: 'Review draft', run: () => setTab('review') };
   const second = tab === 'review' ? review.other : null; const n = (value: number) => (value ? <Count n={value} /> : null);
 
@@ -199,7 +203,7 @@ export function DefinitionEditor() {
             ...(detail.draft ? [{ type: 'divider' as const }, { key: 'discard', label: 'Discard draft', danger: true, onClick: discard }] : []),
           ]} />
           {second && <Button loading={review.busy} onClick={second.run}>{second.label}</Button>}
-          {main && <Button type="primary" loading={busy || review.busy} onClick={main.run}>{main.label}</Button>}
+          {main && <Button type={phone && !detail.draft ? 'default' : 'primary'} loading={busy || review.busy} onClick={main.run}>{main.label}</Button>}
         </>} />
       <Notice of={[
         saving > 0 ? null : waiting && review.query.data?.approval && !review.query.data.approval.forMe && { tone: 'info', title: `Waiting for ${review.query.data.approval.approver.name} to approve`, why: 'Changing the draft withdraws the request.' },

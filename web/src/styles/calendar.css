@@ -722,4 +722,4 @@ button.cal-banner.cal-k-task { border: 0; font: inherit; font-size: var(--ss-tex
 
 /* The requests under Tasks stand on one white sheet. */
 .cal-requests { padding: var(--ss-8) var(--ss-20) var(--ss-20); }
-@media (max-width: 600px) { .cal-requests { border: 0; border-radius: 0; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); min-height: 60dvh; } }
+@media (max-width: 600px) { .cal-requests { border: 0; border-radius: 0; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); box-shadow: 0 0 0 100vmax var(--ss-surface); clip-path: inset(0 0 -100vmax 0); /* own: the white goes on to the bottom of the phone */ } }

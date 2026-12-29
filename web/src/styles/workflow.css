@@ -30,12 +30,14 @@
   .wf-stage-about > .ant-btn { margin-bottom: var(--ss-12); }
 }
 .wfb-say { margin: 0 0 var(--ss-16); max-width: 70ch; }
-.wfb-gap { margin-top: var(--ss-32); }
+.wfb-gap, .pg-section.wfb-gap { margin-top: var(--ss-32); }
 .wfb-last.ant-form-item { margin-bottom: 0; }
 .wfb-tick.ant-form-item { margin-bottom: var(--ss-12); }
 .wfb-links { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ss-4); }
 .wfb-ways { margin: 0; padding-inline-start: var(--ss-20); }
 .wfb-ways > li:only-child { list-style: none; margin-inline-start: calc(-1 * var(--ss-20)); }
+/* A rule is read whole, also in the short rows of a phone. */
+.wfb-ways li { white-space: normal; }
 .wfb-todo { margin: 0 0 var(--ss-16); padding-inline-start: var(--ss-20); display: grid; gap: var(--ss-8); max-width: 90ch; }
 .wfb-settings { max-width: var(--ss-w-560); }
 .wfb-more { margin: var(--ss-12) 0 0; }
@@ -195,3 +197,9 @@ button.au-act:hover { background: var(--ant-color-fill-quaternary); }
 /* ===== END SECTION C ===== */
 /* The name of a workflow keeps room for its words beside the many short columns. */
 .wf-name { display: block; min-width: var(--ss-w-220); }
+@media (max-width: 600px) {
+  .wfb-compare { width: 100%; }
+  .wfb-compare .ant-select { flex: 1 1 100%; width: 100%; }
+  /* The open tab is never faded out at the edge of the row. */
+  .wfb-editor .ant-tabs-nav-wrap::before, .wfb-editor .ant-tabs-nav-wrap::after { display: none; }
+}

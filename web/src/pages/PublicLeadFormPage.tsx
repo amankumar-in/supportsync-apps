@@ -57,12 +57,14 @@ export function PublicLeadFormPage() {
       if (fields.length) { form.setFields(fields.map((f) => ({ name: f.path, errors: [f.message] }))); form.scrollToField(fields[0]!.path); } else setProblem(e instanceof ApiError ? e.message : t.failed);
     } finally { setBusy(false); }
   };
+  // The first sentence is the heading; what follows it reads as ordinary words under it.
+  const [, said, rest] = /^(.*?[.!?])(?:\s+(.+))?$/s.exec((data.thanks || t.thanks).trim()) ?? [null, data.thanks || t.thanks, undefined];
   return (
     <ConfigProvider theme={buildTheme(data.primaryColor ?? undefined, false, false)} locale={data.kind === 'referral' && lang === 'es' ? spanish : undefined}>
       <PublicFrame agency={{ name: data.agency }} lang={lang} embedded={embedded} sheet="narrow"
         tools={data.kind === 'referral' && !done ? <Button type="text" lang={lang === 'es' ? 'en' : 'es'} onClick={() => { form.setFields(Object.keys(form.getFieldsValue(true) as object).map((name) => ({ name, errors: [] }))); setParams((p) => { if (lang === 'es') p.delete('lang'); else p.set('lang', 'es'); return p; }, { replace: true }); }}>{t.other}</Button> : undefined}>
       <div className="crm-public">
-        {done ? <div className="crm-done"><span className="pg-nothing-sign" aria-hidden><Icon name="ok" size={24} /></span><h1 role="status">{data.thanks || t.thanks}</h1>{reference && <p>{t.number(reference)}</p>}</div> : (
+        {done ? <div className="crm-done"><span className="pg-nothing-sign" aria-hidden><Icon name="ok" size={24} /></span><h1 role="status">{said}</h1>{rest && <p>{rest}</p>}{reference && <p>{t.number(reference)}</p>}</div> : (
           <>
             <h1>{data.heading && !(data.kind === 'referral' && lang === 'es') ? data.heading : data.kind === 'referral' ? t.referralHeading : 'Contact us'}</h1>
             {data.intro && <p className="crm-public-intro">{data.intro}</p>}

@@ -35,6 +35,9 @@
 .calp-facts span { min-width: 0; overflow-wrap: anywhere; }
 .calp-facts strong { display: block; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
 .calp-facts small { display: block; font-size: var(--ss-text-body); color: var(--ant-color-text-secondary); }
+/* What follows the last line of a list of facts never stands on the line. */
+.calp-facts + * { margin-top: var(--ss-20); }
+.calp-actions + .ac-ways, .ac-ways + .calp-note { margin-top: var(--ss-20); }
 /* A public page has no menu at its foot. */
 .calb-sheet .sp .sp-foot.has-time { bottom: 0; }
 .calb-sheet > .calb-head { margin-bottom: var(--ss-24); }

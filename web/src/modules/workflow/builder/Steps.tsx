@@ -11,6 +11,7 @@ import type { StepDef } from '../types';
 import { sourceWords } from './fields';
 import { KIND_WORDS, ruleWords, useEditor } from './model';
 import { Phases, PhasePanel, newPhase } from './Phases';
+import { FilterFold } from '../../../platform/Views';
 
 const Chart = lazy(() => import('./FlowCanvas').then((m) => ({ default: m.FlowCanvas })));
 type View = 'chart' | 'phases' | 'list';
@@ -51,10 +52,12 @@ export function Steps() {
       <div className="ss-list-toolbar">
         <Choose<View> label="View" value={view} onChange={(v) => put('view', v)} options={[{ value: 'chart', label: 'Chart' }, { value: 'phases', label: 'Phases' }, { value: 'list', label: 'List' }]} />
         <Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search steps" aria-label="Search steps" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <FilterFold active={[view !== 'phases' && phase, view === 'list' && lane, view === 'list' && show].filter(Boolean).length}>
         {view !== 'phases' && <Select className="wfb-filter" aria-label="Phase" value={phase || 'all'} onChange={(v: string) => put('phase', v)} options={[{ value: 'all', label: 'All phases' }, ...sorted.map((p) => ({ value: p.key, label: `${p.n}. ${p.title}` }))]} showSearch={searchBox(sorted.length + 1)} />}
         {view === 'chart' && at >= 0 && <span className="l-iflex l-g4"><Button icon={<Icon name="left" />} aria-label="Phase before" disabled={at === 0} onClick={() => put('phase', sorted[at - 1]!.key)} /><Button icon={<Icon name="right" />} aria-label="Phase after" disabled={at === sorted.length - 1} onClick={() => put('phase', sorted[at + 1]!.key)} /></span>}
         {view === 'list' && <Select allowClear className="wfb-filter-sm" placeholder="Lane" aria-label="Lane" value={lane} onChange={setLane} options={body.lanes.map((l) => ({ value: l.key, label: l.name }))} showSearch={searchBox(body.lanes.length)} />}
         {view === 'list' && <Select<Show> allowClear className="wfb-filter-sm" placeholder="Show only" aria-label="Show only" value={show} onChange={setShow} options={SHOW} />}
+        </FilterFold>
         <span className="ss-toolbar-spacer" />
         {!readOnly && view === 'phases' && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add phase</Button>}
         {!readOnly && view !== 'phases' && <Button icon={<Icon name="plus" />} onClick={() => editor.newStep({ phase: phase || sorted[0]?.key || '' })}>Add step</Button>}

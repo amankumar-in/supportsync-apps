@@ -47,7 +47,7 @@ export function SharedFilePage() {
   const code = (info.error as { code?: string } | null)?.code;
   const agency = { name: info.data?.agency ?? '' };
   return (
-    <PublicFrame sheet agency={agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setLang} />{info.data?.can_download && file.data && <Button onClick={() => saveBytes(file.data!.slice(0), info.data!.mime, info.data!.name)}>{t.download}</Button>}</>}>
+    <PublicFrame sheet agency={agency} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
       <div className={`dx-public${info.data && !info.data.can_download ? ' is-kept' : ''}`} {...(info.data && !info.data.can_download ? KEPT : {})}>
         {info.isLoading ? <Skeleton active /> : code === 'email_needed' ? <Confirm t={t} lang={lang} token={token!} onDone={(key) => { sessionStorage.setItem(`ss.shared.${token}`, key); setGuest(key); }} /> : code === 'password_needed' || code === 'wrong_password' ? (
           <form className="dx-public-ask" onSubmit={(e) => { e.preventDefault(); setPassword(typed); }}>
@@ -58,7 +58,7 @@ export function SharedFilePage() {
           </form>
         ) : info.error || !info.data ? <LinkStopped title={said(info.error) || !info.error ? t.ended : t.notLoaded} why={said(info.error)} /> : (
           <>
-            <h1>{info.data.name}</h1>
+            <div className="l-flex l-wrap l-mid l-between l-g12 ss-gap-bottom"><h1>{info.data.name}</h1>{info.data.can_download && file.data && <Button onClick={() => saveBytes(file.data!.slice(0), info.data!.mime, info.data!.name)}>{t.download}</Button>}</div>
             {file.isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : file.error || !file.data ? <Nothing title={file.error?.message || t.notOpened} /> :
               info.data.mime === 'application/pdf' ? <PdfPages data={file.data} /> :
               info.data.mime.startsWith('image/') && url ? <img src={url} alt={info.data.name} className="ss-full" /> :
