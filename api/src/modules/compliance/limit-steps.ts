@@ -63,13 +63,14 @@ export const limitSteps: Step[] = [
     },
   },
   {
-    key: 'limit_answer', label: 'Answer request', primary: true, open: (r, ctx) => limit(r) && open(r) && works(r, ctx) && known(r),
+    key: 'limit_answer', label: 'Answer request', ok: 'Save', primary: true, open: (r, ctx) => limit(r) && open(r) && works(r, ctx) && known(r),
     intro: (r) => said(r, must(r) ? 'The member paid for this care in full, so we must agree unless a law requires us to tell the plan (45 CFR 164.522(a)(1)(vi)).' : null),
     asks: async (r, ctx) => {
       const drafts = await letters(ctx, r);
       return [
         { ...text('answer', 'Answer', { required: true }), options: [{ value: 'agreed', label: 'Agree' }, must(r) ? { value: 'law', label: 'Decline: a law requires it' } : { value: 'declined', label: 'Decline' }] },
-        { ...area('limit_reason', 'Reason, for the file'), rows: 2 },
+        // Only an answer that says no needs its reason kept.
+        { ...area('limit_reason', 'Reason, for the file', { required: true, visibleWhen: { field: 'answer', in: ['declined', 'law'] } }), rows: 2 },
         ...(await letterAsks(ctx, r, 'Letter', '')).map((a): Ask => (a.key === 'letter' ? { ...a, drafts: { by: 'answer', text: drafts } } : a)),
       ];
     },
