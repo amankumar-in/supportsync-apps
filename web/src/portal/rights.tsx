@@ -59,7 +59,8 @@ export function RecordsCard() {
                 {r.second_review === 'asked' && <span className="pt-meta">{t.secondReviewAsked}</span>}
                 {r.second_review === 'decided' && <span className="pt-meta">{t.secondReviewDone}</span>}
                 {r.in_documents && <Link to="/my/documents">{t.inDocuments}</Link>}
-                {r.limit && <span>{{ agreed: t.limitAgreed, declined: t.limitDeclined, ended: t.limitEnded }[r.limit]}</span>}
+                {r.asked && <span>{r.asked}</span>}
+                {r.limit && <span className="pt-meta">{{ agreed: t.limitAgreed, declined: t.limitDeclined, ended: t.limitEnded }[r.limit]}</span>}
                 {r.correction === 'accepted' && <span>{t.correctionMade}</span>}
                 {r.correction === 'answered' && <span className="pt-meta">{t.correctionGoesAlong}</span>}
                 {r.correction === 'can_disagree' && (disagreeing === r.id ? (
