@@ -201,10 +201,9 @@ button.au-act:hover { background: var(--ant-color-fill-quaternary); }
 @media (max-width: 600px) {
   .wfb-compare { width: 100%; }
   .wfb-compare .ant-select { flex: 1 1 100%; width: 100%; }
-  /* The open tab is never faded out at the edge of the row. */
-  .wfb-editor .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap.ant-tabs-nav-wrap { mask-image: none; }
-  /* Only what has scrolled past at the left fades: its half a count would read as a mistake. */
-  .wfb-editor .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-left { mask-image: linear-gradient(to right, transparent, black var(--ss-48)); }
+  /* A row that has been moved holds the open tab at its right edge: only its left side fades, so that the tab is read whole. */
+  .wfb-editor .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right:not(.ant-tabs-nav-wrap-ping-left) { mask-image: linear-gradient(to left, transparent, black var(--ss-24)); }
+  .wfb-editor .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-left.ant-tabs-nav-wrap-ping-right { mask-image: linear-gradient(to right, transparent, black var(--ss-48)); }
   /* Chart, Phases and List stand on their own line, so that the search beside them can be read. */
   .wfb-editor .ss-list-toolbar { flex-wrap: wrap; }
   .wfb-editor .ss-list-toolbar > .wfb-view { flex: 0 0 100%; }
