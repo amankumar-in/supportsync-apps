@@ -36,6 +36,9 @@ registerDdl(
   // The AI may not read it (a restricted conversation, or the agency turned AI off), so only its words were checked for danger. Said until somebody has opened it (staff_opened_at).
   `alter table msg_message add column if not exists words_only boolean not null default false`,
   `create index if not exists msg_message_words_only_idx on msg_message (thread_id) where words_only and staff_opened_at is null`,
+  // The case that an answered call from the member, or from who speaks for them, counts for as a contact (casework/standing.ts). Empty for every other message.
+  `alter table msg_message add column if not exists contact_episode_id uuid`,
+  `create index if not exists msg_message_contact_idx on msg_message (contact_episode_id, created_at) where contact_episode_id is not null`,
   // Copies: [{name, address, object?, id?, userId?}]. `doc` and `quoted` hold formatted words as known parts (rich-text.ts), never HTML.
   ...[`cc jsonb not null default '[]'`, `bcc jsonb not null default '[]'`, 'doc jsonb', 'quoted jsonb'].map((column) => `alter table msg_message add column if not exists ${column}`),
   // Mail to a person's own address: only they read it, and whoever got approved access (COMM-276).

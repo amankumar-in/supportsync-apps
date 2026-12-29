@@ -11,7 +11,7 @@ export const NEXT_CONTACT_DAYS = 30;
 /** How many days may pass between contacts: what the signed contact tier of the assessment asks for (`contact_days` on the case) or the program's own number for the case's acuity, whichever is shorter, else 30. */
 export const contactDaysSql = (e: string): string => `coalesce(least(${e}.contact_days, (select nullif(case ${e}.acuity when 'low' then p.contact_days_low when 'normal' then p.contact_days_normal when 'high' then p.contact_days_high when 'urgent' then p.contact_days_urgent end, 0)
   from o_program p where p.agency_id = ${e}.agency_id and p.id = ${e}.program_id)), ${NEXT_CONTACT_DAYS})::int`;
-/** When a person last spoke with or saw the member: proven by a signed note or an attempt that reached them, or the day a prior system gave. */
+/** When a person last spoke with or saw the member: proven by a signed note, an attempt that reached them or a call from them that was answered, or the day a prior system gave. */
 const lastSql = (e: string): string => `greatest(${provenContactSql(e)}, ${e}.prior_contact_on)`;
 /** The next contact: a day that a person chose and that still lies after the last contact, else the program's number of days after it. Nobody is due for a contact on a closed case; reopened, it has its date again. */
 const nextSql = (e: string): string => `case when ${e}.stage = 'closed' or exists (select 1 from o_member gone where gone.id = ${e}.member_id and gone.agency_id = ${e}.agency_id and gone.date_of_death is not null) then null when ${e}.next_contact_set > coalesce(${lastSql(e)}, '-infinity'::date) then ${e}.next_contact_set else ${lastSql(e)} + ${contactDaysSql(e)} end`;
