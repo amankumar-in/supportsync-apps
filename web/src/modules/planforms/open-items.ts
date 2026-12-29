@@ -40,5 +40,5 @@ export function gapsOf(v: PlanFormView): Gap[] {
 export const requiredOf = (v: PlanFormView, covered: ReadonlySet<string>): Gap[] => v.todo.filter((t: Todo) => t.kind !== 'conflict' && !covered.has(t.control) && (v.identity.ok || t.message !== v.identity.why)).map((t) => ({ key: `todo:${t.control}`, title: clean(t.label), why: t.message, fix: t.fix, control: t.control, page: t.page, of: [t.control] }));
 
 /** One line of the list for something open: what it is called, how it stands, what is known, and where it is done. */
-export interface OpenLine { key: string; title: string; state: 'Missing' | 'To confirm' | 'To answer'; /** Another word for it, where something is there and nobody checked it. */ word?: string; said?: string | null; control: string; page: number; of: string[]; fix?: Fix }
-export const asLine = (g: Gap): OpenLine => ({ key: g.key, title: g.title, state: 'Missing', ...(g.key === 'gap:representative' && g.why ? { word: 'Not checked' } : {}), said: g.why, control: g.control, page: g.page, of: g.of, fix: g.fix });
+export interface OpenLine { key: string; title: string; state: 'Missing' | 'To confirm' | 'To answer'; said?: string | null; control: string; page: number; of: string[]; fix?: Fix }
+export const asLine = (g: Gap): OpenLine => ({ key: g.key, title: g.title, state: 'Missing', said: g.why, control: g.control, page: g.page, of: g.of, fix: g.fix });

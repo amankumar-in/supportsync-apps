@@ -37,11 +37,12 @@ input.pf-input { white-space: nowrap; }
 .pf-part h3 { margin: 0; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
 .pf-part > header > span { white-space: nowrap; }
 .pf-part > header > span, .pf-from { margin: 0; color: var(--ant-color-text-secondary); }
-/* What is still open is a row like the others: its name is dark, its mark stands where the value will be, and the word at the end leads on. */
+/* What is still open is a row like the others: its mark stands where the value will be, and the word at the end leads on. */
 .pf-row > .pf-entry { grid-column: 2 / -1; }
-.pf-row.is-open > .pf-label { font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
-.pf-row.is-open > .pf-value { grid-column: 2 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); }
+.pf-row.is-open > .pf-value { grid-column: 2 / -1; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-16); }
 .pf-row.is-open > .pf-value > div { min-width: 0; }
+.pf-row.is-open > .pf-reason { grid-column: 2 / -1; color: var(--ant-color-text-secondary); }
+.pf-row.is-open .ant-btn { padding-inline-end: 0; } /* own: the word ends at the edge of the row, like the pencil */
 .pf-row.is-open small { margin-top: var(--ss-4); font-size: var(--ss-text-small); }
 .pf-from { padding-top: var(--ss-12); font-size: var(--ss-text-small); }
 .pf-from + .pf-row { border-top: 0; }
@@ -56,7 +57,8 @@ input.pf-input { white-space: nowrap; }
 .pf-row { display: grid; grid-template-columns: var(--ss-cols-two-three-sign); gap: var(--ss-4) var(--ss-16); align-items: start; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
 .pf-row > .ant-checkbox-wrapper { grid-column: 1 / -1; }
 .pf-row:not(.is-read) > label { padding-top: var(--ss-4); }
-.pf-row.is-read > :is(label, .pf-label) { color: var(--ant-color-text-secondary); }
+.pf-row > .pf-label, .pf-row.is-read > label { color: var(--ant-color-text-secondary); }
+.pf-row > .pf-change { justify-content: flex-end; padding-inline-end: 0; }
 .pf-change { margin-block: calc(-1 * var(--ss-4)); color: var(--ant-color-text-secondary); }
 .pf-entry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); min-width: 0; }
 .pf-row:has(> .pf-entry > .ant-checkbox-wrapper) > .pf-entry { grid-column: 1 / -1; }
@@ -112,8 +114,10 @@ input.pf-input { white-space: nowrap; }
   .pf-none { grid-template-columns: var(--ss-cols-one); gap: 0; }
   .pf-none > .pf-names { font-size: var(--ss-text-small); }
   /* Name and value side by side, so that a part is read in a few lines. */
-  .pf-row:is(.is-read, .is-open) { grid-template-columns: var(--ss-cols-halves-sign); gap: 0 var(--ss-12); align-items: center; min-height: var(--ss-touch); }
-  .pf-row.is-read > .pf-change { min-width: var(--ss-touch); min-height: var(--ss-touch); } /* own: a sign for a thumb */
+  .pf-row:is(.is-read, .is-open) { grid-template-columns: var(--ss-cols-halves-sign); gap: 0 var(--ss-12); min-height: var(--ss-touch); padding: 0; }
+  .pf-row.is-read > :is(label, .pf-label, .pf-value), .pf-row.is-open > .pf-label, .pf-row.is-open > .pf-value > div { padding-block: var(--ss-12); }
+  .pf-row.is-open > .pf-reason { grid-column: 1 / -1; margin: 0; padding-bottom: var(--ss-12); }
+  .pf-row.is-read > .pf-change { min-width: var(--ss-touch); min-height: var(--ss-touch); margin-block: 0; } /* own: a sign for a thumb */
   .pf-row.is-open .ant-btn { min-height: var(--ss-touch); } /* own: a word for a thumb */
   .pf-row.is-open > .pf-value { flex-wrap: wrap; gap: 0 var(--ss-8); }
   .pf-row:not(.is-read) > label { grid-column: 1 / -1; }
@@ -144,32 +148,26 @@ input.pf-input { white-space: nowrap; }
 .pf-left-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-inline-start: calc(-1 * var(--ss-8)); }
 .pf-left-state { display: inline-flex; align-items: center; gap: var(--ss-4); padding: var(--ss-8); color: var(--ss-good); font-weight: var(--ss-weight-medium); }
 .pf-left-all { padding-top: var(--ss-12); }
-.pf-left-boxes { grid-column: 1 / -1; display: grid; gap: var(--ss-16); }
 .pf-left-checks { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-12) var(--ss-24); }
 .pf-left-checks .ant-checkbox-wrapper { align-items: flex-start; }
 .pf-left-checks .ant-checkbox { align-self: flex-start; margin-top: var(--ss-2); }
 .pf-left-checks.is-one { grid-template-columns: var(--ss-cols-one); }
 .pf-left-checks small { display: block; color: var(--ant-color-text-secondary); }
-.pf-left-lines.is-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-32); }
 .pf-left-lines > div { display: grid; grid-template-columns: var(--ss-cols-text-end); align-items: center; gap: var(--ss-8) var(--ss-24); min-height: var(--ss-touch); padding: var(--ss-4) 0; }
 .pf-left-lines > div + div { border-top: 1px solid var(--ss-line); }
-.pf-left-lines.is-two > div:nth-child(2) { border-top: 0; }
 .pf-left-lines > div > div { display: flex; gap: var(--ss-24); }
 .pf-left-lines.is-table > div { grid-auto-flow: row; min-height: var(--ss-32); }
 .pf-left-lines.is-table > div > div { gap: var(--ss-8); }
 .pf-left-lines.is-table > div > div > * { width: var(--ss-touch); justify-content: center; text-align: center; }
 .pf-left-lines.is-table > .is-head { min-height: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .pf-left-lines.is-table > .is-head + div:not(.is-head) { border-top: 1px solid var(--ss-line); }
-:root:root:root:root:root .pf-left-do .pf-later.pf-later { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
+:root:root:root:root:root .pf-left-do .pf-later.pf-later { text-decoration: underline; text-underline-offset: var(--ss-4); color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
 .pf-finish section { scroll-margin-top: 88px; } /* own: the kept line on top */
 .pf-box.is-offered { border: 1px dashed var(--ss-ink); }
 @media (max-width: 600px) {
   .pf-left-checks { grid-template-columns: var(--ss-cols-one); }
   .pf-left-checks .ant-checkbox-wrapper { padding-block: var(--ss-8); } /* own: each answer is a line of its own for a thumb */
   .pf-left-checks { gap: 0; }
-  .pf-left-lines.is-two { grid-template-columns: var(--ss-cols-one); }
-  .pf-left-lines.is-two > div:nth-child(2) { border-top: 1px solid var(--ss-line); }
-  .pf-left-lines.is-table > .is-head + .is-head { display: none; }
   .pf-left-lines.is-table > div { min-height: var(--ss-touch); }
   .pf-left { grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
   .pf-left-words { grid-template-columns: var(--ss-cols-text-end); align-items: start; gap: var(--ss-16); }
