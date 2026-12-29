@@ -192,3 +192,7 @@
   .al-do { width: 100%; }
 }
 .mc-bar .mc-allergy { white-space: nowrap; }
+/* A line about a person that holds nothing on this screen takes no room between the title and its buttons. */
+.pp-about:has(> .pg-who:empty:only-child) { display: none; }
+/* The bar that stays while scrolling covers what passes above it with the color of the ground, so that no strip of another gray shows. */
+.ss-page.is-paper .rs-bar::before { background: var(--ss-canvas); }

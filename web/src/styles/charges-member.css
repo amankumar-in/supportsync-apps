@@ -9,6 +9,10 @@
 .ch-problem > div { flex: 1 1 var(--ss-w-260); }
 .ch .ch-problem p, .ch .ch-nothing p { margin-top: var(--ss-4); color: var(--ant-color-text-secondary); }
 .ch-problem > b { font-size: var(--ss-text-section); }
+.ch .ch-problem ul { display: grid; gap: var(--ss-8); margin-top: var(--ss-8); }
+.ch-problem li { display: grid; }
+.ch-problem li b { font-weight: var(--ss-weight-medium); }
+.ch-problem li span { color: var(--ant-color-text-secondary); }
 
 .ch .ch-sum h2 { font-size: var(--ss-text-lead); font-weight: var(--ss-weight-title); }
 .ch-sum h2 b { margin-inline-end: var(--ss-4); font-size: var(--ss-text-hero); line-height: 1.1; }
@@ -16,7 +20,9 @@
 .ch-bar progress { flex: 1 1 0; min-width: var(--ss-8); height: var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-edge); appearance: none; overflow: hidden; }
 .ch-bar progress::-webkit-progress-bar, .ch-bar progress::-webkit-progress-value { background: transparent; }
 .ch-bar progress.is-paid { background: var(--ss-good); }
-.ch-bar progress.is-lost { background: var(--ss-warn); }
+.ch-bar progress.is-not_paid { background: var(--ss-warn); }
+.ch-bar progress:is(.is-adjusted, .is-written_off) { background: var(--ss-info); }
+.ch-bar progress.is-member { background: var(--ss-coral); }
 .ch-bar .w-2 { flex-grow: 2; } .ch-bar .w-3 { flex-grow: 3; } .ch-bar .w-4 { flex-grow: 4; } .ch-bar .w-5 { flex-grow: 5; } .ch-bar .w-6 { flex-grow: 6; } .ch-bar .w-7 { flex-grow: 7; } .ch-bar .w-8 { flex-grow: 8; } .ch-bar .w-9 { flex-grow: 9; } .ch-bar .w-10 { flex-grow: 10; }
 .ch-bar .w-1 { flex-grow: 1; } .ch-bar .w-11 { flex-grow: 11; } .ch-bar .w-12 { flex-grow: 12; } .ch-bar .w-13 { flex-grow: 13; } .ch-bar .w-14 { flex-grow: 14; } .ch-bar .w-15 { flex-grow: 15; } .ch-bar .w-16 { flex-grow: 16; } .ch-bar .w-17 { flex-grow: 17; } .ch-bar .w-18 { flex-grow: 18; } .ch-bar .w-19 { flex-grow: 19; } .ch-bar .w-20 { flex-grow: 20; }
 .ch .ch-sum ul { display: flex; flex-wrap: wrap; gap: var(--ss-12) var(--ss-48); }
@@ -24,7 +30,9 @@
 .ch-sum li span { display: flex; align-items: center; gap: var(--ss-8); color: var(--ant-color-text-secondary); }
 .ch-sum li span::before { content: ''; width: var(--ss-12); height: var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-edge); }
 .ch-sum li.is-paid span::before { background: var(--ss-good); }
-.ch-sum li.is-lost span::before { background: var(--ss-warn); }
+.ch-sum li.is-not_paid span::before { background: var(--ss-warn); }
+.ch-sum li:is(.is-adjusted, .is-written_off) span::before { background: var(--ss-info); }
+.ch-sum li.is-member span::before { background: var(--ss-coral); }
 .ch-sum li b { font-size: var(--ss-text-section); }
 .ch .ch-sum .ch-held { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-12); margin-top: var(--ss-16); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
 .ch-held span { color: var(--ss-warn); font-weight: var(--ss-weight-medium); }
@@ -80,6 +88,7 @@
   .ch-nothing { order: 1; }
   .ch-problem > :is(a, button), .ch-problem > a > .ant-btn { width: 100%; }
   .ch-problem > div { flex-basis: 100%; }
+  .ch-sum h2 span { display: block; }
   .ch-list li > a { grid-template-columns: var(--ss-cols-max-text-max); gap: 0 var(--ss-4); padding-block: var(--ss-8); }
   .ch-list .ch-what { grid-area: 1 / 1 / 2 / 3; }
   .ch-list .ch-amount { grid-area: 1 / 3; }

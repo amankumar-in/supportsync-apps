@@ -2725,3 +2725,29 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 :root:root:root:root .rm .ant-btn.ant-btn-icon-only, :root:root:root .plc.is-one .plc-page .or-place .pg-panel .ant-btn-icon-only { border-color: transparent; background: none; box-shadow: none; }
 /* A link button that begins where the words above it begin. */
 .am .am-used > .ant-btn-link, .am .am-forms > .ant-btn-link, .ch-why .ant-btn-link { padding-inline: 0; }
+
+/* Somebody may be in danger: one solid red line across the whole width, so that it is never taken for a part of the page, or of the member whose page is open. */
+:root .ss-notices .ant-notification-notice.ss-danger { flex-wrap: nowrap; justify-content: flex-start; margin: 0 !important; padding: var(--ss-8) var(--ss-44) var(--ss-8) var(--ss-pad); border: 0; border-radius: 0; background: var(--ss-bad); }
+:root .ss-notices .ant-notification-notice.ss-danger .ant-notification-notice-wrapper { flex: 1 1 0; min-width: 0; }
+:root .ss-notices .ant-notification-notice.ss-danger .ant-notification-notice-section { flex: 1 1 0; }
+:root .ss-notices .ss-danger :is(.ant-notification-notice-title, .ant-notification-notice-description, .ant-notification-notice-icon, .ant-notification-notice-close) { color: var(--ant-color-text-light-solid); }
+:root .ss-notices .ss-danger .ant-notification-notice-title { font-weight: var(--ss-weight-medium); font-size: var(--ss-text-body); }
+:root .ss-notices .ss-danger .ant-notification-notice-title b { font-weight: var(--ss-weight-bold); }
+:root .ss-notices .ss-danger .ant-notification-notice-description { flex: 1 1 100%; font-size: var(--ss-text-small); }
+:root .ss-notices .ss-danger .ant-notification-notice-actions .ant-btn { height: var(--ss-touch); padding-inline: var(--ss-16); border: 0; background: var(--ss-surface-raised); color: var(--ss-bad); font-weight: var(--ss-weight-bold); }
+.ss-notices:has(.ss-danger) { padding-inline: 0; }
+/* On a phone it stands at the very top, over the top bar. */
+@media (max-width: 600px) { .fr-body:has(.ss-notices-place .ss-danger) > .ss-notices-place { order: -1; top: 0; } }
+@media (max-width: 600px) { .fr-body:has(.ss-notices-place .ss-danger) > .fr-top { top: var(--ss-notices, 0px); } }
+:root .ss-notices .ss-danger .ant-notification-notice-close { inset: 0 var(--ss-8) 0 auto; margin: auto; }
+.ss-notices:has(.ss-danger) { padding-bottom: var(--ss-8); background: var(--ss-canvas); }
+@media (max-width: 600px) {
+  :root .ss-notices .ant-notification-notice.ss-danger { gap: var(--ss-4) var(--ss-8); padding-inline-start: var(--ss-12); }
+  :root .ss-notices .ss-danger .ant-notification-notice-title { font-size: var(--ss-text-small); }
+  :root .ss-notices .ss-danger .ant-notification-notice-actions .ant-btn { padding-inline: var(--ss-12); }
+}
+
+/* While somebody may be in danger that card is the loudest thing on Home: a red edge, the call in red, and no other solid button. */
+:root:root .hm-page > .pg-notice.is-bad { border: var(--ss-2) solid var(--ss-bad); }
+:root:root .hm-page > .pg-notice.is-bad .ant-btn-primary { border-color: transparent; background: var(--ss-bad); color: var(--ant-color-text-light-solid); }
+:root:root .hm-page:has(> .pg-notice.is-bad) :is(.pg-columns, .hm-hero) .ant-btn-primary { border-color: transparent; background: var(--ss-selected); color: var(--ss-ink); box-shadow: none; }

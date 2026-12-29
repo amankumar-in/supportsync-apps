@@ -5,9 +5,11 @@ import { App, Button, ConfigProvider, Dropdown, Space } from 'antd';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../lib/api';
+import { agencyToday, dayIn, formatClock, formatDateTime } from '../lib/format';
 import { hideName, usePrivacy } from '../lib/privacy';
 import { useShownHere } from '../lib/said-here';
 import { closeAsked } from '../ui/antd';
+import { Icon } from '../ui/Icon';
 import { whole } from '../ui/whole';
 import { act } from '../modules/cards/data';
 import { useMyCrises } from '../modules/crisis/CrisisMark';
@@ -56,12 +58,16 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     // Two tasks about one person name that person once. People are told apart by who they are, never by their words: two with one name, or with the same initials, stay two.
     const found = tasks.map((id) => crises?.find((c) => c.task_id === id)); const people = [...new Map(found.flatMap((c) => (c ? [[c.person ?? c.task_id, c] as const] : []))).values()];
     const names = people.flatMap((c) => (c.who ? [privacy ? hideName(c.who, c.first_name, c.last_name) : c.who] : [])); const known = found.every(Boolean) && names.length === people.length;
-    const title = names.length && known ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const key = `${open.map((n) => n.id).join()}|${title}`;
+    const whom = names.length && known ? (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]) : null;
+    // What kind, how it came, since when and whether anybody is on it, as far as this person may know it.
+    const one = tasks.length === 1 ? found[0] : undefined; const since = one ? (dayIn(one.since) === agencyToday() ? formatClock(one.since) : formatDateTime(one.since)) : '';
+    const told = one ? [one.mark, `since ${since}`, one.on_it ? `${one.on_it} is on it` : 'nobody is on it yet'].filter(Boolean).join(' · ') : tasks.length > 1 ? 'Open your urgent tasks to see how to reach them.' : open[0]?.body;
+    const title = whom ? <><b>{whom}</b> may be in danger</> : <b>{open[0]?.title}</b>; const key = `${open.map((n) => n.id).join()}|${whom ?? open[0]?.title}|${told}`;
     if (!open.length) notification.destroy(DANGER);
     else if (danger.current !== key) {
       const read = () => { notification.destroy(DANGER); readAll(open.map((n) => n.id)); }; const link = tasks.length > 1 ? '/tasks' : open[0]!.link;
       notification.open({
-        key: DANGER, type: 'error', title, description: tasks.length > 1 ? 'Open your urgent tasks to see how to reach them.' : open[0]!.body, duration: 0, onClose: read,
+        key: DANGER, type: 'error', className: 'ss-danger', icon: <Icon name="warning" />, title, description: told, duration: 0, onClose: read,
         actions: link && <Button size="small" onClick={() => { read(); navigate(link); }}>Open</Button>,
       });
     }
