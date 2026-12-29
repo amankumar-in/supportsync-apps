@@ -49,6 +49,6 @@ export function Limits({ limits }: { limits: ConsentPanel['limits'] }) {
 /** The member asked: whoever hears it writes it down, and the privacy officer answers. */
 export function NewLimit({ memberId, memberName, onClose }: { memberId: string; memberName: string; onClose: () => void }) {
   const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const client = useQueryClient();
-  return <RecordForm object="records_request" open title="Record a request to limit sharing" ok="Save" defaults={{ member_id: memberId, kind: 'limit', requester: 'member', received_on: agencyToday() }} defaultLabels={{ member_id: memberName }} onClose={onClose}
+  return <RecordForm object="records_request" open title="Record a request to limit sharing" ok="Save" notice="Choose who not to share with, or write under Request details what the person said." defaults={{ member_id: memberId, kind: 'limit', requester: 'member', received_on: agencyToday() }} defaultLabels={{ member_id: memberName }} onClose={onClose}
     onSaved={(saved) => { void client.invalidateQueries({ queryKey: ['clinical'] }); if (can('records_request.view')) navigate(caseOf(saved.id)); else { onClose(); void message.success('Recorded. The privacy officer will answer it.'); } }} />;
 }
