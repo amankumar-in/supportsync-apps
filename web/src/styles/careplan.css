@@ -284,3 +284,9 @@
 /* The phone has no floating assistant button on this page (it would cover Back and Continue): it stands on the title's line. */
 .iv-top:has(.pl-ask-top) > button:not(.pl-ask-top) { width: calc(100% - var(--ss-48)); }
 .iv-top .pl-ask-top { position: absolute; top: var(--ss-8); right: var(--ss-12); width: var(--ss-40); justify-content: center; }
+/* A phone: the plan itself begins on the first screen, so what stands above it says the act and no more. */
+@media (max-width: 600px) {
+  .pl-wide, .pl-read .pl-next > .pg-block > header { display: none; }
+  .pl-read .pl-now.pl-more-box, .pl-read .pl-bar { padding: var(--ss-12) var(--ss-16); }
+  .pl-read .pl-bar { margin-bottom: 0; }
+}
