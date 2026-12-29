@@ -172,6 +172,8 @@ button.cpw-day { cursor: pointer; }
   :root:root:root:has(.cpw) .fr-tools::before { content: none; } /* own: the bar is gone here, and its ground would widen the page */
   .pl.is-steps { display: flex; flex: 1; flex-direction: column; }
   .cpw.iv { flex: 1; }
+  /* The one column takes the whole width, also when what is in it is narrow (a suggestion being changed). */
+  .cpw.iv > .iv-main { align-self: stretch; width: 100%; min-width: 0; }
   .cpw-top { position: sticky; top: var(--ss-notices, 0px); z-index: var(--ss-layer-6); padding-block: var(--ss-12) var(--ss-8); background: var(--ss-surface); }
   .cpw.is-suggested .cpw-card, .cpw.is-suggested .cpw-write { display: flex; flex: 1; flex-direction: column; }
   .cpw.is-suggested .cpw-decide { margin-top: auto; }

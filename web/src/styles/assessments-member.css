@@ -112,6 +112,9 @@ a.as-words:hover { color: var(--ss-ink); }
 .as-open dd { color: var(--ant-color-text-secondary); }
 .as-more > summary { cursor: pointer; font-weight: var(--ss-weight-strong); }
 
+/* On a computer the search field keeps clear of the headings under it. */
+@media (min-width: 601px) { .as-answers > header { padding-bottom: var(--ss-8); } }
+
 @media (max-width: 600px) {
   .as-three { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
   .as-answers > header { margin-bottom: 0; }
