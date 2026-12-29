@@ -129,6 +129,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
 .cd-tile-body { flex: 1 1 100%; min-width: 0; }
 .cd-tile-words { flex: 1 1 auto; display: grid; gap: var(--ss-4); min-width: 0; }
 .cd-tile-words > b { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
+.cd-flag { padding: 0 var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-warn-bg); color: var(--ant-color-warning-text); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-strong); }
 .cd-tile-words > b > a { display: inline-flex; align-items: center; gap: var(--ss-8); color: var(--ss-ink); }
 .cd-tile-words > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.4; overflow-wrap: anywhere; }
 .cd-tile-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); margin-inline-start: auto; }
