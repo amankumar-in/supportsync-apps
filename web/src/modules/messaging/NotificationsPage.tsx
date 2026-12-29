@@ -2,6 +2,8 @@
 // and archive, and their choices of how to hear about each kind of event.
 // The list follows the inboxes of work apps (four states as tabs, the kinds behind one word, the days as
 // headings, clearing as quiet words at the end of the line): what is new is seen first.
+import { noticeTitle } from '../../lib/ai-notice';
+import { usePrivacy } from '../../lib/privacy';
 import { Stopped } from '../../platform/Stopped';
 import { BellOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,7 +28,7 @@ import { useSize } from '../../ui/size';
 import { Head, Nothing, Notice as Warnings, Page } from '../../ui/Page';
 import '../../styles/messaging.css';
 
-interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean; /** An alarm that the care team has closed. */ over?: boolean; severity: string | null; rule: { id: string; label: string }; /** Older ones about the same record. */ more?: Array<{ id: string; title: string; created_at: string; read_at: string | null }> }
+interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean; /** An alarm that the care team has closed. */ over?: boolean; member?: string; severity: string | null; rule: { id: string; label: string }; /** Older ones about the same record. */ more?: Array<{ id: string; title: string; created_at: string; read_at: string | null }> }
 const idsOf = (n: Notice) => [n.id, ...(n.more ?? []).map((m) => m.id)];
 interface Prefs {
   events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'daily' | 'weekly'; text: 'off' | 'instant' | 'hourly' | 'daily'; push: boolean }>; text: { connected: boolean; phone: string | null; waiting: boolean }; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
@@ -59,6 +61,7 @@ function Centre() {
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
   const phone = useSize() === 'phone'; const crises = useMyCrises().data?.crises;
+  const [privacy] = usePrivacy();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-centre', filter, from, page], queryFn: () => api<{ items: Notice[]; people: Array<{ id: string; name: string }>; total: number; unread: number }>(`/api/messaging/notifications?filter=${filter}&page=${page}${from ? `&from=${encodeURIComponent(from)}` : ''}`), refetchInterval: 30_000 });
   const update = async (body: Record<string, unknown>, done?: string) => {
     try { await api('/api/messaging/notifications/update', { json: body }); if (done) message.success(done); setSelected([]); await refetch(); void client.invalidateQueries({ queryKey: ['notifications'] }); }
@@ -136,7 +139,7 @@ function Centre() {
             <span className="notice-sign" aria-hidden><Icon name={signOf(n)} size={20} /></span>
             <Checkbox className="notice-pick" checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
             <div className="notice-words l-min0 l-any">
-              <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{n.over ? 'Somebody may have been in danger' : n.title}</button>
+              <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{n.over ? 'Somebody may have been in danger' : noticeTitle(n, privacy)}</button>
               {n.over ? <p>The care team has closed this alarm.</p> : said(n) && <p>{said(n)}</p>}
               {!n.over && (n.more?.length ?? 0) > 0 && <details className="notice-more l-quiet l-small"><summary>{n.more!.length} earlier about the same record</summary><ul>{n.more!.map((m) => <li key={m.id}>{m.title}, {fromNow(m.created_at)}</li>)}</ul></details>}
               {replying === n.id && (

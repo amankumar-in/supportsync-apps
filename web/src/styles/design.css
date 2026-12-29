@@ -92,6 +92,9 @@
   --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.55); --ss-shadow-card: none;
   --ss-float: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 6px 22px rgba(0, 0, 0, 0.5); --ss-float-small: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 2px 8px rgba(0, 0, 0, 0.5);
 }
+/* The ground of a filled field or tile. In the dark a card is the sunken gray itself, so a field on it takes the gray above. */
+:root { --ss-field: var(--ss-surface-sunken); }
+:root[data-theme='dark'] { --ss-field: var(--ss-selected); }
 /* Phone: the page itself is the ground, a shade off white so that what floats on it reads as white; the bar floats 16px above the edge. */
 @media (max-width: 600px) {
   :root[data-finish='soft'] { --ss-text-lead: 16px; --ss-line-lead: 23px; --ss-surface: #fcfcfc; --ss-pad: 20px; --ss-bar: 56px; --ss-bottom: calc(var(--ss-bar-float) + 28px + env(safe-area-inset-bottom, 0px)); }
@@ -1846,13 +1849,13 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 :root[data-finish='soft'] .ss-stack tbody > tr.ant-table-row .ls-who > .ss-face { position: absolute; inset-inline-start: calc((var(--ss-face) + var(--ss-12)) * -1); top: 2px; width: var(--ss-face); height: var(--ss-face); font-size: var(--ss-text-small); }
 
 /* A field to search in, and the box to write in on a record's activity, are filled and have no edge until you are in them. */
-:root[data-finish='soft'] :is(.ant-input-search .ant-input-affix-wrapper, .ant-input-affix-wrapper:has(> .ant-input-prefix), .ss-activity-composer :is(.ant-input, .ant-input-affix-wrapper), .at-open):not(:focus, :focus-within, .ant-input-status-error, .fr-search *) { border-color: transparent; background: var(--ss-surface-sunken); box-shadow: none; }
+:root[data-finish='soft'] :is(.ant-input-search .ant-input-affix-wrapper, .ant-input-affix-wrapper:has(> .ant-input-prefix), .ss-activity-composer :is(.ant-input, .ant-input-affix-wrapper), .at-open):not(:focus, :focus-within, .ant-input-status-error, .fr-search *) { border-color: transparent; background: var(--ss-field); box-shadow: none; }
 :root[data-finish='soft'] .at-open { border-radius: var(--ss-radius-pill); }
 :root[data-finish='soft'] :is(.ant-input-search .ant-input-affix-wrapper, .ant-input-affix-wrapper:has(> .ant-input-prefix)) { border-radius: var(--ss-radius-pill); }
 /* A search field with a button of its own looks like every other one: the sign stands inside, at the start, in the same fill. */
 :root[data-finish='soft'] .ant-input-search.ant-space-compact:has(> .ant-input-search-btn.ant-btn-icon-only) > .ant-input-affix-wrapper { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start-width: 0; border-inline-end-width: var(--ant-line-width); padding-inline-start: var(--ss-4); }
 :root[data-finish='soft'] .ant-input-search.ant-space-compact > .ant-input-search-btn.ant-btn-icon-only { order: -1; border-radius: var(--ss-radius-pill) 0 0 var(--ss-radius-pill); border-inline-start-width: var(--ant-line-width); border-inline-end-width: 0; color: var(--ant-color-text-secondary); }
-:root[data-finish='soft'] .ant-input-search.ant-space-compact:not(:focus-within) > .ant-input-search-btn.ant-btn-icon-only { background: var(--ss-surface-sunken); border-color: transparent; }
+:root[data-finish='soft'] .ant-input-search.ant-space-compact:not(:focus-within) > .ant-input-search-btn.ant-btn-icon-only { background: var(--ss-field); border-color: transparent; }
 
 /* A status says its state with the mark alone: an icon of its own beside the mark would say it twice. */
 :root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)) > .anticon { display: none; }
@@ -2548,18 +2551,20 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss
   .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) { flex: none; width: var(--ss-touch); padding-inline: 0; } .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* ===== The AI is working (platform/AiWorking) ===== */
-:root { --ss-ai-glow: color-mix(in srgb, var(--ss-coral) 45%, var(--ss-warn)); --ss-ai-turn: 2.4s; --ss-ai-sweep: 1.5s; }
+:root { --ss-ai-coral: #ff7a66; --ss-ai-peach: #ffab85; --ss-ai-amber: #ffc45e; --ss-ai-turn: 2.4s; --ss-ai-sweep: 1.5s;
+  --ss-ai-ring: conic-gradient(from var(--ss-ai-angle), var(--ss-ai-coral), var(--ss-ai-peach) 25%, var(--ss-ai-amber) 50%, var(--ss-ai-peach) 75%, var(--ss-ai-coral));
+  --ss-ai-faint: color-mix(in srgb, var(--ss-ai-peach) 24%, transparent); }
 @property --ss-ai-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes ss-ai-turn { to { --ss-ai-angle: 360deg; } }
 @keyframes ss-ai-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @keyframes ss-ai-breathe { 50% { opacity: 0.45; scale: 0.82; } }
-.ai-work { display: grid; gap: var(--ss-12); margin-block: var(--ss-8); padding: var(--ss-12) var(--ss-16) var(--ss-16); border: 2px solid transparent; border-radius: var(--ss-radius-panel); background: linear-gradient(var(--ss-coral-tint), var(--ss-coral-tint)) padding-box, conic-gradient(from var(--ss-ai-angle), var(--ss-coral), var(--ss-coral-soft) 25%, var(--ss-ai-glow) 50%, var(--ss-coral-soft) 75%, var(--ss-coral)) border-box; box-shadow: 0 0 var(--ss-24) color-mix(in srgb, var(--ss-coral) 22%, transparent); animation: ss-ai-turn var(--ss-ai-turn) linear infinite; } /* own: the glow of the AI at work, round its card */
+.ai-work { display: grid; gap: var(--ss-12); margin-block: var(--ss-8); padding: var(--ss-12) var(--ss-16) var(--ss-16); border: 2px solid transparent; border-radius: var(--ss-radius-panel); background: linear-gradient(color-mix(in srgb, var(--ss-ai-peach) 7%, var(--ss-surface-raised)), color-mix(in srgb, var(--ss-ai-peach) 7%, var(--ss-surface-raised))) padding-box, var(--ss-ai-ring) border-box; box-shadow: 0 0 var(--ss-24) color-mix(in srgb, var(--ss-ai-coral) 28%, transparent); animation: ss-ai-turn var(--ss-ai-turn) linear infinite; } /* own: the glow of the AI at work, round its card */
 .ai-work-head { display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-32); }
 .ai-work-head > .ss-icon { flex: none; animation: ss-ai-breathe var(--ss-ai-sweep) ease-in-out infinite; }
 .ai-work-words { flex: 1; min-width: 0; color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
 .ai-work-time { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
 .ai-work-lines { display: grid; gap: var(--ss-8); }
-.ai-work-lines > i { height: var(--ss-12); border-radius: var(--ss-radius-panel); background: linear-gradient(100deg, var(--ss-coral-soft) 25%, var(--ss-ai-glow) 42%, var(--ss-coral) 50%, var(--ss-ai-glow) 58%, var(--ss-coral-soft) 75%) 0 0 / 200% 100%; animation: ss-ai-sweep var(--ss-ai-sweep) linear infinite; }
+.ai-work-lines > i { height: var(--ss-12); border-radius: var(--ss-radius-panel); background: linear-gradient(100deg, transparent 20%, var(--ss-ai-amber) 38%, var(--ss-ai-coral) 50%, var(--ss-ai-peach) 62%, transparent 80%) 0 0 / 200% 100%, var(--ss-ai-faint); animation: ss-ai-sweep var(--ss-ai-sweep) linear infinite; }
 .ai-work-lines > i:nth-child(2) { width: 82%; animation-delay: 0.15s; }
 .ai-work-lines > i:nth-child(3) { width: 58%; animation-delay: 0.3s; }
 .ai-work-note { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
@@ -2567,6 +2572,10 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss
 li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .ai-work, .ai-work-head > .ss-icon, .ai-work-lines > i { animation: none !important; } }
 /* The sign that it is still writing somewhere else (shell/AiJobs): at the foot of the page, above the phone's menu. */
-.ai-going { position: fixed; inset: auto auto calc(var(--ss-bottom) + var(--ss-12)) var(--ss-16); z-index: var(--ss-layer-89); display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-16) var(--ss-8) var(--ss-8); border: 2px solid transparent; border-radius: var(--ss-radius-panel); background: linear-gradient(var(--ss-surface-raised), var(--ss-surface-raised)) padding-box, conic-gradient(from var(--ss-ai-angle), var(--ss-coral), var(--ss-coral-soft) 25%, var(--ss-ai-glow) 50%, var(--ss-coral-soft) 75%, var(--ss-coral)) border-box; box-shadow: var(--ss-shadow-lift); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); animation: ss-ai-turn var(--ss-ai-turn) linear infinite; }
+.ai-going { position: fixed; inset: auto auto calc(var(--ss-bottom) + var(--ss-12)) var(--ss-16); z-index: var(--ss-layer-89); display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-16) var(--ss-8) var(--ss-8); border: 2px solid transparent; border-radius: var(--ss-radius-panel); background: linear-gradient(var(--ss-surface-raised), var(--ss-surface-raised)) padding-box, var(--ss-ai-ring) border-box; box-shadow: var(--ss-shadow-lift); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); animation: ss-ai-turn var(--ss-ai-turn) linear infinite; }
+.ai-going.is-line { position: static; margin-block-end: var(--ss-4); padding: var(--ss-4); box-shadow: none; }
+.is-rail .ai-going.is-line { justify-content: center; }
+.is-rail .ai-going.is-line > span:not(.ai-going-ring) { display: none; }
+@media (min-width: 601px) and (max-width: 900px) { .ai-going.is-line { justify-content: center; } .ai-going.is-line > span:not(.ai-going-ring) { display: none; } }
 .ai-going-ring { display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); color: var(--ss-coral); }
 @media (prefers-reduced-motion: reduce) { .ai-going { animation: none !important; } }

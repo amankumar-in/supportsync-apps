@@ -357,7 +357,7 @@ defineAction({
   name: 'stop_plan_suggestions', title: 'Stop suggesting for a care plan', effect: 'change', permission: ['care_plan.edit'], description: 'Stops the suggestions that are being made for this person on a care plan. What has arrived stays.',
   input: z.object({ plan_id: z.uuid().describe('The care plan.') }),
   run: async (ctx, i) => {
-    for (const [place, run] of runs) if (place.startsWith(`${ctx.user.id}:${i.plan_id}:`)) { run.stop.abort(); runs.delete(place); dropJob(place); }
+    for (const [place, run] of runs) if (place.startsWith(`${ctx.user.id}:${i.plan_id}:`)) { run.stop.abort(); runs.delete(place); await dropJob(ctx.agency.id, place); }
     return { ok: true };
   },
 });

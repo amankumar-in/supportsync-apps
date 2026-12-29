@@ -37,7 +37,7 @@ import { PlanFinished } from './PlanFinished';
 import { PlanFoot } from './PlanFoot';
 import { PlanNext, PlanRest, short } from './PlanSide';
 import { PlanSteps, topicOf, topicsOf } from './PlanSteps';
-import { Making, SuggestButton, SuggestedPlan, useSuggestions, type SuggestField } from './suggest';
+import { SuggestButton, SuggestedPlan, useSuggestions, type SuggestField } from './suggest';
 import { AboutWrite, GoalWrite } from './PlanWrite';
 import { PlanRead } from './PlanRead';
 import { TopicArt } from '../interview/TopicArt';
@@ -155,7 +155,6 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   const when = plan.approved_at ? (narrow && active ? `locked ${formatDate(plan.approved_at)}` : `approved ${formatDate(plan.approved_at)}${active ? ', locked' : ''}`) : plan.start_date ? `starts ${formatDate(plan.start_date)}` : null;
   const state_ = <Status tone={PLAN_TONE[plan.status] ?? 'none'}>{standing}</Status>; const version = `Version ${plan.version}${when ? `, ${when}` : ''}`;
   const signsNext = active && may.sign && !view.review.overdue && !acts.soon && !proposals.accepted;
-  const state_ = <Status tone={PLAN_TONE[plan.status] ?? 'none'}>{standing}</Status>; const version = `Version ${plan.version}${when ? `, ${when}` : ''}`;
   const foot = (only?: 'team' | 'finish') => <ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot only={only} view={view} run={run} asked={/* Offered once: by the next step when that is what it says. */ signsNext ? { ...acts.signature, mayAsk: false } : acts.signature} onAsk={() => acts.open('ask-signature')} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => acts.open('record-signature')} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>;
   const next = <PlanNext act={(sendBack || main) && <>{sendBack}{main}</>} signs={signsNext} waitsFor={reads ? personName(plan.submitted_by ?? plan.author_id) : null} view={view} blockers={blockers} soon={acts.soon} asks={proposals.asks} onGoal={(goal) => setGoalEdit({ goal })} />;
   const rest = <><OwnFields object="care_plan" record={plan as unknown as RecordRow} onSave={edit ? async (patch) => { if (!(await run(() => api(`/api/o/care_plan/${plan.id}`, { method: 'PATCH', json: patch }), 'Fields saved'))) throw new Error('Not saved'); } : undefined} /><PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => acts.open('compare')} onRecord={acts.progress} onSend={() => acts.open('summary')} /></>;
@@ -191,7 +190,6 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
             opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{g.member_words}</blockquote></div>)}
             submit={<Button size="large" type="primary" disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button>}>
             <div className="l-flex l-mid l-between l-wrap l-g8">{/* A phone says “Goal 1” over the steps already: there it is only read out. */}<h2 className={narrow && topic.startsWith('goal:') ? 'ss-sr-only' : undefined}>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
-            {topic.startsWith('goal:') && <Making place={{ goal_id: topic.slice(5) }} />}
             {topic.startsWith('goal:') ? (() => { const goal = view.goals.find((g) => `goal:${g.id}` === topic)!; return <GoalWrite key={goal.id} goal={goal} words={words} fresh={fresh} />; })()
               : topic === 'about' ? <AboutWrite words={words} />
               : topic === 'suggested' ? <SuggestedPlan open={blockers.flatMap((b) => /^For each area,.*?: (.+?)\.?$/s.exec(b)?.[1]?.split(', ') ?? [])} />

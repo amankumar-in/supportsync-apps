@@ -51,6 +51,7 @@ import { useSnippets } from '../platform/snippets';
 import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, listed, locate, permissionOfPage, phoneAreas, frontAreas, settingsFor, standing } from './nav';
 import { useMarked } from '../lib/way-back';
 import { cameFrom, stoodIn } from '../lib/trail';
+import { AiGoing } from './AiJobs';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
 import { later, loadPage, loadParts } from '../lib/ahead';
@@ -237,6 +238,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       foot={(onGo) => (
         <>
           <ul className="fr-areas">
+            <li><AiGoing line onGo={onGo} /></li>
             <li><HelpButton line /></li>
             {admin && where.kind !== 'admin' && <li><Link to="/admin" className="fr-area" title="Admin" onClick={onGo}><Icon name="admin" size={20} /><span>Admin</span></Link></li>}
           </ul>

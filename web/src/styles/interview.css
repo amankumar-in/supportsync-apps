@@ -251,7 +251,7 @@
   .iv-foot { padding-bottom: calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); background: var(--iv-ground, var(--ss-surface)); border-top: 1px solid var(--ss-line); }
   .iv-foot { margin-inline: calc(var(--ss-16) * -1); padding-inline: var(--ss-16); }
   .iv-foot .ant-btn { min-width: 0; }
-  .iv-foot .ant-btn-primary { flex: 1; max-width: 16em; }
+  .iv-foot .ant-btn-primary { flex: 1 0 auto; max-width: 16em; padding-inline: var(--ss-24); } /* own: the step button keeps its words and room beside them */
   .iv-pause { flex-wrap: wrap; }
   .iv-pause p { flex-basis: calc(100% - var(--ss-40)); }
   .iv-sheet { display: grid; gap: var(--ss-24); }

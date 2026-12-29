@@ -280,7 +280,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
                 })}
                 {chat.links.length > 0 && <section className="as-step" aria-label="Private links"><h4>Private link</h4><Given items={chat.links} /></section>}
                 {chat.live && <Words text={chat.live} />}
-                {chat.busy && !chat.live && !(chat.working && blocks.length && 'steps' in blocks.at(-1)!) && <Steps items={[]} working={chat.working ?? 'Working'} />}
+                {chat.busy && !chat.live && !(chat.working && blocks.length && 'steps' in blocks.at(-1)!) && <Steps items={[]} working={chat.working ?? 'Thinking about your question'} />}
               </div>
             )}
             <div ref={end} />

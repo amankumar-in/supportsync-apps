@@ -12,7 +12,7 @@ import { useToday } from '../api';
 import { saveRow, type ActionRow, type GoalRow, type PlanRow } from './data';
 import { fromPlain, keyOf } from './plan-doc';
 import { GoalMore, useTools } from './Slots';
-import { SuggestButton, Waiting, type SuggestField } from './suggest';
+import { Making, SuggestButton, useWriting, Waiting, type SuggestField } from './suggest';
 import type { useWords } from './useWords';
 
 type Words = ReturnType<typeof useWords>;
@@ -28,9 +28,15 @@ function Text({ words, at, value, label, rows = 1, hint, disabled }: { words: Wo
 /** A field with its name, the button that asks the AI for it, and what waits for it. */
 function Ask({ label, goal, field, children }: { label: string; goal?: GoalRow; field?: SuggestField; children: ReactNode }) {
   const t = useTools(); const mark = goal && field ? `plan=${t.view.plan.id};goal=${goal.id};field=${field}` : undefined;
+  // The box of the AI stands where its words will arrive: in place of a single answer, under a list it adds to. What is asked for the whole goal
+  // arrives first under the goal itself.
+  const place = goal && field ? { goal_id: goal.id, field } : null; const writing = useWriting(t.view.plan.id, place ?? {});
+  const one = field === 'goal' || field === 'reason' || field === 'due_date';
   return <div data-ask={mark}>
     <div className="l-flex l-mid l-between l-g8 ss-gap-bottom"><p className="cl-ff-label l-m0">{label}</p>{goal && field && <SuggestButton small goal={goal.id} field={field} name={`Suggest: ${label}`} />}</div>
-    {children}
+    {!(writing && one) && children}
+    {place && <Making place={place} />}
+    {goal && field === 'goal' && <Making place={{ goal_id: goal.id }} />}
     {goal && field && <Waiting goal={goal} field={field} />}
   </div>;
 }

@@ -76,7 +76,7 @@ export function Making({ place }: { place?: Ask }) {
   const lines = (w: Ask) => (w.field ? 2 : 3);
   return <div className="sg-making">
     {starting && <AiWorking words={doing({ ...starting, answering: false, added: 0, phase: 'reading' }, name)} lines={lines(starting)} />}
-    {working.map((w) => <AiWorking key={at(w)} words={doing(w, name)} seconds={w.seconds} lines={lines(w)} onStop={() => void t.run(s.stop)} note={`${w.added ? `${count(w.added, 'suggestion')} ready. ` : w.field || w.goal_id ? '' : 'A whole plan takes a minute or two. '}You can leave this page: you will be told when ${w.field || w.goal_id ? 'it is' : 'the plan is'} ready.`} />)}
+    {working.map((w) => <AiWorking key={at(w)} words={doing(w, name)} seconds={w.seconds} lines={lines(w)} onStop={() => void t.run(s.stop)} note={`${w.added ? `${count(w.added, 'suggestion')} ready. ` : w.field || w.goal_id ? '' : 'A whole plan takes a minute or two. '}You can leave this page; you will be notified.`} />)}
     {nothing.map((n) => <p key={at(n)} className="l-quiet">Nothing to suggest from what is on file.</p>)}
     {failed.map((f) => <p key={at(f)} className="l-flex l-mid l-wrap l-g8"><span className="sg-open">{f.message} What had arrived is kept.</span><Button type="text" onClick={() => s.ask.mutate({ goal_id: f.goal_id, field: f.field, ask: f.ask, more: true })}>Try again</Button></p>)}
     {!place && s.left > 0 && !working.length && <p className="l-quiet">{count(s.left, 'suggestion')} left out: it could not be checked against the record.</p>}
@@ -165,12 +165,18 @@ function useDrafts() {
   return { of, change: (x: Suggestion) => (d: Partial<Draft>) => setEdits((was) => ({ ...was, [x.id]: { ...(was[x.id] ?? draftOf(x)), ...d } })) };
 }
 
+/** Whether the AI writes for this place now. */
+export function useWriting(planId: string, place: Ask): boolean {
+  const s = useSuggestions(planId);
+  return s.busy(place) || Boolean(s.pressing && at(s.pressing) === at(place));
+}
+
 /** What waits for one place of the page. */
 export function Waiting({ goal, field, action }: { goal?: GoalRow; field: SuggestField; action?: string }) {
   const t = useTools(); const s = useSuggestions(t.view.plan.id); const d = useDrafts();
   if (!t.edit) return null;
   const mine = s.list.filter((x) => x.field === field && (field === 'new_goal' || x.goal_id === goal?.id) && (field !== 'assignee' || x.action_id === action));
-  return <>{field !== 'assignee' && goal && <Making place={{ goal_id: goal.id, field }} />}{mine.map((x) => <One key={x.id} x={x} goal={goal} draft={d.of(x)} change={d.change(x)} />)}</>;
+  return <>{mine.map((x) => <One key={x.id} x={x} goal={goal} draft={d.of(x)} change={d.change(x)} />)}</>;
 }
 
 /** Everything that waits, to go through: the new goals first, then what would change in the goals there are. All at once, or one by one. */
