@@ -218,7 +218,7 @@ Only a starter list of ICD-10 codes ships (common behavioral health F codes and 
 - Statuses: `not_signed, declined, active, expiring, expired, revoked, superseded, ended`. Sharing is refused on and after the expiry date.
 - ASCMI (`ascmi_ab133` = DHCS 0303, `ascmi_non_ab133` = DHCS 0309): expiry is one year from signing, sooner at the 18th birthday or a guardianship change. The record must carry `criteria`, every permission on that form answered `"Yes"` or `"No / Does not apply to me"`, `contact_choice` (a phone number unless `"No"`), `signers`, `determined_by`, `method`, `signed_on`. Under 12 with Part 2 `Yes` needs both signers. Verbal only with `verbalConsentAccepted`, never for Part 2.
 - A revocation applies from the later of signed and received, to every permission. A new form replaces the earlier one from the day it is signed. A signed consent is never edited.
-- Server function `canDisclose(ctx, { memberId, category, recipientName?, recipientOrganizationId?, purpose?, on?, outOfState? })` in `modules/clinical/consents.ts`: call it before sharing anything.
+- Server function `canDisclose(ctx, { memberId, category, recipientName?, recipientOrganizationId?, recipientContactId?, recipientPayerId?, purpose?, on?, outOfState? })` in `modules/clinical/consents.ts`: call it before sharing anything. It also holds to what the member asked us not to share (`next: 'limited'`, `modules/compliance/limits.ts`).
 - Categories: `general_medical, health_insurance, mental_health, sud_part2, sud_other, housing, idd, hiv, genetic, criminal_legal, minor_consent_service, reproductive_health, gender_affirming_care`.
 - Disclosure log entries cannot be changed; only `correction` can be added.
 

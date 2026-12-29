@@ -23,6 +23,7 @@ import { canDiscloseMany, logDisclosure } from './consents.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { planCalendar, planDuties, planLines, remindDuties, type PlanDuty, type PlanLine } from './plan-contact.js';
 import { addDays, loopClosureReasons, loopEntryProblems, referralAging, toDay, type DisclosureCategory, type LoopEntry } from './rules.js';
+import { anyLimit, limitWords } from '../compliance/limits.js';
 
 type Row = Record<string, unknown>;
 const open = (row: Row) => !row.closed_on;
@@ -68,6 +69,8 @@ async function readyToSend(ctx: Ctx, r: Row, how: Sending): Promise<{ patch: Row
       if (!one) throw fieldError(routes.length ? 'route_id' : 'route', routes.length ? 'Choose the confirmed address or number it was sent to.' : 'No confirmed route of this kind is on file for this organization. Confirm it with them and add it under Referral routes first.'); patch.route_id = one.id;
     }
   }
+  // The referral itself says that the member gets help here, whatever goes along with it.
+  const kept = r.member_id ? await anyLimit(ctx.agency.id, String(r.member_id), { name: (r.organization_name as string | null) ?? null, organizationId: (r.organization_id as string | null) ?? null }) : null; if (kept) throw badRequest(`This referral cannot be sent. ${limitWords(kept, r.organization_name as string | null)}`);
   if (!categories.length) return { patch, decisions: [], link: null };
   const memberId = String(r.member_id); const check = await canDiscloseMany(ctx, { memberId, categories, recipientName: (r.organization_name as string | null) ?? null, recipientOrganizationId: (r.organization_id as string | null) ?? null, purpose: 'care_coordination' });
   if (!check.allowed) {

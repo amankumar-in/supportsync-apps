@@ -4,6 +4,8 @@ import { rules as minorRules, sudHold, SUD_HOLD_WORDS, underOwnAge } from '../do
 import { keptBasis } from '../documents/basis.js';
 import { expectedConsents, housingNeedsPermission, medicationConsents, offerSharingForms, outsideCalifornia, programPairs } from '../consents/policy.js';
 import { verbalAccepted } from '../consents/verbal.js';
+import { limitOnSharing } from '../compliance/limits.js';
+import { limitPanel } from '../compliance/limit-steps.js';
 import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
 import { SENSITIVE_TAGS, type SensitiveTag } from '../../platform/sensitive.js';
@@ -72,7 +74,7 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
   const ascmi = consents.find((c) => isAscmi(c.type) && ['active', 'expiring'].includes(c.status)) ?? consents.find((c) => isAscmi(c.type) && c.signed_on) ?? null;
   const turns18 = dob && ageOn(dob, today) < minorRules.adultAge ? addYears(dob, minorRules.adultAge) : null;
   return {
-    verbal: await verbalAccepted(ctx, memberId),
+    verbal: await verbalAccepted(ctx, memberId), limits: await limitPanel(ctx, memberId),
     member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, minor: dob ? ageOn(dob, today) < minorRules.adultAge : null, turns18On: turns18, under_own_age: Boolean(dob) && underOwnAge(ageOn(dob!, today)), adult_age: minorRules.adultAge, own_age: minorRules.ownConsentAge },
     ascmi: ascmi
       ? { id: ascmi.id, type: ascmi.type, formNumber: ascmi.form_number, status: ascmi.status, signedOn: ascmi.signed_on, expiresOn: ascmi.expires_on, choices: ascmi.choices ?? {}, contactChoice: ascmi.contact_choice ?? null, signers: ascmi.signers ?? [], revocationEffectiveOn: ascmi.revocation_effective_on ?? null }
@@ -142,7 +144,7 @@ export async function endConsent(ctx: Ctx, id: string, input: { endedOn: string;
   return { consent: saved };
 }
 
-export interface DiscloseRequest { memberId: string; category: DisclosureCategory; recipientName?: string | null; recipientOrganizationId?: string | null; purpose?: string; on?: string; outOfState?: boolean; /** Only this consent counts, for a request that rests on one signed release. */ consentId?: string | null; /** The sensitive tags of the record that would leave. */ tags?: readonly string[] | null }
+export interface DiscloseRequest { memberId: string; category: DisclosureCategory; recipientName?: string | null; recipientOrganizationId?: string | null; /** A family member or helper on file, or a health plan. */ recipientContactId?: string | null; recipientPayerId?: string | null; purpose?: string; on?: string; outOfState?: boolean; /** Only this consent counts, for a request that rests on one signed release. */ consentId?: string | null; /** The sensitive tags of the record that would leave. */ tags?: readonly string[] | null }
 /** Kinds of information that a record with the tag Sensitive service can hold. Staff name the kind; "general" is no answer. */
 const SERVICE_KINDS: DisclosureCategory[] = ['reproductive_health', 'gender_affirming_care', 'mental_health', 'hiv', 'sud_part2', 'sud_other', 'minor_consent_service', 'genetic'];
 /** What a record is tagged as is part of what is shared, so nobody leaves it out by not choosing it. */
@@ -178,6 +180,12 @@ export async function canDisclose(ctx: Ctx, request: DiscloseRequest): Promise<S
   }
   // Why a parent’s yes does not count is read only by staff who may see restricted records.
   if (decision.reason === SUD_HOLD_WORDS.only_member && !ctx.can('phi.sensitive')) decision = { ...decision, reason: 'No signed permission on file covers this kind of information.' };
+  // What the member asked us not to share, and we agreed to, goes before every permission (45 CFR 164.522(a)). Within the agency there is no recipient.
+  if (request.recipientName !== ctx.agency.name) {
+    const kept = await limitOnSharing(ctx.agency.id, request.memberId, { name: request.recipientName, organizationId: request.recipientOrganizationId, contactId: request.recipientContactId, payerId: request.recipientPayerId }, request.category, request.on);
+    if (kept?.stops) decision = { allowed: false, reason: kept.words, basis: 'none', consent_id: null, next: 'limited', limit_id: kept.limit.id };
+    else if (kept && decision.allowed) decision = { ...decision, reason: `${decision.reason} ${kept.words}`, limit_id: kept.limit.id };
+  }
   return { ...decision, category: request.category, on };
 }
 
@@ -212,7 +220,7 @@ export async function logDisclosure(ctx: Ctx, input: {
       await createTask(ctx, { subject: 'Offer the member a consent form: information could not be shared', member_id: input.memberId, episode_id: input.episodeId ?? null, type: 'signature_needed', source: 'Sharing check', source_key: `consent_offer:${input.memberId}` });
     }
     await keepRefusal(ctx, { memberId: input.memberId, recipientName: input.recipientName, categories: blocked.map((d) => d.category), purpose: input.purpose, reason: blocked.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '), place: input.place ?? 'Disclosure log' });
-    const error = forbidden(`This cannot be shared. ${blocked.map((d) => d.reason).join(' ')} Leave that information out, or get the member’s consent first.`);
+    const error = forbidden(`This cannot be shared. ${blocked.map((d) => d.reason).join(' ')} ${blocked.every((d) => d.next === 'limited') ? '' : 'Leave that information out, or get the member’s consent first.'}`.trim());
     (error as unknown as { fields?: unknown }).fields = blocked.map((d) => ({ path: d.category, message: d.reason }));
     throw error;
   }

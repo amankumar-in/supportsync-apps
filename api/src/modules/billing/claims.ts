@@ -42,6 +42,7 @@ import { billingSettings, clockTime, create, find, get, isoDate, logBilling, mod
 import { noteDiagnoses } from './note-codes.js';
 import { transportFor, transportStatus } from './transports.js';
 import { countAnswers, holdForSending, notWaiting, waitingIn } from './batch-work.js';
+import { assertPlanMayKnow, planLimit } from '../compliance/limits.js';
 
 const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 const filingIndicatorFor = (payerType: unknown) => ({ medi_cal_mcp: 'MC', medi_cal_ffs: 'MC', medicare_b: 'MB', medicare_advantage: '16', commercial: 'CI', county: 'ZZ', grant: 'ZZ', self_pay: 'ZZ' } as Record<string, string>)[String(payerType)] ?? 'ZZ';
@@ -739,6 +740,8 @@ async function partnerTransport(ctx: Ctx, payerId: string, transaction: '837p' |
 export async function transmitBatch(ctx: Ctx, batchId: string, input: { reference?: string } = {}): Promise<{ batch: RecordRow; results: Array<{ file: string; ok: boolean; message: string }> }> {
   const release = await holdForSending(ctx, batchId); try { return await sendBatch(ctx, batchId, input); } finally { await release(); }
 }
+/** A limit on sharing agreed after the claim was made still keeps it from the plan. The void of a claim takes information back, so it goes. */
+const planMayGet = async (ctx: Ctx, claim: Row): Promise<void> => { if (claim.frequency !== '8' && claim.member_id && claim.payer_id) await assertPlanMayKnow(ctx, String(claim.member_id), String(claim.payer_id), { from: String(isoDate(claim.service_from) ?? today(ctx)), to: isoDate(claim.service_to) }); };
 async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string }): Promise<{ batch: RecordRow; results: Array<{ file: string; ok: boolean; message: string }> }> {
   const batch = await get(ctx, 'billing_batch', batchId); const left = await waitingIn(ctx, batchId);
   if (batch.status === 'test_sent') throw conflict(`Batch ${batch.number} was a test file and was already sent. Prepare a new batch for production.`);
@@ -749,7 +752,7 @@ async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string 
   if (!['prepared', 'failed', 'stopped', 'transmitted', 'acknowledged'].includes(String(batch.status)) || !batch.file_content) throw badRequest('This batch has no file to send.');
   if (!left.length) throw conflict('Nothing in this batch is waiting to be sent.');
   // The file holds each claim as it was approved. A claim that changed since then does not leave in it.
-  for (const s of left) { const c = await get(ctx, 'claim', s.claim_id); if (c.status !== 'approved' || c.batch_id !== batch.number) throw conflict(`Claim ${c.number} changed after this batch was made, so its file is out of date. Cancel the batch and make a new one.`); }
+  for (const s of left) { const c = await get(ctx, 'claim', s.claim_id); if (c.status !== 'approved' || c.batch_id !== batch.number) throw conflict(`Claim ${c.number} changed after this batch was made, so its file is out of date. Cancel the batch and make a new one.`); await planMayGet(ctx, c); }
   const same = await rows(ctx, 'billing_batch', `t.file_sha256 = $2 and t.id <> $3 and t.status in ('transmitted', 'acknowledged')`, [batch.file_sha256, batchId], 'limit 1');
   if (same[0]) throw conflict(`This exact file was already sent as batch ${same[0].number}.`);
   const submissions = await rows(ctx, 'claim_submission', 't.batch_record_id = $2', [batchId], 'order by t.number asc');
@@ -810,6 +813,7 @@ export async function printedSignature(ctx: Ctx, claim: Row): Promise<string | n
 export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice' | 'edi_837p'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
+  if (!input.sentAt) await planMayGet(ctx, claim);
   await notWaiting(ctx, claimId, 'so the claim isn\'t sent twice');
   if (!input.payerClaimNumber && !input.confirmation?.trim() && !input.proofDocumentId) throw fieldError('confirmation', 'Proof is required: a number from the payer, or a file such as the mailing receipt.');
   if (input.sentAt && new Date(input.sentAt).getTime() > now().getTime() + 600_000) throw fieldError('sentAt', 'The date submitted cannot be in the future.');
@@ -969,7 +973,8 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
   const before = [String(primary.payer_id)]; for (let at = primary.primary_claim_id; at && before.length < 5;) { const c = await get(ctx, 'claim', String(at)); before.push(String(c.payer_id)); at = c.primary_claim_id; }
   const mediCal = `exists (select 1 from o_payer p where p.id = t.payer_id and p.type in ('medi_cal_mcp', 'medi_cal_ffs'))`; const [paidBy] = await rows(ctx, 'payer', 't.id = $2', [primary.payer_id]); const fromMediCal = ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(paidBy?.type));
   const next = (await rows(ctx, 'coverage', `t.member_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_date <= $3 and (t.end_date is null or t.end_date >= $3) and t.payer_id <> all($4::uuid[]) and (coalesce(t.rank, 1) > $5 or (not $6::boolean and ${mediCal}))`, [primary.member_id, date, before, n(primaryCoverage?.rank) || 1, fromMediCal], `order by ${mediCal} asc, coalesce(t.rank, 1) asc limit 1`))[0];
-  if (!next) return null;
+  // A plan that the member asked us not to tell about this care gets no claim, 45 CFR 164.522(a).
+  if (!next || await planLimit(ctx.agency.id, String(primary.member_id), String(next.payer_id), { from: date })) return null;
   const lines = await loadClaimLines(ctx, primary);
   const remitLines = await rows(ctx, 'remittance_line', 't.claim_id = $2 and t.posted and not coalesce(t.reversed, false) and not coalesce(t.is_reversal, false)', [primaryClaimId]);
   const remits = new Map<string, Row | null>();

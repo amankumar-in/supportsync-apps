@@ -23,6 +23,7 @@ import { todayOf } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
 import { addBusinessDays, addCalendarDays, type BusinessCalendar } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
+import { assertPlanMayKnow } from '../compliance/limits.js';
 
 /** Kinds that are no decision of the plan on the service itself. */
 const OUTSIDE = ['outreach', 'presumptive'];
@@ -274,6 +275,7 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
   const { episode, payer, auths } = await caseOf(ctx, memberId);
   if (!episode || !payer) throw badRequest('The member has no open ECM case with a payer.');
+  await assertPlanMayKnow(ctx, memberId, String(payer.id));
   const service = auths.filter((a) => !OUTSIDE.includes(String(a.type ?? 'initial')));
   const waiting = service.find((a) => ['submitted', 'pended'].includes(String(a.status)));
   if (waiting) throw conflict(`A request is already with the plan (${String(waiting.number)}). Record the plan’s answer to it first.`);

@@ -4,6 +4,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { addressLines, memberReach } from '../members/contact-use.js';
 import { rows, today, type Row } from './store.js';
+import { helperLimitedSql } from '../compliance/limits.js';
 
 export type BillTo = { kind: 'member' } | { kind: 'guarantor'; contact: Row; name: string } | { kind: 'ask'; why: string };
 const text = (v: unknown) => String(v ?? '').trim(); const same = (a: unknown, b: unknown) => Boolean(text(a)) && text(a).toLowerCase() === text(b).toLowerCase();
@@ -11,7 +12,7 @@ const text = (v: unknown) => String(v ?? '').trim(); const same = (a: unknown, b
 const isMember = (c: Row, m: Row) => c.linked_member_id === m.id || (same(c.first_name, m.first_name) && same(c.last_name, m.last_name) && (same(c.phone, m.phone) || same(c.email, m.email) || same(c.street, m.street)));
 
 export async function billTo(ctx: Ctx, member: Row): Promise<BillTo> {
-  const all = await rows(ctx, 'member_contact', `t.member_id = $2 and t.is_guarantor and t.revoked_on is null and (t.valid_from is null or t.valid_from <= $3::date) and (t.valid_until is null or t.valid_until >= $3::date)`, [member.id, today(ctx)], 'order by t.created_at');
+  const all = await rows(ctx, 'member_contact', `t.member_id = $2 and t.is_guarantor and t.revoked_on is null and (t.valid_from is null or t.valid_from <= $3::date) and (t.valid_until is null or t.valid_until >= $3::date) and not ${helperLimitedSql('t')}`, [member.id, today(ctx)], 'order by t.created_at');
   const one = all.find((c) => c.is_primary_guarantor) ?? (all.length === 1 ? all[0]! : null);
   if (!one) return all.length ? { kind: 'ask', why: `${all.length} guarantors are on file and none is the primary one. Choose the primary guarantor under Family and helpers on the member’s record.` } : { kind: 'member' };
   return isMember(one, member) ? { kind: 'member' } : { kind: 'guarantor', contact: one, name: `${text(one.first_name)} ${text(one.last_name)}`.trim() };

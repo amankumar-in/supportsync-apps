@@ -17,6 +17,7 @@ import { queueOutbox } from '../scheduling/tables.js';
 import { systemCtxFor } from '../workflow/store.js';
 import type { Session } from './access.js';
 import { referralSettings } from './settings.js';
+import { anyLimit, limitsAbout } from '../compliance/limits.js';
 
 registerDdl(
   `create table if not exists partner_sent (
@@ -73,10 +74,13 @@ export async function sendReferral(agency: AgencyRow, s: Session, input: z.infer
 /** What the organization sent, newest first: the name as it stands on their referral, the day and the one word. A restricted one gives its number only. */
 export async function sentBy(agency: AgencyRow, s: Session) {
   if (!s.partner_user_id) return [];
-  const rows = await openTags('partner', () => query<Kept & { id: string; number: string | null; first: string | null; last: string | null; by_name: string; sent_at: Date }>(
-    `select x.id, r.number, r.person_first_name as first, r.person_last_name as last, x.by_name, x.sent_at, r.status, r.loop_status as loop, (r.id is null or r.deleted_at is not null) as gone, coalesce(cardinality(r.sensitive_tags), 0) > 0 as tagged
+  const rows = await openTags('partner', () => query<Kept & { member_id: string | null; organization: string; told: string; id: string; number: string | null; first: string | null; last: string | null; by_name: string; sent_at: Date }>(
+    `select x.id, x.told, r.member_id, (select o.name from o_organization o where o.id = x.organization_id) as organization, r.number, r.person_first_name as first, r.person_last_name as last, x.by_name, x.sent_at, r.status, r.loop_status as loop, (r.id is null or r.deleted_at is not null) as gone, coalesce(cardinality(r.sensitive_tags), 0) > 0 as tagged
        from partner_sent x left join o_referral r on r.id = x.referral_id and r.agency_id = x.agency_id where x.agency_id = $1 and x.organization_id = $2 order by x.sent_at desc limit 200`, [agency.id, s.organization_id]));
-  return rows.map((r) => ({ id: r.id, number: r.number, person: r.tagged || r.gone ? null : [r.first, r.last].filter(Boolean).join(' '), sent_on: dayIn(agency.timezone, r.sent_at), by: r.by_name, state: wordFor(r), call: r.tagged }));
+  // A member who asked us not to share with them stays at the last word they were told.
+  const quiet = new Set((await limitsAbout(agency.id, { name: rows[0]?.organization, organizationId: s.organization_id })).filter((l) => !l.kinds.length || l.kinds.includes('general_medical')).map((l) => l.member_id));
+  const still = (r: { member_id: string | null }) => Boolean(r.member_id && quiet.has(r.member_id));
+  return rows.map((r) => ({ id: r.id, number: r.number, person: r.tagged || r.gone ? null : [r.first, r.last].filter(Boolean).join(' '), sent_on: dayIn(agency.timezone, r.sent_at), by: r.by_name, state: still(r) ? r.told as SentState : wordFor(r), call: r.tagged || still(r) }));
 }
 
 // The sender hears that a status changed, once per word, and reads which one after signing in. The email names nobody.
@@ -85,6 +89,8 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   const [x] = await query<{ id: string; told: string; email: string; organization_id: string; organization: string }>(`select x.id, x.told, u.email, o.id as organization_id, o.name as organization from partner_sent x join o_partner_user u on u.id = x.partner_user_id join o_organization o on o.id = x.organization_id
      where x.agency_id = $1 and x.referral_id = $2 and u.deleted_at is null and u.status = 'active' and o.deleted_at is null and coalesce(o.status, 'active') <> 'inactive'`, [ctx.agency.id, record.id]); if (!x) return;
   const word = wordFor({ status: String(record.status), loop: (record.loop_status as string | null) ?? null, gone: false, tagged: ((record.sensitive_tags ?? []) as string[]).length > 0 }); if (word === x.told || word === 'received') return;
+  // The member asked us not to share with them: nothing is mailed, and their page keeps the last word they were told.
+  if (record.member_id && await anyLimit(ctx.agency.id, String(record.member_id), { name: x.organization, organizationId: x.organization_id })) return;
   // Told first and mailed after: two saves at the same moment send one email.
   if (!(await query(`update partner_sent set told = $2 where id = $1 and told <> $2 returning id`, [x.id, word])).length) return;
   // Their page shows where a member’s referral stands: that is a fact given to somebody outside, like the status link staff send by hand (intake/referrer-status.ts).

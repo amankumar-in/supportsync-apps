@@ -73,11 +73,12 @@ export function settingsProblem(s: ComplianceSettings): string | null {
   return null;
 }
 
-export interface Clock { due: string; outer: string | null; basis: string }
+export interface Clock { due: string | null; outer: string | null; basis: string }
 const earlier = (a: string, b: string) => (a < b ? a : b);
 
 /** When a records request is due. The day it was received is day zero. */
 export function recordsClock(kind: string, received: string, s: ComplianceSettings, calendar: BusinessCalendar): Clock {
+  if (kind === 'limit') return { due: null, outer: null, basis: 'The law sets no deadline for this answer, 45 CFR 164.522(a)' };
   if (kind === 'inspect') return { due: addBusinessDays(received, s.inspect_business_days, calendar), outer: addCalendarDays(received, LAW.records_outer_days), basis: `${s.inspect_business_days} working days, Health and Safety Code 123110(a)` };
   if (kind === 'accounting') { const outer = addCalendarDays(received, LAW.accounting_days); return { due: earlier(addBusinessDays(received, s.accounting_business_days, calendar), outer), outer, basis: `${s.accounting_business_days} business days; legal limit 60 days, 45 CFR 164.528(c)` }; }
   if (kind === 'amendment') return { due: addCalendarDays(received, s.amendment_days), outer: addCalendarDays(received, LAW.amendment_days), basis: `${s.amendment_days} days, 45 CFR 164.526(b)` };

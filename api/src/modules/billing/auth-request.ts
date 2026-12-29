@@ -14,6 +14,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { envelope } from './claims.js';
 import { create, find, get, isoDate, logBilling, rows, today, update, type Row } from './store.js';
 import { clean, controlNumber, digits, pad, parseX12, seg, x12Incomplete, ymd } from './x12.js';
+import { assertPlanMayKnow } from '../compliance/limits.js';
 
 export interface AuthRequestInput { authorizationId: string; units: number; startDate: string; endDate: string; serviceCode?: string | null; diagnosis?: string | null; note?: string | null }
 
@@ -101,7 +102,7 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
   if (input.endDate < input.startDate) throw badRequest('The end date is before the start date.');
   const payer = await find(ctx, 'payer', auth.payer_id);
   if (!payer) throw badRequest('Choose the plan on the authorization first.');
-  const member = await get(ctx, 'member', String(auth.member_id));
+  const member = await get(ctx, 'member', String(auth.member_id)); await assertPlanMayKnow(ctx, String(auth.member_id), String(auth.payer_id), { from: input.startDate, to: input.endDate });
   const coverage = await resolveCoverage(ctx, String(auth.member_id), input.startDate, String(auth.payer_id)); if (!coverage) throw needs(`The member has no coverage with ${String(payer.name)} on ${input.startDate}. Check the coverage first.`, { to: `/o/member/${auth.member_id}?tab=eligibility`, label: 'Open the member’s coverage', may: 'eligibility_check.view' });
   const provider = (await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at asc limit 1'))[0] ?? null;
   if (!provider?.npi) throw badRequest('Enter the billing provider’s NPI in Billing setup before sending an authorization request.');

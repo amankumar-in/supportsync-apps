@@ -471,7 +471,9 @@ export interface ShareDecision {
   basis: 'ascmi_permission' | 'ab133' | 'treatment_payment_operations' | 'release_of_information' | 'none';
   consent_id: string | null;
   /** What staff can do next when the answer is no. */
-  next: 'offer_consent' | 'privacy_review' | null;
+  next: 'offer_consent' | 'privacy_review' | 'limited' | null;
+  /** The member’s own limit that decides or that is set aside for an emergency (modules/compliance/limits.ts). */
+  limit_id?: string;
 }
 
 /**

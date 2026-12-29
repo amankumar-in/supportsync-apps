@@ -11,6 +11,7 @@ import { defineAction } from '../../platform/actions.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord } from '../../platform/engine.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
+import { helperLimitedSql } from '../compliance/limits.js';
 import { decideContact, type ContactFacts, type Decision, type DenyReason, type Item, type MemberFacts } from './access.js';
 
 registerDdl(`create table if not exists portal_visibility (agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, day date not null, person text not null, person_name text, door text not null, part text not null,
@@ -22,7 +23,7 @@ export const DOORS: Record<Door, string> = { website: 'Member website', app: 'Co
 export const WHY: Record<DenyReason | 'own_record' | 'grant' | 'on_file', string> = {
   own_record: 'The member’s own record', grant: 'Covered by the access given', on_file: 'Allowed on the helper’s record', not_this_member: 'Another member’s record', minor_consent: 'The member consents to this care alone', safety_hold: 'Safety hold', no_grant: 'No access given',
   grant_revoked: 'Access was taken back', grant_not_started: 'Access has not started', grant_expired: 'Access has ended', turned_18: 'The member turned 18', authority_ended: 'Their authority has ended', outside_scope: 'Not part of what the helper may see',
-  outside_episode: 'Another episode', not_approved: 'Access is not approved yet', sensitive: 'Restricted record', not_shown: 'The agency does not show this part',
+  outside_episode: 'Another episode', not_approved: 'Access is not approved yet', sensitive: 'Restricted record', not_shown: 'The agency does not show this part', member_limit: 'The member asked us not to share with them',
 };
 export type Tally = Map<string, { door: Door; part: string; allowed: boolean; reason: string; n: number }>;
 export function count(tally: Tally, door: Door, item: Pick<Item, 'scope'>, d: Decision): Decision {
@@ -39,7 +40,7 @@ export async function keepTally(agencyId: string, memberId: string, person: { ke
 }
 
 const CONTACT = `h.id, h.member_id, concat_ws(' ', h.first_name, h.last_name) as name, coalesce(h.is_guardian, false) as is_guardian, coalesce(h.may_discuss, false) as may_discuss, coalesce(h.may_schedule, false) as may_schedule, coalesce(h.may_receive_messages, false) as may_receive_messages,
-  coalesce(h.may_sign, false) as may_sign, h.valid_from::text as valid_from, h.valid_until::text as valid_until, h.revoked_on::text as revoked_on, (h.deleted_at is not null) as deleted, coalesce(h.outside_safety_hold, false) as outside_safety_hold`;
+  coalesce(h.may_sign, false) as may_sign, h.valid_from::text as valid_from, h.valid_until::text as valid_until, h.revoked_on::text as revoked_on, (h.deleted_at is not null) as deleted, coalesce(h.outside_safety_hold, false) as outside_safety_hold, ${helperLimitedSql('h')} as limited`;
 type OnFile = ContactFacts & { name: string; outside_safety_hold: boolean };
 export interface Seen { decision: Decision; name: string; memberId: string; /** Keeps the answer with its reason. */ keep: () => Promise<void> }
 /** May this helper be told, invited or given something about the member, away from the website? Without a member it is about nobody. */
