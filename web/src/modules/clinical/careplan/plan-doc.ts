@@ -31,14 +31,18 @@ export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Ar
   const has = (key: string) => Boolean(plain.get(key)); const field = (f: string) => keyOf('care_plan', view.plan.id, f);
   const names = view.levels; const steps = names.objective.shown;
   const goalsHere = !only || only !== 'about';
+  // Written a topic at a time, each group has one heading over it, so that no field repeats what it is.
+  const titled = Boolean(only); const over = (words: string) => { if (titled) slot('label', words); };
   if (goalsHere && !view.goals.length && !ghosts.goals.length) { slot('h', 'Goals'); slot('noGoals', ''); }
   view.goals.forEach((g: GoalRow, i) => {
     if (only && only !== `goal:${g.id}`) return;
     const mine = (kind: 'objective' | 'action') => added.filter((a) => a.after === g.id && a.kind === kind);
-    part(keyOf('care_plan_goal', g.id, 'goal'), 'title', { line: true, before: `${names.goal.label} ${i + 1}.`, hint: `The ${names.goal.label.toLowerCase()}` }); slot('goal', g.id); if (edit && g.steps_to_review) slot('steps', g.id);
-    const problem = keyOf('care_plan_goal', g.id, 'problem'); if ((edit && names.need.shown) || has(problem)) part(problem, 'text', { hint: 'Why this goal matters now' });
-    (g.objectives ?? []).forEach((_, n) => { part(keyOf('care_plan_goal', g.id, `objectives.${n}`), 'objective', { line: true, before: `${names.objective.label}.`, hint: 'A step that can be measured' }); slot('objective', `${g.id}/${n}`); });
-    if (steps) for (const a of mine('objective')) { part(`new:${a.id}:objective/${g.id}`, 'objective', { line: true, before: `${names.objective.label}.`, hint: 'A step that can be measured' }); slot('fresh', a.id); }
+    over(`${names.goal.label} ${i + 1}`); part(keyOf('care_plan_goal', g.id, 'goal'), 'title', { line: true, before: titled ? undefined : `${names.goal.label} ${i + 1}.`, hint: `The ${names.goal.label.toLowerCase()}` }); slot('goal', g.id); if (edit && g.steps_to_review) slot('steps', g.id);
+    const problem = keyOf('care_plan_goal', g.id, 'problem'); if ((edit && names.need.shown) || has(problem)) { over('Why it matters now'); part(problem, 'text', { hint: 'Why this goal matters now' }); }
+    if ((g.objectives ?? []).length || (steps && mine('objective').length)) over('How we know it works');
+    const before = titled ? undefined : `${names.objective.label}.`;
+    (g.objectives ?? []).forEach((_, n) => { part(keyOf('care_plan_goal', g.id, `objectives.${n}`), 'objective', { line: true, before, hint: 'A step that can be measured' }); slot('objective', `${g.id}/${n}`); });
+    if (steps) for (const a of mine('objective')) { part(`new:${a.id}:objective/${g.id}`, 'objective', { line: true, before, hint: 'A step that can be measured' }); slot('fresh', a.id); }
     const ai = ghosts.rows[g.id] ?? []; if (g.interventions.length || mine('action').length || ai.length) slot('head', g.id); else if (!edit) slot('noRows', g.id);
     for (const a of g.interventions) { part(keyOf('care_plan_intervention', a.id, 'description'), 'row', { line: true, hint: 'What will be done' }); slot('row', a.id); }
     for (const a of mine('action')) { part(`new:${a.id}:action/${g.id}`, 'row', { line: true, hint: 'What will be done' }); slot('fresh', a.id); }

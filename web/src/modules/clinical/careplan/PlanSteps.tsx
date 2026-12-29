@@ -19,11 +19,12 @@ export function topicsOf(view: PlanView, blockers: string[]): Topic[] {
 
 export function PlanSteps({ topics, at, go, onAddGoal, submit, saved, children }: { topics: Topic[]; at: string; go: (key: string) => void; onAddGoal?: () => void; /** The button of the last step. */ submit: ReactNode; saved: ReactNode; children: ReactNode }) {
   const phone = useSize() === 'phone'; const i = Math.max(0, topics.findIndex((t) => t.key === at)); const step = topics[i]!; const last = i === topics.length - 1;
-  const mark = (t: Topic, n: number) => <span className={`iv-dot${t.missing ? ' is-miss' : ''}`}>{t.missing ? t.missing : n + 1}</span>;
+  const mark = (_: Topic, n: number) => <span className="iv-dot">{n + 1}</span>;
+  const left = (t: Topic) => t.missing > 0 && <span className="pl-left">{t.missing} left</span>;
   return (
     <div className="pl-run">
-      {phone ? <Dropdown trigger={['click']} menu={{ selectedKeys: [step.key], items: [...topics.map((t, n) => ({ key: t.key, label: t.label, icon: mark(t, n), onClick: () => go(t.key) })), ...(onAddGoal ? [{ key: '+', label: 'Add goal', icon: <Icon name="plus" />, onClick: onAddGoal }] : [])] }}><Button block className="pl-pick">{mark(step, i)}<span className="l-cut l-grow">{step.label}</span><span className="l-quiet">{i + 1} of {topics.length}</span><Icon name="down" size={12} /></Button></Dropdown>
-        : <nav className="iv-topics pl-topics" aria-label="Parts of the plan"><ol>{topics.map((t, n) => <li key={t.key} className={t.key === step.key ? 'is-here' : undefined}><button type="button" aria-current={t.key === step.key ? 'step' : undefined} onClick={() => go(t.key)}>{mark(t, n)}<span className="l-clamp">{t.label}</span></button></li>)}</ol>
+      {phone ? <Dropdown trigger={['click']} menu={{ selectedKeys: [step.key], items: [...topics.map((t, n) => ({ key: t.key, label: <>{t.label} {left(t)}</>, icon: mark(t, n), onClick: () => go(t.key) })), ...(onAddGoal ? [{ key: '+', label: 'Add goal', icon: <Icon name="plus" />, onClick: onAddGoal }] : [])] }}><Button block className="pl-pick">{mark(step, i)}<span className="l-cut l-grow">{step.label}</span>{left(step)}<span className="l-quiet">{i + 1} of {topics.length}</span><Icon name="down" size={12} /></Button></Dropdown>
+        : <nav className="iv-topics pl-topics" aria-label="Parts of the plan"><ol>{topics.map((t, n) => <li key={t.key} className={t.key === step.key ? 'is-here' : undefined}><button type="button" aria-current={t.key === step.key ? 'step' : undefined} onClick={() => go(t.key)}>{mark(t, n)}<span><span className="l-clamp">{t.label}</span>{left(t)}</span></button></li>)}</ol>
           {onAddGoal && <Button type="text" icon={<Icon name="plus" />} onClick={onAddGoal}>Add goal</Button>}</nav>}
       <div className="iv-main">
         <section className="iv-card ss-box pl-card" aria-label={step.title}>{children}</section>

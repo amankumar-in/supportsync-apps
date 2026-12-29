@@ -276,6 +276,20 @@
 .pl-card { padding-bottom: var(--ss-32); }
 @media (min-width: 1221px) { .pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-objective { align-self: center; } }
 .pl.is-steps .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; }
+/* One heading over each group of fields, and one quiet word for what a part still lacks. */
+.pl.is-steps .dc .pl-label { margin: var(--ss-16) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-label + .dc-part { margin-top: var(--ss-8); }
+.pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-label:first-child .pl-label { margin-top: 0; }
+.pl-left { display: block; color: var(--ss-bad); font-size: var(--ss-text-small); }
+/* The foot ends the page's own content, so that it never cuts through a row or stacks on the phone's menu. */
+.pl-run .iv-main > .iv-foot { position: static; margin-top: var(--ss-16); padding-block: 0; background: none; border: 0; }
+/* The dots of a single line are quiet until the line is pointed at; the goal's own stay bold. */
+:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn { border-color: transparent; background: none; color: var(--ant-color-text-tertiary); } /* own: nine bold circles on one page were the loudest thing on it */
+:root:root:root:root:root .pl.is-steps :is(.pl-goal.is-objective, .pl-cells) > .pl-more.ant-btn:is(:hover, :focus-visible, [aria-expanded='true'], .ant-dropdown-open) { border-color: var(--ss-edge); color: var(--ss-ink); } /* own: nine bold circles on one page were the loudest thing on it */
+.pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-head { margin-top: var(--ss-24); }
+.pl.is-steps .pl-cells.is-head .pl-cell.is-action { color: var(--ss-ink); font-size: var(--ss-text-body); }
+/* On a phone the lines carry their own names, and only the heading of the group stays. */
+@media (max-width: 600px) { .pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-head { display: block; } .pl.is-steps .pl-cells.is-head > .pl-cell:not(.is-action) { display: none; } }
 /* What can be written stands in a field, so that it is seen where to write. */
 .pl.is-steps .dc.is-parts .dc-words[contenteditable='true'] > .dc-part:is(.is-title, .is-own, .is-text, .is-objective) { padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
 .pl.is-steps .dc.is-parts .dc-words[contenteditable='true'] > .dc-part:is(.is-title, .is-own, .is-text, .is-objective):focus-within { border-color: var(--ss-ink); }
