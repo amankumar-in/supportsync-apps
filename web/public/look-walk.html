@@ -1,0 +1,19 @@
+<!doctype html><title>Walk</title><style>body{margin:0;font:13px monospace}iframe{border:0;background:#fff;display:block}</style>
+<pre id="out">walking</pre><iframe id="f"></iframe>
+<script>
+// Opens each page of a list with the recorded answers and says what it asked for in vain, its title, and what looks broken.
+(async () => {
+  const p = new URLSearchParams(location.search); const as = p.get('as'); const wide = Number(p.get('w') ?? 1440); const pages = p.get('p').split('~'); const f = document.getElementById('f'); f.width = wide; f.height = wide < 500 ? 844 : 900;
+  const all = new Set(); const lines = [];
+  for (const page of pages) {
+    f.src = page + (page.includes('?') ? '&' : '?') + 'as=' + as; await new Promise((r) => { f.onload = r; }); await new Promise((r) => setTimeout(r, Number(p.get('t') ?? 3500)));
+    try {
+      const w = f.contentWindow; const d = f.contentDocument; for (const m of w.lookMissed?.keys() ?? []) all.add(m); const text = d.body.innerText;
+      const bad = [...new Set((text.match(/[^\n]*(could not|couldn’t|not available|does not exist|is not there|not found|no longer|does not include|did not load|undefined|NaN|\[object)[^\n]*/gi) ?? []))].slice(0, 4);
+      const over = d.documentElement.scrollWidth - d.documentElement.clientWidth; lines.push(`${page} -> ${w.location.pathname}${w.location.search} | ${d.querySelector('h1')?.innerText ?? '(no h1)'} | ${d.title} | len ${text.length}${over > 1 ? ` | WIDER BY ${over}` : ''}${bad.length ? ` | ${bad.join(' / ')}` : ''}`);
+    } catch (e) { lines.push(`${page} !! ${e}`); }
+    document.getElementById('out').textContent = `walking ${lines.length}`;
+  }
+  document.getElementById('out').textContent = `DONE\n${lines.join('\n')}\nMISSED\n${[...all].join('\n')}`; f.remove();
+})();
+</script>
