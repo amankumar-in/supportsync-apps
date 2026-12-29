@@ -1,6 +1,6 @@
-.ps-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
-.ps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.ps-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-12); padding-bottom: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.ps-actions { display: inline-flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: flex-end; }
+.ps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-12); }
+.ps-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-12); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ps-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .ps-list .ps-actions { flex: none; }
 .ss-cards .ps-block, .ant-table-cell > .ps-block { margin-top: var(--ss-4); }
@@ -8,7 +8,7 @@
 .ps-link { word-break: break-all; }
 .ps-sheet-code { font-size: var(--ant-font-size-heading-2); font-weight: var(--ss-weight-strong); letter-spacing: var(--ss-4); }
 @media print { body:has(.ps-sheet) .ant-modal-root { display: block !important; } body:has(.ps-sheet) .ant-modal-mask, body:has(.ps-sheet) .ant-modal-footer { display: none; } body:has(.ps-sheet) * { visibility: hidden; } body:has(.ps-sheet) .ant-tag { display: none; } body:has(.ps-sheet) .ps-sheet, body:has(.ps-sheet) .ps-sheet * { visibility: visible; } body:has(.ps-sheet) .ps-sheet { position: fixed; inset: 0; padding: var(--ss-32); } }
-.ps-thread { list-style: none; margin: 0 0 var(--ss-12); padding: 0; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
+.ps-thread { list-style: none; margin: 0 0 var(--ss-12); padding: 0; display: grid; gap: var(--ss-12); max-height: 50vh; overflow: auto; }
 .ps-thread li { display: grid; gap: var(--ss-2); max-width: 85%; }
 .ps-thread li.is-out { justify-self: end; text-align: right; }
 .ps-bubble { padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius-panel); background: var(--ant-color-fill-tertiary); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
@@ -16,12 +16,12 @@
 .ps-reply { display: grid; gap: var(--ss-8); justify-items: end; }
 .ps-reply textarea { width: 100%; }
 .ps-preview li { display: grid; }
-@media (max-width: 767px) { .ps-list li { flex-direction: column; } .ps-actions { justify-content: flex-start; } }
+@media (max-width: 600px) { .ps-list li { flex-direction: column; } .ps-actions { justify-content: flex-start; } }
 
 .pa-form .ps-why > summary { color: var(--ant-color-link); }
 .pa-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-24); }
 .pa-two .ss-number { width: var(--ss-w-160); }
-@media (max-width: 767px) { .pa-two { grid-template-columns: var(--ss-cols-one); } }
+@media (max-width: 600px) { .pa-two { grid-template-columns: var(--ss-cols-one); } }
 
 /* The to-do as the member will see it, under the form that makes it. */
 .ps-seen { display: grid; gap: var(--ss-4); padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -29,5 +29,5 @@
 .ps-why summary { cursor: pointer; }
 .ps-review-file { display: block; max-width: 100%; margin: 0 auto var(--ss-12); }
 .ps-review-pdf { max-height: 50vh; overflow: auto; margin-bottom: var(--ss-12); }
-.pa-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 var(--ss-16); }
+.pa-pair { display: grid; grid-template-columns: var(--ss-cols-fit-l); gap: 0 var(--ss-16); }
 .pa-table .ant-select { min-width: 16em; }

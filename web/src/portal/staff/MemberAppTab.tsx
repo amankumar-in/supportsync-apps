@@ -122,7 +122,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   }, [params, mayAsk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
-  if (q.error || !q.data) return <Panel title="Member website"><Nothing title="The member website could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Panel>;
+  if (q.error || !q.data) return <Panel title="Account"><Nothing title="The member website could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error | null)?.message}</Nothing></Panel>;
   const d = q.data;
   const active = d.account?.status === 'active';
   const waiting = d.invites.find((i) => i.state === 'waiting' && !i.contact_id);
@@ -140,7 +140,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const act = (todoId: string, action: 'reopen', done: string) => void run(() => api(`/api/members/${id}/portal/todos/${todoId}/action`, { json: { action } }), done);
 
   return (
-    <Panel className="mpp-rows" title="Member website" extra={<span className="mpp-acts">
+    <Panel className="mpp-rows" title="Account" extra={<span className="mpp-acts">
       {d.account ? <Status tone={active ? 'good' : 'none'}>{active ? 'Has an account' : 'Account closed'}</Status> : waiting ? <Status tone="info">Invited</Status> : <Status tone="none">No account</Status>}
       <MoreActions label="More actions for the member website" items={[
         { key: 'preview', label: 'See what the member sees', onClick: () => open({ kind: 'preview', name: d.member.name }) },
