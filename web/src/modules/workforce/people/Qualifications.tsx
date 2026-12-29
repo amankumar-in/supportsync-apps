@@ -18,7 +18,7 @@ export function Qualifications({ userId, enrollments, canEnroll }: { userId: str
   return (
     <>
       <WorkerFiles userId={userId} />
-      {(enrollments.length > 0 || canEnroll) && (
+      {enrollments.length > 0 && (
         <Section title="Payer enrollment" extra={canEnroll && <Button size="small" onClick={() => setAdding(true)}>Add enrollment</Button>}>
           <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} cards={['s', 'e']}
             columns={[

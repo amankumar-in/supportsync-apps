@@ -3,6 +3,7 @@
 import { Input, Skeleton } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
+import '../../../styles/staff-file.css';
 import { DataTable } from '../../../platform/DataTable';
 import { States } from '../../../platform/Views';
 import { Notice } from '../../../ui/Page';
@@ -22,9 +23,9 @@ export function Files() {
     <PeopleFrame>
       {q.error ? <Notice of={[{ tone: 'bad', title: 'Could not load staff files', why: q.error.message }]} /> : !q.data ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
-          <div className="wf-filters">
+          <div className="wf-filters sf-filters">
             {files.length > 0 && <States<Show> value={show} options={[!hr && all, hr && { value: 'review', label: 'To review', count: n('review') }, { value: 'missing', label: 'Missing', count: n('missing') }, { value: 'expiring', label: 'Expiring', count: n('expiring') }, hr && all]} />}
-            {files.length > 7 && <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" value={text} onChange={(e) => setText(e.target.value)} />}
+            {files.length > 7 && <Input.Search allowClear className="wf-search l-push" placeholder="Search staff" aria-label="Search staff" value={text} onChange={(e) => setText(e.target.value)} />}
           </div>
           <DataTable<FileRow> opens={{ to: (f) => `/workforce/staff/${f.user_id}?tab=file` }} rowKey="user_id" size="middle" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={['File']} scroll={{ x: 'max-content' }}
             locale={{ emptyText: words ? 'No matches' : show === 'review' ? 'Nothing waits for HR' : show === 'missing' ? 'Nothing is missing' : show === 'expiring' ? 'Nothing expires soon' : 'No staff files' }}
@@ -33,7 +34,7 @@ export function Files() {
               { title: 'File', key: 'f', render: (_, f) => { const more = f.review + f.missing + f.expiring - 1; return !f.first ? <span className="l-quiet">Complete</span> : <span className="l-min0"><span className={isLate(f.first) ? 'l-bad' : undefined}>{f.first.title}</span><span className="l-block l-quiet l-small">{f.first.words}{more > 0 ? `, and ${more} more` : ''}</span></span>; } },
               { title: 'Direct supervisor', key: 'd', sorter: (a, b) => String(a.direct?.name ?? '').localeCompare(String(b.direct?.name ?? '')), render: (_, f) => (f.direct ? fullName(f.direct) : '') },
               { title: 'Clinical supervisor', key: 'c', sorter: (a, b) => String(a.clinical?.name ?? '').localeCompare(String(b.clinical?.name ?? '')), render: (_, f) => (f.clinical ? fullName(f.clinical) : '') },
-              ...(files.some((f) => f.cleared !== null) ? [{ title: 'Members', key: 'm', render: (_: unknown, f: FileRow) => (f.cleared === null ? '' : f.cleared ? 'Cleared' : 'Not cleared') }] : []),
+              ...(files.some((f) => f.cleared !== null) ? [{ title: 'Clearance', key: 'm', render: (_: unknown, f: FileRow) => (f.cleared === null ? '' : f.cleared ? 'Cleared' : 'Not cleared') }] : []),
             ]} />
         </>
       )}
