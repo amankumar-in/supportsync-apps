@@ -71,7 +71,7 @@ function Items() {
     <>
       <ComplianceFrame at={tab}
         actions={phone ? <MoreActions items={[{ key: 'concern', label: 'Report a concern', onClick: () => setReporting(true) }]} /> : <Button onClick={() => setReporting(true)}>Report a concern</Button>}
-        notice={<Notice of={[lacking?.length && (tab === 'open' || tab === 'grievances') ? { tone: 'warn', title: `No ${lacking.join(' or ')} set`, why: 'Some grievances get no due date, and new items are assigned to no one.', action: <Link to="/admin/compliance"><Button>Finish settings</Button></Link> } : null]} />}>
+        notice={<Notice of={[lacking?.length && (tab === 'open' || tab === 'grievances') ? { tone: 'warn', title: 'Items get no due date or owner', why: `No ${lacking.join(' or ')} set.`, action: <Link to="/admin/compliance"><Button>Finish settings</Button></Link> } : null]} />}>
         {body}
       </ComplianceFrame>
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}
