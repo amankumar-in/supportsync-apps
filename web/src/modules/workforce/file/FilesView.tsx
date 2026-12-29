@@ -1,4 +1,4 @@
-// Staff › Files: the staff files a person may open, each with the one thing that presses most. HR starts with what waits for HR, a direct supervisor with their own staff.
+// Staff › Staff files: the files a person may open, each with the one thing that presses most. HR starts with what waits for HR, a direct supervisor with their own staff.
 // Precedent: the compliance documents of Deel: one row per worker, the counts as states over the list.
 import { Input, Skeleton } from 'antd';
 import { useState } from 'react';

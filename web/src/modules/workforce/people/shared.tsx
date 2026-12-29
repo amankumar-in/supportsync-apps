@@ -18,7 +18,7 @@ export function StaffPageFrame({ title, about, actions, children, tag }: { title
 
 /** Staff, the page the area opens: the directory, the onboarding and offboarding checklists and productivity were pages of their own until 2026-12-26 and are its views (`platform/Views.tsx`). */
 export type PeopleView = 'directory' | 'files' | 'onboarding' | 'productivity';
-export const PEOPLE_VIEWS: Array<ViewDef<PeopleView>> = [{ key: 'directory', label: 'Directory' }, { key: 'files', label: 'Files' }, { key: 'onboarding', label: 'Onboarding', may: ['workforce.manage', 'workforce.hr'] }, { key: 'productivity', label: 'Productivity' }];
+export const PEOPLE_VIEWS: Array<ViewDef<PeopleView>> = [{ key: 'directory', label: 'Directory' }, { key: 'files', label: 'Staff files' }, { key: 'onboarding', label: 'Onboarding', may: ['workforce.manage', 'workforce.hr'] }, { key: 'productivity', label: 'Productivity' }];
 export const peopleView = (view: PeopleView, query = '') => viewPath('/workforce/staff', 'directory', view, query);
 export function PeopleFrame({ actions, bare, children }: { actions?: ReactNode; bare?: boolean; children: ReactNode }) { return <PartsFrame className="wf-page" title="Staff" views={PEOPLE_VIEWS} bare={bare} actions={actions}>{children}</PartsFrame>; }
 
