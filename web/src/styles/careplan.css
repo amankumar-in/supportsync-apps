@@ -280,4 +280,5 @@
 .pl.is-steps .dc.is-parts .dc-words[contenteditable='true'] > .dc-part:is(.is-title, .is-own, .is-text, .is-objective) { padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
 .pl.is-steps .dc.is-parts .dc-words[contenteditable='true'] > .dc-part:is(.is-title, .is-own, .is-text, .is-objective):focus-within { border-color: var(--ss-ink); }
 .pl.is-steps .dc.is-parts .dc-words > .is-title { margin-top: 0; }
+@media (max-width: 600px) { .pl.is-steps .dc-part.is-objective[data-before] { flex-direction: column; align-items: stretch; } }
 @media (max-width: 600px) { .pl-run { grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); } }

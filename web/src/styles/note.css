@@ -145,3 +145,11 @@ fieldset.nt-done-row > legend { padding: 0; margin-bottom: var(--ss-4); font-siz
 .nt .dc-slot.is-done .pg-section { margin-block: 0 var(--ss-16); }
 .nt .dc-slot.is-done .pg-section > header { margin-top: 0; }
 @media (max-width: 600px) { .nt-details-times, .nt-facts { grid-template-columns: var(--ss-cols-two); } }
+/* The head of a note: the agency's line, the kind of note and its facts. */
+.pl-letterhead { display: flex; justify-content: space-between; gap: var(--ss-16); margin: 0 0 var(--ss-24); padding-bottom: var(--ss-12); border-bottom: 2px solid var(--ss-ink); color: var(--ant-color-text-secondary); }
+.pl-letterhead b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+@media (max-width: 600px) { .pl-letterhead { display: grid; gap: 0; margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
+.pl-title { margin: 0 0 var(--ss-16); color: var(--ss-ink); font-size: var(--ss-text-title); font-weight: var(--ss-weight-strong); line-height: 1.25; }
+.pl-letter dl { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-16) var(--ss-24); margin: 0 0 var(--ss-32); }
+.pl-letter dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pl-letter dd { margin: 0; color: var(--ss-ink); font-weight: var(--ss-weight-medium); overflow-wrap: anywhere; }
