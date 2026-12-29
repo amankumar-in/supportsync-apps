@@ -17,7 +17,7 @@ export function CallDialog({ open, onClose, detail, onDone }: { open: boolean; o
   useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ direction: 'out', at: new Date().toISOString(), number: them?.phone ? formatPhone(them.phone) : undefined }); setAsked(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (v: Values) => {
     setBusy(true);
-    try { const made = await act<{ contact?: boolean }>('log_conversation_call', { thread_id: detail.thread.id, ...v, minutes: v.minutes ?? null, number: v.number || null, note: v.note || null, consent_exception: v.consent_exception || null }); message.success(made.contact ? 'Call logged. It counts as a contact with the member.' : 'Call logged'); onDone(); onClose(); }
+    try { const made = await act<{ contact?: boolean }>('log_conversation_call', { thread_id: detail.thread.id, ...v, minutes: v.minutes ?? null, number: v.number || null, note: v.note || null, consent_exception: v.consent_exception || null }); message.success(made.contact ? 'Call logged. It counts for last contact.' : 'Call logged'); onDone(); onClose(); }
     catch (e) {
       const consent = e instanceof ApiError ? e.fields.find((f) => f.path === 'consent_exception') : undefined;
       if (consent) setAsked(consent.message); else if (e instanceof ApiError && e.fields.length) form.setFields(e.fields.map((f) => ({ name: f.path as keyof Values, errors: [f.message] }))); else message.error(errorText(e));
