@@ -15,15 +15,15 @@ import { useAssistant } from '../../assistant/Panel';
 import { act } from '../../cards/data';
 import { errorText, useToday } from '../api';
 import { usePickLabel } from '../shared';
-import { saveRow, type GoalRow, type PlanView } from './data';
+import { saveRow, type GoalRow, type PlanView, stepId } from './data';
 import { useTools } from './Slots';
 
 export type SuggestField = 'goal' | 'reason' | 'due_date' | 'step' | 'action' | 'assignee' | 'core_services' | 'member_words' | 'found' | 'new_goal';
 export interface Suggestion {
-  id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: SuggestedSource[]; made_from: string; date?: string | null; action_id?: string | null;
+  id: string; goal_id: string | null; field: SuggestField; value: string; why: string; sources: SuggestedSource[]; made_from: string; date?: string | null; action_id?: string | null; /** For a suggested action: the number of the goal’s step it gets done. */ step?: number;
   who?: { responsible_type: string; responsible_user_id: string | null; name: string } | null;
   core_services?: Array<{ value: string; label: string }>; member_words?: { text: string; from: string } | null; findings?: Array<{ label: string; quote: string | null; path: string | null }>;
-  goal?: { domain: string; area?: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null }> } | null;
+  goal?: { domain: string; area?: string; problem: string | null; measurable: string | null; objectives: string[]; step_dates?: string[]; actions: Array<{ what: string; who: string; date?: string | null; step?: number }> } | null;
 }
 const HEADS: Record<SuggestField, string> = { goal: 'Suggested goal', reason: 'Suggested reason', due_date: 'Suggested due date', step: 'Suggested step', action: 'Suggested action', assignee: 'Suggested person', new_goal: 'Suggested new goal', core_services: 'ECM core services', member_words: 'What the member said', found: 'What the assessment found' };
 /** Taken as they stand: they are words and facts of the record. */
@@ -97,7 +97,7 @@ export function SuggestButton({ goal, field, small, children = 'Suggest', name, 
 }
 
 /** A new goal as it will be written: every part can be changed or emptied before it is used. */
-interface Draft { value: string; reason: string; date: string | null; steps: Array<{ text: string; date: string | null }>; actions: Array<{ what: string; who: string; date?: string | null }> }
+interface Draft { value: string; reason: string; date: string | null; steps: Array<{ text: string; date: string | null }>; actions: Array<{ what: string; who: string; date?: string | null; step?: number }> }
 const draftOf = (s: Suggestion): Draft => ({ value: s.value, reason: s.goal?.problem ?? '', date: s.date ?? null, steps: (s.goal?.objectives ?? []).map((text, i) => ({ text, date: s.goal?.step_dates?.[i] ?? null })), actions: s.goal?.actions ?? [] });
 const WHO = [{ value: 'staff', label: 'Care manager' }, { value: 'member', label: 'Member' }, { value: 'family', label: 'Family or helper' }, { value: 'outside_provider', label: 'Outside provider' }];
 
@@ -105,8 +105,9 @@ const WHO = [{ value: 'staff', label: 'Care manager' }, { value: 'member', label
 const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, d: Draft, today: string) => {
   const plan = view.plan; const value = d.value.trim();
   if (s.field === 'new_goal') {
+    const steps = d.steps.filter((x) => x.text.trim());
     /* The plan counts days from its start. */ const after = (date?: string | null) => (date ? Math.max(1, dayjs(date).diff(dayjs(String(plan.start_date ?? today).slice(0, 10)), 'day')) : undefined);
-    return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, text: value, problem: d.reason.trim() || null, measurable: s.goal!.measurable, member_words: s.member_words?.text ?? null, core_services: (s.core_services ?? []).map((c) => c.value), found_in: s.findings ?? [], objectives: d.steps.filter((x) => x.text.trim()).map((x) => ({ text: x.text, days: after(x.date) })), interventions: d.actions.filter((a) => a.what.trim()).map((a) => ({ description: a.what, responsible_type: a.who, days: after(a.date) })), target_days: after(d.date) }] });
+    return act('start_care_plan', { episode_id: plan.episode_id, care_plan_id: plan.id, goals: [{ domain: s.goal!.domain, text: value, problem: d.reason.trim() || null, measurable: s.goal!.measurable, member_words: s.member_words?.text ?? null, core_services: (s.core_services ?? []).map((c) => c.value), found_in: s.findings ?? [], objectives: steps.map((x) => ({ text: x.text, days: after(x.date) })), interventions: d.actions.filter((a) => a.what.trim()).map((a) => ({ description: a.what, responsible_type: a.who, days: after(a.date), step: (a.step ? steps.indexOf(d.steps[a.step - 1]!) + 1 : 0) || null })), target_days: after(d.date) }] });
   }
   if (!goal) throw new Error('This goal is no longer on the plan. Dismiss the suggestion.');
   if (s.field === 'goal') return saveRow('care_plan_goal', goal.id, { goal: value });
@@ -117,7 +118,7 @@ const apply = (view: PlanView, s: Suggestion, goal: GoalRow | undefined, d: Draf
   if (s.field === 'found') return saveRow('care_plan_goal', goal.id, { found_in: s.findings });
   if (s.field === 'step') return saveRow('care_plan_goal', goal.id, { objectives: [...(goal.objectives ?? []), { text: value, status: 'not_started' }] });
   const who = s.who ? { responsible_type: s.who.responsible_type, responsible_user_id: s.who.responsible_user_id, responsible_name: null, care_team_member_id: null } : {};
-  if (s.field === 'action') return saveRow('care_plan_intervention', undefined, { care_plan_id: plan.id, member_id: plan.member_id, goal_id: goal.id, description: value, ...who });
+  if (s.field === 'action') return (s.step ? stepId(goal, s.step - 1) : Promise.resolve(null)).then((step_id) => saveRow('care_plan_intervention', undefined, { care_plan_id: plan.id, member_id: plan.member_id, goal_id: goal.id, step_id, description: value, ...who }));
   return saveRow('care_plan_intervention', s.action_id!, who);
 };
 
@@ -127,6 +128,8 @@ function One({ x, goal, draft, change }: { x: Suggestion; goal?: GoalRow; draft:
   const asIs = AS_IS.includes(x.field); const whole = x.field === 'new_goal';
   const shown = x.field === 'due_date' ? formatDate(x.date) : x.field === 'assignee' ? x.who?.name ?? x.value : whole ? draft.value : x.value;
   const who = (v: string) => WHO.find((w) => w.value === v)?.label ?? v;
+  const loose = (a: Draft['actions'][number]) => !(a.step && draft.steps[a.step - 1]?.text.trim());
+  const actionLine = (a: Draft['actions'][number], i: number) => a.what.trim() && <li key={i}>{a.what} <span className="sg-who">{who(a.who)}{a.date && `, by ${formatDate(a.date)}`}</span></li>;
   return (
     <Suggested label={HEADS[x.field]} value={shown} why={x.why} sources={x.sources} fixed={asIs || (whole && !open)} onText={(value) => change({ value })}
       onUse={(value) => t.run(async () => { await apply(t.view, x, goal, { ...draft, value: whole ? draft.value : asIs ? x.value : value }, today); await s.gone(x, true); })} onDismiss={() => t.run(() => s.gone(x, false))}
@@ -135,8 +138,8 @@ function One({ x, goal, draft, change }: { x: Suggestion; goal?: GoalRow; draft:
       {whole && !open && <div className="sg-read">
         {draft.reason && <p>{draft.reason}</p>}
         {draft.date && <p className="sg-why">Due {formatDate(draft.date)}</p>}
-        {draft.steps.length > 0 && <><h4>Steps</h4><ul>{draft.steps.filter((v) => v.text.trim()).map((v, i) => <li key={i}>{v.text} {v.date && <span className="sg-who">by {formatDate(v.date)}</span>}</li>)}</ul></>}
-        {draft.actions.length > 0 && <><h4>Actions</h4><ul>{draft.actions.filter((a) => a.what.trim()).map((a, i) => <li key={i}>{a.what} <span className="sg-who">{who(a.who)}{a.date && `, by ${formatDate(a.date)}`}</span></li>)}</ul></>}
+        {draft.steps.length > 0 && <><h4>Steps</h4><ul>{draft.steps.map((v, n) => v.text.trim() && <li key={n}>{v.text} {v.date && <span className="sg-who">by {formatDate(v.date)}</span>}{draft.actions.some((a) => a.step === n + 1) && <ul>{draft.actions.filter((a) => a.step === n + 1).map(actionLine)}</ul>}</li>)}</ul></>}
+        {draft.actions.some(loose) && <><h4>{draft.actions.every(loose) ? 'Actions' : 'Other actions'}</h4><ul>{draft.actions.filter(loose).map(actionLine)}</ul></>}
       </div>}
       {whole && open && <>
         <label className="sg-part"><span>Reason</span><Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} value={draft.reason} onChange={(e) => change({ reason: e.target.value })} /></label>

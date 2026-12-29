@@ -30,7 +30,7 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
     await make('diagnosis', { member_id: m.id, code: 'I50.9', description: 'Heart failure', status: 'active' }); const n = await noteOf(m.id, { narrative: 'Walks to the store with difficulty. Misses the bus to the clinic.' }); await db.query(`update o_note set status = 'signed', signed_at = now() where id = $1`, [n.id]);
     return { m, plan };
   };
-  const goal = (over: object = {}) => ({ field: 'new_goal', value: 'Get to clinic visits without missing them', domain: 'physical_developmental', months: 3, why: 'He misses the bus.', steps: ['He has a ride for each visit'], actions: [{ what: 'Book his rides', who: 'staff', days: 7 }], covers: [], sources: [{ source: 'R1', quote: 'Misses the bus to the clinic' }], ...over });
+  const goal = (over: object = {}) => ({ field: 'new_goal', value: 'Get to clinic visits without missing them', domain: 'physical_developmental', months: 3, why: 'He misses the bus.', steps: ['He has a ride for each visit'], actions: [{ what: 'Book his rides', who: 'staff', days: 7, step: 1 }], covers: [], sources: [{ source: 'R1', quote: 'Misses the bus to the clinic' }], ...over });
   /** What the record names with no diagnosis, and which goal deals with the one need here. */
   const NAMED = '{"matters": []}'; const matched = (goal: number) => JSON.stringify({ needs: [{ item: 'N1', goal }] });
   const said_ = (...suggestions: object[]) => JSON.stringify({ suggestions });
@@ -42,6 +42,7 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
     const r = await act('ana', 'suggest_for_plan', { plan_id: plan.id }); expect(r.s).toBe(200);
     expect(r.b.suggestions).toHaveLength(1); const [kept] = r.b.suggestions;
     expect(kept.value).toBe('Get to clinic visits without missing them'); expect(JSON.stringify([kept.why, kept.goal])).not.toMatch(/\b(he|his|him)\b/i); expect(kept.why).toContain('ZZTEST');
+    expect(kept.goal.actions.map((a: any) => a.step)).toEqual([1]);
     expect(sent).toHaveLength(6); expect(JSON.stringify(sent[4].messages)).toContain('which have no goal yet');
     const list = (await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b; expect(list.open).toEqual([{ label: 'Heart failure', why: 'No suggestion covers it.' }]); expect(list.left).toBe(1);
     const [log] = await db.query<{ error: string }>(`select error from assistant_run where agency_id = $1 and kind = 'draft_plan_part' and error is not null order by started_at desc limit 1`, [agencyId]);
@@ -57,5 +58,13 @@ describe.skipIf(!url)('Care plan suggestions, with recorded answers', () => {
     // Dismissed, it is open again.
     await act('ana', 'decide_plan_suggestion', { id: r.b.suggestions.find((s: any) => /Breathe/.test(s.value)).id, used: false });
     expect((await act('ana', 'list_plan_suggestions', { plan_id: plan.id })).b.open).toEqual([{ label: 'Heart failure', why: 'The suggestion for it was dismissed.' }]);
+  });
+
+  it('saves with each action the step it gets done, also on a step that gets its id only now', async () => {
+    const { plan } = await draft('Third'); const [{ episode_id }] = await db.query<{ episode_id: string }>(`select episode_id from o_care_plan where id = $1`, [plan.id]);
+    const r = await act('ana', 'start_care_plan', { episode_id, care_plan_id: plan.id, goals: [{ domain: 'transportation', text: 'Get to the clinic', objectives: [{ text: 'A ride is set up.' }, { text: 'The first visit is kept.' }], interventions: [{ description: 'Go along to the first visit', responsible_type: 'staff', step: 2 }, { description: 'Say which days work', responsible_type: 'member' }] }] }); expect(r.s).toBe(200);
+    const [goal_] = await db.query<{ id: string }>(`select id from o_care_plan_goal where care_plan_id = $1`, [plan.id]); const [steps] = [(await (await import('../../src/platform/engine.js')).getRecord(sys, 'care_plan_goal', goal_!.id)).objectives as Array<{ id: string; text: string }>];
+    const actions = await Promise.all((await db.query<{ id: string }>(`select id from o_care_plan_intervention where goal_id = $1 order by position`, [goal_!.id])).map(async (a) => (await import('../../src/platform/engine.js')).getRecord(sys, 'care_plan_intervention', a.id)));
+    expect(steps!.every((o) => o.id)).toBe(true); expect(actions.map((a) => a.step_id || null)).toEqual([steps![1]!.id, null]);
   });
 });

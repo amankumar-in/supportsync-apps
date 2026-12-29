@@ -422,6 +422,7 @@ defineObject({
       if (next.progress_pct !== undefined && next.progress_pct !== null && (Number(next.progress_pct) < 0 || Number(next.progress_pct) > 100)) throw badRequest('Progress is between 0 and 100.');
       if (next.status === 'met' && existing?.status !== 'met') { next.progress_pct = 100; if (!next.met_on && !existing?.met_on) next.met_on = (await agencyToday(ctx)); }
       await parentPlanGuard(ctx, next, existing, new Set(['status', 'progress_pct', 'met_on', 'progress_log', 'objectives']));
+      if (Array.isArray(next.objectives)) next.objectives = withStepIds(next.objectives as Step[], (existing?.objectives ?? []) as Step[]);
       // A reworded goal keeps the wording its steps were made for, until a person has gone over the steps (goal-steps.ts).
       if (existing && next.goal !== undefined && next.goal !== existing.goal && !existing.steps_for && next.steps_for === undefined) next.steps_for = existing.goal;
     },
@@ -434,7 +435,7 @@ defineObject({
   nameField: 'description',
   fields: [
     ref('care_plan_id', 'Care plan', 'care_plan', { required: true }), ref('goal_id', 'Goal', 'care_plan_goal', { required: true }), ref('member_id', 'Member', 'member', { required: true }),
-    text('lineage_id', 'Intervention lineage', { readOnly: true }), area('description', 'Intervention', { required: true, searchable: true }),
+    text('lineage_id', 'Intervention lineage', { readOnly: true }), area('description', 'Intervention', { required: true, searchable: true }), /* The id of the goal’s step that this action gets done. */ text('step_id', 'Step', { ownControl: true }),
     pick('responsible_type', 'Responsible party', 'responsible_type', { required: true, default: 'staff' }), user('responsible_user_id', 'Responsible staff'), text('responsible_name', 'Responsible name'),
     ref('care_team_member_id', 'Care team member', 'care_team_member'), pick('service_type', 'Service type', 'action_service_type'), text('frequency', 'Frequency'), text('duration', 'Duration'), date('start_date', 'Start date', { default: '$today' }), date('due_date', 'Due date'),
     pick('status', 'Status', 'intervention_status', { default: 'planned', required: true }), date('completed_on', 'Completion date'), ref('task_id', 'Task', 'task', { readOnly: true }), area('notes', 'Notes'), num('position', 'Order'),
@@ -458,6 +459,13 @@ defineObject({
     },
   },
 });
+
+type Step = { id?: string; text?: string };
+/** Each step has an id of its own, so that an action can stand under it. A step that comes back without its id keeps it by its words. */
+function withStepIds(steps: Step[], before: Step[]): Step[] {
+  const taken = new Set(steps.flatMap((o) => (o.id ? [o.id] : [])));
+  return steps.map((o) => { if (o.id) return o; const id = before.find((b) => b.id && b.text === o.text && !taken.has(b.id))?.id ?? randomUUID().slice(0, 8); taken.add(id); return { ...o, id }; });
+}
 
 /** New goals and actions take the member from their plan and get a family id that later versions keep, so versions can be compared. */
 async function fromParentPlan(ctx: HookContext, next: Record<string, unknown>) {

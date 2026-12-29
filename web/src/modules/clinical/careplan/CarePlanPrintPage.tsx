@@ -7,7 +7,7 @@ import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useOnMember } from '../../../lib/on-member';
 import { LoadError, PrintPage, usePickLabel } from '../shared';
-import { usePlan, type ActionRow, type GoalRow } from './data';
+import { usePlan, type ActionRow, type GoalRow, underSteps } from './data';
 
 const mine = (a: ActionRow) => a.responsible_type === 'member';
 
@@ -30,11 +30,12 @@ export function CarePlanPrintPage() {
   const atTop = [...new Set([plan.member_words, ...repeated].filter((w): w is string => Boolean(w)))];
   const own = shown.some((g) => g.interventions.some((a) => a.status !== 'cancelled' && mine(a)));
   const people = lead && !team.some((t) => t.name === lead.name) ? [{ id: 'lead', name: lead.name, role: 'Care manager', kind: 'internal' as const, phone: lead.phone, organization_name: null, _labels: undefined }, ...team] : team;
-  const actionLine = (a: ActionRow, withWho: boolean) => (
-    <li key={a.id}>{you(a.description)}{withWho && !(a.responsible_type === 'outside_provider' && !a.responsible_name) ? ` (${who(a)})` : ''}{a.frequency ? `, ${a.frequency.toLowerCase()}` : ''}{a.due_date ? `, by\u00a0${day(a.due_date)}` : ''}{a.status === 'done' ? ' ✓ done' : ''}</li>
+  const actionLine = (a: ActionRow, withWho: boolean, saysMine = false) => (
+    <li key={a.id}>{you(a.description)}{saysMine ? ' (I will do this)' : ''}{withWho && !(a.responsible_type === 'outside_provider' && !a.responsible_name) ? ` (${who(a)})` : ''}{a.frequency ? `, ${a.frequency.toLowerCase()}` : ''}{a.due_date ? `, by\u00a0${day(a.due_date)}` : ''}{a.status === 'done' ? ' ✓ done' : ''}</li>
   );
   const goalBlock = (goal: GoalRow, index: number) => {
     const open = goal.interventions.filter((a) => a.status !== 'cancelled').sort((a, b) => String(a.due_date ?? '9').localeCompare(String(b.due_date ?? '9')));
+    const { under, other } = underSteps(goal.objectives ?? [], open);
     return (
       <section key={goal.id} className="cl-print-section clp-print-goal">
         <h4>Goal {index + 1}: {you(goal.goal)}</h4>
@@ -45,9 +46,9 @@ export function CarePlanPrintPage() {
           {goal.target_date && <div className="cl-print-row"><dt>We hope to get there by</dt><dd>{formatDate(goal.target_date)}</dd></div>}
           <div className="cl-print-row"><dt>Where things are now</dt><dd>{label('goal_status', goal.status)}{goal.progress_pct ? `, about ${Math.round(Number(goal.progress_pct))}% of the way` : ''}</dd></div>
         </dl>
-        {(goal.objectives ?? []).length > 0 && <><p className="clp-print-sub">Steps along the way</p><ol className="clp-print-list">{(goal.objectives ?? []).map((o, i) => <li key={i}>{you(o.text)}{o.target_date ? ` (by\u00a0${day(o.target_date)})` : ''}</li>)}</ol></>}
-        {open.some(mine) && <><p className="clp-print-sub">What I will do</p><ul className="clp-print-list">{open.filter(mine).map((a) => actionLine(a, false))}</ul></>}
-        {open.some((a) => !mine(a)) && <><p className="clp-print-sub">What my care team and helpers will do</p><ul className="clp-print-list">{open.filter((a) => !mine(a)).map((a) => actionLine(a, true))}</ul></>}
+        {(goal.objectives ?? []).length > 0 && <><p className="clp-print-sub">Steps along the way</p><ol className="clp-print-list">{(goal.objectives ?? []).map((o, i) => <li key={i}>{you(o.text)}{o.target_date ? ` (by\u00a0${day(o.target_date)})` : ''}{under[i]!.length > 0 && <ul>{under[i]!.map((a) => actionLine(a, !mine(a), mine(a)))}</ul>}</li>)}</ol></>}
+        {other.some(mine) && <><p className="clp-print-sub">What I will do</p><ul className="clp-print-list">{other.filter(mine).map((a) => actionLine(a, false))}</ul></>}
+        {other.some((a) => !mine(a)) && <><p className="clp-print-sub">What my care team and helpers will do</p><ul className="clp-print-list">{other.filter((a) => !mine(a)).map((a) => actionLine(a, true))}</ul></>}
       </section>
     );
   };

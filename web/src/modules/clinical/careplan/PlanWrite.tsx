@@ -9,7 +9,7 @@ import { useMeta } from '../../../lib/meta';
 import { Icon } from '../../../ui/Icon';
 import { Fold, Folds, Notice } from '../../../ui/Page';
 import { useToday } from '../api';
-import { saveRow, type ActionRow, type GoalRow, type PlanRow } from './data';
+import { saveRow, type ActionRow, type GoalRow, type PlanRow, stepId } from './data';
 import { fromPlain, keyOf } from './plan-doc';
 import { GoalMore, useTools } from './Slots';
 import { Making, SuggestButton, useWriting, Waiting, type SuggestField } from './suggest';
@@ -93,6 +93,7 @@ function ActionList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh
       <li key={words.was(at) ?? at}>
         <Text words={words} at={at} value={a?.description ?? ''} label={`Action ${n + 1}`} disabled={!t.edit} />
         {a && <div className="pl-who-when">
+          {Boolean(goal.objectives?.length) && t.view.levels.objective.shown && <label><span>For step</span><Select allowClear disabled={!t.edit} placeholder="Choose" value={goal.objectives!.findIndex((o) => o.id && o.id === a.step_id) + 1 || undefined} onChange={(n) => void t.run(async () => saveRow('care_plan_intervention', a.id, { step_id: n ? await stepId(goal, n - 1) : null }))} options={goal.objectives!.map((_, i) => ({ value: i + 1, label: `Step ${i + 1}` }))} /></label>}
           <label><span>Assigned to</span><Select disabled={!t.edit} showSearch={{ optionFilterProp: 'label' }} placeholder="Choose" value={who(a)} onChange={(v) => assign(a, v)} options={[{ value: 'member', label: 'The member' }, ...meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name })), { value: 'other', label: a.responsible_name ? String(a.responsible_name) : 'Someone else' }]} /></label>
           <label><span>{a.frequency && !a.due_date ? `Due date (${a.frequency.toLowerCase()})` : 'Due date'}</span><DateInput aria-label={`Action ${n + 1}: due date`} disabled={!t.edit} value={a.due_date ?? undefined} onChange={(v) => void t.run(() => saveRow('care_plan_intervention', a.id, { due_date: (v as string | null) ?? null }))} /></label>
         </div>}

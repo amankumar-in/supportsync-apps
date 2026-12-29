@@ -11,8 +11,8 @@ import { errorText } from '../api';
 import { usePickLabel } from '../shared';
 import type { GoalDraft } from './GoalFields';
 
-export interface StepAction { id?: string; description: string; responsible_type?: string | null; frequency?: string | null }
-export interface StepObjective { text: string; days?: number | null; target_date?: string | null; status?: string | null }
+export interface StepAction { id?: string; /** Among the objectives it came with: the number of the one it gets done, from 1. */ step?: number | null; description: string; responsible_type?: string | null; frequency?: string | null }
+export interface StepObjective { id?: string; text: string; days?: number | null; target_date?: string | null; status?: string | null }
 interface Fits { title: string; goal: string; source: string; objectives: StepObjective[]; interventions: StepAction[] }
 export interface KeptSteps { objectives: StepObjective[]; interventions: StepAction[]; removed: StepAction[] }
 interface Props { episodeId: string; goal: Pick<GoalDraft, 'text' | 'domain' | 'problem' | 'measurable'>; objectives: StepObjective[]; interventions: StepAction[]; /** The wording the present steps were made for. */ madeFor?: string | null; onClose: () => void; onSave: (steps: KeptSteps) => Promise<void> | void }
@@ -28,7 +28,9 @@ export function GoalSteps({ episodeId, goal, objectives, interventions, madeFor,
   const write = async () => { setBusy('ai'); try { const [f] = (await act<{ proposals: Fits[] }>('propose_goal_steps', { ...ask, from: 'ai' })).proposals; if (f) { setWritten(f); choose('ai', f); } } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
   const save = async () => {
     setBusy('save');
-    try { await onSave({ objectives: [...objectives.filter((_, i) => keep.includes(`o${i}`)), ...(shown?.objectives ?? []).filter((_, i) => add.includes(`o${i}`))], interventions: [...interventions.filter((_, i) => keep.includes(`i${i}`)), ...(shown?.interventions ?? []).filter((_, i) => add.includes(`i${i}`))], removed: interventions.filter((_, i) => !keep.includes(`i${i}`)) }); onClose(); }
+    const kept = objectives.filter((_, i) => keep.includes(`o${i}`)); const fresh = shown?.objectives ?? []; const added = fresh.filter((_, i) => add.includes(`o${i}`));
+    /* The step of an added action is counted again, in the list that is saved. */ const placed = (a: StepAction) => { const at = a.step ? added.indexOf(fresh[a.step - 1]!) : -1; return { ...a, step: at < 0 ? null : kept.length + at + 1 }; };
+    try { await onSave({ objectives: [...kept, ...added], interventions: [...interventions.filter((_, i) => keep.includes(`i${i}`)), ...(shown?.interventions ?? []).filter((_, i) => add.includes(`i${i}`)).map(placed)], removed: interventions.filter((_, i) => !keep.includes(`i${i}`)) }); onClose(); }
     catch (e) { void message.error(errorText(e)); } finally { setBusy(null); }
   };
   const lines = (f: { objectives: StepObjective[]; interventions: StepAction[] }, ticked: string[], set: (v: string[]) => void) => (

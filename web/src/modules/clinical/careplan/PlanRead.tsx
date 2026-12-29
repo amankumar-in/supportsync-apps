@@ -9,7 +9,7 @@ import { Status } from '../../../ui/Page';
 import { useToday } from '../api';
 import { Beside, type Proposals } from './ai';
 import { usePickLabel } from '../shared';
-import { isOpenGoal, OBJECTIVE_STATUS, overdue, responsibleText, type GoalRow, type PlanView } from './data';
+import { isOpenGoal, OBJECTIVE_STATUS, overdue, responsibleText, underSteps, type ActionRow, type GoalRow, type PlanView } from './data';
 
 const WORDS = [['member_words', 'Member’s words'], ['summary', 'Summary'], ['preferences', 'Preferences'], ['culture', 'Culture, language and beliefs'], ['strengths', 'Strengths'], ['barriers', 'Barriers'], ['graduation', 'Graduation criteria']] as const;
 
@@ -17,6 +17,8 @@ function Goal({ view, goal, n, onRecord, proposals }: { view: PlanView; goal: Go
   const label = usePickLabel(); const { personName } = useMeta(); const today = useToday(); const late = isOpenGoal(goal) && overdue(goal.target_date, today); const pct = Math.round(Number(goal.progress_pct ?? 0));
   const actions = goal.interventions.filter((x) => x.status !== 'cancelled');
   const steps = view.levels.objective.shown ? goal.objectives ?? [] : [];
+  const { under, other } = underSteps(steps, actions);
+  const line = (a: ActionRow) => <li key={a.id}>{a.status === 'done' ? <Icon name="ok" /> : <span aria-hidden>•</span>}<span>{a.description}<small>{[responsibleText(a, personName, (v) => label('responsible_type', v)), a.frequency, a.due_date && `due ${formatDate(a.due_date)}`].filter(Boolean).join(', ')}</small></span></li>;
   return (
     <article className="ss-box pl-goalcard" data-part={`care_plan_goal:${goal.id}:goal`}>
       <p className="pl-over"><span>{view.levels.goal.label} {n}, {label('care_domain', goal.domain)}</span>{(['active', 'superseded', 'closed'].includes(view.plan.status) || goal.status !== 'not_started') && <Status tone={goal.status === 'met' ? 'good' : goal.status === 'not_started' ? 'none' : 'info'}>{label('goal_status', goal.status)}</Status>}</p>
@@ -24,8 +26,8 @@ function Goal({ view, goal, n, onRecord, proposals }: { view: PlanView; goal: Go
       {goal.member_words && <p className="pl-said">“{goal.member_words}”</p>}
       <p className={late ? 'pl-late' : 'l-quiet l-m0'}>{late && <Icon name="late" />}{goal.target_date ? `Due ${formatDate(goal.target_date)}` : 'No due date'}</p>
       {pct > 0 && <Progress percent={pct} size="small" aria-label={`${pct} percent`} />}
-      {steps.length > 0 && <><h4>Steps</h4><ul>{steps.map((o, i) => <li key={i} className={o.status === 'met' ? 'is-met' : undefined}><Icon name={o.status === 'met' ? 'ok' : 'todo'} /><span>{o.text}<small>{[o.target_date && `By ${formatDate(o.target_date)}`, o.status && o.status !== 'not_started' && OBJECTIVE_STATUS.find((s) => s.value === o.status)?.label].filter(Boolean).join(', ')}</small></span></li>)}</ul></>}
-      {actions.length > 0 && <><h4>Actions</h4><ul>{actions.map((a) => <li key={a.id}>{a.status === 'done' ? <Icon name="ok" /> : <span aria-hidden>•</span>}<span>{a.description}<small>{[responsibleText(a, personName, (v) => label('responsible_type', v)), a.frequency, a.due_date && `due ${formatDate(a.due_date)}`].filter(Boolean).join(', ')}</small></span></li>)}</ul></>}
+      {steps.length > 0 && <><h4>Steps</h4><ul>{steps.map((o, i) => <li key={i} className={o.status === 'met' ? 'is-met' : undefined}><Icon name={o.status === 'met' ? 'ok' : 'todo'} /><div>{o.text}<small>{[o.target_date && `By ${formatDate(o.target_date)}`, o.status && o.status !== 'not_started' && OBJECTIVE_STATUS.find((s) => s.value === o.status)?.label].filter(Boolean).join(', ')}</small>{under[i]!.length > 0 && <ul>{under[i]!.map(line)}</ul>}</div></li>)}</ul></>}
+      {other.length > 0 && <><h4>{other.length < actions.length ? 'Other actions' : 'Actions'}</h4><ul>{other.map(line)}</ul></>}
       <Beside p={proposals} goalId={goal.id} />
       {onRecord && <Button className="pl-record" onClick={() => onRecord(goal)}>Record progress</Button>}
     </article>
