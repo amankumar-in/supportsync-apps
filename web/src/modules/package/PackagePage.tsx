@@ -13,6 +13,7 @@ import { Loadable } from '../clinical/shared';
 import { errorText } from '../imports/data';
 import { SeatsTab } from './SeatsTab';
 import { UsageTab } from './UsageTab';
+import { AgreementsTab } from './AgreementsTab';
 
 interface Module { key: string; name: string; description: string; always: boolean; state: 'held' | 'closing' | 'read_only' | 'absent'; starts: string | null; ends: string | null; /** Null: everybody. */ roles: Array<{ id: string; name: string }> | null }
 interface Data { package: string | null; status: string; status_label: string; reason: string | null; next: { from: string; ends: string[] } | null; may_ask: boolean; modules: Module[]; endings: Array<{ module: string; ended_on: string; open: Array<{ label: string; path: string; n: number }> }> }
@@ -50,7 +51,7 @@ export function PackagePage() {
       <Tabs activeKey={tab} onChange={(t) => setParams(t === 'modules' ? {} : { tab: t }, { replace: true })} destroyOnHidden items={[
         { key: 'modules', label: 'Modules', children: <ModulesTab asking={asking} onClose={() => setAsking(false)} /> },
         ...(can('setup.users') ? [{ key: 'seats', label: 'Seats', children: <SeatsTab /> }] : []),
-        ...(can('setup.agency') ? [{ key: 'usage', label: 'Usage and order', children: <UsageTab /> }] : []),
+        ...(can('setup.agency') ? [{ key: 'usage', label: 'Usage and order', children: <UsageTab /> }, { key: 'agreements', label: 'Agreements', children: <AgreementsTab /> }] : []),
       ]} />
     </Page>
   );

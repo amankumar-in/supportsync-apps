@@ -41,7 +41,7 @@
   --ss-card: 328px; --ss-menu-col: 256px; --ss-places: 232px; --ss-row-two: 64px; --ss-menu-card: 304px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
   --ss-touch: 32px; --ss-radius: 8px; --ss-radius-card: 14px; --ss-radius-pill: 999px; --ss-row: 52px; --ss-face: 36px; --ss-face-large: 56px;
   /* Older names, kept until the last screen that uses them has moved */
-  --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: var(--ss-coral); --ss-accent-on-dark: #f08a74; --ss-frame: #0b1f3a; --ss-focus-on-dark: #8fb8f0; --ss-font-display: var(--ss-font);
+  --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-navy-lift: #1c3354; --ss-on-navy: #ffffff; --ss-on-navy-soft: #c3cedd; --ss-accent: var(--ss-coral); --ss-accent-on-dark: #f08a74; --ss-frame: #0b1f3a; --ss-focus-on-dark: #8fb8f0; --ss-font-display: var(--ss-font);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -2500,3 +2500,6 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss
 .clp-list-card { width: 100%; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-fill-quaternary); }
 .clp-compare-select.ant-select { min-width: var(--ss-w-200); }
 .cln-dx > .ant-select { flex: 1; min-width: 0; }
+/* The menu of the console (frame.css): the same names, with the colors of SupportSync's navy, in every theme. */
+.is-console .fr-menu { --ss-nav: var(--ss-navy); --ss-nav-text: var(--ss-on-navy-soft); --ss-ink: var(--ss-on-navy); --ss-selected: var(--ss-navy-lift); --ss-rule: var(--ss-navy-lift); --ant-color-text-secondary: var(--ss-on-navy-soft); --ant-color-text-tertiary: var(--ss-on-navy-soft); }
+@media (max-width: 600px) { .is-console .fr-bottom { --ss-surface: var(--ss-navy); --ss-surface-raised: var(--ss-navy); --ss-ink: var(--ss-on-navy); --ss-nav-text: var(--ss-on-navy-soft); --ant-color-text-secondary: var(--ss-on-navy-soft); --ss-coral-tint: var(--ss-on-navy); --ss-coral-text: var(--ss-navy); } }

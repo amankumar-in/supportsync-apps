@@ -1,4 +1,4 @@
-// What SupportSync runs for a customer, on its organization in the sales workspace (SCRM-238). Read from the operator console;
+// What SupportSync runs for a customer, on its organization in our own sales (SCRM-238). Read from the operator console;
 // nothing about members.
 import { useQuery } from '@tanstack/react-query';
 import { Card, Descriptions, Tag } from 'antd';

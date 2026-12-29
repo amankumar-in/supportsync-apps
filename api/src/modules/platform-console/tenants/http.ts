@@ -16,7 +16,7 @@ import { across } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { assertCan, requireMember } from '../../../lib/context.js';
-import { badRequest, forbidden, HttpError, needs, notFound } from '../../../lib/errors.js';
+import { badRequest, fieldError, forbidden, HttpError, needs, notFound } from '../../../lib/errors.js';
 import { getRecord } from '../../../platform/engine.js';
 import { assertAgencyScope, consoleAudit, OPERATOR_KEYS, requireOperator, verifyConsoleAudit, type Operator } from '../access.js';
 import { MODULE_CATALOG } from '../entitlements.js';
@@ -26,9 +26,10 @@ import { saveAnswer, setSelectedPlans } from '../readiness/questionnaire.js';
 import { asMember, clientQuestionnaire } from '../readiness/http.js';
 import { PLANS, PROGRAMS } from '../registry.js';
 import { companyAgency, ensureCompanyWorkspace, joinCompany } from '../sales/company.js';
+import { enterSales } from '../sales/door.js';
 import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
-import { changeTenant, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
+import { changeTenant, inviteOperator, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
 import { closeRequest, listRequests, openRequest } from './requests.js';
 import { saleFacts } from './sale-facts.js';
 import { every, type Job } from '../../../lib/jobs.js';
@@ -56,6 +57,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     const operators = await query(`select u.id, u.name from platform_admin a join "user" u on u.id = a.user_id order by u.name`);
     return { plans: PLANS.map((p) => ({ value: p.id, label: p.name })), programs: PROGRAMS.map((p) => ({ value: p.key, label: p.name })), kinds: Object.entries(TENANT_KINDS).map(([value, label]) => ({ value, label })), packages: await listPackages(), modules: MODULE_CATALOG.map((m) => ({ ...m, finishable: m.key in CLOSING })), operators, keys: o.role === 'admin' ? OPERATOR_KEYS : {} };
   });
+  app.post('/api/console/sales/open', async (request) => enterSales(await requireOperator(request, 'sales.work')));
   app.post('/api/console/company', async (request) => ensureCompanyWorkspace(await requireOperator(request, 'sales.settings')));
 
   // ---- agencies ----
@@ -200,7 +202,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   // ---- operators ----
   app.get('/api/console/operators', async (request) => {
     await requireOperator(request, 'operators.manage');
-    return { keys: OPERATOR_KEYS, ownPapers: await onlyManager((await requireOperator(request)).user.id), operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text, coalesce(o.papers_self, false) as papers_self,
+    return { keys: OPERATOR_KEYS, ownPapers: await onlyManager((await requireOperator(request)).user.id), operators: await query(`select a.user_id, u.name, u.email, a.role, o.title, coalesce(o.keys, '{}') as keys, o.scope_agency_id, g.name as scope_agency, o.ends_on, coalesce(u.two_factor_enabled, false) as two_factor, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, exists (select 1 from membership i join agency c on c.id = i.agency_id where i.user_id = a.user_id and i.status = 'invited' and c.settings->'platform'->>'company' = 'true') as invited, o.trained_on::text, o.confidentiality_on::text, coalesce(o.contractor, false) as contractor, o.subcontractor_on::text, coalesce(o.papers_self, false) as papers_self,
       (select coalesce(json_agg(json_build_object('id', f.id, 'kind', f.kind, 'name', f.name, 'added_by_name', f.added_by_name, 'added_at', f.added_at) order by f.added_at desc), '[]'::json) from pc_operator_paper f where f.user_id = a.user_id) as files from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id left join agency g on g.id = o.scope_agency_id order by u.name`) };
   });
   const operatorBody = z.object({ role: z.enum(['admin', 'operator']), title: z.string().max(120).nullish(), keys: z.array(z.enum(Object.keys(OPERATOR_KEYS) as [string, ...string[]])).max(40), scope_agency_id: z.uuid().nullish(), ends_on: day.nullish() });
@@ -212,16 +214,28 @@ export async function tenantRoutes(app: FastifyInstance) {
   const lastAdmin = async (userId: string) => !(await query(`select 1 from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.role = 'admin' and a.user_id <> $1 and (o.ends_on is null or o.ends_on >= $2)`, [userId, dayIn(DEFAULT_ZONE)])).length;
   app.post('/api/console/operators', async (request, reply) => {
     const o = await requireOperator(request, 'operators.manage');
-    const b = operatorBody.extend({ email }).parse(request.body);
+    const b = operatorBody.extend({ email, name: z.string().trim().max(120).nullish() }).parse(request.body);
     if (b.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can add an administrator.');
-    const [user] = await query<{ id: string; name: string }>(`select id, name from "user" where lower(email) = lower($1)`, [b.email]);
-    if (!user) throw badRequest('No account has this email. Add the person to the sales workspace first, then make them an Operator.');
+    const find = async () => (await query<{ id: string; name: string }>(`select id, name from "user" where lower(email) = lower($1)`, [b.email]))[0];
+    let user = await find(); let invitation: { url: string; code: string | null } | null = null;
+    // Somebody new gets an account by an invitation, and is an Operator from the start: no agency has to take them on first.
+    if (!user) {
+      if (!b.name) throw fieldError('name', 'Name is required for somebody without an account.');
+      invitation = await inviteOperator(o, { name: b.name, email: b.email }); user = await find();
+      if (!user) throw badRequest('The invitation could not be made.');
+    }
     if ((await query(`select 1 from platform_admin where user_id = $1`, [user.id])).length) throw badRequest('This person is already an Operator.');
     await saveOperator(user.id, b);
     const company = await companyAgency();
-    if (company && !b.scope_agency_id) await joinCompany(company.id, user.id);
+    if (company && !b.scope_agency_id && !invitation) await joinCompany(company.id, user.id);
     await consoleAudit(o, { action: 'operator.add', area: 'operators', target: user.id, summary: `${user.name} was made an Operator.`, after: { role: b.role, keys: b.keys } });
-    return reply.code(201).send({ ok: true });
+    return reply.code(201).send({ ok: true, invitation });
+  });
+  /** A new link for somebody who has not joined yet. */
+  app.post<P>('/api/console/operators/:user/invitation', async (request) => {
+    const o = await requireOperator(request, 'operators.manage'); const [them] = await query<{ role: string }>(`select role from platform_admin where user_id = $1`, [request.params.user]); if (!them) throw notFound('Operator');
+    if (them.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can change an administrator.');
+    const company = await companyAgency(); if (!company) throw badRequest('Sales is not set up yet.'); return resendInvitation(company.id, request.params.user!, o);
   });
   app.patch<P>('/api/console/operators/:user', async (request) => {
     const o = await requireOperator(request, 'operators.manage');

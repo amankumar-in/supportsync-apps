@@ -18,7 +18,7 @@ import { leave, useOffline } from '../lib/offline';
 import { OfflineMark, useOfflineStore } from '../modules/offline/InApp';
 import '../styles/offline.css';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useLayoutEffect, type ReactNode } from 'react';
-import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
@@ -41,9 +41,12 @@ import { RunBar } from '../modules/tasks/run';
 import { Icon } from '../ui/Icon';
 import { usePrivacy } from '../lib/privacy';
 import { Face } from '../ui/Face';
+import { areasOf, roleOf, standsIn } from '../console/areas';
+import { useSalesOperator } from '../console/SalesHome';
+import { ConsoleFoot, consoleBrand } from '../console/shell-parts';
+import { address, BASE, inSales, leavesTo } from '../lib/sales-home';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
-import { BrandLogo, BrandMark } from './Brand';
 import { SetupWatch } from './SetupWatch';
 import { useAskAdmin, useTurnedOff } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
@@ -68,6 +71,7 @@ import '../styles/supervision.css';
 
 const RecordPanels = later(() => import('../platform/RecordPanels'), 'RecordPanels', true);
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
+const ObjectListPage = lazy(() => import('../platform/ObjectListPage').then((m) => ({ default: m.ObjectListPage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
 const ReportConcern = lazy(() => import('../modules/compliance/ReportConcern').then((m) => ({ default: m.ReportConcern })));
 const SearchPage = lazy(() => import('./Search').then((m) => ({ default: m.SearchPage })));
@@ -126,11 +130,11 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const allAreas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta), meta.off), [meta, can, memberBilling]);
   const areas = useMemo(() => followWork(allAreas, can), [allAreas, can]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
-  const adminGroups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]);
+  const adminGroups = useMemo(() => (inSales ? [] : buildAdmin(meta.objects, can, meta.off)), [meta.objects, meta.off, can]);
   // What is new in the Inbox, beside its name in the menu: unread conversations and staff chat. The same count on a desktop and a phone.
   const unread = useQuery({ queryKey: ['messaging', 'counts'], queryFn: () => api<{ counts: { unread: number } | null; chatUnread: number }>('/api/messaging/counts'), refetchInterval: 60_000, enabled: can('module.messaging') && !meta.support }).data;
   const inboxNew = (unread?.counts?.unread ?? 0) + (unread?.chatUnread ?? 0);
-  const admin = isAdmin(can); const front = useMemo(() => frontAreas(listed(areas), meta.role, isCompany(meta)), [areas, meta]);
+  const admin = isAdmin(can) && !inSales; const operator = useSalesOperator(); const front = useMemo(() => frontAreas(listed(areas), meta.role, isCompany(meta)), [areas, meta]);
   // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
   const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(allAreas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [allAreas, adminGroups, admin, meta]);
   const askAdmin = useAskAdmin(); const turnedOff = useTurnedOff(permissionOfPage(location.pathname));
@@ -156,10 +160,11 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const [quickFind, setQuickFind] = useState('');
 
   // The menu shows the daily areas, or Admin's own menu, or the personal Settings sections, depending on where the person is.
-  const home = { label: `Back to ${meta.agency.branding.appName || 'SupportSync'}`, to: '/' };
+  const home = { label: inSales ? 'Back to Sales' : `Back to ${meta.agency.branding.appName || meta.agency.name}`, to: '/' };
   const find = quickFind.trim().toLowerCase();
   const found = adminGroups.map((g) => ({ ...g, pages: g.pages.filter((p) => !find || `${p.label} ${g.label} ${p.keywords ?? ''}`.toLowerCase().includes(find)) })).filter((g) => g.pages.length > 0);
-  const menu: Menu = where.kind === 'admin' ? {
+  const ourMenu = useMemo(() => (operator ? areasOf(operator).map((x) => (x.key === 'sales' && inboxNew ? { ...x, fresh: inboxNew } : x)) : []), [operator, inboxNew]); const inConsole = standsIn(ourMenu, `${BASE}${location.pathname}`);
+  const menu: Menu = operator && where.kind !== 'settings' ? { label: 'Console', area: inConsole.area?.key, page: inConsole.page?.path, areas: ourMenu } : where.kind === 'admin' ? {
     label: 'Admin', back: home, groups: true, area: where.group?.key ?? (location.pathname === '/admin' ? 'admin-home' : undefined), page: where.page?.key,
     find: <div className="fr-find"><Input allowClear prefix={<Icon name="search" />} placeholder="Search admin" value={quickFind} onChange={(e) => setQuickFind(e.target.value)} aria-label="Search admin" /></div>,
     empty: find && !found.length ? <p className="fr-none" role="status">No admin pages match “{quickFind.trim()}”.</p> : undefined,
@@ -185,19 +190,19 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     await emptyHere();
     activeAgency.clear();
     client.clear();
-    navigate('/sign-in?reason=out', { replace: true });
+    if (inSales) window.location.replace('/sign-in?reason=out'); else navigate('/sign-in?reason=out', { replace: true });
   };
   const switchAgency = (id: string) => { activeAgency.set(id); client.clear(); navigate('/'); window.location.reload(); };
-  const brandName = meta.agency.branding.appName || 'SupportSync';
+  const brandName = meta.agency.branding.appName || meta.agency.name;
 
-  const agencies = meta.agencies.length > 1 ? meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) : null;
+  const agencies = !inSales && meta.agencies.length > 1 ? meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) : null;
   // On the list of one record type the page's own New button is the one way to start a record: the top bar does not repeat it there.
   const listOf = kindKey === 'member' && !kindId && new URLSearchParams(location.search).get('by') === 'case' ? 'episode' : kindKey; // Members by case is the list of cases
-  const ownNew = Boolean(listOf && !kindId && mayMake.some((o) => o.key === listOf));
+  const ownNew = Boolean(listOf && !(inSales && listOf === 'opportunity') && !kindId && mayMake.some((o) => o.key === listOf));
   const createMenu = quickCreate.length > 0 && !ownNew && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button className="fr-new" icon={<Icon name="plus" />} aria-label="New" title="New task, member, referral and more"><span className="fr-tool-word">New</span><Icon name="down" size={12} /></Button></Dropdown>
   );
-  const placesMenu = usePlacesMenu(meta.agency.id, (to) => { client.clear(); window.location.assign(to); });
+  const placesMenu = usePlacesMenu(inSales ? 'console' : meta.agency.id, (to) => { client.clear(); window.location.assign(to); });
   const [privacy, setPrivacy] = usePrivacy();
   const accountMenu = {
     items: [
@@ -210,7 +215,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
-      { key: 'accessibility', icon: <Icon name="person" />, label: <a href={`/accessibility?from=${encodeURIComponent(location.pathname)}`} target="_blank" rel="noreferrer">Accessibility</a> },
+      { key: 'accessibility', icon: <Icon name="person" />, label: <a href={`/accessibility?from=${encodeURIComponent(address(location.pathname))}`} target="_blank" rel="noreferrer">Accessibility</a> },
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
       ...(can('offline.use') || kept.store !== 'off' || kept.toCheck ? [{ key: 'offline', icon: <Icon name="offline" />, label: <Link to="/offline">Offline work</Link> }] : []),
@@ -219,18 +224,25 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     ],
   };
   const own = meta.agency.branding;
-  const brand = {
+  // Records that are all made up say so beside the agency's name, on every page.
+  const sort = (meta.agency.settings.platform as { kind?: string } | undefined)?.kind; const madeUp = meta.fictional && sort !== 'production' ? ({ trial: 'Trial', practice: 'Practice', template: 'Template' } as Record<string, string>)[sort ?? ''] ?? 'Demo' : null;
+  const named = own.logoUrl ? !(own.logoNamed || own.appName) : false; // Whether the name still has to stand under the logo.
+  const brand = operator ? { ...consoleBrand, name: 'SupportSync console' } : {
     to: '/', label: `${brandName} home`, name: meta.agency.name,
-    full: own.logoUrl ? <><span className="ss-own-logo"><img src={own.logoUrl} alt={own.appName ? '' : meta.agency.name} /></span>{own.appName && <span>{own.appName}</span>}</> : own.appName ? <span>{own.appName}</span> : <BrandLogo tone="auto" />,
-    mark: own.logoUrl ? <span className="ss-own-logo"><img src={own.logoUrl} alt="" /></span> : <BrandMark />,
-    place: agencies ? <Dropdown trigger={['click']} menu={{ items: agencies }}><button type="button" aria-label={`${meta.agency.name}, switch agency`}><span>{meta.agency.name}</span><Icon name="down" size={12} /></button></Dropdown> : own.logoUrl && own.logoNamed && !own.appName ? undefined : <div><span>{meta.agency.name}</span></div>,
+    // The menu of an agency is the agency's: its logo, or its name. SupportSync stands at the foot.
+    full: own.logoUrl ? <><span className="ss-own-logo"><img src={own.logoUrl} alt={own.appName ? '' : meta.agency.name} /></span>{own.appName && <span>{own.appName}</span>}</> : <><Face name={brandName} /><span className="fr-own-name" title={brandName}>{brandName}</span></>,
+    mark: own.logoUrl ? <span className="ss-own-logo"><img src={own.logoUrl} alt="" /></span> : <Face name={brandName} />,
+    place: agencies || named || madeUp ? <>
+      {agencies ? <Dropdown trigger={['click']} menu={{ items: agencies }}><button type="button" aria-label={`${meta.agency.name}, switch agency`}><span>{meta.agency.name}</span><Icon name="down" size={12} /></button></Dropdown> : named ? <div><span>{meta.agency.name}</span></div> : null}
+      {madeUp && <div className="fr-tag-line"><i className="fr-tag is-demo">{madeUp}</i></div>}
+    </> : undefined,
   };
 
   return (
-    <Frame
-      mainId="ss-main" rest={hasPlaces(location.pathname)} going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><Announcements /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert className="fr-not-cleared" type="warning" banner title={meta.notCleared.split('. Missing: ')[0]} description={meta.notCleared.includes('. Missing: ') ? `Missing: ${meta.notCleared.split('. Missing: ')[1]}` : undefined} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(listed(areas), front, meta.role, isCompany(meta)).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a))}
+    <Frame className={operator ? 'is-console' : undefined} strip={operator ? 'SupportSync console' : madeUp ? `${madeUp}: ${brandName}` : undefined}
+      mainId="ss-main" rest={hasPlaces(location.pathname)} going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><Announcements /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert className="fr-not-cleared" type="warning" banner title={meta.notCleared.split('. Missing: ')[0]} description={meta.notCleared.includes('. Missing: ') ? `Missing: ${meta.notCleared.split('. Missing: ')[1]}` : undefined} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={operator ? ourMenu.slice(0, 4) : phoneAreas(listed(areas), front, meta.role, isCompany(meta)).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a))}
       phoneMore={createMenu}
-      foot={(onGo) => (
+      foot={(onGo) => (operator ? <ConsoleFoot name={meta.user.name} role={roleOf(operator)} menu={accountMenu}><ul className="fr-areas"><li><HelpButton line /></li></ul></ConsoleFoot> : (
         <>
           <ul className="fr-areas">
             <li><HelpButton line /></li>
@@ -243,8 +255,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
               <Icon name="more" size={16} />
             </button>
           </Dropdown>
+          <p className="fr-powered">Powered by SupportSync</p>
         </>
-      )}
+      ))}
       tools={(
         <>
           {can('feature.time_clock') && can('feature.agency_pages') && <ClockButton narrow={phone} />}
@@ -265,13 +278,14 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             {meta.auditorWaiting && where.kind !== 'settings' ? <Stopped kind="refused" title="No records are open to you yet" why="The agency’s privacy officer approves an auditor’s access, for chosen programs and dates." to={{ path: '/settings/profile', label: 'Settings' }} /> : closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title={turnedOff?.title ?? 'Your role does not include this page'} action={turnedOff?.to ? <Link to={turnedOff.to.path}><Button type="primary">{turnedOff.to.label}</Button></Link> : <Link to="/"><Button>Go to Home</Button></Link>}>{turnedOff?.why ?? askAdmin}</Nothing></Page> : <Routes>
-              <Route index element={<HomePage />} />
+              <Route index element={inSales ? <Navigate to="/o/opportunity" replace /> : <HomePage />} />
+              {inSales && <><Route path="renewals" element={<Renewals />} /><Route path="o/opportunity" element={<Pipeline />} /><Route path="o/lead" element={<AgencyLeads />} /></>}
               {moduleRoutes().map((route) => { const area = areaOf(`/${route.path.replace(/^\//, '').replace(/\/\*$/, '')}`); return <Route key={route.path} path={route.path} element={area && !can(area) ? <LockedPage module={area.slice('module.'.length)} /> : <route.element />} />; })}
               <Route path="search" element={<SearchPage />} />
               {can('data.bulk_edit') && <Route path="bulk-changes" element={<BulkChangesPage />} />}
               <Route path="o/:object" element={<ObjectRoute />} />
               <Route path="o/:object/:id" element={<RecordPage />} />
-              <Route path="*" element={<Stopped kind="missing" why="The address may be wrong, or the page has moved." />} />
+              <Route path="*" element={<Elsewhere />} />
             </Routes>}
           </Suspense>
           </RouteBoundary>
@@ -293,6 +307,19 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     </Frame>
   );
 }
+
+/** A link that leads out of Sales, such as an agency's page in the console, loads that page. Any other address is a mistake. */
+function Elsewhere() {
+  const { pathname, search } = useLocation(); const to = leavesTo(pathname);
+  useEffect(() => { if (to) window.location.replace(to + search); }, [to, search]);
+  return to ? <div className="ss-center-block"><Spin /></div> : <Stopped kind="missing" why="The address may be wrong, or the page has moved." />;
+}
+/** Who asks us about an agency is a partner, never somebody who may become a member. */
+const AgencyLeads = () => <ObjectListPage object="lead" defaults={{ type: 'partner' }} />;
+/** The agencies we are selling to. Renewals of those we already serve are a page of their own. */
+const Pipeline = () => <ObjectListPage object="opportunity" fixedFilters={[{ field: 'pipeline', op: 'not_in', value: ['existing_agency'] }]} />;
+/** What the agencies we already serve renew or change: the second pipeline of our own sales. */
+const Renewals = () => <ObjectListPage object="opportunity" title="Renewals and changes" fixedFilters={[{ field: 'pipeline', op: 'in', value: ['existing_agency'] }]} defaults={{ pipeline: 'existing_agency', stage: 'change_open' }} called={{ items: 'renewals', add: 'New renewal' }} />;
 
 function TraineeMark({ name, children }: { name: string | null; children: ReactNode }) {
   // The browser's own Print gives a sheet without the page (app.css).

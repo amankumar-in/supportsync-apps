@@ -5,11 +5,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('today', () => {
-  let app: any; let db: typeof import('../../src/db/client.js'); let today: string; let was: string | undefined; let one = ''; let two = ''; let madeCompany = false; let n = 0;
+  let app: any; let db: typeof import('../../src/db/client.js'); let today: string; let was: string | undefined; let one = ''; let two = ''; let ours = ''; let n = 0;
   const tag = Date.now(); const PASS = 'violet-Harbor-lamp-1!'; const who: Record<string, { id: string; email: string; cookie: string }> = {};
   const plus = (d: string, k: number) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10); const ago = (hours: number) => new Date(Date.now() - hours * 3600_000);
   const call = async (as: string, method: string, path: string, payload?: any) => { const r = await app.inject({ method, url: path, headers: { cookie: who[as]?.cookie ?? '' }, ...(payload === undefined ? {} : { payload }) }); return { status: r.statusCode as number, body: String(r.headers['content-type']).includes('json') ? r.json() : null, said: r.body as string }; };
-  const PEOPLE: Array<[string, string, 'admin' | 'operator', string[], boolean]> = [['owner', 'Olive Owner', 'admin', [], false], ['ops', 'Otto Ops', 'operator', ['operations.manage'], false], ['ready', 'Rae Ready', 'operator', ['readiness.manage', 'entitlements.edit', 'support.request'], false], ['none', 'Noor Nokey', 'operator', [], false], ['limited', 'Lia Limited', 'operator', ['readiness.manage', 'operations.manage', 'tenants.manage'], true]];
+  const PEOPLE: Array<[string, string, 'admin' | 'operator', string[], boolean]> = [['owner', 'Olive Owner', 'admin', [], false], ['ops', 'Otto Ops', 'operator', ['operations.manage'], false], ['ready', 'Rae Ready', 'operator', ['readiness.manage', 'entitlements.edit', 'support.request'], false], /* Reads the console and changes nothing. */ ['none', 'Noor Nokey', 'operator', ['console.view'], false], ['bare', 'Bo Bare', 'operator', [], false], ['limited', 'Lia Limited', 'operator', ['readiness.manage', 'operations.manage', 'tenants.manage'], true]];
 
   beforeAll(async () => {
     was = process.env.OPERATOR_TWO_STEP; for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'ZEPTOMAIL_TOKEN', 'ZEPTOMAIL_API_URL', 'MAIL_FROM', 'CONSOLE_HOST']) delete process.env[k];
@@ -23,14 +23,14 @@ describe.skipIf(!url)('today', () => {
       const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.43.0.${++n}` }, payload: { email, password: PASS } }); who[key] = { id, email, cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
     }
     await db.query(`insert into o_member (agency_id, first_name, last_name) values ($1, 'Mona', $2)`, [one, MEMBER]);
-    if (!(await db.query(`select 1 from agency where settings->'platform'->>'company' = 'true'`)).length) { madeCompany = true; await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{platform}', coalesce(settings->'platform', '{}') || '{"company":"true"}') where id = $1`, [one]); }
+    if (!(await db.query(`select 1 from agency where settings->'platform'->>'company' = 'true'`)).length) { /* SupportSync itself is in no list of agencies, so it is neither of the two. */ ours = (await createAgency({ name: `ZZTEST Ours ${tag}`, slug: `zztest-today-ours-${tag}` })).id; await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{platform}', coalesce(settings->'platform', '{}') || '{"company":"true"}') where id = $1`, [ours]); }
   }, 180_000);
   afterAll(async () => {
     if (was === undefined) delete process.env.OPERATOR_TWO_STEP; else process.env.OPERATOR_TWO_STEP = was; const ids = Object.values(who).map((w) => w.id);
     vi.useRealTimers(); for (const t of ['ob_project', 'setup_request', 'pc_alert', 'pc_support_access', 'pc_admin_recovery', 'o_member']) await db?.query(`delete from ${t} where agency_id = any($1::uuid[])`, [[one, two]]).catch(() => undefined);
     await db?.query(`delete from pc_alert where key like 'zztest%'`).catch(() => undefined); await db?.query(`delete from pc_incident where number like 'ZZTEST%'`).catch(() => undefined); await db?.query(`delete from outbox_message where "to" = any($1::text[])`, [Object.values(who).map((w) => w.email)]).catch(() => undefined);
     for (const t of ['pc_today', 'pc_operator', 'platform_admin']) await db?.query(`delete from ${t} where user_id = any($1::text[])`, [ids]).catch(() => undefined);
-    if (madeCompany) await db.query(`update agency set settings = settings #- '{platform,company}' where id = $1`, [one]).catch(() => undefined); await app?.close(); await db?.pool.end().catch(() => undefined);
+    if (ours) await db.query(`update agency set settings = settings #- '{platform,company}' where id = $1`, [ours]).catch(() => undefined); await app?.close(); await db?.pool.end().catch(() => undefined);
   });
   const MEMBER = `Zzmemberton${tag}`; const T = '/api/console/today'; const items = async (as: string) => (await call(as, 'GET', T)).body.items as any[]; const at = async (as: string, key: string) => (await items(as)).find((i) => i.key === key);
   const alert = async (key: string, severity: number, more: { agency?: string; to?: string } = {}) => (await db.query<{ id: string }>(`insert into pc_alert (key, agency_id, severity, title, first_at, last_at, assignee_id) values ($1, $2, $3, $4, now(), now(), $5) returning id`, [key, more.agency ?? null, severity, `ZZTEST ${key}`, more.to ?? null]))[0]!.id;
@@ -38,6 +38,8 @@ describe.skipIf(!url)('today', () => {
   it('refuses everyone who is not an Operator, on every route', async () => {
     for (const [m, p, b] of [['GET', T], ['GET', `${T}/count`], ['POST', `${T}/seen`, { keys: [] }], ['POST', `${T}/brief`, { on: true }], ['GET', '/api/console/search?q=zz']] as Array<[string, string, any?]>) expect((await call('nobody', m, p, b)).status, p).toBe(401);
     expect((await call('none', 'POST', `${T}/seen`, { keys: 'x' })).status).toBe(400); expect((await call('none', 'POST', `${T}/brief`, {})).status).toBe(400); expect((await call('none', 'GET', '/api/console/search')).status).toBe(400);
+    // Without any permission there is their own day, and no search over agencies.
+    expect((await call('bare', 'GET', T)).status).toBe(200); expect((await call('bare', 'GET', '/api/console/search?q=zz')).status).toBe(403);
   });
 
   it('is empty in plain words for somebody with nothing to do', async () => { const r = (await call('none', 'GET', T)).body; expect(r).toMatchObject({ items: [], missing: [], covers: [], today }); expect(r.brief).toMatch(/^[A-Z][a-z]+ \d+, \d{4}\. Nothing waits for you\.$/); });

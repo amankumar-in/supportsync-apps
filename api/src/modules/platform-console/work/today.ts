@@ -105,7 +105,7 @@ addWaiting('operators', { label: 'Papers and accounts of Operators', needs: 'ope
 interface AgencyRow { id: string; name: string; settings: Record<string, unknown>; timezone: string | null }
 addWaiting('packages', { label: 'Packages that end', needs: 'entitlements.edit|tenants.manage', read: async (o) => {
   const day = today(); const edge = addDays(day, PACKAGE_AHEAD); const out: Waiting[] = [];
-  for (const a of await query<AgencyRow>(`select id, name, settings, timezone from agency where status <> 'closed' and ($1::uuid is null or id = $1)`, [o.scopeAgencyId])) {
+  for (const a of await query<AgencyRow>(`select id, name, settings, timezone from agency where status <> 'closed' and settings->'platform'->>'company' is distinct from 'true' and ($1::uuid is null or id = $1)`, [o.scopeAgencyId])) {
     const at = { agencyId: a.id, agency: a.name }; const info = platformInfo(a); const trial = info.trialEndsOn;
     if (trial && trial >= day && trial <= edge) out.push({ ...at, key: `trial:${a.id}`, group: groupByDay(trial, day), title: 'The demo ends', to: `/console/agencies/${a.id}`, due: trial });
     const held = entitlementsOf(a, day); if (!held) continue; const on = Object.values(held.modules).filter((g) => g.on && (!g.to || g.to >= day)); const ends = on.filter((g) => g.to && g.to <= edge).map((g) => g.to!).sort(); const first = ends[0];
@@ -191,7 +191,7 @@ export function addSearch(key: string, finder: Finder): void { finders.set(key, 
 /** Whether every typed word is in one of these texts. */
 export const matches = (text: string, ...of: Array<string | null | undefined>): boolean => { const all = of.filter(Boolean).join(' ').toLowerCase(); return text.split(/\s+/).filter(Boolean).every((w) => all.includes(w)); };
 const MOST = 6;
-addSearch('agencies', { label: 'Agencies', find: async (o, text) => (await query<{ id: string; name: string; slug: string; status: string }>(`select id, name, slug, status from agency where ($1::uuid is null or id = $1) order by lower(name)`, [o.scopeAgencyId])).filter((a) => matches(text, a.name, a.slug)).map((a) => ({ name: a.name, about: a.status === 'active' ? null : a.status.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), to: `/console/agencies/${a.id}` })) });
+addSearch('agencies', { label: 'Agencies', find: async (o, text) => (await query<{ id: string; name: string; slug: string; status: string }>(`select id, name, slug, status from agency where settings->'platform'->>'company' is distinct from 'true' and ($1::uuid is null or id = $1) order by lower(name)`, [o.scopeAgencyId])).filter((a) => matches(text, a.name, a.slug)).map((a) => ({ name: a.name, about: a.status === 'active' ? null : a.status.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), to: `/console/agencies/${a.id}` })) });
 addSearch('plans', { label: 'Health plans and counties', find: async (_o, text) => places().filter((p) => matches(text, p.name, p.short)).map((p) => ({ name: p.name, to: `/console/plan-profiles/${p.key}` })) });
 addSearch('packs', { label: 'Setup packs', needs: 'packs.manage', find: async (o, text) => (!everyAgency(o) ? [] : (await listPacks()).filter((p) => matches(text, p.name)).map((p) => ({ name: p.name, to: '/console/packs' }))) });
 addSearch('rule-changes', { label: 'Rule changes', find: async (_o, text) => (await (await import('./rule-changes.js')).openRuleChanges()).filter((c) => matches(text, c.title, c.publisher)).map((c) => ({ name: c.title, about: c.confirmed ? null : 'Not confirmed', to: c.to })) });

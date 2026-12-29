@@ -15,10 +15,12 @@ import { getTemplate, projectView } from '../onboarding/projects.js';
 import { cellsFromSelections } from '../readiness/scorecard.js';
 import { openCell } from '../readiness/cells.js';
 import { saveAnswer, setSelectedPlans } from '../readiness/questionnaire.js';
-import { planById, programByKey } from '../registry.js';
+import { planById, PLANS, programByKey, STAFF_SIZE_OPTIONS } from '../registry.js';
 import { papersOf, papersProblem } from '../support-access.js';
 import { secondStepLacks } from '../two-step.js';
 import { listPackages } from '../tenants/packages.js';
+import { getRequest } from '../tenants/requests.js';
+import { saleFacts } from '../tenants/sale-facts.js';
 import { provisionAgency } from '../tenants/provision.js';
 import { starterProgram } from '../../programs/starter-catalog.js';
 import { counties } from './profile-places.js';
@@ -29,6 +31,7 @@ registerDdl(
   `create table if not exists pc_setup_draft (id uuid primary key default gen_random_uuid(), state text not null default 'draft', step integer not null default 0, answers jsonb not null default '{}', left_out text[] not null default '{}', version integer not null default 1,
      plan jsonb, parts jsonb not null default '[]', agency_id uuid references agency(id) on delete cascade, making_id uuid, held_by uuid, held_until timestamptz, created_by text, created_by_name text not null, created_at timestamptz not null, updated_by_name text not null, updated_at timestamptz not null,
      started_by_name text, started_at timestamptz, finished_at timestamptz)`,
+  `alter table pc_setup_draft add column if not exists request_id uuid`,
   `create index if not exists pc_setup_draft_state_idx on pc_setup_draft (state, updated_at desc)`,
   `create unique index if not exists pc_setup_draft_agency_idx on pc_setup_draft (agency_id) where agency_id is not null`,
 );
@@ -36,7 +39,7 @@ registerDdl(
 export type PartState = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
 export interface Part { key: string; title: string; state: PartState; /** What was done, or why not. */ text: string | null; /** Single things that were left out, with the reason. */ skipped: Array<{ label: string; reason: string }>; at: string | null }
 export type DraftState = 'draft' | 'running' | 'partly' | 'done' | 'dropped';
-export interface Draft { id: string; state: DraftState; step: number; answers: Answers; left_out: string[]; version: number; plan: SetupPlan | null; parts: Part[]; agency_id: string | null; making_id: string | null; created_by: string | null; created_by_name: string; created_at: Date; updated_by_name: string; updated_at: Date; started_by_name: string | null; started_at: Date | null; finished_at: Date | null }
+export interface Draft { id: string; state: DraftState; step: number; answers: Answers; left_out: string[]; version: number; plan: SetupPlan | null; parts: Part[]; agency_id: string | null; /** The request of a won sale that this setup answers. */ request_id: string | null; making_id: string | null; created_by: string | null; created_by_name: string; created_at: Date; updated_by_name: string; updated_at: Date; started_by_name: string | null; started_at: Date | null; finished_at: Date | null }
 
 /** Drafts are about agencies that do not exist yet, so an Operator of one agency has nothing to do with them. */
 export const notScoped = (o: Operator): void => { if (o.scopeAgencyId) throw forbidden('Your Operator account is limited to one agency.'); };
@@ -46,9 +49,26 @@ export const draftOf = async (agencyId: string): Promise<Draft | null> => { cons
 /** Everything that is not finished. What is finished is read on the agency's own page. */
 export const openDrafts = async (): Promise<Draft[]> => (await query<Draft>(`select * from pc_setup_draft where state in ('draft', 'running', 'partly') order by updated_at desc limit 200`)).map(read);
 
-export async function startDraft(o: Operator, given: unknown): Promise<Draft> {
-  const answers = answersShape.parse(given ?? {});
-  const [r] = await query<Draft>(`insert into pc_setup_draft (answers, created_by, created_by_name, created_at, updated_by_name, updated_at) values ($1,$2,$3,$4,$3,$4) returning *`, [JSON.stringify(answers), o.user.id, o.user.name, now()]);
+/** What a won sale agreed, as answers. Only what is on file and on the lists of the setup; the rest stays a question. */
+async function answersOfSale(requestId: string): Promise<Record<string, unknown>> {
+  const r = await getRequest(requestId); if (r.status !== 'open' || r.kind !== 'agency' || !r.opportunity_id) throw badRequest('This request is already closed.');
+  const f = await saleFacts(r.opportunity_id); const c = r.custom ?? {}; const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  const plans = list(c.c_health_plans).map((v) => v.toLowerCase()); const programs = list(c.c_programs); const staff = String(c.c_staff_count ?? ''); const today = dayIn(DEFAULT_ZONE, now());
+  return {
+    name: (r.organization ?? r.opportunity_name)?.slice(0, 120), real: 'real', adminName: r.contact_name?.slice(0, 120), adminEmail: r.contact_email?.slice(0, 200), orderReference: f?.orderReference, baaReference: f?.baaReference,
+    startOn: f?.goLiveOn && f.goLiveOn > today ? f.goLiveOn : null, staff: STAFF_SIZE_OPTIONS.includes(staff) ? staff : null, system: String(c.c_current_system ?? '').slice(0, 200),
+    counties: counties().map((x) => x.key).filter((k) => list(c.c_counties).includes(k)), plans: PLANS.map((p) => p.id).filter((id) => plans.includes(id.toLowerCase()) || f?.cells.some((x) => x.planId === id)),
+    programs: [...new Set(programs.flatMap((p) => SOLD[p] ?? []))],
+  };
+}
+/** The programs of the sales list that come ready with SupportSync. "County contracts" and "Something else" name none. */
+const SOLD: Record<string, string> = { ecm: 'ecm', community_supports: 'cs', chw: 'chw', doula: 'doula', behavioral_health: 'bh', ccm: 'ccm', transitional_care: 'tcs', field_medicine: 'street', foster_care: 'foster' };
+
+export async function startDraft(o: Operator, given: unknown, requestId?: string | null): Promise<Draft> {
+  // One setup for one sale: whoever comes second goes on with the one that is open.
+  if (requestId) { const [open] = await query<Draft>(`select * from pc_setup_draft where request_id = $1 and state in ('draft', 'running', 'partly') order by updated_at desc limit 1`, [requestId]); if (open) return read(open); }
+  const answers = answersShape.parse(requestId ? await answersOfSale(requestId) : given ?? {});
+  const [r] = await query<Draft>(`insert into pc_setup_draft (answers, created_by, created_by_name, created_at, updated_by_name, updated_at, request_id) values ($1,$2,$3,$4,$3,$4,$5) returning *`, [JSON.stringify(answers), o.user.id, o.user.name, now(), requestId ?? null]);
   await consoleAudit(o, { action: 'setup.start', area: 'tenants', target: r!.id, summary: `Started the setup of ${answers.name ? `“${answers.name}”` : 'an agency without a name yet'}.` }); return read(r!);
 }
 /** Several Operators may work on one draft. Whoever saves on an older version is told, so that nobody's answers disappear. */
@@ -111,7 +131,7 @@ async function makeAgency(d: Draft, p: SetupPlan, o: Operator): Promise<{ id: st
   const a = d.answers; const real = a.real === 'real';
   const examples = p.lines.some((l) => l.key === 'examples' && !l.out); let without: string | undefined;
   const make = async (demoRecords: boolean) => provisionAgency({ name: a.name!, slug: await freeSlug(a.name!), kind: real ? 'production' : 'demo', packageKey: p.package.key, orderReference: real ? a.orderReference : null, baaReference: real ? a.baaReference : null, admin: a.adminName && a.adminEmail ? { name: a.adminName, email: a.adminEmail } : null,
-    endsOn: real ? null : a.endsOn, demoRecords, onboarding: real, targetOn: real ? a.startOn : null, onMade: async (id) => { await query(`update pc_setup_draft set making_id = $2 where id = $1`, [d.id, id]); } }, o);
+    endsOn: real ? null : a.endsOn, demoRecords, onboarding: real, requestId: real ? d.request_id : null, targetOn: real ? a.startOn : null, onMade: async (id) => { await query(`update pc_setup_draft set making_id = $2 where id = $1`, [d.id, id]); } }, o);
   // The records are made with the agency or not at all: a failed attempt takes its agency along, so the second one starts clean and loses only the records.
   const made = !examples ? await make(false) : await make(true).catch((e: unknown) => { logFailure('Fictional records of a demo')(e); without = `They could not be made${e instanceof HttpError ? `: ${e.message}` : '.'} “Reset demo data” on the agency’s Overview tries it again.`; return make(false); });
   return { id: made.id, signIn: { inviteUrl: made.inviteUrl, inviteCode: made.inviteCode, onboardingUrl: made.onboardingUrl }, ...(without ? { without } : {}), text: `${p.package.name}${a.adminName ? `, invitation to ${a.adminName}` : ''}` };

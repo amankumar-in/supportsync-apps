@@ -25,6 +25,7 @@ import { Composer, type ComposerHandle } from './Composer';
 import { act } from '../cards/data';
 import { API_URL } from '../../config';
 import { activeAgency } from '../../lib/api';
+import { address } from '../../lib/sales-home';
 import { ForwardPanel, MessageFiles, SecureLine } from './MessageParts';
 import { RichText } from './rich';
 import { Face } from '../../ui/Face';
@@ -257,7 +258,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     else if (key === 'notspam') void patch({ spam: false }, 'Moved to the inbox'); else if (key === 'trash') void patch({ trash: true }, 'Moved to trash'); else if (key === 'restore') void patch({ trash: false }, 'Moved to the inbox');
     else if (key === 'summary') setAiAsk({ title: 'Summary', name: 'summarize_conversation', input: { thread_id: id } });
     else if (key === 'translate') setAiAsk({ title: 'Their last message in English', name: 'translate_in_conversation', input: { thread_id: id, text: lastIn!.slice(0, 8000), language: 'english' } });
-    else if (key === 'window') window.open(`/inbox?c=${id}&solo=1`, '_blank', 'popup,width=720,height=820');
+    else if (key === 'window') window.open(address(`/inbox?c=${id}&solo=1`), '_blank', 'popup,width=720,height=820');
     else if (key === 'print') { setWhole(true); void act('record_conversation_print', { thread_id: id }).then(() => setTimeout(() => window.print(), 60)).catch((e: unknown) => message.error(errorText(e))); }
     else if (key === 'task' || key === 'calltask') { setTaskMessage(null); setDialog(key); }
     else if (key === 'todo') setDialog('todo');

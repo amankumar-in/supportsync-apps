@@ -1,12 +1,12 @@
-// On an opportunity in SupportSync's own sales workspace: ask for a demo tenant, and follow the agency request after a won sale.
+// On an opportunity in SupportSync's own sales: ask for a demo tenant, and follow the agency request after a won sale.
 import { App, Alert, Button, Form, Input, InputNumber, Modal, Space } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { errorText } from '../../console/api';
 import { agencyToday, formatDate } from '../../lib/format';
 import { isCompany, useMeta } from '../../lib/meta';
+import { Go } from '../../ui/Go';
 import type { RecordRow } from '../../lib/types';
 
 interface Row { id: string; kind: 'demo' | 'agency'; status: 'open' | 'done' | 'declined'; tenant_id: string | null; tenant_name: string | null; requested_at: string; note: string | null; ends_on?: string | null }
@@ -30,7 +30,7 @@ export function OpportunityRequests({ opportunity }: { opportunity: RecordRow })
         const what = r.kind === 'demo' ? 'Demo' : 'New agency';
         return <Alert key={r.id} type={r.status === 'declined' ? 'warning' : 'info'} showIcon title={r.status === 'open' ? `${what} requested ${formatDate(r.requested_at)}` : r.status === 'done' ? `${what} ready: ${r.tenant_name ?? 'deleted'}` : `${what} request declined: ${r.note ?? ''}`}
           description={r.kind === 'demo' && r.status === 'done' && r.ends_on ? <>Ends {formatDate(r.ends_on)}. Sign in at <a href="/sign-in">{`${window.location.origin}/sign-in`}</a></> : undefined}
-          action={operator ? (r.status === 'open' ? <Link to="/console/requests"><Button size="small">Open request</Button></Link> : r.tenant_id ? <Link to={`/console/agencies/${r.tenant_id}`}><Button size="small">Open agency</Button></Link> : undefined) : undefined} />;
+          action={operator ? (r.status === 'open' ? <Go to="/console/requests"><Button size="small">Open request</Button></Go> : r.tenant_id ? <Go to={`/console/agencies/${r.tenant_id}`}><Button size="small">Open agency</Button></Go> : undefined) : undefined} />;
       })}
       {can('opportunity.edit') && !demoOpen && <Button onClick={() => setAsking(true)}>Request demo agency</Button>}
       <Modal open={asking} title="Request demo agency" okText="Send request" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setAsking(false)} destroyOnHidden>

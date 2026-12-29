@@ -66,6 +66,7 @@ export interface ListLook {
   usePicks: () => LookPick[]; /** The columns until somebody chooses others. */ columns: (meta: import('../lib/types').Meta) => string[];
   /** Columns worked out from other records. A person can put away those that are not `wide`. */ own: LookColumn[]; useOwn: (rows: Row[]) => Record<string, ((row: Row) => ReactNode) | null | undefined>;
   /** What its rows are called where the record type's own name would mislead. */ called?: { items: string; add: string };
+  /** The same with a title of its own, where it depends on whose list it is: an agency's leads are people, ours are agencies. `goes`: the page its button opens in place of a form here. */ names?: (meta: import('../lib/types').Meta) => { title: string; items: string; add: string; goes?: string; /** Opens as a board by stage where there is room. */ board?: true } | undefined;
   /** Who or what a row is about, when that is not the record's own name. */ who?: (row: Row) => { name: string; note?: string };
   /** What a phone says under the name: the next step, then one line. */ under: (row: Row, own: (key: string) => ReactNode) => ReactNode;
   /** Buttons on a row that need no opening, and what its menu offers beside the general steps. */ acts?: (row: Row) => ReactNode; menu?: (row: Row, can: (permission: string) => boolean) => Array<{ key: string; label: string; icon: ReactNode; to: string } | false>;

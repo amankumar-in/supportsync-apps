@@ -1,11 +1,13 @@
 // What a page says when it is closed to a person, or its record is gone: who to ask, by name (SCRM-210).
 import { useMeta } from '../lib/meta';
+import { inSales } from '../lib/sales-home';
 import type { Meta } from '../lib/types';
 
 const adminsBut = (meta: Meta) => meta.people.filter((p) => p.status === 'active' && p.role_key === 'agency_admin' && p.id !== meta.user.id).map((p) => p.name).slice(0, 2);
 const isAdmin = (meta: Meta) => meta.people.some((p) => p.id === meta.user.id && p.role_key === 'agency_admin');
 export function useAskAdmin(): string {
   const { meta } = useMeta();
+  if (inSales) return 'Ask an administrator of the console for access.';
   // Nobody is sent to themselves: an administrator is told where access is given.
   if (isAdmin(meta)) return 'What a role may open is set under Admin, Roles.';
   const names = adminsBut(meta);

@@ -32,6 +32,7 @@ registerDdl(
 export const OPERATOR_KEYS: Record<string, string> = {
   'sales.work': 'Manage the sales pipeline, tasks, and demo calendar',
   'sales.settings': 'Change sales stages, availability, email templates and assignment',
+  'console.view': 'Read agencies, the catalog and operations, and change nothing',
   'tenants.manage': 'Create agencies, change their details and status',
   'entitlements.edit': 'Change packages and what an agency holds',
   'flags.change': 'Change feature flags and kill switches',
@@ -50,15 +51,23 @@ export const OPERATOR_KEYS: Record<string, string> = {
 
 export interface Operator { user: SessionUser; role: string; title: string | null; keys: Set<string>; scopeAgencyId: string | null; /** The agency's written request or order that a change follows. */ reference?: string; ip: string; userAgent: string; can: (key: string) => boolean }
 
+/** With CONSOLE_HOST set, the console answers only the pages of its own address, never those of the agency app (CONS-001). */
+export function assertConsoleAddress(request: FastifyRequest): void {
+  const own = process.env.CONSOLE_HOST?.trim().toLowerCase(); if (!own) return;
+  const from = String(request.headers.origin ?? request.headers.referer ?? ''); const host = URL.canParse(from) ? new URL(from).host.toLowerCase() : '';
+  if (host !== own) throw notFound('Page');
+}
+/** Holds a permission about something else than our own sales. `console.view` is the one for somebody who only reads. */
+export const worksOnAgencies = (o: Pick<Operator, 'keys'>): boolean => [...o.keys].some((k) => !k.startsWith('sales.'));
+/** The pages of the console that are about the person who asks. Each of them answers with that person's own things only. */
+const EVERYBODY = new Set(['/api/console/me', '/api/console/confirm', '/api/console/today', '/api/console/today/count', '/api/console/today/seen', '/api/console/today/brief']);
+
 /** Signed-in SupportSync staff. Pass a key to require it; the refusal names the missing key in plain words. */
 export async function requireOperator(request: FastifyRequest, key?: string, options: { beforeTwoStep?: boolean } = {}): Promise<Operator> {
-  // With CONSOLE_HOST set, the console answers only the pages of its own address, never those of the agency app (CONS-001).
-  const own = process.env.CONSOLE_HOST?.trim().toLowerCase();
-  if (own) {
-    const from = String(request.headers.origin ?? request.headers.referer ?? ''); const host = URL.canParse(from) ? new URL(from).host.toLowerCase() : '';
-    if (host !== own) throw notFound('Page');
-  }
+  assertConsoleAddress(request);
   const operator = await across('sign-in', () => operatorOf(request, key));
+  // A page that names no permission is about agencies, health plans or the platform: it opens to whoever works on those, not to somebody whose only work is our own sales (or nothing yet).
+  if (!key && !worksOnAgencies(operator) && !EVERYBODY.has(request.routeOptions.url ?? '')) throw forbidden('Your Operator account does not open this page.');
   enterWay('console'); enterOperator();
   // Only the page that sets the second step up is answered without it.
   const lacks = options.beforeTwoStep ? null : await across('sign-in', () => secondStepLacks(operator.user.id, request.staff?.sessionId)); if (lacks) throw forbidden(lacks);
