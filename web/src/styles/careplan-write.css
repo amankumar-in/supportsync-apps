@@ -291,7 +291,21 @@ button.cpw-day { cursor: pointer; }
   .cpw-check { display: grid; grid-template-columns: auto 1fr; align-items: start; }
   .cpw-check > .ant-btn { grid-column: 2; justify-self: start; margin-inline-start: 0; }
 }
-@media (max-width: 600px) { .cpw > .pg-notice { margin-bottom: calc(-1 * var(--ss-16)); } }
+@media (max-width: 600px) {
+  .cpw:not(.is-locked) > .pg-notice { margin-bottom: calc(-1 * var(--ss-16)); }
+  /* Written elsewhere: a low notice, the words at the left and Take over at the right, with room before the goal. */
+  .cpw.is-locked .pg-notice li:has(> .pg-notice-do) { display: flex; flex-wrap: nowrap; align-items: center; }
+  .cpw.is-locked .pg-notice li > div:first-of-type { flex: 1 1 0; }
+  .cpw.is-locked .pg-notice li > .pg-notice-do { flex: none; margin: 0; }
+  :root:root:root:root .cpw.is-locked .pg-notice-do .ant-btn { min-height: var(--ss-touch); }
+  .cpw.is-locked .pg-notice li:has(> .pg-notice-do) > .ss-icon, .cpw.is-locked .pg-notice li:has(> .pg-notice-do) .pg-notice-why { display: none; }
+  /* What is folded under Goal details stands under its name, never beside it in two lines. */
+  .cpw-write .pg-fold > button { display: grid; grid-template-columns: var(--ss-cols-text-end); row-gap: 0; padding-block: var(--ss-8); }
+  .cpw-write .pg-fold > button span:not(.ss-icon) { grid-column: 1; padding: 0; }
+  .cpw-write .pg-fold > button > .ss-icon { grid-area: 1 / 2 / span 2; }
+  /* The care areas start a little below the line of progress. */
+  .cpw-card:has(.pl-areas.is-set) { padding-top: var(--ss-12); }
+}
 
 /* About the member, Care team and Sign are written like the goals: the same heading, names in bold, lists as cards, white buttons with an edge. */
 .cpw-title:not(:has(> .ss-sr-only)) + .cpw-write { margin-top: var(--ss-24); }
@@ -344,6 +358,9 @@ button.cpw-day { cursor: pointer; }
 .cpw-write .pl-foot h3 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
 .cpw-write .pl-areas { margin: var(--ss-4) 0 0; padding: 0; list-style: none; }
 .cpw-write .pl-areas li { padding-block: var(--ss-4); }
+.cpw-write .pl-areas.is-set { margin-top: var(--ss-8); padding: 0 var(--ss-20); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel); font-size: var(--ss-text-body); }
+.cpw-write .pl-areas.is-set li { padding-block: var(--ss-12); border-bottom: 1px solid var(--ss-line); }
+.cpw-write .pl-areas.is-set li:last-child { border-bottom: 0; }
 .cpw-write .pl-areas span { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cpw-write .pl-none-found { margin-top: var(--ss-12); border-block: 1px solid var(--ss-line); }
 .cpw-write .pl-none-found summary { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 52px; list-style: none; cursor: pointer; }
@@ -360,9 +377,9 @@ button.cpw-day { cursor: pointer; }
 :root:root:root:root .cpw-write .cpw-addstep.ant-btn { justify-self: start; min-height: var(--ss-touch); margin-top: var(--ss-8); padding-inline: var(--ss-20); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 /* The heading of the actions that name no step stays in sight while they scroll. */
 .cpw-step:has(> .cpw-loose) { overflow: visible; }
-.cpw-step > .cpw-loose { position: sticky; top: var(--ss-top); z-index: var(--ss-layer-5); margin: 0; padding-block: var(--ss-12) var(--ss-8); border-bottom: 1px solid var(--ss-line); border-radius: var(--ss-radius-panel) var(--ss-radius-panel) 0 0; background: var(--ss-surface-raised); }
+.cpw-step > .cpw-loose { position: sticky; top: var(--ss-top); z-index: var(--ss-layer-5); margin: 0; padding-block: var(--ss-12) var(--ss-8); border-bottom: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel) var(--ss-radius-panel) 0 0; background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); } /* own: a clear edge where the actions scroll under it */
 @media (max-width: 600px) {
-  .cpw-step > .cpw-loose { top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); }
+  .cpw-step > .cpw-loose { top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); margin-inline: calc(-1 * var(--ss-16)); padding-inline: var(--ss-16); }
   /* The goal scrolls on here: two things that stay would cover each other. */
   .cpw-write:has(.cpw-loose) > h2.cpw-goal { position: static; }
   .cpw-action .cpw-menu.cpw-x { visibility: visible; }

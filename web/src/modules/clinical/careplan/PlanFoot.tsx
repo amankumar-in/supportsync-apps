@@ -36,7 +36,7 @@ function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal
   return (
     <section>
       <h2>Care domains reviewed</h2>
-      {set.length > 0 && <><h3>Goals set</h3><ul className="pl-areas">{set.map((name) => <li key={name}>{name}</li>)}</ul></>}
+      {set.length > 0 && <><h3>Goals set</h3><ul className="pl-areas is-set">{set.map((name) => <li key={name}>{name}</li>)}</ul></>}
       {/* Folded, because it is the long list and the lesser news. A “no need” that an answer speaks against stays in view under it. */}
       {none.length > 0 && <details className="pl-none-found">
         <summary><h3>No need found ({none.length})</h3><Icon name="down" /></summary>

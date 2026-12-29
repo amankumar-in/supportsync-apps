@@ -237,7 +237,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
     </div>
   );
   const openAreas = blockers.flatMap((b) => /^For each area,.*?: (.+?)\.?$/s.exec(b)?.[1]?.split(', ') ?? []);
-  const above = <>{notices}<Notice of={[penNow && { ...penNow, action: isValidElement<ButtonProps>(penNow.action) ? cloneElement(penNow.action, { type: 'primary', size: 'large', shape: 'round' }) : penNow.action, why: pen.holder?.id === meta.user.id ? 'Select Take over to write here.' : 'You can read along here.' }]} />{lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}</>;
+  const above = <>{notices}<Notice of={[penNow && { ...penNow, action: isValidElement<ButtonProps>(penNow.action) ? cloneElement(penNow.action, { type: 'primary', size: phone ? 'middle' : 'large', shape: 'round' }) : penNow.action, why: pen.holder?.id === meta.user.id ? 'Select Take over to write here.' : 'You can read along here.' }]} />{lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}</>;
   const page = shape === 'read' ? <PlanToolsContext value={tools}>{read}{windows}</PlanToolsContext> : (
     <div className={`pl is-${shape}`}>
       {inPlace ? <div className="l-flex l-wrap l-mid l-g12 ss-gap-bottom">{state_}<span className="l-quiet">{version}</span>{actions}</div>
