@@ -25,7 +25,7 @@ describe.skipIf(!url)('a member’s money', () => {
     const visit = async (date: string) => (await t.signedNote(m.id, { program_id: program.id, service_date: date, service_code: 'H0004', modifiers: null, author_id: t.chwId, signed_by: t.chwId })).line!;
     return { m, visit };
   };
-  const owing = async (amount: number, date = '2026-11-16') => { const p = await person(); const line = await p.visit(date); await mb.markSelfPay(t.ctx, line.id, { financialClass: 'self_pay', amount, reason: 'ZZTEST not covered' }); return { ...p, line }; };
+  const owing = async (amount: number, date = '2026-11-16') => { const p = await person(); const line = await p.visit(date); await mb.markSelfPay(t.ctx, line.id, { financialClass: 'self_pay', amount, reason: 'ZZTEST not covered', anyway: true }); return { ...p, line }; };
   const see = (member: { id: string }) => ({ agency: t.ctx.agency, member, viewer: { kind: 'member', memberId: member.id }, self: true, scopes: ['billing'], today, ip: '', actorName: 'ZZTEST', lang: 'en', preview: false }) as never;
   const account = (id: string) => mb.memberAccount(t.ctx, id);
 
@@ -88,8 +88,9 @@ describe.skipIf(!url)('a member’s money', () => {
   it('a payment link says only who is paid until the date of birth is right, works once, and closes after five wrong answers', async () => {
     const { m } = await owing(70);
     const start = async () => { const s = await pay.startPayment(t.ctx, { memberId: m.id, amount: 30, source: 'text_link' }); return String(s.transaction.link_token); };
-    const token = await start(); const shown = await pay.publicPayment(token); expect({ ...shown, row: null }).toEqual({ agency: 'ZZTEST Services', amount: null, needs_check: true, status: 'pending', test: true, row: null });
-    expect(await pay.provePayer(token, '1970-05-03')).toEqual({ left: 4 }); const ok = await pay.provePayer(token, '1970-05-02') as { key: string }; expect((await pay.publicPayment(token, ok.key)).amount).toBe(30); expect((await pay.publicPayment(token, 'wrong')).amount).toBeNull();
+    await t.sql(`update agency set phone = '(805) 555-0100' where id = $1`, [t.ctx.agency.id]);
+    const token = await start(); const shown = await pay.publicPayment(token); expect({ ...shown, row: null }).toEqual({ agency: 'ZZTEST Services', phone: null, amount: null, needs_check: true, status: 'pending', test: true, row: null });
+    expect(await pay.provePayer(token, '1970-05-03')).toEqual({ left: 4 }); const ok = await pay.provePayer(token, '1970-05-02') as { key: string }; expect((await pay.publicPayment(token, ok.key)).amount).toBe(30); expect((await pay.publicPayment(token, ok.key)).phone).toBe('(805) 555-0100'); expect((await pay.publicPayment(token, 'wrong')).phone).toBeNull(); expect((await pay.publicPayment(token, 'wrong')).amount).toBeNull();
     // Declined: nothing is taken, and one fresh page for the same person.
     await pay.completeLinkPayment(token, { ok: false }); expect((await pay.publicPayment(token)).status).toBe('pending'); expect((await pay.publicPayment(token, ok.key)).status).toBe('failed'); await expect(pay.tryAgain(token, 'wrong')).rejects.toThrow('date of birth');
     const again = await pay.tryAgain(token, ok.key); expect(again.url).not.toContain(token); expect((await pay.tryAgain(token, ok.key)).url).toBe(again.url); const second = again.url.split('/pay/')[1]!; await pay.completeLinkPayment(second, { ok: true }); await pay.completeLinkPayment(second, { ok: true }); expect((await account(m.id)).owes).toBe(40);
@@ -152,7 +153,7 @@ describe.skipIf(!url)('a member’s money', () => {
 
   it('closes a payment link once its balance is gone', async () => {
     const { m, line } = await owing(70); const token = String((await pay.startPayment(t.ctx, { memberId: m.id, amount: 70, source: 'text_link' })).transaction.link_token); const { key } = await pay.provePayer(token, '1970-05-02') as { key: string };
-    expect((await pay.publicPayment(token, key)).status).toBe('pending'); await t.sql(`update o_service_line set program_id = $2 where id = $1`, [line.id, t.program.id]); expect((await pay.publicPayment(token, key)).status).toBe('expired');
+    expect((await pay.publicPayment(token, key)).status).toBe('pending'); await t.sql(`update o_service_line set program_id = $2 where id = $1`, [line.id, t.program.id]); expect((await pay.publicPayment(token, key)).status).toBe('expired'); expect((await pay.publicPayment(token)).phone).toBeNull();
   });
 
   it('calls each service by its name for members, in their language, and never by staff wording', async () => {
