@@ -4,7 +4,7 @@ import { act } from '../../lib/act';
 import { ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { Notice, Section, Status } from '../../ui/Page';
+import { Section, Status } from '../../ui/Page';
 import { ServicesTable, type Service } from '../integrations/OutsideServices';
 
 interface Agreement { key: string; name: string; reference: string | null; signed_on: string | null; exhibits: string | null }
@@ -15,10 +15,10 @@ export function Agreements() {
   const some = d?.agreements.some((a) => a.exhibits);
   return (
     <>
-      <Notice of={[d?.practice && { tone: 'info', title: 'This is a demo or practice agency', why: 'It holds made-up records and needs no agreement.' }]} />
       <Section title="With SupportSync">
+        {d?.practice && <p className="cp-quiet">This is a demo or practice agency. It holds made-up records and needs no agreement.</p>}
         <DataTable<Agreement> rowKey="key" loading={q.isLoading} dataSource={d?.agreements ?? []} opens={null} pagination={false} scroll={d?.practice ? undefined : { x: 'max-content' }} cards={['Signed', 'Reference']} locale={{ emptyText: said }} columns={[
-          { title: 'Agreement', render: (_, a) => <strong>{a.name}</strong> }, ...(d?.practice ? [{ title: 'Signed', render: () => <Status tone="none">Not required</Status> }] : [{ title: 'Reference', render: (_: unknown, a: Agreement) => a.reference ?? 'Not recorded' }, { title: 'Signed', render: (_: unknown, a: Agreement) => (a.signed_on ? formatDate(a.signed_on) : <Status tone={a.key === 'part2' ? 'none' : 'warn'}>Not recorded</Status>) }]),
+          { title: 'Agreement', render: (_, a) => <strong>{a.name}</strong> }, ...(d?.practice ? [] : [{ title: 'Reference', render: (_: unknown, a: Agreement) => a.reference ?? 'Not recorded' }, { title: 'Signed', render: (_: unknown, a: Agreement) => (a.signed_on ? formatDate(a.signed_on) : <Status tone={a.key === 'part2' ? 'none' : 'warn'}>Not recorded</Status>) }]),
           ...(some ? [{ title: 'Exhibits', render: (_: unknown, a: Agreement) => a.exhibits }] : []),
         ]} />
       </Section>
