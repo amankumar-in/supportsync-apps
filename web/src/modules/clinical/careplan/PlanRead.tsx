@@ -19,7 +19,7 @@ function Goal({ view, goal, n, onRecord }: { view: PlanView; goal: GoalRow; n: n
   const steps = view.levels.objective.shown ? goal.objectives ?? [] : [];
   return (
     <article className="ss-box pl-goalcard" data-part={`care_plan_goal:${goal.id}:goal`}>
-      <p className="pl-over"><span>{view.levels.goal.label} {n}, {label('care_domain', goal.domain)}</span><Status tone={goal.status === 'met' ? 'good' : goal.status === 'not_started' ? 'none' : 'info'}>{label('goal_status', goal.status)}</Status></p>
+      <p className="pl-over"><span>{view.levels.goal.label} {n}, {label('care_domain', goal.domain)}</span>{(['active', 'superseded', 'closed'].includes(view.plan.status) || goal.status !== 'not_started') && <Status tone={goal.status === 'met' ? 'good' : goal.status === 'not_started' ? 'none' : 'info'}>{label('goal_status', goal.status)}</Status>}</p>
       <h3>{goal.goal}</h3>
       {goal.member_words && <p className="pl-said">“{goal.member_words}”</p>}
       <p className={late ? 'pl-late' : 'l-quiet l-m0'}>{late && <Icon name="late" />}{goal.target_date ? `Target ${formatDate(goal.target_date)}` : 'No target date'}</p>

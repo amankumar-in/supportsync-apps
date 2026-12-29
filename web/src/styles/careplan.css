@@ -263,7 +263,7 @@
 @media (max-width: 1220px) { .pl-read { grid-template-columns: var(--ss-cols-one); grid-template-areas: 'now' 'main' 'rest'; grid-template-rows: none; } }
 
 /* A draft, one topic at a time (PlanSteps). The frame is the interview's (interview.css): topics, a card, Back and Continue. */
-.pl-run { display: grid; grid-template-columns: 208px minmax(0, 1040px); gap: var(--ss-24); align-items: start; } /* own: the topics, and one topic at a width that is pleasant to write in */
+.pl-run { display: grid; grid-template-columns: 208px minmax(0, 1040px); gap: var(--ss-24); align-items: start; margin-top: var(--ss-12); } /* own: the topics, and one topic at a width that is pleasant to write in */
 .pl-topics { display: grid; gap: var(--ss-8); justify-items: start; position: sticky; top: calc(var(--ss-top) + var(--ss-16)); }
 .pl-topics ol { width: 100%; }
 .pl-topics > .ant-btn { padding-inline: var(--ss-8); } /* own: a topic's long name gets the room */
