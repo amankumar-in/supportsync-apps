@@ -5,6 +5,7 @@ import { App, Button, Dropdown, Empty, Form, Select, Switch } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
+import { leaveFromSales } from '../../lib/sales-home';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
 import { Nothing, Section, Status } from '../../ui/Page';
@@ -32,7 +33,7 @@ export function MailLogging() {
   if (list.error) return <Card title="Email logging"><Nothing title="Email logging could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} /></Card>;
   const run = async (id: string, name: string, done: string) => { setBusy(id); try { await act(name, { id }); void message.success(done); } catch (e) { void message.error(errorText(e)); } setBusy(null); void list.refetch(); };
   const connect = async (provider: string) => {
-    try { const r = await act('start_mail_logging', { provider, redirect_uri: `${window.location.origin}/settings/accounts` }) as { url: string }; location.assign(r.url); } catch (e) { void message.error(errorText(e)); }
+    try { const r = await act('start_mail_logging', { provider, redirect_uri: `${window.location.origin}/settings/accounts` }) as { url: string }; leaveFromSales(); location.assign(r.url); } catch (e) { void message.error(errorText(e)); }
   };
   const providers = list.data?.providers ?? [];
   return (

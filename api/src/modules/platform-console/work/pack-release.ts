@@ -36,7 +36,7 @@ interface Lite { id: string; name: string; status: string; settings: Record<stri
 /** Nobody has to sort anything: an agency without real records tries things first, and every other one comes last. */
 export const ringOf = (a: Pick<Lite, 'ring' | 'settings'>): Ring => a.ring ?? (platformInfo(a).kind === 'production' ? 'everyone' : 'demo');
 const isReal = (a: Pick<Lite, 'settings'>) => platformInfo(a).kind === 'production';
-const agencies = (o: Pick<Operator, 'scopeAgencyId'>, only?: string[]) => query<Lite>(`select a.id, a.name, a.status, a.settings, r.ring from agency a left join pc_agency_ring r on r.agency_id = a.id where ($1::uuid is null or a.id = $1) and ($2::uuid[] is null or a.id = any($2)) order by lower(a.name)`, [o.scopeAgencyId, only ?? null]);
+const agencies = (o: Pick<Operator, 'scopeAgencyId'>, only?: string[]) => query<Lite>(`select a.id, a.name, a.status, a.settings, r.ring from agency a left join pc_agency_ring r on r.agency_id = a.id where a.settings->'platform'->>'company' is distinct from 'true' and ($1::uuid is null or a.id = $1) and ($2::uuid[] is null or a.id = any($2)) order by lower(a.name)`, [o.scopeAgencyId, only ?? null]);
 async function listRings(o: Operator) { return { rings: RINGS.map((r) => ({ value: r, label: RING_NAMES[r] })), agencies: (await agencies(o)).filter((a) => a.status !== 'closed').map((a) => ({ id: a.id, name: a.name, ring: ringOf(a), chosen: a.ring !== null, real: isReal(a) })) }; }
 async function setRing(o: Operator, id: string, ring: Ring): Promise<{ ok: true }> {
   assertAgencyScope(o, id); forAll(o); const [a] = await agencies(o, [id]); if (!a) throw notFound('Agency'); const was = ringOf(a); if (was === ring && a.ring) return { ok: true };

@@ -6,7 +6,7 @@ import { api, ApiError, activeAgency } from '../lib/api';
 import { signIn } from '../lib/sign-in';
 import { AuthLayout } from './AuthLayout';
 
-interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean; first?: boolean }
+interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean; first?: boolean; console?: boolean }
 
 export function AcceptInvitePage() {
   const { token } = useParams();
@@ -25,13 +25,14 @@ export function AcceptInvitePage() {
     );
   }
 
+  const place = data.console ? 'the SupportSync console' : data.agency;
   const submit = async (values: { code: string; name?: string; password?: string }) => {
     setBusy(true);
     setProblem(null);
     try {
       const joined = await api<{ agencyId: string }>(`/api/invitations/${token}/accept`, { json: values });
       // The agency just joined is the one that opens, not the one this browser had last.
-      activeAgency.set(joined.agencyId);
+      if (!data.console) activeAgency.set(joined.agencyId);
       // An existing account signs in with its own password, which was not asked for here.
       if (data.hasAccount || !values.password) { navigate('/sign-in', { replace: true, state: { email: data.email } }); return; }
       // The same sign-in as every other: the server asks for the second step where one is set, and an agency that requires one asks to set it up before anything opens.
@@ -44,9 +45,9 @@ export function AcceptInvitePage() {
   };
 
   return (
-    <AuthLayout title={`Join ${data.agency}`} oneLanguage>
-      <h1 className="ss-auth-title">Join {data.agency}</h1>
-      <p className="ss-auth-lede">Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</p>
+    <AuthLayout title={`Join ${place}`} oneLanguage>
+      <h1 className="ss-auth-title">Join {place}</h1>
+      <p className="ss-auth-lede">{!data.console && <>Role: <strong>{data.role}</strong>. </>}Sign-in email: <strong>{data.email}</strong>.</p>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       <Form layout="vertical" size="large" className="ss-auth-form" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
         <Form.Item label="Enrollment code" name="code" extra={data.first ? 'SupportSync gives you this code by phone.' : 'Your administrator gives you this code.'} rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>

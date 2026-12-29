@@ -51,6 +51,9 @@ describe.skipIf(!url)('server settings of the console', () => {
   it('sets the first demo hours once, for accounts that exist', async () => {
     const setting = `${mail('boss')},${mail('host')}; America/Denver; tue-thu 10:00-14:00`;
     expect(await dh.demoHoursFromServer('')).toBe('none'); expect(await dh.demoHoursFromServer(`${mail('nobody')}; America/Denver; mon 09:00-10:00`)).toBe('no_account');
+    // Who gives demos works in our sales already: the setting opens the console to nobody.
+    expect(await dh.demoHoursFromServer(setting)).toBe('not_in_sales'); expect(await db.query(`select 1 from agency where settings->'platform'->>'company' = 'true'`)).toHaveLength(0);
+    await db.query(`insert into platform_admin (user_id, role) values ($1, 'operator')`, [ids.host]); await db.query(`insert into pc_operator (user_id, keys) values ($1, '{sales.work}')`, [ids.host]);
     expect(await dh.demoHoursFromServer(setting)).toBe('set');
     const [company] = await db.query<{ id: string; timezone: string }>(`select id, timezone from agency where settings->'platform'->>'company' = 'true'`);
     expect(company!.timezone).toBe('America/Denver');
@@ -62,8 +65,7 @@ describe.skipIf(!url)('server settings of the console', () => {
     expect(await audits('sales.server_demo_hours')).toHaveLength(1);
     expect(await dh.demoHoursFromServer(setting.replace('10:00', '11:00'))).toBe('done_before');
     // An Operator who is taken off leaves the hosts and the sales workspace too.
-    expect(await op.removeFromServer(mail('host'))).toBe('not_operator');
-    await db.query(`insert into platform_admin (user_id, role) values ($1, 'operator')`, [ids.host]); expect(await op.removeFromServer(mail('host'))).toBe('removed');
+    expect(await op.removeFromServer(mail('host'))).toBe('removed');
     const [after] = await inAgency(company!.id, () => db.query<{ staff_ids: string[] }>(`select staff_ids from o_booking_page where agency_id = $1 and slug = 'demo'`, [company!.id]));
     expect(after!.staff_ids).toEqual([ids.boss]);
     expect(await inAgency(company!.id, () => db.query(`select status from membership where agency_id = $1 and user_id = $2`, [company!.id, ids.host]))).toEqual([{ status: 'deactivated' }]);

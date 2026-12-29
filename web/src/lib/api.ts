@@ -12,6 +12,7 @@ import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
 import { lost, nobody, reached } from './connection';
 import { announceChange, changeSent, fillsPanel, REFUSED } from './refresh';
+import { address, inSales, pageHere, salesCompany } from './sales-home';
 import { showAtOnce } from './at-once';
 import { once, onlyAsks } from './once';
 import { noteClosed } from './closed';
@@ -24,10 +25,11 @@ export const FIX_EVENT = 'ss-fix';
 export interface Fix { to: string; label: string; may?: string }
 
 const AGENCY_KEY = 'supportsync.agencyId';
-export const activeAgency = {
+/** The agency a person works at, kept in this browser. In Sales it is our own workspace, kept in the tab: neither ever takes the place of the other. */
+export const activeAgency = inSales ? salesCompany : {
   get: () => localStorage.getItem(AGENCY_KEY),
-  set: (id: string) => localStorage.setItem(AGENCY_KEY, id),
-  clear: () => localStorage.removeItem(AGENCY_KEY),
+  set: (id: string) => { localStorage.setItem(AGENCY_KEY, id); },
+  clear: () => { localStorage.removeItem(AGENCY_KEY); },
 };
 
 /** The record or page is not there. A stored file that is gone answers 404 too (`file_missing`), and that is no missing record: its page shows the server's sentence. */
@@ -89,12 +91,12 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in') && !(path === '/api/accessibility' && location.pathname.startsWith('/accessibility'))) {
       window.dispatchEvent(new Event('supportsync:ended')); const to = signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined); void keepTyped().finally(() => location.assign(to));
     }
-    if (response.status === 403 && body?.code === 'password_expired' && location.pathname !== '/settings/security') location.assign('/settings/security?expired=1');
+    if (response.status === 403 && body?.code === 'password_expired' && pageHere() !== '/settings/security') location.assign(address('/settings/security?expired=1'));
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
     // The screen locked: the request waits for the person and then goes again.
     if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return send<T>(path, init, key); }
     // This place asks for more than the sign-in so far, such as the person's passkey: asked on a page of its own, which then comes back here (pages/SignInConfirmPage.tsx).
-    if (response.status === 403 && ['passkey_needed', 'two_step_required', 'sso_confirm'].includes(body?.code) && !location.pathname.startsWith('/sign-in') && location.pathname !== '/settings/security') location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
+    if (response.status === 403 && ['passkey_needed', 'two_step_required', 'sso_confirm', 'console_step'].includes(body?.code) && !location.pathname.startsWith('/sign-in') && pageHere() !== '/settings/security') location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
     const wrongWay = response.status === 403 ? { sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
     if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.

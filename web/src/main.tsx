@@ -19,6 +19,7 @@ import { fetchAuthPhotoEarly } from './pages/auth-photo';
 import { ApiError } from './lib/api';
 import { waitForServer } from './lib/connection';
 import { refreshOnChange } from './lib/refresh';
+import { BASE, comeBack } from './lib/sales-home';
 import { showChangesAtOnce } from './lib/at-once';
 
 /** Whether a failed question may be sent again by itself: only when no server answered (no connection, or the server is being replaced), never when it answered. */
@@ -48,10 +49,10 @@ watchTyping();
 keepChoicesOnTab();
 submitByKey();
 keepNames();
-createRoot(document.getElementById('root')!).render(
+if (!comeBack()) createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <BrowserRouter basename={BASE || undefined}>
         <App />
       </BrowserRouter>
     </QueryClientProvider>

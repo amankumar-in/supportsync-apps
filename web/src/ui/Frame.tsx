@@ -5,6 +5,7 @@ import { useSize } from './size';
 import { Drawer, Dropdown } from 'antd';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Go } from './Go';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useScrollPlace } from '../lib/scroll';
 import { forget, levelUp, nameFor, visit, type Crumb } from '../lib/trail';
@@ -59,7 +60,7 @@ export function Back({ to, label, onBack, above: own }: { to?: string; label: st
   return createPortal(
     <>
       <Link to={up.to} className="fr-back is-bare" onClick={go} aria-label={`Back to ${last.label}`} title={`Back to ${last.label}`}><Icon name="back" /><span>{last.label}</span></Link>
-      <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s, i) => <li key={`${s.to}${s.label}`}><Link to={i === steps.length - 1 ? up.to : s.to} onClick={i === steps.length - 1 ? go : undefined}>{s.label}</Link></li>)}</ol></nav>
+      <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s, i) => <li key={`${s.to}${s.label}`}><Go to={i === steps.length - 1 ? up.to : s.to} onClick={i === steps.length - 1 ? go : undefined}>{s.label}</Go></li>)}</ol></nav>
     </>, slot);
 }
 const called = (c: Crumb): Crumb => ({ ...c, label: (/^\/o\/member\/[^/?]+$/.test(c.to) && nameFor(c.to)) || c.label });
@@ -80,7 +81,7 @@ const shown = (area: MenuArea) => area.pages.filter((p) => !p.own);
 const flies = (el: HTMLElement) => getComputedStyle(el).getPropertyValue('--fr-fly').trim() === '1';
 /** The pages of one area beside the rail. */
 function Fly({ area, page, open, onOpen, onGo, children }: { area: MenuArea; page?: string; open: boolean; onOpen: (open: boolean) => void; onGo?: () => void; children: ReactNode }) {
-  return <Dropdown open={open} onOpenChange={(o) => { if (!o) onOpen(false); }} trigger={['click']} placement="bottomLeft" menu={{ selectedKeys: page ? [page] : [], onClick: () => { onOpen(false); onGo?.(); }, items: shown(area).map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}>{children}</Dropdown>;
+  return <Dropdown open={open} onOpenChange={(o) => { if (!o) onOpen(false); }} trigger={['click']} placement="bottomLeft" menu={{ selectedKeys: page ? [page] : [], onClick: () => { onOpen(false); onGo?.(); }, items: shown(area).map((p) => ({ key: p.key, label: <Go to={p.path}>{p.label}</Go> })) }}>{children}</Dropdown>;
 }
 
 /** A place in the menu: one line that opens it. Its pages stand as tabs over the page (PlaceTabs), never as a list in the menu, so the menu stays as short as the person's work.
@@ -88,9 +89,9 @@ function Fly({ area, page, open, onOpen, onGo, children }: { area: MenuArea; pag
 function AreaItem({ area, here, page, onGo }: { area: MenuArea; here: boolean; page?: string; onGo?: () => void }) {
   return (
     <li>
-      <Link to={area.path} title={area.label} className={`fr-area${here ? ' is-here' : ''}`} aria-current={here ? (!page || area.pages.some((p) => p.key === page && p.own) || area.pages.length < 2 ? 'page' : 'location') : undefined} onClick={onGo}>
+      <Go to={area.path} title={area.label} className={`fr-area${here ? ' is-here' : ''}`} aria-current={here ? (!page || area.pages.some((p) => p.key === page && p.own) || area.pages.length < 2 ? 'page' : 'location') : undefined} onClick={onGo}>
         <Icon name={area.icon} size={20} on={here} /><span>{area.label}</span>{area.fresh ? <em aria-label={`${area.fresh} new`}>{area.fresh}</em> : null}
-      </Link>
+      </Go>
     </li>
   );
 }
@@ -102,7 +103,7 @@ function GroupItem({ area, here, page, all, onGo }: { area: MenuArea; here: bool
   return (
     <li>
       <Fly area={area} page={page} open={fly} onOpen={setFly} onGo={onGo}><button type="button" className={`fr-area fr-group${here ? ' is-here' : ''}`} title={area.label} aria-expanded={showing || fly} onClick={(e) => { if (flies(e.currentTarget)) setFly(!fly); else setOpen(!open); }}><Icon name={area.icon} size={20} on={here} /><span>{area.label}</span><Icon name={showing ? 'up' : 'down'} size={12} className="fr-caret" /></button></Fly>
-      {showing && <ul className="fr-pages">{area.pages.map((p) => <li key={p.key}><Link to={p.path} aria-current={p.key === page ? 'page' : undefined} onClick={onGo}>{p.label}</Link></li>)}</ul>}
+      {showing && <ul className="fr-pages">{area.pages.map((p) => <li key={p.key}><Go to={p.path} aria-current={p.key === page ? 'page' : undefined} onClick={onGo}>{p.label}</Go></li>)}</ul>}
     </li>
   );
 }
@@ -122,7 +123,7 @@ function AllPages({ menu, fold = false, onGo }: { menu: Menu; fold?: boolean; on
       <div className="fr-all-groups">
         {single.length > 0 && (
           <section>
-            <ul>{single.map((a) => <li key={a.key}><Link to={a.path} aria-current={a.key === menu.area ? 'page' : undefined} onClick={onGo}>{fold && <Icon name={a.icon} size={20} on={a.key === menu.area} />}<span>{a.label}</span></Link>{star(a.path, a.label)}</li>)}</ul>
+            <ul>{single.map((a) => <li key={a.key}><Go to={a.path} aria-current={a.key === menu.area ? 'page' : undefined} onClick={onGo}>{fold && <Icon name={a.icon} size={20} on={a.key === menu.area} />}<span>{a.label}</span></Go>{star(a.path, a.label)}</li>)}</ul>
           </section>
         )}
         {groups.map(({ area, pages }) => {
@@ -130,7 +131,7 @@ function AllPages({ menu, fold = false, onGo }: { menu: Menu; fold?: boolean; on
           return (
             <section key={area.key}>
               {fold ? <h3><button type="button" aria-expanded={showing} onClick={() => setOpen({ ...open, [area.key]: !showing })}><Icon name={area.icon} size={20} on={here} /><span>{area.label}</span><Icon name={showing ? 'up' : 'down'} size={12} /></button></h3> : <h3>{area.label}</h3>}
-              {showing && <ul className="fr-all-in">{pages.map((p) => <li key={p.key}><Link to={p.path} aria-current={here && p.key === menu.page ? 'page' : undefined} onClick={onGo}><span>{p.label}</span></Link>{star(p.path, p.label)}</li>)}</ul>}
+              {showing && <ul className="fr-all-in">{pages.map((p) => <li key={p.key}><Go to={p.path} aria-current={here && p.key === menu.page ? 'page' : undefined} onClick={onGo}><span>{p.label}</span></Go>{star(p.path, p.label)}</li>)}</ul>}
             </section>
           );
         })}
@@ -158,7 +159,7 @@ function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo
   if (all && menu.front) return <AllPages menu={menu} fold onGo={onGo} />;
   return (
     <>
-      {menu.back && <Link to={menu.back.to} title={menu.back.label} className="fr-area fr-return" onClick={onGo}><Icon name="back" size={20} /><span>{menu.back.label}</span></Link>}
+      {menu.back && <Go to={menu.back.to} title={menu.back.label} className="fr-area fr-return" onClick={onGo}><Icon name="back" size={20} /><span>{menu.back.label}</span></Go>}
       {menu.find}
       <ul className="fr-areas">
         {front.map(item)}
@@ -199,8 +200,8 @@ function PlaceTabs({ menu }: { menu: Menu }) {
   return (
     <nav className="fr-tabs" aria-label={`${area.label}, pages`}>
       <ul ref={list}>
-        {daily.map((p) => <li key={p.key} data-tab={p.key}><Link to={p.path} aria-current={p.key === menu.page ? 'page' : undefined}>{p.own ? area.label : p.label}</Link></li>)}
-        {rest.length > 0 && <li data-more><Dropdown trigger={['click']} menu={{ items: rest.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}><button type="button">More<Icon name="down" size={12} /></button></Dropdown></li>}
+        {daily.map((p) => <li key={p.key} data-tab={p.key}><Go to={p.path} aria-current={p.key === menu.page ? 'page' : undefined}>{p.own ? area.label : p.label}</Go></li>)}
+        {rest.length > 0 && <li data-more><Dropdown trigger={['click']} menu={{ items: rest.map((p) => ({ key: p.key, label: <Go to={p.path}>{p.label}</Go> })) }}><button type="button">More<Icon name="down" size={12} /></button></Dropdown></li>}
       </ul>
     </nav>
   );
@@ -213,7 +214,7 @@ function Whereabouts({ menu }: { menu: Menu }) {
   return <span className={`fr-where${area.label.length > 18 ? ' is-long' : ''}`}><span>{area.label}</span></span>;
 }
 
-export interface FrameProps {
+export interface FrameProps { /** On a phone, where the menu is away: whose app this is, in one line above the page. */ strip?: string;
   menu: Menu;
   brand: { to: string; label: string; /** Whose workspace this is, in words: the head of the menu card on a phone. */ name?: string; full: ReactNode; mark: ReactNode; /** Under the logo: whose workspace this is, or a way to change it. */ place?: ReactNode };
   search?: ReactNode; tools: ReactNode; create?: ReactNode;
@@ -231,7 +232,7 @@ function OneLine({ going }: { going: ReactNode }) {
   return <div ref={box} className={more.open ? 'fr-above is-open' : 'fr-above'}><Notices /><div className="fr-going">{going}</div>{more.lead?.isConnected ? createPortal(<RestButton rest={more.rest} open={more.open} toggle={more.toggle} />, more.lead) : null}</div>;
 }
 
-export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, rest, beside, going, children, className }: FrameProps) {
+export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, rest, beside, going, children, className, strip }: FrameProps) {
   const { pathname, search: asked, key: entry } = useLocation();
   const at = menu.areas.find((a) => a.key === menu.area);
   useEffect(() => { visit(pathname, asked); }, [pathname, asked, entry]); useEffect(() => forget, []); useScrollPlace();
@@ -254,15 +255,16 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
     <div className={['ss-shell fr', rail && 'is-rail', beside && 'has-assistant', className].filter(Boolean).join(' ')}>
       <a href={`#${mainId}`} className="ss-skip-link">Skip to main content</a>
       <aside className="ss-sider fr-menu" aria-label="Menu">
-        <Link to={brand.to} className="fr-brand" aria-label={brand.label}><span className="fr-logo">{brand.full}</span><span className="fr-mark">{brand.mark}</span></Link>
+        <Go to={brand.to} className="fr-brand" aria-label={brand.label}><span className="fr-logo">{brand.full}</span><span className="fr-mark">{brand.mark}</span></Go>
         {brand.place && <div className="fr-place">{brand.place}</div>}
         <nav aria-label={menu.label} className="fr-nav"><MenuList menu={menu} /></nav>
         {foot && <div className="fr-foot">{foot()}</div>}
       </aside>
       <div className="fr-body">
+        {strip && <p className="fr-strip">{strip}</p>}
         <header ref={bar} className={`ss-header fr-top${looking ? ' is-looking' : ''}`}>
           <button type="button" className="fr-tool fr-fold" aria-label={rail ? 'Show menu' : 'Hide menu'} aria-expanded={!rail} onClick={flip}><Icon name="sidebar" size={20} /></button>
-          <Link to={brand.to} className="fr-top-mark" aria-label={brand.label}>{brand.mark}</Link>
+          <Go to={brand.to} className="fr-top-mark" aria-label={brand.label}>{brand.mark}</Go>
           <span ref={setSlot} className="fr-slot" />
           <Whereabouts menu={menu} />
           <span ref={setNameSlot} className="fr-name-slot" />
@@ -279,7 +281,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
       </div>
       {beside}
       <nav className="fr-bottom" aria-label="Main">
-        {bottom.map((a) => <Link key={a.key} to={a.path} className={a.key === here ? 'is-here' : undefined} aria-current={a.key === here ? 'page' : undefined}><Icon name={a.icon} size={24} on={a.key === here} />{a.label}{a.fresh ? <em aria-label={`${a.fresh} new`}>{a.fresh}</em> : null}</Link>)}
+        {bottom.map((a) => <Go key={a.key} to={a.path} className={a.key === here ? 'is-here' : undefined} aria-current={a.key === here ? 'page' : undefined}><Icon name={a.icon} size={24} on={a.key === here} />{a.label}{a.fresh ? <em aria-label={`${a.fresh} new`}>{a.fresh}</em> : null}</Go>)}
         <button type="button" aria-haspopup="dialog" aria-expanded={more || all} className={bottom.some((a) => a.key === here) ? undefined : 'is-here'} onClick={() => (menu.front ? setMore(!more) : setAll(true))}><Icon name="menu" size={24} />More</button>
       </nav>
       {/* More on a phone (Linear's menu card): the places that are not in the bar, what the person starred, and the way to every page. It rises from the bar, near the thumb. */}

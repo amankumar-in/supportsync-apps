@@ -21,7 +21,7 @@ const FULL: PackageRow = { key: 'full', version: 1, name: 'Full platform', descr
 export async function listPackages(): Promise<PackageRow[]> {
   const rows = await query<PackageRow>(`select distinct on (key) * from pc_package order by key, version desc`);
   const all = rows.some((r) => r.key === 'full') ? rows : [FULL, ...rows];
-  const used = await query<{ key: string; n: number }>(`select settings->'entitlements'->>'packageKey' as key, count(*)::int as n from agency where settings->'entitlements'->>'packageKey' is not null group by 1`);
+  const used = await query<{ key: string; n: number }>(`select settings->'entitlements'->>'packageKey' as key, count(*)::int as n from agency where settings->'platform'->>'company' is distinct from 'true' and settings->'entitlements'->>'packageKey' is not null group by 1`);
   return all.map((p) => ({ ...p, agencies: used.find((u) => u.key === p.key)?.n ?? 0 })).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
 }
 export async function getPackage(key: string): Promise<PackageRow> {

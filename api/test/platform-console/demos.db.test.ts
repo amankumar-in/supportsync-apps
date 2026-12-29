@@ -36,7 +36,7 @@ describe.skipIf(!url)('demos run from the console', () => {
     await db.query(`insert into platform_admin (user_id, role) values ($1,'admin')`, [userId]);
     operator = { user: { id: userId, name: 'Zztest Demo Operator', email: `${userId}@zz.test` }, role: 'admin', title: null, keys: new Set(), scopeAgencyId: null, ip: '', userAgent: 'test', can: () => true } as unknown as Operator;
     companyId = (await company.ensureCompanyWorkspace(operator)).id;
-    await company.joinCompany(companyId, second);
+    await company.joinCompany(companyId, second); await db.query(`insert into platform_admin (user_id, role) values ($1,'operator')`, [second]); await db.query(`insert into pc_operator (user_id, keys) values ($1, '{sales.work}')`, [second]);
     // The test database keeps the workspace from earlier runs: start with a free calendar and no days off.
     for (const table of ['o_agency_holiday', 'o_availability_override', 'o_calendar_event']) await db.query(`delete from ${table} where agency_id = $1`, [companyId]);
     slug = (await db.query<{ slug: string }>(`select slug from agency where id = $1`, [companyId]))[0]!.slug;
@@ -124,9 +124,11 @@ describe.skipIf(!url)('demos run from the console', () => {
     expect((await run((s) => demos.listMessages(s, 'answered'))).find((m) => m.email === form.email)?.answered_by).toBe('Zztest Demo Operator');
   });
 
-  it('lets someone who only works sales into the workspace without the run of it', async () => {
-    await run((s) => demos.enterSales(s, { ...operator, user: { ...operator.user, id: salesOnly }, can: (key: string) => key === 'sales.work' }));
-    const [row] = await db.query<{ key: string }>(`select r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2`, [companyId, salesOnly]);
-    expect(row!.key).toBe('outreach_marketing');
+  it('gives demos only to people whose Operator account works in sales', async () => {
+    const company = await import('../../src/modules/platform-console/sales/company.js');
+    await company.joinCompany(companyId, salesOnly);
+    expect((await run((s) => demos.people(s))).map((p) => p.id)).not.toContain(salesOnly);
+    await db.query(`insert into platform_admin (user_id, role) values ($1,'operator')`, [salesOnly]); await db.query(`insert into pc_operator (user_id, keys) values ($1, '{sales.work}')`, [salesOnly]);
+    expect((await run((s) => demos.people(s))).map((p) => p.id)).toContain(salesOnly);
   });
 });

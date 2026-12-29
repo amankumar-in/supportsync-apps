@@ -4,13 +4,14 @@
 // not (a link in an email, a new tab), it opens in place of this page, so the browser's own button does not lead down again.
 // One exception, a work queue: whoever opened this page from a list of work to do goes back to that list. A queue has no way back of its own.
 // The names of records stay in memory, because they can be members. A reload keeps the addresses, without what was searched for.
+import { BASE } from './sales-home';
 import { nameOf } from './title';
 
 export interface Crumb { to: string; label: string }
 interface Stop { /** Its entry in the browser's history. */ at: number; path: string; url: string; /** The area the menu marked there. */ area?: string }
 const entry = () => (window.history.state as { idx?: number } | null)?.idx ?? 0;
 let stops: Stop[] = []; const names = new Map<string, string>(); const kinds = new Map<string, string>(); let read = false;
-const KEY = 'supportsync.trail'; const WORDS = ['q', 'f', 'find'];
+const KEY = `supportsync.trail${BASE}`; const WORDS = ['q', 'f', 'find'];
 const withoutWords = (url: string) => { const [path, asked] = url.split('?'); const p = new URLSearchParams(asked); for (const k of WORDS) p.delete(k); return p.size ? `${path}?${p}` : path!; };
 function load(): void { if (read) return; read = true; try { const kept = JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as Stop[]; if (Array.isArray(kept)) stops = kept.filter((s) => typeof s?.path === 'string' && typeof s.url === 'string' && Number.isInteger(s.at)); } catch { /* Nothing kept. */ } }
 function keep(): void { try { sessionStorage.setItem(KEY, JSON.stringify(stops.map((s) => ({ ...s, url: withoutWords(s.url) })))); } catch { /* Private browsing: kept until the page is reloaded. */ } }

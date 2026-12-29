@@ -78,15 +78,15 @@ describe.skipIf(!url)('signing in as staff', () => {
 
   it('names every place of an account with what it still asks for, and takes the passkey right there', async () => {
     const p = await three(); const b = new Browser(); await b.password(p.tag); const doors = async (x: Browser) => (await x.send('GET', '/api/session/doors')).b.doors.map((d: any) => [d.place, d.name ?? null, d.asks]);
-    expect(await doors(b)).toEqual([['staff', 'ZZTEST Ways Agency', null], ['staff', 'ZZTEST Our Workspace', 'passkey'], ['console', null, 'passkey']]); expect((await b.meta()).s).toBe(200);
-    // What is said is what holds: both strict places refuse this sign-in.
-    expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).b.code).toBe('passkey_needed'); expect((await b.send('GET', '/api/console/operators')).s).toBe(403);
+    expect(await doors(b)).toEqual([['staff', 'ZZTEST Ways Agency', null], ['console', null, 'passkey']]); expect((await b.meta()).s).toBe(200);
+    // What is said is what holds: the console refuses this sign-in, and so does our own sales, which is a part of it and no place of its own.
+    expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).b.code).toBe('console_step'); expect((await b.send('GET', '/api/console/operators')).s).toBe(403);
     const q = (await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b; expect(q).toMatchObject({ needed: true, step: 'use', console: true, may_add: false, by_work: false, app_allowed: false, instead: { place: 'staff', name: 'ZZTEST Ways Agency' } }); expect(q.keys).toMatchObject([{ name: 'ZZTEST key', synced: true }]);
     // Another passkey, an answer to an older question, and the password in its place open nothing.
     expect((await b.send('POST', '/api/session/confirm', { passkey: key().answer(q.passkey) })).s).toBe(400); expect((await b.send('POST', '/api/session/confirm', { password: PASS })).s).toBe(400);
     const old = p.own.answer(q.passkey); const q2 = (await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b; expect((await b.send('POST', '/api/session/confirm', { passkey: old })).s).toBe(400); expect((await b.send('GET', '/api/console/operators')).s).toBe(403);
     expect((await b.send('POST', '/api/session/confirm', { passkey: p.own.answer(q2.passkey) })).s).toBe(200); expect((await b.send('GET', '/api/console/operators')).s).toBe(200); expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).s).toBe(200);
-    expect((await doors(b)).map((d: unknown[]) => d[2])).toEqual([null, null, null]); expect((await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b).toMatchObject({ needed: false, step: null, passkey: null, instead: null });
+    expect((await doors(b)).map((d: unknown[]) => d[2])).toEqual([null, null]); expect((await b.send('GET', '/api/session/confirm?next=%2Fconsole')).b).toMatchObject({ needed: false, step: null, passkey: null, instead: null });
     expect((await db.queryAs('sign-in', `select 1 from auth_event where user_id = $1 and method = 'passkey' and outcome = 'success'`, [p.id])).length).toBe(1);
     // Only this sign-in was raised: the same person elsewhere is still asked.
     const other = new Browser(); await other.password(p.tag); expect((await other.send('GET', '/api/console/operators')).s).toBe(403); await p.done();
@@ -97,7 +97,7 @@ describe.skipIf(!url)('signing in as staff', () => {
     // After a password: the password, although two places of this account ask for the passkey. Those stay closed.
     const b = new Browser(); await b.password(p.tag); await lock(b); expect(await ways(b)).toMatchObject({ method: 'password', password: true }); expect((await b.send('POST', '/api/session/confirm', { passkey: p.own.answer((await ways(b)).passkey) })).s).toBe(423);
     expect((await b.send('POST', '/api/session/unlock', { password: 'not-the-one-1234' })).s).toBe(400); expect((await b.meta()).s).toBe(423); expect((await b.send('POST', '/api/session/unlock', { password: PASS })).s).toBe(200); expect((await b.meta()).s).toBe(200);
-    expect((await b.send('GET', '/api/console/operators')).s).toBe(403); expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).b.code).toBe('passkey_needed');
+    expect((await b.send('GET', '/api/console/operators')).s).toBe(403); expect((await b.send('GET', '/api/setup/roles', undefined, at_(p.ours))).b.code).toBe('console_step');
     // The passkey opens it too, and unlocking with it does not raise the sign-in by the way.
     await lock(b); expect((await b.send('POST', '/api/session/unlock', { passkey: p.own.answer((await ways(b)).passkey) })).s).toBe(200); expect((await b.send('GET', '/api/console/operators')).s).toBe(403);
     // Once the passkey was used for the console, and after signing in with it: only the passkey, wherever the person is.

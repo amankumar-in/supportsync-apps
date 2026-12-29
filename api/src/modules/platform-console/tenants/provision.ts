@@ -22,7 +22,7 @@ import { agencyKey } from '../../migration/agency-key.js';
 import { queueOutbox } from '../../scheduling/tables.js';
 import { systemCtx } from '../../workflow/store.js';
 import { addStaffMember, renewInvitation, cancelInvitation } from '../../workforce/access.js';
-import { consoleAudit, type Operator } from '../access.js';
+import { assertMayOpen, consoleAudit, type Operator } from '../access.js';
 import { projectView, startProject } from '../onboarding/projects.js';
 import { operatorCtx } from '../packs/sections.js';
 import { openCell } from '../readiness/cells.js';
@@ -260,8 +260,16 @@ export async function revokeInvitation(agencyId: string, userId: string, operato
   await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: 'An invitation was revoked.' });
 }
 
+/** An account for a new Operator. The invitation is SupportSync's own, not an agency's, and by itself it opens nothing: what the person may do is their Operator account. */
+export async function inviteOperator(operator: Operator, person: { name: string; email: string }): Promise<{ url: string; code: string | null }> {
+  const { companyAgency } = await import('../sales/company.js'); const company = await companyAgency(); if (!company) throw badRequest('Set up Sales first, so that the invitation can come from SupportSync.');
+  const [role] = await query<{ id: string }>(`select id from role where agency_id = $1 and key = 'outreach_marketing'`, [company.id]);
+  const invitation = await inAgency(company.id, async () => addStaffMember(await adminCtx(company.id, operator), { ...person, roleId: role!.id }));
+  return { url: `${publicBaseUrl()}/invite/${invitation.token}`, code: invitation.code };
+}
+
 export async function resendInvitation(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string | null }> {
-  await loadAgency(agencyId);
+  await loadAgency(agencyId); await assertMayOpen(operator, userId);
   const ctx = await adminCtx(agencyId, operator);
   const invitation = await renewInvitation(ctx, userId);
   const [user] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
@@ -274,6 +282,7 @@ export async function resendInvitation(agencyId: string, userId: string, operato
 export async function passwordLink(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string }> {
   const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
   if (!member) throw notFound('Person');
+  await assertMayOpen(operator, userId);
   if (await reachesOutside(agencyId, 'email')) throw badRequest('This agency sends real email. The person asks for a link with “Forgot password”.');
   const url = await handOverLink(userId); const code = await newCode(userId, agencyId, 'admin', operator.user.name, null);
   await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `A password link for ${member.name} was made to hand over.` });
@@ -319,7 +328,7 @@ async function runListTenants() {
        ${AGENCY_COUNTS.staff('a.id')} as staff, ${AGENCY_COUNTS.members('a.id')} as members,
        (select max(l.at) from audit_log l where l.agency_id = a.id and l.user_id is not null) as last_seen,
        (select count(*)::int from pc_cell c where c.agency_id = a.id) as cells, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as live
-      from agency a order by lower(a.name)`);
+      from agency a where a.settings->'platform'->>'company' is distinct from 'true' order by lower(a.name)`);
   return rows.map(({ settings, bytes, ...a }) => { const info = platformInfo({ settings }); return { ...a, bytes: Number(bytes), kind: info.kind, copy_of: info.copyOf ? rows.find((x) => x.id === info.copyOf)?.name ?? null : null, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
 }
 

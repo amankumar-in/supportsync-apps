@@ -5,18 +5,17 @@ import { queryAs } from '../db/client.js';
 import { across } from '../db/scope.js';
 import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
-import { platformInfo } from '../modules/platform-console/tenant-info.js';
 import { policyHere, secondStepLacks } from '../modules/platform-console/two-step.js';
 import { type Fact, factOf, mayChangeWays, onlyFor, signInLacks, usedPasskey, waysOf, worksHere } from './devices.js';
 import { placesOf, type Place } from './places.js';
 
-export interface Door { place: Place; agency_id?: string; name?: string; /** What the person is there. */ role?: string; /** SupportSync's own sales workspace. */ company?: boolean; asks: 'passkey' | 'second' | 'sso' | null }
+export interface Door { place: Place; agency_id?: string; name?: string; /** What the person is there. */ role?: string; asks: 'passkey' | 'second' | 'sso' | null }
 interface Who { id: string; twoFactorEnabled?: boolean | null }
 interface Work { id: string; name: string; settings: Record<string, unknown>; timezone: string; role: string; admin: boolean; ends: string | null }
 
 const worksAt = async (userId: string): Promise<Work[]> => (await queryAs<Work>('sign-in', `select a.id, a.name, a.settings, a.timezone, r.name as role, m.access_ends_on::text as ends,
     held_permissions(m.agency_id, m.user_id) && array['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'] as admin
-  from membership m join agency a on a.id = m.agency_id join role r on r.id = m.role_id where m.user_id = $1 and m.status = 'active' and a.status <> 'closed' order by m.created_at`, [userId])).filter((w) => !w.ends || w.ends >= dayIn(w.timezone, now()));
+  from membership m join agency a on a.id = m.agency_id join role r on r.id = m.role_id where m.user_id = $1 and m.status = 'active' and a.status <> 'closed' and a.settings->'platform'->>'company' is distinct from 'true' order by m.created_at`, [userId])).filter((w) => !w.ends || w.ends >= dayIn(w.timezone, now()));
 /** The same question as in lib/context.ts, asked before the person goes there. */
 const lacksAt = async (w: Work, user: Who, fact: Fact) => signInLacks(await policyHere(w), w.admin, user.id, fact, user.twoFactorEnabled === true, w.id);
 const SAID = { passkey_needed: 'passkey', sso_confirm: 'passkey', two_step_required: 'second', sso_needed: 'sso', sso_elsewhere: 'sso' } as const;
@@ -30,7 +29,7 @@ async function doors(user: Who, sessionId: string): Promise<Door[]> {
     else if (place === 'console') found.push({ place, asks: !(await secondStepLacks(user.id, sessionId)) ? null : (await waysOf(user.id)).passkeys ? 'passkey' : 'second' });
     else {
       const works = (await worksAt(user.id)).filter((w) => !only || w.id === only);
-      for (const w of works) { const lacks = await lacksAt(w, user, fact); found.push({ place, agency_id: w.id, name: w.name, role: w.role, ...(platformInfo(w).company ? { company: true } : {}), asks: lacks ? SAID[lacks.code] : null }); }
+      for (const w of works) { const lacks = await lacksAt(w, user, fact); found.push({ place, agency_id: w.id, name: w.name, role: w.role, asks: lacks ? SAID[lacks.code] : null }); }
       // Closed or ended: the agency app says so in words.
       if (!works.length) found.push({ place, asks: null });
     }

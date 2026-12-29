@@ -15,6 +15,7 @@ import { listActionFor, listColumnFor, listFootFor, listLookFor, listSwitchFor, 
 import { api, download, printFile } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useRecent } from '../lib/recent';
+import { address } from '../lib/sales-home';
 import { usePreference } from '../lib/preference';
 import { listRecords, useAggregate, useInvalidateRecords, useRecords } from '../lib/records';
 import type { FieldDef, Filter, FilterSet, ObjectDef, RecordRow, SavedView, Sort, ViewConfig } from '../lib/types';
@@ -129,7 +130,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const urlState = !embedded;
   // Every list of its own stands as a page of cards: with the look its module registered (registerListLook), else with the plain one. A list inside another page never has one.
   const look = useMemo(() => (embedded ? undefined : listLookFor(object) ?? plainLook(def)), [embedded, object]); // eslint-disable-line react-hooks/exhaustive-deps -- the type alone decides
-  const startColumns = look?.columns(meta) ?? def.listColumns; const useViews = look?.useViews ?? noViews; const lookViews = useViews(); const called = given ?? look?.called; const usePicks = look?.usePicks ?? noPicks; const picks = usePicks(); const usual = look?.first?.(meta) ?? 'all';
+  const startColumns = look?.columns(meta) ?? def.listColumns; const useViews = look?.useViews ?? noViews; const lookViews = useViews(); const names = embedded ? undefined : look?.names?.(meta); const called = given ?? look?.called ?? names; const usePicks = look?.usePicks ?? noPicks; const picks = usePicks(); const usual = look?.first?.(meta) ?? 'all';
   const wide = Boolean(Grid.useBreakpoint().md);
 
   const viewsQuery = useQuery({ queryKey: ['views', object], queryFn: () => api<{ views: SavedView[] }>(`/api/o/${object}/views`), enabled: urlState });
@@ -162,7 +163,9 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const place = `${object}${embedded ? `:${fixedFilters?.[0]?.field ?? ''}` : ''}`; const [allWidths = {}, setAllWidths] = usePreference<Record<string, Record<string, number>>>('list_widths'); const [widths, setWidths] = useState<Record<string, number>>(allWidths[place] ?? {});
   const saveWidths = useRef<ReturnType<typeof setTimeout>>(undefined); const changeWidths = (next: Record<string, number>) => { setWidths(next); clearTimeout(saveWidths.current); saveWidths.current = setTimeout(() => setAllWidths({ ...allWidths, [place]: next }), 600); };
   const [columns, setColumns] = useState<string[]>(() => ownColumns() ?? activeView.config.columns ?? startColumns);
-  const [layout, setLayout] = useState<'table' | 'board'>(activeView.config.layout === 'board' && def.stageField ? 'board' : 'table');
+  /** A view that says nothing about it opens as the page likes it best. */
+  const layoutOf = (l?: ViewConfig['layout']) => (def.stageField && (l ? l === 'board' : names?.board && wide) ? 'board' : 'table');
+  const [layout, setLayout] = useState<'table' | 'board'>(layoutOf(activeView.config.layout));
   const [boardField, setBoardField] = useState<string>(activeView.config.boardField ?? def.stageField ?? '');
   const phone = useSize() === 'phone';
   const [page, setPage] = useState(Number((urlState && urlParams.get('page')) || 1));
@@ -171,7 +174,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<RecordRow | null>(null);
   // An address can ask for the panel that adds one (?add=member), also while the list already stands open.
-  const asksNew = Boolean(look?.create) && urlParams.get('add') === object;
+  const asksNew = Boolean(look?.create || look?.names) && urlParams.get('add') === object;
   useEffect(() => { if (!asksNew) return; setEditing(null); setFormOpen(can(`${object}.create`)); setUrlParams((was) => { const next = new URLSearchParams(was); next.delete('add'); return next; }, { replace: true }); }, [asksNew]); // eslint-disable-line react-hooks/exhaustive-deps -- once per ask
   /** Every record of the list is chosen: the first names, for the dialogs. */
   const [everyone, setEveryone] = useState<string[] | null>(null); const [choosing, setChoosing] = useState(false);
@@ -199,7 +202,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
     setWithin(view.config.within ?? []); setGroup(view.config.group ?? null); setEveryone(null); setCell(null);
     setSort(view.config.sort ?? []);
     setColumns(ownColumns() ?? view.config.columns ?? startColumns);
-    setLayout(view.config.layout === 'board' && def.stageField ? 'board' : 'table');
+    setLayout(layoutOf(view.config.layout));
     setBoardField(view.config.boardField ?? def.stageField ?? '');
     setPageSize(view.config.pageSize ?? (embedded ? 10 : 25));
     setSelected([]);
@@ -241,11 +244,11 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const { data, isFetching, isLoading, error, refetch } = useRecords(object, params, layout === 'table' && !waits);
 
   // How many each view holds, beside its name.
-  const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.id === 'viewed' ? seenIds.length : 0, v.config.filters ?? [], v.config.match ?? 'and', v.config.within ?? [], ...(v.always ? [v.always] : [])], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.id === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds }] : v.config.filters ?? [], match: v.config.match ?? 'and', within: v.always ? [...(v.config.within ?? []), ...v.always] : v.config.within, pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' && v.id !== 'viewed' }).then((r) => r.total), enabled: urlState && v.always !== null && !v.id.startsWith(STATE_VIEW), staleTime: 60_000 })) });
+  const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.id === 'viewed' ? seenIds.length : 0, v.config.filters ?? [], v.config.match ?? 'and', v.config.within ?? [], ...(v.always ? [v.always] : []), ...(fixedFilters?.length ? [fixedFilters] : [])], queryFn: () => listRecords(object, fixedFilters?.length ? { filters: fixedFilters, match: 'and', within: [{ filters: v.config.filters ?? [], match: v.config.match ?? 'and', within: v.config.within }, ...(v.always ?? [])].filter((x) => x.filters?.length || x.within?.length), pageSize: 1, current: false } : { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.id === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds }] : v.config.filters ?? [], match: v.config.match ?? 'and', within: v.always ? [...(v.config.within ?? []), ...v.always] : v.config.within, pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' && v.id !== 'viewed' }).then((r) => r.total), enabled: urlState && v.always !== null && !v.id.startsWith(STATE_VIEW), staleTime: 60_000 })) });
   // How many stand in each state is one question for all of them.
   const stateField = look?.plain ? stateFieldOf(def) : undefined; const inState = useAggregate(object, { filters: [], groupBy: stateField ? [stateField] : [], current: true }, Boolean(stateField)); const countOf = (v: AnyView | undefined, i: number) => (v?.id.startsWith(STATE_VIEW) ? inState.data && (inState.data.rows.find((r) => r.groups[0] === v.id.slice(STATE_VIEW.length))?.value ?? 0) : counts[i]?.data); const faced = look?.plain ? withStates(look, allViews, (id) => countOf(allViews.find((v) => v.id === id), -1) || undefined) : look;
 
-  const dirty = JSON.stringify({ f: completeFilters, w: completeWithin, g: group, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], w: activeView.config.within ?? [], g: activeView.config.group ?? null, m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? startColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
+  const dirty = JSON.stringify({ f: completeFilters, w: completeWithin, g: group, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], w: activeView.config.within ?? [], g: activeView.config.group ?? null, m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? startColumns, l: layoutOf(activeView.config.layout) });
   const currentConfig = (): ViewConfig => ({ ...(saved && viewDialog === null ? { ...(saved.config.forEveryone ? { forEveryone: true } : {}), ...(saved.config.forRoles?.length ? { forRoles: saved.config.forRoles } : {}) } : {}), filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}), sort, columns, layout, pageSize, ...(group ? { group } : {}), ...(layout === 'board' ? { boardField } : {}) });
 
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
@@ -343,7 +346,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
         trigger={['click']}
         menu={{
           items: [
-            { key: 'open', label: look?.opens ? 'All fields and files' : 'Open', onClick: () => navigate(recordPath(object, record.id)) }, { key: 'tab', label: 'Open in new tab', onClick: () => { window.open(recordPath(object, record.id), '_blank', 'noopener'); } },
+            { key: 'open', label: look?.opens ? 'All fields and files' : 'Open', onClick: () => navigate(recordPath(object, record.id)) }, { key: 'tab', label: 'Open in new tab', onClick: () => { window.open(address(recordPath(object, record.id)), '_blank', 'noopener'); } },
             ...(look?.menu?.(record, can) ?? []).flatMap((x) => (x ? [{ key: x.key, label: x.label, icon: x.icon, onClick: () => navigate(x.to) }] : [])),
             ...(roomy ? [{ key: 'preview', label: 'Preview', icon: <Icon name="view" />, onClick: () => { setAside(true); setPicked(record.id); } }] : []),
             ...(canEdit ? [{ key: 'edit', label: 'Edit', icon: <Icon name="edit" />, onClick: () => { setEditing(record); setFormOpen(true); } }] : []),
@@ -433,7 +436,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const big = wide || Boolean(look && !inName);
   // Inside a record the solid button belongs to the record.
   // A type that only its own steps make (kept) offers the step that makes one, where the module registered it, in place of the form.
-  const create = !noCreate && can(`${object}.create`) && (def.kept ? (embedded && fixedFilters ? null : listActionFor(object)) : <Button type={embedded ? 'default' : big ? 'primary' : 'text'} icon={<Icon name="plus" />} className={big ? undefined : embedded ? 'ls-new' : 'ls-plus'} aria-label={called?.add ?? (meetings ? 'Schedule meeting' : `New ${def.label.toLowerCase()}`)} onClick={() => { setEditing(null); setFormOpen(true); }}>{(big || embedded) && (called?.add ?? (meetings ? 'Schedule meeting' : `New ${def.label.toLowerCase()}`))}</Button>);
+  const create = !noCreate && can(`${object}.create`) && (def.kept ? (embedded && fixedFilters ? null : listActionFor(object)) : <Button type={embedded ? 'default' : big ? 'primary' : 'text'} icon={<Icon name="plus" />} className={big ? undefined : embedded ? 'ls-new' : 'ls-plus'} aria-label={called?.add ?? (meetings ? 'Schedule meeting' : `New ${def.label.toLowerCase()}`)} onClick={() => { if (names?.goes) { navigate(names.goes); return; } setEditing(null); setFormOpen(true); }}>{(big || embedded) && (called?.add ?? (meetings ? 'Schedule meeting' : `New ${def.label.toLowerCase()}`))}</Button>);
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
@@ -541,8 +544,8 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
   const aroundTable = (table: ReactNode) => (beside ? <Split place={`list:${object}`} label="Preview" beside={look ? <Panel><Preview def={def} id={picked} onClose={() => setAside(false)} /></Panel> : <Preview def={def} id={picked} onClose={() => setAside(false)} />}>{table}</Split> : table);
   const body = (
     <>
-      {look ? <TitleMark.Provider value={(name) => <>{star?.(name)}{!inName && look.help}</>}><Head title={title ?? def.plural} actions={!inName && <>{more}{create}</>} /></TitleMark.Provider>
-        : !embedded && <Head title={title ?? def.plural} about={listSwitchFor(object) ?? undefined} actions={<><EnteredInError object={object} />{inBar && <>{more}{create}</>}</>} />}
+      {look ? <TitleMark.Provider value={(name) => <>{star?.(name)}{!inName && look.help}</>}><Head title={title ?? names?.title ?? def.plural} actions={!inName && <>{more}{create}</>} /></TitleMark.Provider>
+        : !embedded && <Head title={title ?? names?.title ?? def.plural} about={listSwitchFor(object) ?? undefined} actions={<><EnteredInError object={object} />{inBar && <>{more}{create}</>}</>} />}
       {inName && nameSlot && createPortal(<>{look ? look.help : view}{create}</>, nameSlot)}
       {/* On a phone the bar names the view, and the list begins right under its search. */}
       {inName && look && !never && <ViewSwitch label="View" views={(({ front, rest }) => [...front, ...rest])(frontViews(faced!, allViews, activeView.id)).map((v) => ({ key: v.id, name: v.label, count: countOf(allViews[v.count], v.count), late: v.late }))} value={activeView.id} onChange={(key) => { setAsked([]); setViewId(key); setPage(1); }} />}
@@ -555,7 +558,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       ) : none ? (
         <Nothing title={`No ${called?.items ?? itemsOf(def)}${ownOnly ? ` ${ownOnly}` : look && !look.plain && scoped ? ' in your care yet' : look ? ' yet' : ''}`} action={empty?.action ? empty.action : embedded && !fixedFilters ? <>{!noCreate && !def.kept ? listActionFor(object) : null}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined}>{empty ? empty.says : look && !embedded ? scoped && !look.plain ? 'You see only people in your own care. If someone is missing, an administrator can give you access.' : `Add the first with ${called?.add ?? `New ${def.label.toLowerCase()}`}${importItem ? ', or import a list' : ''}.` : null}</Nothing>
       ) : layout === 'board' && def.stageField ? (
-        <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === startColumns.join() ? undefined : columns} />
+        <BoardView def={def} params={params} fixed={fixedFilters} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === startColumns.join() ? undefined : columns} />
       ) : (
         <DataTable<RecordRow>
           rowKey="id"

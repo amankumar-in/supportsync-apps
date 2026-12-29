@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { FIX_EVENT, type Fix } from '../lib/api';
 import { useMeta } from '../lib/meta';
+import { address } from '../lib/sales-home';
 import { refuseInDialog } from '../ui/refused';
 
 export function FixFirst() {
@@ -17,7 +18,7 @@ export function FixFirst() {
       const button = <Button type="primary" onClick={() => {
         notification.destroy('fix-first');
         // Over a form that is being filled in, the other page opens beside it, so that nothing typed is lost.
-        if (document.querySelector('.ant-drawer-open, .ant-modal-wrap:not([style*="display: none"])')) window.open(fix.to, '_blank'); else navigate(fix.to);
+        if (document.querySelector('.ant-drawer-open, .ant-modal-wrap:not([style*="display: none"])')) window.open(address(fix.to), '_blank'); else navigate(fix.to);
       }}>{fix.label}</Button>;
       const line = () => notification.info({ key: 'fix-first', className: 'ss-fix', duration: 15, title: button });
       // Behind a dialog the button could not be seen or pressed: it stands in the dialog, with the reason.

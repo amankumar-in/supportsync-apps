@@ -4,7 +4,7 @@ import '../modules/platform-console/access.js';
 import '../modules/crm/lead-response.js';
 
 export async function consoleRoutes(app: FastifyInstance) {
-  const { askReference, supportRoutes } = await import('../modules/platform-console/support-access.js'); app.addHook('preHandler', askReference); await app.register(supportRoutes);
+  const { askReference, supportRoutes } = await import('../modules/platform-console/support-access.js'); const { refuseOwnSales } = await import('../modules/platform-console/sales/not-an-agency.js'); app.addHook('preHandler', refuseOwnSales); app.addHook('preHandler', askReference); await app.register(supportRoutes);
   await app.register((await import('../modules/platform-console/readiness/http.js')).readinessRoutes);
   await app.register((await import('../modules/platform-console/registry-added.js')).addedRegistryRoutes);
   await app.register((await import('../modules/platform-console/tenants/http.js')).tenantRoutes);

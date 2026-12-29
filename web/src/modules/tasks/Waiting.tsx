@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from 'antd';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { inSales } from '../../lib/sales-home';
 import { api } from '../../lib/api';
 import { agencyToday, count, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -24,7 +25,7 @@ const NONE_A: Request[] = []; const NONE_F: Fix[] = [];
 /** The approvals and billing fixes that wait for this person, and the tasks that are the same work as one of them. */
 export function useWaitingRows() {
   const approvals = useQuery({ queryKey: ['approvals', 'requests', 'to_me'], queryFn: () => api<{ requests: Request[] }>('/api/approvals/requests?scope=to_me').then((r) => r.requests), refetchInterval: 60_000 });
-  const fixes = useQuery({ queryKey: ['billing', 'fixes', 'mine'], queryFn: () => api<{ fixes: Fix[] }>('/api/billing/fixes/mine').then((r) => r.fixes), refetchInterval: 60_000 });
+  const fixes = useQuery({ queryKey: ['billing', 'fixes', 'mine'], queryFn: () => api<{ fixes: Fix[] }>('/api/billing/fixes/mine').then((r) => r.fixes), refetchInterval: 60_000, /* Our own sales bill nobody. */ enabled: !inSales });
   const a = approvals.data ?? NONE_A; const f = fixes.data ?? NONE_F;
   /** Tasks that one of these rows already stands for. */
   const same = useMemo(() => [...new Set([...a.map((r) => r.task_id), ...f.map((x) => x.task_id)].filter((id): id is string => Boolean(id)))], [a, f]);

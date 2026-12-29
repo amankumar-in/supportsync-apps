@@ -3,7 +3,7 @@
 import { isValidElement, useMemo, type ReactNode } from 'react';
 import { useSize } from '../../ui/size';
 import { formatDate } from '../../lib/format';
-import { useMeta } from '../../lib/meta';
+import { isCompany, useMeta } from '../../lib/meta';
 import type { Meta, RecordRow } from '../../lib/types';
 import { registerListLook, type ListLook, type LookView } from '../registry';
 import { useDealNext, useLeadNext } from './next-activity';
@@ -31,6 +31,7 @@ function Picked({ object, field, value }: { object: string; field: string; value
 const contact = (r: RecordRow) => (r.next_follow_up ? `Follow up ${formatDate(String(r.next_follow_up))}` : null);
 
 registerListLook('lead', {
+  names: (meta) => (isCompany(meta) ? { title: 'Agency leads', items: 'agency leads', add: 'Add agency lead' } : { title: 'People who may become members', items: 'member leads', add: 'Add member lead' }),
   search: 'Name, phone, email or number', useViews: noViews, usePicks: noPicks, columns: columnsOf('lead'), own: NEXT, useOwn: useNextOf(useLeadNext),
   chips: [{ view: 'open', label: 'Open leads', none: 'No open leads' }, { view: 'late', label: 'Response overdue', late: true, none: 'No response is overdue' }, { view: 'waiting', label: 'Not accepted', none: 'Every lead has an owner' }, { view: 'all', label: 'All leads' }],
   first: () => 'open',
@@ -47,6 +48,7 @@ registerListLook('contact', {
   under: (r) => <Under line={[r.job_title, r._labels?.organization_id].filter(Boolean).join(' · ') || null} />,
 });
 registerListLook('opportunity', {
+  names: (meta) => (isCompany(meta) ? { title: 'Agencies we’re selling to', items: 'open sales', add: 'Add agency lead', goes: '/o/lead?add=lead', board: true } : undefined),
   search: 'Opportunity name', useViews: noViews, usePicks: noPicks, columns: columnsOf('opportunity'), own: NEXT, useOwn: useNextOf(useDealNext),
   chips: [{ view: 'open', label: 'In progress', none: 'No open opportunities' }, { view: 'overdue', label: 'Past close date', late: true, none: 'Nothing is past its close date' }, { view: 'closing', label: 'Closing this month', none: 'Nothing closes this month' }, { view: 'all', label: 'All opportunities' }],
   first: () => 'open',

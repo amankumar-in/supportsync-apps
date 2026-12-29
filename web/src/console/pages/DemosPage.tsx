@@ -1,10 +1,9 @@
 // Our own demos: what is coming, what was, and who is waiting for an answer. Precedents: Chili Piper's meeting list and request queue,
 // Calendly's scheduled events (the row opens, and the actions of a meeting stand on it).
 import { Badge, Button, Descriptions, Drawer, Form, Input, Modal, Radio, Select, Space, Tabs, Typography } from 'antd';
-import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { activeAgency } from '../../lib/api';
+import { SALES } from '../../lib/sales-home';
 import { formatDateTime, formatPhone } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { SlotPicker, type Slot } from '../../platform/SlotPicker';
@@ -40,15 +39,13 @@ export function DemosPage() {
   const [demo, setDemo] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [booking, setBooking] = useState<Who | null>(null);
-  const toSales = useSalesLink();
-  return (
+    return (
     <Page>
       <PageHead title="Demos" actions={<Space wrap>{operator?.keys.includes('sales.settings') && <Link to="/console/demo-hours"><Button>Demo hours</Button></Link>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setBooking({})}>New demo</Button></Space>} />
       <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
         { key: 'upcoming', label: 'Upcoming' }, { key: 'past', label: 'Past' },
         { key: 'requests', label: <>Requests and messages <Badge count={query.data?.waiting ?? 0} /></> }, { key: 'answered', label: 'Answered' },
       ]} />
-      {toSales.problem && <Problem error={toSales.problem} />}
       <QueryState query={query}>{(d) => (
         <>
           {(tab === 'upcoming' || tab === 'past') && (
@@ -71,8 +68,8 @@ export function DemosPage() {
                 ...(tab === 'answered' ? [{ title: 'Answered', render: (_: unknown, r: Message) => <>{formatDateTime(r.answered_at)}<br /><Typography.Text type="secondary">{r.answered_by}</Typography.Text></> }] : []),
               ]} />
           )}
-          {demo && d.demos.some((x) => x.id === demo) && <DemoDrawer demo={d.demos.find((x) => x.id === demo)!} data={d} toSales={toSales.open} onClose={() => setDemo(null)} />}
-          {message && d.messages.some((x) => x.id === message) && <MessageDrawer message={d.messages.find((x) => x.id === message)!} toSales={toSales.open} onBook={(who) => { setMessage(null); setBooking(who); }} onClose={() => setMessage(null)} />}
+          {demo && d.demos.some((x) => x.id === demo) && <DemoDrawer demo={d.demos.find((x) => x.id === demo)!} data={d} onClose={() => setDemo(null)} />}
+          {message && d.messages.some((x) => x.id === message) && <MessageDrawer message={d.messages.find((x) => x.id === message)!} onBook={(who) => { setMessage(null); setBooking(who); }} onClose={() => setMessage(null)} />}
           {booking && <NewDemoDrawer who={booking} data={d} onClose={() => setBooking(null)} />}
         </>
       )}</QueryState>
@@ -80,23 +77,10 @@ export function DemosPage() {
   );
 }
 
-/** Opens a record in the sales workspace, letting the Operator in first as far as their console role allows. */
-function useSalesLink() {
-  const navigate = useNavigate();
-  const client = useQueryClient();
-  const [problem, setProblem] = useState<string | null>(null);
-  const open = async (path: string) => {
-    try {
-      const { id } = await capi<{ id: string }>('/api/console/demos/enter', { json: {} });
-      activeAgency.set(id);
-      client.removeQueries({ queryKey: ['meta'] });
-      navigate(path);
-    } catch (e) { setProblem((e as Error).message); }
-  };
-  return { open, problem };
-}
+/** A sales record, in Sales. */
+const toSales = (path: string) => window.location.assign(SALES + path);
 
-function DemoDrawer({ demo, data, toSales, onClose }: { demo: Demo; data: Data; toSales: (path: string) => Promise<void>; onClose: () => void }) {
+function DemoDrawer({ demo, data, onClose }: { demo: Demo; data: Data; onClose: () => void }) {
   const { save, busy, problem, clear } = useSave();
   const operator = useOperator().data;
   const navigate = useNavigate();
@@ -137,8 +121,8 @@ function DemoDrawer({ demo, data, toSales, onClose }: { demo: Demo; data: Data; 
             ...(demo.reason ? [{ key: 'why', label: 'Cancellation note', children: demo.reason }] : []),
           ]} />
           <Space wrap className="ss-gap-top">
-            {demo.opportunity_id && <Button onClick={() => void toSales(`/o/opportunity/${demo.opportunity_id}`)}>Open opportunity</Button>}
-            {demo.lead_id && !demo.opportunity_id && <Button onClick={() => void toSales(`/o/lead/${demo.lead_id}`)}>Open lead</Button>}
+            {demo.opportunity_id && <Button onClick={() => toSales(`/o/opportunity/${demo.opportunity_id}`)}>Open opportunity</Button>}
+            {demo.lead_id && !demo.opportunity_id && <Button onClick={() => toSales(`/o/lead/${demo.lead_id}`)}>Open lead</Button>}
             {demo.opportunity_id && operator?.keys.includes('tenants.manage') && <Button loading={busy} onClick={() => void agency()}>New demo agency</Button>}
           </Space>
         </>
@@ -175,7 +159,7 @@ function MoveDemo({ demo, tz, busy, onBack, onMove }: { demo: Demo; tz: string; 
   );
 }
 
-function MessageDrawer({ message, toSales, onBook, onClose }: { message: Message; toSales: (path: string) => Promise<void>; onBook: (who: Who) => void; onClose: () => void }) {
+function MessageDrawer({ message, onBook, onClose }: { message: Message; onBook: (who: Who) => void; onClose: () => void }) {
   const { save, busy, problem } = useSave();
   const who: Who = { first_name: message.first_name ?? '', last_name: message.last_name ?? '', email: message.email ?? '', phone: message.phone ?? '', organization: message.organization ?? '', message_id: message.answered_at ? undefined : message.id };
   return (
@@ -184,8 +168,8 @@ function MessageDrawer({ message, toSales, onBook, onClose }: { message: Message
       <Space wrap className="ss-gap-bottom">
         <Button type="primary" onClick={() => onBook(who)}>Book a demo</Button>
         {!message.answered_at && <Button loading={busy} onClick={async () => { if (await save(`/api/console/demos/messages/${message.id}/answered`, 'POST', {}, 'Marked as answered')) onClose(); }}>Mark as answered</Button>}
-        <Button onClick={() => void toSales(`/o/lead/${message.lead_id}`)}>Open lead</Button>
-        {message.opportunity_id && <Button onClick={() => void toSales(`/o/opportunity/${message.opportunity_id}`)}>Open opportunity</Button>}
+        <Button onClick={() => toSales(`/o/lead/${message.lead_id}`)}>Open lead</Button>
+        {message.opportunity_id && <Button onClick={() => toSales(`/o/opportunity/${message.opportunity_id}`)}>Open opportunity</Button>}
       </Space>
       {message.text && <Typography.Paragraph className="l-pre">{message.text}</Typography.Paragraph>}
       <Descriptions column={1} size="small" bordered items={[

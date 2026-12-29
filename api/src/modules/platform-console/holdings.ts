@@ -70,6 +70,8 @@ export interface Why { code: 'read_only' | 'not_in_package' | 'suspended' | 'swi
 const READS = /\.(view|export|print)$/;
 /** SupportSync's own sales workspace (SCRM-014): it holds business contacts, so it has no record types about members, coverage, referrals or care. */
 const COMPANY_CLOSED = new Set(['care', 'clinical', 'billing', 'foster', 'exchange']);
+/** Parts of the product that our own sales has no use for. They are not named to its screens, so no menu or button offers one. */
+export const NO_SALES_MODULE = new Set(['clinical', 'billing', 'eligibility', 'exchange', 'foster', 'compliance', 'workforce', 'portal', 'health_exchange']);
 export const isCompanyAgency = (agency: { settings?: Record<string, unknown> | null }) => (agency.settings?.platform as { company?: boolean } | undefined)?.company === true;
 export function closedInCompany(key: string): boolean { const def = getObject(key); return Boolean(def && (COMPANY_CLOSED.has(def.group) || def.fields.some((f) => f.key === 'member_id' && f.required))); }
 /** Whether a record of this type would be about a member, which the sales workspace never stores. Libraries of those areas hold nobody and may be seeded. */
