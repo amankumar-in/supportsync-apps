@@ -14,6 +14,8 @@ import '../../styles/portal-staff.css';
 
 interface Settings { note_delay_days?: number; note_delay_types?: Record<string, number | null>; note_delay_programs?: Record<string, number | null>; score_forms?: Array<{ form_id: string; explain_en: string; explain_es?: string }>; second_step?: boolean; remember_days?: number; todo_rules?: Record<string, { due_days?: number | null; roles?: string[] }>; hidden_by_program?: Record<string, string[]>; labels?: Record<string, { en?: string; es?: string }>; review_skip?: string[]; refill_to?: string | null; welcome_text?: string; welcome_text_es?: string; name_before_sign_in?: boolean; help_line?: string; show_conditions?: boolean; show_notes?: boolean; notes_off_types?: string[]; notes_off_programs?: string[]; notes_off_reason?: string; prepare_days?: number; hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
 interface Answer { queues: Array<{ value: string; label: string }>; scoreForms: Array<{ value: string; label: string }>; spanish: { waiting: boolean; written_by: string | null; mine: boolean; approved_by: string | null }; roles: Array<{ value: string; label: string }>; templates: Array<{ value: string; label: string }>; staff: Array<{ value: string; label: string }>; noteTypes: Array<{ value: string; label: string }>; programs: Array<{ value: string; label: string }>; settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
+/** What the member website calls a part while the agency has no name of its own for it (portal/strings.ts). */
+const OUR_NAMES: Record<string, [string, string]> = { messages: ['Messages', 'Mensajes'], care_plan: ['Care plan', 'Mi plan'], health: ['Health', 'Salud'], coverage: ['Insurance', 'Seguro médico'], billing: ['Billing', 'Facturas'] };
 /** The tab that holds a field with a mistake, so that a refused save opens it. */
 const PLACE: Record<string, string> = { score_forms: 'notes', note_delay_days: 'notes', note_delay_types: 'notes', note_delay_programs: 'notes', notes_off_reason: 'notes', todo_rules: 'todo', prepare_days: 'todo', grant_reminder_days: 'helpers', proof_policy: 'helpers' };
 export function MemberAppSettingsPage() {
@@ -38,14 +40,14 @@ export function MemberAppSettingsPage() {
         {([
           { key: 'see', children: <>
           <Section title="Sections">
-          <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="l-grid l-g8" options={data.parts.filter((p) => !p.note).map(({ value, label }) => ({ value, label }))} /></Form.Item>
-          </Section>
-          <Section title="Section names">
+          <p className="l-quiet">Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown.</p>
+          <Form.Item name="shown" noStyle><Checkbox.Group className="ss-full l-grid">
           <DataTable className="pa-table" opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.parts.filter((x) => !x.note)} cards={['English name', 'Spanish name']} columns={[
-            { title: 'Section', render: (_, p) => <strong>{p.label}</strong> },
-            { title: 'English name', render: (_, p) => <Form.Item name={['labels', p.value, 'en']} noStyle><Input maxLength={30} aria-label={`${p.label}, English name`} placeholder="Standard name" /></Form.Item> },
-            { title: 'Spanish name', render: (_, p) => <Form.Item name={['labels', p.value, 'es']} noStyle><Input maxLength={30} lang="es" aria-label={`${p.label}, Spanish name`} placeholder="Standard name" /></Form.Item> },
+            { title: 'Shown', render: (_, p) => <Checkbox value={p.value}>{p.label}</Checkbox> },
+            { title: 'English name', render: (_, p) => <Form.Item name={['labels', p.value, 'en']} noStyle><Input maxLength={30} aria-label={`${p.label}, English name`} placeholder={OUR_NAMES[p.value]?.[0] ?? 'Standard name'} /></Form.Item> },
+            { title: 'Spanish name', render: (_, p) => <Form.Item name={['labels', p.value, 'es']} noStyle><Input maxLength={30} lang="es" aria-label={`${p.label}, Spanish name`} placeholder={OUR_NAMES[p.value]?.[1] ?? 'Standard name'} /></Form.Item> },
           ]} />
+          </Checkbox.Group></Form.Item>
           </Section>
           {data.programs.length > 0 && <Section title="Hidden sections by program">
           {data.programs.map((g) => <Form.Item key={g.value} name={['hidden_by_program', g.value]} label={g.label}><Select mode="multiple" placeholder="None" options={data.parts.map((p) => ({ value: p.value, label: p.label }))} /></Form.Item>)}
@@ -138,12 +140,14 @@ export function MemberAppSettingsPage() {
           </Section>
           </> },
           { key: 'helpers', children: <>
-          <Section title="Family and helper access">
+          <Section title="Approval and reminders">
           <p className="l-quiet"><>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</></p>
-          <Form.Item name="two_people" valuePropName="checked" extra="A second person approves each helper’s access. Without this, one person may do both while nobody else who can approve is on duty. The audit log says so."><Checkbox>Always wait for the second person</Checkbox></Form.Item>
-          <Form.Item name="grant_reminder_days" label={unsure('Remind staff before access ends')} rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
+          <Form.Item name="two_people" valuePropName="checked" extra="Without this, one person may both ask for and approve a helper’s access when nobody else who can approve is on duty. The audit log records it."><Checkbox>Always require a second person to approve a helper’s access</Checkbox></Form.Item>
+          <Form.Item className="ss-gap-top" name="grant_reminder_days" label={unsure('Remind staff before access ends')} extra="Check this number against your agency’s policy." rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
+          </Section>
+          <Section title="Proof accepted">
           <div className="pa-two">
-            {([['parent_guardian_of_minor', 'Proof accepted from a parent or guardian'], ['conservator', 'Proof accepted from a conservator'], ['court_order', 'Proof accepted for a court order'], ['member_choice', 'Proof accepted for a helper the member chooses']] as const).map(([key, label]) => <Form.Item key={key} name={['proof_policy', key]} label={label}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} placeholder="Proof policy not set" /></Form.Item>)}
+            {([['parent_guardian_of_minor', 'From a parent or guardian'], ['conservator', 'From a conservator'], ['court_order', 'For a court order'], ['member_choice', 'For a helper the member chooses']] as const).map(([key, label]) => <Form.Item key={key} name={['proof_policy', key]} label={label}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} placeholder="Which papers you accept, and who checks them" /></Form.Item>)}
           </div>
           </Section>
           </> },

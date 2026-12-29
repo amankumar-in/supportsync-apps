@@ -341,6 +341,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-modal-wrap:not(.ss-keep) .ant-modal:not(.ss-drop):has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) { inset: 0; height: 100dvh; }
   .ant-modal-wrap:not(.ss-keep) .ant-modal:not(.ss-drop):has(.ant-modal-body :is(input:not([type='hidden']), textarea, [contenteditable='true'], .ant-select, .ant-table)):not(.ant-modal-confirm) .ant-modal-container { display: flex; flex-direction: column; height: 100dvh; max-height: none; border-radius: 0; box-sizing: border-box; }
   .ant-modal:not(.ss-drop):has(.ant-modal-body :is(input, textarea)):not(.ant-modal-confirm) .ant-modal-body { flex: 1; min-height: 0; overflow-y: auto; }
+  /* The head of a dialog on a phone: the title clear of the first field, the cross on the title's line and at the fields' edge. */
+  .ant-modal:not(.ss-drop, .ant-modal-confirm) .ant-modal-header { margin-bottom: var(--ss-20); }
+  .ant-modal:not(.ss-drop, .ant-modal-confirm) .ant-modal-close { inset-block-start: var(--ss-16); inset-inline-end: var(--ss-16); }
   .ant-modal .ant-modal-footer { display: flex; gap: var(--ss-8); }
   .ant-modal .ant-modal-footer .ant-btn { flex: 1; margin: 0 !important; }
   .ant-modal-confirm .ant-modal-confirm-btns { display: flex; gap: var(--ss-8); }
