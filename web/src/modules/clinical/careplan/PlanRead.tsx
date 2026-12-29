@@ -20,6 +20,15 @@ const near = (value: string, today: string) => (Math.abs(Date.parse(day(value)) 
 const actionDay = (a: ActionRow, step?: Objective) => (a.due_date && step?.target_date && day(a.due_date) > day(step.target_date) ? step.target_date : a.due_date);
 const byDay = (x: string | null | undefined, y: string | null | undefined) => (x ? day(x) : '9999').localeCompare(y ? day(y) : '9999');
 
+/** Goals still worked on first, each group by its due date; a goal without a date stands last. */
+const inOrder = (goals: GoalRow[]) => [...goals].sort((a, b) => Number(isOpenGoal(b)) - Number(isOpenGoal(a)) || byDay(a.target_date, b.target_date));
+/** The goal that is due next, when that is within a month from the agency's today. One already past says so by its color. */
+function dueSoon(goals: GoalRow[], today: string): string | undefined {
+  const end = new Date(`${today}T00:00:00Z`); end.setUTCMonth(end.getUTCMonth() + 1);
+  const until = end.toISOString().slice(0, 10);
+  return inOrder(goals).find((g) => isOpenGoal(g) && g.target_date && day(g.target_date) >= today && day(g.target_date) <= until)?.id;
+}
+
 interface Props { view: PlanView; onRate?: (goal: GoalRow, step: number) => void; proposals: Proposals }
 
 function Actions({ view, list, step }: { view: PlanView; list: ActionRow[]; step?: Objective }) {
@@ -46,7 +55,7 @@ function Actions({ view, list, step }: { view: PlanView; list: ActionRow[]; step
   );
 }
 
-function Goal({ view, goal, open, toggle, onRate, proposals }: Props & { goal: GoalRow; open: boolean; toggle: () => void }) {
+function Goal({ view, goal, open, toggle, onRate, proposals, soon }: Props & { goal: GoalRow; open: boolean; toggle: () => void; soon: boolean }) {
   const label = usePickLabel(); const today = useToday();
   const actions = goal.interventions.filter((x) => x.status !== 'cancelled');
   const steps = view.levels.objective.shown ? goal.objectives ?? [] : [];
@@ -60,7 +69,7 @@ function Goal({ view, goal, open, toggle, onRate, proposals }: Props & { goal: G
       <h3>
         <button type="button" aria-expanded={open} onClick={toggle}>
           <span className="pr-title">{goal.goal}{!open && next && <small className="pr-next">{whole(next.target_date ? `Next, by ${near(next.target_date, today)}: ` : 'Next: ')}{whole(next.text)}</small>}</span>
-          <span className={late ? 'pr-due is-late' : 'pr-due'}>{goal.target_date ? `Due ${formatDate(goal.target_date)}` : 'No due date'}</span>
+          <span className={late ? 'pr-due is-late' : soon ? 'pr-due is-soon' : 'pr-due'}>{goal.target_date ? `Due ${soon ? 'soon, ' : ''}${formatDate(goal.target_date)}` : 'No due date'}</span>
           <Icon name={open ? 'up' : 'down'} size={16} />
         </button>
       </h3>
@@ -90,7 +99,7 @@ function Goal({ view, goal, open, toggle, onRate, proposals }: Props & { goal: G
         </div>
         {(goal.measurable || goal.relevant) && <div className="pr-more">
           {goal.measurable && <><h4>How we will know it is working</h4><p>{goal.measurable}</p></>}
-          {goal.relevant && <><h4>For staff</h4><p>{goal.relevant}</p></>}
+          {goal.relevant && <div className="pr-staff"><h4>For staff</h4><p>{goal.relevant}</p></div>}
         </div>}
       </div>}
     </article>
@@ -101,10 +110,11 @@ export function PlanRead({ view, onRate, proposals }: Props) {
   // The first goal is open until somebody opens or closes one.
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const isOpen = (g: GoalRow, i: number) => chosen[g.id] ?? i === 0;
+  const today = useToday(); const soon = dueSoon(view.goals, today);
   const extra: ReactNode = <Beside p={proposals} goalId={null} />;
   return (
     <div className="pr-goals">
-      {view.goals.map((g, i) => <Goal key={g.id} view={view} goal={g} open={isOpen(g, i)} toggle={() => setChosen((was) => ({ ...was, [g.id]: !isOpen(g, i) }))} onRate={onRate} proposals={proposals} />)}
+      {inOrder(view.goals).map((g, i) => <Goal key={g.id} soon={g.id === soon} view={view} goal={g} open={isOpen(g, i)} toggle={() => setChosen((was) => ({ ...was, [g.id]: !isOpen(g, i) }))} onRate={onRate} proposals={proposals} />)}
       {extra}
       {!view.goals.length && <p className="l-quiet">No goals.</p>}
     </div>

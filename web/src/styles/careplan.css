@@ -275,6 +275,10 @@
 .pr-next { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
 .pr-due { font-weight: var(--ss-weight-medium); white-space: nowrap; }
 .pr-due.is-late, .pr-by.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
+.pr-due.is-soon { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
+/* What is written for staff stands on a ground of its own, apart from the words to the member. */
+.pr-body .pr-staff { padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-large); background: var(--ss-surface-sunken); }
+.pr-body .pr-staff p { margin-bottom: 0; }
 .pr-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: var(--ss-8) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .pr-body { display: grid; grid-template-columns: var(--ss-cols-list-detail); grid-template-areas: 'why steps' 'more steps'; grid-template-rows: auto 1fr; column-gap: var(--ss-32); margin-top: var(--ss-16); color: var(--ss-ink); font-size: var(--ss-title-quiet); line-height: 1.5; overflow-wrap: anywhere; }
 .pr-why { grid-area: why; }

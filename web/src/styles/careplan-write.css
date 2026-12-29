@@ -379,7 +379,9 @@ button.cpw-day { cursor: pointer; }
 .cpw-step:has(> .cpw-loose) { overflow: visible; }
 .cpw-step > .cpw-loose { position: sticky; top: var(--ss-top); z-index: var(--ss-layer-5); margin: 0; padding-block: var(--ss-12) var(--ss-8); border-bottom: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel) var(--ss-radius-panel) 0 0; background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); } /* own: a clear edge where the actions scroll under it */
 @media (max-width: 600px) {
-  .cpw-step > .cpw-loose { top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); margin-inline: calc(-1 * var(--ss-16)); padding-inline: var(--ss-16); }
+  /* On a phone it is a flush row under the head, in the size of a section title, with a thin line under it. */
+  .cpw-step:has(> .cpw-loose) { border-top-left-radius: 0; border-top-right-radius: 0; }
+  .cpw-step > .cpw-loose { top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); margin-inline: calc(-1 * var(--ss-16)); padding: var(--ss-12) var(--ss-16); border-radius: 0; box-shadow: none; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
   /* The goal scrolls on here: two things that stay would cover each other. */
   .cpw-write:has(.cpw-loose) > h2.cpw-goal { position: static; }
   .cpw-action .cpw-menu.cpw-x { visibility: visible; }
