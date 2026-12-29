@@ -16,6 +16,7 @@ import { memberAddress, memberWay } from '../../../lib/member-places';
 import { useSeen } from '../../../lib/recent';
 import { agencyToday, count, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import type { Assessed } from './assessment-data';
 import { api, ApiError, download, isMissing } from '../../../lib/api';
 import { useSize } from '../../../ui/size';
 import { useRecord } from '../../../lib/records';
@@ -61,7 +62,7 @@ export function ResponsePage() {
   const query = useClinical<ResponseView>(['response', id], id ? `/responses/${id}` : null);
   // What this person just finished here: the page then says what comes next, not the same form again. It is kept here, because the form below starts again with another copy when it opens or closes.
   const [finished, setFinished] = useState<JustDone | null>(null); const after = finished?.id === id ? finished : null;
-  const { can } = useMeta(); const writes = query.data?.response.status === 'draft' && can('form_response.edit') && !after; const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
+  const { can } = useMeta(); const writes = query.data?.response.status === 'draft' && !(query.data.response as Assessed).put_away_at && can('form_response.edit') && !after; const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
   if (query.isLoading) return <Page cards><Skeleton active title paragraph={{ rows: 2 }} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (query.error || !query.data) {
     const status = query.error instanceof ApiError ? query.error.status : 0;
@@ -96,7 +97,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const r = view.response;
   const def = view.definition;
   const [correcting, setCorrecting] = useState(false);
-  const drafting = r.status === 'draft' && can('form_response.edit') && !reading;
+  const putAway = (r as Assessed).put_away_at ?? null; const drafting = r.status === 'draft' && !putAway && can('form_response.edit') && !reading;
   const editable = drafting || correcting;
   const extra = r as unknown as { signature_status?: string | null; signature_request_id?: string | null; answer_source?: string | null; carried?: Carried | null; clinician_signs?: boolean | null; clinician_name?: string | null; clinician_license?: string | null; reviewed_at?: string | null };
   const correctable = Boolean((view as unknown as { correctable?: boolean }).correctable) && can('form_response.edit');
@@ -153,7 +154,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
 
   const asksSignature = Boolean(def.settings?.requireSignature);
   /** To a question, wherever it stands, with the keyboard in it. */
-  const interviewForm = def.settings?.layout === 'interview'; const interview = r.status === 'draft' && interviewForm; const [asked, setAsked] = useState<{ field: string; n: number } | null>(null);
+  const interviewForm = def.settings?.layout === 'interview'; const interview = r.status === 'draft' && !putAway && interviewForm; const [asked, setAsked] = useState<{ field: string; n: number } | null>(null);
   const goTo = (field: string) => {
     const key = field.split('.')[0]!; if (interview) { setAsked((old) => ({ field: key, n: (old?.n ?? 0) + 1 })); return; }
     window.setTimeout(() => {
@@ -306,7 +307,9 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>{asksSignature && can('notes.sign') ? 'Finish, then sign' : 'Finish'}</Button>
       : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
   const mark = (name: 'signature' | 'person' | 'clock' | 'next' | 'target') => <Icon name={name} size={24} />;
-  const band = step === 'verify' ? <Band mark={mark('person')} title={`Check what ${called} answered`} actions={<Button type="primary" onClick={() => setVerifying(true)}>Check answers</Button>}>You choose which answers go into the record.</Band>
+  const takeUp = async () => { try { await api('/api/actions/put_away_form', { json: { response_id: r.id, away: false } }); window.location.reload(); } catch (e) { void message.error(errorText(e)); } };
+  const band = putAway ? <Band calm mark={mark('clock')} title="This form was put away" actions={can('form_response.edit') && !reading && <Button onClick={() => void takeUp()}>Take it up again</Button>}>{(r as Assessed).put_away_by === meta.user.id ? 'You' : personName(String((r as Assessed).put_away_by ?? '')) || 'Staff'} put it away {formatDate(putAway)}, before it was finished. {(r as Assessed).put_away_reason ? `Reason: ${(r as Assessed).put_away_reason}` : 'Its answers are kept.'}</Band>
+    : step === 'verify' ? <Band mark={mark('person')} title={`Check what ${called} answered`} actions={<Button type="primary" onClick={() => setVerifying(true)}>Check answers</Button>}>You choose which answers go into the record.</Band>
     : step === 'approve' && extra.clinician_signs && view.clinician?.licensed === false && view.clinician.name === meta.user.name ? <Band calm mark={mark('signature')} title="Your license is needed to sign it" actions={<><Button onClick={() => void decide('returned')}>Send back</Button><Link to={`/workforce/staff/${meta.user.id}`}><Button>Open your staff record</Button></Link></>}>A licensed clinician signs this assessment, and your staff record has no license that was checked and is in force.</Band>
     : step === 'approve' ? <Band mark={mark('signature')} title={extra.clinician_signs ? 'Read it, then sign as the clinician' : 'Read it, then approve it or send it back'} actions={<><Button onClick={() => void decide('returned')}>Send back</Button><Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved', true)}>{extra.clinician_signs ? 'Sign as the clinician' : 'Approve'}</Button></>}>{r.signer_name ? `Signed by ${r.signer_name} on ${formatDate(r.signed_at)}.` : null}</Band>
       : step === 'member' ? <Band mark={mark('signature')} title="It waits for a signature" actions={<><Button onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open the request</Button>{can('form_response.edit') && <Button type="primary" onClick={() => void signHere()}>Sign on this device</Button>}</>}>{called} can sign here and now, or with the link they were sent.</Band>
@@ -350,7 +353,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const [crisisShown, setCrisisShown] = useState(false); const hadCrisis = useRef(Boolean(crisis));
   useEffect(() => { if (crisis && !hadCrisis.current) setCrisisShown(true); hadCrisis.current = Boolean(crisis); }, [crisis]);
   const penSituation = usePenSituation(pen, meta.user.id);
-  const readsOnly: Situation | null = penSituation ?? (r.status === 'draft' && !drafting && !reading ? { tone: 'info', title: 'You can read this form', why: `It is not finished yet. ${personName(String((r as { created_by?: string }).created_by ?? '')) || 'Staff'} is filling it in.` } : null);
+  const readsOnly: Situation | null = putAway ? null : penSituation ?? (r.status === 'draft' && !drafting && !reading ? { tone: 'info', title: 'You can read this form', why: `It is not finished yet. ${personName(String((r as { created_by?: string }).created_by ?? '')) || 'Staff'} is filling it in.` } : null);
   const notices: Array<Situation | null | false | undefined | ''> = [
     readsOnly,
     proposedSituation(written.size),
@@ -459,7 +462,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
       <div className="rs-top"><Notice of={notices} />{!correcting && band}</div>{sensitive.dialog}
       <Columns side={side}>
         {r.status !== 'draft' && !correcting && result}
-        {(editable || r.status === 'draft') ? bar : languages && <div className="rs-lang">{languages}</div>}
+        {(editable || (r.status === 'draft' && !putAway)) ? bar : languages && <div className="rs-lang">{languages}</div>}
         {drafting && gives && <Panel title="How do you get the answers?" className={needsHow && showErrors ? 'rs-how is-bad' : 'rs-how'}><div id="rs-given" tabIndex={-1}><Choose label="Answers given" options={SOURCES} value={extra.answer_source ?? undefined} onChange={giveSource} />{needsHow && showErrors && <div className="cl-ff-error" role="alert">Select in person, by phone or by video.</div>}</div></Panel>}
         <Phrases memberId={editable ? r.member_id : null}><div className="rs-paper">{shownPages.map((p) => (
           <section key={p.key} className="pg-panel"><div className="pg-panel-body"><FormRenderer def={p === def.pages[0] ? def : later} pageKey={p.key} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} staffNotes marks={marks} openWords={words} attachTo={{ object: 'form_response', id: r.id }} /></div></section>

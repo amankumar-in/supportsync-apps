@@ -17,7 +17,7 @@ export function useStarted(memberId: string | undefined, day: (date: string) => 
     const signed = f.finalizedAt && f.status !== 'draft' ? `${finalLabel(f.finalKind)} ${day(f.finalizedAt)}${f.signedBy ? ` by ${f.signedBy}` : ''}` : null; const sent = f.sentAt ? `sent ${day(f.sentAt)}` : null;
     const letter = /\(Form\s+([A-Z])\)/.exec(f.title)?.[1]; const about = [letter ? `Form\u00a0${letter}` : f.plan, f.version > 1 && `version ${f.version}`].filter(Boolean).join(', ');
     const how = signed && f.status === 'finalized' ? signed : [stands.label, signed && sent ? `${signed}, ${sent}` : signed ?? sent].filter(Boolean).join('. ');
-    return { key: `plan-${f.id}`, icon: 'assessment', tone: f.status === 'rejected' ? 'warn' : signed ? 'good' : 'none', title: letter && f.plan ? `${f.plan} form` : f.title, note: [about, how].filter(Boolean).join('. '), to: `/plan-forms/${f.id}` };
+    return { key: `plan-${f.id}`, icon: 'assessment', tone: f.status === 'rejected' ? 'warn' : signed ? 'good' : 'none', title: f.kind === 'assessment' && f.plan ? `${f.plan} comprehensive assessment` : f.title, note: [about, how].filter(Boolean).join('. '), to: `/plan-forms/${f.id}` };
   };
   return { forms, row };
 }

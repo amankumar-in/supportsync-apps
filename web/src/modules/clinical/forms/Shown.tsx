@@ -11,6 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { listRecords, useInvalidateRecords } from '../../../lib/records';
 import { DateInput } from '../../../platform/FieldInput';
 import { LeftOut } from '../../../platform/LeftOut';
+import { PlaceActions } from '../../../platform/Places';
 import { Rows, type RowItem } from '../../../ui/Cards';
 import { Choose } from '../../../ui/Choose';
 import { Facts, MoreActions, Panel } from '../../../ui/Page';
@@ -40,8 +41,8 @@ function useMine(object: string, memberId: string, more: Array<{ field: string; 
 }
 const points = (n: number) => `${n} ${n === 1 ? 'point' : 'points'}`;
 
-export function Shown({ member, signed }: { member: { id: string; name: string; called: string; episodeId: string | null }; /** An assessment is signed: nothing then says that there is nothing. */ signed: boolean }) {
-  const { can, option } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const invalidate = useInvalidateRecords(); const memberId = member.id; const [open, setOpen] = useState<Open>(null); const [old, setOld] = useState(false); const close = () => setOpen(null);
+export function Shown({ member }: { member: { id: string; name: string; called: string; episodeId: string | null } }) {
+  const { can, meta, option } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const invalidate = useInvalidateRecords(); const memberId = member.id; const [open, setOpen] = useState<Open>(null); const [old, setOld] = useState(false); const close = () => setOpen(null);
   const needsQ = useMine('identified_need', memberId); const assignedQ = useMine('measure_assignment', memberId, [{ field: 'active', op: 'eq', value: true }]); const decisionsQ = useMine('transition_decision', memberId, [], 20); const offersQ = useMine('reassessment_offer', memberId, [{ field: 'status', op: 'eq', value: 'offered' }], 20);
   const trends = useClinical<Trends>(['measures', memberId], `/members/${memberId}/measures`).data; const risk = useClinical<Risk>(['risk', memberId], can('risk_level.view') ? `/members/${memberId}/risk` : null).data;
   const list = (q: { data?: { records: unknown[] } }) => (q.data?.records ?? []) as Row[]; const needs = list(needsQ); const assigned = list(assignedQ); const decisions = list(decisionsQ); const offers = list(offersQ); const edits = can('form_response.edit'); const starts = can('form_response.create');
@@ -81,12 +82,16 @@ export function Shown({ member, signed }: { member: { id: string; name: string; 
     ...(can('notes.sign') && can('transition_decision.view') && !decisions.some((d) => !d.response_id) ? [{ key: 'decision', label: 'Record a transition decision', onClick: () => setOpen({ kind: 'decision' }) }] : []),
   ];
   const chart = open?.kind === 'chart' ? measures.find((m) => m.formKey === open.formKey) : undefined; const of = chart && assigned.find((a) => named(a) === chart.name); const need = open && 'need' in open ? open.need : null;
-  if (signed && !rows.length && !dropped.length && !add.length && !open) return null;
+  // With nothing to show there is no section: what can be done stands in the menu beside the title.
+  const there = rows.length > 0 || dropped.length > 0; if (can('form_definition.view') && meta.permissions.includes('forms.build')) add.push({ key: 'forms', label: 'All forms of the agency', onClick: () => navigate('/setup/forms') });
   return (
-    <Panel className="ma-list" title="What they show" extra={add.length > 0 && <MoreActions items={add} label="Measures and changes" />}>
+    <>
+    {!there && add.length > 0 && <PlaceActions><MoreActions items={add} label="More actions" /></PlaceActions>}
+    {there && <Panel title="What they show" extra={add.length > 0 && <MoreActions items={add} label="Measures and changes" />}>
       {measures.length > 0 && <LeftOut />}
-      {rows.length ? <Rows label="What the forms show" items={rows} /> : <p className="mb-none">{signed ? 'Measures and changes in needs' : 'Nothing yet. Scores, needs and the risk level appear here when an answered form gives them.'}</p>}
+      {rows.length > 0 && <Rows label="What the forms show" items={rows} />}
       {dropped.length > 0 && <Button type="link" className="ma-all" onClick={() => setOld(!old)}>{old ? 'Hide dismissed needs' : `Dismissed needs (${dropped.length})`}</Button>}
+    </Panel>}
 
       <Modal open={open?.kind === 'risk'} title={current ? `Risk level: ${current.level}` : ''} footer={<Button onClick={close}>Close</Button>} onCancel={close} destroyOnHidden>{current && <><Facts items={[...current.inputs.map((i): [ReactNode, ReactNode] => [`${i.label}: ${i.value}`, points(i.points)]), ['Together', points(current.total)]]} /><p className="l-quiet">{current.formula}</p>{(risk?.history.length ?? 0) > 1 && <><h3 className="ma-sub">Before</h3><Facts items={risk!.history.slice(0, 8).map((h) => [shortDay(h.computed_on), `${h.level}, ${points(h.total)}`])} /></>}</>}</Modal>
       <Modal open={Boolean(chart)} title={chart ? `${twoNames(chart.name)[0]} over time` : ''} width={640} footer={<>{of && starts && <Button onClick={() => { press('stop_measure', { assignment_id: of.id }, 'Measure stopped'); close(); }}>Stop repeating</Button>}<Button onClick={close}>Close</Button></>} onCancel={close} destroyOnHidden>{chart && <>
@@ -105,7 +110,7 @@ export function Shown({ member, signed }: { member: { id: string; name: string; 
         <Form.Item name="kind" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Choose options={Object.entries(KIND).map(([value, label]) => ({ value, label }))} /></Form.Item><Form.Item name="destination" label="Destination" extra="It is recorded as your decision, with today’s date." rules={[{ required: true, message: 'Destination is required.' }]}><Choose options={Object.entries(TO).map(([value, label]) => ({ value, label }))} /></Form.Item></Ask>}
       {open?.kind === 'connected' && <Ask title="Record connected" ok="Record connected" done="Connection recorded" onClose={close} initial={{ connected_on: agencyToday() }} run={(v) => run('record_transition_connection', { decision_id: open.id, ...v })}>
         <Form.Item name="connected_on" label="Connected date" rules={[{ required: true, message: 'Connected date is required.' }]}><DateInput what="Connected date" max="today" /></Form.Item><Form.Item name="provider" label="New provider" rules={[{ required: true, whitespace: true, message: 'New provider is required.' }]}><Input maxLength={200} /></Form.Item><Form.Item name="note" label="Comments"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item></Ask>}
-    </Panel>
+    </>
   );
 }
 

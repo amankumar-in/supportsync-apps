@@ -16,7 +16,6 @@ import { OpenCase } from '../../members/OpenCase';
 import type { ResponseRow } from '../api';
 import { StartCard } from '../interview/StartCard';
 import { LoadError } from '../shared';
-import { useStarted } from '../../planforms/started';
 import { OWN_FORM, assessmentOf, shortDay, useAnswered, useAssessmentSource } from './assessment-data';
 import { MemberForms, SetTimes } from './MemberForms';
 import { Shown } from './Shown';
@@ -34,7 +33,7 @@ function Place({ member }: { member: RecordRow }) {
   const settings = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<{ chartPlaces: Record<string, string> }>('/api/forms/settings'), enabled: can('form_definition.view') });
   const rows = useMemo(() => (q.data?.records ?? []) as unknown as ResponseRow[], [q.data]); const lead = assessmentOf(rows, source.data);
   // Every assessment stands in the list, also the one the band above is about: the list is where each is found again, and put away.
-  const main = lead?.status === 'signed' ? lead.id : null; const plans = useStarted(memberId, shortDay).forms; const signed = rows.some((r) => r.category === 'assessment' && r.status === 'signed') || plans.some((f) => f.kind === 'assessment' && f.finalizedAt && (!chosen || f.episodeId === chosen)); const starts = can('form_response.create') || can('forms.assign'); const called = String(member.preferred_name || member.first_name || member._name || 'The member');
+  const main = lead?.status === 'signed' ? lead.id : null; const starts = can('form_response.create') || can('forms.assign'); const called = String(member.preferred_name || member.first_name || member._name || 'The member');
   // The next step of a case names the form it asks for. The comprehensive one is the band; any other opens the window with it chosen.
   const wanted = params.get('start'); const byBand = wanted === OWN_FORM && Boolean(source.data?.episodeId); const start = wanted && !byBand && starts ? wanted : null; const open = adding || Boolean(start) || Boolean(ready);
   const close = () => { setReady(null); if (adding) stopAdding(); if (wanted) setParams((p) => { const n = new URLSearchParams(p); n.delete('start'); n.delete('episode'); n.delete('add'); return n; }, { replace: true }); };
@@ -45,7 +44,7 @@ function Place({ member }: { member: RecordRow }) {
       <ListCase memberId={memberId} />
       {q.isLoading || source.isLoading ? <Skeleton active title={false} paragraph={{ rows: 3 }} /> : source.data?.episodeId ? <StartCard topics memberId={memberId} called={called} source={source.data} rows={rows} /> : source.error ? <LoadError error={source.error} onRetry={() => void source.refetch()} /> : starts && !lead ? <Band calm mark={<Icon name="flag" size={24} />} title="No open case" actions={can('episode.create') ? <OpenCase member={member} /> : undefined}>The comprehensive assessment belongs to a case. Any other form can be started without one.</Band> : null}
       {!q.isLoading && <MemberForms memberId={memberId} called={called} rows={rows} main={main} chosen={chosen} places={settings.data?.chartPlaces ?? {}} />}
-      <Shown member={{ id: memberId, name: String(member._name ?? called), called, episodeId: source.data?.episodeId ?? null }} signed={signed} />
+      <Shown member={{ id: memberId, name: String(member._name ?? called), called, episodeId: source.data?.episodeId ?? null }} />
       <SetTimes memberId={memberId} chosen={chosen} onStart={setReady} />
       {open && starts && <StartFormModal open formKey={start ?? undefined} formId={ready ?? undefined} episodeId={(start ? params.get('episode') : null) ?? chosen ?? undefined} had={[...new Set(rows.map((r) => r.form_key))]} memberId={memberId} memberName={called} onClose={close} />}
     </div>
