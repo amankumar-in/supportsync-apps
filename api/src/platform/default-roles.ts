@@ -53,9 +53,13 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: ['authorization.link', 'portal.content', 'scheduling.reschedule', 'scheduling.cancel'] },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Outside reviewers. Reads the programs and dates that the privacy officer approved, and nothing before that.', recordAccess: 'all',
     groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: ['credentialing.read'] },
-  { key: 'executive_director', name: 'Executive Director', description: 'Follows the agency’s results, money, grants and contracts. Approves required reports. Opens no member records.', recordAccess: 'all',
+  { key: 'executive_director', name: 'Executive Director', description: 'Follows the agency’s results, money, grants and contracts. Approves required reports and stands in for HR. Opens no member records.', recordAccess: 'all',
     groups: { crm: 'view', care: 'none', work: 'edit', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'edit' },
-    objects: { program: 'view', site: 'view', payer: 'view', agency_contract: 'edit', contract_duty: 'edit' }, special: ['reports.view', 'reports.build', 'reports.approve', 'data.export', 'contracts.manage', 'scheduling.reschedule', 'scheduling.cancel'] },
+    // Stands in for HR: the staff files, the hiring checks and the exclusion list matches are decided here when nobody in HR can.
+    objects: { program: 'view', site: 'view', payer: 'view', agency_contract: 'edit', contract_duty: 'edit', staff_document: 'edit', staff_credential: 'edit' }, special: ['workforce.hr', 'credentialing.manage', 'reports.view', 'reports.build', 'reports.approve', 'data.export', 'contracts.manage', 'scheduling.reschedule', 'scheduling.cancel'] },
+  { key: 'hr', name: 'HR', description: 'Keeps the staff files: accepts documents, decides hiring checks and exclusion list matches, names clinical supervisors, manages onboarding and time off. Opens no member records.', recordAccess: 'all',
+    groups: { crm: 'none', care: 'none', work: 'edit', clinical: 'none', scheduling: 'edit', documents: 'edit', billing: 'none', compliance: 'none', workforce: 'full', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' },
+    objects: { program: 'view', site: 'view' }, special: ['workforce.manage', 'workforce.hr', 'credentialing.manage', 'training.manage', 'data.export', 'scheduling.reschedule', 'scheduling.cancel'] },
   { key: 'grants_manager', name: 'Grants Manager', description: 'Keeps grants, budgets, deliverables, funding sources and contracts, and reviews possible duplicate funding. Opens no member records.', recordAccess: 'all',
     groups: { crm: 'edit', care: 'none', work: 'edit', clinical: 'none', scheduling: 'edit', documents: 'edit', billing: 'none', compliance: 'none', workforce: 'edit', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'edit' },
     objects: { program: 'view', site: 'view', payer: 'view' }, special: ['reports.view', 'reports.build', 'data.export', 'grants.manage', 'grants.budget', 'grants.flag_review', 'funding.manage', 'contracts.manage', 'scheduling.reschedule', 'scheduling.cancel'] },
@@ -64,7 +68,7 @@ export const roleTemplates: RoleTemplate[] = [
     objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build', 'resources.manage', 'partners.manage'] },
 ];
 // Every standard role that writes messages reads what is said about members, except billing: it has the billing facts it needs.
-for (const role of roleTemplates) if (!['billing_specialist', 'executive_director', 'grants_manager'].includes(role.key) && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
+for (const role of roleTemplates) if (!['billing_specialist', 'executive_director', 'grants_manager', 'hr'].includes(role.key) && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
 // A role that works with the calendar sees what colleagues have on it; an agency takes the right away to show only busy times (SCHD-248).
 for (const role of roleTemplates) if (role.groups.scheduling !== 'none') role.special.push('scheduling.view_others');
 

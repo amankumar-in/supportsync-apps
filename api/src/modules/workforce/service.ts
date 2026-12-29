@@ -152,7 +152,7 @@ export async function verifyCredential(ctx: Ctx, id: string, input: { source?: s
   if (input.verified && !input.source?.trim()) throw badRequest('Verification source is required.');
   if (input.verified && row.type === 'professional_license') { const missing = [!row.expiry_date && !input.expiry_date && 'expiration date', !row.license_type && !input.license_type && 'license type', !row.license_standing && !input.license_standing && 'standing'].filter(Boolean); if (missing.length) throw badRequest(`Enter the ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Without ${missing.length > 1 ? 'them' : 'it'} the license does not count.`); }
   return updateRecord(ctx, 'staff_credential', id, own(input.verified
-    ? { ...Object.fromEntries((['expiry_date', 'license_type', 'license_standing'] as const).filter((k) => input[k] && !row[k]).map((k) => [k, input[k]])), verification_status: 'verified', verified_on: todayIn(ctx.agency.timezone), verified_by: ctx.user.id, verification_source: input.source!.trim() }
+    ? { return_reason: null, ...Object.fromEntries((['expiry_date', 'license_type', 'license_standing'] as const).filter((k) => input[k] && !row[k]).map((k) => [k, input[k]])), verification_status: 'verified', verified_on: todayIn(ctx.agency.timezone), verified_by: ctx.user.id, verification_source: input.source!.trim() }
     : { verification_status: 'not_verified', verified_on: null, verified_by: null }), SYS);
 }
 
@@ -957,7 +957,8 @@ export async function staffProfile(ctx: Ctx, userId: string) {
   // A supervisor reads what the agency chose for supervisors; everybody else sees who the person is and nothing else (WORK-015).
   const boss = person.supervisor_id === ctx.user.id; const reads = (part: SupervisorSees) => boss && supervisorReads(ctx.agency, part);
   const seesCredentials = hr || manage || ctx.can('credentialing.manage') || ctx.can('credentialing.read') || reads('credentials'); const seesTraining = hr || manage || ctx.can('training.manage') || reads('training');
-  const today = todayIn(settings.timezone);
+  const { clinicalSupervisors, keepOpening } = await import('./staff-file.js'); if (seesCredentials || hr) await keepOpening(ctx, person);
+  const today = todayIn(settings.timezone); const clinical = (await clinicalSupervisors(ctx.agency.id, today, [userId])).get(userId) ?? null;
   const { credentialGate, trainingGate } = await import('./checks.js');
   const [creds, enrollments, screenings, loads, gateSchedule, gateSign, gateTraining, emergency, checkins, supAssign] = await Promise.all([
     seesCredentials ? credentialViews(ctx.agency.id, settings, userId) : [],
@@ -973,7 +974,7 @@ export async function staffProfile(ctx: Ctx, userId: string) {
   const names = new Map(staff.map((s) => [s.user_id, s.name]));
   const caqhDue = person.caqh_next_due ?? (person.caqh_last_attested && settings.caqhAttestationDays ? addDays(person.caqh_last_attested, settings.caqhAttestationDays) : null);
   return {
-    today, self, canManage: manage, canSeeHr: hr, canCredential: ctx.can('credentialing.manage'), seesCredentials, seesTraining, seesTimeOff: hr || manage || reads('time_off'), seesPersonal: hr || reads('personal_contact'), seesEmergency: hr || reads('emergency_contacts'),
+    today, self, clinical_supervisor: clinical, canManage: manage, canSeeHr: hr, canCredential: ctx.can('credentialing.manage'), seesCredentials, seesTraining, seesTimeOff: hr || manage || reads('time_off'), seesPersonal: hr || reads('personal_contact'), seesEmergency: hr || reads('emergency_contacts'),
     missing: self || manage ? missingOnProfile(ctx.agency, (key) => (person as unknown as Record<string, unknown>)[key]).map((key) => labels.get(key)?.label ?? key) : [],
     person: { ...person, last_sign_in: manage ? person.last_sign_in : null, supervisor_name: person.supervisor_id ? names.get(person.supervisor_id) ?? null : null, caseload: loads.get(userId)?.led ?? 0, caseload_backup: loads.get(userId)?.backup ?? 0, caqh_due: caqhDue, caqh_status: expiryStatus(caqhDue, today, settings.reminderDays), recredential_status: expiryStatus(person.recredential_due, today, settings.reminderDays) },
     reports: staff.filter((s) => s.supervisor_id === userId && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, title: s.job_title })),
@@ -1047,14 +1048,14 @@ export async function tell(agencyId: string, userId: string | null | undefined, 
 // One row per reminder already sent, so a daily run never sends the same reminder twice.
 registerDdl(`create table if not exists workforce_reminder_log (agency_id uuid not null, kind text not null, record_id text not null, marker text not null, sent_at timestamptz not null, primary key (agency_id, kind, record_id, marker))`);
 
-async function once(agencyId: string, kind: string, recordId: string, marker: string): Promise<boolean> {
+export async function once(agencyId: string, kind: string, recordId: string, marker: string): Promise<boolean> {
   const rows = await query(`insert into workforce_reminder_log (agency_id, kind, record_id, marker, sent_at) values ($1,$2,$3,$4,$5) on conflict do nothing returning 1`, [agencyId, kind, recordId, marker, now()]);
   return rows.length > 0;
 }
 
 /** Daily: expiry reminders to the person, their supervisor and the item's owner; training due reminders; enrollment follow-ups. */
 export async function runWorkforceReminders(): Promise<number> {
-  let sent = 0;
+  let sent = 0; const { fileReminder, remindFiles } = await import('./staff-file.js');
   const agencies = await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'workforce')}`);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const settings = await loadWorkforceSettings(agency.id);
@@ -1072,14 +1073,14 @@ export async function runWorkforceReminders(): Promise<number> {
       if (left < 0 && c.user_id) lapsed.set(String(c.user_id), { person: String(c.person ?? 'a staff member'), to: (c.supervisor_id ?? c.item_owner_id ?? null) as string | null });
       const step = left < 0 ? 0 : [...lead].sort((a, b) => a - b).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'credential', String(c.id), `${expiry}:${step}`))) continue;
-      const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${count(left, 'day')}: ${String(c.name)}`;
-      const health = HEALTH_TYPES.includes(String(c.type));
-      for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, health && who !== c.user_id ? `${left < 0 ? 'Expired' : `Expires in ${count(left, 'day')}`}: a health requirement of ${String(c.person ?? 'a staff member')}` : title, `Expiration date ${usDay(expiry)}. Add the renewal.`, '/workforce/credentials'); sent += 1; }
+      // Staff files: a reminder says that something is due and whose file it is in, never what it is.
+      for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, ...fileReminder({ mine: who === c.user_id, person: c.user_id ? String(c.person ?? 'a staff member') : null, left, expiry, userId: c.user_id as string | null })); sent += 1; }
       // One task for its owner per expiry date, from the first warning on (WORK-037).
       const owner = (c.item_owner_id ?? c.user_id) as string | null;
       if (owner && getObject('task')) await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$6 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
-        [agency.id, owner, `Renew ${String(c.name)}`, expiry < today ? today : expiry, `credential:${String(c.id)}:${expiry}`, now()]);
+        [agency.id, owner, !c.user_id ? `Renew ${String(c.name)}` : owner === c.user_id ? 'Renew an item in your staff file' : `Renew an item in the staff file of ${String(c.person ?? 'a staff member')}`, expiry < today ? today : expiry, `credential:${String(c.id)}:${expiry}`, now()]);
     }
+    sent += await remindFiles(agency.id, today, lead, once);
     // Visits already booked with somebody who may no longer see members: one task for the supervisor, as long as it is so.
     if (lapsed.size && getObject('task')) {
       const { clearanceFor } = await import('./clearance.js'); const { credentialGate } = await import('./checks.js'); const cleared = await clearanceFor(agency.id, [...lapsed.keys()]);
@@ -1096,11 +1097,11 @@ export async function runWorkforceReminders(): Promise<number> {
       const due = await query<{ name: string; due: string }>(`select u.name, (min(x.last) + $2::int)::text as due from membership m join "user" u on u.id = m.user_id
         join lateral (select l.list, (select max(e.checked_on) from o_exclusion_screening e where e.agency_id = m.agency_id and e.user_id = m.user_id and e.list = l.list and e.deleted_at is null) as last from unnest($3::text[]) l(list)) x on x.last is not null
         where m.agency_id = $1 and m.status = 'active' group by u.name, m.user_id having (min(x.last) + $2::int) <= $4::date order by 2, 1`, [agency.id, settings.screeningEveryDays, settings.screeningLists, addDays(today, (await hiringChecksOn(agency.id)) ? -3 : 7)]);
-      const { systemCtx } = await import('../workflow/store.js'); const { closeTask } = await import('../clinical/common.js'); const { ableTo } = await import('../../platform/by-role.js'); const sys = await systemCtx(agency.id);
+      const { systemCtx } = await import('../workflow/store.js'); const { closeTask } = await import('../clinical/common.js'); const { hrPeople } = await import('./hr.js'); const sys = await systemCtx(agency.id);
       const first = due[0]?.due ?? null; const key = first ? `exclusion_checks:${first}` : null;
       const old = await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and starts_with(source_key, 'exclusion_checks:') and status not in ('done', 'cancelled') and deleted_at is null`, [agency.id]);
       if (sys) for (const o of old) if (o.source_key !== key) await closeTask(sys, o.source_key);
-      const who = first ? await ableTo(agency.id, 'credentialing.manage') : [];
+      const who = first ? await hrPeople(agency.id) : [];
       if (first && key && who.length) {
         const subject = `Run the exclusion checks: ${count(due.length, 'staff member')} due from ${usDay(first)}`;
         await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, description, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$7,$7 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,

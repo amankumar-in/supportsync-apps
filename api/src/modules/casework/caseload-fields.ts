@@ -22,7 +22,7 @@ const memberOf = (e: string, column: string) => `(select ${column} from o_member
 const worked = (field: FieldDef, sql: (alias: string) => string): FieldDef => ({ ...field, readOnly: true, sql });
 
 /** Whether this person is out of office right now: an absence on the calendar that nobody declined (MEMB-164). */
-const awaySql = (agency: string, person: string): string => `exists (select 1 from o_calendar_event ab where ab.agency_id = ${agency} and ab.staff_id = ${person} and ab.kind = 'out_of_office' and ab.deleted_at is null
+export const awaySql = (agency: string, person: string): string => `exists (select 1 from o_calendar_event ab where ab.agency_id = ${agency} and ab.staff_id = ${person} and ab.kind = 'out_of_office' and ab.deleted_at is null
   and coalesce(ab.approval_status, 'not_needed') in ('approved', 'not_needed') and ab.start_at <= '${now().toISOString()}'::timestamptz and ab.end_at > '${now().toISOString()}'::timestamptz)`;
 // The backup covers only while the absence lasts: nothing is given or taken back by hand.
 export const episodeCoverField: FieldDef = worked(user('covered_by', 'Covered by'), (e) => `(case when ${OPEN_CASE(e)} and ${awaySql(`${e}.agency_id`, `${e}.care_manager_id`)} then ${e}.backup_care_manager_id end)`);

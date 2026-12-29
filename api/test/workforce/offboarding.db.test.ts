@@ -119,7 +119,7 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
   });
 
   it('extends a placement after it ended, warns about the school agreement, and only somebody who manages users turns sign-in on again', async () => {
-    await engine.updateRecord(admin, 'staff_profile', (await profileOf(sam)).id, { can_supervise: true }); await make(admin, 'supervision_assignment', { supervisee_id: tia.user.id, supervisor_id: sam.user.id, supervisee_type: 'mft_trainee', is_primary: true, start_date: plus(-60), end_date: plus(10), agreement_end: plus(12) });
+    await engine.updateRecord(admin, 'staff_profile', (await profileOf(sam)).id, { can_supervise: true }, { system: true }); await make(admin, 'supervision_assignment', { supervisee_id: tia.user.id, supervisor_id: sam.user.id, supervisee_type: 'mft_trainee', is_primary: true, start_date: plus(-60), end_date: plus(10), agreement_end: plus(12) });
     expect(await refused(() => act(tia, 'change_placement_end', { user_id: tia.user.id, end_on: plus(20), reason: 'ZZTEST' }))).toBe(403); expect(await refused(() => act(admin, 'change_placement_end', { user_id: cara.user.id, end_on: plus(20), reason: 'ZZTEST' }))).toBe(400);
     expect(await act(admin, 'change_placement_end', { user_id: tia.user.id, end_on: plus(20), reason: 'ZZTEST longer term' })).toMatchObject({ access_restored: false, warning: expect.stringMatching(/school agreement/) });
     // The placement ends, and with it the access.

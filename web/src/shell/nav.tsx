@@ -282,6 +282,7 @@ const FRONT: Record<string, string[]> = {
   outreach_marketing: ['home', 'inbox', 'tasks', 'calendar', 'partners', 'referrals', 'reports'],
   grants_manager: ['home', 'inbox', 'tasks', 'calendar', 'billing', 'reports', 'staff'],
   executive_director: ['home', 'inbox', 'tasks', 'calendar', 'reports', 'staff'],
+  hr: ['home', 'inbox', 'tasks', 'staff', 'calendar', 'documents'],
   privacy_officer: ['home', 'inbox', 'tasks', 'members', 'documents', 'reports'],
   safety_administrator: ['home', 'inbox', 'tasks', 'members', 'documents', 'reports'],
   auditor: ['home', 'members', 'documents', 'reports'],
@@ -300,7 +301,7 @@ const PHONE: Record<string, string[]> = {
   nurse: ['home', 'inbox', 'calendar', 'members'], prescriber: ['home', 'inbox', 'calendar', 'members'], intake_coordinator: ['home', 'inbox', 'referrals', 'members'],
   supervisor: ['home', 'inbox', 'tasks', 'members'], agency_admin: ['home', 'inbox', 'tasks', 'members'], privacy_officer: ['home', 'inbox', 'tasks', 'members'], safety_administrator: ['home', 'inbox', 'tasks', 'members'],
   billing_specialist: ['home', 'inbox', 'tasks', 'billing'], grants_manager: ['home', 'inbox', 'tasks', 'billing'], outreach_marketing: ['home', 'inbox', 'calendar', 'partners'],
-  executive_director: ['home', 'inbox', 'tasks', 'reports'], auditor: ['home', 'members', 'documents', 'reports'],
+  executive_director: ['home', 'inbox', 'tasks', 'reports'], hr: ['home', 'inbox', 'tasks', 'staff'], auditor: ['home', 'members', 'documents', 'reports'],
 };
 const SALES_PHONE = ['home', 'inbox', 'tasks', 'sales'];
 export function phoneAreas(areas: NavArea[], front: string[], role: { key: string; based_on?: string | null }, company = false): NavArea[] {
