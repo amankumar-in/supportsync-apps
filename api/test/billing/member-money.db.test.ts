@@ -125,6 +125,22 @@ describe.skipIf(!url)('a member’s money', () => {
     const run = await stm.statementRun(t.ctx, { memberIds: [m.id], make: true }); await stm.deliverStatement(t.ctx, run.due[0]!.statement_id!, 'portal'); isPdf(await portal.portalStatementPdf(view, run.due[0]!.statement_id!));
   });
 
+  it('opens, prints and sends a waiting statement that holds nothing or only a part, and says so in words for a sent one', async () => {
+    const { m } = await owing(100); const stm = await import('../../src/modules/billing/statements.js'); const papers = await import('../../src/modules/billing/member-papers.js'); const store = await import('../../src/modules/billing/store.js');
+    const made = (over: Record<string, unknown>) => store.create(t.ctx, 'member_statement', { member_id: m.id, statement_date: today, balance: 100, deliveries: [], ...over });
+    // Waiting: it is made from the account as it stands. A message somebody wrote for it stays.
+    for (const content of [null, {}, { mail_note: 'ZZTEST' }]) {
+      const s = await made({ status: 'ready', content }); const seen = await stm.getStatement(t.ctx, s.id); expect(seen.content).toMatchObject({ balance: 100, with_reasons: false, charges: [{ you_owe: 100 }] });
+      expect((await papers.statementPdf(t.ctx, seen.content, String(s.number))).bytes.subarray(0, 5).toString()).toBe('%PDF-'); await stm.cancelStatement(t.ctx, s.id, 'ZZTEST');
+    }
+    const own = await made({ status: 'ready', content: { message: 'ZZTEST please call us' } }); expect((await stm.getStatement(t.ctx, own.id)).content.message).toBe('ZZTEST please call us');
+    expect((await stm.deliverStatement(t.ctx, own.id, 'print')).content).toMatchObject({ balance: 100, message: 'ZZTEST please call us' });
+    // Sent: nobody can say anymore what stood on it, so nothing is made up. One of them does not stop the file for the mail service.
+    const lost = await made({ status: 'sent', sent_at: new Date().toISOString(), content: null, deliveries: [{ how: 'portal' }] });
+    await expect(stm.getStatement(t.ctx, lost.id)).rejects.toThrow('wasn’t saved'); await expect(stm.deliverStatement(t.ctx, lost.id, 'print')).rejects.toThrow('wasn’t saved'); await expect(portal.portalStatement(see(m), lost.id)).rejects.toMatchObject({ statusCode: 404 });
+    expect(await stm.mailFile(t.ctx, [lost.id, own.id])).toMatchObject({ included: 1, left_out: [{ number: String(lost.number), reason: expect.stringContaining('wasn’t saved') }] });
+  });
+
   it('never lets a Medi-Cal service reach the member by any way, whatever program or payer it was entered under', async () => {
     const { m } = await person(); const other = await t.make('program', { name: 'ZZTEST Private care', code: `PC${Date.now() % 100000}`, type: 'other', status: 'active' }); const sf = await import('../../src/modules/billing/sliding-fee.js'); void sf;
     const ecm = async (over: Record<string, unknown> = {}) => (await t.signedNote(m.id, { program_id: other.id, service_date: '2026-11-17', service_code: 'G9012', modifiers: 'U2,GQ', author_id: t.chwId, signed_by: t.chwId, ...over })).line!;

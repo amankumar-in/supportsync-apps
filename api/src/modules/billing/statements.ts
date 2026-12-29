@@ -105,12 +105,17 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   };
 }
 
-/** A statement that waits is no paper yet: it is made again from the account as it stands, with the message and the reasons it was asked for. One that was sent never changes. */
+/** Whether what a statement said is on file. Always so for one that a run made; a row put in another way can be empty or hold a part. */
+export const isKept = (content: unknown): content is StatementContent => Array.isArray((content as Partial<StatementContent> | null)?.charges);
+const NOT_KEPT = 'This statement wasn’t saved. Create a new one.';
+
+/** A statement that waits is no paper yet: it is made again from the account as it stands, with the message and the reasons it was asked for, also when nothing of it was kept.
+ *  One that was sent never changes, so without its content nobody can say what stood on it. */
 async function asItStands(ctx: Ctx, statement: Row): Promise<StatementContent> {
-  const was = statement.content as StatementContent;
-  if (statement.status !== 'ready') return was;
-  const own = was.message && was.message !== messageFor(memberBillingSettings(ctx), was.aging) ? was.message : null;
-  return buildStatement(ctx, String(statement.member_id), { message: own, withReasons: was.with_reasons ?? was.charges.some((c) => c.reasons.length > 0) });
+  if (statement.status !== 'ready') { if (!isKept(statement.content)) throw badRequest(NOT_KEPT); return statement.content; }
+  const was = (statement.content ?? {}) as Partial<StatementContent>;
+  const own = was.message && !(was.aging && was.message === messageFor(memberBillingSettings(ctx), was.aging)) ? was.message : null;
+  return buildStatement(ctx, String(statement.member_id), { message: own, withReasons: was.with_reasons ?? was.charges?.some((c) => c.reasons.length > 0) });
 }
 
 interface Skip { member_id: string; name: string; reason: string }
@@ -257,6 +262,7 @@ export async function mailFile(ctx: Ctx, statementIds: string[]): Promise<{ file
   for (const id of statementIds) {
     const s = await find(ctx, 'member_statement', id);
     if (!s || s.status === 'cancelled') continue;
+    if (s.status !== 'ready' && !isKept(s.content)) { leftOut.push({ number: String(s.number), reason: NOT_KEPT }); continue; }
     const c = await asItStands(ctx, s);
     const member = await get(ctx, 'member', String(s.member_id));
     if (s.status === 'ready' && c.balance <= 0.005) { leftOut.push({ number: String(s.number), reason: 'Nothing is owed on this account anymore.' }); continue; }
