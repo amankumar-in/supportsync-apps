@@ -54,7 +54,7 @@ const PARTS: Record<string, Array<{ label: string; fields: string[] }>> = {
   ],
   corrective_plan: [{ label: 'Result', fields: ['closed_on', 'closed_by', 'close_note'] }], chart_audit: [{ label: 'Result', fields: ['completed_on', 'score', 'summary'] }],
   records_request: [
-    { label: 'Answer', fields: ['limit_decision', 'limit_since', 'limit_reason', 'limit_lifted_until', 'limit_lifted_reason', 'limit_ended_on', 'limit_end_how', 'limit_end_note'] }, { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note'] }, { label: 'Denial', fields: ['denial_ground', 'denial_reason'] },
+    { label: 'Decision', fields: ['limit_decision', 'limit_since', 'limit_reason', 'limit_lifted_until', 'limit_lifted_reason', 'limit_ended_on', 'limit_end_how', 'limit_end_note'] }, { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note'] }, { label: 'Denial', fields: ['denial_ground', 'denial_reason'] },
     { label: 'Correction', fields: ['amendment_decision', 'amendment_ground', 'amend_document_id', 'amend_attach', 'amendment_reason', 'disagreement_on', 'disagreement', 'rebuttal'] }, { label: 'Extension', fields: ['extended_on', 'extension_reason'] }, { label: 'Authority', fields: ['consent_id', 'legal_basis', 'basis_by'] }, { label: 'Papers', fields: ['written_request_id', 'benefits_proof_id'] },
   ],
 };
@@ -164,13 +164,13 @@ export function CasePage() {
     <>
       {limit && part(PARTS.records_request![0]!)}
       {privacy ? <PrivacyFacts detail={d} def={def} step={step} toMembers={() => setTab('affected')} /> : <>
-        {object === 'records_request' ? <FactSection title="Request" {...of} fields={['kind', 'received_on', 'requester', ...def.sections.flatMap((s) => s.fields)].filter((k, i, all) => all.indexOf(k) === i && k !== 'member_id' && !(k === 'format' && r.kind !== 'copies') && !(k === 'limit_who' && limited))} /> : def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
+        {object === 'records_request' ? <FactSection title="Request" {...of} fields={['kind', 'received_on', 'requester', ...def.sections.flatMap((s) => s.fields)].filter((k, i, all) => all.indexOf(k) === i && k !== 'member_id' && !(k === 'format' && r.kind !== 'copies'))} /> : def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
         {object === 'records_request' && <RequestPapers record={r} />}
         {levels.length > 1 && <Section title="Appeal levels"><DataTable rowKey={(l) => `${l.level}${l.filed_on}`} pagination={false} dataSource={levels} opens={null} cards={['Asked for', 'Decided', 'Outcome']} columns={[
           { title: 'Level', dataIndex: 'level', render: (v: string) => <strong>{option('appeal_level', v)?.label ?? v}</strong> }, { title: 'Asked for', dataIndex: 'filed_on', render: formatDate }, { title: 'Reference', dataIndex: 'reference' },
           { title: 'Decided', dataIndex: 'decided_on', render: (v: string | null) => (v ? formatDate(v) : 'Not yet') }, { title: 'Outcome', dataIndex: 'outcome', render: (v: string | null) => <StatusOf list="grievance_outcome" value={v} /> },
         ]} /></Section>}
-        {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && ['amendment', 'limit'].includes(String(r.kind))) && !(limit && p.label === 'Answer')).map(part)}
+        {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && ['amendment', 'limit'].includes(String(r.kind))) && !(limit && p.label === 'Decision')).map(part)}
       </>}
       {object === 'incident_report' && <OutsideReports detail={d} step={step} />}
       {(object === 'legal_hold' || object === 'retention_rule') && <ProgramParts object={object} detail={d} />}
@@ -222,7 +222,7 @@ export function CasePage() {
         {lines.length > 0 && <Side title="Steps taken"><ol className="cp-steps l-grid l-g12">{(allSteps ? lines : lines.slice(0, 1)).map((l) => <li key={l.at}><b>{l.label}</b><small>{l.by_name}, {formatDateTime(l.at)}</small>{l.note && <p>{l.note}</p>}</li>)}</ol>{!allSteps && lines.length > 1 && <Button type="link" size="small" className="cp-more" onClick={() => setAllSteps(true)}>Show {lines.length - 1} earlier</Button>}</Side>}
       </>}>
         {stages && <Stages label="Status" items={stages.items} at={stages.at} />}
-        <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={tabs} />
+        <Tabs className="cp-case" activeKey={tab} onChange={setTab} destroyOnHidden items={tabs} />
       </Columns>
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} ai={{ place: 'compliance' }} />}
       <RecordForm object={object} open={editing} record={r} onClose={() => setEditing(false)} onSaved={() => void reload()} />
