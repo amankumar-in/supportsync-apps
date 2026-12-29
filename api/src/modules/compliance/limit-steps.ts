@@ -45,7 +45,7 @@ async function letters(ctx: Ctx, r: RecordRow): Promise<Record<string, string>> 
 
 export const limitSteps: Step[] = [
   {
-    key: 'limit_who', label: 'Say who and what', primary: (r) => !known(r), open: (r, ctx) => limit(r) && open(r) && works(r, ctx),
+    key: 'limit_who', label: 'Enter limit details', primary: (r) => !known(r), intro: (r) => (r.request_note ? `The member said: “${String(r.request_note).trim()}”` : null), open: (r, ctx) => limit(r) && open(r) && works(r, ctx),
     asks: (r) => [
       { ...pick('limit_who', 'Do not share with', 'limit_who', { required: true }), initial: r.limit_who }, { ...ref('limit_organization_id', 'Organization', 'organization', { required: true, ...only('organization') }), initial: r.limit_organization_id },
       { ...ref('limit_contact_id', 'Family or helper', 'member_contact', { required: true, ...only('contact') }), initial: r.limit_contact_id }, { ...text('limit_name', 'Name', { required: true, ...only('person') }), initial: r.limit_name }, { ...ref('limit_payer_id', 'Health plan', 'payer', { required: true, ...only('health_plan') }), initial: r.limit_payer_id },

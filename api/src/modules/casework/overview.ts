@@ -118,14 +118,16 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
   const coverage = await safe(async () => (await query<{ active: boolean | null; payer_id: string | null; run_at: string; payer: string | null }>(
     `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${answersForSql('c', '$3::uuid')} desc, ${newestSql('c')} limit 1`, [ctx.agency.id, memberId, episode?.payer_id ?? null]))[0] ?? null, null);
 
-  // Last contacts: outreach attempts and signed notes together, newest first.
+  // Last contacts: outreach attempts, signed notes and answered calls together, newest first.
   const attempts = await safe(async () => (await listRecords(ctx, 'outreach_attempt', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
   const notes = await safe(async () => (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
+  const calls = ctx.can('outreach_attempt.view') || ctx.can('note.view') ? await safe(async () => (await import('../messaging/calls.js')).answeredCalls(ctx, cases.map((c) => c.id)), []) : [];
   // One text form for both kinds of date, or a time written out in words sorts by its weekday.
   const stamp = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? ''));
   const contacts = [
     ...attempts.map((a) => ({ kind: 'attempt' as const, id: String(a.id), date: stamp(a.attempted_at), method: (a.method as string) ?? null, outcome: (a.outcome as string) ?? null, by: (a.staff_id as string) ?? null })),
     ...notes.map((n) => ({ kind: 'note' as const, id: String(n.id), date: stamp(n.service_date), method: (n.contact_method as string) ?? null, outcome: (n.type as string) ?? null, by: (n.author_id as string) ?? null, number: n.number as string })),
+    ...calls.map((c) => ({ kind: 'call' as const, id: c.id, date: c.attempted_at, method: 'phone', outcome: c.outcome, by: c.staff_id })),
   ].sort((x, y) => y.date.localeCompare(x.date)).slice(0, 5);
 
   const team = await safe(async () => (await listRecords(ctx, 'care_team_member', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 20 })).records, [] as RecordRow[]);
@@ -189,7 +191,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
       service: service ? { id: String(service.id), number: service.number, status: service.status, start_date: day(service.start_date), end_date: day(service.end_date), units_authorized: service.units_authorized ?? null, units_used: service.units_used ?? null, plan_reference: service.plan_reference ?? null } : null,
       outreach: outreach ? { id: String(outreach.id), number: outreach.number, status: outreach.status, start_date: day(outreach.start_date), end_date: day(outreach.end_date), plan_reference: outreach.plan_reference ?? null } : null,
     },
-    coverage, contacts, alerts,
+    coverage, contacts, /** Calls from the member that were answered: they count as contacts and are kept in their conversation. */ answered_calls: calls, alerts,
     team: team.map((t) => ({ id: String(t.id), name: t.user_id ? null : t.name, user_id: t.user_id ?? null, role: t.role ?? null, organization: t.organization_name ?? null, phone: t.phone ?? null })),
     holds, today, program: episode ? await caseProgram(ctx, episode) : null, amendments: episode && stage === 'closed' ? await amendmentsOf(ctx.agency.id, String(episode.id)) : [],
   };
