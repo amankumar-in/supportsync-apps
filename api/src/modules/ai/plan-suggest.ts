@@ -53,7 +53,7 @@ const Item = z.object({
 });
 type Item = z.infer<typeof Item>;
 export const Answer = z.object({ suggestions: list(Item, 20), covered_by_plan: list(z.object({ item: z.string().max(10), goal: z.string().max(10) }), 60), open: list(z.object({ item: z.string().max(10), why: z.string().trim().max(200) }), 60) });
-/** The form the model has to keep to (DeepSeek strict tool calls, beta). What does not apply is "", [] or 0. */
+/** The form the model has to keep to (the service’s strict tool calls, beta). What does not apply is "", [] or 0. */
 const obj = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const text = { type: 'string' }; const count = { type: 'integer' }; const texts = { type: 'array', items: text };
 const FORM = { name: 'care_plan_answer', schema: obj({

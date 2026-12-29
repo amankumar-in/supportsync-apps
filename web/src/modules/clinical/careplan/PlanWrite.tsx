@@ -25,18 +25,27 @@ function Text({ words, at, value, label, rows = 1, hint, disabled }: { words: Wo
   return <Input.TextArea aria-label={label} data-part={at} autoFocus={at.startsWith('new:')} autoSize={{ minRows: rows, maxRows: 12 }} placeholder={hint} disabled={disabled} value={text}
     onChange={(e) => { setText(e.target.value); words.onChange({ type: 'doc', content: [{ type: 'part', attrs: { key: at }, content: fromPlain(e.target.value) }] }); }} />;
 }
+/** The goal's own words, which have no label under the heading. What is asked for the whole goal arrives first here. */
+function GoalWords({ goal, children }: { goal: GoalRow; children: ReactNode }) {
+  const t = useTools(); const place = { goal_id: goal.id, field: 'goal' as const }; const writing = useWriting(t.view.plan.id, place);
+  return <>
+    {!writing && children}
+    <Making place={place} />
+    <Making place={{ goal_id: goal.id }} />
+    <Waiting goal={goal} field="goal" />
+  </>;
+}
 /** A field with its name, the button that asks the AI for it, and what waits for it. */
 function Ask({ label, goal, field, children }: { label: string; goal?: GoalRow; field?: SuggestField; children: ReactNode }) {
   const t = useTools(); const mark = goal && field ? `plan=${t.view.plan.id};goal=${goal.id};field=${field}` : undefined;
   // The box of the AI stands where its words will arrive: in place of a single answer, under a list it adds to. What is asked for the whole goal
   // arrives first under the goal itself.
   const place = goal && field ? { goal_id: goal.id, field } : null; const writing = useWriting(t.view.plan.id, place ?? {});
-  const one = field === 'goal' || field === 'reason' || field === 'due_date';
+  const one = field === 'reason' || field === 'due_date';
   return <div data-ask={mark}>
     <div className="l-flex l-mid l-between l-g8 ss-gap-bottom"><p className="cl-ff-label l-m0">{label}</p>{goal && field && <SuggestButton small goal={goal.id} field={field} name={`Suggest: ${label}`} />}</div>
     {!(writing && one) && children}
     {place && <Making place={place} />}
-    {goal && field === 'goal' && <Making place={{ goal_id: goal.id }} />}
     {goal && field && <Waiting goal={goal} field={field} />}
   </div>;
 }
@@ -105,8 +114,7 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
       {t.edit && goal.steps_to_review && <Notice of={[{ tone: 'warn', title: `The steps and actions were made for “${goal.steps_for}”`, action: <Button size="small" onClick={() => t.steps(goal)}>Review</Button> }]} />}
       {/* The heading above says which goal this is. */}
       <div data-ask={`plan=${t.view.plan.id};goal=${goal.id};field=goal`}>
-        <Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} rows={2} disabled={!t.edit} />
-        <Waiting goal={goal} field="goal" />
+        <GoalWords goal={goal}><Text words={words} at={keyOf('care_plan_goal', goal.id, 'goal')} value={goal.goal ?? ''} label={levels.goal.label} rows={2} disabled={!t.edit} /></GoalWords>
       </div>
       {levels.need.shown && <Ask label="Reason" goal={goal} field="reason"><Text words={words} at={keyOf('care_plan_goal', goal.id, 'problem')} value={goal.problem ?? ''} label="Reason" rows={2} disabled={!t.edit} /></Ask>}
       <DueDate goal={goal} />

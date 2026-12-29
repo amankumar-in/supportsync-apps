@@ -166,6 +166,9 @@
   .pl-bar { flex-wrap: wrap; }
 }
 @media print { .pl-lock, .pl-more, .pl-add, .pl-do { display: none; } }
+/* What the AI suggests since the last notes: its sentence keeps a line that reads, the buttons go under it where the column is narrow. */
+.pl-read .pl-bar { flex-wrap: wrap; }
+.pl-read .pl-bar > .l-quiet { flex: 1 1 24em; } /* own: a sentence needs a readable line beside the count */
 
 /* Starting a plan, and the templates */
 .pl-about { display: grid; grid-template-columns: var(--ss-cols-fit-l); gap: var(--ss-16) var(--ss-32); margin: 0 0 var(--ss-24); }
@@ -291,3 +294,5 @@
   .pl-read .pl-bar .ai-facts:not([open]) { order: 1; flex-basis: auto; margin-top: 0; }
   .pl-read .pl-bar .dc-do { order: 2; }
 }
+/* The member's copy on a phone: each person of the team is a block, name first, so that no word breaks. Paper keeps the table. */
+@media screen and (max-width: 600px) { .clp-print-table thead { display: none; } .clp-print-table tr { display: grid; padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); } .clp-print-table td { border: 0; padding: 0; } }
