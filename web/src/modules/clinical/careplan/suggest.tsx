@@ -154,7 +154,7 @@ function One({ x, goal, draft, change }: { x: Suggestion; goal?: GoalRow; draft:
       {whole && <dl className="sg-facts">
         <div><dt>Member’s words</dt><dd>{x.member_words ? `“${x.member_words.text}”` : <span className="sg-open">Not on file</span>}</dd></div>
         <div><dt>Core services</dt><dd>{x.core_services?.length ? x.core_services.map((c) => c.label).join(', ') : <span className="sg-open">Not chosen</span>}</dd></div>
-        <div><dt>Assessment found</dt><dd>{x.findings?.length ? `${x.findings.map((f) => String(f.quote).replace(/\.$/, '')).join('; ')}.` : <span className="sg-open">No finding for this goal</span>}</dd></div>
+        {Boolean(x.findings?.length) && <div><dt>Assessment found</dt><dd>{x.findings!.map((f) => String(f.quote).replace(/\.$/, '')).join('; ')}.</dd></div>}
       </dl>}
     </Suggested>);
 }

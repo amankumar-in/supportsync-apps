@@ -125,7 +125,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   const main = view.can.edit && othersReturn ? null : view.can.edit ? <Button type={blockers.length ? 'default' : 'primary'} disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button> : view.can.approve ? <Button type="primary" loading={acts.busy} onClick={() => void acts.approve()}>Approve</Button>
     : proposals.accepted > 0 ? <Button type="primary" loading={proposals.starting} onClick={proposals.start}>Start version {plan.version + 1} with {proposals.accepted === 1 ? '1 change' : `${proposals.accepted} changes`}</Button>
     : may.review && (view.review.overdue || acts.soon) ? <Button type="primary" onClick={() => void acts.recordReview()}>Record review</Button>
-    : active && may.sign ? <Button type="primary" onClick={acts.sign}>{acts.signature.mayAsk ? 'Ask for signature' : 'Record signature'}</Button>
+    : active && may.sign ? <Button type="primary" onClick={acts.sign}>{acts.signature.mayAsk ? 'Ask the member to sign' : 'Record the member’s signature'}</Button>
     : acts.next ? <Link to={`/care-plans/${acts.next.id}`}><Button>Open version {acts.next.version}</Button></Link> : null;
   const sendBack = view.can.approve && <Button loading={acts.busy} onClick={() => void acts.sendBack()}>Return</Button>;
   const actions = (
@@ -156,7 +156,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   const state_ = <Status tone={PLAN_TONE[plan.status] ?? 'none'}>{standing}</Status>; const version = `Version ${plan.version}${when ? `, ${when}` : ''}`;
   const signsNext = active && may.sign && !view.review.overdue && !acts.soon && !proposals.accepted;
   const foot = (only?: 'team' | 'finish') => <ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot only={only} view={view} run={run} asked={/* Offered once: by the next step when that is what it says. */ signsNext ? { ...acts.signature, mayAsk: false } : acts.signature} onAsk={() => acts.open('ask-signature')} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => acts.open('record-signature')} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>;
-  const next = <PlanNext act={(sendBack || main) && <>{sendBack}{main}</>} signs={signsNext} waitsFor={reads ? personName(plan.submitted_by ?? plan.author_id) : null} view={view} blockers={blockers} soon={acts.soon} asks={proposals.asks} onGoal={(goal) => setGoalEdit({ goal })} />;
+  const next = <PlanNext act={(sendBack || main) && <>{sendBack}{main}</>} waitsFor={reads ? personName(plan.submitted_by ?? plan.author_id) : null} view={view} blockers={blockers} soon={acts.soon} asks={proposals.asks} onGoal={(goal) => setGoalEdit({ goal })} />;
   const rest = <><OwnFields object="care_plan" record={plan as unknown as RecordRow} onSave={edit ? async (patch) => { if (!(await run(() => api(`/api/o/care_plan/${plan.id}`, { method: 'PATCH', json: patch }), 'Fields saved'))) throw new Error('Not saved'); } : undefined} /><PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => acts.open('compare')} onRecord={acts.progress} onSend={() => acts.open('summary')} /></>;
   const doc = <DocumentEditor
           label="Care plan" value={value} editable={edit} suggesting={edit && suggesting} me={meta.user.name} lang="en" state={state} onChange={words.onChange} bar={proposals.bar} notes={proposals.cards}
