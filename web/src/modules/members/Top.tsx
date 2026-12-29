@@ -4,6 +4,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Drawer, Menu, Popover } from 'antd';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { later } from '../../lib/ahead';
 import { allergyName, allergyWords } from '../../lib/allergy-words';
@@ -15,7 +16,6 @@ import { useRecord } from '../../lib/records';
 import { named } from '../../lib/trail';
 import type { RecordRow } from '../../lib/types';
 import { Dial } from '../../platform/Dial';
-import { MENU } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
 import { Drop } from '../../ui/Drop';
 import { BackSign } from '../../ui/Frame';
@@ -31,7 +31,7 @@ import { AddMenu } from './AddMenu';
 import { useCase } from './case';
 import { BookHere, visitDraft } from '../calendar/BookHere';
 import { WriteHere } from '../messaging/WriteHere';
-import { MemberPhoto, StickyDialog, useAlerts } from './ChartNotes';
+import { MemberPhoto, StickyDialog } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
 import { ageWords, formatClockTime, harms, holdWays, KeptMember, reachRules, recorded, saidName, TALK, yearsOld } from './Head';
 import { useMoneyFacts } from './money-facts';
@@ -48,13 +48,13 @@ export function useSpeaks(member: RecordRow): string | null {
 export const allergyLine = (chart: ReturnType<typeof useMemberChart>, show = 3): string | null => (chart ? (chart.allergies.list.length ? allergyWords(chart.allergies.list, show) : chart.allergies.noKnownAllergies ? 'None known' : 'Not asked yet') : null);
 export const medicineLine = (chart: ReturnType<typeof useMemberChart>): string | null => (chart ? (chart.medications.active.length ? String(chart.medications.active.length) : chart.medications.none ? 'Takes none' : 'Not asked yet') : null);
 
-/** What must not be missed, the heaviest first. While the red block of a person in danger stands, it says these itself. "Not asked yet" is work and no warning. */
+/** What else must not be missed, the heaviest first. The allergies have a line of their own, a safety hold and alert notes a bar over the page. While the bar of a person in danger stands, this waits. */
 function useWarnings(member: RecordRow): string[] {
-  const { option } = useMeta(); const chart = useMemberChart(member); const alerts = useAlerts(String(member.id)); const danger = Boolean(useOpenCrisis(String(member.id)).data?.crisis); if (danger) return [];
+  const { option } = useMeta(); const chart = useMemberChart(member); const danger = Boolean(useOpenCrisis(String(member.id)).data?.crisis); if (danger) return [];
   const label = (f: string) => option('safety_flag', f)?.label ?? flagWords(f); const safety = (member.safety_flags as string[] | null | undefined) ?? [];
   return [
-    member.safety_hold ? `Safety hold: ${holdWays(member)}` : null, ...safety.filter((f) => !TALK.includes(f)).map(label), ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
-    chart?.allergies.list.length ? `Allergies: ${allergyWords(chart.allergies.list, 2)}` : null, ...alerts.map((n) => n.text), member.confidential_address === true ? 'Confidential address' : null,
+    ...safety.filter((f) => !TALK.includes(f)).map(label), ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
+    member.confidential_address === true ? 'Confidential address' : null,
   ].filter((x): x is string => Boolean(x)).filter((x, i, all) => all.indexOf(x) === i);
 }
 
@@ -67,23 +67,23 @@ function useStanding(member: RecordRow): string | null {
 
 const Sign = ({ icon, off }: { icon: IconName; off?: boolean }) => <span className={off ? 'mt-sign is-off' : 'mt-sign'}><Icon name={icon} size={20} /></span>;
 /** The phone calls and the bubble writes. Where one of them may do harm its sign is struck through and says why; what to know before a call stands beside the number, once. */
-function Reach({ member, name, onWrite }: { member: RecordRow; name: string; onWrite: () => void }) {
+function Reach({ member, name, onWrite, words }: { member: RecordRow; name: string; onWrite: () => void; /** On the card of a computer the two say what they do. */ words?: boolean }) {
   const { option, can } = useMeta(); const id = String(member.id); const phone = useSize() === 'phone'; const crisis = useOpenCrisis(id).data?.crisis; const { dial, safe } = dialOf(member); const speaks = useSpeaks(member);
   const notes = phoneNotes(member, 'phone'); const never = !safe && notes.includes('Do not call'); const hidden = Boolean(member._masked?.includes('phone')); const tel = dial ? `tel:${dial.replace(/[^\d+]/g, '')}` : undefined;
   const best = [member.preferred_contact ? `by ${option('contact_method', member.preferred_contact)?.label.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ');
   const know = [speaks && speaks !== 'English' ? speaks : null, best && `Best reached ${best}`, safe ? 'This is the safe number' : null, member.ok_voicemail === false ? 'Leave no voicemail' : null].filter((x): x is string => Boolean(x));
-  const callSign = <Button shape="circle" icon={<Sign icon="phone" off={never || !dial} />} aria-label={!dial ? 'Call: no phone number' : never ? 'Call: asked not to be called' : `Call ${name}`} title={dial && !never ? `Call ${formatPhone(dial)}` : undefined} />;
+  const callSign = <Button shape={words ? undefined : 'circle'} icon={<Sign icon="phone" off={never || !dial} />} aria-label={!dial ? 'Call: no phone number' : never ? 'Call: asked not to be called' : `Call ${name}`} title={dial && !never ? `Call ${formatPhone(dial)}` : undefined}>{words ? 'Call' : undefined}</Button>;
   const fix = can('member.edit') && <Link to={`${memberAddress(id)}?edit=1&field=phone`}>{dial ? 'Change' : 'Add a phone number'}</Link>;
   const call = hidden || crisis ? null
     : !dial ? <Drop end title="No phone number" done="Close" content={<div className="mt-know"><p>Nobody has written down a number for {name}.</p>{fix}</div>}>{callSign}</Drop>
       : never ? <Drop end title={`${name} asked not to be called`} done="Close" content={<div className="mt-know"><p>{formatPhone(dial)}</p>{fix}</div>}>{callSign}</Drop>
-        : phone && !know.length ? <Button shape="circle" href={tel} data-dial={id} icon={<Sign icon="phone" />} aria-label={`Call ${name}`} />
+        : phone && !know.length ? <Button shape={words ? undefined : 'circle'} href={tel} data-dial={id} icon={<Sign icon="phone" />} aria-label={`Call ${name}`}>{words ? 'Call' : undefined}</Button>
           : <Drop end title={`Call ${name}`} done="Close" content={<div className="mt-know">{know.length > 0 && <ul>{know.map((k) => <li key={k}>{k}</li>)}</ul>}<Button type="primary" href={tel} data-dial={id} icon={<Icon name="phone" />}>{formatPhone(dial)}</Button><small>After the call, write it down with Add, Log a call.</small></div>}>{callSign}</Drop>;
   const noText = member.unsafe_to_text === true ? 'A text can put this person in danger' : member.ok_text === false ? `${name} asked for no texts` : null;
   const quiet = typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' ? `No messages from ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}.` : null;
   const write = !can('conversation.view') ? null : noText
-    ? <Drop end title={noText} done="Close" content={<div className="mt-know">{quiet && <p>{quiet}</p>}<Link to={memberAddress(id, 'messages')}>Open the messages so far</Link></div>}><Button shape="circle" icon={<Sign icon="chat" off />} aria-label={`Message: ${noText}`} /></Drop>
-    : <Button shape="circle" icon={<Sign icon="chat" />} aria-label={`Write to ${name}`} title={`Write to ${name}`} onClick={onWrite} />;
+    ? <Drop end title={noText} done="Close" content={<div className="mt-know">{quiet && <p>{quiet}</p>}<Link to={memberAddress(id, 'messages')}>Open the messages so far</Link></div>}><Button shape={words ? undefined : 'circle'} icon={<Sign icon="chat" off />} aria-label={`Message: ${noText}`}>{words ? 'Message' : undefined}</Button></Drop>
+    : <Button shape={words ? undefined : 'circle'} icon={<Sign icon="chat" />} aria-label={`Write to ${name}`} title={`Write to ${name}`} onClick={onWrite}>{words ? 'Message' : undefined}</Button>;
   return <>{call}{write}</>;
 }
 
@@ -132,27 +132,45 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
   useEffect(() => { named(pathname, name); }, [pathname, name]);
   // Links and tasks open the log with ?contact=1 and the search with ?find=<words>, also while the member already stands open.
   const [asked, setAsked] = useSearchParams(); const drop = (key: string) => setAsked((was) => { const next = new URLSearchParams(was); next.delete(key); return next; }, { replace: true });
-  const [own, setOwn] = useState<null | 'contact' | 'task' | 'sticky' | 'stay' | 'message' | 'visit' | 'allergy' | 'vitals' | 'medicine'>(null); const add = asked.get('add'); const open = own ?? (asked.get('contact') === '1' || add === 'contact' ? 'contact' : add === 'task' && asked.get('tab') !== 'tasks' ? 'task' : null); const find = asked.get('find');
+  const [own, setOwn] = useState<null | 'contact' | 'task' | 'sticky' | 'stay' | 'message' | 'visit' | 'allergy' | 'vitals' | 'medicine'>(null); const adding = asked.get('add'); const open = own ?? (asked.get('contact') === '1' || adding === 'contact' ? 'contact' : adding === 'task' && asked.get('tab') !== 'tasks' ? 'task' : null); const find = asked.get('find');
   const close = () => { setOwn(null); for (const k of ['contact', 'add']) if (asked.has(k)) drop(k); }; const done = () => { close(); void client.invalidateQueries({ queryKey: ['case', member.id] }); }; const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
-  const adds = (sign?: boolean) => <AddMenu member={member} name={first} on={setOwn}><Button shape={sign ? 'circle' : undefined} className="mt-add" icon={<Icon name="plus" size={sign ? 20 : 16} />} aria-label={`Add for ${first}`}>{sign ? undefined : 'Add'}</Button></AddMenu>;
+  const chart = useMemberChart(member); const allergies = allergyLine(chart, 3);
+  const allergy = allergies && <button type="button" className={chart!.allergies.list.length ? 'mc-allergy is-bad' : allergies === 'Not asked yet' ? 'mc-allergy is-warn' : 'mc-allergy'} onClick={() => at.onSheet('who')}>
+    {(chart!.allergies.list.length > 0 || allergies === 'Not asked yet') && <Icon name="warning" />}{chart!.allergies.list.length ? allergies : allergies === 'Not asked yet' ? 'Allergies not asked yet' : 'No known allergies'}</button>;
   const sheet = <WhoSheet member={member} at={at} name={name} onClose={() => at.onSheet(null)} />;
-  const words = <button type="button" className="mt-line" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`}>{line}<Icon name="down" size={12} /></button>;
-  const warn = warnings.length > 0 && <button type="button" className="mt-warn" onClick={() => at.onSheet('who')}><Icon name="warning" />{warnings.slice(0, 2).join('. ')}{warnings.length > 2 ? ` and ${count(warnings.length - 2, 'more warning', 'more warnings')}` : ''}</button>;
+  const says = (standing || warnings.length > 0) && <div className="mc-says">{standing && <span>{standing}</span>}{warnings.length > 0 && <button type="button" className="mc-allergy is-bad" onClick={() => at.onSheet('who')}><Icon name="warning" />{warnings.slice(0, 2).join('. ')}{warnings.length > 2 ? ` and ${count(warnings.length - 2, 'more warning', 'more warnings')}` : ''}</button>}</div>;
+  const add = <AddMenu member={member} name={first} on={setOwn}><Button shape={phone ? undefined : 'circle'} className="mc-add" icon={<Icon name="plus" size={16} />} aria-label={`Add for ${first}`}>{phone ? 'Add' : undefined}</Button></AddMenu>;
   return (
     <>
-      <header className="mt">
-        {phone ? <span className="mt-back"><BackSign to={at.back.to} label={at.back.label} /></span> : <><Back {...at.back} /><KeptMember member={member} /></>}
-        <MemberPhoto member={member} canEdit={!phone && can('member.edit')} />
-        <div className="mt-who">
-          <h1>{name}</h1>
-          {phone ? <button type="button" className="mt-line" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`} onClick={() => at.onSheet('who')}>{line}<Icon name="info" size={16} /></button>
-            : <Popover trigger="click" placement="bottomLeft" open={who} onOpenChange={(on) => at.onSheet(on ? 'who' : null)} content={sheet}>{words}</Popover>}
-        </div>
-        {!phone && (standing || warn) && <div className="mt-says">{standing && <span>{standing}</span>}{warn}</div>}
-        <div className="mt-do"><Reach member={member} name={first} onWrite={() => setOwn('message')} />{adds(phone)}</div>
-      </header>
-      {phone && <div className="mt-at"><button type="button" aria-haspopup="dialog" aria-expanded={at.sheet === 'list'} onClick={() => at.onSheet('list')}><Icon name="grid" size={20} />{MENU}</button></div>}
-      {phone && (standing || warn) && <div className="mt-says">{standing && <span>{standing}</span>}{warn}</div>}
+      {phone ? (
+        <>
+          <header className="mc-bar">
+            <span className="mc-back"><BackSign to={at.back.to} label={at.back.label} /></span>
+            <MemberPhoto member={member} canEdit={false} />
+            <div className="mc-name">
+              <h1><button type="button" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`} onClick={() => at.onSheet('who')}>{name}{years && <span>, {years}</span>}</button></h1>
+              {allergy}
+            </div>
+            <div className="mc-do"><Reach member={member} name={first} onWrite={() => setOwn('message')} /></div>
+          </header>
+          {says}
+          {at.first && at.slot && createPortal(add, at.slot)}
+        </>
+      ) : (
+        <header className="mc">
+          <Back {...at.back} /><KeptMember member={member} />
+          <div className="mc-who">
+            <MemberPhoto member={member} canEdit={can('member.edit')} />
+            <div className="mc-name">
+              <h1><Popover trigger="click" placement="bottomLeft" open={who} onOpenChange={(on) => at.onSheet(on ? 'who' : null)} content={sheet}><button type="button" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`}>{name}</button></Popover></h1>
+              <p>{line}</p>
+            </div>
+          </div>
+          {allergy}
+          {says}
+          <div className="mc-do"><Reach member={member} name={first} onWrite={() => setOwn('message')} words />{add}</div>
+        </header>
+      )}
       {phone && <Drawer placement="bottom" size="large" className="mt-drawer" title={<>{name}<small>{line}</small></>} open={who} onClose={() => at.onSheet(null)}>{sheet}</Drawer>}
       {find !== null && <ChartSearchDrawer id={member.id} first={find === '1' ? '' : find} onClose={() => drop('find')} />}
       {open === 'contact' && <ContactDialog memberId={member.id} onClose={(logged) => (logged ? done() : close())} />}

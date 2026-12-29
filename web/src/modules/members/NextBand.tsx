@@ -33,15 +33,18 @@ export function useTopics(link: string | null | undefined): { done: number; tota
   return pages.length ? { done: pages.length - open.length, total: pages.length, next: open[0] ? (typeof open[0].title === 'string' ? open[0].title : (open[0].title as { en?: string }).en ?? null) : null } : null;
 }
 
+/** The words under a next step: when it is due, in the words of a day, and what the server says of it. */
+export function saidOf(s: NonNullable<Overview['lead']>, today: string): ReactNode {
+    const lead = /^Urgent\. (?=Due )/.exec(s.detail ?? '')?.[0] ?? ''; const all = (s.detail ?? '').slice(lead.length); const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(all); const words = s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const dated = /\b\d{4}\b/.test(s.detail ?? '');
+    if (!m && (!s.due || dated || words?.startsWith('Due'))) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, today); const rest = m ? all.slice(m[0].length).replace(/^, [^.]*overdue/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : '.';
+    return w.look === 'is-late' ? <>{lead}<span className="is-late">{w.words}</span>{rest}</> : `${lead}Due ${w.words === 'Today' ? 'today' : w.words}${rest}`;
+}
+
 /** The one thing to do now, from the server: a late task, else the step the records ask for. The assistant and the members list give the same answer. */
 export function NextBand({ d, step: s, calm, children }: { d: Overview; step: NonNullable<Overview['lead']>; /** The pale one, where it stands among the cards of the overview. */ calm?: boolean; /** Why this step stands here, said first. */ children?: ReactNode }) {
   const { can } = useMeta(); const topics = useTopics(s.link); const [enrolling, setEnrolling] = useState(false);
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" onClick={() => setEnrolling(true)}>Confirm enrollment</Button> : s.link && s.action && <>{s.also && <Link to={s.also.link}><Button>{s.also.action}</Button></Link>}<Link to={s.link.startsWith('#') ? partOf(d.member.id, s.link) : taskHere(d.member.id, s.link)}><Button type="primary">{topics && topics.done > 0 ? 'Continue' : s.action}</Button></Link></>;
-  const said = (() => {
-    const lead = /^Urgent\. (?=Due )/.exec(s.detail ?? '')?.[0] ?? ''; const all = (s.detail ?? '').slice(lead.length); const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(all); const words = s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const dated = /\b\d{4}\b/.test(s.detail ?? '');
-    if (!m && (!s.due || dated || words?.startsWith('Due'))) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, d.today); const rest = m ? all.slice(m[0].length).replace(/^, [^.]*overdue/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : '.';
-    return w.look === 'is-late' ? <>{lead}<span className="is-late">{w.words}</span>{rest}</> : `${lead}Due ${w.words === 'Today' ? 'today' : w.words}${rest}`;
-  })();
+  const said = saidOf(s, d.today);
   // On a member's own page: when it is due over the title, and how far it is under it.
   const quiet = useContext(Quiet); const when = quiet && s.due ? dueWords(s.due, d.today) : null; const over = when ? when.look === 'is-late' ? <span className="is-late">{when.words}</span> : `Next, due ${when.words === 'Today' ? 'today' : when.words}` : quiet ? 'Next' : undefined;
   const rest = when && typeof said === 'string' ? said.replace(/^Due [^.]*\.?\s*/, '') : when && s.detail && /^(Urgent\. )?Due /.test(s.detail) ? s.detail.replace(/^(Urgent\. )?Due [^.]*\.?\s*/, '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : said;
@@ -49,7 +52,7 @@ export function NextBand({ d, step: s, calm, children }: { d: Overview; step: No
 }
 
 /** Confirms the enrollment with its date. */
-function Enroll({ episode, onClose }: { episode: NonNullable<Overview['episode']>; onClose: () => void }) {
+export function Enroll({ episode, onClose }: { episode: NonNullable<Overview['episode']>; onClose: () => void }) {
   const client = useQueryClient(); const { message, modal } = App.useApp(); const suggested = episode.benefit_start_suggested ? String(episode.benefit_start_suggested).slice(0, 10) : null;
   const enroll = async (without_service?: boolean, on?: string) => {
     try { const r = await act<{ enrolled_on: string }>('confirm_enrollment', { episode_id: episode.id, without_service, on }); void message.success(`Enrolled on ${formatDate(r.enrolled_on)}.`); await client.invalidateQueries(); }

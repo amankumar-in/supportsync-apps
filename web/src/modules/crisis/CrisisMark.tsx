@@ -13,7 +13,7 @@ import { useSaidHere } from '../../lib/said-here';
 import { answerDoneWith } from '../../lib/what-was-done';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
-import { Band } from '../../ui/Cards';
+import { Alarm } from '../../ui/Alarm';
 import { Notice, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 import '../../styles/tasks.css';
@@ -23,7 +23,7 @@ export interface MyCrisis extends OpenCrisis { subject: string; who: string | nu
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 const REASONS = ['A figure of speech', 'About something in the past', 'Nobody is in danger, I checked with them'];
 
-function CrisisActions({ crisis, onChanged, inTask, record, name, slim }: { crisis: OpenCrisis; onChanged: () => void; inTask?: boolean; /** On the member's own page: at most two buttons; closing it as false is in the task, which the title opens. */ record?: boolean; name?: string; slim?: boolean }) {
+function CrisisActions({ crisis, onChanged, inTask, record, name }: { crisis: OpenCrisis; onChanged: () => void; inTask?: boolean; /** On the member's own page: at most two buttons; closing it as false is in the task, which the title opens. */ record?: boolean; name?: string }) {
   useSaidHere([crisis.task_id]); const on = /^\/o\/member\/([^/]+)$/.exec(useLocation().pathname)?.[1]; const task = `/tasks?task=${crisis.task_id}`;
   const { message } = App.useApp(); const { can } = useMeta(); const [busy, setBusy] = useState<string | null>(null); const [other, setOther] = useState<string | null>(null);
   const put = async (what: string, values: Record<string, unknown>, said: string) => {
@@ -40,11 +40,11 @@ function CrisisActions({ crisis, onChanged, inTask, record, name, slim }: { cris
   const alarm = [...REASONS, 'Other reason'].map((label) => ({ key: label, label })); const falsely = (key: string) => setOther(key === 'Other reason' ? '' : key);
   const small = useSize() === 'phone';
   if (record) {
-    // The number itself where a computer may not call; on a phone the name. In a slim line on a phone only the first of them has room.
-    const call = phone && <Button key="call" href={`tel:${crisis.call}`} type="primary" danger={!crisis.on_it || mine} icon={<Icon name="phone" />} onClick={() => { if (!mine && can('task.edit')) void take(); }}>{small && slim ? 'Call' : small && name ? `Call ${name}` : `Call ${phone}`}</Button>;
-    const on_it = !mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button key="on" type={phone ? 'default' : 'primary'} danger={!phone} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>;
-    const done = ends && crisis.on_it && can('task.complete') && <Button key="done" type={mine && !phone ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>;
-    const all = [on_it, done, call].filter(Boolean); return <>{slim && small ? all.slice(-1) : all}</>;
+    // The number itself where a computer may not call; on a phone the name.
+    const call = phone && <Button key="call" href={`tel:${crisis.call}`} type="primary" danger={!crisis.on_it || mine} icon={<Icon name="phone" />} onClick={() => { if (!mine && can('task.edit')) void take(); }}>{small && name ? `Call ${name}` : `Call ${phone}`}</Button>;
+    const on_it = !mine && (!crisis.on_it || (ends && !crisis.care_on_it)) && can('task.edit') && <Button key="on" loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>;
+    const done = ends && crisis.on_it && can('task.complete') && <Button key="done" loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>;
+    return <>{on_it}{done}{call}</>;
   }
   const size = inTask ? 'middle' : 'small';
   const wrongly = ends && can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: alarm, onClick: ({ key }) => falsely(key) }}><Button size={size} type="text" className="cr-wrong" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>;
@@ -70,15 +70,16 @@ export const crisisLine = (crisis: OpenCrisis | null | undefined, onChanged: () 
 /** Whether the red line of a person in danger stands on this member's page. The page then keeps its other warnings inside or behind that line. */
 export const useOpenCrisis = (memberId: string) => useQuery({ queryKey: ['crisis', memberId], queryFn: () => act<{ crisis: OpenCrisis | null }>('get_open_crisis', { member_id: memberId }), refetchInterval: 60_000 });
 
-/** On the member's own page: what it is, why and since when, whether somebody is on it, and the call. On every place but the first it is one line (docs/design-rules.md, section 15). */
-export function MemberCrisis({ memberId, name, slim, hold }: { memberId: string; /** What the member is called. */ name: string; slim?: boolean; /** What a safety hold means for this member, said here and not a second time. */ hold?: string | null }) {
-  const q = useOpenCrisis(memberId); const c = q.data?.crisis; const small = useSize() === 'phone'; if (!c) return null;
-  const at = (dayIn(c.since) === agencyToday() ? `today ${formatClock(c.since)}` : formatDateTime(c.since)).replace(`, ${agencyToday().slice(0, 4)}`, ','); const nobody = <span className="is-late">Nobody is on it yet</span>; const who = c.on_it ? <span>{c.on_me ? 'You are on it' : `${c.on_it} is on it`}</span> : nobody;
+/** On the member's own page, over every place of it: what it is, how it came and when, the person's words, whether somebody is on it, and the call (ui/Alarm.tsx). */
+export function MemberCrisis({ memberId, name, hold }: { memberId: string; /** What the member is called. */ name: string; /** What a safety hold means for this member, said here and not a second time. */ hold?: string | null }) {
+  const q = useOpenCrisis(memberId); const c = q.data?.crisis; if (q.isLoading) return null;
+  if (!c) return hold ? <Alarm icon="shield" title="Safety hold" words={`${hold}.`} /> : null;
+  const at = dayIn(c.since) === agencyToday() ? fromNow(c.since) : formatDateTime(c.since).replace(`, ${agencyToday().slice(0, 4)}`, ',');
+  const who = c.on_it ? (c.on_me ? 'You are on it' : `${c.on_it} is on it`) : <span className="is-late">Nobody is on it yet</span>;
   // Words that this person may not read are not hinted at: the line says how it came, and the title opens the task.
-  const why = c.why ?? null; const from = c.from?.replace(/^\w+ assessment$/i, 'Assessment'); const where = from ? `${from}, ${at}` : `Since ${at}`; const task = taskHere(memberId, `/tasks?task=${c.task_id}`); const actions = <CrisisActions crisis={c} onChanged={() => void q.refetch()} record name={name} slim={slim} />;
-  const harm = hold && <b className="is-late">Safety hold: {hold}.</b>;
-  if (slim) return <Band slim title={c.mark} to={task} actions={actions}><span className="cd-now-why">{why ?? (c.closed_reason ? 'The reason is private' : null) ?? from ?? `Since ${at}`}</span> {who}</Band>;
-  return <Band title={c.mark} to={task} actions={actions} foot={<>{harm} {who}{c.on_it ? '.' : <>. {c.call && 'Calling puts your name on it.'}</>}</>}>{why && <span className="cd-now-why">{why}</span>}{!why && c.closed_reason && <span className="cd-now-why">The reason is private. {c.read_at ? <><Link to={c.read_at}>Read the answer</Link>.</> : 'Only staff who may open restricted records can read it.'} </span>}{why && !small ? ` (${where.charAt(0).toLowerCase()}${where.slice(1)})` : <span className="cd-now-where">{where}</span>}</Band>;
+  const why = c.why ?? null; const from = c.from?.replace(/^\w+ assessment$/i, 'Assessment');
+  const words = why ?? (c.closed_reason ? <>The reason is private. {c.read_at ? <Link to={c.read_at}>Read the answer</Link> : 'Only staff who may open restricted records can read it.'}</> : null);
+  return <Alarm title={c.mark} to={taskHere(memberId, `/tasks?task=${c.task_id}`)} about={from ? `${from}, ${at}` : at} words={<>{words}{hold && <b className="is-late"> Safety hold: {hold}.</b>}</>} who={who}><CrisisActions crisis={c} onChanged={() => void q.refetch()} record name={name} /></Alarm>;
 }
 
 /** The mark of one task. The drawer asks it too: while the mark stands, closing the task is written down in the notice and not ticked off. */

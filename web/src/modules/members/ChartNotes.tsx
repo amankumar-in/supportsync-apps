@@ -8,6 +8,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
+import { Alarm } from '../../ui/Alarm';
 import { Icon } from '../../ui/Icon';
 import { act, usePhoto } from '../cards/data';
 import { contentPath, errorText, uploadFile } from '../documents/api';
@@ -46,23 +47,25 @@ export function MemberPhoto({ member, size = 48, canEdit }: { member: RecordRow;
 const key = (memberId: string) => ['sticky-notes', memberId];
 /** The alerts on a chart, for every screen about the member. */
 export const useAlerts = (memberId?: string) => (useQuery({ queryKey: key(memberId ?? ''), enabled: Boolean(memberId), queryFn: () => act<{ notes: Sticky[] }>('list_sticky_notes', { member_id: memberId }) }).data?.notes ?? []).filter((n) => n.is_alert);
-export function StickyNotes({ memberId }: { memberId: string }) {
+export function StickyNotes({ memberId, only }: { memberId: string; /** Alert notes stand as a bar over every place, the others as slips beside the overview. */ only: 'alert' | 'slip' }) {
   const { can, picklist } = useMeta(); const canEdit = can('member.edit'); const { message } = App.useApp(); const client = useQueryClient();
   const { data } = useQuery({ queryKey: key(memberId), queryFn: () => act<{ notes: Sticky[] }>('list_sticky_notes', { member_id: memberId }) });
   const [editing, setEditing] = useState<Sticky | null>(null);
-  if (!data?.notes.length) return null;
+  const notes = data?.notes.filter((n) => n.is_alert === (only === 'alert')) ?? [];
+  if (!notes.length) return null;
   const remove = async (n: Sticky) => { try { await act('delete_sticky_note', { note_id: n.id }); void client.invalidateQueries({ queryKey: key(memberId) }); } catch (e) { void message.error(errorText(e)); } };
+  const by = (n: Sticky) => `${n.category ? `${picklist('sticky_note_category')?.options.find((o) => o.value === n.category)?.label ?? ''}, ` : ''}${n.visibility === 'me' ? 'Only you' : n.author}${n.show_until ? `, until ${formatDate(n.show_until)}` : ''}`;
+  const words = (n: Sticky) => (n.mine ? <button type="button" className="mb-sticky-edit" onClick={() => setEditing(n)}>{n.text}</button> : n.text);
+  const off = (n: Sticky) => (n.mine || (n.is_alert && canEdit)) && <Button type="text" shape="circle" icon={<Icon name="close" />} aria-label={n.is_alert ? 'Dismiss alert' : 'Remove sticky note'} onClick={() => void remove(n)} />;
   return (
-    <ul className="mb-stickies" aria-label="Sticky notes">
-      {data.notes.map((n) => (
-        <li key={n.id} className={n.is_alert ? 'mb-sticky is-alert' : 'mb-sticky'}>
-          <Icon name={n.is_alert ? 'warning' : 'pin'} />
-          <span className="mb-sticky-text">{n.mine ? <button type="button" className="mb-sticky-edit" onClick={() => setEditing(n)}>{n.text}</button> : n.text}<small>{n.category ? `${picklist('sticky_note_category')?.options.find((o) => o.value === n.category)?.label ?? ''}, ` : ''}{n.visibility === 'me' ? 'Only you' : n.author}{n.show_until ? `, until ${formatDate(n.show_until)}` : ''}</small></span>
-          {(n.mine || (n.is_alert && canEdit)) && <Button type="text" size="small" icon={<Icon name="close" />} aria-label={n.is_alert ? 'Dismiss alert' : 'Remove sticky note'} onClick={() => void remove(n)} />}
-        </li>
-      ))}
+    <>
+      {only === 'alert' ? notes.map((n) => <Alarm key={n.id} icon="shield" title="Alert note" about={by(n)} words={words(n)}>{off(n)}</Alarm>) : (
+        <ul className="mb-stickies" aria-label="Sticky notes">
+          {notes.map((n) => <li key={n.id} className="mb-sticky"><Icon name="pin" size={20} /><span className="mb-sticky-text">{words(n)}<small>{by(n)}</small></span>{off(n)}</li>)}
+        </ul>
+      )}
       {editing && <StickyDialog memberId={memberId} note={editing} onClose={() => setEditing(null)} />}
-    </ul>
+    </>
   );
 }
 export function StickyDialog({ memberId, note, onClose }: { memberId: string; note?: Sticky; onClose: () => void }) {

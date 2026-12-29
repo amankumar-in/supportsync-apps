@@ -106,10 +106,11 @@ export function PlacesAround({ object, record, places, at, name, top, banner, ch
   return (
     <Quiet value>
       <div className="plc is-one">
-        {!phone && <div className="plc-panel"><Side phone={phone} now={at}>{list}</Side></div>}
+        {!phone && banner && <div className="plc-warn">{banner}</div>}
+        {!phone && <div className="plc-panel">{top({ sheet, onSheet: setSheet })}<Side phone={phone} now={at}>{list}</Side></div>}
         <div className="plc-page">
-          {top({ sheet, onSheet: setSheet })}
-          {banner && <div className="plc-warn">{banner}</div>}
+          {phone && top({ sheet, onSheet: setSheet })}
+          {phone && banner && <div className="plc-warn">{banner}</div>}
           <div className="plc-main">{children}</div>
         </div>
         {phone && <Drawer placement="bottom" size="large" className="plc-sheet" title={MENU} open={sheet === 'list'} onClose={() => setSheet(null)}><HalfRow>{list}</HalfRow></Drawer>}
@@ -142,13 +143,13 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
   const rest = alone ? [] : place.items.filter((i) => onRow(place, i));
   const body = alone ? <Shown item={alone} as={place.show?.[alone.key] === 'own' ? 'bare' : 'card'} alone /> : place.items.filter((i) => !rest.includes(i)).map((i) => <Shown key={i.key} item={i} as={place.show?.[i.key] === 'card' ? 'card' : 'bare'} alone={place.items.length === 1} />);
   const list = <List places={places} at={current} states={states} name={name} href={(p) => href(p)} onGo={() => setOpen(false)} />; const where = places.indexOf(place) + 1; const seen = shut ?? place;
-  const small = useSize() === 'phone'; const label = alone && !shut ? alone.label : seen.label; const line = { place: label, first: first && !alone, sheet, onSheet: setSheet };
+  const small = useSize() === 'phone'; const label = alone && !shut ? alone.label : seen.label; const line = { place: label, first: first && !alone, sheet, onSheet: setSheet, slot };
   const whole = <button type="button" className="plc-now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>{!ownTop && <Icon name={seen.icon ?? 'file'} size={20} />}<strong>{seen.label}</strong>{!shut && !ownTop && <State s={states[place.key]} />}<span>{!ownTop && <small>{shut ? 'All places' : `${where} of ${places.length}`}</small>}<Icon name="down" size={12} /></span></button>;
   const main = (
     <Parts value={rest.map((i) => ({ key: i.key, label: i.label, to: href(place, i.key) }))}><Doing value={slot}>
       <div className={alone && !shut ? 'plc-main is-alone' : 'plc-main'}>
-        <header className={first && !alone ? 'plc-head is-first' : 'plc-head'}>
-          <h2 ref={title} tabIndex={-1}>{label}</h2>
+        <header className={first && !alone && !(ownTop && small) ? 'plc-head is-first' : 'plc-head'}>
+          <h2 ref={title} tabIndex={-1}>{ownTop && small ? <button type="button" className="plc-title" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>{label}<span><Icon name="down" size={12} /></span></button> : label}</h2>
           {!alone && !first && !shut && !(ownTop && small) && <PlaceHelp object={object} place={place.key} />}
           <div ref={setSlot} className={signs && !ownTop ? 'plc-do is-signs' : 'plc-do'} />
         </header>
@@ -161,15 +162,16 @@ export function Places({ object, record, places, shut, tab, sub, side, name, top
     <HalfRow>{list}</HalfRow>
     {ownTop && small && !shut && <PlaceHelp object={object} place={place.key} row />}
   </Drawer>;
-  // With a first line of its own, the record is two white panels: its places, and beside them the person with the place that is open (docs/design-rules.md, section 15).
+  // With a first line of its own (a person): who it is and the places at the left, the open place beside them, and what must not be missed over both (docs/design-rules.md, section 15).
   if (ownTop) return (
     <Quiet value><OpenPlaces value={() => setOpen(true)}><Beside value={side}>
       <div className="plc is-one" ref={top}>
-        {!phone && <div className="plc-panel"><Side phone={phone} now={now}>{list}</Side></div>}
+        {!phone && banner && <div className="plc-warn">{banner}</div>}
+        {!phone && <div className="plc-panel">{ownTop(line)}<Side phone={phone} now={now}>{list}</Side></div>}
         <div className="plc-page">
-          {ownTop(line)}
+          {phone && ownTop(line)}
           {phone && !small && whole}
-          {banner && <div className="plc-warn">{banner}</div>}
+          {phone && banner && <div className="plc-warn">{banner}</div>}
           {main}
         </div>
         {drawer}

@@ -13,7 +13,8 @@ import { CaseTasks, ExportCounts } from './CaseTasks';
 import { StickyNotes } from './ChartNotes';
 import { SAID_IN_TOP, holdWays, saidName } from './Head';
 import { MemberTop } from './Top';
-import { useOnOverview } from './places';
+// How each place stands (the words beside the places) is registered before a member's page draws.
+import './places';
 import { ConfidentialAddressActions } from './ConfidentialAddress';
 import { Waitlist } from './Waitlist';
 import { useNextStep } from './next-step';
@@ -63,10 +64,9 @@ registerRecordExtras('authorization', (record) => ({ head: { status: <Authorizat
 
 registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs: [{ key: 'renewal', label: 'Renewal packet', ownWork: true, children: <RenewalRules payer={record} /> }] } : {}));
 registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
-/** What stands over a place: a person in danger on every one of them, in full on the first and as one line on the others. Notes of the team stand on the first. */
+/** What stands over every place of a member: a person in danger or a safety hold, the alert notes of the team, a trainee's limits, a death. The other notes of the team stand beside the overview. */
 function Warnings({ member }: { member: RecordRow }) {
-  const first = useOnOverview();
-  return <><MemberCrisis memberId={member.id} name={String(member.preferred_name || member.first_name || '')} slim={!first} hold={member.safety_hold ? holdWays(member) : null} /><TraineeDisclosure memberId={member.id} /><DeathNotice member={member} />{first && <StickyNotes memberId={member.id} />}</>;
+  return <><MemberCrisis memberId={member.id} name={String(member.preferred_name || member.first_name || '')} hold={member.safety_hold ? holdWays(member) : null} /><StickyNotes memberId={member.id} only="alert" /><TraineeDisclosure memberId={member.id} /><DeathNotice member={member} /></>;
 }
 registerRecordExtras('member', (record, _def, can) => ({ head: { title: saidName(record), story: 'timeline', shown: SAID_IN_TOP, top: (at) => <MemberTop member={record} at={at} /> }, actions: <ConfidentialAddressActions member={record} />, banner: <Warnings member={record} />, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(record.case_stages && can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CasePart member={record} part="workflow" /> }, { key: 'case-details', label: 'Case details', children: <CasePart member={record} part="details" /> }] : []), ...(can('authorization.view') ? [{ key: 'case-authorization', label: 'Current authorization', children: <CasePart member={record} part="authorization" /> }] : []), ...(record.case_stages && can('plan_form.view') ? [{ key: 'case-forms', label: 'Plan forms', children: <CasePart member={record} part="forms" /> }] : []), { key: 'calls', label: 'Calls and contacts', children: <MemberCalls member={record} /> }, { key: 'tasks', label: 'Tasks', children: <MemberTasks member={record} /> }, { key: 'care-gaps', label: 'Care gaps', children: <CareGaps memberId={String(record.id)} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'person-now', label: 'Details and family', children: <PersonPlace member={record} /> }, ...(can('episode.view') ? [{ key: 'story-now', label: 'Case and history', children: <StoryPlace member={record} /> }] : []), ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
@@ -95,7 +95,7 @@ registerRecordLayout('member', [
   place('referrals', 'referrals', ['chart-referrals'], { 'chart-referrals': 'bare' }, {}, CARE),
   place('visits', 'calendar', ['appointments'], { appointments: 'bare' }, {}, CARE),
   place('messages', 'chat', ['messages'], { messages: 'bare' }, {}, CARE),
-  place('health', 'heart', ['chart-health', 'outside-records', 'chart-summary'], { 'chart-health': 'bare' }, { 'outside-records': 'Records from other places', 'chart-summary': 'One-page health summary' }, HEALTH),
+  { ...place('health', 'heart', ['chart-health', 'outside-records', 'chart-summary'], { 'chart-health': 'bare' }, { 'outside-records': 'Records from other places', 'chart-summary': 'One-page health summary' }, HEALTH), leads: true },
   place('medicines', 'pill', ['med-record'], { 'med-record': 'bare' }, {}, HEALTH),
   place('orders', 'flask', ['orders'], { orders: 'bare' }, {}, HEALTH),
   place('coverage', 'shield', ['eligibility'], { eligibility: 'bare' }, {}, MONEY),

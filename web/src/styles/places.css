@@ -82,17 +82,65 @@
 }
 @media print { .plc-side, .plc-line, .plc-do { display: none; } .plc { display: block; } }
 
-/* A record with a first line of its own (a person): its places are one white panel, the person with the place that is open the other, and both end at the same height. */
-.plc.is-one { align-items: stretch; gap: var(--ss-16); }
-.plc-panel, .plc-page { min-width: 0; box-sizing: border-box; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-.plc-panel { padding: var(--ss-12); }
+/* A record with a first line of its own (a person): on the gray ground, who it is and the places at the left, the open place as white cards beside them, and what must not be missed over both. */
+.plc.is-one { grid-template-columns: var(--ss-cols-member); align-items: stretch; gap: var(--ss-16) var(--ss-24); }
+.plc.is-one > .plc-warn { grid-column: 1 / -1; }
+.plc-panel, .plc-page { min-width: 0; box-sizing: border-box; }
+.plc-panel { display: flex; flex-direction: column; gap: var(--ss-12); }
+.plc-panel .plc-side { flex: none; }
 .plc-panel .plc-list { gap: var(--ss-8); }
-/* All eighteen places are in view on an ordinary laptop. */
-@media (max-height: 900px) { .plc-panel .plc-list { gap: var(--ss-4); } .plc-panel .plc-list ul { gap: 0; } .plc-panel .plc-list a { min-height: 28px; padding-block: 0; } .plc-panel .plc-list h3 { padding-bottom: 0; } }
-.plc-page { display: grid; grid-template-columns: var(--ss-cols-one); align-content: start; gap: var(--ss-24); padding: var(--ss-24) var(--ss-32) var(--ss-32); }
+.plc.is-one .plc-list a { min-height: var(--ss-32); padding-block: var(--ss-2); border-radius: var(--ss-radius); font-weight: var(--ss-weight-medium); }
+.plc.is-one .plc-list a:hover { background: var(--ss-selected); }
+.plc.is-one .plc-list a[aria-current] { background: var(--ss-coral-soft); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
+.plc.is-one .plc-list a[aria-current] > .ss-icon { color: var(--ss-coral); }
+.plc.is-one .plc-list h3 { font-size: var(--ss-text-tag); }
+.plc-page { display: grid; grid-template-columns: var(--ss-cols-one); align-content: start; gap: var(--ss-16); }
 .plc-warn { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); }
 .plc-warn:empty, .plc-warn > :empty { display: none; }
-.plc.is-one .plc-head h2 { font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); }
+.plc.is-one .plc-head h2 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
+.plc-title { display: inline-flex; align-items: center; gap: var(--ss-8); padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; cursor: pointer; }
+.plc-title > span { display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
+
+/* Who this is, at the left of every place: face, name, born, the allergies, and the ways to reach them. */
+.mc { display: grid; gap: var(--ss-12); padding: var(--ss-20) var(--ss-16) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
+.mc-who { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
+.mc .ss-face.is-head, .mc .mb-photo img { width: var(--ss-48); height: var(--ss-48); }
+.mc-name { min-width: 0; }
+.mc-name h1 { margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-title); letter-spacing: var(--ss-tight-title, -0.02em); overflow-wrap: anywhere; }
+.mc-name h1 button { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; cursor: pointer; }
+.mc-name h1 button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mc-name p { margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mc-allergy { display: flex; align-items: center; gap: var(--ss-8); min-width: 0; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.mc-allergy > .ss-icon { flex: none; }
+.mc-allergy.is-bad { color: var(--ss-bad); }
+.mc-allergy.is-warn { color: var(--ss-warn); }
+.mc-says { display: grid; justify-items: start; gap: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mc-do { display: flex; align-items: center; gap: var(--ss-8); }
+/* On a computer the only button that stands alone in the row keeps its width. */
+.mc .mc-do > .mc-add { flex: none; margin-inline-start: auto; }
+
+/* What must not be missed (ui/Alarm.tsx): one bar with a red edge. */
+.al { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); padding: var(--ss-12) var(--ss-20); border: var(--ss-2) solid var(--ss-bad); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); }
+.al-sign { display: grid; flex: none; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: var(--ss-radius-pill); background: var(--ss-bad-fill); color: var(--ss-white); }
+.al-words { flex: 1 1 var(--ss-card); min-width: 0; }
+.al-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-4) var(--ss-12); color: var(--ant-color-text-secondary); }
+.al-title h2 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); line-height: var(--ss-24); font-weight: var(--ss-weight-strong); }
+.al-title h2 a { color: inherit; }
+.al-said { margin: 0; color: var(--ss-ink); font-weight: var(--ss-weight-medium); overflow-wrap: anywhere; white-space: pre-line; }
+.al-said button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.al-said .is-late, .al-who .is-late { color: var(--ss-bad); }
+.al-who { margin: 0; color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.al-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
+.al-do:empty { display: none; }
+
+/* The notes of the team that are no alert: a card with a pin. */
+.mb-stickies { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
+.mb-sticky { display: flex; align-items: flex-start; gap: var(--ss-12); padding: var(--ss-20); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); color: var(--ss-ink); box-shadow: var(--ss-shadow-lift); }
+.mb-sticky > .ss-icon { flex: none; }
+.mb-sticky-text { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.mb-sticky-text small { display: block; margin-top: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mb-sticky-edit { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; white-space: pre-line; cursor: pointer; }
+.mb-sticky-edit:hover { text-decoration: underline; }
 /* The one other view of a place, such as its full list. */
 .plc-more { justify-self: start; display: inline-flex; align-items: center; height: var(--ss-32); padding: 0 var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
 .plc-more:hover { background: var(--ss-selected); color: var(--ss-ink); text-decoration: none; }
@@ -111,25 +159,31 @@
 .is-paper .dc-paper { padding-inline: 0; border: 0; box-shadow: none; background: none; }
 .pp-do { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
 .plc-sheet .mt-act { width: 100%; margin-top: var(--ss-12); padding-inline: var(--ss-12); }
-@media (max-width: 900px) { .plc.is-one .plc-now { justify-self: start; } }
+@media (max-width: 900px) { .plc.is-one .plc-now { justify-self: start; } .plc.is-one { grid-template-columns: var(--ss-cols-one); } }
+/* A phone: the person's line on the ground, what must not be missed, then the title of the place, which opens the list of places. */
+.mc-bar { position: sticky; top: 0; z-index: var(--ss-layer-20); display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-56); margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-8) var(--ss-12); background: var(--ss-canvas); }
+.mc-back > a { display: grid; place-items: center; width: var(--ss-touch); height: var(--ss-touch); color: var(--ss-ink); }
+.mc-bar .ss-face.is-head, .mc-bar .mb-photo img { width: var(--ss-40); height: var(--ss-40); font-size: var(--ss-text-body); }
+.mc-bar .mc-name { flex: 1; }
+.mc-bar .mc-name h1 { font-size: var(--ss-text-section); line-height: var(--ss-20); }
+.mc-bar .mc-name h1 button > span { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
 @media (max-width: 600px) {
   .plc.is-one, .plc-page, .plc.is-one :is(.plc-main, .plc-parts, .plc-stack, .plc-two, .pg-columns, .pg-main, .pg-side) { gap: var(--ss-12); }
   .plc-page > .plc-main > .pp-head { margin-bottom: var(--ss-4); }
-  .is-paper .pl > .dc { padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
-  /* What to do next is a card of its own over the paper, so that nobody reads it as part of the note or plan. */
-
+  .is-paper .pl > .dc { padding: var(--ss-16) var(--ss-20); border-radius: var(--ss-radius-card); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); }
   .is-paper .pg-notice.is-bad { background: var(--ss-surface-raised); }
   .pp-head > div:first-child { flex-basis: calc(var(--ss-places) / 2); }
   .pp-head .pg-tag:not(.is-bad) { background: var(--ss-surface-raised); }
   .pp-head h2 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .plc-more { background: var(--ss-surface-raised); }
-  .plc.is-one > .plc-page { display: block; padding: 0; border-radius: 0; background: none; box-shadow: none; }
-  .plc-page > .plc-warn { margin-bottom: var(--ss-12); }
-  .plc-page > .plc-warn:not(:has(> *)) { margin: 0; }
-  .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) { min-height: 0; justify-content: space-between; }
-  .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) > h2 { position: static; width: auto; height: auto; clip-path: none; font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
-  .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:not(:empty) { width: auto; margin: 0; padding: 0; background: none; flex-wrap: wrap; }
-  .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:has(> .ant-btn-icon-only) { gap: 0; }
+  .plc.is-one > .plc-page { display: flex; flex-direction: column; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) { min-height: var(--ss-touch); flex-wrap: nowrap; justify-content: space-between; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head:not(.is-first) > h2 { position: static; width: auto; height: auto; clip-path: none; min-width: 0; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:not(:empty) { width: auto; margin: 0 0 0 auto; padding: 0; background: none; flex-wrap: wrap; justify-content: flex-end; }
+  .plc.is-one .plc-main:not(.is-alone) > .plc-head > .plc-do:has(> .ant-btn-icon-only) { gap: var(--ss-4); }
+  .al { padding: var(--ss-12) var(--ss-16); }
+  .al-words { flex-basis: calc(100% - var(--ss-face) - var(--ss-16)); }
+  .al-who { flex-basis: 100%; }
+  .al-do { width: 100%; }
 }
-/* On a phone the line about a note or a plan has the whole width, under its title and the buttons. */
-@media (max-width: 600px) { .pp-head:has(.pp-about):has(.pp-do) { display: grid; grid-template-columns: var(--ss-cols-text-end); } .pp-head:has(.pp-about):has(.pp-do) > div:first-child { display: contents; } .pp-head:has(.pp-do) .pp-about { grid-row: 2; grid-column: 1 / -1; margin-top: 0; } }
+.mc-bar .mc-allergy { white-space: nowrap; }

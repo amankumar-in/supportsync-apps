@@ -34,7 +34,7 @@ export function SummaryTab({ member }: { member: RecordRow }) {
   const visits = useQuery({ queryKey: ['cal', 'member-appointments', memberId], enabled: can('calendar_event.view'), queryFn: () => api<{ next: Record<string, unknown> | null }>(`/api/calendar/members/${memberId}/appointments`) });
   if (chart.error && !chart.data) return <Nothing title="The summary could not be loaded" action={<Button onClick={() => void chart.refetch()}>Try again</Button>}>{errorText(chart.error)}</Nothing>; if (!chart.data) return <Skeleton active paragraph={{ rows: 10 }} />;
   const c = chart.data; const v = c.vitals.latest; const flags = v ? c.vitals.readings[v.id]?.flags ?? {} : {}; const next = visits.data?.next; const word = (list: string, value: unknown) => option(list, value)?.label ?? String(value ?? '');
-  const asked = (part: string) => (c.none[part] ? `None reported, recorded by ${c.none[part].by}, ${formatDate(c.none[part].on)}` : 'Nobody has asked yet');
+  const asked = (part: string) => (c.none[part] ? `${c.none[part].answer === 'unknown' ? 'Not known' : 'None reported'}, recorded by ${c.none[part].by}, ${formatDate(c.none[part].on)}` : 'Nobody has asked yet');
   const reading = (label: string, value: unknown, flag?: 'low' | 'high'): RowItem[] => (value === null || value === undefined ? [] : [{ key: label, title: <span className="mhl-name">{label}{flag && <Status tone="warn">{flag === 'high' ? 'High' : 'Low'}</Status>}</span>, end: String(value) }]);
   return (
     <>
