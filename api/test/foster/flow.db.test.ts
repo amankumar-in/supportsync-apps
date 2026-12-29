@@ -112,7 +112,7 @@ describe.skipIf(!url)('foster care', () => {
   it('puts a visit on the calendar without a name', async () => {
     const v = await engine.createRecord(worker, 'foster_visit', { type: 'child', placement_id: placementA, start_at: '2026-10-28T18:00:00Z', worker_id: worker.user.id, place: '1 Test St' });
     await expect.poll(async () => (await get('foster_visit', v.id)).event_id).toBeTruthy();
-    const event = await get('calendar_event', String((await get('foster_visit', v.id)).event_id)); expect(event.title).toBe('Family visit'); expect(event.member_id).toBeNull();
+    const event = await get('calendar_event', String((await get('foster_visit', v.id)).event_id)); expect(event.title).toBe('Visit with a child'); expect(event.member_id).toBeNull();
     await engine.updateRecord(worker, 'foster_visit', v.id, { status: 'cancelled', missed_reason: 'ZZTEST' }); await expect.poll(async () => (await get('calendar_event', event.id)).status).toMatch(/cancel/);
   });
 
@@ -140,7 +140,7 @@ describe.skipIf(!url)('foster care', () => {
     await money.confirmRate(admin, rate.id); await step(biller, 'foster_statement', county.id, 'recalculate'); await step(admin, 'foster_statement', county.id, 'approve');
     const paid = await get('foster_statement', county.id); expect(Number(paid.total)).toBe(3000); expect(Number(paid.days)).toBe(30); expect((paid.lines as unknown[])).toHaveLength(2); expect(JSON.stringify(paid.lines)).not.toContain('Kid');
     expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeA)!.id)).days)).toBe(10); expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeB)!.id)).days)).toBe(20);
-    await step(biller, 'foster_statement', county.id, 'sent', { sent_on: '2026-12-02', how: 'Portal' }); await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-10-30', paid_amount: 3000, reference: 'T1' })).rejects.toThrow(/before 11\/01\/2026/);
+    await step(biller, 'foster_statement', county.id, 'sent', { sent_on: '2026-12-02', how: 'Portal' }); await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-10-30', paid_amount: 3000, reference: 'T1' })).rejects.toThrow(/before Nov 1, 2026/);
     await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 3000.01, reference: 'T1' })).rejects.toThrow(/Note/);
     // A short payment leaves the rest open, and a second payment closes it.
     await step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-01', paid_amount: 1000.1, reference: 'T1' });
@@ -157,6 +157,11 @@ describe.skipIf(!url)('foster care', () => {
     await work.runFosterDay(agencyId); await work.runFosterDay(agencyId);
     const keys = await db.query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and source_key like 'foster_requirement:%'`, [agencyId]); expect(keys.length).toBeGreaterThan(0); expect(new Set(keys.map((k) => k.source_key)).size).toBe(keys.length);
     const report = await work.reports(boss, '2026-10-01', '2026-10-31'); expect(report.log.map((l) => l.event)).toEqual(['Approved', 'Approved']); expect(report.log_due).toBe('2026-11-10'); expect(report.capacity).toMatchObject({ homes: 2, capacity: 4, placed: 1 });
+    // Over the turn of the year December's log is due in January, and once it is done it is not asked for again.
+    expect(await work.reports(boss, '2026-12-01', '2026-12-31')).toMatchObject({ log_month: '2026-12-01', log_due: '2027-01-10' });
+    const december = async () => db.query<{ id: string; status: string }>(`select id, status from o_task where agency_id = $1 and source_key = 'foster_log:2026-12-01:send'`, [agencyId]);
+    await engine.updateRecord(admin, 'task', (await december())[0]!.id, { status: 'done' }, { system: true }); await work.runFosterDay(agencyId); expect(await december()).toHaveLength(1);
+    expect((await work.reports(boss, '2026-12-01', '2026-12-31')).log_sent).toBeTruthy();
     expect((await work.dueList(boss)).some((i) => /first aid/.test(i.what))).toBe(true); expect(await work.dueList(other)).toEqual([]);
     await expect(work.licensingFile(worker, homeA, '2026-10-01', '2026-12-31', 'x')).rejects.toThrow(/supervisor/);
     const file = await work.licensingFile(boss, homeA, '2026-10-01', '2026-12-31', 'ZZTEST review'); const { inflateRawSync } = await import('node:zlib');
