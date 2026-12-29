@@ -14,7 +14,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, ApiError, isMissing } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
-import { count, fromNow, initials, agencyToday, formatDate, formatPhone } from '../../lib/format';
+import { count, fromNow, initials, agencyToday, formatDate, formatPhone, dueWords } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { usePickLabel } from '../clinical/shared';
 import { listRecords, useRecord } from '../../lib/records';
@@ -262,6 +262,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   const forward = asking && !item && !fromWorkflow && !done ? null : place ? <>{tickMoves ? null : tick}<Button type="primary" autoFocus={Boolean(inRun)} onClick={() => go(place)}>{itemName}</Button></> : tick;
   const extra = t ? <Space>{others}{forward}</Space> : null;
   const late = t?.due_date && !done && t.status !== 'cancelled' ? dayjs(agencyToday()).diff(dayjs(String(t.due_date).slice(0, 10)), 'day') : 0;
+  // Today and tomorrow are said so (the agency's day); finished work keeps its plain date.
+  const due = dueWords(done || t?.status === 'cancelled' ? null : t?.due_date ? String(t.due_date).slice(0, 10) : null, agencyToday()); const dueSay = due.words;
   const statusName = t ? (t.status_detail ? setup.data?.statuses.find((x) => x.key === t.status_detail)?.label : null) ?? picklist('task_status')?.options.find((o) => o.value === t.status)?.label : null;
   const pressing = t?.priority && t.priority !== 'normal' ? picklist('priority')?.options.find((o) => o.value === t.priority)?.label : null;
   const content = <>
@@ -270,8 +272,9 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           {inRun && <div className="tk-run is-inside"><span className="tk-run-at">{run.at + 1} of {run.ids.length}</span><span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button><Button type="text" onClick={() => { stop(); onClose(); }}>End</Button></span></div>}
           <section className="tk-part is-first">
           <Input.TextArea variant="borderless" className="tk-detail-title" value={subject.replace(/(?<=[A-Z])-(?=\d)/g, '\u2011')} onChange={(e) => setSubject(e.target.value.replace(/\u2011/g, '-'))} onBlur={() => subject.trim() && subject !== t.subject && void save({ subject: subject.trim() })} autoSize maxLength={255} aria-label="Task title" disabled={!editable} />
-          {drawn && (late > 0 || t.due_date) && <p className="tk-says">{late > 0 ? <span className="is-late">Late since {dayjs(String(t.due_date).slice(0, 10)).format('MMM D')}</span> : <span>Due {dayjs(t.due_date!).format('ddd, MMM D')}</span>}{t.recurrence && <span>{describeRepeat(t.recurrence)}</span>}</p>}
-          {!drawn && <p className="tk-says">{late > 0 && <span className="is-late">{count(late, 'day')} late</span>}{t.due_date && <span>Due {dayjs(t.due_date).format('ddd, MMM D')}</span>}{pressing && <span>{pressing} priority</span>}{t.source && sourceLabel(t.source) ? <span>{sourceLabel(t.source)}</span> : null}{t.recurrence && <span>{describeRepeat(t.recurrence)}</span>}</p>}
+          {/* On a member's page the due day stands once, at "Due date" below. */}
+          {drawn && t.recurrence && <p className="tk-says"><span>{describeRepeat(t.recurrence)}</span></p>}
+          {!drawn && <p className="tk-says">{late > 0 ? <span className="is-late">{count(late, 'day')} late, due {dayjs(String(t.due_date).slice(0, 10)).format('MMM D')}</span> : t.due_date && <span>Due {dueSay === 'Today' || dueSay === 'Tomorrow' ? dueSay.toLowerCase() : dayjs(t.due_date).format('ddd, MMM D')}</span>}{pressing && <span>{pressing} priority</span>}{t.source && sourceLabel(t.source) ? <span>{sourceLabel(t.source)}</span> : null}{t.recurrence && <span>{describeRepeat(t.recurrence)}</span>}</p>}
           <Notice of={[
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open task</Button> },
             !done && t.status !== 'cancelled' && /^(episode:[0-9a-f-]{36}:(death|left)|member:[0-9a-f-]{36}:left)$/.test(t.source_key ?? '') && can('task.edit') ? { tone: 'warn' as const, title: 'Visits and tasks may still be open', action: <Button size="small" onClick={() => void cancelLeft(t.id)}>Cancel visits and tasks</Button> } : null,
@@ -288,7 +291,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           {(drawn || !phone || !t.member_id || !can('member.view')) && needed}
           {drawn && <dl className="mt-facts">
             <div><dt>Assigned to</dt><dd><Select variant="borderless" popupMatchSelectWidth={false} labelRender={({ value }) => <PersonInRow name={personName(String(value))} />} showSearch={searchBox(people.length)} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={can('task.assign') ? people : people.filter((o) => o.value === meta.user.id || o.value === t.assignee_id)} disabled={!editable} aria-label="Assigned to" /></dd></div>
-            <div><dt>Due date</dt><dd><DatePicker variant="borderless" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" /></dd></div>
+            <div><dt>Due date</dt><dd className={due.look || undefined}><DatePicker variant="borderless" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={[due.look === 'is-late' ? '[Late since] MMM D' : dueSay === 'Today' || dueSay === 'Tomorrow' ? `[${dueSay},] MMM D` : 'MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" /></dd></div>
           </dl>}
           {/* One story of the task: the steps a person can tell apart, and on asking every change field by field. */}
           {drawn && Boolean(history.data?.entries.length) && <section className="mt-happened"><h3>What happened</h3><ul>{[...history.data!.entries].reverse().filter((h) => everyChange || h.action !== 'update' || h.summary).map((h, i, shown) => (
@@ -411,7 +414,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
               </div>
             </Fold>}
           </Folds>
-          <section className="tk-part">
+          <section className="tk-part tk-talk">
             <Typography.Title level={5}>Comments {comments.length > 0 && <Typography.Text type="secondary">{comments.length}</Typography.Text>}</Typography.Title>
               <div className="l-grid l-g10">
                 {versions && <Versions id={versions} noun="comment" onClose={() => setVersions(null)} />}

@@ -17,7 +17,7 @@
 .rm-far > b { font-weight: var(--ss-weight-strong); }
 .rm-far > b.is-warn { color: var(--ss-warn); }
 .rm-far > b.is-bad { color: var(--ss-bad); }
-.rm-far small > .rm-late { color: var(--ss-warn); font-weight: var(--ss-weight-medium); }
+.rm-far small.rm-late { color: var(--ss-warn); font-weight: var(--ss-weight-medium); }
 .rm .rm-steps { display: grid; grid-template-columns: var(--ss-cols-four); gap: var(--ss-8); margin: 0 0 var(--ss-12); padding: 0; list-style: none; }
 .rm-steps li::before { display: block; height: var(--ss-4); margin-bottom: var(--ss-8); border-radius: var(--ss-radius-pill); background: var(--ss-line); content: ''; }
 .rm-steps li { min-width: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: nowrap; }

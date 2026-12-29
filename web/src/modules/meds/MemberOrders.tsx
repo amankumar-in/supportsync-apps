@@ -63,7 +63,7 @@ export function MemberOrders({ member }: { member: RecordRow }) {
         {creates && !nothing && <Button type="primary" icon={<Icon name="plus" />} onClick={openAdd}>{phone ? 'Order' : 'New order'}</Button>}
         <MoreActions label="More for orders and results" items={[...(can('lab_result.create') ? [{ key: 'out', label: 'Add outside result', onClick: openOutside }] : []), { key: 'all', label: <Link to="/orders">Orders of all members</Link> }]} />
       </PlaceActions>
-      {under.map((r) => <Under key={r.id} row={r} />)}
+      {under.map((r) => <Under key={r.id} row={r} twice={Boolean(r.summary) && under.some((o) => o.id !== r.id && o.summary === r.summary)} />)}
       {nothing && <Panel><Nothing sign="flask" title="No orders or results yet" action={creates && <Button type="primary" icon={<Icon name="plus" />} onClick={openAdd}>New order</Button>}>Lab tests, scans, equipment and services, and what comes back, show here.</Nothing></Panel>}
       {chart.error && !chart.data && <Panel title="Results"><Nothing title="The results could not be loaded" action={<Button onClick={() => void chart.refetch()}>Try again</Button>}>{errorText(chart.error)}</Nothing></Panel>}
       {table && <Latest group={table} all={results} onTrend={setTrend} onEdit={setEdit} />}
@@ -96,7 +96,7 @@ const MAIN_OF = (d: OrderDetail): { key: string; label: string; step?: OpenStep 
   return waits ? { key: 'result', label: 'Enter result' } : null;
 };
 
-function Under({ row }: { row: OrderRow }) {
+function Under({ row, twice }: { row: OrderRow; twice: boolean }) {
   const { can, personName } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const changed = useHealthChanged(); const file = useFile(); const phone = useSize() === 'phone'; const today = agencyToday();
   const q = useQuery({ queryKey: ['orders', 'one', row.id], queryFn: () => api<OrderDetail>(`/api/orders/${row.id}`) }); const d = q.data;
   const [dialog, setDialog] = useState<Dialog | null>(null); const [open, setOpen] = useState<'result' | 'review' | null>(null);
@@ -116,9 +116,11 @@ function Under({ row }: { row: OrderRow }) {
     result && resulted ? { key: 'review', title: 'Review', short: 'Review', done: false, note: '' } : null,
   ].filter((x) => x !== null);
   // A step that was passed over is left out, so that nothing before a finished one looks still to do.
-  const lastDone = way.reduce((n, s, i) => (s.done ? i : n), 0); const steps = way.filter((s, i) => s.done || i > lastDone); const at = steps.findIndex((s) => !s.done); const now = steps[at];
+  const lastDone = way.reduce((n, s, i) => (s.done ? i : n), 0); const steps = way.filter((s, i) => s.done || i > lastDone); const at = steps.findIndex((s) => !s.done);
+  // What the order waits for before it is on its way; a day for the result is promised only once it is signed and sent.
+  const waiting = row.tab === 'closed' || resulted ? '' : r.ordered_by && !r.signed_at ? `Waiting for ${String(r.ordering_name ?? 'the provider')} to sign.` : r.collect_here && !r.collected_at ? 'Waiting for the sample to be taken.' : type !== 'point_of_care' && !r.sent_on ? `Waiting to be sent to ${supplier}.` : '';
   const words = [r.ordering_name ? `Ordered by ${String(r.ordering_name)}${r.reason ? `, ${String(r.reason).replace(/\.+$/, '')}` : ''}.` : r.reason ? `${String(r.reason).replace(/\.+$/, '')}.` : '',
-    due && !resulted ? (late ? `It was due ${shortDay(due)}.` : `${result ? 'Result expected' : 'Expected'} by ${shortDay(due)}.`) : ''].filter(Boolean);
+    due && !resulted && late ? `It was due ${shortDay(due)}.` : due && !resulted && !waiting ? `${result ? 'Result expected' : 'Expected'} by ${shortDay(due)}.` : '', waiting].filter(Boolean);
   const menu = [
     { key: 'open', label: 'Open order', onClick: () => navigate(`/orders/${r.id}`) },
     ...(d?.can_result && main?.key !== 'result' ? [{ key: 'result', label: 'Enter result', onClick: () => setOpen('result') }] : []),
@@ -129,8 +131,8 @@ function Under({ row }: { row: OrderRow }) {
     <section className="pg-panel or-order" aria-label={String(r.summary ?? 'Order')}>
       <header>
         <div>
-          <h2><Link to={`/orders/${r.id}`}>{String(r.summary ?? 'Order')}</Link>{r.priority !== 'routine' && <Status tone="warn">{String(r.priority) === 'stat' ? 'STAT' : 'Urgent'}</Status>}{Boolean(r.sensitive) && <Status tone="none">Restricted</Status>}</h2>
-          {words.length > 0 && <p className={late ? 'is-late' : undefined}>{phone ? words.at(-1) : words.join(' ')}</p>}
+          <h2><Link to={`/orders/${r.id}`}>{String(r.summary ?? 'Order')}</Link>{r.priority !== 'routine' && <Status tone="warn">{String(r.priority) === 'stat' ? 'STAT' : 'Urgent'}</Status>}{twice && <Status tone="warn">Ordered twice</Status>}{Boolean(r.sensitive) && <Status tone="none">Restricted</Status>}</h2>
+          {words.length > 0 && <p className={late ? 'is-late' : undefined}>{phone ? (late && waiting ? words.slice(-2).join(' ') : words.at(-1)) : words.join(' ')}</p>}
         </div>
         {!phone && main && <Button onClick={run}>{main.label}</Button>}
         <MoreActions label={`More for ${String(r.summary ?? 'this order')}`} items={menu} />
@@ -143,7 +145,7 @@ function Under({ row }: { row: OrderRow }) {
           </li>
         ))}
       </ol>
-      {phone && now && <div className="or-now"><span><b>{now.title}</b><small>{now.note}</small></span>{main && <Button onClick={run}>{main.label}</Button>}</div>}
+      {phone && main && <div className="or-now"><Button onClick={run}>{main.label}</Button></div>}
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
       {open === 'result' && d && <ResultDrawer detail={d} onClose={() => { setOpen(null); changed(); }} />}
       {open === 'review' && d && <ReviewDrawer detail={d} onClose={() => { setOpen(null); changed(); }} />}

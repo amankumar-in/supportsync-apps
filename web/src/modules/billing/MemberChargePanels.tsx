@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate, formatMoney, wholeDates } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { listRecords, useRecord } from '../../lib/records';
+import { listRecords, useRecord, useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Ways } from '../../ui/Actions';
@@ -45,6 +45,12 @@ export function AddChargePanel({ memberId, onClose }: { memberId: string; onClos
   }, [d, form]);
   const [code, modifiers] = service ? [service.split('|')[0]!, service.split('|')[1]!.split(/[\s,]+/).filter(Boolean)] : ['', []];
   const coverage = d?.coverages.find((c) => c.id === paidBy);
+  // Two coverages with one payer would read alike, with the same authorization under both: then each says what is its own.
+  const onFile = useRecords('coverage', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 50 }, can('coverage.view')).data?.records;
+  const own = (id: string, at: number) => {
+    const r = onFile?.find((x) => x.id === id); const from = r?.effective_date ? formatDate(r.effective_date) : ''; const to = r?.end_date ? formatDate(r.end_date) : '';
+    return [`Coverage ${Number(r?.rank) || at + 1}`, from && to ? `${from} to ${to}` : from ? `from ${from}` : to ? `until ${to}` : '', Number(r?.share_of_cost) > 0 ? `share of cost ${formatMoney(Number(r!.share_of_cost))}` : ''].filter(Boolean).join(', ');
+  };
   const authFor = (payer: string) => { const fit = (d?.authorizations ?? []).filter((a) => (!a.payer_id || a.payer_id === payer) && (!a.service_code || !code || a.service_code === code)); return fit.length === 1 ? fit[0] : undefined; };
   const auth = coverage && authFor(coverage.payer_id);
   const given = d ? { member_id: memberId, service_date: day, service_code: code, modifiers, minutes: minutes ?? null, payer_id: coverage?.payer_id ?? null, coverage_id: coverage?.id ?? null, authorization_id: auth?.id ?? null, program_id: d.program_id, episode_id: d.episode_id, site_id: d.site_id, place_of_service: d.place_of_service, rendering_user_id: who ?? null } : null;
@@ -77,7 +83,10 @@ export function AddChargePanel({ memberId, onClose }: { memberId: string; onClos
         {p && !p.priced && <Form.Item name="units" label="Units" rules={[{ required: true, message: 'Units is required.' }]}><InputNumber min={0} max={999} className="ss-full" /></Form.Item>}
         <Form.Item name="rendering_user_id" label="Who did it"><UserInput /></Form.Item>
         {d && <Form.Item name="paid_by" label="Paid by"><Radio.Group className="ch-paid" options={[
-          ...d.coverages.map((c) => { const a = authFor(c.payer_id); return { value: c.id, label: words(c.payer, a ? `Authorization ${a.number}${left(a)}` : undefined) }; }),
+          ...d.coverages.map((c, at) => {
+            const a = authFor(c.payer_id); const twice = d.coverages.filter((x) => x.payer_id === c.payer_id).length > 1;
+            return { value: c.id, label: words(c.payer, [twice ? own(c.id, at) : '', a ? `Authorization ${a.number}${left(a)}` : ''].filter(Boolean).join('. ') || undefined) };
+          }),
           ...(d.member_pays ? [{ value: MEMBER, label: words('The member') }] : []), { value: NONE, label: words('Not billed', 'Kept for the record only') },
         ]} /></Form.Item>}
       </Form>

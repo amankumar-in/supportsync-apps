@@ -1,6 +1,6 @@
 // The one way to choose an open time, on public pages and for staff. Precedent: the "strips" picture the owner approved
-// (December 22, 2026): a month calendar, which is the only place a day is chosen, and beside it that day's times, one joined
-// strip for each part of the day. All times show at once. Under them, the chosen time and what to do with it.
+// (December 22, 2026): a month calendar, which is the only place a day is chosen, and beside it that day's times as
+// separate buttons of one look, in a group for each part of the day. All times show at once. Under them, the chosen time and what to do with it.
 // The layout follows the width it is given (container queries in slot-picker.css), so it fits a page, a drawer or a phone.
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -27,12 +27,11 @@ const later = (a: Day, b: Day) => (a > b ? a : b);
 /** Which part of the day a time belongs to: morning until noon, afternoon until 5 PM, then evening. */
 const partOf = (minute: number) => (minute < 720 ? 0 : minute < 1020 ? 1 : 2);
 
-export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header, lang = 'en', format = '12h', windowDays = 365, disabled, fromThisWeek, foldEvening }: {
+export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header, lang = 'en', format = '12h', windowDays = 365, disabled, foldEvening }: {
   queryKey: unknown[]; /** Open times between two days. Times outside them are fine. */ load: (from: Day, to: Day) => Promise<Slot[]>;
   tz: string; picked: Slot | null; /** Null when the person moves to another day, so a time out of sight is never used. */ onPick: (slot: Slot | null) => void;
   /** The buttons that use the chosen time, on the right under the times. */ action: ReactNode; /** What stands above the calendar, such as the page's title. */ header?: ReactNode;
   lang?: PickerLang; format?: TimeFormat; windowDays?: number; disabled?: boolean;
-  /** The calendar of this month begins with this week, not with the 1st, and runs on into next month when less than two weeks are left of it. */ fromThisWeek?: boolean;
   /** Evening times wait behind the one word, in a panel that is short of room. */ foldEvening?: boolean;
 }) {
   const [evening, setEvening] = useState(false);
@@ -41,8 +40,8 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
   const [month, setMonth] = useState<Day>(startOfMonth(start ?? now)); const [chosen, setChosen] = useState<Day | null>(start);
   const grid = useRef<HTMLDivElement>(null);
   const monthEnd = addDays(month, daysInMonth(month) - 1);
-  // The days shown: the whole month, or from this week on.
-  const today = todayIn(tz); const rolling = Boolean(fromThisWeek) && month === startOfMonth(today); const first = rolling ? startOfWeek(today, 0) : month; const end = rolling && addDays(first, 13) > monthEnd ? addDays(first, 13) : monthEnd;
+  // The days shown: a whole month, but this month begins with this week (past weeks are not shown) and runs on into the next when less than two weeks are left of it.
+  const today = todayIn(tz); const rolling = month === startOfMonth(today); const first = rolling ? startOfWeek(today, 0) : month; const end = rolling && addDays(first, 13) > monthEnd ? addDays(first, 13) : monthEnd;
   // A day either side, because the visitor's day can start before or end after the agency's.
   const q = useQuery({ queryKey: [...queryKey, month], queryFn: () => load(addDays(later(first, now), -1), addDays(end, 1)), retry: false });
   const byDay = useMemo(() => { const m = new Map<Day, Slot[]>(); for (const s of q.data ?? []) { const d = dayOf(s.start, tz); if (d >= now && d >= first && d <= end && d <= last) m.set(d, [...(m.get(d) ?? []), s]); } return m; }, [q.data, tz, now, first, end, last]);

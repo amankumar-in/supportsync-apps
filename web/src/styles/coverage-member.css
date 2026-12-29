@@ -58,3 +58,5 @@
   .cv-months ul .ss-icon { grid-column: 2; grid-row: 1 / span 3; }
 }
 .cv-place .cv-unsure .cd-now { background: var(--ss-warn-bg); }
+/* What a decision is about is read in full before it is made: never cut off. */
+.cv-place .cd-now .cd-now-words > div { display: block; }

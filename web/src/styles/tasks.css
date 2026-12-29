@@ -506,3 +506,5 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
 }
 /* In a member's tasks the name of the person stands in the line, so on a phone the face would only say it again under the row. */
 @media (max-width: 600px) { .mc-list .tk-row > .tk-face { display: none; } }
+/* The parts of an open task (What happened, Details, Files, Comments) have one heading size. */
+:root:root:root:root:root:root .tk-paper .tk-detail :is(.tk-part > h5.ant-typography, .mt-happened > h3, .pg-fold > button > b) { font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }

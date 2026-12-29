@@ -25,20 +25,21 @@ const FIRST = ['lab', 'imaging', 'equipment'];
 const RESULT = ['lab', 'imaging', 'point_of_care'];
 
 /** The tests or items, ticked in a list that is searched, with what is known about each: its last value, or that it is already ordered. A name that is in no list can be added. */
-function Tests({ value = [], onChange, names, note }: { value?: string[]; onChange?: (v: string[]) => void; names: string[]; note: (name: string) => string }) {
+function Tests({ value = [], onChange, names, note, ordered }: { value?: string[]; onChange?: (v: string[]) => void; names: string[]; note: (name: string) => string; ordered: string[] }) {
   const [find, setFind] = useState(''); const typed = find.trim(); const all = [...new Set([...names, ...value])];
-  const found = typed ? all.filter((n) => n.toLowerCase().includes(typed.toLowerCase())) : [...value, ...all.filter((n) => !value.includes(n)).slice(0, Math.max(0, 6 - value.length))];
+  const found = typed ? all.filter((n) => n.toLowerCase().includes(typed.toLowerCase())) : [...value, ...all.filter((n) => !value.includes(n) && !ordered.includes(n)).slice(0, Math.max(0, 6 - value.length)), ...all.filter((n) => !value.includes(n) && ordered.includes(n))];
+  // What is already ordered stands apart, under its own words, after what is not.
+  const shown = names.filter((n) => found.includes(n)).concat(found.filter((n) => !names.includes(n))); const fresh = shown.filter((n) => !ordered.includes(n)); const taken = shown.filter((n) => ordered.includes(n)); const again = value.filter((n) => ordered.includes(n));
+  const tick = (name: string) => <li key={name}><Checkbox checked={value.includes(name)} onChange={(e) => set(name, e.target.checked)}><span>{name}</span>{note(name) && <small>{note(name)}</small>}</Checkbox></li>;
   const set = (name: string, on: boolean) => onChange?.(on ? [...value, name] : value.filter((n) => n !== name));
   const own = typed && !all.some((n) => n.toLowerCase() === typed.toLowerCase());
   const add = () => { if (!own) return; set(typed, true); setFind(''); };
   return (
     <div className="or-tests">
       <Input prefix={<Icon name="search" size={16} />} allowClear placeholder="Search, or type a name" aria-label="Search tests" value={find} onChange={(e) => setFind(e.target.value)} onPressEnter={(e) => { e.preventDefault(); add(); }} />
-      <ul>
-        {(typed ? found : names.filter((n) => found.includes(n)).concat(found.filter((n) => !names.includes(n)))).map((name) => (
-          <li key={name}><Checkbox checked={value.includes(name)} onChange={(e) => set(name, e.target.checked)}><span>{name}</span>{note(name) && <small>{note(name)}</small>}</Checkbox></li>
-        ))}
-      </ul>
+      {fresh.length > 0 && <ul>{fresh.map(tick)}</ul>}
+      {taken.length > 0 && <div className="or-taken"><b>Already ordered</b><ul>{taken.map(tick)}</ul></div>}
+      {again.length > 0 && <p className="or-again" role="status">{again.join(', ')} {again.length === 1 ? 'is' : 'are'} already ordered. To order again, you will be asked for a reason.</p>}
       {own && <Button className="sec-add" icon={<Icon name="plus" />} onClick={add}>Add “{typed}”</Button>}
     </div>
   );
@@ -53,8 +54,10 @@ export function NewOrder({ memberId, start = {}, open, past, results, onClose, o
   const offered = [...new Set([...had.map((i) => i.name), ...catalog.map((i) => i.name)])];
   const itemOf = (name: string): Item & Partial<Orderable> => catalog.find((c) => c.name === name) ?? had.find((i) => i.name === name) ?? { name };
   const known = names.map(itemOf) as Array<Partial<Orderable> & Item>; const questions = [...new Set(known.flatMap((k) => (k.questions ?? '').split('\n').map((x) => x.trim()).filter(Boolean)))];
+  const onWay = open.filter((o) => !['final', 'corrected'].includes(String(o.status))); const itemsOf = (o: OrderRow) => (o.items as Item[] | null) ?? [];
+  const ordered = onWay.flatMap((o) => itemsOf(o).map((i) => i.name));
   const noteOf = (name: string) => {
-    const on = open.find((o) => ((o.items as Item[] | null) ?? []).some((i) => i.name === name)); if (on) return on.due_on ? `Already ordered, expected ${shortDay(on.due_on)}` : `Already ordered ${shortDay(on.ordered_on)}`;
+    const on = onWay.find((o) => itemsOf(o).some((i) => i.name === name)); if (on) return on.status === 'unsigned' ? `Ordered ${shortDay(on.ordered_on)}, not signed yet` : on.due_on ? `Ordered ${shortDay(on.ordered_on)}, expected ${shortDay(on.due_on)}` : `Ordered ${shortDay(on.ordered_on)}`;
     const last = results.filter((r) => r.test_name === name).map((r) => ({ r, on: String(r.collected_on ?? r.resulted_on ?? '').slice(0, 10) })).sort((a, b) => b.on.localeCompare(a.on))[0];
     return last ? `Last ${shortDay(last.on)}, ${[last.r.value, last.r.unit].filter(Boolean).map(String).join(' ')}` : '';
   };
@@ -83,10 +86,10 @@ export function NewOrder({ memberId, start = {}, open, past, results, onClose, o
           <Notice of={[failed && { tone: 'bad', title: failed }]} />
           <Form.Item name="group"><Radio.Group className="sec-pick or-kinds" optionType="button" aria-label="Kind of order" options={[...pick(FIRST), ...(rest.length ? [{ value: 'other', label: 'Other' }] : [])]} /></Form.Item>
           <Form.Item name="type" hidden={v.group !== 'other'}><Radio.Group className="sec-pick" optionType="button" aria-label="Other kind of order" options={pick(rest)} /></Form.Item>
-          <Form.Item name="items" label={result ? 'Tests' : 'Items'} rules={[{ required: true, type: 'array', min: 1, message: result ? 'Tests is required.' : 'Items is required.' }]}><Tests key={type} names={offered} note={noteOf} /></Form.Item>
+          <Form.Item name="items" label={result ? 'Tests' : 'Items'} rules={[{ required: true, type: 'array', min: 1, message: result ? 'Tests is required.' : 'Items is required.' }]}><Tests key={type} names={offered} note={noteOf} ordered={ordered} /></Form.Item>
           {questions.map((x, i) => <Form.Item key={x} name={['answers', i]} label={x} rules={need('An answer')}><Input maxLength={500} /></Form.Item>)}
           <div className="sec-when">
-            {d.diagnoses.length > 0 && <Form.Item name="diagnosis_ids" label="For"><Select mode="multiple" optionFilterProp="label" aria-label="For" options={d.diagnoses.map((x) => ({ value: x.id, label: x.description }))} /></Form.Item>}
+            {d.diagnoses.length > 0 && <Form.Item name="diagnosis_ids" label="For which diagnosis"><Select mode="multiple" optionFilterProp="label" aria-label="For which diagnosis" placeholder="Choose" options={d.diagnoses.map((x) => ({ value: x.id, label: x.description }))} /></Form.Item>}
             <Form.Item name="due_on" label={result ? 'Result due' : 'Due'}><DateInput /></Form.Item>
           </div>
           {type !== 'point_of_care' && <Form.Item name="organization_id" label={type === 'lab' ? 'Lab' : type === 'imaging' ? 'Imaging center' : 'Supplier'}><LookupInput object="organization" onPick={setOrg} /></Form.Item>}

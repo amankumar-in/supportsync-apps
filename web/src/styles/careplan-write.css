@@ -38,6 +38,8 @@
 .cpw-rail h2:first-child { margin-top: 0; }
 .cpw-add { display: grid; justify-items: start; gap: var(--ss-4); margin-top: var(--ss-8); }
 .cpw-add .ant-btn { font-weight: var(--ss-weight-strong); } /* own: the adds under the topic list are strong so they read as the list's own actions */
+.cpw-rail .cpw-add .ant-btn { justify-content: flex-start; gap: var(--ss-12); padding-inline: var(--ss-8); text-align: start; } /* own: the signs and words line up with the goals in this list */
+.cpw-rail .cpw-add .ant-btn-icon { display: grid; flex: none; place-items: center; width: var(--ss-24); }
 .cpw-writing { display: flex; align-items: center; gap: var(--ss-12); color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
 .iv-topics li.cpw-writing { min-height: 40px; padding-inline: var(--ss-8); }
 .iv-topics li.cpw-writing button { padding: 0; color: inherit; font-weight: inherit; }
@@ -49,6 +51,7 @@
   .cpw > .iv-main { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ss-top) - var(--ss-64)); }
   .cpw > .iv-main > .iv-foot { margin-top: auto; }
 }
+@media (min-width: 601px) { .cpw > .iv-main > .iv-foot { border-top: 1px solid var(--ss-line); background: var(--ss-surface); } }
 .cpw-card:is(.is-goal, .is-ai) > .l-flex.l-mid.l-between { display: none; }
 .cpw-write { display: grid; gap: var(--ss-24); min-width: 0; }
 .cpw-write h2, .cpw-write h3, .cpw-write h4, .cpw-write p, .cpw-write ul, .cpw-write ol { margin: 0; }
@@ -83,7 +86,7 @@ button.cpw-day { cursor: pointer; }
 .cpw-who { display: flex; flex: none; align-items: center; gap: var(--ss-8); width: 12em; min-width: 0; }
 .cpw-who .ant-select { flex: 1; min-width: 0; }
 .cpw-nobody { display: grid; flex: none; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
-.cpw-loose { padding-top: var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.cpw-write p.cpw-loose { display: flex; align-items: center; padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
 .cpw-x.ant-btn { flex: none; color: var(--ss-ink); } /* own: the cross that removes an action is ink, as drawn */
 .cpw-more.ant-btn { justify-self: start; min-height: 48px; padding-inline: var(--ss-20); font-weight: var(--ss-weight-strong); } /* own: Add step and Add action are tall targets at the start of the column */
 .cpw-step .cpw-more.ant-btn { padding-inline: var(--ss-20); } /* own: inside a step the Add action pill keeps the same side room as Add step */
@@ -271,6 +274,8 @@ button.cpw-day { cursor: pointer; }
 .cpw-day.is-none { color: var(--ant-color-text-secondary); }
 .cpw-day.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .cpw-late { margin: var(--ss-8) 0 0; }
+/* Past due stands inside the chosen date, under its day. */
+.cpw-tile-late { display: block; color: var(--ss-bad); font-size: var(--ss-text-small); }
 /* Locked: words to read, without the frames of fields. */
 .cpw-read { font-size: var(--ss-text-section); color: var(--ss-ink); }
 :root:root:root:root .cpw.is-locked .cpw-write textarea.ant-input:disabled { padding-inline: 0; border-color: transparent; background: none; box-shadow: none; cursor: default; resize: none; } /* own: a locked plan reads as text: no frame, ground or handle around the words */
@@ -283,10 +288,10 @@ button.cpw-day { cursor: pointer; }
   .cpw-step .cpw-action { padding-inline-start: 0; }
   :root:root:root .cpw-step .cpw-who .ant-select { padding-inline-start: 0; } /* own: on a phone who does an action starts on the same edge as the action */
   /* The goal stays whole under the head while its steps scroll, so that no half of it shows there. */
-  .cpw-write > h2.cpw-goal { position: sticky; top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); z-index: var(--ss-layer-5); margin-block: calc(-1 * var(--ss-8)); padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
+  .cpw-write:not(:has(.cpw-loose)) > h2.cpw-goal { position: sticky; top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); z-index: var(--ss-layer-5); margin-block: calc(-1 * var(--ss-8)); padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
   /* Nothing of a card shows between the progress line and the goal. */
-  .cpw-write > h2.cpw-goal::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--ss-16); background: var(--ss-surface); }
-  .cpw:has(.cpw-write > h2.cpw-goal) .cpw-top::before { content: none; }
+  .cpw-write:not(:has(.cpw-loose)) > h2.cpw-goal::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--ss-16); background: var(--ss-surface); }
+  .cpw:not(:has(.cpw-loose)):has(.cpw-write > h2.cpw-goal) .cpw-top::before { content: none; }
   /* The sign, then title, words and button on one edge. */
   .cpw-check { display: grid; grid-template-columns: var(--ss-cols-sign-fill); align-items: start; }
   .cpw-check > .ant-btn { grid-column: 2; justify-self: start; margin-inline-start: 0; }
@@ -375,21 +380,10 @@ button.cpw-day { cursor: pointer; }
 :root:root:root:root .cpw.is-locked .cpw-foot .ant-btn-text { background: var(--ss-surface-sunken); } /* own: on a locked plan Back stays a gray pill */
 /* Add step is a button with an edge, so that it is not taken for Add action. */
 :root:root:root:root .cpw-write .cpw-addstep.ant-btn { justify-self: start; min-height: var(--ss-touch); margin-top: var(--ss-8); padding-inline: var(--ss-20); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-strong); } /* own: Add step in the writing column is a white outlined pill at the start of the line */
-/* The heading of the actions that name no step stays in sight while they scroll. */
-.cpw-step:has(> .cpw-loose) { overflow: visible; }
-.cpw-step > .cpw-loose { position: sticky; top: var(--ss-top); z-index: var(--ss-layer-5); margin: 0; padding-block: var(--ss-12) var(--ss-8); border-bottom: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel) var(--ss-radius-panel) 0 0; background: var(--ss-surface-raised); box-shadow: var(--ss-shadow-lift); } /* own: a clear edge where the actions scroll under it */
-@media (max-width: 600px) {
-  /* On a phone it is a flush row under the head, in the size of a section title, with a thin line under it. */
-  .cpw-step:has(> .cpw-loose) { border-top-left-radius: 0; border-top-right-radius: 0; }
-  .cpw-step > .cpw-loose { top: calc(var(--ss-notices, 0px) + var(--ss-touch) + var(--ss-32)); margin-inline: calc(-1 * var(--ss-16)); padding: var(--ss-12) var(--ss-16); border-radius: 0; box-shadow: none; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
-  /* The goal scrolls on here: two things that stay would cover each other. */
-  .cpw-write:has(.cpw-loose) > h2.cpw-goal { position: static; }
-  .cpw-action .cpw-menu.cpw-x { visibility: visible; }
-}
+@media (max-width: 600px) { .cpw-action .cpw-menu.cpw-x { visibility: visible; } }
 .cpw-stepmenu { max-width: 20em; }
 .cpw-stepmenu li { white-space: normal; }
 @media (max-width: 600px) {
-  .cpw-write:has(.cpw-loose) > h2.cpw-goal::before { content: none; }
   /* The row’s menu takes a full target, so that who does it stands on the line under the words. */
   .cpw-action .cpw-menu.cpw-x { width: var(--ss-touch); }
 }

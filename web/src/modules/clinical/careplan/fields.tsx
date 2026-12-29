@@ -41,9 +41,9 @@ export function Spans({ value: given, disabled, onChange }: { value: string | nu
   return <>
     <Radio.Group aria-label="Due date" className="cpw-spans" value={other ? 0 : picked} onChange={(e) => { const m = Number(e.target.value); setOther(m === 0); if (m) onChange(day(m)); }}>
       {SPANS.map(([m, w]) => <Radio key={m} value={m}>{w}</Radio>)}
-      <Radio value={0} onClick={() => setOther(true)}>{picked === 0 && !other ? near(value!, today) : 'Another date'}</Radio>
+      <Radio value={0} onClick={() => setOther(true)}>{picked === 0 && !other ? <>{near(value!, today)}{late && <span className="cpw-tile-late">Past due</span>}</> : 'Another date'}</Radio>
     </Radio.Group>
     {other && <DateInput value={value ?? undefined} onChange={(v) => { onChange((v as string | null) ?? null); setOther(false); }} />}
-    {late}
+    {other && late}
   </>;
 }

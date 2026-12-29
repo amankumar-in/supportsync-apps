@@ -9,7 +9,7 @@ import type { MemberCard } from '../cards/data';
 import { Term } from '../help/PlaceHelp';
 import { FactList } from '../members/Reach';
 import { CodeWords } from './CodeWords';
-import { coverageName, paysWords } from './shared';
+import { coverageName, paysWords, resultIsActive } from './shared';
 import type { CoverageRow } from './types';
 
 const none = (v: unknown) => v === null || v === undefined || v === '';
@@ -20,7 +20,7 @@ export function CoverageFigures({ c, open }: { c: CoverageRow; open: (id: string
     ['Status', checked || 'Not checked', c.last_verified_on || c.last_check_id ? <>{c.last_verified_on && `Checked ${formatDate(c.last_verified_on)}`}{c.last_check_id && <> <button type="button" className="mm-link" onClick={() => open(c.last_check_id!)}>Read the answer</button></>}</> : undefined, wrong ? 'is-late' : undefined],
     ['Member ID', c.member_number_text || <span className="mp-none">Not on file</span>, c.group_number ? `Group ${c.group_number}` : undefined],
     ['Since', formatDate(c.effective_date) || <span className="mp-none">Not stated</span>, c.end_date ? `Until ${formatDate(c.end_date)}` : undefined],
-    ['Order', paysWords(c.rank)],
+    !(checked && !resultIsActive(checked)) && ['Order', paysWords(c.rank)],
     !none(c.share_of_cost) && ['Share of cost', Number(c.share_of_cost) === 0 ? 'None' : `${formatMoney(c.share_of_cost)} a month`],
     (c.no_copay === true || !none(c.copay)) && ['Copay', c.no_copay ? 'None' : `${formatMoney(c.copay)} a visit`],
   ]} />{c.imported_unverified && <p className="mm-line">Imported, not verified. It came from another system: check it before you bill.</p>}</>;

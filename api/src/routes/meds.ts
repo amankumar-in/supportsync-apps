@@ -156,7 +156,10 @@ export async function medRoutes(app: FastifyInstance) {
   app.post('/api/orders', async (request) => {
     const ctx = await requireMember(request); const item = z.object({ item_id: uuid.nullish(), name: words(200), code: maybe(40), loinc_code: maybe(20), unit: maybe(40), reference_range: maybe(80), specimen: maybe(160) });
     const b = z.object({ member_id: uuid, episode_id: uuid.nullish(), type: z.enum(['lab', 'imaging', 'equipment', 'point_of_care', 'service']), priority: z.enum(['routine', 'urgent', 'stat']).default('routine'), items: z.array(item).max(50), diagnosis_ids: z.array(uuid).max(12).default([]), reason: maybe(500), fasting: z.boolean().default(false), instructions: maybe(), answers: z.array(z.object({ question: z.string().max(500), answer: z.string().max(1000) })).max(50).default([]), organization_id: uuid.nullish(), performer_name: maybe(160), ordered_by: words(80).nullish(), ordering_name: maybe(160), ordered_on: day, responsible_id: words(80), due_on: day.nullish(), collect_here: z.boolean().default(false), repeat_every: z.number().int().min(1).max(52).nullish(), repeat_unit: z.enum(['week', 'month']).nullish(), repeat_until: day.nullish(), document_id: uuid.nullish(), monitoring_id: uuid.nullish(), sensitive: z.boolean().default(false), notes: maybe(2000) }).parse(request.body);
-    return { record: await orders.createOrder(ctx, b) };
+    // A test that is still on its way is asked about before it is ordered again (platform/on-file.ts).
+    const asked = await orders.askAboutOpenOrder(ctx, b.member_id, b.items.map((i) => i.name));
+    const record = await orders.createOrder(ctx, b); await asked?.after?.(record);
+    return { record };
   });
   app.get('/api/orders/:id', async (request) => {
     const ctx = await requireMember(request); const r = await getRecord(ctx, orders.ORDER, id(request), { audit: true }); const A = ctx.agency.id; const s = await medSettings(A);

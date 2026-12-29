@@ -19,21 +19,14 @@
 .sp .sp-fold { display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-control-touch); margin-top: var(--ss-8); padding: 0; border: 0; background: none; font: inherit; font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); cursor: pointer; }
 .sp-label { display: block; margin-bottom: var(--ss-8); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
 
-/* A strip is one joined shape: the gap shows the page as thin dividers, and only its own outer corners are round. */
-.sp-strip { --r: var(--ss-radius-panel); display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-1); }
-.sp .sp-time { position: relative; height: var(--ss-48); background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); white-space: nowrap; transition: background-color var(--ss-motion-quick); }
+/* The times of one part of the day: separate buttons of one look, so that one alone reads like the others and a short last row leaves no notch. */
+.sp-strip { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-8); }
+.sp .sp-time { position: relative; height: var(--ss-48); border-radius: var(--ss-radius); background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); white-space: nowrap; transition: background-color var(--ss-motion-quick); }
 .sp .sp-time small { margin-inline-start: var(--ss-2); font-size: var(--ss-text-tag); font-weight: var(--ss-weight-medium); }
 .sp .sp-time[aria-pressed='true'] { background: var(--ant-color-primary); color: var(--ant-color-text-light-solid); }
 .sp .sp-time:disabled { opacity: 0.6; cursor: default; }
 @media (hover: hover) { .sp :is(.sp-day, .sp-time):hover:not(:disabled, [aria-pressed='true']) { background: var(--ant-color-primary-bg-hover); } }
 .sp .sp-day:focus-visible, .sp .sp-time:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; z-index: var(--ss-layer-1); }
-.sp-time:first-child { border-start-start-radius: var(--r); }
-.sp-time:last-child { border-end-end-radius: var(--r); }
-@container slot-picker (max-width: 599.98px) {
-  .sp-time:nth-child(3), .sp-time:last-child:nth-child(-n + 3) { border-start-end-radius: var(--r); }
-  .sp-time:nth-child(3n + 1):nth-last-child(-n + 3) { border-end-start-radius: var(--r); }
-  .sp-time:nth-child(3n):nth-last-child(-n + 3) { border-end-end-radius: var(--r); }
-}
 
 .sp-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12) var(--ss-16); margin-top: var(--ss-24); padding: var(--ss-16) 0; border-top: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-container); }
 /* Narrow: once a time is chosen, the button stays in reach at the bottom of the screen. */
@@ -44,9 +37,6 @@
 
 @container slot-picker (min-width: 600px) { /* own: follows the width the picker is given, not the window */
   .sp-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); } /* own: six times of a morning side by side, as the approved design has them */
-  .sp-time:nth-child(6), .sp-time:last-child:nth-child(-n + 6) { border-start-end-radius: var(--r); }
-  .sp-time:nth-child(6n + 1):nth-last-child(-n + 6) { border-end-start-radius: var(--r); }
-  .sp-time:nth-child(6n):nth-last-child(-n + 6) { border-end-end-radius: var(--r); }
 }
 @container slot-picker (min-width: 760px) { /* own: follows the width the picker is given, not the window */
   .sp-layout { grid-template-columns: var(--ss-cols-list-detail); gap: var(--ss-40); }

@@ -113,7 +113,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - A text field that offers a list the agency keeps and stores the words themselves says `wordsFrom: '<list>'` (a member’s best time): words typed or imported earlier stay. The list is named in `LIST_PLACES`.
 - A drop-down that lists people or records searches as you type. With one possible answer, it is filled in.
 - Choosing an open time is always `platform/SlotPicker` (the owner's approved design): a month calendar, the only place a day is
-  chosen, and that day's times in joined strips under Morning, Afternoon and Evening. Give it `load(from, to)`, `picked`, `onPick` and the
+  chosen, and that day's times as separate buttons of one look under Morning, Afternoon and Evening; the month shown begins with this week. Give it `load(from, to)`, `picked`, `onPick` and the
   buttons that use the time (`action`). It fits the width it is given. Write a chosen time with `slotWords` (`platform/slot-words.ts`)
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
 - `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it

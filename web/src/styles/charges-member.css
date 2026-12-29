@@ -26,6 +26,8 @@
 .ch-sum li.is-paid span::before { background: var(--ss-good); }
 .ch-sum li.is-lost span::before { background: var(--ss-warn); }
 .ch-sum li b { font-size: var(--ss-text-section); }
+.ch .ch-sum .ch-held { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--ss-4) var(--ss-12); margin-top: var(--ss-16); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.ch-held span { color: var(--ss-warn); font-weight: var(--ss-weight-medium); }
 
 .ch-tabs { display: flex; flex-wrap: wrap; gap: var(--ss-16); }
 .ch-tabs button { padding: var(--ss-4) 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
@@ -84,7 +86,8 @@
   .ch-list time { grid-area: 2 / 1; }
   .ch-list time::after { content: ','; }
   .ch-list .ch-units { grid-area: 2 / 2; }
-  .ch-list .ch-state { grid-area: 2 / 3; overflow: hidden; max-width: var(--ss-w-130); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
+  .ch-list .ch-state { grid-area: 2 / 3; text-align: end; }
+  .ch-what b { white-space: normal; }
   .ch-list li .ss-icon { display: none; }
 }
 .ch-visit { display: flex; justify-content: space-between; gap: var(--ss-12); margin: var(--ss-8) 0 0; }

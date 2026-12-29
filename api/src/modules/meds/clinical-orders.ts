@@ -7,7 +7,9 @@ import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden , logFailure } from '../../lib/errors.js';
-import { getRecord, picklistOptions } from '../../platform/engine.js';
+import { getRecord, listRecords, picklistOptions } from '../../platform/engine.js';
+import { askAbout } from '../../platform/on-file.js';
+import { readableDay } from '../workforce/logic.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, datetime, pick, text, user } from '../../objects/helpers.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
@@ -38,6 +40,14 @@ const WAITING = ['ordered', 'collected', 'in_process', 'partial']; const RESULTS
 export const worksOrders = (ctx: Ctx) => ctx.can('clinical_order.edit');
 export const reviews = (ctx: Ctx) => ctx.can('orders.sign');
 const task = (ctx: Ctx, r: RecordRow, step: string, subject: string, who: unknown, due: string | null, priority = 'normal') => (who ? createTask(ctx, { subject: subject, lines: [['Order', String(r.number)]], member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, assignee_id: String(who), due_date: due, priority, source: 'Orders', source_key: `${ORDER}:${r.id}:${step}` }) : null);
+
+/** An order that has no final result yet and names one of these tests or items: the person who orders sees it and says why they order again. */
+export async function askAboutOpenOrder(ctx: Ctx, memberId: string, names: string[]) {
+  if (!ctx.can('clinical_order.create') || !ctx.can('clinical_order.view')) return undefined;
+  const { records } = await listRecords(ctx, ORDER, { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['unsigned', ...WAITING] }], sort: [{ field: 'ordered_on', dir: 'desc' }], page: 1, pageSize: 200 });
+  const wanted = new Set(names.map((n) => n.trim().toLowerCase()));
+  return askAbout(ctx, ORDER, records.flatMap((o) => { const same = ((o.items as Item[] | null) ?? []).filter((i) => wanted.has(i.name.trim().toLowerCase())).map((i) => i.name); return same.length ? [{ id: o.id, text: `${same.join(', ')} is already ordered (${readableDay(day(o.ordered_on)!)}).` }] : []; }), 'Ordered again while the same test was still open');
+}
 
 export async function createOrder(ctx: Ctx, input: OrderInput): Promise<RecordRow> {
   if (!ctx.can('clinical_order.create')) throw forbidden('Your role does not allow you to enter orders.');

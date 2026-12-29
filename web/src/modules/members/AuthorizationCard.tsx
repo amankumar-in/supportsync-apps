@@ -147,14 +147,22 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
           {p && !(a && GIVEN.includes(a.status)) && <Panel title="Until the plan decides"><Rows label="Until the plan decides" items={[{ key: 'presumptive', title: `Services can go on without an authorization until ${formatDate(p.ends_on)}`, note: <>{called} agreed on {formatDate(p.engaged_on)}.{d.streamlined && <> The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</>}{p.plan_by && !p.requested && ` By the plan’s guide the request can go until ${formatDate(p.plan_by)}.`}{p.task_by && !p.requested && ` Its task is due ${formatDate(p.task_by)}, after the plan’s day.`} <Said words={p.source}>Where this comes from</Said></>, actions: d.canEdit && !d.streamlined ? <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${id}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button> : undefined }]} /></Panel>}
           {renewing.on && r && <RenewalPath r={r} ready={must.every((i) => i.key === 'still_needs')} />}
           {renewing.on && r && <RenewalNeed called={called} memberId={id} r={r} canEdit={d.canEdit} renewing={renewing} />}
-          {items.length > 0 && !out && (!renewing.on || r?.draft_id) && (
-            <Panel title={`What ${plan} needs`} extra={<span className="mm-line">{done.length} of {items.filter((i) => i.done || !i.optional).length} ready</span>}>
+          {items.length > 0 && !out && (!renewing.on || r?.draft_id) && (() => {
+            const ready = `${done.length} of ${items.filter((i) => i.done || !i.optional).length} ready`;
+            // Once the plan approved, the list of the first request is nothing left to do: it stays, folded.
+            const past = !renewing.on && Boolean(a && GIVEN.includes(a.status));
+            const list = <>
               {open.length > 0 && <Rows label="Missing" items={open.map(need)} />}
-              {done.length > 0 && <Fold title="Ready" summary={done.map((i) => i.label).join(', ')} open={!open.length}><Rows label="Ready" items={done.map(need)} /></Fold>}
-              {d.rules && <Fold title="Plan’s timing" summary={d.rules.routine}><p className="mm-line">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''} {d.rules.expected} {d.rules.public_guide}</p></Fold>}
+              {done.length > 0 && <Fold title="Ready" summary={done.length === 1 ? '1 check done' : `${done.length} checks done`} open={!open.length}><Rows label="Ready" items={done.map(need)} /></Fold>}
+              {d.rules && <Fold title="Plan’s timing"><p className="mm-line">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''} {d.rules.expected} {d.rules.public_guide}</p></Fold>}
               {mayAsk && must.length > 0 && <p className="mm-line mm-after">Already sent it? <button type="button" className="mm-link" onClick={() => setAsk('send')}>Record the request</button></p>}
-            </Panel>
-          )}
+            </>;
+            return (
+              <Panel className="am-need" title={past ? `First request to ${plan}` : `What ${plan} needs`} extra={past ? undefined : <span className="mm-line">{ready}</span>}>
+                {past ? <Fold title="Checklist" summary={ready}>{list}</Fold> : list}
+              </Panel>
+            );
+          })()}
           {first && <UsedBy a={first} memberId={id} />}
           {others.length > 0 && <Panel title="Other authorizations" count={others.length}><Rows label="Other authorizations" items={others.slice(0, 6).map(other)} /></Panel>}
         </div>

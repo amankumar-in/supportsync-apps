@@ -79,7 +79,8 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
     const isLate = late(r); const far = farOf(r, isLate); const sent = day(r.sent_on); const f = follow(r);
     const number = String(r.contact_phone ?? orgs?.find((o) => o.id === r.organization_id)?.phone ?? '') || null;
     const word = r.plan_tracked === true ? (r.loop_status ? label('referral_loop_status', r.loop_status) : sent ? 'Waiting for the plan’s decision' : 'Draft') : label('referral_out_status', r.status);
-    const head = !sent ? 'Not sent yet' : far.look === 'warn' && sent ? `Waiting for ${count(diffDays(sent, today), 'day')}` : word;
+    // A line of its own only where it says more than the four steps above it: never their words again, and nothing that reads as another state than theirs.
+    const head = sent && far.look === 'warn' ? `Waiting for ${count(diffDays(sent, today), 'day')}` : sent && ![...far.names, 'Sent', 'Draft', 'Accepted', 'Declined'].some((n) => n.toLowerCase() === String(word).toLowerCase()) ? word : null;
     const owner = r.follow_up_owner_id ? (r.follow_up_owner_id === meta.user.id ? 'you' : personName(String(r.follow_up_owner_id))) : null;
     // The follow-up says whose it is in its first words, and a late one stands in the late color. A date never breaks over two lines.
     const on = (d: string) => formatDate(d).replace(/,\s\d{4}$/, d.slice(0, 4) === today.slice(0, 4) ? '' : '$&').replace(/ /g, '\u00a0');
@@ -92,8 +93,8 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
         <Link to={`/referrals-out/${r.id}`} className="rm-what"><Tile name={SIGN[String(r.service)] ?? 'referrals'} /><span><b>{service(r)}</b><small>{whole(where(r))}</small></span></Link>
         <div className="rm-far">
           <Steps far={far} />
-          <b className={far.look ? `is-${far.look}` : undefined}>{head}</b>
-          {(said || follows) && <small>{whole(said && `${said}. `)}{follows && <span className={isLate ? 'rm-late' : undefined}>{whole(follows)}.</span>}</small>}
+          {head && <b className={far.look ? `is-${far.look}` : undefined}>{head}</b>}
+          {said && <small>{whole(`${said}.`)}</small>}{follows && <small className={isLate ? 'rm-late' : undefined}>{whole(follows)}.</small>}
         </div>
         <div className="rm-do">{act ?? call}<MoreActions label={`More for ${service(r)}`} items={more(r)} /></div>
       </li>

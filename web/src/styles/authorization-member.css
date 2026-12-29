@@ -71,8 +71,15 @@
 
 .am-pair { display: grid; grid-template-columns: var(--ss-cols-halves); gap: var(--ss-12); }
 .am-pair > * { min-width: 0; }
-.am-letter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); }
+.am-letter { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
+/* The letter is added with a button that looks like one, on the left edge of the form and as wide as its fields. */
+.am-letter :is(.ant-upload-wrapper, .ant-upload, .ant-upload-select) { display: block; width: 100%; }
+:root:root:root:root:root .sec-panel .am-letter .ant-upload .ant-btn { width: 100%; min-height: var(--ss-field-tall); border: 1px dashed var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface-raised); } /* own: a dashed edge says that a file goes here */
+:root:root:root .sec-panel .am-form .ant-picker-input > input { font-size: var(--ss-panel-field-text, var(--ss-text-body)); }
 
+/* A dense lead says all of it, and on a phone every line of the plan's list is laid out alike: its words, then its button under them, inside the card. */
+.am-place .cd-now .cd-now-words > div { display: block; }
+@media (max-width: 600px) { .plc.is-one .am .am-need .cd-rows > li.has-acts > .cd-row { flex-basis: 100%; } }
 @media (max-width: 900px) { .am { grid-template-columns: var(--ss-cols-one); } }
 @media (max-width: 600px) {
   .plc.is-one .am-before .cd-now-do { width: 100%; }

@@ -17,7 +17,7 @@ export function AddAuthorizationPanel({ memberId, defaults, payerName, onAllFiel
   memberId: string; defaults: Record<string, string>; payerName: string; onAllFields: () => void; onClose: () => void; onSaved: () => void;
 }) {
   const { message, modal } = App.useApp(); const { can, meta } = useMeta(); const phone = useSize() === 'phone'; const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [file, setFile] = useState<string | null>(null);
-  const status = Form.useWatch('status', form) ?? 'approved'; const given = GIVEN.includes(status);
+  const status = Form.useWatch('status', form) ?? ''; const given = GIVEN.includes(status);
   const evidence = meta.picklists.find((p) => p.key === 'auth_evidence')?.options.filter((o) => o.active !== false) ?? [];
   const leave = () => { if (form.isFieldsTouched() || file) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const upload = async (f: File) => {
@@ -42,7 +42,7 @@ export function AddAuthorizationPanel({ memberId, defaults, payerName, onAllFiel
   };
   return (
     <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={leave} title="Add authorization" footer={<div className="sec-foot"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Add</Button></div>}>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ status: 'approved', payer_id: defaults.payer_id }} onFinish={() => void save()}>
+      <Form form={form} className="am-form" layout="vertical" requiredMark={false} initialValues={{ payer_id: defaults.payer_id }} onFinish={() => void save()}>
         <Form.Item name="evidence_document_id" hidden><Input /></Form.Item>
         {can('document.create') && <Form.Item label="Letter from the plan">
           <div className="am-letter">
@@ -52,9 +52,9 @@ export function AddAuthorizationPanel({ memberId, defaults, payerName, onAllFiel
         </Form.Item>}
         <Form.Item name="payer_id" label="Health plan" rules={[{ required: true, message: 'Health plan is required.' }]}><LookupInput object="payer" initialLabel={payerName || undefined} aria-label="Health plan" /></Form.Item>
         <Form.Item name="program_id" label="Service"><LookupInput object="program" aria-label="Service" placeholder="Search services" /></Form.Item>
-        <Form.Item name="status" label="Decision"><Radio.Group className="sec-pick" optionType="button" options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partly' }, { value: 'denied', label: 'Denied' }, { value: 'submitted', label: 'Waiting' }]} /></Form.Item>
+        <Form.Item name="status" label="Decision" rules={[{ required: true, message: 'Choose the decision.' }]}><Radio.Group className="sec-pick" optionType="button" options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partly' }, { value: 'denied', label: 'Denied' }, { value: 'submitted', label: 'Waiting' }]} /></Form.Item>
         {status === 'submitted' ? <Form.Item name="requested_on" label="Asked for on"><DateInput what="Asked for on" /></Form.Item> : <Form.Item name="decision_on" label="Decided on" rules={[{ required: true, message: 'Enter the date of the plan’s decision.' }]}><DateInput what="Decided on" /></Form.Item>}
-        {given && <Form.Item name="evidence_source" label="Where you saw the approval" rules={[{ required: true, message: 'Choose where the approval was seen.' }]}><Select placeholder="Portal, letter or phone" options={evidence.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
+        {given && <Form.Item name="evidence_source" label="Where you saw the decision" rules={[{ required: true, message: 'Choose where the decision was seen.' }]}><Select placeholder="Portal, letter or phone" options={evidence.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
         {(status === 'denied' || status === 'partial') && <Form.Item name="denial_reason" label="Why not approved"><Input /></Form.Item>}
         <Form.Item name="plan_reference" label="Number"><Input autoComplete="off" spellCheck={false} /></Form.Item>
         <div className="am-pair">

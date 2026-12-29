@@ -95,8 +95,10 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   // What was billed to the plans, and where that money stands.
   const sent = all.filter((c) => c.submitted_at && !c.voided_at && !['voided', 'superseded'].includes(c.status));
   const total = sent.reduce((n, c) => n + Number(c.total_charge ?? 0), 0); const paid = sent.reduce((n, c) => n + Number(c.total_paid ?? 0), 0);
-  const lost = sent.filter(notPaid).reduce((n, c) => n + Number(c.balance ?? c.total_charge ?? 0), 0);
-  const waits = sent.filter((c) => !notPaid(c) && c.status !== 'closed').reduce((n, c) => n + Number(c.balance ?? Math.max(0, Number(c.total_charge ?? 0) - Number(c.total_paid ?? 0))), 0);
+  // A line the plan refused on a claim it otherwise answered is not waiting for anything: it counts as not paid, as its tab counts it.
+  const refused = (lines.data ?? []).filter((r) => r.status === 'denied' && !(r as { voided_at?: unknown }).voided_at && sent.some((c) => c.id === r.claim_id && !notPaid(c) && c.status !== 'closed')).reduce((n, r) => n + Number(r.balance ?? r.charge ?? 0), 0);
+  const lost = sent.filter(notPaid).reduce((n, c) => n + Number(c.balance ?? c.total_charge ?? 0), 0) + refused;
+  const waits = sent.filter((c) => !notPaid(c) && c.status !== 'closed').reduce((n, c) => n + Number(c.balance ?? Math.max(0, Number(c.total_charge ?? 0) - Number(c.total_paid ?? 0))), 0) - refused;
   const plans = [...new Set(sent.map((c) => label(c, 'payer_id', 'the plan')))]; const first = sent.map((c) => String(c.service_from ?? c.submitted_at).slice(0, 10)).sort()[0];
   const monthOf = first ? `${new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(new Date(`${first}T12:00:00Z`))}${first.slice(0, 4) === agencyToday().slice(0, 4) ? '' : ` ${first.slice(0, 4)}`}` : '';
   const parts = [{ key: 'paid', label: 'Paid', value: paid }, { key: 'waiting', label: 'Waiting', value: waits }, { key: 'lost', label: 'Not paid', value: lost }];
@@ -115,11 +117,19 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   // A claim can hold several services: then none of them is named alone.
   const badLines = bad ? (lines.data ?? []).filter((r) => r.claim_id === bad.id && !(r as { voided_at?: unknown }).voided_at) : [];
   const badWhat = badLines.length > 1 ? `${badLines.length} services from` : `the ${lowerFirst(badLines[0] ? serviceWords(badLines[0]) : 'service')} on`;
-  const held = rows.find((x) => x.r.status === 'held');
+  // Counted over all the member's charges, as the billed total is, whichever case the list below follows.
+  const onHold = (lines.data ?? []).filter((r) => r.status === 'held' && !(r as { voided_at?: unknown }).voided_at).map((r) => ({ r, s: stand(r) })); const held = onHold[0];
+  // What is on hold was never billed, so it stands apart from the billed total; a charge without a code or a price has no amount yet.
+  const priced = onHold.filter((x) => x.r.charge !== null); const heldSum = priced.reduce((n, x) => n + Number(x.r.charge), 0); const unpriced = onHold.length - priced.length;
+  const reasons = [...onHold.reduce((m, x) => (x.s.why ? m.set(x.s.why, (m.get(x.s.why) ?? 0) + 1) : m), new Map<string, number>())];
+  const shareOfCost = onHold.some(({ r }) => { const row = r as Charge & { hold_reasons?: string[] | null }; return row.hold_reason === 'share_of_cost_unmet' || Boolean(row.hold_reasons?.includes('share_of_cost_unmet')); });
   const problem = bad ? {
     title: bad.status === 'rejected' ? `${label(bad, 'payer_id', 'The plan')} did not take in the claim for ${short(bad.service_from)}` : `${label(bad, 'payer_id', 'The plan')} did not pay for ${badWhat} ${short(bad.service_from)}`,
     why: [reason && reason.replace(/\.?$/, '.'), work?.deadline && `It can be corrected until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || 'Open the claim to see why.', amount: seeMoney && (bad.balance ?? bad.total_charge) !== null ? sum$(bad.balance ?? bad.total_charge) : null,
     act: can('billing.correct') ? <Button type="primary" onClick={() => setCorrecting(bad.id)}>Correct claim</Button> : <Link to={paths.claim(bad.id)}><Button type="primary">Open the claim</Button></Link>,
+  } : onHold.length > 1 ? {
+    title: `${onHold.length} charges are on hold`, why: [reasons.length ? `${reasons.map(([w, n]) => `${w.replace(/\.$/, '')} (${n})`).join(', ')}.` : '', 'They can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney && priced.length && !(total > 0) ? sum$(heldSum) : null,
+    act: <Link to={`${paths.charges}?tab=held&member=${id}`}><Button type="primary">Open the charges</Button></Link>,
   } : held ? {
     title: `${serviceWords(held.r)} on ${short(held.r.service_date)} is on hold`, why: [held.s.why?.replace(/\.?$/, '.'), 'It can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney && held.r.charge !== null ? sum$(held.r.charge) : null,
     act: <Link to={`${paths.charges}?tab=all&charge=${held.r.id}`}><Button type="primary">Open the charge</Button></Link>,
@@ -137,13 +147,14 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
       <>
         <PlaceActions>{canAdd && (phone ? <Button shape="circle" icon={<Icon name="plus" />} aria-label="Add charge" onClick={add} /> : <Button icon={<Icon name="plus" />} onClick={add}>Add charge</Button>)}<MoreActions items={menu} /></PlaceActions>
         {failed ? <LoadError error={failed} onRetry={() => { void lines.refetch(); void claims.refetch(); void shownLines.refetch(); }} title="Could not load billing" /> : null}
-        <div className={unsigned.length || account.nothingOwed ? 'ch' : 'ch is-one'}>
+        <div className={unsigned.length || account.nothingOwed || shareOfCost ? 'ch' : 'ch is-one'}>
           <div className="ch-col ch-main">
             {problem && <section className="pg-panel ch-problem" aria-label={problem.title}><div><h2>{whole(problem.title)}</h2><p>{whole(problem.why)}</p></div>{problem.amount && <b>{problem.amount}</b>}{problem.act}</section>}
             {seeMoney && total > 0 && <section className="pg-panel ch-sum" aria-label="Billed">
               <h2><b>{sum$(total)}</b> billed{plans.length === 1 && !phone ? ` to ${plans[0]}` : ''} since {monthOf}</h2>
               <div className="ch-bar" aria-hidden="true">{parts.filter((p) => p.value > 0).map((p) => <progress key={p.key} className={`is-${p.key} w-${Math.max(1, Math.round((p.value / total) * 20))}`} max={1} value={1} />)}</div>
               <ul>{parts.filter((p) => p.value > 0).map((p) => <li key={p.key} className={`is-${p.key}`}><span>{p.label}</span><b>{sum$(p.value)}</b></li>)}</ul>
+              {onHold.length > 0 && <p className="ch-held"><span>On hold, not billed</span><b>{[priced.length > 0 && sum$(heldSum), unpriced > 0 && `${unpriced} ${unpriced === 1 ? 'charge' : 'charges'} with no amount yet`].filter(Boolean).join(' and ')}</b></p>}
             </section>}
             {account.panels}
             {seeCharges && <section className="pg-panel ch-list" aria-label="Charges">
@@ -154,8 +165,8 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
               <ListCase memberId={id} />
               {shownLines.isLoading ? <Skeleton active paragraph={{ rows: 3 }} title={false} /> : !rows.length ? <Nothing title={chosen ? 'No charges for this case' : 'No charges'}>A charge is made when a billable note about {name} is signed.</Nothing> : <ul>{shown.map(({ r, s }) => (
                 <li key={r.id}><Link to={`${paths.charges}?tab=all&charge=${r.id}`}>
-                  <time>{short(r.service_date)}</time><span className="ch-what" title={s.why}><b>{serviceWords(r)}</b>{s.why && !phone && <small>{s.why}</small>}</span><span className="ch-units">{Number(r.units)} {Number(r.units) === 1 ? 'unit' : 'units'}</span>
-                  <span className={`ch-state is-${s.state}${s.words === 'On hold' ? ' is-held' : ''}`}>{phone && s.why && s.why.length <= 24 ? s.why : s.words}</span><b className="ch-amount">{seeMoney && r.charge !== null ? sum$(r.charge) : ''}</b><Icon name="right" />
+                  <time>{short(r.service_date)}</time><span className="ch-what" title={s.why}><b>{serviceWords(r)}</b>{s.why && <small>{s.why}</small>}</span><span className="ch-units">{Number(r.units)} {Number(r.units) === 1 ? 'unit' : 'units'}</span>
+                  <span className={`ch-state is-${s.state}${s.words === 'On hold' ? ' is-held' : ''}`}>{s.words}</span><b className="ch-amount">{seeMoney && r.charge !== null ? sum$(r.charge) : ''}</b><Icon name="right" />
                 </Link></li>
               ))}</ul>}
               {inTab.length > 6 && <Button type="link" aria-expanded={every} onClick={() => setEvery(!every)}>{every ? 'Show less' : `Show all ${inTab.length}`}</Button>}
@@ -163,12 +174,13 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
             {!seeCharges && seeClaims && <Panel title="Claims" count={all.length}><ClaimsList claims={all} seeMoney={seeMoney} /></Panel>}
             <Medicare id={id} />
           </div>
-          {(unsigned.length > 0 || account.nothingOwed) && <div className="ch-col ch-side">
+          {(unsigned.length > 0 || account.nothingOwed || shareOfCost) && <div className="ch-col ch-side">
             {unsigned.length > 0 && <section className="pg-panel ch-unbilled" aria-label="Not billed yet"><header><h2>Not billed yet</h2></header>
               <ul>{unsigned.slice(0, 4).map((n) => <li key={n.id}><span><b>{option(typeList, n.type)?.label ?? 'Note'} on {short(n.service_date)}</b><small>The note is not signed</small></span><span className="mb-acts"><Link to={`/o/note/${n.id}`}><Button>Finish note</Button></Link></span></li>)}</ul>
               {unsigned.length > 4 && <p><Link to={memberAddress(id, 'notes')}>All notes</Link></p>}
             </section>}
-            {account.nothingOwed && <section className="pg-panel ch-nothing" aria-label="What the member pays"><h2>{name} pays nothing</h2><p>A Medi-Cal member is never billed for covered care.</p></section>}
+            {shareOfCost ? <section className="pg-panel ch-nothing" aria-label="What the member pays"><h2>{name} has a share of cost</h2><p>Medi-Cal pays only after it is met for the month.</p></section>
+              : account.nothingOwed && <section className="pg-panel ch-nothing" aria-label="What the member pays"><h2>{name} pays nothing</h2><p>A Medi-Cal member is never billed for covered care.</p></section>}
           </div>}
         </div>
         {drawer && <Drawer open size={phone ? '86%' : 860} placement={phone ? 'bottom' : 'right'} title={drawer === 'claims' ? 'All claims' : 'Every entry'} onClose={() => setDrawer(null)}>{drawer === 'claims' ? <ClaimsList claims={all} seeMoney={seeMoney} /> : <Entries id={id} />}</Drawer>}
