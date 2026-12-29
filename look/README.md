@@ -19,6 +19,13 @@ A change without files in `web/` needs no yes and goes online at once.
 ```
 All four have to be there, with at least one picture. The name of the file is the fingerprint and `.json`. Only the judge thread writes it, and only on its word is it copied.
 
+## The owner's own yes
+The owner can say yes in place of the judge. That is another file in another folder, `~/.look/owner-yes/<fingerprint>.json`:
+```json
+{ "fingerprint": "0123456789abcdef01234567", "area": "Members", "asked": "May this version go online with your own yes?", "words": "yes", "message": "cmsg_…", "time": "2026-12-29T05:58:49Z" }
+```
+All six have to be there: which version, what it is, what the owner was asked, the owner's own words, the message they stand in and its time. It is written only when that message of the owner is at hand and names this change, never on a thread's own judgment. It counts for exactly this version and is never copied to another. The check says in its answer that it was the owner's yes and not the judge's. Without such a record the judge's yes is needed as before.
+
 The fingerprint is made of the changed lines in `web/`, with their files and the three lines around them. It stays the same when main moves on somewhere else, so the yes still counts. It becomes another one with every changed letter in `web/`, and also when main changed a line right beside the change or a conflict was solved: then the judge is asked again.
 
 ## What stops a way around
@@ -31,7 +38,7 @@ The fingerprint is made of the changed lines in `web/`, with their files and the
 | Changing the check, the judge's question or the lock in a branch | Main's own copy always runs, here and on GitHub, and a change of `look/`, `.github/` or the hook settings is refused |
 
 ## What it does not stop
-- **A forged yes.** The yes is a plain file without a signature. Whoever can write to `~/.look/yes` on that computer, any Claude session there included, can write one, and the check cannot tell it from a real one. The judge thread keeps its own list: a yes that is not on it is forged.
+- **A forged yes.** The yes is a plain file without a signature. Whoever can write to `~/.look/yes` or `~/.look/owner-yes` on that computer, any Claude session there included, can write one, and the check cannot tell it from a real one. The judge thread keeps its own list: a yes that is not on it is forged. The owner's yes names its message, which can be looked up.
 - **Pictures of something else.** The check cannot tell whether the judge saw pictures of this very version, or of all the pages it changes. A page that a change spoils and nobody sent a picture of goes online unseen.
 - **A visible change from elsewhere.** What the server alone changes on a page (`api/`), and the public website (`site/`), need no yes.
 - **Main beside it.** The change is judged on the main of its pictures. Shared styles that went online since can make it look different.
