@@ -96,8 +96,8 @@ export function SosSign({ on, ringing, count }: { on: boolean; ringing: boolean;
   return (
     <span ref={sign} className={on ? `sos-sign is-on${count > 1 ? ' is-many' : ''}` : 'sos-sign'} aria-hidden="true">
       <svg viewBox="0 0 256 256" fill="currentColor">
-        <g className="sos-body"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H208a16,16,0,0,0,13.8-24.06ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z" /></g>
-        <g className="sos-clapper"><path d="M88.81,200a40,40,0,0,0,78.38,0H150.62a24,24,0,0,1-45.24,0Z" /></g>
+        <g className="sos-body"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H208a16,16,0,0,0,13.8-24.06Z" /></g>
+        <g className="sos-clapper"><path d="M90,212h76a38,38,0,0,1-76,0Z" /></g>
       </svg>
       <em>{count}</em>
     </span>

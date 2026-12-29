@@ -155,11 +155,11 @@ export function MemberTop({ member, at, paper }: { member: RecordRow; at: Record
       {phone && !paper ? (
         <>
           {bar.line && createPortal(
-            <header className="mc-bar is-top">
+            <div className="mc-bar is-top">
               <span className="mc-back"><BackSign to={at.back.to} label={at.back.label} /></span>
               <button type="button" className="mn-face" aria-haspopup="dialog" aria-expanded={who} aria-label={`Show who ${first} is`} onClick={() => at.onSheet('who')}><MemberPhoto member={member} canEdit={false} /></button>
               <NameLine name={<>{name}{years && <span>,{'\u00a0'}{years}</span>}</>} label={`${name}, ${line}`} expanded={who} onWho={() => at.onSheet('who')} under={under} />
-            </header>, bar.line)}
+            </div>, bar.line)}
           {bar.reach && createPortal(<Reach member={member} name={first} onWrite={() => setOwn('message')} />, bar.reach)}
           {says}
           {at.first && at.slot && createPortal(add, at.slot)}
@@ -168,11 +168,8 @@ export function MemberTop({ member, at, paper }: { member: RecordRow; at: Record
         <>
           <header className="mc-bar">
             <span className="mc-back"><BackSign to={at.back.to} label={at.back.label} /></span>
-            <MemberPhoto member={member} canEdit={false} />
-            <div className="mc-name">
-              <h1><button type="button" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`} onClick={() => at.onSheet('who')}>{name}{years && <span>,{'\u00a0'}{years}</span>}</button></h1>
-              {allergy}
-            </div>
+            <button type="button" className="mn-face" aria-haspopup="dialog" aria-expanded={who} aria-label={`Show who ${first} is`} onClick={() => at.onSheet('who')}><MemberPhoto member={member} canEdit={false} /></button>
+            <NameLine name={<>{name}{years && <span>,{'\u00a0'}{years}</span>}</>} label={`${name}, ${line}`} expanded={who} onWho={() => at.onSheet('who')} under={under} />
             <div className="mc-do"><SosBell /><Reach member={member} name={first} onWrite={() => setOwn('message')} /></div>
           </header>
           {says}

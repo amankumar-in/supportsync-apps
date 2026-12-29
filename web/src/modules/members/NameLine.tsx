@@ -5,24 +5,33 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useLocation } from 'react-router';
 
 /** The icons of the bar that give way to the name. The bell of somebody in danger never does. */
-const icons = (header: Element): Element[] => [...header.querySelectorAll('.fr-kit > .fr-look, .fr-tools > :not(.fr-ask), .fr-reach')].filter((el) => !el.matches('.ss-sos') && !el.querySelector('.ss-sos'));
+// The line stands in the bar of the app, or in the own line of a page that is written on.
+const barOf = (at: Element | null) => at?.closest('.fr-top') ?? at?.closest('.mc-bar') ?? null;
+const kitOf = (header: Element | null | undefined) => header?.querySelector('.fr-kit, .mc-do') ?? null;
+const icons = (header: Element): Element[] => [...header.querySelectorAll('.fr-kit > .fr-look, .fr-tools > :not(.fr-ask), .fr-reach, .mc-do > *')].filter((el) => !el.matches('.ss-sos') && !el.querySelector('.ss-sos'));
 
 export function NameLine({ name, label, onWho, expanded, under }: { name: ReactNode; /** The full name and what stands by it, as it is read aloud. */ label: string; /** Opens the sheet with who this is. */ onWho: () => void; expanded: boolean; /** The allergy line. */ under: (tap: () => void) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null); const lines = useRef<HTMLDivElement>(null); const after = useRef<number>(0);
   const [cut, setCut] = useState(false); const [open, setOpen] = useState(false); const { pathname, search } = useLocation();
 
   const measure = useCallback(() => {
-    const at = box.current; const text = lines.current; const header = at?.closest('.fr-top'); const kit = header?.querySelector('.fr-kit');
+    const at = box.current; const text = lines.current; const header = barOf(at) as HTMLElement | null; const kit = kitOf(header);
     if (!at || !text || !header || !kit || at.hasAttribute('data-wrap')) return;
-    const here = at.getBoundingClientRect(); const bar = header.getBoundingClientRect(); const bell = header.querySelector('.fr-tools .ss-sos'); const gap = 8;
-    const edge = kit.getBoundingClientRect().left - gap - here.left; const full = (bell ? bell.getBoundingClientRect().left : bar.right) - gap - here.left;
+    const here = at.getBoundingClientRect(); const bar = header.getBoundingClientRect(); const bell = header.querySelector<HTMLElement>('.ss-sos'); const gap = 8;
+    // Before the icons the words stop close: a name that nearly fits is not faded for a few pixels of air.
+    const edge = kit.getBoundingClientRect().left - gap / 2 - here.left;
+    // The bell of somebody in danger glides to the right edge while the name is open, so that the name has nearly the whole line.
+    let full = bar.right - gap - here.left; let glide = 0;
+    if (bell) { const b = bell.getBoundingClientRect(); const moved = new DOMMatrix(getComputedStyle(bell).transform).m41; glide = Math.max(0, bar.right - gap - (b.right - moved)); full -= b.width + gap / 2; }
+    header.style.setProperty('--mn-glide', `${glide}px`);
     at.style.setProperty('--mn-full', `${full}px`); at.style.setProperty('--mn-closed', `${edge}px`); at.style.setProperty('--mn-top', `${(here.height - text.offsetHeight) / 2}px`);
     // Measured by what the words take, never by their number.
-    setCut([...text.querySelectorAll<HTMLElement>('button')].some((b) => b.offsetWidth > edge + 0.5));
+    const long = [...text.querySelectorAll<HTMLElement>('button')].map((b) => b.toggleAttribute('data-long', b.offsetWidth > edge + 0.5));
+    setCut(long.includes(true));
   }, []);
   useLayoutEffect(measure);
   useEffect(() => {
-    const header = box.current?.closest('.fr-top'); const kit = header?.querySelector('.fr-kit'); if (!header || !kit) return undefined;
+    const header = barOf(box.current); const kit = kitOf(header); if (!header || !kit) return undefined;
     const watch = new ResizeObserver(measure); for (const el of [header, kit, lines.current!]) watch.observe(el);
     void document.fonts?.ready.then(measure);
     return () => watch.disconnect();
@@ -38,27 +47,33 @@ export function NameLine({ name, label, onWho, expanded, under }: { name: ReactN
       const [name = 0, below = 0] = tall(); at.setAttribute('data-still', ''); at.setAttribute('data-wrap', '');
       const [wholeName = 0, wholeBelow = 0] = tall();
       at.style.setProperty('--mn-more-name', `${Math.max(0, wholeName - name)}px`); at.style.setProperty('--mn-more-under', `${Math.max(0, wholeBelow - below)}px`);
-      const header = at.closest('.fr-top')!.getBoundingClientRect(); const here = at.getBoundingClientRect(); const bottom = text.getBoundingClientRect().bottom;
+      const header = barOf(at)!.getBoundingClientRect(); const here = at.getBoundingClientRect(); const bottom = text.getBoundingClientRect().bottom;
       at.style.setProperty('--mn-drop', `${bottom > header.bottom ? bottom - header.bottom + 8 : 0}px`);
+      // A bar that grows over the page takes each title row it reaches with it: half a title is not left showing.
+      if (bottom > header.bottom) for (const el of document.querySelectorAll('.ss-content :is(.plc-head, h1, h2)')) {
+        const r = el.getBoundingClientRect(); if (r.height > 1 && r.top < bottom + 8 && r.bottom > header.bottom && !el.closest('.mc-bar')) el.setAttribute('data-covered', '');
+      }
       at.style.setProperty('--mn-under-bar', `${header.bottom - here.top}px`); at.style.setProperty('--mn-left', `${here.left - header.left}px`); at.style.setProperty('--mn-bar', `${header.width}px`);
       void text.offsetHeight; at.removeAttribute('data-still'); void text.offsetHeight;
     }
     setOpen(!open);
   };
   useLayoutEffect(() => {
-    const at = box.current!; const header = at.closest('.fr-top') as HTMLElement | null; if (!header) return undefined;
+    const at = box.current!; const header = barOf(at) as HTMLElement | null; if (!header) return undefined;
     window.clearTimeout(after.current);
     if (!open) {
       // The lines go back to one each only when the edge is back: what still shows does not jump.
-      if (at.hasAttribute('data-wrap')) after.current = window.setTimeout(() => { at.removeAttribute('data-wrap'); measure(); }, 260);
+      // Only an opening or a closing is moved; the first drawing and whatever arrives later take their place at once.
+      if (at.hasAttribute('data-closing') || at.hasAttribute('data-wrap')) after.current = window.setTimeout(() => { at.removeAttribute('data-closing'); at.removeAttribute('data-wrap'); measure(); }, 320);
       return undefined;
     }
-    at.setAttribute('data-open', ''); header.setAttribute('data-named', ''); for (const el of icons(header)) el.setAttribute('inert', '');
+    at.removeAttribute('data-closing'); at.setAttribute('data-open', ''); header.setAttribute('data-named', ''); for (const el of icons(header)) el.setAttribute('inert', '');
     const out = (e: Event) => { if (!at.contains(e.target as Node)) shut(); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') shut(); };
     document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', key); document.addEventListener('scroll', shut, true);
     return () => {
-      at.removeAttribute('data-open'); header.removeAttribute('data-named'); for (const el of header.querySelectorAll('[inert]')) el.removeAttribute('inert');
+      at.removeAttribute('data-open'); at.setAttribute('data-closing', ''); header.removeAttribute('data-named'); for (const el of header.querySelectorAll('[inert]')) el.removeAttribute('inert');
+      for (const el of document.querySelectorAll('[data-covered]')) el.removeAttribute('data-covered');
       document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', key); document.removeEventListener('scroll', shut, true);
     };
   }, [open, shut, measure]);
