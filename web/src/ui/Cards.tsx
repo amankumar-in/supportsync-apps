@@ -54,8 +54,8 @@ export interface RowItem {
   /** Buttons and a menu of its own, beside what opens the row. */ actions?: ReactNode; /** The next one: on the pale tint. */ next?: boolean;
 }
 /** Rows inside a card: a sign, a name, one line, how it stands, and an arrow when the row opens. The rows are the lines of the card and never boxes of their own. */
-export function Rows({ items, label }: { items: RowItem[]; label?: string }) {
-  return <ul className="cd-rows" aria-label={label}>{items.map((r) => <RowLine key={r.key} r={r} />)}</ul>;
+export function Rows({ items, label, lined }: { items: RowItem[]; label?: string; /** A list to scan: what stands at the end of a row (a date, a state) is a column of its own before the words, so that the two are read together. */ lined?: boolean }) {
+  return <ul className={lined ? 'cd-rows is-lined' : 'cd-rows'} aria-label={label}>{items.map((r) => <RowLine key={r.key} r={r} />)}</ul>;
 }
 function RowLine({ r }: { r: RowItem }) {
   const quiet = useContext(Quiet); const inside = (
@@ -71,6 +71,21 @@ function RowLine({ r }: { r: RowItem }) {
       {r.to ? <Link to={r.to} state={r.state} onClick={r.onClick} className="cd-row">{inside}{!r.actions && arrow}</Link> : r.onClick ? <button type="button" className="cd-row" onClick={r.onClick}>{inside}{!r.actions && arrow}</button> : <span className="cd-row">{inside}</span>}
       {r.actions && <span className="cd-row-acts">{r.actions}</span>}
     </li>
+  );
+}
+
+/** Short things with little to say, side by side: the words and what can be done with them stand together, never at two far ends of a wide page. What opens has its arrow right after its name. */
+export function Tiles({ items, label }: { items: RowItem[]; label?: string }) {
+  return (
+    <ul className="cd-tiles" aria-label={label}>{items.map((r) => (
+      <li key={r.key} className="ss-box">
+        <div className="cd-tile-words">
+          <b>{r.to ? <Link to={r.to} state={r.state} onClick={r.onClick}>{r.title}<Icon name="right" size={16} /></Link> : r.title}</b>
+          {r.note && <small>{r.note}</small>}
+        </div>
+        {r.actions && <div className="cd-tile-acts">{r.actions}</div>}
+      </li>
+    ))}</ul>
   );
 }
 

@@ -69,10 +69,11 @@ export async function noMedications(ctx: Ctx, memberId: string): Promise<{ by: s
 
 /** The parts of the record where "none" is an answer somebody gave, with the record that ends it. Medications and allergies keep theirs on their own review. */
 const NONE_OF: Record<string, { object: string; kind?: string }> = { problems: { object: 'diagnosis' }, labs: { object: 'lab_result' }, immunizations: { object: 'immunization' }, procedure: { object: 'health_history', kind: 'procedure' }, family: { object: 'health_history', kind: 'family' }, social: { object: 'health_history', kind: 'social' }, stays: { object: 'transition_event' } };
-export async function noneReported(ctx: Ctx, memberId: string): Promise<Record<string, { by: string; on: string }>> {
-  const rows = await query<{ section: string; by: string; on: string }>(`select section, by_name as by, on_day::text as on from chart_none where agency_id = $1 and member_id = $2`, [ctx.agency.id, memberId]);
-  return Object.fromEntries(rows.filter((r) => ctx.can(`${NONE_OF[r.section]?.object}.view`)).map((r) => [r.section, { by: r.by, on: r.on }]));
+export async function noneReported(ctx: Ctx, memberId: string): Promise<Record<string, { by: string; on: string; source: string }>> {
+  const rows = await query<{ section: string; by: string; on: string; source: string }>(`select section, source, by_name as by, on_day::text as on from chart_none where agency_id = $1 and member_id = $2`, [ctx.agency.id, memberId]);
+  return Object.fromEntries(rows.filter((r) => ctx.can(`${NONE_OF[r.section]?.object}.view`)).map((r) => [r.section, { by: r.by, on: r.on, source: r.source }]));
 }
+const PART_NAMES = { problems: 'problems', labs: 'lab results', immunizations: 'immunizations', procedure: 'surgeries and procedures', family: 'family history', social: 'social history', stays: 'hospital stays' };
 defineAction({
   name: 'record_none_reported', title: 'Record that there is none', effect: 'change', permission: ['member.view'],
   description: 'Records that somebody asked about one part of the health record (problems, lab results, immunizations, surgeries, family history, social history, stays) and there is nothing to list, with the name of the person asking and the date.',
@@ -83,7 +84,18 @@ defineAction({
     if (visibleTo(ctx, records).some((r) => of.object !== 'diagnosis' || r.status === 'active')) throw conflict('There are entries in this part of the record.');
     const s = signerOf(ctx); const name = `${s.name}${s.credentials ? `, ${s.credentials}` : ''}`;
     await query(`insert into chart_none (agency_id, member_id, section, source, by_id, by_name, on_day) values ($1, $2, $3, $4, $5, $6, $7) on conflict (agency_id, member_id, section) do update set source = excluded.source, by_id = excluded.by_id, by_name = excluded.by_name, on_day = excluded.on_day`, [ctx.agency.id, i.member_id, i.section, i.source, s.id, name, todayOf(ctx)]);
-    await logEvent(ctx, 'member', await getRecord(ctx, 'member', i.member_id), 'update', `None reported: ${{ problems: 'problems', labs: 'lab results', immunizations: 'immunizations', procedure: 'surgeries and procedures', family: 'family history', social: 'social history', stays: 'hospital stays' }[i.section]}`);
+    await logEvent(ctx, 'member', await getRecord(ctx, 'member', i.member_id), 'update', `None reported: ${PART_NAMES[i.section]}`);
+    return { ok: true };
+  },
+});
+defineAction({
+  name: 'withdraw_none_reported', title: 'Take back that there is none', effect: 'change', permission: ['member.view'],
+  description: 'Takes back the answer that there is nothing to list in one part of the health record, so that the part reads as not asked yet again. The history of the member keeps both.',
+  input: z.object({ member_id: id('Member'), section: z.enum(['problems', 'labs', 'immunizations', 'procedure', 'family', 'social', 'stays']).describe('The part of the record.') }),
+  run: async (ctx, i) => {
+    assertCan(ctx, `${NONE_OF[i.section]!.object}.create`); const member = await getRecord(ctx, 'member', i.member_id);
+    const gone = await query(`delete from chart_none where agency_id = $1 and member_id = $2 and section = $3 returning section`, [ctx.agency.id, i.member_id, i.section]);
+    if (gone.length) await logEvent(ctx, 'member', member, 'update', `None reported taken back: ${PART_NAMES[i.section]}`);
     return { ok: true };
   },
 });

@@ -105,7 +105,7 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
   const asShape = (to: 'document' | null) => void words.flush().then((ok) => { if (ok) setParams((q) => { if (to) q.set('view', to); else q.delete('view'); return q; }, { replace: true }); });
   const topics = topicsOf(view, blockers); const [chosen, setChosen] = useState<string | null>(null);
   const topic = topics.find((t) => t.key === chosen)?.key ?? (topics.find((t) => t.missing && t.key !== 'finish') ?? topics[0]!).key;
-  const only = shape !== 'steps' ? undefined : topic === 'about' || topic === 'goals' || topic.startsWith('goal:') ? topic : null;
+  const only = shape !== 'steps' ? undefined : topic === 'about' || topic === 'goals' || topic.startsWith('goal:') ? `${topic}` : null;
   const value = useMemo(() => planDoc(view, edit, JSON.parse(ghosts) as Ghosts, fresh, only ?? undefined), [view, edit, fresh, ghosts, only]);
   /** Another topic opens once what was typed here is saved. */
   const go = (key: string) => void words.flush().then((ok) => { if (ok) { setChosen(key); setWanted(null); window.scrollTo({ top: 0 }); } else message.error('Some text isn’t saved yet. See the notice at the top of the page.'); });

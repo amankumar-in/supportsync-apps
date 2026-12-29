@@ -87,14 +87,14 @@ function Coming({ member, d, today, led }: { member: RecordRow; d?: Overview; to
   const tasks = rows.filter((t, i, all) => d?.lead?.link !== `/tasks?task=${t.id}` && t.subject !== (d?.lead?.title ?? led) && !d?.holds.some((h) => h.task_id === t.id) && all.findIndex((x) => x.subject === t.subject) === i);
   const who = (u: string | null) => (u ? (u === meta.user.id ? 'You' : personName(u)) : 'Unassigned');
   const items: Array<RowItem & { on: string; first: number }> = [
-    ...visits.map((v) => { const at = zoned(String(v.start_at)); const on = at.format('YYYY-MM-DD'); return { key: `v-${String(v.id)}`, on, first: 1, icon: 'calendar' as const, title: String(v._labels?.appointment_type_id ?? v.title ?? 'Visit'), note: `${on === today ? 'Today' : `${at.format('ddd')}, ${day(on)}`}, ${formatClock(String(v.start_at))}${v.staff_id ? `, ${who(String(v.staff_id))}` : ''}`, to: `/calendar?date=${on}&event=${encodeURIComponent(String(v.id))}` }; }),
+    ...visits.map((v) => { const at = zoned(String(v.start_at)); const on = at.format('YYYY-MM-DD'); return { key: `v-${String(v.id)}`, on, first: 1, icon: 'calendar' as const, title: String(v._labels?.appointment_type_id ?? v.title ?? 'Visit'), end: on === today ? 'Today' : day(on), note: `${at.format('dddd')}, ${formatClock(String(v.start_at))}${v.staff_id ? `, ${who(String(v.staff_id))}` : ''}`, to: `/calendar?date=${on}&event=${encodeURIComponent(String(v.id))}` }; }),
     ...(d?.steps ?? []).map((s) => ({ key: `s-${s.title}`, on: s.due_date ?? '9', first: 2, icon: 'flag' as const, title: s.title, note: s.owner_id ? who(s.owner_id) : 'Step of the case', ...ends(s.due_date, today) })),
     ...tasks.map((t) => { const now = t.now ?? t.source === 'Safety check'; return { key: t.id, on: now ? '0' : t.due_date ?? '9', first: now ? 0 : 2, icon: 'tasks' as const, title: t.subject, note: who(t.assignee_id), to: taskHere(id, `/tasks?task=${t.id}`), ...(now ? { end: 'Now', late: true } : ends(t.due_date, today)) }; }),
   ].sort((x, y) => x.on.localeCompare(y.on) || x.first - y.first); const shown = items.slice(0, 4);
   if (!items.length && open.isLoading) return null;
   return (
     <Panel title="Coming up" extra={total > shown.length + (d?.lead || led ? 1 : 0) && <Link to={memberAddress(id, 'tasks')}>All {total} tasks</Link>}>
-      {shown.length ? <Rows label="Coming up" items={shown} /> : <p className="mb-none">Nothing is planned. {can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>Book a visit</Link>}{can('task.create') && <> or <Link to="?add=task">add a task</Link></>}.</p>}
+      {shown.length ? <Rows lined label="Coming up" items={shown} /> : <p className="mb-none">Nothing is planned. {can('calendar_event.create') && <Link to={`${memberAddress(id, 'visits')}&add=visit`}>Book a visit</Link>}{can('task.create') && <> or <Link to="?add=task">add a task</Link></>}.</p>}
     </Panel>
   );
 }

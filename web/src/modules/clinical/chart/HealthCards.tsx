@@ -8,12 +8,15 @@ import { agencyToday, dueWords, formatDate, formatPhone } from '../../../lib/for
 import { memberAddress } from '../../../lib/member-places';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
-import type { RowItem } from '../../../ui/Cards';
-import { Facts, MoreActions, Panel, Status } from '../../../ui/Page';
+import { RecordForm } from '../../../platform/RecordForm';
+import { Icon } from '../../../ui/Icon';
+import { Rows, type RowItem } from '../../../ui/Cards';
+import { MoreActions, Panel, Status } from '../../../ui/Page';
 import { STATE, useReports } from '../../immunizations/data';
 import { SharingDialog } from '../../immunizations/Sharing';
 import { errorText, type ChartView } from '../api';
-import { line, Mark, Newest, Past, Quiet } from './kit';
+import { line, Mark, Newest, Past, Quiet, useHealthChanged } from './kit';
+import { AnswerDialog, HealthEntry, noneWords } from './HealthEntry';
 
 export interface CardProps { chart: ChartView; /** Its rows are not cut: the card is the only one on the page. */ whole?: boolean; onOpen: (r: RecordRow) => void; onAdd?: () => void }
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : '');
@@ -24,7 +27,7 @@ export function Allergies({ chart, whole, onOpen, onAdd, onNone }: CardProps & {
   return (
     <Panel title="Allergies" count={a.list.length || undefined} extra={onAdd && <Quiet onClick={onAdd}>Add allergy</Quiet>}>
       {a.list.length > 0 ? <Newest label="Allergies" whole={whole} first={8} items={a.list.map((r) => ({ key: r.id, icon: 'warning', tone: ['severe', 'life_threatening'].includes(String(r.severity)) ? 'warn' : 'none', title: String(r.allergen ?? ''), note: line(String(r.reaction ?? '') || 'Reaction not recorded', r.onset_date && `since ${formatDate(r.onset_date)}`), end: <Mark list="allergy_severity" value={r.severity === 'unknown' ? null : r.severity} tone={r.severity === 'life_threatening' ? 'bad' : r.severity === 'severe' ? 'warn' : 'none'} />, onClick: () => onOpen(r) }))} />
-        : <div className="mhl-said"><p>{a.noKnownAllergies ? <><b>No known allergies</b>{a.reviewed && <small>{a.reviewed.by ? `Recorded by ${personName(a.reviewed.by)}, ` : 'Recorded '}{formatDate(a.reviewed.on)}</small>}</> : <><b>Allergies not recorded</b><small>A care manager or a clinician can ask and write it down.</small></>}</p>{onNone && <Button onClick={onNone}>{a.noKnownAllergies ? 'Asked again, still none' : 'No known allergies'}</Button>}</div>}
+        : <div className="mhl-said"><p>{a.noKnownAllergies ? <><b>No known allergies</b>{a.reviewed && <small>{a.reviewed.by ? `Recorded by ${personName(a.reviewed.by)}, ` : 'Recorded '}{formatDate(a.reviewed.on)}</small>}</> : <><b>Not asked yet</b><small>A care manager or a clinician can ask and write it down.</small></>}</p>{onNone && <Button onClick={onNone}>{a.noKnownAllergies ? 'Edit' : 'Add'}</Button>}</div>}
       {a.byHand && <p className="mhl-more">{a.byHand}</p>}
     </Panel>
   );
@@ -94,11 +97,20 @@ export function Vaccines({ chart, member, whole, onOpen, onAdd }: CardProps & { 
 
 /** What the member takes, in short: the names and how often. The whole list is a place of its own. */
 export function MedicinesShort({ chart, memberId }: { chart: ChartView; memberId: string }) {
-  const { active, none } = chart.medications; const to = memberAddress(memberId, 'medicines');
+  const { active, none } = chart.medications; const to = memberAddress(memberId, 'medicines'); const { can } = useMeta(); const changed = useHealthChanged();
+  // Asked and answered here, where the person is: the Medicines page is for refills, doses and the history.
+  const [ask, setAsk] = useState(false); const [adding, setAdding] = useState(false); const [open, setOpen] = useState<string | null>(null); const [edit, setEdit] = useState<RecordRow | null>(null);
+  const may = can('medication.create'); const reviews = can('medication_reconciliation.create') && !active.length; const unasked = !active.length && !none;
+  const saved = (close: () => void) => () => { close(); changed(); };
   return (
-    <Panel title="Medicines" count={active.length || undefined} extra={<Link to={to}>Open</Link>}>
-      {active.length > 0 ? <Facts items={active.slice(0, 8).map((m) => [String(m.name ?? ''), <span key="d" className={m.allergy_warning ? 'mhl-bad' : undefined}>{m.allergy_warning ? 'Allergy' : [m.dose, m.frequency].filter(Boolean).map(String).join(', ') || 'Dose not recorded'}</span>])} /> : <p className="mhl-none">{none ? `Takes no medicine, recorded ${formatDate(none.on)}` : 'Not asked yet'}</p>}
+    <Panel title={<Link className="mhl-title" to={to}>Medicines<Icon name="right" size={16} /></Link>} count={active.length || undefined} extra={(may || reviews) && <Quiet onClick={reviews ? () => setAsk(true) : () => setAdding(true)}>{!unasked && !active.length ? 'Edit' : 'Add'}</Quiet>}>
+      {active.length > 0 ? <Rows label="Medicines" items={active.slice(0, 8).map((m) => ({ key: m.id, title: String(m.name ?? ''), note: <span className={m.allergy_warning ? 'mhl-bad' : undefined}>{m.allergy_warning ? 'Allergy' : [m.dose, m.frequency].filter(Boolean).map(String).join(', ') || 'Dose not recorded'}</span>, onClick: () => setOpen(m.id) }))} />
+        : none ? <p className="mhl-none"><span className="mhl-answer">{noneWords('medications')}</span>{none.by}, {formatDate(none.on)}</p> : <p className="mhl-none">Not asked yet</p>}
       {active.length > 8 && <Link className="mb-all" to={to}>All {active.length} medicines</Link>}
+      {ask && <AnswerDialog kind="medications" memberId={memberId} onAdd={may ? () => setAdding(true) : undefined} onClose={() => setAsk(false)} onDone={saved(() => setAsk(false))} />}
+      {adding && <RecordForm object="medication" open title="Add medicine" defaults={{ member_id: memberId, status: 'active' }} onClose={() => setAdding(false)} onSaved={saved(() => setAdding(false))} />}
+      {open && <HealthEntry kind="medication" id={open} onClose={() => setOpen(null)} onChanged={changed} onEdit={(r) => { setOpen(null); setEdit(r); }} />}
+      {edit && <RecordForm object="medication" open record={edit} onClose={() => setEdit(null)} onSaved={saved(() => setEdit(null))} />}
     </Panel>
   );
 }

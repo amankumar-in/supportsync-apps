@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { LeftOut } from '../../platform/LeftOut';
 import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
-import { Rows } from '../../ui/Cards';
+import { Tiles } from '../../ui/Cards';
 import { Nothing, Panel } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Term } from '../help/PlaceHelp';
@@ -22,8 +22,8 @@ export function CareGaps({ memberId }: { memberId: string }) {
   if (!data?.gaps.length) return null;
   return (
     <Panel title={<Term of="gap">Care gaps</Term>} count={data.gaps.length || undefined}>
-      <Rows label="Care gaps" items={data.gaps.map((g) => ({
-        key: g.key, icon: 'vitals', tone: 'warn', title: g.name, note: g.detail,
+      <Tiles label="Care gaps" items={data.gaps.map((g) => ({
+        key: g.key, title: g.name, note: g.detail,
         actions: <>
           {can('calendar_event.create') && <Link to={`${memberAddress(memberId, 'visits')}&add=visit`}><Button type="text" size="small">Book visit</Button></Link>}
           {can('member.edit') && g.closes.length === 1 && <Button data-saves size="small" onClick={() => setClosing({ gap: g, way: g.closes[0]! })}>{g.closes[0]!.label}</Button>}

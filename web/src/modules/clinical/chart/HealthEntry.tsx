@@ -76,15 +76,31 @@ export function StopMedication({ med, onClose, onDone }: { med: RecordRow; onClo
 
 /** The parts of the record where "there is none" is an answer that is written down, with who asked and when. */
 export type AskedPart = 'problems' | 'labs' | 'immunizations' | 'procedure' | 'family' | 'social' | 'stays';
-const PART_WORDS: Record<AskedPart, string> = { problems: 'conditions', labs: 'test results', immunizations: 'vaccines', procedure: 'surgeries or procedures', family: 'family history', social: 'social history', stays: 'hospital stays' };
 
-export function NoneDialog({ kind, memberId, name, onClose, onDone }: { kind: 'medications' | 'allergies' | AskedPart; memberId: string; /** What the member is called. */ name: string; onClose: () => void; onDone: () => void }) {
-  const { picklist } = useMeta(); const { message } = App.useApp(); const [source, setSource] = useState('member'); const [busy, setBusy] = useState(false); const meds = kind === 'medications'; const part = meds || kind === 'allergies' ? null : kind;
-  const save = async () => { setBusy(true); try { await (part ? act('record_none_reported', { member_id: memberId, section: part, source }) : act(meds ? 'record_no_medications' : 'record_no_known_allergies', { member_id: memberId, source })); void message.success('Recorded'); onDone(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
+// One way to answer everywhere: a part with no answer is “Not asked yet” with Add. Add offers “there is none” first, saved as said by the member unless another is chosen, or the entry itself.
+// Asked and none is an answer of its own: an empty list alone does not say that somebody asked.
+export type AnswerKind = 'medications' | 'allergies' | AskedPart;
+const ANSWERS: Record<AnswerKind, { title: string; none: string; add: string }> = {
+  allergies: { title: 'Allergies', none: 'No known allergies', add: 'Add an allergy' }, medications: { title: 'Medicines', none: 'Takes no medicine', add: 'Add a medicine' },
+  problems: { title: 'Conditions', none: 'No health conditions', add: 'Add a condition' }, stays: { title: 'Hospital stays', none: 'No hospital stays', add: 'Add a hospital stay' },
+  immunizations: { title: 'Vaccines', none: 'No vaccines', add: 'Add a vaccine' }, labs: { title: 'Test results', none: 'No test results', add: 'Add a result' },
+  procedure: { title: 'Surgeries and procedures', none: 'No past surgeries', add: 'Add a surgery or procedure' }, family: { title: 'Family history', none: 'No family history', add: 'Add family history' },
+  social: { title: 'Social history', none: 'No social history', add: 'Add social history' },
+};
+export const noneWords = (kind: AnswerKind) => ANSWERS[kind].none;
+
+export function AnswerDialog({ kind, memberId, said, mayNone = true, onAdd, onClose, onDone }: { kind: AnswerKind; memberId: string; /** The answer “there is none” that is on file, to change or take back. */ said?: { source: string }; mayNone?: boolean; onAdd?: () => void; onClose: () => void; onDone: () => void }) {
+  const { picklist } = useMeta(); const { message } = App.useApp(); const [source, setSource] = useState(said?.source ?? 'member'); const [busy, setBusy] = useState(false); const words = ANSWERS[kind];
+  const run = async (name: string, more: Record<string, string>, done: string) => { setBusy(true); try { await act(name, { member_id: memberId, ...more }); void message.success(done); onDone(); } catch (e) { void message.error(errorText(e)); setBusy(false); } };
+  const none = () => (kind === 'medications' || kind === 'allergies' ? run(kind === 'medications' ? 'record_no_medications' : 'record_no_known_allergies', { source }, 'Recorded') : run('record_none_reported', { section: kind, source }, 'Recorded'));
   return (
-    <Modal open title={part ? `No ${PART_WORDS[part]}` : meds ? 'Takes no medicine' : 'No known allergies'} okText="Record" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} destroyOnHidden>
-      <p>{part ? `The record will say that ${name} was asked about ${PART_WORDS[part]} and reported none, with your name and today’s date.` : meds ? `The record will say that ${name} takes no medicine, prescribed or bought, with your name and today’s date.` : `The record will say that ${name} has no known allergies, with your name and today’s date.`}</p>
-      <label htmlFor="hr-source">Who said so</label><Select id="hr-source" className="ss-full" value={source} onChange={setSource} options={(picklist('med_source')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
+    <Modal open title={words.title} footer={null} onCancel={onClose} destroyOnHidden>
+      <div className="ss-answers l-grid l-g12">
+        {mayNone && <Button data-saves size="large" block loading={busy} onClick={() => void none()}>{words.none}</Button>}
+        {onAdd && <Button size="large" block icon={<Icon name="plus" />} onClick={() => { onClose(); onAdd(); }}>{words.add}</Button>}
+        {mayNone && <label className="l-flex l-mid l-g8 l-quiet">Who said so<Select className="l-grow" aria-label="Who said so" value={source} onChange={setSource} options={(picklist('med_source')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></label>}
+        {said && kind !== 'medications' && kind !== 'allergies' && <Button type="text" data-saves disabled={busy} onClick={() => void run('withdraw_none_reported', { section: kind }, 'Back to not asked')}>Not asked after all</Button>}
+      </div>
     </Modal>
   );
 }

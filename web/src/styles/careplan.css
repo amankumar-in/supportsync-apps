@@ -266,7 +266,7 @@
 .pl-run { display: grid; grid-template-columns: 208px minmax(0, 1040px); gap: var(--ss-24); align-items: start; } /* own: the topics, and one topic at a width that is pleasant to write in */
 .pl-topics { display: grid; gap: var(--ss-8); justify-items: start; position: sticky; top: calc(var(--ss-top) + var(--ss-16)); }
 .pl-topics ol { width: 100%; }
-.pl-topics > .ant-btn { padding-inline: var(--ss-8); }
+.pl-topics > .ant-btn { padding-inline: var(--ss-8); } /* own: a topic's long name gets the room */
 .pl-pick { display: flex; justify-content: flex-start; gap: var(--ss-8); text-align: start; }
 .pl-card > h2 { font-size: var(--ss-text-title); }
 .pl.is-steps .dc { min-height: 0; }

@@ -39,9 +39,10 @@
   .mhl .mb-all { display: inline-flex; align-items: center; padding-top: 0; }
   .mhl .cd-row-end { max-width: 40%; }
   /* What was not asked yet is a name and two short buttons: they fit on one line. */
-  .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts { flex-wrap: nowrap; }
-  .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row { flex: 1 1 0; }
-  .mhl .mhl-nones .cd-rows.cd-rows > li.has-acts.has-acts > .cd-row-acts { flex: none; }
 }
 .mhl-decide .cd-row { align-items: flex-start; }
 @media (max-width: 600px) { .mhl-decide .cd-row-acts { padding-inline-end: var(--ss-12); } }
+/* The answer reads as words of the record; who gave it stands quietly under it. */
+.mhl-answer { display: block; color: var(--ss-ink); font-size: var(--ss-text-lead); }
+/* A panel's title that leads to its page: a title with its arrow, not a button. */
+.mhl-title { display: inline-flex; align-items: center; gap: var(--ss-8); color: var(--ss-ink); }

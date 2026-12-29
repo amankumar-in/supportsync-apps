@@ -81,6 +81,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - **What is in the way** is `Notice` (`ui/Page.tsx`): on a redesigned page a white card under its head, with a round sign in its color, what it is, one line why, and at the right what to do. A line about somebody in danger is never folded away.
 
 ## Tables and lists
+- Short things with little to say stand side by side as `Tiles` (`ui/Cards.tsx`), words and button together; a list to scan by date is `Rows lined`. Something asked and recorded reads one way everywhere: “Not asked yet” with Add; Add offers “there is none” first (`AnswerDialog`), or the entry; then the answer as text with Edit. What fits in a window or side panel opens where the person is.
 - Every table is `platform/DataTable`. Ant's own `Table` is refused by lint. `opens` is required: `{ to }` when the record
   has a page, `{ run }` when it opens in a panel, `null` when there is nothing to open. The whole row opens; buttons,
   links and checkboxes inside keep their own action. No "Open" or "View" button in a row.
