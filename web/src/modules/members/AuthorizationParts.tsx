@@ -10,15 +10,18 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { Icon } from '../../ui/Icon';
-import { Notice, Status, type Situation, type Tone } from '../../ui/Page';
+import { Status, type Situation, type Tone } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { getOptions, STATUS, type FormOption } from '../planforms/api';
 import { PlanFormsPlace } from '../planforms/PlanFormsPlace';
 import { STATE, useAuthorization } from './AuthorizationHead';
+import { Warnings } from './Warnings';
 
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 const between = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-const short = (v: string, today: string) => (v.slice(0, 4) === today.slice(0, 4) ? formatDate(v).replace(/, \d{4}$/, '') : formatDate(v));
+// A date never breaks over two lines.
+const whole = (v: string) => formatDate(v).replace(/ /g, '\u00a0');
+const short = (v: string, today: string) => (v.slice(0, 4) === today.slice(0, 4) ? whole(v).replace(/,\u00a0\d{4}$/, '') : whole(v));
 export const GIVEN = ['approved', 'partial', 'expired'];
 
 /** What is left and until when, as the large figure, with how fast it goes. */
@@ -30,7 +33,8 @@ export function Summary({ a, called }: { a: RecordRow; called: string }) {
   const tone: Tone = !u ? 'none' : u.state === 'active' ? 'good' : ((state?.tone as Tone | undefined) ?? 'none');
   // The pace is told once a month has passed: before that it says nothing.
   const projected = given && approved !== null && used > 0 && gone !== null && gone >= 30 && all && today <= end! ? Math.round((used / gone) * all) : null;
-  const pace = projected !== null && projected < approved! ? `At this pace about ${projected} of the ${approved} are used by ${short(end!, today)}, and ${approved! - projected} are lost.`
+  const losing = projected !== null && projected < approved!;
+  const pace = losing ? `At this pace about ${projected} of the ${approved} are used by ${short(end!, today)}, and ${approved! - projected!} are lost.`
     : u?.runs_out && end && u.runs_out < end && u.state !== 'used_up' ? `At this pace they last until about ${short(u.runs_out, today)}.` : null;
   const months = (() => {
     if (!u?.services.length) return [];
@@ -49,13 +53,13 @@ export function Summary({ a, called }: { a: RecordRow; called: string }) {
   ] : [];
   return (
     <>
-      <Notice of={warnings} />
+      <Warnings of={warnings} />
       <section className="pg-panel am-sum" aria-label="What is left">
         <div className="am-head">
           <h2>{figure !== null ? <><b>{figure}</b> {approved === null ? `${figure === 1 ? 'unit' : 'units'} used` : `${figure === 1 ? 'unit' : 'units'} left`}{until}</> : word}</h2>
           {figure !== null && <Status tone={tone}>{word}</Status>}
         </div>
-        {pace && <p>{pace}</p>}
+        {pace && <p className={losing ? 'am-lost' : undefined}>{pace}</p>}
         {!given && a.requested_on ? <p>Asked on {formatDate(day(a.requested_on))}</p> : null}
         {q.error && <p>What is left could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
         {given && u && (approved !== null || all !== null) && <div className="am-meters">
@@ -92,10 +96,11 @@ export function BeforeItEnds({ a, lead }: { a: RecordRow | undefined; lead: Reac
     { name: 'Ends', note: short(end, today), done: today > end },
   ] : [];
   if (!lead && !steps.length) return null;
-  const now = steps.findIndex((s) => !s.done);
+  // Asking to renew is the step to come until its day.
+  const next = steps.findIndex((s) => !s.done); const now = next >= 0 && steps[next]!.name === 'Ask to renew' && ask && today < ask ? -1 : next;
   return (
     <section className="pg-panel am-before" aria-label="Before it ends">
-      {lead ?? <><header><h2>{today > end! ? 'It has ended' : 'Before it ends'}</h2></header>{ask && today <= end! && <p>{today < ask ? `Ask for a new period from ${formatDate(ask)}.` : 'It is time to ask for a new period.'}</p>}</>}
+      {lead ?? <><header><h2>{today > end! ? 'It has ended' : 'Before it ends'}</h2></header>{ask && today <= end! && <p>{today < ask ? `Ask for a new period from ${whole(ask)}.` : 'It is time to ask for a new period.'}</p>}</>}
       {steps.length > 0 && <ol>{steps.map((s, i) => <li key={s.name} className={s.done ? 'is-done' : i === now ? 'is-now' : undefined} aria-current={i === now ? 'step' : undefined}><i>{s.done && <Icon name="check" size={16} />}</i><b>{s.name}</b><small>{s.note}</small></li>)}</ol>}
     </section>
   );

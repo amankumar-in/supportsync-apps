@@ -24,7 +24,7 @@ export function fileName(name: string): string {
 export const shortDay = (value: string) => formatDate(value).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '');
 const isPhoto = (d: Pick<DocumentRow, 'mime'>) => Boolean(d.mime?.startsWith('image/'));
 const about = (d: DocumentRow) => (isPhoto(d) ? 'Photo' : d.pages ? `${d.pages} ${d.pages === 1 ? 'page' : 'pages'}` : d.mime?.startsWith('audio/') ? 'Audio' : d.mime?.startsWith('video/') ? 'Video' : '');
-const SIGNING: Record<string, string> = { draft: 'Draft for signature', out: 'Out for signature', declined: 'Signature declined', expired: 'Signature expired' };
+const SIGNING: Record<string, string> = { draft: 'Draft for signature', out: 'Waiting for signature', declined: 'Signature declined', expired: 'Signature expired' };
 
 /** The sheet of paper or the photo at the start of a row. */
 export const Sheet = ({ photo }: { photo?: boolean }) => <span className={photo ? 'dm-sheet is-photo' : 'dm-sheet'} aria-hidden>{!photo && <><i /><i /><i /><i /></>}</span>;
@@ -105,7 +105,7 @@ export function UploadPanel({ memberId, others, onClose }: { memberId: string; o
   };
   return (
     <Drawer open rootClassName="sec-panel dm-upload" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} title="Upload" onClose={onClose}
-      footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{files.length > 1 ? 'Save files' : 'Save file'}</Button></div>}>
+      footer={files.length ? <div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{files.length > 1 ? 'Save files' : 'Save file'}</Button></div> : null}>
       <button type="button" className={over ? 'dm-drop is-over' : 'dm-drop'} onClick={() => input.current?.click()} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); take(e.dataTransfer.files); }}>
         <span><Icon name="upload" size={20} /><b>Choose files</b></span><small>{limits ? `PDF, photo or Word, up to ${formatBytes(limits.maxBytes)} each` : 'PDF, photo or Word'}</small>
       </button>

@@ -17,6 +17,7 @@ import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { PlaceActions, useParts } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
+import { Ways } from '../../ui/Actions';
 import { Rows, type RowItem } from '../../ui/Cards';
 import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
@@ -95,20 +96,23 @@ function PersonPanel({ person, c, holders, called, release, onClose }: { person:
       footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save</Button></div>}>
       <Form form={form} layout="vertical" component="div" initialValues={start} requiredMark={false}>
         {rows.map((r) => <div key={r[0]![0]} className={`dp-fields is-${r.length}`}>{r.map(([k, words]) => { const f = field('member_contact', k)!; return <Form.Item key={k} name={k} label={words} rules={f.required ? [{ required: true, message: `${words} is required.` }] : []}><FieldInput field={f} /></Form.Item>; })}</div>)}
-        {boxes.length > 0 && <div className="dp-boxes"><h3>{person.name.split(' ')[0]} may</h3>{boxes.map(([k, words, help]) => <Form.Item key={k} name={k} valuePropName="checked" noStyle><DpBox words={words} help={help} /></Form.Item>)}</div>}
+        {boxes.length > 0 && <div className="dp-boxes"><h3>{person.name.split(' ')[0]} may</h3>{boxes.map(([k, words, help]) => (k === 'may_discuss' && person.told
+          // Whether staff may talk with this person rests on what is on file, not on the mark: the panel says what the page says.
+          ? <DpBox key={k} words={words} help={person.told.basis === 'consent' ? 'Signed permission on file' : person.told.basis === 'authority' ? 'Legal authority on file' : help} checked={yesHear(person)} disabled />
+          : <Form.Item key={k} name={k} valuePropName="checked" noStyle><DpBox words={words} help={k === 'may_sign' && c.may_sign && !(c.authority_verified_on && !c.revoked_on) ? 'The authority is not checked' : help} /></Form.Item>))}</div>}
         {field('member_contact', 'is_emergency') && <Form.Item name="emergency" label="In an emergency" extra={taken ? `${taken} is called ${picked === 'first' ? 'first' : 'second'} now and ${emergency === 'first' || emergency === 'second' ? `moves to ${emergency}` : 'loses that place'}.` : undefined}><Radio.Group className="sec-pick" optionType="button" options={[...(field('member_contact', 'emergency_order') ? [{ value: 'first', label: 'Call first' }, { value: 'second', label: 'Call second' }] : [{ value: 'yes', label: 'Call' }]), { value: 'no', label: 'Do not call' }]} /></Form.Item>}
         {field('member_contact', 'notes') && <Form.Item name="notes" label="Good to know"><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item>}
       </Form>
-      <div className="dp-links">
-        <Link to={`/o/member_contact/${person.id}`}>All details</Link>
-        {release && person.told?.basis === 'none' && <Link to={release}>Ask the member for a release</Link>}
-        {person.memberId && <Link to={`/o/member/${person.memberId}`}>Their member record</Link>}
-      </div>
+      <Ways label="More about this person" items={[
+        { key: 'all', label: 'All details', to: `/o/member_contact/${person.id}` },
+        ...(release && person.told?.basis === 'none' ? [{ key: 'release', label: 'Ask the member for a release', to: release }] : []),
+        ...(person.memberId ? [{ key: 'member', label: 'Their member record', to: `/o/member/${person.memberId}` }] : []),
+      ]} />
     </Drawer>
   );
 }
-const DpBox = ({ words, help, checked, onChange, id }: { words: string; help?: string; checked?: boolean; onChange?: (e: CheckboxChangeEvent) => void; id?: string }) => (
-  <Checkbox id={id} checked={Boolean(checked)} onChange={onChange}>{words}{help && <small>{help}</small>}</Checkbox>
+const DpBox = ({ words, help, checked, onChange, id, disabled }: { words: string; help?: string; checked?: boolean; onChange?: (e: CheckboxChangeEvent) => void; id?: string; disabled?: boolean }) => (
+  <Checkbox id={id} checked={Boolean(checked)} disabled={disabled} onChange={onChange}>{words}{help && <small>{help}</small>}</Checkbox>
 );
 
 /** A member who answers for their own bills: their name, numbers and address, filled in to be checked and saved (MEMB-047). */

@@ -12,6 +12,7 @@ import { agencyToday, formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { DateInput, FieldInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
+import { Ways } from '../../../ui/Actions';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { Notice } from '../../../ui/Page';
@@ -51,7 +52,7 @@ function Organization({ id, value, onChange, shown, onPick }: { id?: string; val
       showSearch={{ filterOption: false, onSearch: setTyped }}
       onSelect={(chosen: string) => { const o = found.find((x) => x.id === chosen); if (o) { onChange?.(o.name); onPick(o); } }}
       onChange={(v: string) => { if (found.some((o) => o.id === v)) return; onChange?.(v ?? ''); onPick(null); }}>
-      <Input prefix={<Icon name="search" size={16} />} placeholder="Search, or type a name" maxLength={250} autoComplete="off" />
+      <Input aria-label="Organization" prefix={<Icon name="search" size={16} />} placeholder="Search, or type a name" maxLength={250} autoComplete="off" />
     </AutoComplete>
   );
 }
@@ -119,7 +120,7 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
   const serviceField = <Form.Item name="service" label="Service" rules={[required('Service')]}><PicklistInput picklist="referral_out_service" /></Form.Item>;
   return (
     <Drawer open rootClassName="sec-panel rm-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={close} title={draft ? 'Send referral' : 'New referral'} destroyOnHidden
-      footer={<div className="sec-foot"><Button className="rm-keep" data-saves loading={busy === 'draft'} onClick={() => void save('draft')}>Save draft</Button><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={Boolean(refused)} onClick={() => void save('send')}>{byLink ? 'Send link' : 'Record as sent'}</Button></div>}>
+      footer={<div className="sec-foot"><Button className="rm-keep" data-saves loading={busy === 'draft'} onClick={() => void save('draft')}>Save draft</Button>{!phone && <Button onClick={close}>Cancel</Button>}<Button type="primary" loading={busy === 'send'} disabled={Boolean(refused)} onClick={() => void save('send')}>{byLink ? 'Send link' : 'Record as sent'}</Button></div>}>
       <Form<Values> form={form} layout="vertical" requiredMark={false} initialValues={initial} className="mc-referral">
         {!draft && !member && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" onPick={() => form.setFieldValue('episode_id', undefined)} /></Form.Item>}
         <Form.Item label="Help with">
@@ -128,7 +129,9 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
         </Form.Item>
         {!named && serviceField}
         <Form.Item name="organization_id" hidden><Input /></Form.Item>
-        <Form.Item name="organization_name" label="Organization" rules={org ? undefined : [required('Organization')]}>
+        {/* The AI's button stands at the field's name, as beside Reason. */}
+        <div className="ai-write-head"><b>Organization</b>{memberId && service && !tracked && tracking && <SuggestListings memberId={memberId} service={service} words={() => [detail, form.getFieldValue('reason') as string | undefined].filter(Boolean).join('\n').slice(0, 4000)} onPick={(l) => { setPicked(l); form.setFieldsValue({ organization_id: l.organization_id ?? undefined, organization_name: l.organization_id ? l.organization ?? l.name : l.name, contact_id: undefined, route_id: undefined }); }} />}</div>
+        <Form.Item name="organization_name" rules={org ? undefined : [required('Organization')]}>
           <Organization shown={draft?._labels?.organization_id ?? undefined} onPick={(o) => { setPicked(null); setFind(o ? '' : String(form.getFieldValue('organization_name') ?? '')); form.setFieldsValue({ organization_id: o?.id, contact_id: undefined, route_id: undefined }); }} />
         </Form.Item>
         {tracking && service && !draft && listings.length > 0 && <div className="rm-find">
@@ -136,14 +139,13 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
             {listings.map((l) => <Radio key={l.id} value={l.id}><span><b>{l.name}</b><small>{[l.needs[0], l.city].filter(Boolean).join(', ')}</small></span>{l.miles !== null && <em>{milesWords(l.miles)}</em>}</Radio>)}
           </Radio.Group>
         </div>}
-        {memberId && service && !tracked && tracking && <div className="rm-ai"><SuggestListings memberId={memberId} service={service} words={() => [detail, form.getFieldValue('reason') as string | undefined].filter(Boolean).join('\n').slice(0, 4000)} onPick={(l) => { setPicked(l); form.setFieldsValue({ organization_id: l.organization_id ?? undefined, organization_name: l.organization_id ? l.organization ?? l.name : l.name, contact_id: undefined, route_id: undefined }); }} /></div>}
         <Form.Item noStyle dependencies={['reason']}>{(f) => <WriteWithAi place="referral" memberId={memberId} field="reason" name="Reason for referral" value={f.getFieldValue('reason') as string} onChange={(x) => f.setFieldValue('reason', x)} canStartEmpty={Boolean(service)} label={<b>Reason</b>} around={() => ({ Service: label('referral_out_service', service), 'Service details': detail ?? '' })}><Form.Item name="reason" rules={[required('Reason for referral')]}><Input.TextArea aria-label="Reason for referral" autoSize={{ minRows: 3, maxRows: 12 }} maxLength={4000} /></Form.Item></WriteWithAi>}</Form.Item>
         <Form.Item name="shared" label="They receive"><Checkbox.Group className="rm-shared" options={asksFor} /></Form.Item>
-        {asksFor.length < categories.length && <Button type="link" className="rm-kinds" onClick={() => setAllKinds(true)}>More kinds of information</Button>}
+        {asksFor.length < categories.length && <Ways items={[{ key: 'kinds', label: 'More kinds of information', run: () => setAllKinds(true) }]} />}
         {check && <ShareDecisions check={check} />}
         <Notice of={[blocked.length > 0 && { tone: 'warn', title: `${first ? `${first}’s` : 'The member’s'} consent does not cover all of it`, why: 'The referral can go without that information.', action: <span className="bl-row"><Button size="small" onClick={drop}>Leave it out</Button><Button size="small" loading={busy === 'ask'} onClick={() => void askMember()}>Ask member</Button></span> }]} />
         {part2 && memberId && <Part2Notice memberId={memberId} recipientName={orgName} organizationId={org} purpose="care_coordination" value={notice} onChange={setNotice} />}
-        <Form.Item name="route" label="How it goes there" extra={byLink && !refused ? 'The organization gets an email with a link. After a code it sees the member’s name, date of birth and phone, the service, the reason, the screening result and what you wrote under documents and details.' : undefined} rules={network ? undefined : [required('Submission method')]} hidden={network}><PicklistInput picklist="share_route" /></Form.Item>
+        <Form.Item name="route" label="Send by" extra={byLink && !refused ? 'The organization gets an email with a link. After a code it sees the member’s name, date of birth and phone, the service, the reason, the screening result and what you wrote under documents and details.' : undefined} rules={network ? undefined : [required('Submission method')]} hidden={network}><PicklistInput picklist="share_route" /></Form.Item>
         {org && !routes && kinds === null && route && !network && !tracked && <Skeleton active title={false} paragraph={{ rows: 1 }} />}
         {refused ? <Notice of={[{ tone: 'bad', title: refused, action: org && !tracked && can('partners.manage') && <Link to={`/o/organization/${org}?tab=agreements`}><Button size="small">Agreements</Button></Link> }]} />
           : kinds && confirmed.length > 0 ? <Form.Item name="route_id" label="Confirmed address or number" initialValue={confirmed.length === 1 ? confirmed[0]!.id : undefined} rules={[required('Confirmed address or number')]}><Select placeholder="Select" options={confirmed.map((r) => ({ value: r.id, label: `${r.kind === 'fax' ? formatPhone(r.value) : r.value}, confirmed ${formatDate(r.confirmed_on)} with ${r.confirmed_with}` }))} /></Form.Item>

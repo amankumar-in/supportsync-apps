@@ -162,6 +162,8 @@
 @media (max-width: 900px) { .plc.is-one .plc-now { justify-self: start; } .plc.is-one { grid-template-columns: var(--ss-cols-one); } }
 /* A phone: the person's line on the ground, what must not be missed, then the title of the place, which opens the list of places. */
 .mc-bar { position: sticky; top: 0; z-index: var(--ss-layer-20); display: flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-56); margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-8) var(--ss-12); background: var(--ss-canvas); }
+/* On a phone what scrolls away under the person line fades out instead of being cut off. */
+@media (max-width: 600px) { .mc-bar::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--ss-12); background: linear-gradient(var(--ss-canvas), transparent); pointer-events: none; } }
 .mc-back > a { display: grid; place-items: center; width: var(--ss-touch); height: var(--ss-touch); color: var(--ss-ink); }
 .mc-bar .ss-face.is-head, .mc-bar .mb-photo img { width: var(--ss-40); height: var(--ss-40); font-size: var(--ss-text-body); }
 .mc-bar .mc-name { flex: 1; }

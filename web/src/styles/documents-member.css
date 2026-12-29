@@ -3,6 +3,8 @@
 .dm { display: grid; grid-template-columns: minmax(0, 1fr) var(--ss-member-side); gap: var(--ss-16); align-items: start; }
 .dm-main, .dm-side { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); min-width: 0; }
 @container place (max-width: 52rem) { .dm { grid-template-columns: var(--ss-cols-one); } }
+.dm-due { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.dm-due.is-now { color: var(--ss-warn); }
 .dm-card h2 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-title); }
 .dm ul { margin: 0; padding: 0; list-style: none; }
 .dm-none { margin: var(--ss-12) 0 0; color: var(--ant-color-text-secondary); }

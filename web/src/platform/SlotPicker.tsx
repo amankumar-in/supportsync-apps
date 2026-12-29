@@ -27,20 +27,23 @@ const later = (a: Day, b: Day) => (a > b ? a : b);
 /** Which part of the day a time belongs to: morning until noon, afternoon until 5 PM, then evening. */
 const partOf = (minute: number) => (minute < 720 ? 0 : minute < 1020 ? 1 : 2);
 
-export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header, lang = 'en', format = '12h', windowDays = 365, disabled }: {
+export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header, lang = 'en', format = '12h', windowDays = 365, disabled, fromThisWeek }: {
   queryKey: unknown[]; /** Open times between two days. Times outside them are fine. */ load: (from: Day, to: Day) => Promise<Slot[]>;
   tz: string; picked: Slot | null; /** Null when the person moves to another day, so a time out of sight is never used. */ onPick: (slot: Slot | null) => void;
   /** The buttons that use the chosen time, on the right under the times. */ action: ReactNode; /** What stands above the calendar, such as the page's title. */ header?: ReactNode;
   lang?: PickerLang; format?: TimeFormat; windowDays?: number; disabled?: boolean;
+  /** The calendar of this month begins with this week, not with the 1st, and runs on into next month when less than two weeks are left of it. */ fromThisWeek?: boolean;
 }) {
   const t = W[lang]; const now = todayIn(tz); const last = addDays(now, windowDays);
   const [start] = useState<Day | null>(() => (picked ? dayOf(picked.start, tz) : null));
   const [month, setMonth] = useState<Day>(startOfMonth(start ?? now)); const [chosen, setChosen] = useState<Day | null>(start);
   const grid = useRef<HTMLDivElement>(null);
   const monthEnd = addDays(month, daysInMonth(month) - 1);
+  // The days shown: the whole month, or from this week on.
+  const rolling = Boolean(fromThisWeek) && month === startOfMonth(now); const first = rolling ? startOfWeek(now, 0) : month; const end = rolling ? later(monthEnd, addDays(first, 13)) : monthEnd;
   // A day either side, because the visitor's day can start before or end after the agency's.
-  const q = useQuery({ queryKey: [...queryKey, month], queryFn: () => load(addDays(later(month, now), -1), addDays(monthEnd, 1)), retry: false });
-  const byDay = useMemo(() => { const m = new Map<Day, Slot[]>(); for (const s of q.data ?? []) { const d = dayOf(s.start, tz); if (d >= now && d >= month && d <= monthEnd && d <= last) m.set(d, [...(m.get(d) ?? []), s]); } return m; }, [q.data, tz, now, month, monthEnd, last]);
+  const q = useQuery({ queryKey: [...queryKey, month], queryFn: () => load(addDays(later(first, now), -1), addDays(end, 1)), retry: false });
+  const byDay = useMemo(() => { const m = new Map<Day, Slot[]>(); for (const s of q.data ?? []) { const d = dayOf(s.start, tz); if (d >= now && d >= first && d <= end && d <= last) m.set(d, [...(m.get(d) ?? []), s]); } return m; }, [q.data, tz, now, first, end, last]);
   const open = useMemo(() => [...byDay.keys()].sort(), [byDay]);
   // The day the person chose, or the first one with an open time while only a month is chosen.
   const day = chosen ?? open[0] ?? null; const slots = day ? byDay.get(day) ?? [] : [];
@@ -56,7 +59,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
   // Morning, afternoon and evening say which half of the day it is. Before 6 AM they do not, so then every time says it.
   const marked = format === '12h' && slots.some((s) => minuteOf(s.start, tz) < 360);
   const strips = t.parts.map((label, i) => { const list = slots.filter((s) => partOf(minuteOf(s.start, tz)) === i); return { label, list }; }).filter((x) => x.list.length);
-  const cells = daysFrom(startOfWeek(month, 0), Math.ceil((daysInMonth(month) + new Date(`${month}T12:00:00Z`).getUTCDay()) / 7) * 7);
+  const cells = rolling ? daysFrom(first, Math.ceil((Math.round((Date.parse(end) - Date.parse(first)) / 86_400_000) + 1) / 7) * 7) : daysFrom(startOfWeek(month, 0), Math.ceil((daysInMonth(month) + new Date(`${month}T12:00:00Z`).getUTCDay()) / 7) * 7);
   const words = picked ? slotWords(picked, tz, lang, format) : null; const following = startOfMonth(addMonths(month, 1));
   return (
     <div className="sp">
@@ -65,7 +68,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
           {header}
           <div className="sp-month">
             <div className="sp-head">
-              <strong aria-live="polite">{written(month, lang, { month: 'long', year: 'numeric' })}</strong>
+              <strong aria-live="polite">{end > monthEnd ? `${written(month, lang, { month: 'short', year: 'numeric' })} – ${written(end, lang, { month: 'short', year: 'numeric' })}` : written(month, lang, { month: 'long', year: 'numeric' })}</strong>
               <span>
                 <Button type="text" icon={<LeftOutlined />} aria-label={t.earlier} disabled={month <= startOfMonth(now)} onClick={() => goMonth(-1)} />
                 <Button type="text" icon={<RightOutlined />} aria-label={t.later} disabled={monthEnd >= last} onClick={() => goMonth(1)} />
@@ -73,7 +76,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
             </div>
             <div className="sp-grid" ref={grid}>
               {daysFrom('2023-01-01', 7).map((d) => <span key={d} className="sp-week" aria-hidden>{written(d, lang, { weekday: 'narrow' })}</span>)}
-              {cells.map((d) => (d.slice(0, 7) !== month.slice(0, 7) ? <span key={d} /> : (
+              {cells.map((d) => ((rolling ? d > end : d.slice(0, 7) !== month.slice(0, 7)) ? <span key={d} /> : (
                 <button key={d} type="button" data-day={d} className="sp-day" disabled={!byDay.has(d)} aria-pressed={d === day} aria-current={d === now ? 'date' : undefined} aria-label={byDay.has(d) ? longDay(d, lang) : `${longDay(d, lang)}, ${t.noTimes}`} onClick={() => choose(d)} onKeyDown={(e) => keys(e, d)}>{Number(d.slice(8))}</button>
               )))}
             </div>

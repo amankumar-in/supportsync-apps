@@ -2,7 +2,7 @@
 // do not change, so copying, searching and reading aloud stay as they are. Rows, the band and the head of a page use it for every text they are given.
 import { cloneElement, Fragment, isValidElement, type ReactElement, type ReactNode } from 'react';
 
-const PIECE = /((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:, \d{4})?|\d{1,2}(?::\d{2})? [AP]M|[A-Z]{1,5}-\d{4,}|\d[\d.,]*(?:-\d[\d.]*)? (?:mg|mcg|ml|mL|g|min|hr|units?|booked)\b(?:\/\w+)?|(?:normal )?\d[\d.]*-\d[\d.]*)/;
+const PIECE = /((?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?) \d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?) \d{1,2}(?:, \d{4})?|\d{1,2}(?::\d{2})? [AP]M|[A-Z]{1,5}-\d{4,}|\d[\d.,]*(?:-\d[\d.]*)? (?:mg|mcg|ml|mL|g|min|hr|units?|booked)\b(?:\/\w+)?|(?:normal )?\d[\d.]*-\d[\d.]*)/;
 export function whole(node: ReactNode): ReactNode {
   if (typeof node === 'string') return PIECE.test(node) ? node.split(PIECE).map((x, i) => (i % 2 ? <span key={i} className="ss-nowrap">{x}</span> : x)) : node;
   if (Array.isArray(node)) return node.map((x, i) => { const y = whole(x as ReactNode); return Array.isArray(y) ? <span key={isValidElement(x) ? x.key : `w${i}`}>{y}</span> : y; });

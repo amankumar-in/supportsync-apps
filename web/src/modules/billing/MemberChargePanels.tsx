@@ -7,9 +7,10 @@ import { useNavigate } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { listRecords } from '../../lib/records';
+import { listRecords, useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, UserInput } from '../../platform/FieldInput';
+import { Ways } from '../../ui/Actions';
 import { Notice } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
@@ -81,7 +82,7 @@ export function AddChargePanel({ memberId, onClose }: { memberId: string; onClos
       </Form>
       {p?.duplicates.length ? <Notice of={[{ tone: 'warn', title: 'A charge for this service and day is already on file' }]} /> : null}
       {p && p.charge !== null && can('rate.view') && <p className="ch-total"><b>Charge</b><b>{formatMoney(p.charge)}</b></p>}
-      <Button type="link" className="sec-add" onClick={() => setFull(true)}>All fields</Button>
+      <Ways items={[{ key: 'all', label: 'All fields', run: () => setFull(true) }]} />
     </Drawer>
   );
 }
@@ -104,13 +105,21 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
     } catch (e) { void message.error(said(e)); setBusy(false); }
   };
   const units = (d?.lines ?? []).reduce((n, l) => n + Number(l.units), 0);
+  // A claim that left without its number gets the one of the authorization its service stands on, and says whose it is.
+  // (`d.document` is the claim as it was sent, so the number is read from the authorization itself.)
+  const ids = [...new Set((d?.lines ?? []).map((l) => l.authorization_id).filter(Boolean))] as string[];
+  const authQ = useRecord('authorization', claim && !claim.authorization_number && ids.length === 1 ? ids[0] : undefined); const auth = authQ.data;
+  const known = String(auth?.plan_reference ?? '') || null; const missing = Boolean(known);
+  const given = auth && known ? String(auth.decision_on ?? auth.start_date ?? '').slice(0, 10) : '';
+  const from = given ? `From the authorization of ${formatDate(given).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '')}` : undefined;
+  const short = missing && /authorization number/i.test(official) ? 'Authorization number missing' : reason; const payer = claim?._labels?.payer_id ?? d?.document.payer.name;
   return (
     <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={onClose} title="Correct claim" footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={!d} loading={busy} onClick={() => void save()}>Make corrected claim</Button></div>}>
-      {!d || !claim ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
-        {(reason || work) && <Notice of={[{ tone: 'warn', title: reason || 'The plan did not pay', why: [work?.received_on && `Answer of ${formatDate(work.received_on)}.`, work?.deadline && `Correct it until ${formatDate(work.deadline)}.`, wording && `The plan’s words: ${[work?.payer_reason_codes, official].filter(Boolean).join(' ')}.`].filter(Boolean).join(' ') || undefined,
-          action: official && official !== reason ? <Button size="small" aria-expanded={wording} onClick={() => setWording(!wording)}>Plan’s wording</Button> : undefined }]} />}
-        <Form form={form} layout="vertical" requiredMark={false} initialValues={{ number: claim.authorization_number ?? '', reason: reason ? `Plan’s answer: ${reason}` : '' }} onFinish={() => void save()}>
-          <Form.Item name="number" label="Authorization number"><Input autoComplete="off" spellCheck={false} /></Form.Item>
+      {!d || !claim || authQ.isLoading ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
+        {(reason || work) && <Notice of={[{ tone: 'warn', title: short || 'The plan did not pay', why: [work?.received_on && `${payer ? `${payer}’s answer` : 'Answer'} of ${formatDate(work.received_on)}.`, work?.deadline && `Correct it until ${formatDate(work.deadline)}.`, wording && `The plan’s words: ${[work?.payer_reason_codes, official].filter(Boolean).join(' ')}.`].filter(Boolean).join(' ') || undefined,
+          action: official && official !== short ? <Button size="small" aria-expanded={wording} onClick={() => setWording(!wording)}>Plan’s wording</Button> : undefined }]} />}
+        <Form form={form} layout="vertical" requiredMark={false} initialValues={{ number: claim.authorization_number || known || '', reason: short ? `Plan’s answer: ${short}` : '' }} onFinish={() => void save()}>
+          <Form.Item name="number" label="Authorization number" extra={from}><Input autoComplete="off" spellCheck={false} /></Form.Item>
           <Form.Item name="reason" label="Why it is corrected" rules={[{ required: true, whitespace: true, message: 'Why it is corrected is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>
         </Form>
         <p className="ch-total"><b>{formatDate(claim.service_from)}{units ? `, ${units} ${units === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>

@@ -9,6 +9,7 @@ import { handOver } from '../../../lib/handed';
 import { useMeta } from '../../../lib/meta';
 import { useRecord } from '../../../lib/records';
 import { DateInput } from '../../../platform/FieldInput';
+import { Ways } from '../../../ui/Actions';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Fold, Nothing } from '../../../ui/Page';
@@ -100,7 +101,7 @@ export function NewAssessment({ memberId, called, rows, episodeId, formKey, form
         {forms.isLoading ? <Skeleton active title={false} paragraph={{ rows: 4 }} /> : forms.error ? <Nothing title="The assessments could not be loaded" action={<Button onClick={() => void forms.refetch()}>Try again</Button>} />
           : <Radio.Group className="as-picks" aria-labelledby="as-which" value={picked?.key ?? null} onChange={(e) => { setPressed(e.target.value as string); setProblem(null); }}>{cards.map((c) => <label key={c.key} className={picked?.key === c.key ? 'as-pick is-on' : 'as-pick'}><Radio value={c.key} disabled={Boolean(c.why)} /><span><b>{c.name}</b><small>{c.note}</small></span>{c.due && <em>Due {c.due}</em>}</label>)}</Radio.Group>}
         {!cards.length && !forms.isLoading && <p className="l-quiet">No assessment has these words.</p>}
-        {!all && !words.length && offered.length > usual.length && <Button type="link" className="sec-add" onClick={() => setAll(true)}>All assessments</Button>}
+        {!all && !words.length && offered.length > usual.length && <Ways items={[{ key: 'all', label: 'All assessments', run: () => setAll(true) }]} />}
         {mayAsk && maySend && <><p className="sec-said">Who fills it in</p><Radio.Group className="sec-pick as-two" optionType="button" value={who} onChange={(e) => setWho(e.target.value as 'staff' | 'member')} options={[{ value: 'staff', label: `You, with ${called}` }, { value: 'member', label: `${called}, by link` }]} /></>}
         {before && <><p className="sec-said">Start from</p><Radio.Group className="sec-pick as-two" optionType="button" value={from} onChange={(e) => setFrom(e.target.value as 'before' | 'empty')} options={[{ value: 'before', label: `The answers of ${shortDay(String(before.administered_on ?? before.created_at ?? ''))}` }, { value: 'empty', label: 'Empty' }]} /></>}
         {!opens && <Fold title="More" summary={who === 'member' ? 'How it goes out, due date' : 'Paper, language, case'}>

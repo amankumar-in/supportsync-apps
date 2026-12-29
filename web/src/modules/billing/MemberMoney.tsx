@@ -21,6 +21,7 @@ import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Notice, Panel } from '../../ui/Page';
 import { Said } from '../../ui/ListBar';
 import { useSize } from '../../ui/size';
+import { whole } from '../../ui/whole';
 import { caseWithin, ListCase, useListCase } from '../members/ListCase';
 import { useAll, useBilling, useBillingRefresh } from './data';
 import { mayAccount, MemberAccount } from './MemberAccountPage';
@@ -138,7 +139,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
         {failed ? <LoadError error={failed} onRetry={() => { void lines.refetch(); void claims.refetch(); void shownLines.refetch(); }} title="Could not load billing" /> : null}
         <div className={unsigned.length || account.nothingOwed ? 'ch' : 'ch is-one'}>
           <div className="ch-col ch-main">
-            {problem && <section className="pg-panel ch-problem" aria-label={problem.title}><div><h2>{problem.title}</h2><p>{problem.why}</p></div>{problem.amount && <b>{problem.amount}</b>}{problem.act}</section>}
+            {problem && <section className="pg-panel ch-problem" aria-label={problem.title}><div><h2>{whole(problem.title)}</h2><p>{whole(problem.why)}</p></div>{problem.amount && <b>{problem.amount}</b>}{problem.act}</section>}
             {seeMoney && total > 0 && <section className="pg-panel ch-sum" aria-label="Billed">
               <h2><b>{sum$(total)}</b> billed{plans.length === 1 && !phone ? ` to ${plans[0]}` : ''} since {monthOf}</h2>
               <div className="ch-bar" aria-hidden="true">{parts.filter((p) => p.value > 0).map((p) => <progress key={p.key} className={`is-${p.key} w-${Math.max(1, Math.round((p.value / total) * 20))}`} max={1} value={1} />)}</div>

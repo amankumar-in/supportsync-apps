@@ -3,11 +3,11 @@
 // on top), Gusto (a person's papers as rows).
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, Skeleton } from 'antd';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
 import { useAsked } from '../../../lib/asked';
-import { agencyToday, formatDate } from '../../../lib/format';
+import { agencyToday, dueWords, formatDate } from '../../../lib/format';
 import { handOver } from '../../../lib/handed';
 import { useRecords } from '../../../lib/records';
 import { useMeta } from '../../../lib/meta';
@@ -83,7 +83,7 @@ interface Todo { id: string; kind: string; title: string; due_on: string | null;
 
 function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => void; /** How the member is called. */ called: string }) {
   const { can, option } = useMeta(); const { message } = App.useApp(); const today = useToday(); const client = useQueryClient(); const id = panel.member.id; const nameOf = useConsentName(); const options = useConsentOptions(id).data;
-  const phone = useSize() === 'phone';
+  const phone = useSize() === 'phone'; const navigate = useNavigate();
   const canCreate = can('consent.create'); const canEdit = can('consent.edit'); const canSend = canCreate && can('signature_request.create'); const manage = can('signature_request.edit') || can('signature_request.create');
   const [asking, stopAsking, askNow] = useAsked('consent');
   const [wizard, setWizard] = useState<{ type: string | null } | null>(null); const [sending, setSending] = useState<{ type: string | null } | null>(null); const [withdrawing, setWithdrawing] = useState(false);
@@ -109,7 +109,8 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
   const first = sent.find((s) => !s.w?.wants_paper)?.id;
   const stuck = (type: string) => { const f = canSend ? options?.forms.find((x) => x.types.includes(type)) : undefined; return f && !ready(f) ? f.key : null; };
   const needed = [...(panel.ascmi.status !== 'active' && panel.ascmi.status !== 'expiring' && !asked.has('ascmi_ab133') && !asked.has('ascmi_non_ab133') ? [{ type: 'ascmi_ab133' }] : []), ...missing.filter((i) => !isAscmiType(i.type))];
-  const toSign = sent.length + needed.length > 0;
+  // Only what can be signed now stands under "has to sign"; a form that still has blanks stands with the consents, as not signed.
+  const signable = ask ? needed.filter((i) => !stuck(i.type)) : []; const toSign = sent.length + signable.length > 0;
 
   // What else the file still needs: files the program asks for, files the member was asked to send, and what else is out of order.
   const listed = useChecklist(can('document.view') ? { object: 'member', id, label: panel.member.name } : undefined).data ?? []; const mayAskFile = can('document.create');
@@ -129,9 +130,14 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
   const given = (c: ConsentRow) => (c.signed_on ? `${c.type === 'privacy_notice' ? 'Given' : 'Signed'} ${shortDay(c.signed_on)}` : c.declined_on ? `Declined ${shortDay(c.declined_on)}` : 'On file');
   interface Line { key: string; name: string; words: string; tone: 'good' | 'warn' | 'none'; open?: () => void }
   const liveLine = (c: ConsentRow): Line => ({ key: c.id, name: short(c), words: c.status === 'expiring' && c.expires_on ? `Ends ${formatDate(c.expires_on)}` : given(c), tone: c.status === 'active' && !c.declined ? 'good' : 'warn', open: () => setOpenId(c.id) });
+  /** The kind of consent that a waiting paper is, so that it has one name here and among the consents. */
+  const typeOf = (w: WaitingConsent | null) => (w ? options?.forms.find((f) => f.waiting?.id === w.id)?.types[0] ?? null : null);
+  const beingSigned = new Set(sent.map((x) => typeOf(x.w)).filter((t): t is string => Boolean(t))); const sameKind = (a: string, b: string) => a === b || (isAscmiType(a) && isAscmiType(b));
+  const inEffect = (type: string | null) => (type ? live.find((c) => sameKind(c.type, type)) : undefined);
   const lines: Line[] = [
-    ...live.map(liveLine),
-    ...needed.filter((i) => !panel.consents.some((c) => isLive(c) && c.type === i.type)).map((i): Line => ({ key: i.type, name: short(i), words: 'Not signed', tone: 'warn', open: ask ? () => ask(i.type) : undefined })),
+    // A consent that is being signed again stands once, in the card above, with the day the one in effect ends.
+    ...live.filter((c) => ![...beingSigned].some((t) => inEffect(t)?.id === c.id)).map(liveLine),
+    ...needed.filter((i) => !signable.includes(i) && !panel.consents.some((c) => isLive(c) && c.type === i.type)).map((i): Line => { const form = stuck(i.type); return { key: i.type, name: short(i), words: form ? `Not signed. ${can('setup.customize') ? 'The form has blanks to fill in first' : 'An administrator fills in the form first'}` : 'Not signed', tone: 'warn', open: form && can('setup.customize') ? () => void navigate(`/admin/consent-forms/${form}?fill=english`) : undefined }; }),
     ...(panel.restricted ?? []).map((c, n): Line => ({ key: `r${n}`, name: 'Restricted consent', words: `${c.signed_on ? `Signed ${shortDay(c.signed_on)}` : c.declined_on ? `Declined ${shortDay(c.declined_on)}` : option('consent_status', c.status)?.label ?? c.status}${c.ended_on ? `, ended ${shortDay(c.ended_on)}` : c.expires_on ? `, until ${shortDay(c.expires_on)}` : ''}`, tone: 'none' })),
   ];
   const oldLines = past.map((c): Line => ({ key: c.id, name: short(c), words: `${option('consent_status', c.status)?.label ?? c.status}${c.signed_on ? `, signed ${shortDay(c.signed_on)}` : ''}`, tone: 'none', open: () => setOpenId(c.id) }));
@@ -146,30 +152,31 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
   );
   const sign = (s: (typeof sent)[number]) => {
     const wants = s.w?.wants_paper; const why = wants ? 'Wants to sign on paper' : s.w?.staff_explain_needed ? 'Wants it explained first' : null;
-    const need = needOf(s.id); const late = Boolean(need.by && need.by < agencyToday());
+    const need = needOf(s.id); const due = dueWords(need.by, agencyToday()); const kind = typeOf(s.w); const held = inEffect(kind);
+    const other = s.w && s.w.signer_name !== options?.signers.find((x) => x.kind === 'member')?.name ? `${s.w.signer_name} signs` : null;
+    const rest = [need.reason, held?.expires_on ? `The one in effect ends ${shortDay(held.expires_on)}` : null, !need.by && !need.reason && s.sent_at ? `Waiting since ${shortDay(s.sent_at)}` : null, other].filter(Boolean).join('. ');
     return (
       <li key={s.id}>
         <Sheet />
-        <span className="dm-words"><b><Link to={`/documents/signing/${s.id}`}>{fileName(s.title)}</Link></b><small>{[need.reason, need.by ? null : !need.reason && s.sent_at ? `Ready since ${shortDay(s.sent_at)}` : null].filter(Boolean).join('. ')}{need.by && <span className={late ? 'mpp-warn' : undefined}>{need.reason ? '. ' : ''}Needed by {shortDay(need.by)}</span>}{s.w && s.w.signer_name !== panel.member.name && `${need.reason || need.by || s.sent_at ? '. ' : ''}${s.w.signer_name} signs`}{why && <strong className="mpp-warn"> {why}</strong>}</small></span>
+        <span className="dm-words"><b><Link to={`/documents/signing/${s.id}`}>{kind ? short({ type: kind }) : fileName(s.title)}</Link></b><small>{need.by && <strong className={due.look ? 'dm-due is-now' : due.words === 'Tomorrow' ? 'dm-due is-now' : 'dm-due'}>{due.look === 'is-late' ? due.words : `Due ${due.words === 'Today' || due.words === 'Tomorrow' ? due.words.toLowerCase() : due.words}`}</strong>}{need.by && rest ? ' · ' : ''}{rest}{why && <strong className="mpp-warn"> {why}</strong>}</small></span>
         {manage && (wants && s.w ? <Button data-saves onClick={() => setPaper(s.w)}>{phone ? 'Record' : 'Record paper signature'}</Button> : <Button data-saves type={s.id === first ? 'primary' : 'default'} loading={busy === s.id} onClick={() => here(s.id)}>{phone ? 'Sign' : 'Sign on this device'}</Button>)}
         {manage && <MoreActions label={`More for ${s.title}`} items={[
           ...(wants ? [{ key: 'screen', label: 'Sign on this device', onClick: () => here(s.id) }] : [{ key: 'remind', label: 'Send reminder', onClick: () => void run(s.id, () => api(`/api/esign/requests/${s.id}/remind`, { json: {} }), 'Reminder sent') }, ...(s.w ? [{ key: 'paper', label: 'Record paper signature', onClick: () => setPaper(s.w) }] : [])]),
           ...(can('signature_request.edit') && requests.some((r) => r.id === s.id) ? [{ key: 'when', label: 'When it is needed', onClick: () => setWhen(s.id) }] : []),
+          ...(held ? [{ key: 'held', label: 'Open the consent in effect', onClick: () => setOpenId(held.id) }] : []),
           ...(s.w && can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => void run(s.id, () => printDocument(s.w!.document_id)) }] : []),
         ]} />}
       </li>
     );
   };
   const want = (i: { type: string }) => {
-    const form = stuck(i.type); const name = i.type === 'ascmi_ab133' ? 'Data-sharing consent (ASCMI)' : nameOf(i.type);
+    const name = short(i);
     const words = i.type === 'ascmi_ab133' ? (panel.ascmi.status === 'revoked' ? 'Taken back. Every yes on it now counts as no' : 'Needed before protected information is shared') : ALLOWS[i.type];
-    const button = !ask ? null : form ? (can('setup.customize') ? <Link to={`/admin/consent-forms/${form}?fill=english`}><Button>Fill in</Button></Link> : <Button onClick={() => setWizard({ type: i.type })}>Record</Button>)
-      : <Button data-saves onClick={() => ask(i.type)}>{sendsIt(i.type) ? (phone ? 'Send' : 'Send link') : 'Record'}</Button>;
     return (
       <li key={i.type}>
         <Sheet />
-        <span className="dm-words"><b>{name}</b><small>{words}{form && <strong className="mpp-warn"> {can('setup.customize') ? 'The form has blanks to fill in first' : 'An administrator fills in the form first'}</strong>}</small></span>
-        {button}
+        <span className="dm-words"><b>{name}</b><small>{words}</small></span>
+        {ask && <Button data-saves onClick={() => ask(i.type)}>{sendsIt(i.type) ? (phone ? 'Send' : 'Send link') : 'Record'}</Button>}
         {canCreate && <MoreActions label={`More for ${name}`} items={[{ key: 'paper', label: 'Record a signed paper', onClick: () => setWizard({ type: i.type }) }]} />}
       </li>
     );
@@ -196,7 +203,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
         {toSign && (
           <section className="pg-panel dm-card" aria-label={`${called} has to sign`}>
             <h2>{called} has to sign</h2>
-            <ul className="dm-sign">{sent.map(sign)}{needed.map(want)}</ul>
+            <ul className="dm-sign">{sent.map(sign)}{signable.map(want)}</ul>
           </section>
         )}
         {also.length > 0 && <Panel title="Also needed"><Rows label="Also needed" items={also} /></Panel>}

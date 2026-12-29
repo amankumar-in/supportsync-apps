@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
+import { Ways } from '../../ui/Actions';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
 import { sendPhotos } from '../cards/data';
@@ -54,7 +55,7 @@ export function AddCoveragePanel({ memberId, nextRank, mayPhoto, mayCheck, onAll
         {mayPhoto && <Form.Item label="Photo of the card"><div className="cv-pair">{photo('Front', front, setFront)}{photo('Back', back, setBack)}</div></Form.Item>}
         {mayCheck && <Checkbox checked={check} onChange={(e) => setCheck(e.target.checked)}>Check with the plan after saving</Checkbox>}
       </Form>
-      <Button type="link" className="sec-add" onClick={onAllFields}>All fields</Button>
+      <Ways items={[{ key: 'all', label: 'All fields', run: onAllFields }]} />
     </Drawer>
   );
 }

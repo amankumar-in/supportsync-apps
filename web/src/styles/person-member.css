@@ -36,14 +36,12 @@
 /* The panels: two that belong together side by side. */
 .dp-fields { display: grid; grid-template-columns: var(--ss-cols-one); column-gap: var(--ss-12); }
 .dp-fields.is-2 { grid-template-columns: var(--ss-cols-halves); }
-.dp-fields.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dp-fields.is-3 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
 .dp-fields.is-home { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
 .dp-fields .ant-select, .dp-fields .ant-picker { width: 100%; }
 .dp-boxes { display: grid; justify-items: start; gap: var(--ss-12); margin-bottom: var(--ss-24); }
 .dp-boxes h3 { margin: 0; color: var(--ss-ink); }
 .dp-boxes small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.dp-links { display: flex; flex-wrap: wrap; gap: var(--ss-16); }
-.dp-panel .dp-all { padding-inline: 0; }
 
 @media (max-width: 600px) {
   .dp, .dp-column { gap: var(--ss-8); }

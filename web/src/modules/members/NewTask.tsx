@@ -10,6 +10,7 @@ import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DatePicker } from '../../platform/pickers';
 import { RecordForm } from '../../platform/RecordForm';
+import { Ways } from '../../ui/Actions';
 import { Face } from '../../ui/Face';
 import { useSize } from '../../ui/size';
 import { WriteWithAi } from '../ai/WriteWithAi';
@@ -50,7 +51,7 @@ export function NewTask({ memberId, memberName, values, onClose, onSaved }: { me
           </WriteWithAi>
         </Form.Item>
       </Form>
-      <Button type="link" className="sec-add" onClick={() => setAll(true)}>All fields</Button>
+      <Ways items={[{ key: 'all', label: 'All fields', run: () => setAll(true) }]} />
     </Drawer>
   );
 }

@@ -175,17 +175,17 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
           about={next}
           rest={rest}
         />;
-  /* Read (PlanRead.tsx): beside the title Edit, the one next step and the dots. A phone holds the step alone there; the rest is at the foot. */
+  /* Read (PlanRead.tsx): beside the title Edit, the one next step and the dots. On a phone with a step, Edit stands under the dots. */
   const canEdit = may.version || (view.can.edit && reads); const editPlan = () => (may.version ? void acts.newVersion() : setHelps(true));
-  const atFoot = phone && Boolean(main || sendBack);
+  const editInMenu = phone && Boolean(main || sendBack);
   const dots = <MoreActions items={[
-    ...(atFoot && canEdit ? [{ key: 'change', label: 'Edit', onClick: editPlan }] : []),
+    ...(editInMenu && canEdit ? [{ key: 'change', label: 'Edit', onClick: editPlan }] : []),
     { key: 'all', label: 'Signatures, team and participation', onClick: () => setPanel('team') },
     { key: 'copy', label: 'Member copy, versions and fields', onClick: () => setPanel('copy') },
     ...(may.progress && view.goals.length ? [{ key: 'progress', label: 'Record progress', children: view.goals.map((g) => ({ key: `progress-${g.id}`, label: g.goal.length > 48 ? `${g.goal.slice(0, 48).replace(/\s+\S*$/, '')}…` : g.goal, onClick: () => acts.progress(g) })) }] : []),
     { type: 'divider' as const }, ...menu,
   ]} />;
-  const top = <>{!atFoot && canEdit && <Button loading={acts.busy} onClick={editPlan}>Edit</Button>}{sendBack}{main}{!atFoot && dots}</>;
+  const top = <>{!editInMenu && canEdit && <Button loading={acts.busy} onClick={editPlan}>Edit</Button>}{sendBack}{main}{dots}</>;
   const waits = [
     !active && state_, !active && <span key="v">{version}</span>,
     reads && <span key="r">{personName(plan.submitted_by ?? plan.author_id)} changes the plan and sends it again</span>,
@@ -224,7 +224,6 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
       {proposals.asks.length > 0 && <Panel title="Ask the member">{proposals.asks.map((a, i) => <div key={i} className="pl-ask">{a}</div>)}</Panel>}
       {proposals.bar && <div className="pr-bar">{proposals.bar}</div>}
       <PlanRead view={view} onRate={may.progress ? (goal, index) => setRating({ goal, index }) : undefined} proposals={proposals} />
-      {atFoot && <div className="pr-bottom">{dots}</div>}
       {inError.dialog}
       <Drawer open={panel !== null} onClose={() => setPanel(null)} rootClassName="sec-panel pr-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 560} title={panel === 'copy' ? 'Member copy, versions and fields' : 'Signatures, team and participation'} destroyOnHidden>
         <div className="pl">{panel === 'team' ? <>{foot()}{WORDS.filter(([key]) => plan[key] && key !== 'member_words').map(([key, title]) => <section key={key}><h2>{title}</h2><p className="l-pre">{String(plan[key])}</p></section>)}</> : rest}</div>

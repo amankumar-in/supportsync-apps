@@ -1,0 +1,73 @@
+/* The member's copy of the care plan on paper (modules/clinical/careplan/CarePlanPrintPage.tsx). It is measured on a letter sheet, 816 by 1056 px,
+   so its sizes are those of the drawing and not the eight sizes of the screen. */
+.cpp-sheet.cl-print-sheet { max-width: 816px; padding: 44px 54px 34px; font-size: 13.5px; line-height: 19px; letter-spacing: var(--ss-tight); } /* own: the drawn sheet of letter paper */
+.cpp-sheet h1, .cpp-sheet h2, .cpp-sheet p, .cpp-sheet ul { margin: 0; padding: 0; }
+.cpp-sheet ul { list-style: none; }
+.cpp-sheet h2 { font-size: 18px; line-height: 24px; font-weight: var(--ss-weight-title); letter-spacing: var(--ss-tight-title); } /* own: drawn size on paper */
+.cpp-sheet b { font-weight: var(--ss-weight-strong); }
+.cpp-quiet { color: var(--ss-words-second); }
+.cpp-nowrap { white-space: nowrap; }
+
+.cpp-head { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-16); margin-bottom: 18px; } /* own: drawn distance on paper */
+.cpp-head .cl-letterhead, .cpp-head .cl-letterhead .ant-typography { font-size: var(--ss-text-section); line-height: 19px; margin: 0; }
+.cpp-sheet h1.cpp-title { font-size: var(--ss-print-32px); line-height: 40px; font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title); } /* own: drawn size on paper */
+.cpp-sheet p.cpp-words { font-size: 19px; line-height: 27px; font-weight: var(--ss-weight-medium); margin: 4px 0 var(--ss-16); } /* own: drawn size on paper */
+
+.cpp-sheet .cpp-title + :not(.cpp-words) { margin-top: var(--ss-16); }
+
+.cpp-card, .cpp-team, .cpp-urgent, .cpp-sign { break-inside: avoid; }
+/* A following sheet starts with a new pair of goals, so that none stands at the foot of a sheet by itself. */
+.cpp-card.cpp-new { break-before: page; }
+.cpp-card { border: 1.5px solid var(--ss-edge); border-radius: var(--ss-radius-card); padding: 15px 19px var(--ss-12); margin-bottom: var(--ss-12); } /* own: the drawn card of a goal */
+.cpp-goal { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--ss-20); }
+.cpp-due { display: grid; justify-items: end; padding-top: var(--ss-2); font-weight: var(--ss-weight-strong); }
+.cpp-sheet p.cpp-said { margin-top: var(--ss-4); }
+.cpp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: var(--ss-8); } /* own: two equal columns on the sheet, drawn 28 apart */
+.cpp-step { margin-top: var(--ss-8); padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
+.cpp-stepline { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 9px; align-items: start; font-weight: var(--ss-weight-strong); } /* own: the tick box, the step and its day */
+.cpp-stepline > .cpp-nowrap { grid-column: 3; padding-left: 7px; } /* own: the drawn room before a day */
+.cpp-box { box-sizing: border-box; width: 15px; height: 15px; margin-top: 3px; border: 1.5px solid var(--ss-words-faint); border-radius: var(--ss-radius-mark); display: grid; place-items: center; font-size: var(--ss-text-tag); line-height: 1; } /* own: a box to tick with a pen */
+.cpp-acts li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: var(--ss-12) 11px; padding: 3px 0 0 27px; break-inside: avoid; } /* own: who, what and by when, drawn widths */
+.cpp-acts li.is-mine .cpp-who { font-weight: var(--ss-weight-strong); }
+.cpp-acts .cpp-when { color: var(--ss-words-second); }
+
+.cpp-urgent { background: var(--ss-surface-sunken); border-radius: var(--ss-radius-card); padding: 9px var(--ss-20); margin: 6px 0 var(--ss-16); font-size: 15px; line-height: 22px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* own: drawn box on paper */
+.cpp-team { margin-bottom: var(--ss-16); }
+.cpp-team h2 { margin-bottom: 3px; } /* own: drawn distance on paper */
+.cpp-team ul { border-top: 1px solid var(--ss-rule); font-size: 15px; } /* own: drawn size on paper */
+.cpp-team li { display: grid; grid-template-columns: 1fr 1fr 1.2fr 130px; gap: var(--ss-4); padding: 7px 0; border-bottom: 1px solid var(--ss-rule); break-inside: avoid; } /* own: name, role, organization, phone */
+
+.cpp-sign { padding-top: 14px; font-size: var(--ss-text-body); } /* own: drawn distance on paper */
+.cpp-line { display: grid; grid-template-columns: 1fr 200px; gap: 28px; margin-top: 36px; } /* own: room to sign by hand, and the date */
+.cpp-line span { border-top: 1.5px solid var(--ss-ink); padding-top: 5px; } /* own: the line that is signed on */
+.cpp-sign p.cpp-quiet { margin-top: var(--ss-16); }
+.cpp-sign p + p { margin-top: var(--ss-12); }
+.cpp-sheet > p.cpp-quiet { margin-top: var(--ss-12); }
+.cpp-foot.cl-print-foot { font-size: var(--ss-text-tag); color: var(--ss-words-second); border-top: 0; }
+
+@media screen and (max-width: 600px) {
+  .cpp-sheet.cl-print-sheet { padding: var(--ss-16); }
+  .cpp-two, .cpp-line { grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
+  .cpp-card { padding: var(--ss-12); }
+  .cpp-acts li { grid-template-columns: var(--ss-cols-text-end); gap: 0 var(--ss-12); padding-top: var(--ss-8); }
+  .cpp-acts .cpp-who { grid-column: 1 / -1; }
+  .cpp-team li { grid-template-columns: var(--ss-cols-one); }
+}
+
+/* On paper: letter size, the drawn margins, and the running head and foot of each sheet. */
+@page careplan {
+  size: letter;
+  margin: 82px 54px 66px; /* own: the drawn margins, with room for the head and foot */
+  @top-left { font-family: 'Inter Variable', sans-serif; font-size: 16px; font-weight: 600; color: #232325; vertical-align: top; padding-top: 44px; white-space: nowrap; } /* own: a margin of paper reads no theme */
+  @top-right { font-family: 'Inter Variable', sans-serif; font-size: 13.5px; color: #5f5f64; vertical-align: top; padding-top: 44px; white-space: nowrap; } /* own: a margin of paper reads no theme */
+  @bottom-left { font-family: 'Inter Variable', sans-serif !important; font-size: 12px !important; color: #5f5f64; vertical-align: bottom; padding-bottom: 34px; white-space: nowrap; } /* own: a margin of paper reads no theme */
+  @bottom-right { font-family: 'Inter Variable', sans-serif !important; font-size: 12px !important; color: #5f5f64; vertical-align: bottom; padding-bottom: 34px; } /* own: a margin of paper reads no theme */
+}
+@page careplan:first { margin-top: 44px; @top-left { content: none; } @top-right { content: none; } }
+@media print {
+  body:has(.cpp-page) { page: careplan; }
+  body:has(.cpp-page) .ss-content { box-shadow: none !important; }
+  .cpp-sheet.cl-print-sheet { max-width: none; padding: 0; color: #232325; } /* own: the drawn ink; paper reads no theme */
+  /* A browser that cannot write in the margins prints this line once, after the signatures. */
+  .cpp-foot.cl-print-foot.is-inmargin { display: none; }
+}

@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { FieldInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
+import { Ways } from '../../ui/Actions';
 import { Icon } from '../../ui/Icon';
 import { Panel } from '../../ui/Page';
 import { useSize } from '../../ui/size';
@@ -27,8 +28,8 @@ const NONE = <span className="mp-none">Not asked yet</span>;
 
 /** The fields of the panel, in the order of the drawing: two that belong together stand side by side. A field this person may not see or change is left out. */
 const ASKED: Array<Array<[key: string, words: string]>> = [
-  [['phone', 'Phone'], ['best_time', 'Best time']], [['ok_voicemail', 'Voicemail']], [['ok_text', 'Texts']], [['email', 'Email']], [['spoken_language', 'Language'], ['written_language', 'Letters in']],
-  [['street', 'Home'], ['unit', 'Unit']], [['city', 'City'], ['state', 'State'], ['zip', 'ZIP']], [['lives_until', 'Lives there until'], ['housing_status', 'Kind of home']], [['lives_until_note', 'Why they have to leave']], [['location_notes', 'Way in']],
+  [['phone', 'Phone'], ['best_time', 'Best time']], [['ok_voicemail', 'Voicemail'], ['ok_text', 'Texts']], [['email', 'Email']], [['spoken_language', 'Language'], ['written_language', 'Letters in']],
+  [['street', 'Home'], ['unit', 'Unit']], [['city', 'City'], ['state', 'State'], ['zip', 'ZIP']], [['lives_until', 'Lives there until'], ['housing_status', 'Housing']], [['lives_until_note', 'Why they have to leave']], [['location_notes', 'Way in']],
 ];
 
 function ReachPanel({ member, name, onClose, onAll }: { member: RecordRow; name: string; onClose: () => void; onAll: () => void }) {
@@ -52,7 +53,7 @@ function ReachPanel({ member, name, onClose, onAll }: { member: RecordRow; name:
           <Form.Item key={k} name={k} label={words}>{k === 'ok_voicemail' || k === 'ok_text' ? <Radio.Group className="sec-pick" optionType="button" options={[{ value: true, label: 'OK' }, { value: false, label: 'No' }]} /> : <FieldInput field={field('member', k)!} />}</Form.Item>
         ))}</div>)}
       </Form>
-      <Button type="link" className="dp-all" onClick={onAll}>All fields</Button>
+      <Ways items={[{ key: 'all', label: 'All fields', run: onAll }]} />
     </Drawer>
   );
 }

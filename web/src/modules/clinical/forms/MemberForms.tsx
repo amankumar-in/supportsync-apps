@@ -56,13 +56,21 @@ const doneDay = (r: Assessed) => String(r.signed_at ?? r.completed_at ?? r.admin
 // The care domains of goals, in the words of a sentence, and which of them a question of our assessment (`<area>_need`) or a found need belongs to.
 const AREA: Record<string, string> = { physical_developmental: 'health', oral_health: 'teeth', mental_health: 'mental health', substance_use: 'substance use', medications: 'medicines', cognitive: 'memory', palliative: 'comfort care', housing: 'housing', food: 'food', transportation: 'rides', income_benefits: 'money', legal: 'legal help', functional: 'daily living', social_supports: 'support', caregiver: 'caregiver help', safety: 'safety', education_employment: 'work and school' };
 const DOMAIN: Record<string, string> = { physical: 'physical_developmental', oral: 'oral_health', behavioral: 'mental_health', substance: 'substance_use', income: 'income_benefits', finance: 'income_benefits', utilities: 'income_benefits', social: 'social_supports', employment: 'education_employment', education: 'education_employment' };
-const ALSO: Record<string, string[]> = { cognitive: ['dementia'], functional: ['ltss'], social_supports: ['community_social'] };
+const ALSO: Record<string, string[]> = { cognitive: ['dementia'], functional: ['ltss'], social_supports: ['community_social'], income_benefits: ['community_social'] };
+/** The goals that are on a care plan now: those of a version that a later one took the place of no longer count. Nothing until both are known. */
+function useLiveGoals(memberId: string) {
+  const { can } = useMeta(); const of = (object: string) => ({ queryKey: ['records', object, 'member', memberId, 'needs'], queryFn: () => listRecords(object, { filters: [{ field: 'member_id', op: 'eq' as const, value: memberId }], pageSize: 200 }), enabled: can('care_plan.view') });
+  const goals = useQuery(of('care_plan_goal')).data?.records as Array<Record<string, unknown>> | undefined; const plans = useQuery(of('care_plan')).data?.records as Array<Record<string, unknown>> | undefined;
+  if (!goals || !plans) return undefined;
+  const old = new Set(plans.filter((p) => p.status === 'superseded').map((p) => p.id));
+  return goals.filter((g) => !old.has(g.care_plan_id) && g.status !== 'discontinued');
+}
 
 /** Which of the areas named in the line of a signed assessment (`needs_summary`, "Needs housing, food") no goal of the care plan is about. Nothing is claimed for a person who cannot read the plan. */
 function useNotPlanned(memberId: string) {
-  const { can } = useMeta(); const goals = useQuery({ queryKey: ['records', 'care_plan_goal', 'member', memberId, 'needs'], queryFn: () => listRecords('care_plan_goal', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 200 }), enabled: can('care_plan.view') }).data?.records as Array<Record<string, unknown>> | undefined;
+  const goals = useLiveGoals(memberId);
   return (line: string): string[] => (goals ? line.replace(/^Needs /, '').split(', ').filter((word) => {
-    const domain = Object.keys(AREA).find((d) => AREA[d] === word); return domain && !goals.some((g) => [domain, ...(ALSO[domain] ?? [])].includes(String(g.domain)) && g.status !== 'discontinued');
+    const domain = Object.keys(AREA).find((d) => AREA[d] === word); return domain && !goals.some((g) => [domain, ...(ALSO[domain] ?? [])].includes(String(g.domain)));
   }) : []);
 }
 
@@ -70,12 +78,12 @@ function useNotPlanned(memberId: string) {
 export function useNeeds(memberId: string) {
   const { can } = useMeta(); const of = (object: string, on: boolean) => ({ queryKey: ['records', object, 'member', memberId, 'needs'], queryFn: () => listRecords(object, { filters: [{ field: 'member_id', op: 'eq' as const, value: memberId }], pageSize: 200 }), enabled: on });
   const needs = useQuery(of('identified_need', can('identified_need.view'))).data?.records as Array<Record<string, unknown>> | undefined;
-  const goals = useQuery(of('care_plan_goal', can('care_plan.view'))).data?.records as Array<Record<string, unknown>> | undefined;
+  const goals = useLiveGoals(memberId);
   return (responseId: string, answers: Record<string, unknown> | null | undefined) => {
     const found = (needs ?? []).filter((n) => n.response_id === responseId); const dropped = new Set(found.filter((n) => n.status === 'dismissed').map((n) => DOMAIN[String(n.domain)] ?? String(n.domain)));
     const said = Object.entries(answers ?? {}).flatMap(([k, v]) => (k.endsWith('_need') && String(v).toLowerCase() === 'yes' ? [k.slice(0, -5)] : []));
     const domains = [...new Set([...found.map((n) => String(n.domain)), ...said].map((d) => DOMAIN[d] ?? d))].filter((d) => AREA[d] && !dropped.has(d));
-    return domains.map((domain) => ({ domain, area: AREA[domain]!, planned: goals ? goals.some((g) => [domain, ...(ALSO[domain] ?? [])].includes(String(g.domain)) && g.status !== 'discontinued') : null }));
+    return domains.map((domain) => ({ domain, area: AREA[domain]!, planned: goals ? goals.some((g) => [domain, ...(ALSO[domain] ?? [])].includes(String(g.domain))) : null }));
   };
 }
 

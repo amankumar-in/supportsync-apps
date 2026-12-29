@@ -6,6 +6,7 @@ import { App, Button, Checkbox, Drawer, Radio, Select } from 'antd';
 import { useState } from 'react';
 import { useMeta } from '../../lib/meta';
 import { SlotPicker, type Slot } from '../../platform/SlotPicker';
+import { Ways } from '../../ui/Actions';
 import { Icon, type IconName } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
@@ -60,11 +61,11 @@ export function BookVisit({ memberId, name, episodeId, ask, onClose }: { memberI
       </div>
       {types.length > 0 && <label className="sec-said vm-one">Kind of visit<Select aria-label="Kind of visit" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a kind" value={typeId ?? undefined} onChange={(v) => { setChosen(v ?? null); setLength(null); setPicked(null); }} options={types.map((t) => ({ value: t.id, label: t.name }))} /></label>}
       {way === 'site' && sites.length > 1 && <label className="sec-said vm-one">Office<Select aria-label="Office" allowClear placeholder="Any" value={site ?? undefined} onChange={(v) => change(setSite)(v ?? null)} options={sites.map((s) => ({ value: s.id, label: s.name }))} /></label>}
-      <SlotPicker key={JSON.stringify(criteria)} queryKey={['cal', 'find-open-time', criteria]} load={load} tz={tz} format={format} picked={picked} onPick={setPicked} action={null} />
+      <SlotPicker key={JSON.stringify(criteria)} queryKey={['cal', 'find-open-time', criteria]} load={load} tz={tz} format={format} picked={picked} onPick={setPicked} action={null} fromThisWeek />
       <div className="vm-under">
         <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Send {name} the booking</Checkbox>
-        <Button type="link" onClick={() => { host.newEntry({ kind: 'appointment', ...entry() }); onClose(); }}>All fields</Button>
       </div>
+      <Ways items={[{ key: 'all', label: 'All fields', run: () => { host.newEntry({ kind: 'appointment', ...entry() }); onClose(); } }]} />
     </Drawer>
   );
 }

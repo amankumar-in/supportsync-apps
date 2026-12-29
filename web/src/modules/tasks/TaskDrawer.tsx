@@ -96,6 +96,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
   const [editingComment, setEditingComment] = useState<string | null>(null); const [versions, setVersions] = useState<string | null>(null); const notTold = useNotTold();
   const [rich, setRich] = useState('');
   const [copying, setCopying] = useState(false);
+  const [everyChange, setEveryChange] = useState(false); // What happened, with every change field by field.
   // Fields brought in with "Add field", for the task that is open.
   const [addedFor, setAddedFor] = useState<{ id: string | null; labels: string[] }>({ id: null, labels: [] });
   const added = addedFor.id === taskId ? addedFor.labels : [];
@@ -289,10 +290,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
             <div><dt>Assigned to</dt><dd><Select variant="borderless" popupMatchSelectWidth={false} labelRender={({ value }) => <PersonInRow name={personName(String(value))} />} showSearch={searchBox(people.length)} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={can('task.assign') ? people : people.filter((o) => o.value === meta.user.id || o.value === t.assignee_id)} disabled={!editable} aria-label="Assigned to" /></dd></div>
             <div><dt>Due date</dt><dd><DatePicker variant="borderless" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" /></dd></div>
           </dl>}
-          {/* The steps a person can tell apart; every change field by field stays under History. */}
-          {drawn && Boolean(history.data?.entries.length) && <section className="mt-happened"><h3>What happened</h3><ul>{[...history.data!.entries].reverse().filter((h) => h.action !== 'update' || h.summary).map((h) => (
-            <li key={h.id}><Icon name={h.action === 'create' ? 'plus' : 'history'} size={20} /><span>{(h.user_name ?? 'System') === 'System' && !h.summary ? 'The task was ' : `${h.user_name ?? 'System'} `}{h.summary ?? (h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : 'created the task').replace((h.user_name ?? 'System') === 'System' ? ' the task' : '', '')}<small>{when(h.at)}</small></span></li>
-          ))}</ul></section>}
+          {/* One story of the task: the steps a person can tell apart, and on asking every change field by field. */}
+          {drawn && Boolean(history.data?.entries.length) && <section className="mt-happened"><h3>What happened</h3><ul>{[...history.data!.entries].reverse().filter((h) => everyChange || h.action !== 'update' || h.summary).map((h) => (
+            <li key={h.id}><Icon name={h.action === 'create' ? 'plus' : 'history'} size={20} /><div>{(h.user_name ?? 'System') === 'System' && !h.summary && h.action !== 'update' ? 'The task was ' : `${h.user_name ?? 'System'} `}{h.summary ?? (h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : h.action === 'update' ? 'changed the task' : 'created the task').replace((h.user_name ?? 'System') === 'System' && h.action !== 'update' ? ' the task' : '', '')}{everyChange && h.reason ? ` (${h.reason})` : ''}<small>{when(h.at)}</small>{everyChange && h.action !== 'create' && h.lines.length > 0 && <Changes lines={h.lines} />}</div></li>
+          ))}</ul>{history.data!.entries.some((h) => h.action !== 'create' && (h.lines.length > 0 || h.reason || !h.summary)) && <Button type="link" size="small" className="mt-every" aria-expanded={everyChange} onClick={() => setEveryChange(!everyChange)}>{everyChange ? 'Show less' : 'Show every change'}</Button>}</section>}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
               {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
@@ -351,7 +352,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
 
           {/* What is looked up now and then waits under its name, each with how it stands. */}
           <Folds>
-            <Fold title={<><Icon name="list" size={20} />Details</>} summary={[statusName, t.assignee_id ? personName(t.assignee_id) : 'Unassigned'].filter(Boolean).join(' · ')}>{(() => {
+            <Fold title={<><Icon name="list" size={20} />Details</>} summary={drawn ? statusName : [statusName, t.assignee_id ? personName(t.assignee_id) : 'Unassigned'].filter(Boolean).join(' · ')}>{(() => {
             // Filled fields stand in the panel; an empty one comes in from "Add field" (design rules: no rows of empty values).
             const fields: Array<{ label: string; set: boolean; when?: boolean; node: ReactNode }> = [
               { label: 'Status', set: Boolean(true), node: <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
@@ -402,13 +403,13 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
             );
           })()}</Fold>
             {can('document.view') && <Fold title={<><Icon name="file" size={20} />Files</>}><RecordFiles object="task" id={t.id} label={t.subject} /></Fold>}
-            <Fold title={<><Icon name="history" size={20} />History</>}>
+            {!drawn && <Fold title={<><Icon name="history" size={20} />History</>}>
               <div className="l-grid l-g6">
                 {(history.data?.entries ?? []).length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes yet" /> : history.data!.entries.map((h) => (
                   <div key={h.id} className="tk-history-row"><Typography.Text type="secondary">{when(h.at)}</Typography.Text><div><strong>{h.user_name ?? 'System'}</strong> {h.summary ?? (h.action === 'create' ? 'created the task' : h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : 'changed the task')}{h.reason ? ` (${h.reason})` : ''}{h.action !== 'create' && h.lines.length > 0 && <Changes lines={h.lines} />}</div></div>
                 ))}
               </div>
-            </Fold>
+            </Fold>}
           </Folds>
           <section className="tk-part">
             <Typography.Title level={5}>Comments {comments.length > 0 && <Typography.Text type="secondary">{comments.length}</Typography.Text>}</Typography.Title>

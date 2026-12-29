@@ -1,18 +1,15 @@
 // Writing one goal of a care plan, laid out as our own assessment interview (../interview): first what the goal is, on a page of its own, then its steps,
 // each with what gets it done. Large labels, one column of calm width, answers to pick or one place to write. What is typed is saved by itself (useWords).
 // Precedents: our assessment interview; the owner approved the drawings of these pages.
-import { Button, Checkbox, Input, Popover, Radio, Select } from 'antd';
-import dayjs from 'dayjs';
+import { Button, Checkbox, Input, Radio, Select } from 'antd';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { DateInput } from '../../../platform/FieldInput';
-import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Face } from '../../../ui/Face';
 import { Icon } from '../../../ui/Icon';
 import { Fold, Folds, Notice } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
-import { useToday } from '../api';
 import { saveRow, underSteps, type ActionRow, type GoalRow, type PlanRow, stepId } from './data';
+import { Day, Remove, Spans } from './fields';
 import { fromPlain, keyOf } from './plan-doc';
 import { PartContext } from './PlanSteps';
 import { GoalMore, useTools } from './Slots';
@@ -53,31 +50,9 @@ function Ask({ label, goal, field, children }: { label: string; goal?: GoalRow; 
   </div>;
 }
 
-const SPANS = [[1, '1 month'], [3, '3 months'], [6, '6 months']] as const;
 function DueDate({ goal }: { goal: GoalRow }) {
-  const t = useTools(); const today = useToday(); const value = goal.target_date ? String(goal.target_date).slice(0, 10) : null;
-  const day = (months: number): string => dayjs(today).add(months, 'month').format('YYYY-MM-DD');
-  const picked = SPANS.find(([m]) => day(m) === value)?.[0] ?? (value ? 0 : undefined); const [other, setOther] = useState(false);
-  const save = (target_date: string | null) => void t.run(() => saveRow('care_plan_goal', goal.id, { target_date }));
-  return <Ask label="Due date" goal={goal} field="due_date">
-    <Radio.Group aria-label="Due date" className="cpw-spans" disabled={!t.edit} value={other ? 0 : picked} onChange={(e) => { const m = Number(e.target.value); setOther(m === 0); if (m) save(day(m)); }}>
-      {SPANS.map(([m, w]) => <Radio key={m} value={m}>{w}</Radio>)}
-      <Radio value={0}>{picked === 0 && !other ? formatDate(value) : 'Another date'}</Radio>
-    </Radio.Group>
-    {other && <DateInput value={value ?? undefined} onChange={(v) => { save((v as string | null) ?? null); setOther(false); }} />}
-  </Ask>;
-}
-
-const Remove = ({ label, onClick }: { label: string; onClick: () => void }) => <Button type="text" size="small" className="cpw-x" icon={<Icon name="close" />} aria-label={label} onClick={onClick} />;
-/** A day of a step or an action: said short where it stands, and changed there. */
-function Day({ label, value, on, save }: { label: string; value: string | null | undefined; on: boolean; save: (v: string | null) => void }) {
-  const [open, setOpen] = useState(false); const today = useToday();
-  // The year is said only when it is not the one that runs or the next.
-  const words = value ? formatDate(value).replace(Number(String(value).slice(0, 4)) <= Number(today.slice(0, 4)) + 1 ? /, \d{4}$/ : /$^/, '') : 'No date';
-  if (!on) return <span className="cpw-day"><Icon name="calendar" />{words}</span>;
-  return <Popover trigger="click" open={open} onOpenChange={setOpen} title={label} content={<DateInput open value={value ?? undefined} onChange={(v) => { save((v as string | null) ?? null); setOpen(false); }} />}>
-    <button type="button" className="cpw-day" aria-label={`${label}: ${value ? formatDate(value) : 'No date'}`}><Icon name="calendar" />{words}</button>
-  </Popover>;
+  const t = useTools();
+  return <Ask label="Due date" goal={goal} field="due_date"><Spans value={goal.target_date} disabled={!t.edit} onChange={(target_date) => void t.run(() => saveRow('care_plan_goal', goal.id, { target_date }))} /></Ask>;
 }
 
 /** Who does it, with their initials: picked where it stands. */
@@ -143,7 +118,7 @@ function StepList({ goal, words, fresh }: { goal: GoalRow; words: Words; fresh: 
     </div>}
     {stepped && <Waiting goal={goal} field="action" />}
     {stepped && <Making place={{ goal_id: goal.id, field: 'action' }} />}
-    {t.edit && stepped && <div className="l-flex l-wrap l-g8"><Button type="text" className="cpw-more" icon={<Icon name="plus" />} onClick={() => t.add('objective', goal.id)}>Add step</Button><Button type="text" onClick={() => t.steps(goal)}>Ideas</Button></div>}
+    {t.edit && stepped && <div className="l-flex l-mid l-wrap l-g8"><Button type="text" className="cpw-more" icon={<Icon name="plus" />} onClick={() => t.add('objective', goal.id)}>Add step</Button><Button type="text" onClick={() => t.steps(goal)}>Ideas</Button></div>}
   </Ask>;
 }
 

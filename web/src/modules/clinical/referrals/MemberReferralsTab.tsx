@@ -9,6 +9,7 @@ import { useMeta } from '../../../lib/meta';
 import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { PlaceActions, useInPlace } from '../../../platform/Places';
+import { whole } from '../../../ui/whole';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { MoreActions, Nothing } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
@@ -80,16 +81,19 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
     const word = r.plan_tracked === true ? (r.loop_status ? label('referral_loop_status', r.loop_status) : sent ? 'Waiting for the plan’s decision' : 'Draft') : label('referral_out_status', r.status);
     const head = !sent ? 'Not sent yet' : far.look === 'warn' && sent ? `Waiting for ${count(diffDays(sent, today), 'day')}` : word;
     const owner = r.follow_up_owner_id ? (r.follow_up_owner_id === meta.user.id ? 'you' : personName(String(r.follow_up_owner_id))) : null;
-    const said = [sent && `Sent ${formatDate(sent)}`, r.service_detail && String(r.service_detail), f && (isLate ? `Follow-up was due ${formatDate(f)}` : f === today ? 'Follow up today' : `Follow up by ${formatDate(f)}`) + (owner ? `, ${owner}` : '')].filter(Boolean).map((s) => String(s).replace(/\.$/, '')).join('. ');
+    // The follow-up says whose it is in its first words, and a late one stands in the late color. A date never breaks over two lines.
+    const on = (d: string) => formatDate(d).replace(/,\s\d{4}$/, d.slice(0, 4) === today.slice(0, 4) ? '' : '$&').replace(/ /g, '\u00a0');
+    const said = [sent && `Sent ${on(sent)}`, r.service_detail && String(r.service_detail)].filter(Boolean).map((s) => String(s).replace(/\.$/, '')).join('. ');
+    const follows = !f ? null : isLate ? (owner === 'you' ? `Your follow-up was due ${on(f)}` : `Follow-up was due ${on(f)}${owner ? `, ${owner}` : ''}`) : `${f === today ? 'Follow up today' : `Follow up by ${on(f)}`}${owner ? `, ${owner}` : ''}`;
     const act = !edit ? null : !sent ? <Button onClick={() => setAsk({ do: 'send', r })}>Send</Button> : isLate && !number ? <Button onClick={() => setAsk({ do: 'follow', r })}>Follow up</Button> : null;
     const call = number && sent ? <Button href={`tel:${number.replace(/[^\d+]/g, '')}`} icon={phone ? undefined : <Icon name="phone" />} aria-label={`Call ${where(r)}, ${formatPhone(number)}`}>Call</Button> : null;
     return (
       <li key={r.id} className="rm-row">
-        <Link to={`/referrals-out/${r.id}`} className="rm-what"><Tile name={SIGN[String(r.service)] ?? 'referrals'} /><span><b>{service(r)}</b><small>{where(r)}</small></span></Link>
+        <Link to={`/referrals-out/${r.id}`} className="rm-what"><Tile name={SIGN[String(r.service)] ?? 'referrals'} /><span><b>{service(r)}</b><small>{whole(where(r))}</small></span></Link>
         <div className="rm-far">
           <Steps far={far} />
           <b className={far.look ? `is-${far.look}` : undefined}>{head}</b>
-          {said && <small>{said}.</small>}
+          {(said || follows) && <small>{whole(said && `${said}. `)}{follows && <span className={isLate ? 'rm-late' : undefined}>{whole(follows)}.</span>}</small>}
         </div>
         <div className="rm-do">{act ?? call}<MoreActions label={`More for ${service(r)}`} items={more(r)} /></div>
       </li>
@@ -98,8 +102,8 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
   const outcome = (r: RecordRow) => String(r.outcome_notes ?? '').split('\n')[0] || (r.first_service_on ? `Since ${formatDate(day(r.first_service_on))}` : r.plan_tracked ? label('referral_loop_closure', r.closure_reason) : label('referral_out_outcome', r.outcome));
   const past = (r: RecordRow, good: boolean) => (
     <li key={r.id} className="rm-past">
-      <Link to={`/referrals-out/${r.id}`} className="rm-what">{!phone && <Tile name={SIGN[String(r.service)] ?? 'referrals'} />}<span><b>{service(r)}</b><small>{where(r)}</small></span></Link>
-      <span className="rm-said"><i className={good ? 'rm-tick' : 'rm-tick is-off'} aria-hidden><Icon name={good ? 'check' : 'close'} /></i><span>{phone && <b>{service(r)}</b>}<small>{outcome(r)}</small></span></span>
+      <Link to={`/referrals-out/${r.id}`} className="rm-what">{!phone && <Tile name={SIGN[String(r.service)] ?? 'referrals'} />}<span><b>{service(r)}</b><small>{whole(where(r))}</small></span></Link>
+      <span className="rm-said"><i className={good ? 'rm-tick' : 'rm-tick is-off'} aria-hidden><Icon name={good ? 'check' : 'close'} /></i><span>{phone && <b>{service(r)}</b>}<small>{whole(outcome(r))}</small></span></span>
       {!phone && <time>{formatDate(day(r.closed_on))}</time>}
       {!phone && <MoreActions label={`More for ${service(r)}`} items={more(r)} />}
     </li>
@@ -115,7 +119,7 @@ export function MemberReferralsTab({ member }: { member?: RecordRow }) {
     return (
       <section key={n.id} className="pg-panel rm-card rm-need" aria-label={title}>
         <Tile name={NEED_SIGN[domain] ?? 'flag'} />
-        <span className="rm-words">{n.response_id ? <Link to={`/forms/responses/${String(n.response_id)}`}><b>{title}</b></Link> : <b>{title}</b>}<small>{line}.</small></span>
+        <span className="rm-words">{n.response_id ? <Link to={`/forms/responses/${String(n.response_id)}`}><b>{title}</b></Link> : <b>{title}</b>}<small>{whole(line)}.</small></span>
         <span className="rm-do">
           {directory ? <Button onClick={() => void navigate(`/directory?member=${id}${ids.length ? `&needs=${ids.join(',')}` : ''}`)}>{phone ? 'Find' : 'Find a service'}</Button> : add && <Button onClick={refer}>Refer out</Button>}
           {directory && add && <MoreActions label={`More for ${title}`} items={[{ key: 'r', label: 'Refer out', onClick: refer }]} />}

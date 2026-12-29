@@ -9,6 +9,7 @@
 .am-head h2 { margin: 0; font-size: var(--ss-text-lead); font-weight: var(--ss-weight-title); }
 .am-head h2 b { margin-inline-end: var(--ss-4); font-size: var(--ss-text-hero); line-height: 1.1; }
 .am .am-sum > p { margin-top: var(--ss-4); color: var(--ant-color-text-secondary); }
+.am .am-sum > p.am-lost { color: var(--ss-warn); font-weight: var(--ss-weight-medium); }
 .am-meters { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: end; gap: var(--ss-48); margin-top: var(--ss-20); }
 .am-meters > :only-child { grid-column: 1 / -1; }
 .am-meters > div { display: grid; gap: var(--ss-16); }

@@ -38,3 +38,14 @@
 /* The sums under a charge end on the line of its amount. */
 .mm-after > .pg-facts dd { text-align: end; padding-inline-end: var(--ss-32); }
 @media (max-width: 600px) { .mm-after > .pg-facts dd { padding-inline-end: var(--ss-48); } }
+/* What is in the way, on a phone (modules/members/Warnings.tsx). */
+.mm-warn ul { margin: 0; padding: 0; list-style: none; }
+.mm-warn li { display: flex; align-items: center; gap: var(--ss-12); }
+.mm-warn li + li { margin-top: var(--ss-12); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
+.mm-warn li > .ss-icon { flex: none; align-self: start; color: var(--ss-warn); }
+.mm-warn li.is-bad > .ss-icon { color: var(--ss-bad); }
+.mm-warn li.is-info > .ss-icon { color: var(--ant-color-text-secondary); }
+.mm-warn li > span { display: grid; flex: 1; min-width: 0; }
+.mm-warn b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.mm-warn small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+:root:root:root .mm-warn .ant-btn { flex: none; padding-inline: var(--ss-16); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; }

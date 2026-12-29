@@ -6,12 +6,13 @@
 .cv-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ss-w-320)), 1fr)); gap: var(--ss-16); }
 .cv-plan { position: relative; display: flex; flex-direction: column; gap: var(--ss-20); padding: var(--ss-20) var(--ss-24); border-radius: var(--ss-radius-card); background: var(--ss-selected); color: var(--ss-ink); }
 .cv-plan.is-medi-cal { background: var(--ss-info-bg); color: var(--ss-navy); }
-.cv-plan > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: var(--ss-8); }
+.cv-plan > header { display: flex; justify-content: space-between; align-items: start; gap: var(--ss-8); }
+.cv-plan > header > div { min-width: 0; }
 .cv-plan h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: var(--ss-weight-strong); }
 .cv-plan h2 button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .cv-plan h2 button::after { content: ''; position: absolute; inset: 0; border-radius: var(--ss-radius-card); }
 .cv-plan p { margin: 0; font-size: var(--ss-text-small); }
-.cv-state { display: inline-flex; align-items: center; gap: var(--ss-4); padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.cv-state { flex: none; display: inline-flex; align-items: center; gap: var(--ss-4); padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
 .cv-state.is-on { color: var(--ss-good); }
 .cv-state.is-off { color: var(--ss-bad); }
 .cv-number { display: grid; justify-items: start; }
@@ -26,6 +27,7 @@
 .cv-months ol li > span { display: grid; place-items: center; width: 100%; height: var(--ss-32); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
 .cv-months ol li.is-on > span { background: var(--ss-good-bg); color: var(--ss-good); }
 .cv-months ol li.is-off > span { background: var(--ss-warn-bg); color: var(--ss-bad); }
+.cv-months ol li.is-unsure > span { background: var(--ss-warn-bg); color: var(--ss-warn); }
 .cv-months ol small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cv-months ul { margin: 0; padding: 0; list-style: none; }
 .cv-months ul li { border-top: 1px solid var(--ss-line); }

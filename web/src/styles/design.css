@@ -2561,7 +2561,7 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 :root:root:root .sec-panel :is(.ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select):focus-within { border-color: var(--ss-ink); }
 /* A choice is a box, not a pill: only buttons are pills. The chosen one has a black edge on light gray. */
 .sec-pick.ant-radio-group { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
-.sec-pick.ant-radio-group .ant-radio-button-wrapper { display: flex; flex: 1; align-items: center; justify-content: center; height: var(--ss-choice); border: var(--ss-edge-chosen) solid var(--ss-edge); border-radius: var(--ss-radius); text-align: center; white-space: nowrap; }
+.sec-pick.ant-radio-group .ant-radio-button-wrapper { display: flex; flex: 1; align-items: center; justify-content: center; height: var(--ss-choice); border: var(--ss-edge-chosen) solid var(--ant-color-border); border-radius: var(--ss-radius); text-align: center; white-space: nowrap; }
 .sec-pick.ant-radio-group .ant-radio-button-wrapper::before { display: none; }
 :root:root .sec-pick.ant-radio-group .ant-radio-button-wrapper-checked { border-color: var(--ss-ink); background: var(--ss-selected); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .sec-pick.is-severity.ant-radio-group .ant-radio-button-wrapper { flex: 1 1 0; min-width: max-content; }
@@ -2594,6 +2594,21 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 :root:root:root:root .sec-panel .sec-head .ant-btn-icon-only.ant-btn { border-color: transparent; background: none; box-shadow: none; }
 .sec-said:only-child { grid-column: 1 / -1; }
 .sec-said { display: flex; flex-direction: column; gap: var(--ss-8); }
+/* One edge: the close button ends where the fields end. One height: a date is as high as the field beside it, and a search field as high as both, its glass clear of the words. */
+.sec-panel .ant-drawer-close { margin: 0; }
+:root:root:root .sec-panel .ant-picker { height: var(--ss-field-tall); padding-block: 0; }
+:root:root:root .sec-panel .ant-input-affix-wrapper > input.ant-input { min-height: 0; }
+.sec-panel .ant-input-affix-wrapper > .ant-input-prefix { margin-inline-end: var(--ss-8); }
+/* What opens more of a panel is a row with an arrow (`Ways`), one shared gap under what stands before it. */
+.sec-panel .ac-ways { margin-bottom: var(--ss-20); }
+.sec-panel .ac-ways :is(a, button) { min-height: var(--ss-field-tall); font-weight: var(--ss-weight-strong); }
+.sec-list + .sec-add.ant-btn { margin-bottom: var(--ss-12); }
+.sec-list > li.is-open > .sec-add.ant-btn { margin: calc(var(--ss-12) * -1) 0 calc(var(--ss-4) * -1); }
+/* What is in the way of a panel's save stands in the amber box. */
+.sec-panel .pg-notice.is-warn { padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-warn-bg); }
+/* A member's pages draw no dotted line under words; what explains them still opens at a press. */
+.fr-body:has(.mc, .mc-bar) .ls-more, .sec-panel .ls-more { text-decoration: none; }
+.fr-body:has(.mc, .mc-bar) .ss-help-label, .sec-panel .ss-help-label { border-bottom: 0; }
 /* On a phone the panel comes from below, the member still to be seen over it. */
 @media (max-width: 600px) {
   .sec-panel .ant-drawer-content-wrapper { padding: 0; }
@@ -2664,7 +2679,7 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 .mt-foot .ant-btn:not(.ant-btn-primary, .ant-btn-icon-only) { background: var(--ss-surface-sunken); }
 /* The days of a new task, one press each. */
 .mt-days { display: flex; gap: var(--ss-12); }
-.mt-days button { flex: 1; min-height: var(--ss-field-tall); padding: 0 var(--ss-8); border: var(--ss-edge-chosen) solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; cursor: pointer; }
+.mt-days button { flex: 1; min-height: var(--ss-field-tall); padding: 0 var(--ss-8); border: var(--ss-edge-chosen) solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); color: var(--ss-ink); font: inherit; cursor: pointer; }
 .mt-days button[aria-pressed='true'] { border-color: var(--ss-ink); background: var(--ss-surface-sunken); font-weight: var(--ss-weight-strong); }
 
 /* A link in words on a member's page or in its panels is drawn as the buttons there are, never blue: a gray pill at the end of a list, ink words in a panel. */

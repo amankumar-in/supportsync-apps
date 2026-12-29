@@ -55,7 +55,7 @@ export function usePlanActs({ view, run, reload, onOpenPlan, onDone, first = nul
     <>
       <Modal open={open === 'submit'} onCancel={shut} title="Submit for approval" okText="Submit" okButtonProps={{ loading: busy }} onOk={() => void submit()} destroyOnHidden>
         <div className="l-flex l-col l-g8 l-min0">
-          <label htmlFor="clp-reviewer" className="cl-ask-label">Reviewer (optional)</label>
+          <label htmlFor="clp-reviewer" className="cl-ask-label">Reviewer</label>
           <UserInput reviewers={{ episode: plan.episode_id }} id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
           <span className="pl-none">{view.head.reviewer ? `If empty, ${view.head.reviewer} reviews it.` : 'This case has no supervisor. Without a reviewer, the plan waits in the review list until somebody takes it.'}</span>
         </div>

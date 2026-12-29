@@ -9,7 +9,7 @@ import { useRecord } from '../../lib/records';
 import { PlacesAround } from '../../platform/Places';
 import { InPaper, Page } from '../../ui/Page';
 import { MemberCrisis } from '../crisis/CrisisMark';
-import { extrasFor, layoutFor } from '../registry';
+import { extrasFor, layoutFor, useTabsLeftOut } from '../registry';
 import { holdWays, saidName } from './Head';
 import { MemberTop } from './Top';
 import '../../styles/member.css';
@@ -17,12 +17,12 @@ import '../../styles/places.css';
 
 /** `memberId` is empty on a page that is about nobody (a group's note): then, and for whoever may not open the member, the page stands by itself as before. */
 export function MemberPaper({ memberId, place, className, children }: { memberId: string | null | undefined; place: MemberPlace; className?: string; children: ReactNode }) {
-  const { object, can } = useMeta(); const q = useRecord('member', memberId && can('member.view') ? String(memberId) : undefined); const member = q.data; const def = object('member');
+  const { object, can } = useMeta(); const q = useRecord('member', memberId && can('member.view') ? String(memberId) : undefined); const member = q.data; const def = object('member'); const leftOut = useTabsLeftOut('member', member);
   // The places that this person's role opens, as on the member's own page.
   const places = useMemo(() => {
     if (!def || !member) return []; const keys = new Set(['details', 'history', 'activity', ...extrasFor('member').flatMap((fn) => fn(member, def, can).tabs ?? []).map((t) => String(t.key)), ...(def.related ?? []).filter((r) => can(`${r.object}.view`)).map((r) => `rel-${r.object}-${r.field}`)]);
-    return (layoutFor('member') ?? []).filter((g) => g.tabs.some((k) => keys.has(k)));
-  }, [def, member, can]);
+    return (layoutFor('member') ?? []).filter((g) => g.tabs.some((k) => keys.has(k) && !leftOut.includes(k)));
+  }, [def, member, can, leftOut]);
   if (!memberId || !can('member.view') || q.error) return <Page cards className={className}>{children}</Page>;
   const name = member ? saidName(member) ?? String(member._name ?? 'Member') : ''; const back = { to: memberAddress(String(memberId), place), label: MEMBER_PLACES[place], above: [{ to: '/o/member', label: 'Members' }, { to: memberAddress(String(memberId)), label: name || 'Member' }] };
   return (

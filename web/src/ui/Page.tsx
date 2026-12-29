@@ -167,7 +167,7 @@ export function Notice({ of, others }: { of: Array<Situation | null | false | un
   return (
     <section className={`pg-notice is-${all[0]!.tone}${shown ? ' is-shown' : ''}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
       {(others || more > 0) && <button type="button" className={others ? 'pg-notice-fold is-others' : 'pg-notice-fold'} aria-expanded={shown} onClick={() => setShown(!shown)}><Icon name="warning" />{others ? <span>{all.length === 1 ? '1 other notice' : `${all.length} other notices`}</span> : <><b>{all[0]!.title}</b><span>{shown ? 'Show less' : `and ${more} more`}</span></>}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}
-      <ul>{all.map((x, i) => <li key={i} className={x.next ? `is-${x.tone} is-next` : `is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{breaks(x.title)}</b>{x.why && <span className="pg-notice-why">{x.why}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
+      <ul>{all.map((x, i) => <li key={i} className={x.next ? `is-${x.tone} is-next` : `is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{whole(breaks(x.title))}</b>{x.why && <span className="pg-notice-why">{whole(x.why)}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
       {details.length > 0 && <><button type="button" className="pg-notice-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Show details'}<Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="pg-notice-details">{details.map((x, i) => <div key={i}>{x.details}</div>)}</div>}</>}
     </section>
   );

@@ -1,8 +1,37 @@
 /* Writing a care plan (modules/clinical/careplan: PlanSteps, PlanWrite, suggest): the topics at the left, one goal or one page of its steps in the
    middle, what the assessment heard at the right. It stands on the interview's frame (interview.css). */
 
-/* The head is the person and the plan; what the reading page says under it is left out while it is written. */
-.pl.is-steps .pg-head :is(.pg-status, .pg-who > a, .pg-who > span:not(.is-alert, .pg-who)) { display: none; }
+/* The head of the page on a computer is one line: the way back, the person, Save and finish later (WriteHead). The app's bar holds it, so it loses
+   its search and tools here and stands on the white of the page, which reaches to the top. The page's own head is only read out. */
+@media (min-width: 601px) {
+  :root:has(.cpw-head) .fr-body > .fr-top.ss-header { height: auto; min-height: calc(var(--ss-bar) + var(--ss-12)); margin: var(--ss-12) var(--ss-12) 0 0; padding: var(--ss-12) var(--ss-pad) 0; border: 1px solid var(--ss-line); border-bottom: 0; border-radius: var(--ss-radius-card) var(--ss-radius-card) 0 0; background: var(--ss-surface); box-shadow: none; } /* own: the writing page has the bar as its own head */
+  :root:has(.cpw-head) .fr-top.ss-header > :not(.fr-slot, .fr-acts, .fr-gap, .fr-tools), :root:has(.cpw-head) .fr-top.ss-header .fr-crumbs, :root:has(.cpw-head) .fr-top.ss-header .fr-back > span, :root:has(.cpw-head) .fr-top.ss-header .fr-tools > :not(.fr-ask-bar), :root:has(.cpw-head) .fr-top.ss-header .fr-ask-word { display: none; } /* own: nothing else stands in this line */
+  :root:has(.cpw-head) .fr-top.ss-header .fr-slot { display: flex; flex: 1; align-items: center; gap: var(--ss-16); min-width: 0; max-width: none; }
+  :root:has(.cpw-head) .fr-top.ss-header .fr-gap { display: none; }
+  :root:has(.cpw-head) .fr-top.ss-header .fr-acts { flex: none; order: 2; margin-inline-start: auto; }
+  :root:has(.cpw-head) .fr-top.ss-header .fr-tools { order: 1; margin: 0; padding: 0; border: 0; }
+  :root:has(.cpw-head) .fr-top.ss-header .pg-actions [aria-label='More actions'] { order: -1; }
+  :root:root:root:root:has(.cpw-head) .fr-acts .ant-btn-default { height: 40px; border-color: transparent; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+  :root:has(.cpw-head) .fr-body > .ss-content { margin-top: 0; border-top: 0; border-radius: 0; box-shadow: none; }
+  :root:has(.cpw-head) .fr-body .fr-tabs, :root:has(.cpw-head) .fr-body .fr-kept { display: none; }
+  .pl.is-steps .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pl.is-steps .pg-head { min-height: 0; margin: 0; }
+  .pl.is-steps > .ss-gap-bottom { margin: 0; }
+  .pl.is-steps .iv-left, .pl.is-steps .cpw-right { top: calc(var(--ss-top) + var(--ss-32)); }
+}
+.cpw-head { display: flex; order: 1; align-items: center; gap: var(--ss-12); min-width: 0; }
+.cpw-head > span:last-child { display: grid; min-width: 0; }
+.cpw-head strong { overflow: hidden; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-title); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.cpw-warnings { display: flex; flex-wrap: wrap; column-gap: var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
+.cpw-warnings > span { display: inline-flex; align-items: center; gap: var(--ss-4); }
+.cpw-warnings .is-bad { color: var(--ss-bad); }
+.cpw-warnings .is-warn { color: var(--ss-warn); }
+
+/* The list at the left as drawn: the step one is on in black, its two pages under it in plain words. */
+.cpw .iv-topics .is-here > button > .iv-dot:not(.is-full, .is-miss) { background: var(--ss-ink); color: var(--ss-surface); }
+.cpw .iv-topics ol ol { margin-inline-start: calc(var(--ss-32) + var(--ss-4)); padding-inline-start: 0; border-inline-start: 0; }
+.cpw .iv-topics ol ol button[aria-current] { color: var(--ss-ink); }
+.cpw .iv-topics .pl-left { color: var(--ss-warn); }
 
 .cpw-rail h2, .cpw-from h2 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); }
 .cpw-rail h2 { margin: var(--ss-12) 0 var(--ss-4); padding-inline: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
@@ -15,6 +44,11 @@
 
 /* No sheet: the page is the sheet. A goal and a suggestion draw their own heading. */
 .cpw-card { min-width: 0; }
+@media (min-width: 901px) {
+  /* Back and Continue stand at the foot of the screen, also under a short page. */
+  .cpw > .iv-main { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ss-top) - var(--ss-64)); }
+  .cpw > .iv-main > .iv-foot { margin-top: auto; }
+}
 .cpw-card:is(.is-goal, .is-ai) > .l-flex.l-mid.l-between { display: none; }
 .cpw-write { display: grid; gap: var(--ss-24); min-width: 0; }
 .cpw-write h2, .cpw-write h3, .cpw-write h4, .cpw-write p, .cpw-write ul, .cpw-write ol { margin: 0; }
@@ -39,6 +73,7 @@
 .cpw-step ul { padding: 0; list-style: none; }
 .cpw-stephead, .cpw-action { display: flex; align-items: center; gap: var(--ss-12); min-height: 52px; padding-block: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
 .cpw-stephead > :first-child, .cpw-action > :first-child { flex: 1; min-width: 0; }
+.cpw-action > :first-child { min-width: 14em; }
 .cpw-stephead { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .cpw-action { flex-wrap: wrap; padding-inline-start: var(--ss-20); }
 :root:root .cpw-step textarea.ant-input { padding: var(--ss-2) 0; border-color: transparent; border-radius: 0; background: none; font-size: var(--ss-text-section); line-height: 1.5; }
@@ -77,7 +112,7 @@ button.cpw-day { cursor: pointer; }
 
 /* A suggested goal as it would stand on the plan, on the AI's own ground. */
 .cpw-sg { display: grid; gap: var(--ss-12); padding: var(--ss-32) var(--ss-32) var(--ss-24); border: 1px solid var(--ss-ai-peach); border-radius: var(--ss-radius-tray); background: color-mix(in srgb, var(--ss-ai-peach) 7%, var(--ss-surface-raised)); overflow-wrap: break-word; } /* own: the tint of what the AI proposes */
-.cpw-sg h3 { color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: var(--ss-weight-title); line-height: 1.4; }
+.cpw-sg h3 { color: var(--ss-ink); font-size: calc(var(--ss-text-lead) + var(--ss-2)); font-weight: var(--ss-weight-title); line-height: 1.4; }
 .cpw-sg > p { font-size: var(--ss-text-section); line-height: 1.55; }
 .cpw-sg > .cpw-due { display: flex; align-items: center; gap: var(--ss-8); font-weight: var(--ss-weight-strong); }
 .cpw-doubt { display: block; color: var(--ss-warn); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); }
@@ -102,8 +137,12 @@ button.cpw-day { cursor: pointer; }
 .cpw-decide { display: flex; align-items: center; gap: var(--ss-12); }
 .cpw-decide > :first-child { margin-inline-end: auto; }
 .cpw-decide .ant-btn { font-weight: var(--ss-weight-strong); }
-:root:root:root:root .cpw-decide .ant-btn-text { color: var(--ss-ink); }
-:root:root:root:root .cpw-gray.ant-btn { border-color: transparent; background: var(--ss-surface-sunken); color: var(--ss-ink); }
+/* What no suggestion covers: a calm list in the color of a warning, above the buttons. */
+.cpw-open { display: grid; gap: var(--ss-4); color: var(--ss-warn); font-size: var(--ss-text-small); }
+.cpw-open ul { margin: 0; padding: 0; list-style: none; }
+.cpw-open p { margin: 0; color: var(--ant-color-text-secondary); }
+:root:root:root:root .cpw-decide .ant-btn-text:not(:disabled) { color: var(--ss-ink); }
+:root:root:root:root .cpw-gray.ant-btn:not(:disabled) { border-color: transparent; background: var(--ss-surface-sunken); color: var(--ss-ink); }
 
 /* The plan being written. */
 .cpw-making h2 { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-title); font-weight: var(--ss-weight-title); }
@@ -121,17 +160,21 @@ button.cpw-day { cursor: pointer; }
 @media (max-width: 1439px) { .cpw-right { position: static; grid-column: 2; max-height: none; } }
 @media (max-width: 900px) { .cpw-right { display: none; } }
 @media (max-width: 600px) {
-  /* The phone's own head: close, where you are, how far; the page's head gives only its menu. */
+  /* The phone's own head: close, where you are, how far; the page's head gives only its menu. Close, the dots and the line of progress reach the drawn edges. */
   .pl.is-steps .pg-head-main { display: none; }
-  .pl.is-steps { position: relative; }
+  .pl.is-steps { position: relative; margin-inline: calc(-1 * var(--ss-4)); }
   .pl.is-steps:not(:has(> .ss-gap-bottom + .iv)) { padding-top: var(--ss-touch); }
-  .pl.is-steps > .ss-gap-bottom { position: absolute; top: var(--ss-4); inset-inline-end: 0; z-index: var(--ss-layer-5); margin: 0; }
-  .cpw-top { display: grid; grid-template-columns: var(--ss-cols-button-text); align-items: center; column-gap: var(--ss-8); padding-inline-end: calc(2 * var(--ss-touch)); }
-  .cpw-bars { margin-inline-end: calc(-2 * var(--ss-touch)); }
-  .cpw-top > button:not(.ant-btn) { display: grid; justify-items: start; min-height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; }
+  .pl.is-steps > .ss-gap-bottom { position: absolute; top: 0; inset-inline-end: calc(-1 * var(--ss-8)); z-index: var(--ss-layer-5); margin: 0; }
+  .cpw-top { display: flex; flex-wrap: wrap; align-self: stretch; align-items: center; column-gap: var(--ss-4); margin-bottom: calc(-1 * var(--ss-12)); }
+  .cpw-label .cpw-ask.ant-btn { margin-block: calc(-1 * var(--ss-8)); }
+  .cpw-top > .ant-btn:first-child { margin-inline-start: calc(-1 * var(--ss-12)); }
+  .cpw-top > button:not(.ant-btn) { display: grid; flex: 1; justify-items: start; min-width: 0; min-height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; }
   .cpw-top strong { font-size: var(--ss-text-section); }
   .cpw-top > button > span { color: var(--ant-color-text-secondary); }
-  .cpw-bars { display: flex; grid-column: 1 / -1; gap: var(--ss-8); margin-top: var(--ss-8); }
+  /* Room for the dots and the assistant, which stand over the end of this line. */
+  .cpw-top::after { content: ''; flex: none; width: calc(2 * var(--ss-touch) - var(--ss-12)); }
+  .cpw-use.ant-btn { flex: none; padding-inline: var(--ss-8); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+  .cpw-bars { display: flex; flex: 0 0 100%; order: 1; gap: var(--ss-8); margin-top: var(--ss-8); }
   .cpw-bars > i { flex: 1; height: var(--ss-4); border-radius: var(--ss-radius-pill); background: var(--ss-selected); }
   .cpw-bars > i.is-past { background: var(--ss-ink); }
   .cpw-spans.ant-radio-group { grid-template-columns: var(--ss-cols-two); }
@@ -139,7 +182,7 @@ button.cpw-day { cursor: pointer; }
   .cpw-foot .ant-btn-text { background: var(--ss-surface-sunken); }
   .cpw-foot .ant-btn-primary { flex: 1; max-width: none; }
   .cpw-stephead, .cpw-action { flex-wrap: wrap; }
-  .cpw-stephead > :first-child, .cpw-action > :first-child { flex-basis: calc(100% - var(--ss-touch) - var(--ss-12)); }
+  .cpw-stephead > :first-child, .cpw-action > :first-child { min-width: 0; flex-basis: calc(100% - var(--ss-touch) - var(--ss-12)); }
   .cpw-action { padding-inline-start: 0; }
   .cpw-step { padding-inline: var(--ss-16); }
   .cpw-stephead .cpw-x { order: 1; }
@@ -157,8 +200,16 @@ button.cpw-day { cursor: pointer; }
   .cpw-check { flex-wrap: wrap; }
   .cpw-decide { position: sticky; bottom: var(--ss-bottom); z-index: var(--ss-layer-5); margin-inline: calc(-1 * var(--ss-16)); padding: var(--ss-12) var(--ss-16) calc(var(--ss-12) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ss-line); background: var(--ss-surface); }
   .cpw-decide .ant-btn:not(:first-child) { flex: 1; }
+  .cpw-making .cpw-decide { position: fixed; inset-inline: 0; margin: 0; }
   .cpw-making .cpw-decide .ant-btn { flex: 1; }
+  .cpw-work.ai-work { padding: var(--ss-20) var(--ss-16); }
 }
-.cpw-write .cpw-step + .cpw-step { margin-top: calc(-1 * var(--ss-12)); }
+.cpw-write .cpw-step + .cpw-step { margin-top: var(--ss-12); }
+:root:root:root:root .cpw-title .cpw-pill.ant-btn { border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); }
 :root:root:root:root .cpw-clock .ant-btn { border: 1px solid var(--ss-edge); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 :root:root .cpw-step .cpw-stephead textarea.ant-input { font-weight: var(--ss-weight-strong); }
+/* On a computer too the three buttons stay in reach under a long suggestion, and a page that another window writes keeps its menu at the end of its line. */
+@media (min-width: 601px) {
+  .cpw-decide { position: sticky; bottom: 0; z-index: var(--ss-layer-5); padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); background: var(--ss-surface); }
+  .pl.is-steps .pg-head { justify-content: flex-end; }
+}

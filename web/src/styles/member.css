@@ -234,11 +234,21 @@
 .mt-facts > div { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); }
 .mt-facts dt { color: var(--ant-color-text-secondary); }
 .mt-facts dd { margin: 0; text-align: end; }
+/* The name and the date end on one line at the right, without the signs that open them. */
+.mt-facts dd :is(.ant-select, .ant-picker) { padding-inline: 0; }
+.mt-facts dd :is(.ant-select-suffix, .ant-picker-suffix) { display: none; }
+.mt-facts dd .ant-picker-input > input { text-align: end; }
+:root:root .mt-facts dd :is(.ant-select-content, .ant-select-content-value) { margin-inline-end: 0; padding-inline-end: 0; }
 .mt-happened h3 { margin: 0 0 var(--ss-12); font-size: var(--ss-text-small); font-weight: var(--ss-weight-strong); color: var(--ant-color-text-secondary); }
 .mt-happened ul { display: grid; gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
 .mt-happened li { display: flex; gap: var(--ss-16); }
 .mt-happened li > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
 .mt-happened small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.mt-happened li > div { min-width: 0; }
+.mt-happened .mt-every.ant-btn { margin-top: var(--ss-8); padding: 0; }
+/* What is folded away starts on the same line as the words above it, without signs, on a phone as on a computer. */
+:root:root:root:root:root:root .mt-sheet .tk-detail > .pg-folds.pg-folds { padding-inline: 0; }
+:root:root:root .mt-sheet .pg-fold > button > b > .ss-icon { display: none; }
 @media (max-width: 600px) { .mt-card li { gap: var(--ss-12); } }
 @media (max-width: 600px) { .plc.is-one .plc-now { padding-inline-start: var(--ss-8); } }
 

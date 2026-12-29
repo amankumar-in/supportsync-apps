@@ -303,6 +303,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
   const step = correcting ? 'correct' : drafting ? (needed.length ? 'missing' : 'complete') : isMemberReported && can('form_response.edit') ? 'verify' : mayApprove ? 'approve' : waiting && extra.signature_request_id ? 'member' : wantsSign ? (maySign ? 'sign' : 'unsigned') : pendingReview ? 'waits' : null;
   const signedHere = !practice && ['signed', 'amended'].includes(r.status) && Boolean(r.member_id && r.episode_id);
   const leads = useAfterAssessment(r.member_id, r.episode_id, signedHere && r.category === 'assessment' && step === null);
+  const hasPlan = Boolean(leads.plan && leads.plan.title !== 'Start the care plan');
   // While the answers are typed the one solid button is in the head, which stays in view; a finished form has it on the band.
   const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>{asksSignature && can('notes.sign') ? 'Finish, then sign' : 'Finish'}</Button>
@@ -319,7 +320,8 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
             : step === 'waits' ? <Band calm mark={mark('clock')} title={extra.clinician_signs ? (view.clinician && !view.clinician.licensed ? 'No licensed clinician can open this case' : `Waiting for the signature of ${view.clinician?.name ?? 'the clinician'}`) : 'Waiting for a review'} actions={view.clinician && !view.clinician.licensed ? <><Button loading={busy === 'review'} onClick={() => void submitReview()}>Send it again</Button><Link to={memberAddress(r.member_id)}><Button>Open the care team</Button></Link></> : undefined}>{view.clinician && !view.clinician.licensed ? 'Add one to the care team, then send it again.' : extra.clinician_signs ? 'The care plan starts after that.' : `${signers} can approve it or send it back.`}</Band>
               : leads.send && r.review_status !== 'approved' && can('form_response.edit') ? <Band mark={mark('next')} title={extra.clinician_signs ? 'Send it to the clinician' : 'Send it for review'} actions={<Button type="primary" loading={busy === 'review'} onClick={() => void submitReview()}>{extra.clinician_signs ? 'Send to the clinician' : 'Send for review'}</Button>}>{extra.clinician_signs ? 'A licensed clinician signs it too.' : 'It counts once a reviewer approved it.'}</Band>
                 // A signed assessment hands over to the care plan.
-                : signedHere && r.category === 'assessment' && leads.plan ? <Band calm mark={mark('target')} title="Next is the care plan" actions={<Link to={leads.plan.to}><Button>{leads.plan.words}</Button></Link>}>It starts from the needs in these answers.</Band> : null;
+                // Once there is a plan, the way to it is a quiet link among the needs and in the menu.
+                : signedHere && r.category === 'assessment' && leads.plan && !hasPlan ? <Band calm mark={mark('target')} title="Next is the care plan" actions={<Link to={leads.plan.to}><Button>{leads.plan.words}</Button></Link>}>It starts from the needs in these answers.</Band> : null;
   const sensitive = useSensitiveTags('form_response', { id: r.id, memberId: r.member_id, tags: (r as { sensitive_tags?: string[] | null }).sensitive_tags }, r.status !== 'draft');
   // A finished safety or crisis plan can stand on the member website once the member said yes.
   const plan = ['safety_plan', 'crisis_plan'].includes(r.form_key) && r.status !== 'draft' && !practice; const sharedOn = (r as { shared_to_member_at?: string | null }).shared_to_member_at ?? null;
@@ -328,6 +330,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
     onOk: async () => { try { await runAction('share_plan_with_member', { response_id: r.id, share: on, member_agreed: on }); patched({ shared_to_member_at: on ? new Date().toISOString() : null }); } catch (e) { void message.error(errorText(e)); } },
   }); };
   const menu = [
+    ...(hasPlan && signedHere && r.category === 'assessment' ? [{ key: 'plan', label: 'Open the care plan', onClick: () => void navigate(leads.plan!.to) }] : []),
     ...(plan && can('form_response.edit') ? [{ key: 'share', label: sharedOn ? 'Take off member website' : 'Share with member', onClick: () => void share(!sharedOn) }] : []),
     ...(step === 'missing' ? [{ key: 'complete', label: 'Finish form', onClick: () => void complete() }] : []),
     ...(drafting && !interview && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
@@ -462,7 +465,7 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
       <MemberPaper memberId={r.member_id} place="assessments" className="rs as-signed">
         <Head title={title} tab={narrow ? 'Comprehensive' : title} back={back} about={signed || undefined} actions={<>{fix && <Button onClick={fix}>Correct</Button>}<MoreActions items={[...menu.filter((x) => !('key' in x) || x.key !== 'correct'), ...inError.items]} /></>} />
         <div className="rs-top"><Notice of={notices} />{band}</div>{sensitive.dialog}
-        <SignedAssessment memberId={r.member_id} responseId={r.id} def={def} evaluation={evaluation} lang={lang} unanswered={(r.unanswered as Unanswered[] | null) ?? []} />
+        <SignedAssessment memberId={r.member_id} responseId={r.id} def={def} evaluation={evaluation} lang={lang} unanswered={(r.unanswered as Unanswered[] | null) ?? []} plan={hasPlan ? { to: leads.plan!.to, mayAdd: can('care_plan.edit') || can('care_plan.create') } : null} />
         {(r.amendments?.length ?? 0) > 0 && <Panel title="Amendments"><Rows items={r.amendments!.map((a, i) => ({ key: String(i), icon: 'edit', tone: 'none', title: <span className="l-pre">{a.text}</span>, note: `Reason: ${a.reason}. ${a.by_name ?? a.by}, ${formatDateTime(a.at)}` }))} /></Panel>}
         <Comments responseId={r.id} />
         <details className="as-more pg-panel"><summary>More about this assessment</summary><div>{result}{side}</div></details>

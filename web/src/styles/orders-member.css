@@ -65,7 +65,7 @@
 .or-all { display: block; width: 100%; padding: var(--ss-12) 0 0; border: 0; border-top: 1px solid var(--ss-line); background: none; color: var(--ss-ink); font: inherit; font-weight: var(--ss-weight-strong); cursor: pointer; }
 
 /* The new order. */
-:root:root:root .sec-panel .or-tests .ant-input-affix-wrapper { border-color: var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
+:root:root:root .sec-panel .or-tests .ant-input-affix-wrapper { border-color: var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
 :root:root:root .or-new .ant-select-multiple { min-height: var(--ss-field-tall); }
 .or-tests ul { margin: var(--ss-8) 0 0; padding: 0; list-style: none; }
 .or-tests li { padding-block: var(--ss-8); }
@@ -87,6 +87,7 @@
   .or-now { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); margin-top: var(--ss-16); }
   .or-now span { display: grid; min-width: 0; }
   .or-now b { font-weight: var(--ss-weight-strong); }
+  :root:root:root:root .or-place .or-now .ant-btn { flex: none; padding-inline: var(--ss-16); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); color: var(--ss-ink); font-weight: var(--ss-weight-strong); box-shadow: none; }
   .or-now small { color: var(--ant-color-text-secondary); }
   .or-latest li > button { grid-template-columns: minmax(0, 1fr) auto 7.5rem; gap: var(--ss-8); }
   .or-latest li > button > .or-value { justify-self: end; }

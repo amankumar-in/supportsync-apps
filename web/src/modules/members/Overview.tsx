@@ -15,6 +15,7 @@ import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { useBeside } from '../../platform/Places';
 import { Why } from '../../platform/Why';
+import { whole } from '../../ui/whole';
 import { Face } from '../../ui/Face';
 import { Icon, type IconName } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -29,6 +30,8 @@ import { CaseChoice } from './CaseChoice';
 import { StickyNotes } from './ChartNotes';
 import { signOf, useMemberNotices } from './MemberNotice';
 import { useMoneyFacts } from './money-facts';
+import { useMemberHistory } from '../eligibility/data';
+import { coverageIsCurrent } from '../eligibility/shared';
 import { Enroll, saidOf, useTopics } from './NextBand';
 import { OpenCase } from './OpenCase';
 import { usePath } from './places';
@@ -72,7 +75,7 @@ function Now({ title, said, short, way, label, action, next }: { title: string; 
   const phone = useSize() === 'phone';
   return (
     <section className="pg-panel mo-now" aria-label={title}>
-      <header><div className="mo-now-words"><h2>{title}</h2>{said && !phone && <p>{said}</p>}</div>{!phone && action}</header>
+      <header><div className="mo-now-words"><h2>{whole(title)}</h2>{said && !phone && <p>{whole(said)}</p>}</div>{!phone && action}</header>
       {way.length > 0 && <Way label={label} stops={way} />}
       {phone && (action || short || said) && <div className="mo-now-next"><div>{short ?? (next ? <><b>{next.title}</b>{next.note && <span className={next.state === 'late' ? 'is-late' : undefined}>{next.note}</span>}</> : <span>{said}</span>)}</div>{action}</div>}
     </section>
@@ -278,14 +281,18 @@ function Health({ member, cards }: { member: RecordRow; cards: Cards }) {
 function Coverage({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const id = String(member.id); const d = useCase(id).data; const money = useMoneyFacts(member);
   const fact = (k: string) => money.find(([x]) => x === k)?.[1]; const c = d?.coverage; const a = d?.authorizations.service; const approved = a && ['approved', 'partial'].includes(a.status) ? a : null;
-  const plan = c?.payer ?? fact('Health plan'); if (!plan && !approved) return null;
+  const plan = c?.payer ?? fact('Health plan');
+  // The number stands under the plan's name, so it is that plan's number, not the one of whoever pays first.
+  const history = useMemberHistory(member.id).data; const own = history?.coverage.find((x) => x.payer_name === plan && coverageIsCurrent(x, agencyToday()))?.member_number_text;
+  const number = c?.payer ? (own && own !== member.cin ? own : undefined) : fact('Plan member ID');
+  if (!plan && !approved) return null;
   const left = approved?.units_authorized ? Math.max(0, approved.units_authorized - (approved.units_used ?? 0)) : null;
   return (
     <section className="pg-panel mo-fact" aria-label="Coverage">
       <header><h2><Link to={memberAddress(id, 'coverage')}>{plan && plan !== 'None on file' ? plan : 'Coverage'}</Link></h2></header>
       <dl>
         <div><dt>Coverage</dt><dd className={c ? (c.active === true ? 'mo-good' : 'mo-warn') : undefined}>{c ? (c.active === true ? 'Active' : c.active === false ? 'Not active' : 'Unclear') : plan === 'None on file' ? 'No plan on file' : 'Not checked'}</dd></div>
-        {fact('Plan member ID') && <div><dt>Plan member ID</dt><dd>{fact('Plan member ID')}</dd></div>}
+        {number && <div><dt>Plan member ID</dt><dd>{number}</dd></div>}
         {approved?.end_date && can('authorization.view') && <div><dt>Approved until</dt><dd>{formatDate(approved.end_date)}</dd></div>}
         {left !== null && <div><dt>Units left</dt><dd>{left} of {approved!.units_authorized}</dd></div>}
         {fact('Owes') && <div><dt>Owes</dt><dd>{fact('Owes')}</dd></div>}

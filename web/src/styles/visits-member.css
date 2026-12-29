@@ -96,12 +96,13 @@
 .vm-book .sp-layout { gap: var(--ss-16); }
 .vm-book .sp-month { max-width: none; }
 .vm-book .sp-head { padding-inline-start: 0; }
-.vm-book .sp .sp-day { border-radius: var(--ss-radius); border: 1px solid var(--ss-edge); background: none; color: var(--ss-ink); } /* own: the drawn panel marks a free day with a box */
+.vm-book .sp .sp-day { border-radius: var(--ss-radius); border: 1px solid var(--ant-color-border); background: none; color: var(--ss-ink); } /* own: the drawn panel marks a free day with a box */
 .vm-book .sp .sp-day:disabled { border-color: transparent; color: var(--ant-color-text-quaternary); }
 .vm-book .sp .sp-day[aria-pressed='true']:not(:disabled) { border-color: var(--ss-ink); background: var(--ss-ink); color: var(--ss-surface-raised); }
 .vm-book .sp-part { margin-top: var(--ss-16); }
-.vm-book .sp-strip { grid-template-columns: var(--ss-cols-four); gap: var(--ss-1); }
-.vm-book .sp .sp-time { border-radius: 0; background: var(--ss-surface-raised); box-shadow: 0 0 0 1px var(--ss-edge); color: var(--ss-ink); }
-.vm-book .sp .sp-time[aria-pressed='true'] { background: var(--ss-ink); color: var(--ss-surface-raised); }
+/* Each time is a box of its own, like a free day: a morning with two times leaves no ragged table. */
+.vm-book .sp-strip { grid-template-columns: var(--ss-cols-four); gap: var(--ss-8); }
+.vm-book .sp .sp-time { height: var(--ss-choice); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); color: var(--ss-ink); }
+.vm-book .sp .sp-time[aria-pressed='true'] { border-color: var(--ss-ink); background: var(--ss-ink); color: var(--ss-surface-raised); }
 .vm-book .vm-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8); margin-top: var(--ss-20); }
-.vm-book .vm-under .ant-btn-link { padding-inline: 0; color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.vm-book .vm-under + .ac-ways { margin-top: var(--ss-20); }
