@@ -49,6 +49,7 @@ export function NameLine({ name, label, onWho, expanded, under }: { name: ReactN
       at.style.setProperty('--mn-more-name', `${Math.max(0, wholeName - name)}px`); at.style.setProperty('--mn-more-under', `${Math.max(0, wholeBelow - below)}px`);
       const header = barOf(at)!.getBoundingClientRect(); const here = at.getBoundingClientRect(); const bottom = text.getBoundingClientRect().bottom;
       at.style.setProperty('--mn-drop', `${bottom > header.bottom ? bottom - header.bottom + 8 : 0}px`);
+      at.style.setProperty('--mn-under-bar', `${header.bottom - here.top}px`); at.style.setProperty('--mn-left', `${here.left - header.left}px`); at.style.setProperty('--mn-bar', `${header.width}px`);
       void text.offsetHeight; at.removeAttribute('data-still'); void text.offsetHeight;
     }
     setOpen(!open);
