@@ -100,6 +100,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
         ]} />
       </PlaceActions>
       {band && <Band mark={<Icon name="signature" size={24} />} title={sendable.length === 1 ? `Not signed yet: ${sendable[0]!.name}` : `${sendable.length} papers can be signed now`} actions={<Button data-saves type="primary" onClick={() => setSending({ type: null })}>{sendable.length === 1 ? 'Ask for the signature' : 'Ask for all of them'}</Button>}>{`${called} can sign ${sendable.length === 1 ? 'it' : 'them in one go'}: here with you, from a private link, or on paper.`}</Band>}
+      <Limits limits={panel.limits} />
       <MissingPapers panel={panel} today={today} missing={missing} asked={asked} onAsk={ask} blocked={(type) => { const f = canSend ? options?.forms.find((x) => x.types.includes(type)) : undefined; return f && !ready(f) ? { form: f.key, blanks: f.languages.english.blanks } : null; }} onRecord={canCreate ? (type) => setWizard({ type }) : undefined} />
       <WaitingPapers memberId={id} waiting={waiting} />
 
@@ -112,7 +113,6 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
       {(panel.medications ?? []).length > 0 && <Panel title="Medication authorizations" count={panel.medications!.length}><Medications rows={panel.medications!} /></Panel>}
 
       <Panel className="mpp-rows" title="What may be shared" extra={<Button type="link" onClick={() => setChecking(true)}>Check before you share</Button>}>
-        <Limits limits={panel.limits} />
         {ascmi?.choices ? <p className="mpp-intro">What {called} said on the <Term of="ascmi" /> form, signed {formatDate(ascmi.signed_on)}:</p> : <p className="mpp-intro">{kept ? panel.ascmi.message : <>Without an <Term of="ascmi" /> form or a <Term of="release">release of information</Term>, ask first what the law allows: press Check before you share.</>}</p>}
         {ascmi?.choices && <Rows label="Answers on the ASCMI form" items={Object.entries(ascmi.choices).map(([k, v]) => ({ key: k, title: PERMISSION_LABEL[k] ?? k, end: <PermissionAnswer value={panel.ascmi.status === 'revoked' ? 'No (revoked)' : isLive(ascmi) ? v : `${v}, not in effect`} /> }))} />}
         <Rows label="Sharing" items={[
