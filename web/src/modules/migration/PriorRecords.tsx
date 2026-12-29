@@ -28,6 +28,8 @@ const PATH = '/documents/prior-system'; const s = (v: unknown) => (v === null ||
 const Signed = ({ r }: { r: RecordRow }) => (r.signed ? <Tag tone="good">Signed in prior system</Tag> : <Tag tone="none">Not signed</Tag>);
 export function PriorList({ memberId }: { memberId?: string }) {
   const { picklist, can } = useMeta(); const [q, setQ] = useState(''); const [type, setType] = useState<string | null>(null); const [review, setReview] = useState(false); const [page, setPage] = useState(1); const list = useQuery({ queryKey: ['prior-records', memberId, q, type, review, page], queryFn: () => act<{ records: RecordRow[]; total: number; in_text: boolean }>('list_prior_records', { member_id: memberId ?? null, q: q || null, type, needs_review: review || undefined, page }) }); if (list.error) return <LoadError error={list.error} onRetry={() => void list.refetch()} />;
+  // Nothing to search or filter yet: the page says where such records come from.
+  if (!memberId && !q && !type && !review && list.data?.total === 0) return <Nothing title="No records from an earlier system" sign="file">A migration brings them here as they were: they cannot be changed or signed again.</Nothing>;
   return (
     <>
       <div className="im-bar"><Input.Search allowClear className="im-filter" placeholder="Search records" aria-label="Search records" onSearch={(v) => { setQ(v.trim()); setPage(1); }} /><Select allowClear className="im-match" placeholder="Type" aria-label="Type" value={type} onChange={(v) => { setType(v ?? null); setPage(1); }} options={(picklist('legacy_record_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />{can('consent.edit') && <Checkbox checked={review} onChange={(e) => { setReview(e.target.checked); setPage(1); }}>Needs review</Checkbox>}</div>
@@ -40,7 +42,7 @@ export function PriorList({ memberId }: { memberId?: string }) {
     </>
   );
 }
-export function PriorRecordsPage() { return <Page><Head title="Prior system records" /><PriorList /></Page>; }
+export function PriorRecordsPage() { return <Page cards parts><Head title="Prior system records" /><section className="pg-sheet"><PriorList /></section></Page>; }
 export function PriorRecordPage() {
   const { id = '' } = useParams(); const { can, picklist } = useMeta(); const client = useQueryClient(); const { message } = App.useApp(); const [checked, setChecked] = useState<{ ok: boolean } | null>(null); const [busy, setBusy] = useState(false); const q = useQuery({ queryKey: ['prior-record', id], queryFn: () => api<RecordRow>(`/api/o/legacy_record/${id}`) }); const path = `/api/prior-records/${id}/file`;
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
