@@ -2104,7 +2104,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
   .cd-row-acts .ant-btn { min-height: var(--ss-touch); }
   :root:root .plc-main:not(.is-alone) > .plc-head > .plc-do.is-signs .ant-btn { width: var(--ss-touch); min-width: var(--ss-touch); height: var(--ss-touch); min-height: var(--ss-touch); padding: 0; border-color: transparent; border-radius: 50%; background: none; box-shadow: none; color: var(--ss-ink); }
   /* A member's own first line takes the place of the bar of the app (styles/member.css). */
-  .fr-body:has(.mc-bar) { --ss-top: 0px; --ss-bar: 0px; }
+  .fr-body:has(.mc-bar:not(.is-top)) { --ss-top: 0px; --ss-bar: 0px; }
   :root:root:root .cd-now-do .ant-btn:not(.ant-btn-primary) { background: var(--ss-surface-sunken); }
   :root:root:root .cd-now-do .ant-btn { height: 44px; min-height: 44px; font-size: var(--ss-text-section); }
   /* The small pill under the words of a row, and where nothing is on file yet. */
@@ -2491,30 +2491,6 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: var(--ss
   .pg-cards.is-parts.is-parts > .pg-head > .pg-actions:has(> .ant-btn-primary [data-icon='plus']) > .ant-btn[aria-label='More actions'] { position: static; }
   .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) { flex: none; width: var(--ss-touch); padding-inline: 0; } .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn-primary:has([data-icon='plus']) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-/* Somebody may be in danger (modules/crisis/CrisisMark.tsx): first on Home and on Notifications, on a red ground that nothing else has, with the call as the strongest button. */
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) { margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-24); border-radius: var(--ss-radius-tray); background: var(--ss-bad-bg); box-shadow: var(--ss-shadow-lift); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) li { gap: var(--ss-16); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) li > .ss-icon { box-sizing: border-box; width: var(--ss-face); height: var(--ss-face); padding: var(--ss-8); border-radius: 50%; background: var(--ss-bad-fill); color: var(--ss-hero-ink); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) b { display: block; color: var(--ss-bad); font-family: var(--ss-font-display); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .pg-notice-why { color: var(--ss-ink); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .pg-notice-do { margin-inline-start: auto; }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do { gap: var(--ss-16); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-call { height: var(--ant-control-height-lg); padding-inline: var(--ss-20); font-size: var(--ss-text-body); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > :not(.cr-call, .cr-wrong) { color: var(--ss-coral-text); font-weight: var(--ss-weight-strong); }
-:root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-wrong { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
-/* While somebody may be in danger the visit's button steps back: the call is the one solid button. */
-:root:root .hm-page:has(> .pg-notice .cr-do) .hm-lead .ant-btn-primary { background: var(--ss-surface-sunken); color: var(--ss-ink); }
-/* While somebody is in danger the day steps back: the greeting is a plain line on the ground, without its band and its figures' weight. */
-:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero { align-items: start; padding: var(--ss-8) 0; background: none; color: var(--ss-ink); }
-:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero-words { gap: var(--ss-4); align-content: start; }
-:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero h1 { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
-:root:root .hm-page:has(> .pg-notice .cr-do) .hm-hero-words > p { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); line-height: inherit; }
-@media (max-width: 600px) {
-  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) { padding: var(--ss-8) var(--ss-16); } :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) li { gap: var(--ss-12); }
-  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .pg-notice-do { flex: 1 0 100%; grid-column: 1 / -1; margin: 0; padding: 0; }
-  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do { width: 100%; gap: var(--ss-4) var(--ss-16); }
-  :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-call { flex: 1 0 100%; } :root:root :is(.notice-page, .hm-page) > .pg-notice.is-bad:has(.cr-do) .cr-do > .cr-wrong { margin-inline-start: auto; }
-}
 :root .cr-do > .cr-wrong.ant-btn { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
 @media (max-width: 600px) {
   :root .cr-do.is-task > .ant-btn { background: var(--ss-surface-raised); }
@@ -2666,8 +2642,8 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
   :root:root:root:root:root:root:root:root:root:root .fr-body:has(.mc-bar) .plc.is-one :is(.plc-do, .pg-panel > header, .mb-acts, .pg-nothing) .ant-btn:not(.ant-btn-icon-only, .ant-btn-link) { height: var(--ss-member-button); min-height: var(--ss-member-button); padding-inline: var(--ss-member-button-pad); }
   :root:root:root:root:root:root:root:root:root:root .fr-body:has(.mc-bar) .mo-now-next .ant-btn { height: var(--ss-member-button); min-height: var(--ss-member-button); padding-inline: var(--ss-member-button-pad); }
   /* The bar of the app is away here, but its Ask button stays beside the bottom bar. */
-  :root:root .fr-body:has(.mc-bar) > .fr-top { display: contents; }
-  :root:root .fr-body:has(.mc-bar) > .fr-top > :not(.fr-tools), :root:root .fr-body:has(.mc-bar) > .fr-top > .fr-tools > :not(.fr-ask) { display: none; }
+  :root:root .fr-body:has(.mc-bar:not(.is-top)) > .fr-top { display: contents; }
+  :root:root .fr-body:has(.mc-bar:not(.is-top)) > .fr-top > :not(.fr-kit), :root:root .fr-body:has(.mc-bar:not(.is-top)) .fr-kit > :not(.fr-tools), :root:root .fr-body:has(.mc-bar:not(.is-top)) .fr-tools > :not(.fr-ask) { display: none; }
 }
 
 /* The buttons under an open task on a member's page (modules/tasks/TaskDrawer.tsx, `drawn`). */
@@ -2726,28 +2702,83 @@ li.is-working > .ai-work { flex: 1; min-width: 0; margin: 0; }
 /* A link button that begins where the words above it begin. */
 .am .am-used > .ant-btn-link, .am .am-forms > .ant-btn-link, .ch-why .ant-btn-link { padding-inline: 0; }
 
-/* Somebody may be in danger: one solid red line across the whole width, so that it is never taken for a part of the page, or of the member whose page is open. */
-:root .ss-notices .ant-notification-notice.ss-danger { flex-wrap: nowrap; justify-content: flex-start; margin: 0 !important; padding: var(--ss-8) var(--ss-44) var(--ss-8) var(--ss-pad); border: 0; border-radius: 0; background: var(--ss-bad); }
-:root .ss-notices .ant-notification-notice.ss-danger .ant-notification-notice-wrapper { flex: 1 1 0; min-width: 0; }
-:root .ss-notices .ant-notification-notice.ss-danger .ant-notification-notice-section { flex: 1 1 0; }
-:root .ss-notices .ss-danger :is(.ant-notification-notice-title, .ant-notification-notice-description, .ant-notification-notice-icon, .ant-notification-notice-close) { color: var(--ant-color-text-light-solid); }
-:root .ss-notices .ss-danger .ant-notification-notice-title { font-weight: var(--ss-weight-medium); font-size: var(--ss-text-body); }
-:root .ss-notices .ss-danger .ant-notification-notice-title b { font-weight: var(--ss-weight-bold); }
-:root .ss-notices .ss-danger .ant-notification-notice-description { flex: 1 1 100%; font-size: var(--ss-text-small); }
-:root .ss-notices .ss-danger .ant-notification-notice-actions .ant-btn { height: var(--ss-touch); padding-inline: var(--ss-16); border: 0; background: var(--ss-surface-raised); color: var(--ss-bad); font-weight: var(--ss-weight-bold); }
-.ss-notices:has(.ss-danger) { padding-inline: 0; }
-/* On a phone it stands at the very top, over the top bar. */
-@media (max-width: 600px) { .fr-body:has(.ss-notices-place .ss-danger) > .ss-notices-place { order: -1; top: 0; } }
-@media (max-width: 600px) { .fr-body:has(.ss-notices-place .ss-danger) > .fr-top { top: var(--ss-notices, 0px); } }
-:root .ss-notices .ss-danger .ant-notification-notice-close { inset: 0 var(--ss-8) 0 auto; margin: auto; }
-.ss-notices:has(.ss-danger) { padding-bottom: var(--ss-8); background: var(--ss-canvas); }
-@media (max-width: 600px) {
-  :root .ss-notices .ant-notification-notice.ss-danger { gap: var(--ss-4) var(--ss-8); padding-inline-start: var(--ss-12); }
-  :root .ss-notices .ss-danger .ant-notification-notice-title { font-size: var(--ss-text-small); }
-  :root .ss-notices .ss-danger .ant-notification-notice-actions .ant-btn { padding-inline: var(--ss-12); }
-}
 
-/* While somebody may be in danger that card is the loudest thing on Home: a red edge, the call in red, and no other solid button. */
-:root:root .hm-page > .pg-notice.is-bad { border: var(--ss-2) solid var(--ss-bad); }
-:root:root .hm-page > .pg-notice.is-bad .ant-btn-primary { border-color: transparent; background: var(--ss-bad); color: var(--ant-color-text-light-solid); }
-:root:root .hm-page:has(> .pg-notice.is-bad) :is(.pg-columns, .hm-hero) .ant-btn-primary { border-color: transparent; background: var(--ss-selected); color: var(--ss-ink); box-shadow: none; }
+/* The top bar of a member's page on a phone (design/member-pages/top-bar; modules/members/NameLine.tsx): back, face and name in the shell's own bar, its search
+   and bell with Call and Message in one white pill. The page's title opens the other places and says so with dots. */
+@property --mn-edge { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --mn-cut { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --mn-up { syntax: '<length>'; inherits: false; initial-value: 0px; }
+:root { --ss-dots: 2px dotted var(--ss-ink); --ss-kit-step: 38px; --ss-fade: 28px; --ss-motion-open: 0.24s; --ss-motion-close: 0.18s; --ss-motion-after: 0.06s; --ss-motion-back: 0.1s; }
+.fr-kit { display: contents; }
+.fr-person, .fr-reach { display: none; }
+@media (max-width: 600px) {
+  :root:root .plc-title { border-bottom: var(--ss-dots); padding-bottom: var(--ss-2); }
+  :root:root .fr-top:has(.fr-person > *) { gap: var(--ss-8); padding-inline: var(--ss-2) var(--ss-8); border-bottom: 0; background: var(--ss-canvas); }
+  :root:root .fr-top:has(.fr-person > *):not(.is-looking) > :is(.fr-fold, .fr-top-mark, .fr-slot, .fr-where, .fr-name-slot, .fr-kept-place, .fr-search, .fr-gap, .fr-create) { display: none; }
+  .fr-top:not(.is-looking) > .fr-person:has(> *) { display: flex; flex: 1; min-width: 0; align-self: stretch; }
+  .fr-top:has(.fr-person > *):not(.is-looking) .fr-kit { display: flex; align-items: center; flex: none; position: relative; padding-inline: var(--ss-2); }
+  .fr-top:has(.fr-person > *):not(.is-looking) .fr-kit::before { content: ''; position: absolute; inset: 0; z-index: var(--ss-layer-under-1); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
+  :root:root[data-finish='soft'] .fr-top:has(.fr-person > *):not(.is-looking) .fr-tools::before { display: none; }
+  :root:root[data-finish='soft'] .fr-top:has(.fr-person > *):not(.is-looking) .fr-look { margin: 0; }
+  :root:root .fr-top:has(.fr-person > *):not(.is-looking) :is(.fr-look, .fr-tools .ant-btn-text:not(.fr-ask), .fr-reach .ant-btn) { width: var(--ss-kit-step); min-width: 0; height: var(--ss-touch); min-height: var(--ss-touch); padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--ss-ink); }
+  .fr-top:has(.fr-person > *):not(.is-looking) .fr-reach { display: flex; }
+  /* The icons leave first and come back last. */
+  .fr-top:has(.fr-person > *) :is(.fr-kit > .fr-look, .fr-tools > :not(.fr-ask), .fr-reach), .fr-top:has(.fr-person > *) .fr-kit::before { transition: opacity var(--ss-motion-quick) ease-out var(--ss-motion-back), transform var(--ss-motion-quick) ease-out var(--ss-motion-back); }
+  .fr-top[data-named] :is(.fr-kit > .fr-look, .fr-tools > :not(.fr-ask, .ss-sos, :has(.ss-sos)), .fr-reach), .fr-top[data-named] .fr-kit::before { opacity: 0; transform: translateX(var(--ss-8)); transition-delay: 0s; pointer-events: none; }
+
+  :root:root:root .fr-person > .mc-bar.is-top { position: static; flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; gap: var(--ss-8); background: none; }
+  .fr-person > .mc-bar.is-top::after { content: none; }
+  .mc-bar.is-top .mc-back { position: relative; z-index: var(--ss-layer-1); margin-inline-end: calc(var(--ss-16) * -1); }
+  .mn-face { flex: none; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
+  .mc-bar.is-top .ss-face.is-head, .mc-bar.is-top .mb-photo img { width: var(--ss-face); height: var(--ss-face); }
+  .mc-bar.is-top .mn { position: relative; align-self: center; height: var(--ss-touch); }
+  /* The words lie as wide as they can open; only the part before the icons shows and takes a tap. */
+  .mn-lines { position: absolute; top: var(--mn-top, 0px); left: 0; width: var(--mn-full, 100%); --mn-edge: var(--mn-closed, 100vw); clip-path: inset(-4px calc(100% - var(--mn-edge)) -100vh -4px); transition: --mn-edge var(--ss-motion-close) ease-out; }
+  .mn[data-cut] .mn-lines { -webkit-mask-image: linear-gradient(to right, #000 calc(var(--mn-edge) - var(--ss-fade)), transparent var(--mn-edge)); mask-image: linear-gradient(to right, #000 calc(var(--mn-edge) - var(--ss-fade)), transparent var(--mn-edge)); }
+  .mn-lines h1, .mn-lines .mc-allergy { display: flex; width: max-content; }
+  .mn-lines h1 button { white-space: nowrap; }
+  :root .mn-lines h1 button:hover { text-decoration: none; }
+  .mn-lines .mc-allergy { overflow: visible; }
+  .mn[data-wrap] .mn-lines h1, .mn[data-wrap] .mn-lines .mc-allergy { width: auto; max-width: 100%; }
+  .mn[data-wrap] .mn-lines h1 button, .mn[data-wrap] .mn-lines .mc-allergy { white-space: normal; overflow-wrap: anywhere; }
+  .mn[data-wrap] .mn-lines .mc-allergy { align-items: flex-start; }
+  /* A line that goes on is wiped downward, and what stands under it slides with the edge: nothing jumps and nothing lies on anything. */
+  .mn[data-wrap] .mn-lines h1 { --mn-cut: var(--mn-more-name); clip-path: inset(-4px -4px var(--mn-cut) -4px); transition: --mn-cut var(--ss-motion-close) ease-out; }
+  .mn[data-wrap] .mn-lines .mc-allergy { --mn-cut: var(--mn-more-under); --mn-up: var(--mn-more-name); transform: translateY(calc(var(--mn-up) * -1)); clip-path: inset(0 -4px var(--mn-cut) -4px); transition: --mn-cut var(--ss-motion-close) ease-out, --mn-up var(--ss-motion-close) ease-out; }
+  .mn[data-open] .mn-lines { --mn-edge: calc(var(--mn-full) + var(--ss-fade)); transition: --mn-edge var(--ss-motion-open) ease-out var(--ss-motion-after); }
+  .mn[data-open] .mn-lines h1 { --mn-cut: 0px; transition: --mn-cut var(--ss-motion-open) ease-out var(--ss-motion-after); }
+  .mn[data-open] .mn-lines .mc-allergy { --mn-cut: 0px; --mn-up: 0px; transition: --mn-cut var(--ss-motion-open) ease-out var(--ss-motion-after), --mn-up var(--ss-motion-open) ease-out var(--ss-motion-after); }
+  .mn-drop { position: absolute; top: var(--mn-under-bar, 100%); left: calc(var(--mn-left, 0px) * -1); width: var(--mn-bar, 100%); height: var(--mn-drop, 0px); background: var(--ss-canvas); box-shadow: var(--ss-float); clip-path: inset(0 0 -24px); opacity: 0; pointer-events: none; transition: opacity var(--ss-motion-close) ease-out; }
+  .mn:not([data-wrap]) .mn-drop { display: none; }
+  .mn[data-open] .mn-drop { opacity: 1; }
+  .mn[data-still] .mn-lines, .mn[data-still] .mn-lines * { transition: none; }
+}
+@media (prefers-reduced-motion: reduce) { .mn-lines, .mn .mn-lines h1, .mn .mn-lines .mc-allergy, .mn-drop, .fr-top .fr-kit::before, .fr-top .fr-kit > .fr-look, .fr-top .fr-tools > *, .fr-top .fr-reach { transition: none !important; } }
+
+/* Somebody may be in danger (shell/SosBell.tsx): the bell turns white on a crimson disc and swings from its top until the panel is opened. Nothing beside it moves. */
+:root { --ss-motion-sos-in: 0.2s; --ss-motion-sos-out: 0.3s; --ss-motion-sos-rest: 0.25s; --ss-motion-sos-swing: 3.7s; --ss-motion-sos-clapper: 0.08s; }
+.sos-wrap { display: grid; place-items: center; }
+.sos-wrap > * { grid-area: 1 / 1; }
+.sos-wrap > .ss-new-dot { transition: opacity var(--ss-motion-sos-out); }
+.sos-wrap.is-on > .ss-new-dot { opacity: 0; transition-duration: var(--ss-motion-sos-in); }
+.sos-sign { position: relative; display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); color: var(--ant-color-text-light-solid); line-height: 0; opacity: 0; transform: scale(0.9); pointer-events: none; transition: opacity var(--ss-motion-sos-out), transform var(--ss-motion-sos-out); }
+.sos-sign.is-on { opacity: 1; transform: none; transition-duration: var(--ss-motion-sos-in); }
+.sos-sign::before { content: ''; position: absolute; inset: calc(var(--ss-4) * -1); border-radius: 50%; background: var(--ss-bad); }
+.sos-sign svg { position: relative; width: var(--ss-20) !important; height: var(--ss-20) !important; overflow: visible; } /* own: the white bell is smaller than the bar's signs, so that it stands inside its disc */
+.sos-sign g { transform-origin: 128px 24px; transform-box: view-box; }
+.sos-sign em { position: absolute; inset: calc(var(--ss-8) * -1) calc(var(--ss-8) * -1) auto auto; display: none; place-items: center; min-width: var(--ss-16); height: var(--ss-16); border: 1px solid var(--ss-bad); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-bad); font-style: normal; font-size: var(--ss-text-tag); font-weight: var(--ss-weight-bold); line-height: 1; }
+.sos-sign.is-many em { display: grid; }
+.sos-sign.is-ringing .sos-body { animation: ss-sos-swing var(--ss-motion-sos-swing) infinite; }
+.sos-sign.is-ringing .sos-clapper { animation: ss-sos-swing var(--ss-motion-sos-swing) var(--ss-motion-sos-clapper) infinite; }
+@keyframes ss-sos-swing { 0% { transform: rotate(0deg); animation-timing-function: ease-in-out; } 3% { transform: rotate(18deg); animation-timing-function: ease-in-out; } 8.5% { transform: rotate(-17deg); animation-timing-function: ease-in-out; } 14% { transform: rotate(13deg); animation-timing-function: ease-in-out; } 19.5% { transform: rotate(-11deg); animation-timing-function: ease-in-out; } 25% { transform: rotate(7deg); animation-timing-function: ease-in-out; } 29.5% { transform: rotate(-5deg); animation-timing-function: ease-in-out; } 33%, 100% { transform: rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) { .sos-sign, .sos-sign.is-on, .sos-wrap > .ss-new-dot { transition: none; transform: none; } .sos-sign.is-ringing g { animation: none !important; } .sos-sign.is-on em { display: grid; } }
+.sos-own.ant-btn { flex: none; width: var(--ss-touch); min-width: var(--ss-touch); height: var(--ss-touch); padding: 0; }
+.sos-list { display: grid; gap: var(--ss-8); margin: 0 0 var(--ss-12); padding: 0; list-style: none; }
+.sos-list > li { display: grid; gap: var(--ss-4); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-bad-bg); }
+.sos-list p { margin: 0; color: var(--ss-bad); font-size: var(--ss-text-section); }
+.sos-list p b { font-weight: var(--ss-weight-bold); }
+.sos-list small { color: var(--ss-ink); font-size: var(--ss-text-small); }
+.sos-list li > div { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-8); }
+.sos-list li > div > .ant-btn-text { margin-inline-start: auto; }
+/* On a page that is written on, the person's own line may stand beside the danger bell: its allergies then take a second line and nothing lies under a button. */
+@media (max-width: 600px) { .mc-bar:not(.is-top) .mc-allergy { white-space: normal; } :root:root:root:root .mc-bar:not(.is-top):has(.ss-sos) .mc-do { gap: var(--ss-2); } }

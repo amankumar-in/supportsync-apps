@@ -9,6 +9,7 @@ import { formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { Facts, Head, Lead, Nothing, Notice, Page, Status } from '../../ui/Page';
+import { SosBell } from '../../shell/SosBell';
 import { Checks, openChecks } from './Checks';
 import { Invite, SendLinkAgain } from './Invite';
 import { VisitLog } from './Log';
@@ -68,7 +69,7 @@ export function LiveVisit({ seat, media, now, onDone, onBack, onSpoken, ...tools
       dropped={room.dropped ? { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }
         : v.late && v.can.host && v.member && !waiting ? { title: `${v.member.name} has not joined`, text: <>Call <CallNumber v={v} /></>, actions: <><SendLinkAgain {...tools} />{logCall}</> } : null}
       recorder={{ level: sound.on ? sound.level : null, quiet: sound.quiet > 15, saving: sound.saving, problem: sound.problem, retry: sound.retry }}
-      header={<><b>{v.member?.name ?? v.appointment.title}</b><span>{minutes} min</span>{v.modality === 'audio_only' && <Status tone="info">Audio only</Status>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Status tone={endsIn <= 0 ? 'bad' : 'warn'}>{endsIn > 0 ? `${endsIn} min left` : 'Past scheduled end'}</Status>}</>} />
+      header={<><b>{v.member?.name ?? v.appointment.title}</b><span>{minutes} min</span>{v.modality === 'audio_only' && <Status tone="info">Audio only</Status>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Status tone={endsIn <= 0 ? 'bad' : 'warn'}>{endsIn > 0 ? `${endsIn} min left` : 'Past scheduled end'}</Status>}<span className="vv-bell"><SosBell /></span></>} />
   );
 }
 async function frameOf(stream: MediaStream): Promise<Blob> {

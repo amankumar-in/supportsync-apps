@@ -6,10 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, dayIn, formatClock, formatDateTime, formatPhone, fromNow, zoned } from '../../lib/format';
-import { hideName, usePrivacy } from '../../lib/privacy';
 import { useMeta } from '../../lib/meta';
 import { taskHere } from '../../lib/member-places';
-import { useSaidHere } from '../../lib/said-here';
 import { answerDoneWith } from '../../lib/what-was-done';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -24,7 +22,7 @@ const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join
 const REASONS = ['A figure of speech', 'About something in the past', 'Nobody is in danger, I checked with them'];
 
 function CrisisActions({ crisis, onChanged, inTask, record, name }: { crisis: OpenCrisis; onChanged: () => void; inTask?: boolean; /** On the member's own page: at most two buttons; closing it as false is in the task, which the title opens. */ record?: boolean; name?: string }) {
-  useSaidHere([crisis.task_id]); const on = /^\/o\/member\/([^/]+)$/.exec(useLocation().pathname)?.[1]; const task = `/tasks?task=${crisis.task_id}`;
+  const on = /^\/o\/member\/([^/]+)$/.exec(useLocation().pathname)?.[1]; const task = `/tasks?task=${crisis.task_id}`;
   const { message } = App.useApp(); const { can } = useMeta(); const [busy, setBusy] = useState<string | null>(null); const [other, setOther] = useState<string | null>(null);
   const put = async (what: string, values: Record<string, unknown>, said: string) => {
     setBusy(what); try { await api(`/api/o/task/${crisis.task_id}`, { method: 'PATCH', json: values }); void message.success(said); setOther(null); onChanged(); }
@@ -115,17 +113,6 @@ export function TaskCrisis({ taskId, speaks, hold, said, onChanged }: { taskId: 
 
 /** The people this person has an urgent task for. */
 export const useMyCrises = () => { const { can } = useMeta(); return useQuery({ queryKey: ['crisis', 'mine'], queryFn: () => act<{ crises: MyCrisis[] }>('list_my_open_crises', {}), refetchInterval: 60_000, enabled: can('task.view') }); };
-/** On top of Home, above visits and late work: whoever got an urgent task sees the person first. */
-export function MyDanger() {
-  const [privacy] = usePrivacy(); const q = useMyCrises();
-  // A task about a restricted answer names nobody in its subject: the box says whom it is about, or nobody could tell whom to call.
-  const named = (c: { subject: string; who: string | null }) => (c.who && !c.subject.includes(c.who) ? `${c.who}: ${c.subject}` : c.subject);
-  return <Notice of={(q.data?.crises ?? []).map((c) => ({
-    ...crisisLine(c, () => void q.refetch())!, title: privacy ? hideName(named(c), c.first_name, c.last_name) : named(c),
-    why: `${c.on_it ? `${c.on_it} is on it` : 'Nobody has started yet'}. Raised ${dayIn(c.since) === agencyToday() ? `today, ${formatClock(c.since)}` : formatDateTime(c.since)}.${c.people.length > 1 ? ` ${list(c.people)} have an urgent task.` : ''}`,
-  }))} />;
-}
-
 /** One dialog in the shell for every place that can close such a task. */
 export function WhatWasDone() {
   const [text, setText] = useState<string | null>(null); const answer = useRef<((words: string | null) => void) | null>(null);

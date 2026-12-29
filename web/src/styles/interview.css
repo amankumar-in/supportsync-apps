@@ -197,9 +197,12 @@
 /* On a phone the conversation has the whole screen, like a video visit: Back and Continue stand where the menu was. */
 @media (max-width: 600px) { :root:has(.iv) { --ss-bottom: 0px; } :root:has(.iv) .fr-bottom { display: none; } :root:has(.iv) .fr::after { display: none; } /* own: the menu is gone, so nothing stands under the page */
   /* The head is gone too: of it only the assistant stays, in the line of the title. */
-  :root:has(.iv) .fr-body > .fr-top.ss-header:has(.fr-ask) { display: contents; }
-  :root:has(.iv) .fr-top.ss-header > :not(.fr-tools), :root:has(.iv) .fr-top.ss-header > .fr-tools > :not(.fr-ask) { display: none !important; } /* own: the conversation has the whole phone, only the assistant stays */
-  :root:has(.iv) .fr-top.ss-header > .fr-tools { display: contents; }
+  :root:has(.iv) .fr-body > .fr-top.ss-header:has(.fr-ask, .ss-sos) { display: contents; }
+  :root:has(.iv) .fr-top.ss-header > :not(.fr-kit), :root:has(.iv) .fr-top.ss-header .fr-kit > :not(.fr-tools), :root:has(.iv) .fr-top.ss-header .fr-tools > :not(.fr-ask, .ss-sos, :has(.ss-sos)) { display: none !important; } /* own: the conversation has the whole phone, only the assistant stays */
+  :root:has(.iv) .fr-top.ss-header .fr-tools { display: contents; }
+  :root:root:has(.iv) .fr-top .ss-sos.ant-btn { position: absolute; z-index: var(--ss-layer-10); inset: calc(var(--ss-notices, 0px) + var(--ss-12)) calc(var(--ss-48) + var(--ss-12)) auto auto; width: var(--ss-40); height: var(--ss-40); } /* own: somebody in danger is seen over the conversation too */
+  :root:root:has(.cpw-top) .fr-top .ss-sos.ant-btn { display: none; } /* own: the writing line has its own bell */
+  :root:root:has(.iv:not(.cpw)) .fr-top .ss-sos.ant-btn { inset-inline-end: calc(var(--ss-48) + var(--ss-12) + var(--ss-40) + var(--ss-4)); } /* own: the interview also has the assistant there */
   :root:root:has(.iv) .fr-ask.ant-btn { position: absolute; inset: var(--ss-12) calc(var(--ss-48) + var(--ss-12)) auto auto; width: var(--ss-40); height: var(--ss-40); border-color: transparent; background: none; box-shadow: none; translate: none; opacity: 1; pointer-events: auto; } } /* own: the menu is gone, so nothing stands under the page */
 /* The strip of topics says where one is: the page's own kept line would say it twice. */
 @media (max-width: 900px) { .ss-page:has(> .iv) { padding-bottom: 0; } .fr-body:has(.iv) .fr-kept { display: none; } .fr-body:has(.iv) .ss-content { --ss-top: calc(var(--ss-bar) - 1px + var(--ss-notices)); } } /* own: the page has no line that stays under the top bar */

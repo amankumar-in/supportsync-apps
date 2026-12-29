@@ -35,6 +35,8 @@ const KeptSlot = createContext<HTMLElement | null>(null);
 /** Where a page's actions stand in the top bar while it has room for them (`el`), and the bar's width, by which a page that did not fit tries again. */
 /** On a phone the bar itself names a list: its view with the arrow, and the one way to add (Jira Cloud's work list). A page puts both here; the area's own word then steps back. */
 export const NameSlot = createContext<HTMLElement | null>(null);
+/** On a phone, a page about one person puts its line here (back, face, name) and, beside the shell's own tools, the ways to reach them. */
+export const PersonSlot = createContext<{ line: HTMLElement | null; reach: HTMLElement | null }>({ line: null, reach: null });
 /** `phone` is the same place on a phone, where the bar holds no more than the one action a page keeps within reach while the person writes. */
 export const ActsSlot = createContext<{ el: HTMLElement | null; width: number; phone?: HTMLElement | null }>({ el: null, width: 0 });
 /** Who or what the page is about, in one line under the top bar, once the head of the page has scrolled away. It stands in the head and watches its own place. */
@@ -237,13 +239,14 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   const at = menu.areas.find((a) => a.key === menu.area);
   useEffect(() => { visit(pathname, asked); }, [pathname, asked, entry]); useEffect(() => forget, []); useScrollPlace();
   const above = menu.back ? [{ to: menu.areas[0]?.path ?? menu.back.to, label: menu.label }] : at ? [{ to: at.path, label: at.label }, ...at.pages.filter((p) => p.key === menu.page && !p.own).map((p) => ({ to: p.path, label: p.label }))] : [];
-  const [slot, setSlot] = useState<HTMLElement | null>(null); const [keptSlot, setKeptSlot] = useState<HTMLElement | null>(null); const [actsSlot, setActsSlot] = useState<HTMLElement | null>(null); const [nameSlot, setNameSlot] = useState<HTMLElement | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null); const [keptSlot, setKeptSlot] = useState<HTMLElement | null>(null); const [actsSlot, setActsSlot] = useState<HTMLElement | null>(null); const [nameSlot, setNameSlot] = useState<HTMLElement | null>(null); const [lineSlot, setLineSlot] = useState<HTMLElement | null>(null); const [reachSlot, setReachSlot] = useState<HTMLElement | null>(null);
   // A page's actions stand in the bar while the bar is wide: a desktop, with the menu and the assistant as they are. Narrower, they stand in the page.
   const bar = useRef<HTMLElement>(null); const [wide, setWide] = useState(0);
   // A list's name stands in the bar on a phone only: by the screen, as the styles ask, not by the bar, which is as narrow on a small tablet with its rail.
   const phoneWide = useSize() === 'phone';
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
   const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide, phone: phoneWide ? actsSlot : null }), [wide, actsSlot, phoneWide]);
+  const person = useMemo(() => ({ line: phoneWide ? lineSlot : null, reach: phoneWide ? reachSlot : null }), [lineSlot, reachSlot, phoneWide]);
   // Two answers are kept: one for every page, one for the pages that have a list of their own.
   const kept = rest ? 'supportsync.nav.record' : 'supportsync.nav'; const [folds, setFolds] = useState<Record<string, boolean>>(() => ({ 'supportsync.nav': localStorage.getItem('supportsync.nav') === 'collapsed', 'supportsync.nav.record': localStorage.getItem('supportsync.nav.record') !== 'open' })); const rail = Boolean(folds[kept]);
   const [more, setMore] = useState(false); const [all, setAll] = useState(false); const [looking, setLooking] = useState(false);
@@ -265,19 +268,23 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
         <header ref={bar} className={`ss-header fr-top${looking ? ' is-looking' : ''}`}>
           <button type="button" className="fr-tool fr-fold" aria-label={rail ? 'Show menu' : 'Hide menu'} aria-expanded={!rail} onClick={flip}><Icon name="sidebar" size={20} /></button>
           <Go to={brand.to} className="fr-top-mark" aria-label={brand.label}>{brand.mark}</Go>
+          <div ref={setLineSlot} className="fr-person" />
           <span ref={setSlot} className="fr-slot" />
           <Whereabouts menu={menu} />
           <span ref={setNameSlot} className="fr-name-slot" />
           <div ref={setKeptSlot} className="fr-kept-place" />
           {search && <div className="fr-search">{search}</div>}
           <span className="fr-gap" />
-          {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => { setLooking(!looking); if (!looking) window.setTimeout(() => document.querySelector<HTMLInputElement>('.fr-search input')?.focus(), 0); }}><Icon name={looking ? 'close' : 'search'} size={20} bold /></button>}
-          <div ref={setActsSlot} className="fr-acts" />
-          <div className="fr-tools">{tools}</div>
+          <div className="fr-kit">
+            {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => { setLooking(!looking); if (!looking) window.setTimeout(() => document.querySelector<HTMLInputElement>('.fr-search input')?.focus(), 0); }}><Icon name={looking ? 'close' : 'search'} size={20} bold /></button>}
+            <div ref={setActsSlot} className="fr-acts" />
+            <div className="fr-tools">{tools}</div>
+            <span ref={setReachSlot} className="fr-reach" />
+          </div>
           {create && <div className="fr-create">{create}</div>}
         </header>
         <OneLine going={going} />
-        <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={phoneWide ? nameSlot : null}><ActsSlot value={acts}>{children}</ActsSlot></NameSlot></KeptSlot></BarSlot></Above></main>
+        <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={phoneWide ? nameSlot : null}><PersonSlot value={person}><ActsSlot value={acts}>{children}</ActsSlot></PersonSlot></NameSlot></KeptSlot></BarSlot></Above></main>
       </div>
       {beside}
       <nav className="fr-bottom" aria-label="Main">

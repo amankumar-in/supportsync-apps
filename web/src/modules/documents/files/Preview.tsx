@@ -14,6 +14,7 @@ import { PdfPages } from '../PdfPages';
 import { fileTypeLabel, needsReason } from './data';
 import { FileIcon } from './FileIcon';
 import { useReasonPrompt } from './reason';
+import { SosBell } from '../../../shell/SosBell';
 
 /** A document to be read on the screen only is not copied, saved from its menu or dragged out. */
 export const KEPT = { onCopy: (e: ClipboardEvent) => e.preventDefault(), onContextMenu: (e: MouseEvent) => e.preventDefault(), onDragStart: (e: DragEvent) => e.preventDefault() };
@@ -129,6 +130,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
           </span>
         </span>
         <span className="dx-preview-tools">
+          <SosBell />
           {doc.mime === 'application/pdf' && !doc.locked && !doc.deleted_at && <StartSigningButton documentId={doc.id} documentName={doc.name} memberId={doc.member_id} />}
           {kind === 'text' && <input className="dx-preview-find" type="search" value={find} placeholder="Find" aria-label="Find in document" onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && find) (window as unknown as { find?: (s: string, a?: boolean, b?: boolean, c?: boolean) => boolean }).find?.(find, false, e.shiftKey, true); }} />}
           {zoomable && (

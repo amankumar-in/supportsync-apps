@@ -143,6 +143,7 @@ p.vv-late { margin: 0; }
 .fr-body:has(.vv-staff-live) .fr-tabs { display: none; }
 /* During a visit on a phone the call is the whole screen: no menu at the foot and no page head over the dark room. Leave is the way out. */
 @media (max-width: 600px) { :root:has(.vv-staff-live) { --ss-bottom: 0px; } :root:has(.vv-staff-live) :is(.fr-bottom, .fr-top), :root:has(.vv-staff-live) .fr::after { display: none; } .vv-staff-live.vv-staff-live { height: 100dvh; } } /* own: the call takes the whole phone */
+@media (min-width: 601px) { .vv-bell { display: none; } } /* own: on a computer the bell is in the top bar */
 .vv-room { position: relative; display: grid; grid-template-columns: var(--ss-cols-one); min-height: 0; height: 100%; overflow: hidden; background: var(--vv-bg); color: var(--vv-text); }
 .vv-room.vv-with-panel { grid-template-columns: var(--ss-cols-main-side); }
 .vv-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

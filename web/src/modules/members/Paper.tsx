@@ -28,7 +28,7 @@ export function MemberPaper({ memberId, place, className, children }: { memberId
   return (
     <div className={['ss-page pg-open pg-cards rc-placed is-paper', className].filter(Boolean).join(' ')}>
       <PlacesAround object="member" record={member} places={places} at={place} name={name}
-        top={(at) => (member ? <MemberTop member={member} at={{ ...at, place: MEMBER_PLACES[place], first: false, back, menu: [] }} /> : <Skeleton active avatar paragraph={{ rows: 1 }} title={false} />)}
+        top={(at) => (member ? <MemberTop paper member={member} at={{ ...at, place: MEMBER_PLACES[place], first: false, back, menu: [] }} /> : <Skeleton active avatar paragraph={{ rows: 1 }} title={false} />)}
         banner={member && <MemberCrisis memberId={member.id} name={String(member.preferred_name || member.first_name || '')} hold={member.safety_hold ? holdWays(member) : null} />}>
         <InPaper value>{children}</InPaper>
       </PlacesAround>

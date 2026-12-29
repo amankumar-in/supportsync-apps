@@ -19,6 +19,7 @@ import { SuggestedContext, SuggestedSide, useDrafts, useSuggestedItems, useSugge
 import { WriteHead } from './WriteHead';
 import '../../../styles/interview.css';
 import '../../../styles/careplan-write.css';
+import { SosBell } from '../../../shell/SosBell';
 
 export interface Topic { key: string; label: string; title: string; missing: number; full?: boolean }
 /** Where each line of what is missing is put right. */
@@ -167,6 +168,7 @@ export function PlanSteps({ view, blockers, topics, at, go, onAddGoal, suggest, 
           {phone && <header className="cpw-top">
             <Button type="text" icon={<Icon name="close" />} aria-label="Save and finish later" onClick={() => void navigate(memberAddress(String(view.plan.member_id), 'care-plan'))} />
             <button type="button" onClick={() => setList(true)}><strong>{title}</strong><span>{who}</span></button>
+            <SosBell />
             {bars > 0 && <div className="cpw-bars" aria-hidden>{Array.from({ length: bars }, (_, k) => <i key={k} className={k === here ? 'is-here' : k < here ? 'is-past' : undefined} />)}</div>}
           </header>}
           {phone && notice}

@@ -5,7 +5,7 @@
    its search and tools here and stands on the white of the page, which reaches to the top. The page's own head is only read out. */
 @media (min-width: 601px) {
   :root:has(.cpw-head) .fr-body > .fr-top.ss-header { height: auto; min-height: calc(var(--ss-bar) + var(--ss-12)); margin: var(--ss-12) var(--ss-12) 0 0; padding: var(--ss-12) var(--ss-pad) 0; border: 1px solid var(--ss-line); border-bottom: 0; border-radius: var(--ss-radius-card) var(--ss-radius-card) 0 0; background: var(--ss-surface); box-shadow: none; } /* own: the writing page has the bar as its own head */
-  :root:has(.cpw-head) .fr-top.ss-header > :not(.fr-slot, .fr-acts, .fr-gap, .fr-tools), :root:has(.cpw-head) .fr-top.ss-header .fr-crumbs, :root:has(.cpw-head) .fr-top.ss-header .fr-back > span, :root:has(.cpw-head) .fr-top.ss-header .fr-tools > :not(.fr-ask-bar), :root:has(.cpw-head) .fr-top.ss-header .fr-ask-word { display: none; } /* own: nothing else stands in this line */
+  :root:has(.cpw-head) .fr-top.ss-header > :not(.fr-slot, .fr-gap, .fr-kit), :root:has(.cpw-head) .fr-top.ss-header .fr-kit > :not(.fr-acts, .fr-tools), :root:has(.cpw-head) .fr-top.ss-header .fr-crumbs, :root:has(.cpw-head) .fr-top.ss-header .fr-back > span, :root:has(.cpw-head) .fr-top.ss-header .fr-tools > :not(.fr-ask-bar, .ss-sos, :has(.ss-sos)), :root:has(.cpw-head) .fr-top.ss-header .fr-ask-word { display: none; } /* own: nothing else stands in this line */
   :root:has(.cpw-head) .fr-top.ss-header .fr-slot { display: flex; flex: 1; align-items: center; gap: var(--ss-16); min-width: 0; max-width: none; }
   :root:has(.cpw-head) .fr-top.ss-header .fr-gap { display: none; }
   :root:has(.cpw-head) .fr-top.ss-header .fr-acts { flex: none; order: 2; margin-inline-start: auto; }

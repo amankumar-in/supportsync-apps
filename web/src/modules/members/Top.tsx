@@ -18,11 +18,12 @@ import type { RecordRow } from '../../lib/types';
 import { Dial } from '../../platform/Dial';
 import { RecordForm } from '../../platform/RecordForm';
 import { Drop } from '../../ui/Drop';
-import { BackSign } from '../../ui/Frame';
+import { BackSign, PersonSlot } from '../../ui/Frame';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Back, TitleMark } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { useChart } from '../clinical/api';
+import { SosBell } from '../../shell/SosBell';
 import { flagWords } from '../clinical/shared';
 import { useOpenCrisis } from '../crisis/CrisisMark';
 import { PlaceHelp } from '../help/PlaceHelp';
@@ -33,6 +34,7 @@ import { BookHere, visitDraft } from '../calendar/BookHere';
 import { WriteHere } from '../messaging/WriteHere';
 import { MemberPhoto, StickyDialog } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
+import { NameLine } from './NameLine';
 import { ageWords, formatClockTime, harms, holdWays, KeptMember, reachRules, recorded, saidName, TALK, yearsOld } from './Head';
 import { useMoneyFacts } from './money-facts';
 
@@ -128,7 +130,8 @@ function WhoSheet({ member, at, name, onClose, add }: { member: RecordRow; at: R
   );
 }
 
-export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) {
+export function MemberTop({ member, at, paper }: { member: RecordRow; at: RecordTop; /** A page that is written on keeps its own line: the bar of the app stays away there. */ paper?: boolean }) {
+  const bar = useContext(PersonSlot);
   const { can } = useMeta(); const client = useQueryClient(); const phone = useSize() === 'phone'; const { pathname } = useLocation(); const id = String(member.id); const ep = useCase(member.id).data?.episode;
   const name = saidName(member) ?? String(member._name ?? 'Member'); const first = String(member.preferred_name || member.first_name || name); const born = member.date_of_birth ? String(member.date_of_birth) : null; const age = born ? yearsOld(born, agencyToday()) : null;
   const years = born && age !== null ? (age >= 6 ? String(age) : ageWords(born, agencyToday(), age)) : null; const warnings = useWarnings(member); const standing = useStanding(member); const who = at.sheet === 'who'; const line = born ? `${years}, born ${formatDate(born)}` : 'No date of birth';
@@ -141,20 +144,36 @@ export function MemberTop({ member, at }: { member: RecordRow; at: RecordTop }) 
   const allergy = allergies && <button type="button" className={chart!.allergies.list.length ? 'mc-allergy is-bad' : allergies === 'Not asked yet' ? 'mc-allergy is-warn' : 'mc-allergy'} onClick={() => at.onSheet('who')}>
     {chart!.allergies.list.length > 0 ? <Icon name="warning" /> : allergies === 'Not asked yet' && <Icon name="error" on />}{chart!.allergies.list.length ? allergies : allergies === 'Not asked yet' ? 'Allergies not asked yet' : 'No known allergies'}</button>;
   const sheet = <WhoSheet member={member} at={at} name={name} onClose={() => at.onSheet(null)} add={phone ? undefined : <AddMenu member={member} name={first} on={(what) => { at.onSheet(null); setOwn(what); }}><button type="button" className="mt-act"><Icon name="plus" size={20} />Add</button></AddMenu>} />;
+  // In the bar all allergies stand, so that every one can be read when the line is opened.
+  const all = allergyLine(chart, Number.MAX_SAFE_INTEGER);
+  const under = (tap: () => void) => all && <button type="button" className={chart!.allergies.list.length ? 'mc-allergy is-bad' : all === 'Not asked yet' ? 'mc-allergy is-warn' : 'mc-allergy'} onClick={tap}>
+    {chart!.allergies.list.length > 0 ? <Icon name="warning" /> : all === 'Not asked yet' && <Icon name="error" on />}{chart!.allergies.list.length ? all : all === 'Not asked yet' ? 'Allergies not asked yet' : 'No known allergies'}</button>;
   const says = (standing || warnings.length > 0) && <div className="mc-says">{standing && <span>{standing}</span>}{warnings.length > 0 && <button type="button" className="mc-allergy is-bad" onClick={() => at.onSheet('who')}><Icon name="warning" />{warnings.slice(0, 2).join('. ')}{warnings.length > 2 ? ` and ${count(warnings.length - 2, 'more warning', 'more warnings')}` : ''}</button>}</div>;
   const add = <AddMenu member={member} name={first} on={setOwn}><Button className="mc-add" icon={<Icon name="plus" size={16} />} aria-label={`Add for ${first}`}>Add</Button></AddMenu>;
   return (
     <>
-      {phone ? (
+      {phone && !paper ? (
+        <>
+          {bar.line && createPortal(
+            <header className="mc-bar is-top">
+              <span className="mc-back"><BackSign to={at.back.to} label={at.back.label} /></span>
+              <button type="button" className="mn-face" aria-haspopup="dialog" aria-expanded={who} aria-label={`Show who ${first} is`} onClick={() => at.onSheet('who')}><MemberPhoto member={member} canEdit={false} /></button>
+              <NameLine name={<>{name}{years && <span>,{'\u00a0'}{years}</span>}</>} label={`${name}, ${line}`} expanded={who} onWho={() => at.onSheet('who')} under={under} />
+            </header>, bar.line)}
+          {bar.reach && createPortal(<Reach member={member} name={first} onWrite={() => setOwn('message')} />, bar.reach)}
+          {says}
+          {at.first && at.slot && createPortal(add, at.slot)}
+        </>
+      ) : phone ? (
         <>
           <header className="mc-bar">
             <span className="mc-back"><BackSign to={at.back.to} label={at.back.label} /></span>
             <MemberPhoto member={member} canEdit={false} />
             <div className="mc-name">
-              <h1><button type="button" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`} onClick={() => at.onSheet('who')}>{name}{years && <span>, {years}</span>}</button></h1>
+              <h1><button type="button" aria-haspopup="dialog" aria-expanded={who} aria-label={`${name}, ${line}. Show who this is`} onClick={() => at.onSheet('who')}>{name}{years && <span>,{'\u00a0'}{years}</span>}</button></h1>
               {allergy}
             </div>
-            <div className="mc-do"><Reach member={member} name={first} onWrite={() => setOwn('message')} /></div>
+            <div className="mc-do"><SosBell /><Reach member={member} name={first} onWrite={() => setOwn('message')} /></div>
           </header>
           {says}
           {at.first && at.slot && createPortal(add, at.slot)}

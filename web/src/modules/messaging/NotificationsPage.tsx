@@ -23,7 +23,7 @@ import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
 import { Icon, type IconName } from '../../ui/Icon';
 import { MoreFilters, States } from '../../platform/Views';
-import { MyDanger, useMyCrises } from '../crisis/CrisisMark';
+import { DangerHere, useDangerTasks } from '../../shell/SosBell';
 import { useSize } from '../../ui/size';
 import { Head, Nothing, Notice as Warnings, Page } from '../../ui/Page';
 import '../../styles/messaging.css';
@@ -60,7 +60,7 @@ function Centre() {
   const [replying, setReplying] = useState<string | null>(null);
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
-  const phone = useSize() === 'phone'; const crises = useMyCrises().data?.crises;
+  const phone = useSize() === 'phone'; const told = useDangerTasks();
   const [privacy] = usePrivacy();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-centre', filter, from, page], queryFn: () => api<{ items: Notice[]; people: Array<{ id: string; name: string }>; total: number; unread: number }>(`/api/messaging/notifications?filter=${filter}&page=${page}${from ? `&from=${encodeURIComponent(from)}` : ''}`), refetchInterval: 30_000 });
   const update = async (body: Record<string, unknown>, done?: string) => {
@@ -128,8 +128,8 @@ function Centre() {
         {whole && unread > 0 && !phone && <span className="l-flex l-g4 l-push"><Button type="text" icon={<Icon name="check" />} onClick={readAll}>Mark all as read</Button></span>}
       </>}
     </div>
-    {['all', 'unread'].includes(filter) && <MyDanger />}
-    <Warnings of={now.filter((n) => !crises?.some((c) => c.task_id === n.task_id)).map((n) => ({ tone: 'bad', title: n.title, why: `${n.body ? `${n.body} ` : ''}${fromNow(n.created_at)}`, action: <Button type="primary" onClick={() => void open(n)}>Open urgent task</Button> }))} />
+    <DangerHere />
+    <Warnings of={now.filter((n) => !told.has(n.task_id ?? '')).map((n) => ({ tone: 'bad', title: n.title, why: `${n.body ? `${n.body} ` : ''}${fromNow(n.created_at)}`, action: <Button type="primary" onClick={() => void open(n)}>Open urgent task</Button> }))} />
     {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <section className="pg-panel"><Nothing title={filter === 'unread' ? 'You have read everything' : 'No notifications'} sign={filter === 'unread' ? 'check' : 'bell'} /></section> : (
       days.map(({ day, rows }) => (<section key={day ?? 'all'} className="pg-panel notice-day" aria-label={day ?? 'Notifications'}>
       {day && <header><h2>{day}</h2></header>}

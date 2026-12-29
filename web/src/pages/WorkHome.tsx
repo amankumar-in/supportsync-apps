@@ -1,7 +1,6 @@
 // Home for people who work with members: what to do now. Precedents: Shopify's Home (status first, then what needs attention, nothing else on the background),
 // athenaOne's Today's appointments (a visit opens at its next step) and Linear's My issues (one list). The greeting says the day in one sentence; the next visit
 // carries the page's one solid button; everything that waits is one list in the order of time. Nothing is shown twice, and nothing the role may not see is asked for.
-import { MyDanger } from '../modules/crisis/CrisisMark';
 import { Button, Grid, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
@@ -129,7 +128,6 @@ export function WorkHome({ below, side }: { below?: ReactNode; /** What a role r
 
   return (
     <Page open className="hm-page">
-      <MyDanger />
       <header className={`hm-hero${(lead && !setup) || first || idleBand ? ' has-lead' : visits.length ? '' : ' is-calm'}`}>
         <div className="hm-hero-words">
           <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>

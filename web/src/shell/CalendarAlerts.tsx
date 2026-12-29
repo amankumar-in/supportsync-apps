@@ -5,20 +5,15 @@ import { App, Button, ConfigProvider, Dropdown, Space } from 'antd';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../lib/api';
-import { agencyToday, dayIn, formatClock, formatDate } from '../lib/format';
-import { hideName, usePrivacy } from '../lib/privacy';
-import { useShownHere } from '../lib/said-here';
 import { closeAsked } from '../ui/antd';
-import { Icon } from '../ui/Icon';
 import { whole } from '../ui/whole';
 import { act } from '../modules/cards/data';
-import { useMyCrises } from '../modules/crisis/CrisisMark';
 
 interface Item { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
 const SHOWN = ['reminder', 'arrival'];
 /** Older than this, it stays in the list only: nobody wants yesterday's reminders popping up in the morning. */
 const FRESH = 15 * 60_000;
-const GROUP = 'reminders'; const DANGER = 'danger';
+const GROUP = 'reminders';
 
 /** Two short tones. Browsers allow sound only after the person has used the page; until then this does nothing. */
 function chime() {
@@ -38,11 +33,10 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
   const { notification, message } = App.useApp();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const crises = useMyCrises().data?.crises; const shownHere = useShownHere(); const [privacy] = usePrivacy();
-  const seen = useRef(new Set<string>()); const shown = useRef<string[]>([]); const danger = useRef('');
+  const seen = useRef(new Set<string>()); const shown = useRef<string[]>([]);
   // These are for staff only. When the staff frame goes (a page handed to a member, signing out, the member website), everything that
-  // is open goes with it; back in the frame the danger line and what is due are shown again.
-  useEffect(() => () => { notification.destroy(); message.destroy(); closeAsked(); seen.current.clear(); shown.current = []; danger.current = ''; }, [notification, message]);
+  // is open goes with it; back in the frame what is due is shown again.
+  useEffect(() => () => { notification.destroy(); message.destroy(); closeAsked(); seen.current.clear(); shown.current = []; }, [notification, message]);
   useEffect(() => {
     const at = Date.now();
     // Everything that is due now and not read. One line stands above the page, never one for each (the review found five): a single reminder by its words, several as their number with the list behind it.
@@ -50,28 +44,8 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     const fresh = due.filter((n) => !seen.current.has(n.id)); for (const n of fresh) seen.current.add(n.id);
     const refresh = () => void client.invalidateQueries({ queryKey: ['notifications'] });
     const readAll = (ids: string[]) => void api('/api/notifications/read', { json: { ids } }).then(refresh).catch(() => undefined);
-    // Somebody may be in danger: a red line of its own above the reminders, however old, until it is opened or a person closed it for everyone. Several people stand as one line.
-    // It names them for whoever may see the task, and stays away while the page itself shows them with the buttons.
-    const taskOf = (n: Item) => /[?&]task=([\w-]+)/.exec(n.link ?? '')?.[1] ?? n.id; const said = shownHere.split(',');
+    // Somebody in danger is said by the bell (shell/SosBell.tsx); the sound stays here.
     const all = (items ?? []).filter((n) => n.kind === 'crisis' && !n.read_at); const rung = all.some((n) => !seen.current.has(n.id)); for (const n of all) seen.current.add(n.id);
-    const open = all.filter((n) => !said.includes(taskOf(n))); const tasks = [...new Set(open.map(taskOf))];
-    // Two tasks about one person name that person once. People are told apart by who they are, never by their words: two with one name, or with the same initials, stay two.
-    const found = tasks.map((id) => crises?.find((c) => c.task_id === id)); const people = [...new Map(found.flatMap((c) => (c ? [[c.person ?? c.task_id, c] as const] : []))).values()];
-    const names = people.flatMap((c) => (c.who ? [privacy ? hideName(c.who, c.first_name, c.last_name) : c.who] : [])); const known = found.every(Boolean) && names.length === people.length;
-    const whom = names.length && known ? (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]) : null;
-    // Since when and whether anybody is on it. Never what kind: the line stands on every page, also beside another member.
-    const one = tasks.length === 1 ? found[0] : undefined; const since = one ? (dayIn(one.since) === agencyToday() ? formatClock(one.since) : formatDate(dayIn(one.since))) : '';
-    const told = one ? `Since ${since} · ${one.on_it ? `${one.on_it} is on it` : 'nobody is on it yet'}` : tasks.length > 1 ? 'Open your tasks to reach them.' : open[0]?.body;
-    const title = whom ? <><b>{whom}</b> may be in danger</> : <b>{open[0]?.title}</b>; const key = `${open.map((n) => n.id).join()}|${whom ?? open[0]?.title}|${told}`;
-    if (!open.length) notification.destroy(DANGER);
-    else if (danger.current !== key) {
-      const read = () => { notification.destroy(DANGER); readAll(open.map((n) => n.id)); }; const link = tasks.length > 1 ? '/tasks' : open[0]!.link;
-      notification.open({
-        key: DANGER, type: 'error', className: 'ss-danger', icon: <Icon name="warning" />, title, description: told, duration: 0, onClose: read,
-        actions: link && <Button size="small" onClick={() => { read(); navigate(link); }}>Open</Button>,
-      });
-    }
-    danger.current = open.length ? key : '';
     for (const id of shown.current) if (due.length !== 1 || due[0]!.id !== id) notification.destroy(id);
     shown.current = [];
     if (due.length > 1) {
@@ -97,5 +71,5 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
       });
     } else if (due.length === 1) shown.current = [due[0]!.id];
     if (rung || fresh.some((n) => n.kind === 'arrival')) chime();
-  }, [items, crises, shownHere, privacy, notification, client, navigate]);
+  }, [items, notification, client, navigate]);
 }

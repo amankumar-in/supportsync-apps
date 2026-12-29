@@ -77,8 +77,8 @@
 .plc.is-one .plc-main .cd-row.is-next, .plc.is-one .plc-main .cd-rows > li.is-next { background: none; }
 
 @media (max-width: 600px) {
-  /* The person's own line takes the place of the bar of the app; search and the bell are on Home and on every list. */
-  .fr-body:has(.mc-bar, .is-paper) > .fr-top, .fr-body:has(.mc-bar, .is-paper) > .ss-content > .fr-tabs { display: none; }
+  /* A page that is written on keeps the person's own line in place of the bar of the app; elsewhere that line stands in the bar (design.css). */
+  .fr-body:has(.mc-bar:not(.is-top), .is-paper) > .fr-top, .fr-body:has(.mc-bar, .is-paper) > .ss-content > .fr-tabs { display: none; }
   .fr-body > .ss-content:has(.rc-placed, .rc-coming) { background: var(--ss-surface-sunken); }
   .rc-placed.ss-page { padding-top: 0; }
   .plc.is-one .cd-chip { min-height: 36px; padding-inline: var(--ss-16); background: var(--ss-surface-raised); font-size: var(--ss-text-body); }
