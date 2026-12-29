@@ -37,6 +37,9 @@
 @media (max-width: 600px) {
   .pa-table.ss-stack tbody > tr > td[data-place='value'][data-label] { display: block; flex-basis: 100%; }
   .pa-table.ss-stack tbody > tr > td[data-place='value']::before { display: block; }
-  .pa-table .ant-input, .pa-table .ant-select, .pa-table .ss-number { width: 100%; min-width: 0; }
+  .pa-table .ant-input, .pa-table .ant-select { width: 100%; min-width: 0; }
   .pa-table.ss-stack tbody > tr > td[data-place='value'][data-label] > * { margin-inline-start: 0; }
 }
+/* A tick box with a long name: the box stands by the first line, and what is said about it starts under the name. */
+.pa-tick .ant-checkbox-wrapper { align-items: baseline; /* own: a long name takes two lines, and the box belongs to the first */ }
+.pa-tick .ant-form-item-extra { padding-inline-start: var(--ss-24); }

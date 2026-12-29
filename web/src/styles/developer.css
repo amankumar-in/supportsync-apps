@@ -49,7 +49,7 @@
   .dv-filters > * { width: 100%; }
   .dv-access-head { flex-direction: column; }
   .dv-filters > .ant-select, .dv-filters > .ant-input-affix-wrapper { width: 100%; }
-  .dv-filters .pg-choose > * { flex: 1; }
+  .dv-filters .pg-choose > * { flex: 1; justify-content: center; text-align: center; }
   .dv-secret { flex-direction: column; align-items: stretch; }
   .dv-types { columns: 1; }
   .dv-reference .pg-fold > button > b { width: auto; flex: 1; }

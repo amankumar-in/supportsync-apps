@@ -141,9 +141,9 @@ export function MemberAppSettingsPage() {
           </> },
           { key: 'helpers', children: <>
           <Section title="Approval and reminders">
-          <p className="l-quiet"><>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</></p>
-          <Form.Item name="two_people" valuePropName="checked" extra="Without this, one person may both ask for and approve a helper’s access when nobody else who can approve is on duty. The audit log records it."><Checkbox>Always require a second person to approve a helper’s access</Checkbox></Form.Item>
+          <Form.Item className="pa-tick" name="two_people" valuePropName="checked" extra="Without this, one person may both ask for and approve a helper’s access when nobody else who can approve is on duty. The audit log records it."><Checkbox>Always require a second person to approve a helper’s access</Checkbox></Form.Item>
           <Form.Item className="ss-gap-top" name="grant_reminder_days" label={unsure('Remind staff before access ends')} extra="Check this number against your agency’s policy." rules={need('Reminder time')}><InputNumber min={1} max={180} precision={0} suffix="days" /></Form.Item>
+          <p className="l-quiet ss-gap-top"><>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</></p>
           </Section>
           <Section title="Proof accepted">
           <div className="pa-two">
