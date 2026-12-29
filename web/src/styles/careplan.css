@@ -270,8 +270,11 @@
 .pl-pick { display: flex; justify-content: flex-start; gap: var(--ss-8); text-align: start; }
 .pl-card > h2 { font-size: var(--ss-text-title); }
 .pl.is-steps .dc { min-height: 0; }
-/* A step and its date stand under each other, so that its words have the whole line. */
-.pl.is-steps .dc.is-parts .dc-words > :is(.dc-part.is-objective, .dc-slot.is-objective) { grid-column: 1 / -1; margin-top: var(--ss-8); }
+/* On a wide screen a step and its date share one line. */
+@media (max-width: 1220px) { .pl.is-steps .dc.is-parts .dc-words > :is(.dc-part.is-objective, .dc-slot.is-objective) { grid-column: 1 / -1; margin-top: var(--ss-8); } }
+/* What stands under a step's last line stays clear of the bar with Back and Continue. */
+.pl-card { padding-bottom: var(--ss-32); }
+@media (min-width: 1221px) { .pl.is-steps .dc.is-parts .dc-words > .dc-slot.is-objective { align-self: center; } }
 .pl.is-steps .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; }
 /* What can be written stands in a field, so that it is seen where to write. */
 .pl.is-steps .dc.is-parts .dc-words[contenteditable='true'] > .dc-part:is(.is-title, .is-own, .is-text, .is-objective) { padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }

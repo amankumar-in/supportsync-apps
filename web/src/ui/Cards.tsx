@@ -1,6 +1,7 @@
 /* A page of cards: the newest look of the product (the agency's Home, the comprehensive assessment and the member website carry it). A quiet ground, each part a white card, one coral
    band where there is something to do, and what comes next on a pale tint. The page is <Page open cards>, its parts are Panel; the pieces below stand in them. styles/page-cards.css names
    for each piece the page it was first drawn on, so that that page can take it from here. */
+import { Tag } from 'antd';
 import dayjs from 'dayjs';
 import { createContext, useContext, useId, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -52,7 +53,7 @@ export interface RowItem {
   /** At its end: a state, a date, an amount. `late` prints words in red. */ end?: ReactNode; late?: boolean;
   /** The whole row opens this. */ to?: string; onClick?: () => void; state?: unknown;
   /** Buttons and a menu of its own, beside what opens the row. */ actions?: ReactNode; /** The next one: on the pale tint. */ next?: boolean;
-  /** Of a tile: what is on file, under its name. */ body?: ReactNode; /** Of a tile: nothing is answered yet; `warn` for what must be asked first. */ open?: boolean | 'warn';
+  /** Of a tile: what is on file, under its name. */ body?: ReactNode; /** Of a tile: nothing is answered yet. */ open?: boolean; /** Of a tile: a word in the attention color beside its name, such as “Ask first”. A tile is never filled or framed to say that it matters: that reads as selected. */ tag?: string;
 }
 /** Rows inside a card: a sign, a name, one line, how it stands, and an arrow when the row opens. The rows are the lines of the card and never boxes of their own. */
 export function Rows({ items, label, lined }: { items: RowItem[]; label?: string; /** A list to scan: what stands at the end of a row (a date, a state) is a column of its own before the words, so that the two are read together. */ lined?: boolean }) {
@@ -80,9 +81,9 @@ function RowLine({ r, lined }: { r: RowItem; lined?: boolean }) {
 export function Tiles({ items, label }: { items: RowItem[]; label?: string }) {
   return (
     <ul className="cd-tiles" aria-label={label}>{items.map((r) => (
-      <li key={r.key} className={r.open ? r.open === 'warn' ? 'ss-box is-open is-warn' : 'ss-box is-open' : 'ss-box'}>
+      <li key={r.key} className={r.open ? 'ss-box is-open' : 'ss-box'}>
         <div className="cd-tile-words">
-          <b>{r.to ? <Link to={r.to} state={r.state} onClick={r.onClick}>{r.title}<Icon name="right" size={16} /></Link> : r.title}</b>
+          <b>{r.to ? <Link to={r.to} state={r.state} onClick={r.onClick}>{r.title}<Icon name="right" size={16} /></Link> : r.title}{r.tag && <Tag color="warning">{r.tag}</Tag>}</b>
           {r.note && <small>{r.note}</small>}
         </div>
         {r.actions && <div className="cd-tile-acts">{r.actions}</div>}

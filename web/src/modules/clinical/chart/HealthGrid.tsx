@@ -49,7 +49,7 @@ export function HealthGrid({ chart, pregnancies, cards, onOpen }: { chart: Chart
     const lines = linesOf(c.part); const none = lines.length ? null : noneOf(c.part); const open = !lines.length && !none;
     const asked = c.part !== 'vitals' && c.part !== 'pregnancy'; const run = !lines.length && c.ask ? c.ask : c.add; const word = none ? 'Edit' : 'Add';
     return {
-      key: c.part, title: TITLE[c.part], to: lines.length ? c.to : undefined, open: open && asked ? c.part === 'allergies' ? 'warn' : true : false,
+      key: c.part, title: TITLE[c.part], to: lines.length ? c.to : undefined, open: open && asked, tag: open && asked && c.part === 'allergies' ? 'Ask first' : undefined,
       note: none ? undefined : open ? asked ? 'Not asked yet' : 'Nothing yet' : undefined,
       actions: c.may ? <Button aria-label={`${word}: ${TITLE[c.part]}`} onClick={run}>{word}</Button> : undefined,
       body: none ? <p className="mhl-answer">{none.words}<small>{none.by}</small></p> : lines.length ? (
