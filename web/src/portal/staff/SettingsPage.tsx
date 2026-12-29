@@ -3,7 +3,7 @@
 import { Notice, Section } from '../../ui/Page';
 import { PartsFrame } from '../../platform/PartsFrame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Form, Input, InputNumber, Select, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Select, Tag } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -22,7 +22,9 @@ export function MemberAppSettingsPage() {
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
-    try { await act('save_portal_settings', { ...rest, second_step: rest.second_step === true, remember_days: rest.remember_days ?? 0, todo_rules: rest.todo_rules ?? {}, hidden_by_program: rest.hidden_by_program ?? {}, labels: rest.labels ?? {}, review_skip: rest.review_skip ?? ['preferred_name', 'pronouns'], refill_to: rest.refill_to ?? null, note_delay_days: rest.note_delay_days ?? 0, note_delay_programs: rest.note_delay_programs ?? {}, note_delay_types: rest.note_delay_types ?? {}, score_forms: rest.score_forms ?? [], help_line: rest.help_line ?? '', name_before_sign_in: rest.name_before_sign_in === true, welcome_text: rest.welcome_text ?? '', welcome_text_es: rest.welcome_text_es ?? '', response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', privacy_notice: rest.privacy_notice ?? '', privacy_notice_es: rest.privacy_notice_es ?? '', refills: rest.refills === true, message_topics: rest.message_topics === true, two_people: rest.two_people === true, todo_templates_only: rest.todo_templates_only === true, proof_policy: Object.fromEntries(Object.entries(rest.proof_policy ?? {}).map(([k, v2]) => [k, v2?.trim() || undefined])), hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
+    try { // A section that is off elsewhere has no box here, so what was chosen for it before stays.
+      const kept = data.settings.hidden.filter((h) => data.parts.some((p) => p.note && p.value === h));
+      await act('save_portal_settings', { ...rest, second_step: rest.second_step === true, remember_days: rest.remember_days ?? 0, todo_rules: rest.todo_rules ?? {}, hidden_by_program: rest.hidden_by_program ?? {}, labels: { ...data.settings.labels, ...rest.labels }, review_skip: rest.review_skip ?? ['preferred_name', 'pronouns'], refill_to: rest.refill_to ?? null, note_delay_days: rest.note_delay_days ?? 0, note_delay_programs: rest.note_delay_programs ?? {}, note_delay_types: rest.note_delay_types ?? {}, score_forms: rest.score_forms ?? [], help_line: rest.help_line ?? '', name_before_sign_in: rest.name_before_sign_in === true, welcome_text: rest.welcome_text ?? '', welcome_text_es: rest.welcome_text_es ?? '', response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', privacy_notice: rest.privacy_notice ?? '', privacy_notice_es: rest.privacy_notice_es ?? '', refills: rest.refills === true, message_topics: rest.message_topics === true, two_people: rest.two_people === true, todo_templates_only: rest.todo_templates_only === true, proof_policy: Object.fromEntries(Object.entries(rest.proof_policy ?? {}).map(([k, v2]) => [k, v2?.trim() || undefined])), hidden: [...data.parts.filter((p) => !p.note).map((p) => p.value).filter((p) => !(shown ?? []).includes(p)), ...kept] }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   const approve = async () => { setBusy(true); try { await act('approve_member_spanish', {}); void message.success('Spanish words approved'); await refetch(); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Could not approve.'); } finally { setBusy(false); } };
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
@@ -36,10 +38,10 @@ export function MemberAppSettingsPage() {
           { key: 'see', children: <>
           <Section title="Sections">
           <p className="l-quiet"><>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</></p>
-          <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="l-grid l-g8" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
+          <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="l-grid l-g8" options={data.parts.filter((p) => !p.note).map(({ value, label }) => ({ value, label }))} /></Form.Item>
           </Section>
           <Section title="Section names">
-          <DataTable opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.parts} cards={['English name', 'Spanish name']} columns={[
+          <DataTable opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.parts.filter((x) => !x.note)} cards={['English name', 'Spanish name']} columns={[
             { title: 'Section', render: (_, p) => <strong>{p.label}</strong> },
             { title: 'English name', render: (_, p) => <Form.Item name={['labels', p.value, 'en']} noStyle><Input maxLength={30} aria-label={`${p.label}, English name`} placeholder="Standard name" /></Form.Item> },
             { title: 'Spanish name', render: (_, p) => <Form.Item name={['labels', p.value, 'es']} noStyle><Input maxLength={30} lang="es" aria-label={`${p.label}, Spanish name`} placeholder="Standard name" /></Form.Item> },
@@ -57,14 +59,14 @@ export function MemberAppSettingsPage() {
           { key: 'notes', children: <>
           <Section title="Notes">
           <Form.Item name="show_notes" valuePropName="checked"><Checkbox>Members can read signed notes</Checkbox></Form.Item>
-          <Form.Item name="notes_off_types" label="Hidden note types" extra="A clinician can hide a single note from that note."><Select mode="multiple" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
-          <Form.Item name="notes_off_programs" label="Hidden notes by program"><Select mode="multiple" showSearch optionFilterProp="label" options={data.programs} /></Form.Item>
-          <Form.Item name="note_delay_days" label="Delay after signing" extra="0 = immediately."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
+          <Form.Item name="notes_off_types" label="Hidden note types" extra="A clinician can hide a single note from that note."><Select mode="multiple" placeholder="None hidden" showSearch optionFilterProp="label" options={data.noteTypes} /></Form.Item>
+          <Form.Item name="notes_off_programs" label="Hidden notes by program"><Select mode="multiple" placeholder="None hidden" showSearch optionFilterProp="label" options={data.programs} /></Form.Item>
+          <Form.Item name="note_delay_days" label="Delay after signing" extra="0 = immediately."><InputNumber min={0} max={30} precision={0} suffix="days" placeholder="0" /></Form.Item>
           <details className="ps-why"><summary>Delay by note type</summary>
-            {data.noteTypes.map((x) => <Form.Item key={x.value} name={['note_delay_types', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} /></Form.Item>)}
+            {data.noteTypes.map((x) => <Form.Item key={x.value} name={['note_delay_types', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} placeholder="Same" /></Form.Item>)}
           </details>
           <details className="ps-why"><summary>Delay by program</summary>
-            {data.programs.map((x) => <Form.Item key={x.value} name={['note_delay_programs', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} /></Form.Item>)}
+            {data.programs.map((x) => <Form.Item key={x.value} name={['note_delay_programs', x.value]} label={`${x.label}: days`}><InputNumber min={0} max={30} precision={0} placeholder="Same" /></Form.Item>)}
           </details>
           <Form.Item name="notes_off_reason" label="Reason for hiding or delaying notes" extra="Required if any notes are hidden or delayed."><Input maxLength={500} /></Form.Item>
           </Section>
@@ -90,7 +92,7 @@ export function MemberAppSettingsPage() {
           <p>Edit templates in Message templates.</p>
           {data.templates.length > 0 && <DataTable className="pa-table" opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.templates} cards={['Due in', 'Roles']} columns={[
             { title: 'Template', render: (_, x) => <strong>{x.label}</strong> },
-            { title: 'Due in', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'due_days']} noStyle><InputNumber min={1} max={365} suffix="days" aria-label={`${x.label}: due in days`} /></Form.Item> },
+            { title: 'Due in', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'due_days']} noStyle><InputNumber min={1} max={365} suffix="days" placeholder="No date" aria-label={`${x.label}: due in days`} /></Form.Item> },
             { title: 'Roles', render: (_, x) => <Form.Item name={['todo_rules', x.value, 'roles']} noStyle><Select className="ss-full" mode="multiple" placeholder="Every role" optionFilterProp="label" options={data.roles} aria-label={`${x.label}: roles that may send it`} /></Form.Item> },
           ]} />}
           </Section>
@@ -123,7 +125,7 @@ export function MemberAppSettingsPage() {
           </Section>
           <Section title="Sign-in">
           <Form.Item name="second_step" valuePropName="checked"><Checkbox>Require a code by text after the password</Checkbox></Form.Item>
-          <Form.Item name="remember_days" label="Remember device (days)" extra="0 asks for the code every time. Never offered during a safety hold. A member who signs in with face or fingerprint is not asked, and one who cannot get texts signs in with the password alone."><InputNumber min={0} max={90} /></Form.Item>
+          <Form.Item name="remember_days" label="Remember device (days)" extra="0 asks for the code every time. Never offered during a safety hold. A member who signs in with face or fingerprint is not asked, and one who cannot get texts signs in with the password alone."><InputNumber min={0} max={90} placeholder="0" /></Form.Item>
           </Section>
           <Section title="Sign-up">
           <div className="pa-two">

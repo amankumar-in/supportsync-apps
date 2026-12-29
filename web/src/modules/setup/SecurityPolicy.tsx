@@ -46,17 +46,20 @@ export function PolicyTab() {
   const { message } = App.useApp();
   const { data, isPending, refetch } = useSecurity();
   const [saving, setSaving] = useState<string | null>(null);
+  // A group is drawn anew after its Save or Cancel: it reads again, with what is on file.
+  const [drawn, setDrawn] = useState<Record<string, number>>({});
+  const again = (part: string) => setDrawn((d) => ({ ...d, [part]: (d[part] ?? 0) + 1 }));
   if (isPending || !data) return <Skeleton active />;
   const on = data.people.filter((p) => p.two_factor_enabled || p.passkeys).length;
   const save = async (part: string, values: Partial<Policy>) => {
     setSaving(part);
-    try { await api('/api/admin/security', { method: 'PUT', json: values }); await refetch(); void message.success('Security policy saved'); }
+    try { await api('/api/admin/security', { method: 'PUT', json: values }); await refetch(); again(part); void message.success('Security policy saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(null); }
   };
   const initial = { ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 };
   // Each group reads as words and has one Edit (ui/reading.tsx); it saves its own settings and no others.
   const group = (part: string, title: string, rows: ReactNode) => (
-    <Section title={title}>
+    <Section key={`${part}-${drawn[part] ?? 0}`} title={title} cancel={data.canEdit ? () => again(part) : undefined}>
       <Form disabled={!data.canEdit} initialValues={initial} onFinish={({ expires, passwordExpiryDays, ...v }: Partial<Policy> & { expires?: boolean }) => void save(part, { ...v, ...(expires === undefined ? {} : { passwordExpiryDays: expires ? passwordExpiryDays : null }) })}>
         {rows}
         {data.canEdit && <Button type="primary" htmlType="submit" loading={saving === part}>Save</Button>}
@@ -93,12 +96,12 @@ export function PolicyTab() {
         <SetRow wide label="Password or PIN when signing"><Form.Item name="signingCheck" noStyle><Reads fixed={!data.canEdit} words={chosen(SIGNING)}><Radio.Group options={SIGNING} /></Reads></Form.Item></SetRow>
         <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? number('signingMinutes', 'Ask again after', 5, 60, 'minutes') : null)}</Form.Item>
       </>)}
-      <HoursCard key={JSON.stringify(data.policy.accessHours)} hours={data.policy.accessHours} roles={data.roles} canEdit={data.canEdit} saving={saving === 'hours'} save={(accessHours) => void save('hours', { accessHours })} />
+      <HoursCard key={`${drawn.hours ?? 0}-${JSON.stringify(data.policy.accessHours)}`} cancel={() => again('hours')} hours={data.policy.accessHours} roles={data.roles} canEdit={data.canEdit} saving={saving === 'hours'} save={(accessHours) => void save('hours', { accessHours })} />
     </GroupsEdit>
   );
 }
 
-function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours | null; roles: Answer['roles']; canEdit: boolean; saving: boolean; save: (h: AccessHours | null) => void }) {
+function HoursCard({ hours, roles, canEdit, saving, save, cancel }: { cancel: () => void; hours: AccessHours | null; roles: Answer['roles']; canEdit: boolean; saving: boolean; save: (h: AccessHours | null) => void }) {
   const { meta } = useMeta();
   const [mode, setMode] = useState<'off' | 'reason' | 'block'>(hours?.mode ?? 'off');
   const [days, setDays] = useState<Range[]>(hours?.days ?? WORKWEEK);
@@ -106,7 +109,7 @@ function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours
   const set = (i: number, value: Range) => setDays(days.map((d, n) => (n === i ? value : d)));
   const wrong = mode !== 'off' && days.some((d) => d && (!d.from || !d.to || d.from === d.to));
   return (
-    <Section title="Access hours">
+    <Section title="Access hours" cancel={canEdit ? cancel : undefined}>
       <Form disabled={!canEdit} onFinish={() => save(mode === 'off' ? null : { mode, days, exemptRoles, exemptUsers })}>
         <SetRow wide label="Outside these hours"><Radio.Group optionType="button" buttonStyle="solid" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: 'off', label: 'No limit' }, { value: 'reason', label: 'Ask for a reason' }, { value: 'block', label: 'No access' }]} /></SetRow>
         {mode !== 'off' && <>

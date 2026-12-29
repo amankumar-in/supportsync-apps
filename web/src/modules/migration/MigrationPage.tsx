@@ -1,13 +1,12 @@
 // One migration on one page: setup, files, field mapping, runs, the review queue, the proof and the approvals. Precedents: Flatfile Spaces for
 // files and mapping, Salesforce Bulk Data Load Jobs for runs, FloQast for the checklist and the approvals. Research: screen PL-S-30.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Space, Tabs } from 'antd';
+import { Alert, Tabs } from 'antd';
 import { useParams, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
-import { StageTag } from './bits';
 import { useMigration, type View } from './data';
 import { FilesTab } from './FilesTab';
 import { LogTab } from './LogTab';
@@ -33,7 +32,7 @@ export function MigrationPage() {
   const wanted = params.get('tab') ?? (d && reached !== 'planned' ? { inventory: 'files', mapping: 'mapping', rehearsal: 'runs', reconciling: 'report', signed_off: 'signoff', cut_over: 'signoff', closed: 'signoff' }[reached] : undefined) ?? 'setup'; const tab = items.some((i) => i.key === wanted) ? wanted : 'setup';
   return (
     <Page cards parts>
-      <Head back={{ to: '/migrations', label: 'Prior system migration' }} title={p.name} status={<Space size={4}><StageTag stage={p.stage} label={v.stages[place]?.label ?? 'Removed stage'} />{p.kind === 'fictional' && <Tag tone="none">Fictional data</Tag>}</Space>} about={[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')} />
+      <Head back={{ to: '/migrations', label: 'Prior system migration' }} title={p.name} status={p.kind === 'fictional' ? <Tag tone="none">Fictional data</Tag> : undefined} about={[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')} />
       <section className="pg-sheet">
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <Stages label="Stage" at={p.stage === 'closed' ? v.stages.length : Math.max(0, place)} items={v.stages.map((s) => ({ key: s.key, label: s.label, onPick: lead && s.key !== p.stage && v.stage_choices.includes(s.key) ? () => void step('set_migration_stage', { stage: s.key }) : undefined }))} />

@@ -1,4 +1,6 @@
 /* Help panel. Tokens only. */
+/* On a wide screen the page makes room for the panel, so that it does not lie over what the article talks about. */
+@media screen and (min-width: 1221px) { body:has(.hp-drawer.ant-drawer-open) .ss-content { padding-right: var(--ss-w-420); } }
 .hp-article { margin-top: var(--ss-12); line-height: 1.55; }
 .hp-article h5, .hp-area { margin: var(--ss-20) 0 var(--ss-8); font-size: var(--ss-text-body); }
 .hp-article ol { margin: 0; padding-left: var(--ss-20); display: grid; gap: var(--ss-8); }

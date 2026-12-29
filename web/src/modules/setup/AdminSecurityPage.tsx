@@ -10,7 +10,7 @@ import { api } from '../../lib/api';
 import { phoneCells } from '../../lib/phoneTable';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
-import { Status } from '../../ui/Page';
+import { Nothing, Status } from '../../ui/Page';
 import { formatDateTime, formatIp } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
@@ -95,15 +95,15 @@ function HistoryTab() {
       </Space>
       {error ? <Alert type="error" showIcon title="Could not load sign-in history." /> : (
         <div className="ss-list ss-list-embedded">
-          <DataTable opens={null} rowKey="id" loading={isPending} locale={{ emptyText: 'No sign-ins' }} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phone ? [
-            { title: 'User', key: 'u', render: (_, e) => <div className="l-flex l-between l-g8"><div className="l-min0"><div className="l-strong">{whoOf(e)}</div><div className="l-quiet l-small">{when(e.at)} · {methodWords(e)}{e.detail && e.outcome === 'failed' ? ` · ${e.detail}` : ''}</div></div>{outcomeTag(e)}</div> },
+          <DataTable opens={null} rowKey="id" loading={isPending} showHeader={!phone} locale={{ emptyText: 'No sign-ins' }} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phone ? [
+            { title: 'User', key: 'u', render: (_, e) => <div className="l-flex l-between l-mid l-g8"><div className="l-min0"><div className="l-strong">{whoOf(e)}</div><div className="l-quiet l-small">{when(e.at)} · {methodWords(e)}{e.detail && e.outcome === 'failed' ? ` · ${e.detail}` : ''}</div></div>{outcomeTag(e)}</div> },
           ] : [
             { title: 'User', key: 'u', render: (_, e) => <strong>{whoOf(e)}</strong> },
             { title: 'Outcome', key: 'o', render: (_, e) => <>{outcomeTag(e)}{e.outcome === 'failed' && e.detail && <div className="l-quiet l-small">{e.detail}</div>}</> },
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'Method', key: 'm', render: (_, e) => methodWords(e) },
             { title: 'Location', key: 'p', render: (_, e) => e.place ?? 'Not known' },
-            { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) },
+            { title: 'IP address', dataIndex: 'ip', render: (ip: string | null) => formatIp(ip) || 'Not known' },
             { title: 'Device', key: 'd', render: (_, e) => device(e.user_agent) },
           ]} />
         </div>
@@ -116,6 +116,7 @@ interface AfterHours { id: string; user_name: string | null; at: string; until: 
 function AfterHoursTab() {
   const { data, isPending, error } = useQuery({ queryKey: ['admin', 'after-hours'], queryFn: () => act<{ uses: AfterHours[] }>('list_after_hours_access', {}) });
   if (error) return <Alert type="error" showIcon title="Could not load after-hours access." />;
+  if (data && data.uses.length === 0) return <Nothing title="No after-hours access">When access hours under Policy ask for a reason, each use outside them is listed here with who, when and why.</Nothing>;
   return (
     <div className="ss-list ss-list-embedded">
       <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.uses ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No after-hours access' }} columns={phoneCells<AfterHours>([

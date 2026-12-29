@@ -31,3 +31,4 @@
 .ps-review-pdf { max-height: 50vh; overflow: auto; margin-bottom: var(--ss-12); }
 .pa-pair { display: grid; grid-template-columns: var(--ss-cols-fit-l); gap: 0 var(--ss-16); }
 .pa-table .ant-select { min-width: 16em; }
+.pa-table .ss-number { width: var(--ss-w-140); }

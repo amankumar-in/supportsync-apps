@@ -47,6 +47,6 @@
   .im-stack { display: grid; gap: var(--ant-margin-xs); justify-items: start; margin-top: var(--ant-margin-xs); }
   .im-word { grid-template-columns: var(--ss-cols-whole); gap: var(--ant-margin-xxs); padding: var(--ant-margin-xs) 0; }
   .im-word > .ss-icon { display: none; }
-  .im-actions { flex-wrap: wrap; }
+  .im-actions { position: static; flex-wrap: wrap; }
   .im-missing { flex-basis: 100%; order: -1; text-align: left; }
 }
