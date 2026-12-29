@@ -78,7 +78,7 @@
 
 @media (max-width: 600px) {
   /* A page that is written on keeps the person's own line in place of the bar of the app; elsewhere that line stands in the bar (design.css). */
-  .fr-body:has(.mc-bar:not(.is-top), .is-paper) > .fr-top, .fr-body:has(.mc-bar, .is-paper) > .ss-content > .fr-tabs { display: none; }
+  .fr-body:has(.mc-bar:not(.is-top), .is-paper):not(:has(.mc-bar.is-top)) > .fr-top, .fr-body:has(.mc-bar, .is-paper) > .ss-content > .fr-tabs { display: none; }
   .fr-body > .ss-content:has(.rc-placed, .rc-coming) { background: var(--ss-surface-sunken); }
   .rc-placed.ss-page { padding-top: 0; }
   .plc.is-one .cd-chip { min-height: 36px; padding-inline: var(--ss-16); background: var(--ss-surface-raised); font-size: var(--ss-text-body); }
