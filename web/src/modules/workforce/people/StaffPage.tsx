@@ -10,7 +10,7 @@ import { useMeta } from '../../../lib/meta';
 import { useRecord } from '../../../lib/records';
 import { RecordForm } from '../../../platform/RecordForm';
 import { usePick } from './helpers';
-import { ClinicalRight, NameClinical, Override, StaffFile } from '../file/StaffFile';
+import { ClinicalRight, NameClinical, Openings, Override, StaffFile } from '../file/StaffFile';
 import { FileRest } from '../file/Rest';
 import { fullName, type Named, type StaffFileData } from '../file/model';
 import { Qualifications, type Credential, type Enrollment, type Screening } from './Qualifications';
@@ -51,7 +51,7 @@ interface Work {
 }
 
 /** Both supervisors stand beside each other under the name, by their full name, and each leads to their own page. */
-const boss = (label: string, who: Named | null) => <span className="l-iflex l-g4">{label} {who ? <Link to={`/workforce/staff/${who.user_id}`}><b>{fullName(who)}</b></Link> : <b>None</b>}</span>;
+const boss = (label: string, who: Named | null) => <span className="l-iflex l-g4">{label} {who ? <Link className="l-ink" to={`/workforce/staff/${who.user_id}`}><b>{fullName(who)}</b></Link> : <b>None</b>}</span>;
 const title = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
 export function StaffPage() {
@@ -186,6 +186,7 @@ export function StaffPage() {
       <StaffFile file={f} screenings={p.seesCredentials ? p.screenings : []} />
       {p.seesCredentials && <Qualifications userId={userId} enrollments={p.enrollments} canEnroll={p.canCredential} />}
       {(p.canSeeHr || p.seesTimeOff || p.seesPersonal || p.seesEmergency) && <FileRest userId={userId} has={f.has} enroll={p.canCredential && p.enrollments.length === 0} sees={{ hr: p.canSeeHr, self: p.self, personal: p.seesPersonal, emergency: p.seesEmergency, timeOff: p.seesTimeOff }} />}
+      {f.sees.openings && <Openings userId={userId} />}
     </div>
   );
 
