@@ -2,7 +2,7 @@
 // behind its dots. Precedents: the files of a person in Gusto and Deel.
 import { App, Button, Drawer, Dropdown, Form, Input, Select, Skeleton } from 'antd';
 import { useRef, useState } from 'react';
-import { agencyToday, formatDate } from '../../../lib/format';
+import { agencyToday, formatDate, formatTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Rows, type RowItem } from '../../../ui/Cards';
@@ -33,6 +33,15 @@ export function FilesCard({ files }: { files: DrawnFiles }) {
   const { option } = useMeta(); const phone = useSize() === 'phone'; const [finding, setFinding] = useState(false); const all = useRef(0);
   if (!files.search && !files.category) all.current = files.total;
   const kind = (d: DocumentRow) => (d.category ? option('document_category', d.category)?.label ?? d.category : '');
+  // Copies of referrals and notes carry only their number and day: here a referral says what it asks for and of whom, a note what kind it was, and two of one kind and day their time.
+  // A file that somebody gave a name of their own keeps it.
+  const named = (d: DocumentRow) => {
+    const r = d.referral; if (r?.to && /^Referral RO-\d+/.test(d.name)) { const service = r.service && r.service !== 'other' ? option('referral_out_service', r.service)?.label : null; return `${service ? `${service} referral` : 'Referral'} to ${r.to}`; }
+    const type = d.note?.type && /^Note N-\d+/.test(d.name) ? option('note_type', d.note.type)?.label : null;
+    return type ? fileName(d.name).replace(/^Note/, `${type} note`) : fileName(d.name);
+  };
+  const names = files.docs.map(named);
+  const titleOf = (d: DocumentRow) => { const title = named(d); return d.note?.at && names.filter((n) => n === title).length > 1 ? `${title}, ${formatTime(d.note.at.slice(0, 5))}` : title; };
   const search = <Input allowClear autoFocus={phone} className="dm-search" prefix={<Icon name="search" />} placeholder={all.current > 1 ? `Search ${all.current} files` : 'Search files'} aria-label="Search files" value={files.search} onChange={(e) => files.setSearch(e.target.value)} />;
   const narrowed = Boolean(files.search || files.category);
   return (
@@ -48,15 +57,15 @@ export function FilesCard({ files }: { files: DrawnFiles }) {
         : !files.docs.length ? <p className="dm-none">{narrowed ? 'No file matches' : 'No files yet'}</p> : (
           <ul className="dm-list">
             {files.docs.map((d) => {
-              const day = shortDay(d.document_date ?? d.updated_at); const waits = SIGNING[d.signature_status ?? ''];
+              const title = titleOf(d); const day = shortDay(d.document_date ?? d.updated_at); const waits = SIGNING[d.signature_status ?? ''];
               return (
                 <li key={d.id}>
                   <button type="button" className="dm-open" onClick={() => files.open(d)}>
                     <Sheet photo={isPhoto(d)} />
-                    <span className="dm-words"><b>{fileName(d.name)}</b>{(phone || about(d)) && <small>{phone ? [kind(d), day].filter(Boolean).join(', ') : about(d)}</small>}{(waits || d.mismatch || d.sensitive) && <span className="dm-marks">{waits && <Status tone="info">{waits}</Status>}{d.sensitive && <Status tone="warn">Sensitive</Status>}{d.mismatch && <Status tone="bad">Failed integrity check</Status>}</span>}</span>
+                    <span className="dm-words"><b>{title}</b>{(phone || about(d)) && <small>{phone ? [kind(d), day].filter(Boolean).join(', ') : about(d)}</small>}{(waits || d.mismatch || d.sensitive) && <span className="dm-marks">{waits && <Status tone="info">{waits}</Status>}{d.sensitive && <Status tone="warn">Sensitive</Status>}{d.mismatch && <Status tone="bad">Failed integrity check</Status>}</span>}</span>
                     {!phone && <><span className="dm-kind">{kind(d)}</span><time>{day}</time></>}
                   </button>
-                  {!phone && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: files.menu(d) }}><Button type="text" shape="circle" className="dm-dots" icon={<Icon name="more" />} aria-label={`More for ${fileName(d.name)}`} /></Dropdown>}
+                  {!phone && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: files.menu(d) }}><Button type="text" shape="circle" className="dm-dots" icon={<Icon name="more" />} aria-label={`More for ${title}`} /></Dropdown>}
                 </li>
               );
             })}

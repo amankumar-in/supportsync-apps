@@ -56,7 +56,7 @@
 .am .am-used > .ant-btn-link, .am .am-forms > .ant-btn-link { padding-inline: 0; }
 
 .am-facts dl > div { display: flex; justify-content: space-between; gap: var(--ss-16); padding-block: var(--ss-8); }
-.am-facts dt { color: var(--ant-color-text-secondary); }
+.am-facts dt { color: var(--ant-color-text-secondary); white-space: nowrap; }
 .am-facts dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
 
 .am-forms li { border-top: 1px solid var(--ss-line); }

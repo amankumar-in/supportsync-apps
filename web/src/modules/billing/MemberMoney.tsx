@@ -16,6 +16,7 @@ import { FieldValue } from '../../platform/FieldValue';
 import { PlaceActions } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
 import { type RowItem } from '../../ui/Cards';
+import { plainReason } from './plain-reasons';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Notice, Panel } from '../../ui/Page';
 import { Said } from '../../ui/ListBar';
@@ -57,6 +58,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const notes = useRecords('note', { filters: mine, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 200 }, can('note.view'));
   const all = claims.data ?? []; const bad = all.find((c) => !c.voided_at && notPaid(c));
   const detail = useBilling<ClaimDetail>(['claim', bad?.id ?? ''], `/claims/${bad?.id}`, { enabled: Boolean(bad) && seeClaims });
+  const visits = useRecords('calendar_event', { filters: mine, sort: [{ field: 'start_at', dir: 'desc' }], pageSize: 200 }, seeCharges && can('calendar_event.view'));
   const [adding, stopAdding, add] = useAsked('charge'); const [correcting, setCorrecting] = useState<string | null>(null); const [drawer, setDrawer] = useState<'claims' | 'entries' | null>(null);
   const [tab, setTab] = useState<'all' | State>('all'); const [every, setEvery] = useState(false);
   const openFirst = useAsked('initiation')[2]; const openNotice = useAsked('notice')[2];
@@ -66,7 +68,17 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const failed = lines.error ?? claims.error ?? shownLines.error;
   const typeList = object('note')?.fields.find((f) => f.key === 'type')?.picklist;
   const noteOf = (noteId: unknown) => (noteId ? notes.data?.records.find((n) => n.id === noteId) : undefined);
-  const serviceWords = (r: Charge) => { const n = noteOf(r.note_id); return (n && option(typeList, n.type)?.label) || nameOf(r)?.replace(/\s*\([^)]*\)/g, '') || r.charge_label || 'Service'; };
+  // A line says what happened: the kind of the note, else the appointment, else how the contact took place. The code's own name is on the opened charge.
+  const serviceWords = (r: Charge) => {
+    const row = r as Charge & { note_id?: string | null; calendar_event_id?: string | null; is_outreach?: boolean | null; contact_method?: string | null };
+    const n = noteOf(row.note_id); const said = (n && option(typeList, n.type)?.label) || String(visits.data?.records.find((v) => v.id === row.calendar_event_id)?.title ?? '');
+    if (said) return said;
+    const phoned = row.contact_method === 'phone'; const video = row.contact_method === 'video' || row.contact_method === 'telehealth';
+    if (row.is_outreach) return phoned ? 'Outreach call' : 'Outreach';
+    if (phoned || video) return phoned ? 'Phone call' : 'Video visit';
+    const code = nameOf(r)?.replace(/\s*\([^)]*\)/g, '').split(',')[0]!.replace(/^Multidisciplinary t/, 'T');
+    return code || r.charge_label || 'Service';
+  };
   const claimOf = (r: Charge) => (r.claim_id ? all.find((c) => c.id === r.claim_id) : undefined);
   const stand = (r: Charge): { state: State; words: string; why?: string } => {
     const c = claimOf(r);
@@ -98,12 +110,13 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
 
   // The one thing to put right: a claim the plan did not pay, else a charge on hold.
   const work = detail.data?.workItems.find((w) => w.status !== 'closed') ?? detail.data?.workItems[0];
-  const reason = (work?.payer_reason_text ?? detail.data?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '');
-  const badLine = bad ? rows.find((x) => x.r.claim_id === bad.id)?.r ?? (lines.data ?? []).find((r) => r.claim_id === bad.id) : undefined;
-  const badNote = badLine && noteOf(badLine.note_id); const badWhat = lowerFirst((badNote && option(typeList, badNote.type)?.label) || 'service');
+  const reason = plainReason(work?.payer_reason_codes) ?? (work?.payer_reason_text ?? detail.data?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '');
+  // A claim can hold several services: then none of them is named alone.
+  const badLines = bad ? (lines.data ?? []).filter((r) => r.claim_id === bad.id && !(r as { voided_at?: unknown }).voided_at) : [];
+  const badWhat = badLines.length > 1 ? `${badLines.length} services from` : `the ${lowerFirst(badLines[0] ? serviceWords(badLines[0]) : 'service')} on`;
   const held = rows.find((x) => x.r.status === 'held');
   const problem = bad ? {
-    title: bad.status === 'rejected' ? `${label(bad, 'payer_id', 'The plan')} did not take in the claim for ${short(bad.service_from)}` : `${label(bad, 'payer_id', 'The plan')} did not pay for the ${badWhat} on ${short(bad.service_from)}`,
+    title: bad.status === 'rejected' ? `${label(bad, 'payer_id', 'The plan')} did not take in the claim for ${short(bad.service_from)}` : `${label(bad, 'payer_id', 'The plan')} did not pay for ${badWhat} ${short(bad.service_from)}`,
     why: [reason && reason.replace(/\.?$/, '.'), work?.deadline && `It can be corrected until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || 'Open the claim to see why.', amount: seeMoney ? sum$(bad.balance ?? bad.total_charge) : null,
     act: can('billing.correct') ? <Button type="primary" onClick={() => setCorrecting(bad.id)}>Correct claim</Button> : <Link to={paths.claim(bad.id)}><Button type="primary">Open the claim</Button></Link>,
   } : held ? {
@@ -140,8 +153,8 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
               <ListCase memberId={id} />
               {shownLines.isLoading ? <Skeleton active paragraph={{ rows: 3 }} title={false} /> : !rows.length ? <Nothing title={chosen ? 'No charges for this case' : 'No charges'}>A charge is made when a billable note about {name} is signed.</Nothing> : <ul>{shown.map(({ r, s }) => (
                 <li key={r.id}><Link to={`${paths.charges}?tab=all&charge=${r.id}`}>
-                  <time>{short(r.service_date)}</time><span className="ch-what"><b>{serviceWords(r)}</b>{s.why && <small>{s.why}</small>}</span><span className="ch-units">{Number(r.units)} {Number(r.units) === 1 ? 'unit' : 'units'}</span>
-                  <span className={`ch-state is-${s.state}${s.words === 'On hold' ? ' is-held' : ''}`}>{s.words}</span><b className="ch-amount">{seeMoney && r.charge !== null ? sum$(r.charge) : ''}</b><Icon name="right" />
+                  <time>{short(r.service_date)}</time><span className="ch-what" title={s.why}><b>{serviceWords(r)}</b>{s.why && !phone && <small>{s.why}</small>}</span><span className="ch-units">{Number(r.units)} {Number(r.units) === 1 ? 'unit' : 'units'}</span>
+                  <span className={`ch-state is-${s.state}${s.words === 'On hold' ? ' is-held' : ''}`}>{phone && s.why && s.why.length <= 24 ? s.why : s.words}</span><b className="ch-amount">{seeMoney && r.charge !== null ? sum$(r.charge) : ''}</b><Icon name="right" />
                 </Link></li>
               ))}</ul>}
               {inTab.length > 6 && <Button type="link" aria-expanded={every} onClick={() => setEvery(!every)}>{every ? 'Show less' : `Show all ${inTab.length}`}</Button>}

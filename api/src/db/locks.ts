@@ -23,6 +23,7 @@ export const LOCKS = {
   'audit chain': 81522,
   'bulk changes': 81523,
   viewers: 81613,
+  'planned handovers': 81640,
   keys: 81617,
   'kept files': 81618,
   'own domains': 81614,

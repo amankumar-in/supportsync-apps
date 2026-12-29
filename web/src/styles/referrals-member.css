@@ -56,7 +56,10 @@
 
 /* The new referral panel. */
 .rm-panel .rm-help { display: grid; grid-template-columns: var(--ss-cols-four); }
-.rm-panel .rm-find { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-20); }
+:root:root:root .rm-panel .rm-org .ant-input-affix-wrapper { height: var(--ss-48); padding-block: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); }
+.rm-panel .rm-find { display: grid; margin: calc(var(--ss-12) * -1) 0 var(--ss-20); }
+.rm-panel .rm-ai { margin: calc(var(--ss-12) * -1) 0 var(--ss-12); }
+.rm-panel .rm-kinds.ant-btn { margin: calc(var(--ss-16) * -1) 0 var(--ss-16); padding-inline: 0; }
 .rm-panel .rm-listings { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
 .rm-panel .rm-listings .ant-radio-wrapper { align-items: center; margin: 0; padding: var(--ss-12) var(--ss-16); border: var(--ss-edge-chosen) solid var(--ss-edge); border-radius: var(--ss-radius-card); }
 .rm-panel .rm-listings .ant-radio-wrapper-checked { border-color: var(--ss-ink); background: var(--ss-selected); }
@@ -66,4 +69,3 @@
 .rm-panel .rm-shared { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
 .rm-panel .rm-shared .ant-checkbox-wrapper { align-items: flex-start; }
 .rm-panel .rm-keep.ant-btn { margin-inline-end: auto; }
-:root:root:root .rm-panel .rm-find .ant-input-affix-wrapper { border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ss-surface-raised); height: var(--ss-48); padding-block: 0; }

@@ -30,7 +30,7 @@ import '../../../styles/assessments-member.css';
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) { return member?.id ? <Place member={member} /> : null; }
 
 function Place({ member }: { member: RecordRow }) {
-  const { can } = useMeta(); const memberId = String(member.id); const chosen = useListCase(memberId); const [params, setParams] = useSearchParams(); const [adding, stopAdding, add] = useAsked('form'); const [ready, setReady] = useState<string | null>(null); const [shows, setShows] = useState(false);
+  const { can } = useMeta(); const memberId = String(member.id); const chosen = useListCase(memberId); const [params, setParams] = useSearchParams(); const [adding, stopAdding, add] = useAsked('form'); const [ready, setReady] = useState<string | null>(null); const [shows, setShows] = useState(false); const [old, setOld] = useState(false); const [putAway, setPutAway] = useState(0);
   const phone = useSize() === 'phone'; const q = useAnswered(memberId, chosen);
   // Where the member's plan has its own assessment form, that form is the assessment and is asked once.
   const source = useAssessmentSource(memberId, chosen); const overview = useCase(memberId).data;
@@ -52,10 +52,10 @@ function Place({ member }: { member: RecordRow }) {
     <div className="as-place">
       <PlaceActions>
         {starts && <Button className="as-add" icon={<Icon name="plus" />} onClick={add}>{phone ? 'New' : 'New assessment'}</Button>}
-        <MoreActions label="More for assessments" items={[{ key: 'shows', label: 'What the answers show', onClick: () => setShows(true) }]} />
+        <MoreActions label="More for assessments" items={[{ key: 'shows', label: 'What the answers show', onClick: () => setShows(true) }, ...(putAway > 0 ? [{ key: 'away', label: old ? 'Hide put away' : `Put away (${putAway})`, onClick: () => setOld(!old) }] : [])]} />
       </PlaceActions>
       <ListCase memberId={memberId} />
-      {q.isLoading ? <Skeleton active title={false} paragraph={{ rows: 6 }} /> : <MemberForms memberId={memberId} called={called} rows={rows} chosen={chosen} places={settings.data?.chartPlaces ?? {}} first={card} due={due}
+      {q.isLoading ? <Skeleton active title={false} paragraph={{ rows: 6 }} /> : <MemberForms memberId={memberId} called={called} rows={rows} chosen={chosen} places={settings.data?.chartPlaces ?? {}} first={card} due={due} old={old} onPutAway={setPutAway}
         planFill={plan && source.data?.episodeId && can('plan_form.view') ? { name: plan, to: `/plan-forms/for?episode=${source.data.episodeId}&kind=assessment` } : null} />}
       <SetTimes memberId={memberId} chosen={chosen} onStart={setReady} />
       <Drawer open={shows} rootClassName="sec-panel" title="What the answers show" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 640} onClose={() => setShows(false)} destroyOnHidden>

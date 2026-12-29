@@ -3,7 +3,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { App, Button, Modal } from 'antd';
 import type { MenuProps } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { count, formatDate } from '../../../lib/format';
@@ -79,9 +79,9 @@ export function useNeeds(memberId: string) {
   };
 }
 
-export function MemberForms({ memberId, called, rows, chosen, places, first, planFill, due: comes }: { memberId: string; /** What the member is called. */ called: string; /** The member's answered and open forms. */ rows: ResponseRow[]; /** The case the lists are narrowed to. */ chosen: string | null; places: Record<string, string>; /** The comprehensive assessment, while something is to do about it. */ first?: ReactNode; /** The health plan's assessment form, which ours can fill. */ planFill?: { name: string; to: string } | null; /** When the started comprehensive assessment is due. */ due?: { id: string; on: string } | null }) {
+export function MemberForms({ memberId, called, rows, chosen, places, first, planFill, due: comes, old, onPutAway }: { memberId: string; /** What the member is called. */ called: string; /** The member's answered and open forms. */ rows: ResponseRow[]; /** The case the lists are narrowed to. */ chosen: string | null; places: Record<string, string>; /** The comprehensive assessment, while something is to do about it. */ first?: ReactNode; /** The health plan's assessment form, which ours can fill. */ planFill?: { name: string; to: string } | null; /** When the started comprehensive assessment is due. */ due?: { id: string; on: string } | null; /** The forms that were put away show in the list. */ old: boolean; /** How many there are, for the menu of the place. */ onPutAway: (n: number) => void }) {
   const { can, meta, personName } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const q = useAssignments(memberId); const phone = useSize() === 'phone';
-  const [link, setLink] = useState<{ made: Made; name: string } | null>(null); const [sending, setSending] = useState<string | null>(null); const [show, setShow] = useState<'all' | 'ours' | string>('all'); const [whole, setWhole] = useState(false); const [old, setOld] = useState(false);
+  const [link, setLink] = useState<{ made: Made; name: string } | null>(null); const [sending, setSending] = useState<string | null>(null); const [show, setShow] = useState<'all' | 'ours' | string>('all'); const [whole, setWhole] = useState(false);
   const assignments = (q.data?.assignments ?? []).filter((a) => inCase(chosen, a)); const today = q.data?.today ?? '9999'; const edits = can('form_response.edit'); const assigns = can('forms.assign'); const byId = new Map(rows.map((r) => [r.id, r as Assessed])); const shown = new Set<string>(); const notPlanned = useNotPlanned(memberId);
   const theirs = useStarted(memberId, shortDay); const begun = theirs.forms.filter((f) => inCase(chosen, { episode_id: f.episodeId }));
   // How far a plan's form is: the same question that says how a draft of it stands.
@@ -172,6 +172,7 @@ export function MemberForms({ memberId, called, rows, chosen, places, first, pla
     ...begun.map(planLine),
   ].sort((x, y) => ORDER[x.group] - ORDER[y.group] || (x.group === 'done' || x.group === 'gone' ? y.on.localeCompare(x.on) : x.on.localeCompare(y.on)));
   const todo = lines.filter((l) => !['done', 'gone'].includes(l.group)); const done = lines.filter((l) => l.group === 'done'); const gone = lines.filter((l) => l.group === 'gone');
+  useEffect(() => onPutAway(gone.length), [gone.length, onPutAway]);
   const plan = done.find((l) => l.plan)?.plan; const theirsCount = done.filter((l) => l.plan).length;
   const picked = [...done.filter((l) => show === 'all' || (show === 'ours' ? !l.plan : Boolean(l.plan))), ...(old ? gone : [])]; const list = whole ? picked : picked.slice(0, 12);
   // Only what moves a form on is solid; a reminder stays quiet.
@@ -193,7 +194,7 @@ export function MemberForms({ memberId, called, rows, chosen, places, first, pla
         </li>)}</ul>}
         {first}
       </Panel>}
-      {(done.length > 0 || gone.length > 0) && <Panel title="Completed" className="as-done" extra={theirsCount > 0 && <div className="as-tabs" role="group" aria-label="Show">{[['all', `All ${done.length}`], ['ours', `Ours ${done.length - theirsCount}`], ['plan', `${plan} ${theirsCount}`]].map(([key, label]) => <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key!)}>{label}</button>)}</div>}>
+      {(done.length > 0 || (old && gone.length > 0)) && <Panel title="Completed" className="as-done" extra={theirsCount > 0 && <div className="as-tabs" role="group" aria-label="Show">{[['all', `All ${done.length}`], ['ours', `Ours ${done.length - theirsCount}`], ['plan', `${plan} ${theirsCount}`]].map(([key, label]) => <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key!)}>{label}</button>)}</div>}>
         {!phone && list.length > 0 && <div className="as-cols" aria-hidden="true"><span>Assessment</span><span>Result</span><span>Completed</span><span>By</span><span /></div>}
         <ul className="as-table" aria-label="Completed">{list.map((l) => <li key={l.key} className={l.group === 'gone' ? 'is-gone' : undefined}>
           {sign(l)}
@@ -202,7 +203,6 @@ export function MemberForms({ memberId, called, rows, chosen, places, first, pla
             : <>{words(l, <b>{l.title}</b>)}<span className="as-result"><span>{l.result}</span>{l.warn && <em className="as-warn">{l.warn}</em>}{l.more && <small>{l.more}</small>}</span><span>{l.date ? formatDate(l.date.slice(0, 10)) : ''}</span><span className="as-by">{l.by}</span>{dots(l)}</>}
         </li>)}</ul>
         {picked.length > list.length && <button type="button" className="as-all" onClick={() => setWhole(true)}>Show all {picked.length}</button>}
-        {gone.length > 0 && <button type="button" className="as-all" onClick={() => setOld(!old)}>{old ? 'Hide put away' : `Put away (${gone.length})`}</button>}
       </Panel>}
       <Modal title={`Remind ${called} about ${link?.name ?? 'the form'}`} open={Boolean(link)} onCancel={() => setLink(null)} footer={<><Button onClick={() => setLink(null)}>Close</Button><Link to={`${memberAddress(memberId, 'notes')}&add=message`}><Button type="primary">Write a message</Button></Link></>} destroyOnHidden>{link && <><p>Copy this new link, then paste it into a message. The last link stops working.</p><LinkBox made={link.made} /></>}</Modal>
       {sending && <SendDialog responseId={sending} onClose={() => { setSending(null); refresh(); }} />}

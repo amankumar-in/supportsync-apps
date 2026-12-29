@@ -14,6 +14,7 @@ import { Notice } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { NewChargeDrawer } from './ChargeForm';
+import { plainReason } from './plain-reasons';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { paths } from './shared';
 import type { ClaimDetail } from './types';
@@ -88,7 +89,8 @@ export function AddChargePanel({ memberId, onClose }: { memberId: string; onClos
 export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClose: () => void }) {
   const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const phone = useSize() === 'phone'; const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ number: string; reason: string }>();
   const q = useBilling<ClaimDetail>(['claim', claimId], `/claims/${claimId}`); const d = q.data;
-  const work = d?.workItems.find((w) => w.status !== 'closed') ?? d?.workItems[0]; const reason = (work?.payer_reason_text ?? d?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '').replace(/\.$/, '');
+  const work = d?.workItems.find((w) => w.status !== 'closed') ?? d?.workItems[0]; const official = (work?.payer_reason_text ?? d?.rejection[0]?.text ?? '').replace(/^[A-Z]{2}-?\w+\s+/, '').replace(/\.$/, '');
+  const reason = plainReason(work?.payer_reason_codes) ?? official; const [wording, setWording] = useState(false);
   const claim = d?.claim as (ClaimDetail['claim'] & { authorization_number?: string | null; payer_claim_number?: string | null }) | undefined;
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v || !claim) return;
@@ -101,16 +103,17 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
       void message.success('Corrected claim made. Check it and send it.'); refresh(); onClose(); navigate(paths.claim(made.newClaimId));
     } catch (e) { void message.error(said(e)); setBusy(false); }
   };
-  const line = d?.lines[0];
+  const units = (d?.lines ?? []).reduce((n, l) => n + Number(l.units), 0);
   return (
     <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={onClose} title="Correct claim" footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={!d} loading={busy} onClick={() => void save()}>Make corrected claim</Button></div>}>
       {!d || !claim ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
-        {(reason || work) && <Notice of={[{ tone: 'warn', title: reason || 'The plan did not pay', why: [work?.received_on && `Answer of ${formatDate(work.received_on)}.`, work?.deadline && `Correct it until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || undefined }]} />}
+        {(reason || work) && <Notice of={[{ tone: 'warn', title: reason || 'The plan did not pay', why: [work?.received_on && `Answer of ${formatDate(work.received_on)}.`, work?.deadline && `Correct it until ${formatDate(work.deadline)}.`, wording && `The plan’s words: ${[work?.payer_reason_codes, official].filter(Boolean).join(' ')}.`].filter(Boolean).join(' ') || undefined,
+          action: official && official !== reason ? <Button size="small" aria-expanded={wording} onClick={() => setWording(!wording)}>Plan’s wording</Button> : undefined }]} />}
         <Form form={form} layout="vertical" requiredMark={false} initialValues={{ number: claim.authorization_number ?? '', reason: reason ? `Plan’s answer: ${reason}` : '' }} onFinish={() => void save()}>
           <Form.Item name="number" label="Authorization number"><Input autoComplete="off" spellCheck={false} /></Form.Item>
           <Form.Item name="reason" label="Why it is corrected" rules={[{ required: true, whitespace: true, message: 'Why it is corrected is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>
         </Form>
-        <p className="ch-total"><b>{formatDate(claim.service_from)}{line ? `, ${Number(line.units)} ${Number(line.units) === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>
+        <p className="ch-total"><b>{formatDate(claim.service_from)}{units ? `, ${units} ${units === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>
       </>}
     </Drawer>
   );

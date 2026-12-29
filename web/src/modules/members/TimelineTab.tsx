@@ -16,7 +16,7 @@ import { Icon, type IconName } from '../../ui/Icon';
 import { Nothing } from '../../ui/Page';
 import '../../styles/member-papers.css';
 
-export interface Entry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null; source?: string | null }
+export interface Entry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null; source?: string | null; told?: string | null }
 
 const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'intake', label: 'Referrals and eligibility', objects: ['referral', 'eligibility_check', 'coverage'] },
@@ -87,19 +87,26 @@ export function TimelineTab({ member }: { member: RecordRow }) {
   );
 }
 
-/** What matters, in plain words: the case, the plan, papers and stays, not each visit, note and small change between. The whole story is "Everything". */
-export const TOLD = 'referral,episode,form_response,care_plan,authorization,document,consent,coverage,transition_event,referral_out';
-const BEGAN: Record<string, string> = { referral: 'Referral received', episode: 'Case opened', care_plan: 'Care plan started', coverage: 'Coverage added', authorization: 'Authorization added' };
-const AFTER: Record<string, string> = { document: ' added', consent: ' recorded' };
 /** A record's name without its number and a file's without its ending. */
 const own = (e: Entry) => (e.recordLabel ?? '').replace(/\.(pdf|docx?|jpe?g|png|txt|json|xml|heic|tiff?)$/i, '').replace(/\s*\b[A-Z]{1,4}-\d{3,}\b\s*,?/g, '').replace(/\s*\d{4}-\d{2}-\d{2}\b/, '').trim();
-export function plain(e: Entry): string | null {
-  // A form that was only started, and the copy that the product files of a finished record, are not news.
-  if (e.action === 'create' && (e.object === 'form_response' || (e.object === 'document' && /automation/i.test(e.userName ?? '')))) return null;
+/** A line of "Important": the turn of the story in plain words. `from` is who sent the incoming referral. */
+export function turn(e: Entry, from?: string): string | null {
   const name = own(e) || e.objectLabel;
-  if (e.action === 'create') return BEGAN[e.object] ?? `${name}${AFTER[e.object] ?? ' added'}`;
-  const moved = /(?:Status|Stage|Result): (?:.+? to )?([^,.]+)/.exec(e.summary ?? '')?.[1]?.trim(); if (!moved) return null;
-  return `${e.object === 'episode' ? 'Case' : ['referral', 'note', 'care_plan', 'authorization', 'coverage'].includes(e.object) ? e.objectLabel : name}: ${moved.toLowerCase()}`;
+  switch (e.told) {
+    case 'referred': return from ? `Referred by ${from}` : 'Referral received';
+    case 'accepted': return e.object === 'referral' ? 'Referral accepted' : `${name}: referral accepted`;
+    case 'helped': return `${name}: helped`;
+    case 'enrolled': return 'Enrolled';
+    case 'closed': return 'Case closed';
+    case 'signed': return e.object === 'form_response' ? `${name} signed` : 'Assessment signed';
+    case 'approved': return 'Care plan approved';
+    case 'sent': return 'Care plan sent';
+    case 'authorized': return 'Authorization approved';
+    case 'admitted': return own(e) ? `Admitted to ${own(e)}` : 'Admitted to hospital';
+    case 'emergency': return own(e) ? `Emergency visit at ${own(e)}` : 'Emergency visit';
+    case 'home': return own(e) ? `Home from ${own(e)}` : 'Home from hospital';
+    default: return null;
+  }
 }
 /** A line of "Everything": what it is, and what it is called where that says more. */
 export function said(e: Entry): string {

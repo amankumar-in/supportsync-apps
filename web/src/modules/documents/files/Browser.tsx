@@ -104,7 +104,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const [toSign, setToSign] = useState<DocumentRow | null>(null);
   const [filters, setFilters] = useState<Filters>({});
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<Sort>({ key: scope.view === 'folder' && !scope.record ? 'name' : 'updated_at', dir: scope.view === 'folder' && !scope.record ? 'asc' : 'desc' });
+  const [sort, setSort] = useState<Sort>({ key: drawn ? 'day' : scope.view === 'folder' && !scope.record ? 'name' : 'updated_at', dir: scope.view === 'folder' && !scope.record ? 'asc' : 'desc' });
   const [layout, setLayout] = useState<'list' | 'grid'>(() => (localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(compact ? 20 : 50);

@@ -140,7 +140,7 @@ function Visits({ member, episode }: { member?: RecordRow; episode?: RecordRow }
         <p className="vm-where">{[place(next), staff(next) && `With ${staff(next)}`].filter(Boolean).join('. ')}{next.status !== 'scheduled' && !GOING.includes(next.status) ? `. ${statusWord(next)}` : ''}</p>
         <div className="vm-do">{step ? <Button type="primary" onClick={step.onClick}>{n.say(step)}</Button> : move && <Button onClick={move.onClick}>{n.say(move)}</Button>}{directions && <a className="vm-round" href={directions} target="_blank" rel="noopener noreferrer" aria-label="Directions"><Icon name="place" size={20} /></a>}<Dots items={otherActs} say={n.say} label={kind(next)} round /></div>
       </>}
-      {(due.length > 0 || know.length > 0 || (!phone && directions)) && <div className={due.length ? 'vm-two' : 'vm-two is-one'}>
+      {(due.length > 0 || know.length > 0 || (!phone && directions)) && <div className={due.length && (know.length || (!phone && directions)) ? 'vm-two' : 'vm-two is-one'}>
         {due.length > 0 && <div>
           <h4>To do there</h4>
           <ul className="vm-todo">{due.slice(0, 4).map((t) => (

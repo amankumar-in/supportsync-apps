@@ -83,7 +83,7 @@ registerMovedTabs('member', {
 });
 // The places of a person (lib/member-places.ts has their names and what else belongs to each; docs/design-rules.md, "A person"): eighteen, always in view at the left with a word on how each stands,
 // so nobody has to guess which of eight tabs holds a thing. A part named in `show` stands on its place; the others are rows at its end.
-const place = (key: MemberPlace, icon: IconName, tabs: string[], show: NonNullable<RecordGroup['show']>, labels: Record<string, string> = {}, section?: string): RecordGroup => ({ key, label: MEMBER_PLACES[key], icon, tabs, show, labels, section });
+const place = (key: MemberPlace, icon: IconName, tabs: string[], show: NonNullable<RecordGroup['show']>, labels: Record<string, string> = {}, section?: string, /* The first part holds the links to the others in its menu. */ leads?: boolean): RecordGroup => ({ key, label: MEMBER_PLACES[key], icon, tabs, show, labels, section, leads });
 const CARE = 'Care'; const HEALTH = 'Health'; const MONEY = 'Coverage'; const PAPERS = 'Person';
 registerRecordLayout('member', [
   place('overview', 'home', ['case'], { case: 'bare' }),
@@ -97,7 +97,7 @@ registerRecordLayout('member', [
   { ...place('medicines', 'pill', ['med-record'], { 'med-record': 'bare' }, {}, HEALTH), under: 'health' },
   place('orders', 'flask', ['orders'], { orders: 'bare' }, {}, HEALTH),
   place('coverage', 'shield', ['eligibility'], { eligibility: 'bare' }, {}, MONEY),
-  place('authorization', 'seal', ['case-authorization', 'case-forms', 'rel-authorization-member_id'], { 'case-authorization': 'bare', 'case-forms': 'bare' }, { 'rel-authorization-member_id': 'Full list with filters', 'case-forms': 'Forms of the health plan' }, MONEY),
+  place('authorization', 'seal', ['case-authorization', 'case-forms', 'rel-authorization-member_id'], { 'case-authorization': 'bare', 'case-forms': 'bare' }, { 'rel-authorization-member_id': 'Full list with filters', 'case-forms': 'Forms of the health plan' }, MONEY, true),
   place('charges', 'billing', ['billing'], { billing: 'bare' }, {}, MONEY),
   place('documents', 'documents', ['chart-consents', 'rel-document-member_id', 'prior-records'], { 'chart-consents': 'bare', 'rel-document-member_id': 'card' }, { 'rel-document-member_id': 'Files' }, PAPERS),
   // These two say what counts first and lead to the rest themselves.

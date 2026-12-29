@@ -48,7 +48,7 @@ function ReachPanel({ member, name, onClose, onAll }: { member: RecordRow; name:
     <Drawer open rootClassName="sec-panel dp-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} title={`Reaching ${name}`} onClose={onClose}
       footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save</Button></div>}>
       <Form form={form} layout="vertical" component="div" initialValues={start} requiredMark={false}>
-        {rows.map((r) => <div key={r[0]![0]} className={`dp-fields is-${r.length}`}>{r.map(([k, words]) => (
+        {rows.map((r) => <div key={r[0]![0]} className={`dp-fields is-${r[0]![0] === 'street' && r.length === 2 ? 'home' : r.length}`}>{r.map(([k, words]) => (
           <Form.Item key={k} name={k} label={words}>{k === 'ok_voicemail' || k === 'ok_text' ? <Radio.Group className="sec-pick" optionType="button" options={[{ value: true, label: 'OK' }, { value: false, label: 'No' }]} /> : <FieldInput field={field('member', k)!} />}</Form.Item>
         ))}</div>)}
       </Form>

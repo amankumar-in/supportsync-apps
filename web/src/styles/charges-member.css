@@ -36,6 +36,7 @@
 .ch-list li > a:hover { background: var(--ss-hover); }
 .ch-list time, .ch-list .ch-units, .ch-list .ch-state, .ch-list small { color: var(--ant-color-text-secondary); }
 .ch-what { display: grid; min-width: 0; }
+.ch-what :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-what b { font-weight: var(--ss-weight-strong); }
 .ch-list .ch-state.is-paid { color: var(--ss-good); font-weight: var(--ss-weight-medium); }
 .ch-list .ch-state:is(.is-not_paid, .is-held) { color: var(--ss-warn); font-weight: var(--ss-weight-medium); }
@@ -73,6 +74,6 @@
   .ch-list time { grid-area: 2 / 1; }
   .ch-list time::after { content: ','; }
   .ch-list .ch-units { grid-area: 2 / 2; }
-  .ch-list .ch-state { grid-area: 2 / 3; text-align: end; }
+  .ch-list .ch-state { grid-area: 2 / 3; overflow: hidden; max-width: var(--ss-w-130); text-align: end; text-overflow: ellipsis; white-space: nowrap; }
   .ch-list li .ss-icon { display: none; }
 }

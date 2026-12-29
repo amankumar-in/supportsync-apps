@@ -8,7 +8,7 @@ import { displayValue, isEmpty, isHidden, isInput, isSignature, otherKey, tr, ty
 import { useNeeds } from './MemberForms';
 import '../../../styles/assessments-member.css';
 
-interface Line { key: string; label: string; value: string; look?: boolean }
+interface Line { key: string; label: string; value: string; look?: boolean; /** The question whether there is a need, answered no. */ none?: boolean }
 interface Topic { key: string; title: string; lines: Line[]; open: Array<{ key: string; label: string; why: string }> }
 const lines = (value: unknown): string[] => (typeof value === 'string' && !isHidden(value) ? value.split(/\n+/).map((x) => x.trim()).filter(Boolean) : isHidden(value) ? ['Restricted'] : []);
 
@@ -20,11 +20,17 @@ export function SignedAssessment({ memberId, responseId, def, evaluation, lang, 
     const shown = section.fields.filter((f) => isInput(f) && !isSignature(f) && !f.wordingPending && evaluation.visible[f.key] !== false);
     return {
       key: `${page.key}.${section.key}`, title: tr(section.title ?? page.title, lang) || tr(page.title, lang),
-      lines: shown.filter((f) => !isEmpty(v[f.key])).map((f) => ({ key: f.key, label: tr(evaluation.wording?.[f.key]?.label ?? f.label, lang), value: said(f), look: /_need$/.test(f.key) && String(v[f.key]).toLowerCase() === 'yes' })),
+      lines: shown.filter((f) => !isEmpty(v[f.key])).map((f) => ({ key: f.key, label: tr(evaluation.wording?.[f.key]?.label ?? f.label, lang), value: said(f), look: /_need$/.test(f.key) && String(v[f.key]).toLowerCase() === 'yes', none: /_need$/.test(f.key) && !isHidden(v[f.key]) && String(v[f.key]).toLowerCase() === 'no' })),
       open: shown.filter((f) => isEmpty(v[f.key])).map((f) => ({ key: f.key, label: tr(evaluation.wording?.[f.key]?.label ?? f.label, lang), why: unansweredWords(why.get(f.key)) })),
     };
   })).filter((t) => t.lines.length || t.open.length);
   const words = find.trim().toLowerCase(); const found = words ? topics.map((t) => ({ ...t, lines: t.lines.filter((l) => `${t.title} ${l.label} ${l.value}`.toLowerCase().includes(words)), open: t.open.filter((l) => `${t.title} ${l.label}`.toLowerCase().includes(words)) })).filter((t) => t.lines.length || t.open.length) : topics;
+
+  // A topic that says no more than "no need" stands with the others of its kind in one line; what was not answered in them stays to open.
+  const quiet = found.filter((t) => t.lines.length === 1 && t.lines[0]!.none); const told = found.filter((t) => !quiet.includes(t)); const left = quiet.filter((t) => t.open.length); const unsaid = left.reduce((n, t) => n + t.open.length, 0);
+  const none = quiet.length > 0 && <div className="as-none"><p>No need found in: {quiet.map((t) => t.title).join(', ')}</p>
+    {unsaid > 0 && <details className="as-open"><summary>{unsaid} not answered<Icon name="down" size={12} /></summary>{left.map((t) => <section key={t.key}><h4>{t.title}</h4><dl>{t.open.map((l) => <div key={l.key}><dt>{l.label}</dt><dd>{l.why}</dd></div>)}</dl></section>)}</details>}
+  </div>;
 
   const block = (title: string, children: ReactNode) => <section><h3>{title}</h3><ul>{children}</ul></section>;
   const need = needs.length > 0 && block('Needs', needs.map((n) => <li key={n.domain} className="as-need"><span>{n.area.charAt(0).toUpperCase() + n.area.slice(1)}</span>{n.planned !== null && <small className={n.planned ? undefined : 'is-out'}>{n.planned ? 'In the care plan' : 'Not in the care plan'}</small>}</li>));
@@ -41,8 +47,9 @@ export function SignedAssessment({ memberId, responseId, def, evaluation, lang, 
       </Panel>}
       <Panel title="Answers" className="as-answers" extra={!phone && <label className="as-search"><Icon name="search" size={16} /><input type="search" placeholder="Search answers" aria-label="Search answers" value={find} onChange={(e) => setFind(e.target.value)} /></label>}>
         {!found.length && <p className="l-quiet">No answer has these words.</p>}
-        {phone ? found.map((t) => <details key={t.key} className="as-topic"><summary><span><b>{t.title}</b><small>{t.lines.slice(0, 2).map((l) => l.value).join(', ') || 'Not answered'}</small></span><Icon name="down" size={16} /></summary>{answers(t)}{open(t)}</details>)
-          : <div className="as-topics">{found.map((t) => <section key={t.key} className="as-topic"><header><h3>{t.title}</h3>{open(t)}</header>{answers(t)}</section>)}</div>}
+        {phone ? told.map((t) => <details key={t.key} className="as-topic"><summary><span><b>{t.title}</b><small>{t.lines.slice(0, 2).map((l) => l.value).join(', ') || 'Not answered'}</small></span><Icon name="down" size={16} /></summary>{answers(t)}{open(t)}</details>)
+          : <div className="as-topics">{told.map((t) => <section key={t.key} className="as-topic"><header><h3>{t.title}</h3>{open(t)}</header>{answers(t)}</section>)}</div>}
+        {none}
       </Panel>
     </>
   );

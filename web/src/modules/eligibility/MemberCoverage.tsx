@@ -81,11 +81,12 @@ function useCoverageCheck(memberId: string, memberName: string) {
 /** What stands in the way of a member's coverage, for the member's one notice on the first place: a change to decide, coverage that is not active, not checked, or missing. */
 export function useCoverageSituations(member: RecordRow): { of: Array<Situation | false>; window: ReactNode } {
   const { can } = useMeta(); const history = useMemberHistory(member.id); const runner = useCoverageCheck(member.id, String(member._name ?? '')); if (!history.data || !runner.today) return { of: [], window: null };
-  const { current, notActive, stale } = standing(member, history.data, runner.today); const all = history.data.coverage; const place = memberAddress(member.id, 'coverage');
+  const { current, notActive, stale: old, unsure } = standing(member, history.data, runner.today); const all = history.data.coverage; const stale = old.filter((c) => !unsure.some((x) => x.c.id === c.id)); const place = memberAddress(member.id, 'coverage');
   const check = (c: CoverageRow, label: string) => (can('eligibility.run') ? <Button size="small" loading={runner.busyId === c.id} onClick={() => void runner.check(c)}>{label}</Button> : undefined);
   const of: Array<Situation | false> = [
     ...history.data.changes.map((c): Situation => ({ tone: c.urgent ? 'bad' : 'warn', title: 'Coverage change to decide', why: String(c.summary ?? '').split('\n')[0], action: <Link to={`/eligibility/changes/${c.id}`}><Button size="small">Decide</Button></Link> })),
     ...notActive.map((c): Situation => ({ tone: 'bad', title: `${coverageName(c)}: ${String(c.last_verified_result).toLowerCase()} at the last check`, why: `Checked ${formatDate(c.last_verified_on)}. Claims may be denied.`, action: check(c, 'Check again') })),
+    ...unsure.map(({ c, k }): Situation => ({ tone: 'warn', title: `${coverageName(c)} did not confirm the coverage`, why: `Checked ${formatDate(tried(k))}.`, action: check(c, 'Check again') })),
     stale.length > 0 && { tone: 'warn', title: 'Eligibility check due', why: `${stale.map((c) => `${coverageName(c)}, ${c.last_verified_on ? `last checked ${formatDate(c.last_verified_on)}` : 'never checked'}`).join('; ')}.`, action: can('eligibility.run') ? <Button size="small" loading={runner.busyId !== null} onClick={() => void runner.checkAll(stale)}>{stale.every((c) => runner.payerOf(c)?.manual) ? 'Record manual check' : 'Check eligibility'}</Button> : undefined },
     ...current.filter((c) => qmb(c, runner.today)).map((): Situation => ({ tone: 'info', title: 'Qualified Medicare Beneficiary: do not bill the member for Medicare cost sharing' })),
     ...history.data.warnings.map((w): Situation => ({ tone: 'warn', title: w.message, action: w.key.startsWith('msp:') && can('coverage.edit') ? <Link to={`${place}&msp=${w.key.slice(4)}`}><Button size="small">Answer</Button></Link> : undefined })),
@@ -99,9 +100,16 @@ const qmb = (c: CoverageRow, today: string) => Boolean(c.qmb_from && (!c.qmb_to 
 function standing(member: RecordRow, h: MemberHistory, today: string) {
   const current = h.coverage.filter((c) => coverageIsCurrent(c, today)).sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9)); const deciding = new Set(h.changes.map((c) => String(c.coverage_id)));
   const notActive = current.filter((c) => !deciding.has(c.id) && c.last_verified_result && !resultIsActive(c.last_verified_result)); /* Nothing is left to verify once the member has died. */ const stale = member.status === 'deceased' ? [] : current.filter((c) => !notActive.includes(c) && h.unverified.includes(c.id));
-  return { current, notActive, stale };
+  // The last try after the last answer brought none: the old answer no longer speaks alone (as the eligibility mark and the menu of the member say it).
+  const unsure = current.filter((c) => !deciding.has(c.id) && !notActive.includes(c)).flatMap((c) => {
+    const k = h.checks.find((x) => !x.replaced_by_id && (x.coverage_id ? x.coverage_id === c.id : x.payer_id === c.payer_id));
+    return k && UNSURE.includes(k.status) && (!c.last_verified_on || tried(k) >= c.last_verified_on.slice(0, 10)) ? [{ c, k }] : [];
+  });
+  return { current, notActive, stale, unsure };
 }
 const UNSURE: CheckStatus[] = ['not_found', 'rejected', 'payer_unavailable', 'error', 'unknown'];
+/** The day a check was run. */
+const tried = (k: MemberHistory['checks'][number]) => String(k.run_at ?? k.created_at).slice(0, 10);
 
 export function MemberCoverageTab({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const memberName = String(member._name ?? ''); const called = String(member.preferred_name || member.first_name || 'the member');
@@ -119,7 +127,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   if (history.isLoading || runner.loading) return <Panel><Skeleton active paragraph={{ rows: 6 }} /></Panel>;
   if (history.error || !history.data) return <Panel><Nothing title="Coverage could not be loaded" action={<Button onClick={() => void history.refetch()}>Try again</Button>}>{errorText(history.error, '')}</Nothing></Panel>;
 
-  const h = history.data; const all = h.coverage; const { current, notActive, stale } = standing(member, h, runner.today); const past = all.filter((c) => !current.includes(c)); const mayScan = mayAdd || mayEdit;
+  const h = history.data; const all = h.coverage; const { current, notActive, stale, unsure: unsureAll } = standing(member, h, runner.today); const past = all.filter((c) => !current.includes(c)); const mayScan = mayAdd || mayEdit;
   const manual = (c: CoverageRow | undefined) => Boolean(runner.payerOf(c)?.manual); const busy = runner.busyId !== null; const checkNow = current.length > 0 && current.every(manual) ? 'Record a check' : 'Check now';
   const provable = (c: CoverageRow) => h.checks.some((k) => k.payer_id === c.payer_id && k.status === 'active' && !k.replaced_by_id);
   const actions = (c: CoverageRow) => { const inUse = (c.status ?? 'active') === 'active'; const live = current.includes(c); return [
@@ -133,25 +141,28 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   // The one thing to do now, the heaviest first. What else is known stands in one notice under it.
   const card = (waiting.data?.scans ?? []).find((x) => x.kind === 'insurance'); const change = h.changes[0]; const bad = notActive[0];
   // The last try did not get an answer about the coverage: that says nothing about whether it is active.
-  const unsure = stale.map((c) => ({ c, k: h.checks.find((k) => !k.replaced_by_id && (k.coverage_id ? k.coverage_id === c.id : k.payer_id === c.payer_id)) })).find((x) => x.k && UNSURE.includes(x.k.status));
+  const unsure = unsureAll[0]; const medicare = current.find((c) => c.payer_type?.startsWith('medicare'));
+  // What was never or not lately checked and is not already said by the band or its own line, by name.
+  const due = stale.filter((c) => !unsureAll.some((x) => x.c.id === c.id)); const named = due.length < current.length ? due.map(coverageName).join(' and ') : 'Coverage';
   const doCheck = (list: CoverageRow[], label: string) => canRun && <Button type="primary" loading={busy} onClick={() => void runner.checkAll(list)}>{label}</Button>;
   const lead: ReactNode = change ? <Band mark={<Icon name="warning" size={24} />} title="A coverage change waits for a decision" actions={<Link to={`/eligibility/changes/${change.id}`}><Button type="primary">Decide</Button></Link>}>{String(change.summary ?? '').split('\n')[0]}</Band>
     : bad ? <Band mark={<Icon name="warning" size={24} />} title={`${coverageName(bad)} says the coverage is not active`} actions={doCheck([bad], 'Check again')}>Checked {formatDate(bad.last_verified_on)}. Claims can be denied. Ask {called} about new coverage, or check again.</Band>
       : !all.length ? <Panel><Nothing sign="shield" title="No coverage on file" action={mayAdd && <div className="mb-acts">{mayScan && <Button onClick={scan}>Scan card</Button>}<Button type="primary" onClick={add}>Add coverage</Button></div>}>Add who pays for the care of {called}. Without coverage nothing can be billed.</Nothing></Panel>
       : !current.length ? <Band title="No coverage is active today" actions={mayAdd && <>{mayScan && <Button onClick={scan}>Scan card</Button>}<Button type="primary" onClick={add}>Add coverage</Button></>}>{`What ended stands below. Ask ${called} about new coverage.`}</Band>
         : card ? <Band mark={<Icon name="camera" size={24} />} title={card.source === 'member_app' ? `${called} sent an insurance card` : 'An insurance card photo is not finished'} actions={mayScan && <Button type="primary" onClick={() => setAt('card', card.id)}>Review card</Button>}>Taken {formatDate(card.taken_at)}. Compare what was read with the picture, then save it.</Band>
-          : unsure ? <Band mark={<Icon name="warning" size={24} />} title={unsure.k!.status === 'not_found' ? `${coverageName(unsure.c)} could not find ${called}` : `${coverageName(unsure.c)} did not confirm the coverage`} actions={<>{mayEdit && ['not_found', 'rejected'].includes(unsure.k!.status) && <Button onClick={() => setEditId(unsure.c.id)}>Correct the details</Button>}{doCheck([unsure.c], 'Check again')}</>}>{unsure.k!.reject_fix || (unsure.k!.status === 'not_found' ? 'Compare the member ID, name and date of birth with the card.' : 'Whether it is active is not known yet.')} <button type="button" className="mm-plain" onClick={() => runner.open(unsure.k!.id)}>Read the answer</button></Band>
+          : unsure ? <Band mark={<Icon name="warning" size={24} />} title={unsure.k.status === 'not_found' ? `${coverageName(unsure.c)} could not find ${called}` : `${coverageName(unsure.c)} did not confirm the coverage`} actions={<>{/* A phone has room for two: there the line of that day in the checks below opens the answer. */}{!phone && <Button type="text" onClick={() => runner.open(unsure.k.id)}>Read the answer</Button>}{mayEdit && ['not_found', 'rejected'].includes(unsure.k.status) && <Button onClick={() => setEditId(unsure.c.id)}>Correct the details</Button>}{doCheck([unsure.c], 'Check again')}</>}>Checked {formatDate(tried(unsure.k))}. {unsure.k.reject_fix || (unsure.k.status === 'not_found' ? 'Compare the member ID, name and date of birth with the card.' : 'Whether it is active is not known yet.')}</Band>
             : null;
   const also: Array<Situation | false> = [
     ...h.changes.slice(1).map((c): Situation => ({ tone: 'warn', title: 'One more coverage change to decide', why: String(c.summary ?? '').split('\n')[0], action: <Link to={`/eligibility/changes/${c.id}`}><Button size="small">Decide</Button></Link> })),
     ...notActive.filter((c) => change || c !== bad).map((c): Situation => ({ tone: 'bad', title: `${coverageName(c)}: not active at the check of ${formatDate(c.last_verified_on)}`, action: canRun && <Button size="small" loading={runner.busyId === c.id} onClick={() => void runner.check(c)}>Check again</Button> })),
-    !lead && stale.length > 0 && { tone: 'warn', title: stale.some((c) => c.last_verified_on) ? 'Coverage needs a new check' : 'Coverage was never checked' },
+    ...unsureAll.filter((x) => x !== unsure || change || bad || card).map(({ c, k }): Situation => ({ tone: 'warn', title: `${coverageName(c)} did not confirm the coverage at the check of ${formatDate(tried(k))}` })),
+    due.length > 0 && { tone: 'warn', title: due.some((c) => c.last_verified_on) ? `${named} needs a new check` : `${named} was never checked` },
     ...current.filter((c) => qmb(c, runner.today)).map((): Situation => ({ tone: 'info', title: `Do not bill ${called} for Medicare cost sharing`, why: 'Qualified Medicare Beneficiary: Medi-Cal pays it.' })),
-    ...h.warnings.map((w): Situation => ({ tone: 'warn', title: w.message, action: w.key.startsWith('msp:') && mayEdit ? <Button size="small" onClick={() => { const c = all.find((x) => x.id === w.key.slice(4)); if (c) setDialog({ kind: 'msp', coverage: c }); }}>Answer</Button> : undefined })),
+    // The questions about who pays before Medicare have their own card here, with its button.
+    ...h.warnings.filter((w) => w.key !== `msp:${medicare?.id}`).map((w): Situation => ({ tone: 'warn', title: w.message, action: w.key.startsWith('msp:') && mayEdit ? <Button size="small" onClick={() => { const c = all.find((x) => x.id === w.key.slice(4)); if (c) setDialog({ kind: 'msp', coverage: c }); }}>Answer</Button> : undefined })),
   ];
-  const last = current.map((c) => c.last_verified_on).filter(Boolean).sort().pop();
+  const last = [...current.map((c) => c.last_verified_on?.slice(0, 10)), ...unsureAll.map((x) => tried(x.k))].filter((x): x is string => Boolean(x)).sort().pop();
   const opened = openId ? all.find((c) => c.id === openId) : undefined;
-  const medicare = current.find((c) => c.payer_type?.startsWith('medicare'));
   const photos = (cards.data?.cards ?? []).filter((x) => all.some((c) => c.id === x.coverage_id));
   const aside = Boolean(medicare) || past.length > 0 || photos.length > 0;
   const row = (c: CoverageRow): RowItem => ({ key: c.id, title: coverageName(c), onClick: () => setOpenId(c.id),
@@ -173,7 +184,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
       <Notice of={also} />
       <div className={aside ? 'cv' : 'cv is-one'}>
         <div className="cv-col">
-          {current.length > 0 && <div className="cv-plans">{current.map((c) => <PlanCard key={c.id} c={c} onOpen={() => setOpenId(c.id)} />)}</div>}
+          {current.length > 0 && <div className="cv-plans">{current.map((c) => <PlanCard key={c.id} c={c} unsure={unsureAll.some((x) => x.c.id === c.id)} onOpen={() => setOpenId(c.id)} />)}</div>}
           {h.checks.length > 0 && <Checks h={h} today={runner.today} onOpen={runner.open} />}
         </div>
         {aside && <div className="cv-col">
@@ -207,14 +218,14 @@ const planKind = (c: CoverageRow) => {
   return c.plan_name ?? (parts.length ? `Part${parts.length > 1 ? 's' : ''} ${parts.join(' and ')}` : null);
 };
 /** One plan, as its card: whether it is active, the number on it, since when and who pays when. A press opens every detail. */
-function PlanCard({ c, onOpen }: { c: CoverageRow; onOpen: () => void }) {
-  const { message } = App.useApp(); const said = c.last_verified_result; const on = said ? resultIsActive(said) : null; const kind = planKind(c);
+function PlanCard({ c, unsure, onOpen }: { c: CoverageRow; unsure: boolean; onOpen: () => void }) {
+  const { message } = App.useApp(); const said = c.last_verified_result; const on = !unsure && said ? resultIsActive(said) : null; const kind = planKind(c);
   const copy = () => { void navigator.clipboard.writeText(c.member_number_text!).then(() => message.success('Member ID copied'), () => message.error('Could not copy.')); };
   return (
     <article className={c.payer_type?.startsWith('medi_cal') ? 'cv-plan is-medi-cal' : 'cv-plan'}>
       <header>
         <div><h2><button type="button" onClick={onOpen}>{coverageName(c)}</button></h2>{kind && <p>{kind}</p>}</div>
-        <span className={on === true ? 'cv-state is-on' : on === false ? 'cv-state is-off' : 'cv-state'}>{on === true && <Icon name="check" size={16} />}{on === null ? 'Not checked' : on ? 'Active' : 'Not active'}</span>
+        <span className={on === true ? 'cv-state is-on' : on === false ? 'cv-state is-off' : 'cv-state'}>{on === true && <Icon name="check" size={16} />}{unsure ? 'Not confirmed' : on === null ? 'Not checked' : on ? 'Active' : 'Not active'}</span>
       </header>
       {c.member_number_text && <div className="cv-number"><small>Member ID</small><span><b>{c.member_number_text}</b><Button type="text" shape="circle" icon={<Icon name="copy" />} aria-label="Copy the member ID" onClick={copy} /></span></div>}
       <footer><span>{c.effective_date ? `Since ${formatDate(c.effective_date)}` : ''}</span><span>{paysWords(c.rank)}</span></footer>

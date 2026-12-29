@@ -13,7 +13,7 @@ import { memberAddress } from '../../lib/member-places';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
-import { PlaceActions } from '../../platform/Places';
+import { PlaceActions, useParts } from '../../platform/Places';
 import { RecordForm } from '../../platform/RecordForm';
 import { Band, Ring, Rows, type RowItem } from '../../ui/Cards';
 import { Icon } from '../../ui/Icon';
@@ -42,6 +42,9 @@ const day = (v: unknown) => (v ? String(v).slice(0, 10) : null);
 /** Without an open case: the period that covers today, else a request that is out, else the newest one. */
 const leading = (rows: RecordRow[], today: string) => rows.find((a) => GIVEN.includes(String(a.status)) && (!a.start_date || day(a.start_date)! <= today) && (!a.end_date || day(a.end_date)! >= today)) ?? rows.find((a) => OPEN.includes(String(a.status))) ?? rows[0];
 
+/** An approval that covers today and still has units: it leads the page, also while a newer request waits. */
+const runs = (a: RecordRow, today: string) => GIVEN.includes(String(a.status)) && (!a.start_date || day(a.start_date)! <= today) && (!a.end_date || day(a.end_date)! >= today) && !(Number(a.units_authorized) > 0 && Number(a.units_used ?? 0) >= Number(a.units_authorized));
+
 /** What to do about a line that is not ready yet. The server words it as it will be read once it is done. */
 const TODO: Record<string, (called: string) => string> = {
   engaged: (c) => `Record that ${c} agreed to take part`, eligible: () => 'Check that the coverage is active', pof: () => 'Confirm a population of focus', referral_form: () => 'Send the plan’s referral form', exclusion: () => 'Fill in the exclusion screening (Form B)',
@@ -52,7 +55,7 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
   const { can, option } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const id = String(member.id); const called = String(member.preferred_name || member.first_name || 'the member'); const today = agencyToday();
   const q = useAuthPanel(id, true); const list = useRecords('authorization', { filters: [{ field: 'member_id', op: 'eq', value: id }], sort: [{ field: 'start_date', dir: 'desc' }], pageSize: 50 }); const coverage = useMemberHistory(id).data?.coverage; const ep = useCase(id).data?.episode ?? null;
   const [adding, stopAdding, add] = useAsked('authorization'); const [another, setAnother] = useState(false); const [opened, setOpened] = useState<'send' | 'other' | null>(null); const [ask, setAsk] = useState<AuthAsk | null>(null); const [packet, setPacket] = useState<string | null>(null); const [appeal, setAppeal] = useState(false); const [reminders, setReminders] = useState(false); const [fixing, setFixing] = useState<string | null>(null); const [just, setJust] = useState<string | null>(null);
-  const phone = useSize() === 'phone'; const [allFields, setAllFields] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const d = q.data; const caseId = d?.episode?.id; const episode = useRecord('episode', fixing ? caseId : undefined);
+  const parts = useParts(); const phone = useSize() === 'phone'; const [allFields, setAllFields] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const d = q.data; const caseId = d?.episode?.id; const episode = useRecord('episode', fixing ? caseId : undefined);
   const refresh = async () => { await Promise.all([client.invalidateQueries({ queryKey: ['member-authorization', id] }), client.invalidateQueries({ queryKey: ['case', id] }), client.invalidateQueries({ queryKey: ['records', 'authorization'] }), client.invalidateQueries({ queryKey: ['authorizations'] })]); };
   const run = async (work: () => Promise<unknown>, done: string) => { setBusy(true); setProblem(null); try { await work(); void message.success(done); await refresh(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This was not saved.'); } finally { setBusy(false); } };
   const renewing = useRenewal(d, id, refresh);
@@ -64,8 +67,9 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
   if (q.isLoading || list.isLoading) return <Panel><Skeleton active paragraph={{ rows: 5 }} /></Panel>;
   if (q.error || !d) return <Panel><Nothing title="The authorization could not be loaded" action={<Button onClick={() => { void q.refetch(); void list.refetch(); }}>Try again</Button>} /></Panel>;
 
-  const rows = list.data?.records ?? []; const a = d.episode ? d.current : null; const now = (a && rows.find((r) => r.id === a.id)) ?? (d.episode ? undefined : leading(rows, today)); const plan = d.payer?.name ?? payerNow?.payer_name ?? 'the plan'; const others = rows.filter((r) => r.id !== now?.id);
-  const todo = (i: NeedItem) => TODO[i.key]?.(called) ?? i.label; const items = d.checklist?.items ?? []; const done = items.filter((i) => i.done); const open = items.filter((i) => !i.done); const must = open.filter((i) => !i.optional); const r = d.renewal; const out = a && ['submitted', 'pended'].includes(a.status); const first = Boolean(d.episode) && !out && d.kind !== 'reauthorization' && d.required !== false; const mayAsk = d.canEdit && (first || Boolean(r?.draft_id && r.review?.status === 'approved'));
+  const rows = list.data?.records ?? []; const a = d.episode ? d.current : null; const now = (a && rows.find((r) => r.id === a.id)) ?? (d.episode ? undefined : leading(rows, today)); const plan = d.payer?.name ?? payerNow?.payer_name ?? 'the plan'; // An approval that is running comes first; what waits for the plan stands below it.
+  const running = now && !DECIDED.includes(String(now.status)) ? rows.find((r) => r.id !== now.id && runs(r, today)) : undefined; const first = running ?? now; const others = rows.filter((r) => r.id !== now?.id && r.id !== running?.id);
+  const todo = (i: NeedItem) => TODO[i.key]?.(called) ?? i.label; const items = d.checklist?.items ?? []; const done = items.filter((i) => i.done); const open = items.filter((i) => !i.done); const must = open.filter((i) => !i.optional); const r = d.renewal; const out = a && ['submitted', 'pended'].includes(a.status); const initial = Boolean(d.episode) && !out && d.kind !== 'reauthorization' && d.required !== false; const mayAsk = d.canEdit && (initial || Boolean(r?.draft_id && r.review?.status === 'approved'));
   // The window "Ask the plan": for the open case it records the request, for everything else it adds an authorization.
   // Which of the two it is, is decided when it opens: the answer of the server can come before the window is closed.
   if (adding && !opened) setOpened(mayAsk ? 'send' : 'other'); if (!adding && opened) setOpened(null);
@@ -105,15 +109,15 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
     note: [x.number, x._labels?.payer_id, x.start_date || x.end_date ? `${formatDate(day(x.start_date)) || 'No start date'} to ${formatDate(day(x.end_date)) || 'no end date'}` : x.requested_on ? `Submitted ${formatDate(day(x.requested_on))}` : null, x.denial_reason].filter(Boolean).map(String).join(' · '), end: <Status tone={authTone(String(x.status))}>{option('auth_status', String(x.status))?.label ?? String(x.status)}</Status> });
   const need = (i: NeedItem): RowItem => ({ key: i.key, icon: i.done ? 'check' : i.optional ? 'info' : 'todo', tone: i.done ? 'good' : i.optional ? 'none' : 'warn', title: i.done ? i.label : todo(i), note: i.key === 'still_needs' && !i.done ? 'How the goals stand helps to decide.' : i.detail && plainDates(i.detail), end: i.state === 'out_of_date' ? <Status tone="warn">Out of date</Status> : i.state === 'to_confirm' ? <Status tone="warn">Confirm with plan</Status> : !i.done && i.optional ? <Status tone="none">Optional</Status> : undefined, actions: i.done ? undefined : fixOf(i), next: i === must[0] });
   const more = [
-    ...(can('authorization.create') && mayAsk ? [{ key: 'another', label: 'Add another authorization', onClick: () => setAnother(true) }] : []), ...(a && d.canEdit ? [{ key: 'packet', label: 'Make the request packet', onClick: () => setPacket(a.id) }] : []), ...(r && can('setup.agency') ? [{ key: 'days', label: 'Reminders before the end', onClick: () => setReminders(true) }] : []), ...(can('feature.agency_pages') ? [{ key: 'work', label: <Link to="/authorizations">All authorizations to work on</Link> }] : []),
+    ...(can('authorization.create') && mayAsk ? [{ key: 'another', label: 'Add another authorization', onClick: () => setAnother(true) }] : []), ...(a && d.canEdit ? [{ key: 'packet', label: 'Make the request packet', onClick: () => setPacket(a.id) }] : []), ...(r && can('setup.agency') ? [{ key: 'days', label: 'Reminders before the end', onClick: () => setReminders(true) }] : []), ...(can('feature.agency_pages') ? [{ key: 'work', label: <Link to="/authorizations">All authorizations to work on</Link> }] : []), ...parts.map((p) => ({ key: p.key, label: <Link to={p.to}>{p.label}</Link> })),
   ];
 
   const stopOther = () => { setAnother(false); setAllFields(false); if (adding) stopAdding(); };
   const mayAdd = can('authorization.create'); const addOther = mayAdd && (now || d.episode) && !mayAsk; const otherOpen = (another || opened === 'other') && mayAdd;
-  const given = Boolean(now && DECIDED.includes(String(now.status))); const formsCase = member.case_stages && can('plan_form.view') ? forCase : null;
+  const formsCase = member.case_stages && can('plan_form.view') ? forCase : null;
   // With nothing on file, what is next (or that there is nothing) stands by itself over everything.
   const nextCard = now ? <BeforeItEnds a={now} lead={lead} /> : lead;
-  const facts: Array<[string, string | null | undefined, boolean?]> = now ? [
+  const factsOf = (now: RecordRow): Array<[string, string | null | undefined, boolean?]> => { const given = DECIDED.includes(String(now.status)); return [
     ['Service', now._labels?.program_id], ['Health plan', now._labels?.payer_id], ['Number', String((given ? now.plan_reference : now.request_reference ?? now.plan_reference) ?? '')],
     ['Asked for', now.requested_on ? [formatDate(day(now.requested_on)), now.submitted_by_name && `by ${String(now.submitted_by_name)}`].filter(Boolean).join(' ') : null],
     ['Submitted by', now.requested_on ? null : String(now.submitted_by_name ?? '')], ['Sent', routeWords(now.submitted_via as string | null)], ['Expedited', now.expedited ? 'Yes' : null],
@@ -121,8 +125,13 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
     ['Answer due', now.status === 'submitted' && now.decision_due ? formatDate(day(now.decision_due)) : null, Boolean(now.decision_due) && day(now.decision_due)! < today],
     ['Reply due', now.status === 'pended' && now.info_due ? formatDate(day(now.info_due)) : null, Boolean(now.info_due) && day(now.info_due)! < today],
     ['Not approved', ['denied', 'partial'].includes(String(now.status)) ? String(now.denial_reason ?? '') : null],
-  ] : [];
-  const menu = <MoreActions label="Actions for the authorization" items={[...(now ? [{ key: 'all', label: <Link to={`/o/authorization/${now.id}`}>All details</Link> }] : []), ...(phone && addOther ? [{ key: 'add', label: 'Add authorization', onClick: () => setAnother(true) }] : []), ...more]} folded={now && <AuthorizationMenu authorization={now} />} />;
+  ]; };
+  const menu = <MoreActions label="Actions for the authorization" items={[...(first ? [{ key: 'all', label: <Link to={`/o/authorization/${first.id}`}>All details</Link> }] : []), ...(phone && addOther ? [{ key: 'add', label: 'Add authorization', onClick: () => setAnother(true) }] : []), ...more]} folded={first && <AuthorizationMenu authorization={first} />} />;
+  const card = (row: RecordRow, title: string, actions: ReactNode) => <section className="pg-panel am-facts" aria-label={title}>
+    <header><h2>{title}</h2>{actions}</header>
+    <dl>{factsOf(row).filter(([, v]) => v).map(([k, v, late]) => <div key={k}><dt>{k}</dt><dd className={late ? 'is-late' : undefined}>{v}</dd></div>)}</dl>
+  </section>;
+  const newer = running && now ? (OPEN.includes(String(now.status)) ? 'New request' : 'Last request') : '';
 
   return (
     <div className="mm-stack plc-stack am-place">
@@ -131,8 +140,10 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
       {!now && nextCard}
       <div className={now || formsCase ? 'am' : 'am is-one'}>
         <div className="am-col">
-          {now && <Summary a={now} called={called} />}
+          {first && <Summary a={first} called={called} />}
+          {running && now && !lead && <Summary a={now} called={called} />}
           {now && nextCard}
+          {running && <BeforeItEnds a={running} lead={null} />}
           {p && !(a && GIVEN.includes(a.status)) && <Panel title="Until the plan decides"><Rows label="Until the plan decides" items={[{ key: 'presumptive', title: `Services can go on without an authorization until ${formatDate(p.ends_on)}`, note: <>{called} agreed on {formatDate(p.engaged_on)}.{d.streamlined && <> The streamlined period <Link to={`/o/authorization/${d.streamlined.id}`}>{d.streamlined.number}</Link> runs until {formatDate(d.streamlined.end_date)}.</>}{p.plan_by && !p.requested && ` By the plan’s guide the request can go until ${formatDate(p.plan_by)}.`}{p.task_by && !p.requested && ` Its task is due ${formatDate(p.task_by)}, after the plan’s day.`} <Said words={p.source}>Where this comes from</Said></>, actions: d.canEdit && !d.streamlined ? <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/members/${id}/authorization/streamlined`, { json: {} }), 'Streamlined period started')}>Start streamlined period</Button> : undefined }]} /></Panel>}
           {renewing.on && r && <RenewalPath r={r} ready={must.every((i) => i.key === 'still_needs')} />}
           {renewing.on && r && <RenewalNeed called={called} memberId={id} r={r} canEdit={d.canEdit} renewing={renewing} />}
@@ -144,14 +155,12 @@ export function AuthorizationCard({ member }: { member: RecordRow }) {
               {mayAsk && must.length > 0 && <p className="mm-line mm-after">Already sent it? <button type="button" className="mm-link" onClick={() => setAsk('send')}>Record the request</button></p>}
             </Panel>
           )}
-          {now && <UsedBy a={now} memberId={id} />}
+          {first && <UsedBy a={first} memberId={id} />}
           {others.length > 0 && <Panel title="Other authorizations" count={others.length}><Rows label="Other authorizations" items={others.slice(0, 6).map(other)} /></Panel>}
         </div>
         {(now || formsCase) && <div className="am-col am-side">
-          {now && <section className="pg-panel am-facts" aria-label="Authorization">
-            <header><h2>Authorization</h2>{menu}</header>
-            <dl>{facts.filter(([, v]) => v).map(([k, v, late]) => <div key={k}><dt>{k}</dt><dd className={late ? 'is-late' : undefined}>{v}</dd></div>)}</dl>
-          </section>}
+          {first && card(first, 'Authorization', menu)}
+          {running && now && card(now, newer, <MoreActions label={`Actions for the ${newer.toLowerCase()}`} items={[{ key: 'all', label: <Link to={`/o/authorization/${now.id}`}>All details</Link> }]} folded={<AuthorizationMenu authorization={now} />} />)}
           {formsCase && <div className="am-plan"><FormHoldsCard episodeId={formsCase} /><FormsCard memberId={id} episodeId={formsCase} /></div>}
         </div>}
       </div>

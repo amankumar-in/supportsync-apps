@@ -241,3 +241,25 @@
 .mt-happened small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 @media (max-width: 600px) { .mt-card li { gap: var(--ss-12); } }
 @media (max-width: 600px) { .plc.is-one .plc-now { padding-inline-start: var(--ss-8); } }
+
+/* The open task beside the list is as wide as drawn, and lies flat like the list. */
+@media (min-width: 1380px) { .mt-two:not(.is-one) { grid-template-columns: var(--ss-cols-main-panel); } }
+:root:root:root .tk-pane.mt-pane { box-shadow: none; }
+
+/* Hand over: a person with what they carry, and what goes with the case. */
+.ho-person { display: inline-flex; align-items: center; gap: var(--ss-12); min-width: 0; }
+.ho-person small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); white-space: normal; }
+.ho-goes { display: grid; gap: var(--ss-12); }
+.ho-goes .ant-checkbox-wrapper { align-items: flex-start; }
+.ho-goes .ant-checkbox-label span { display: block; }
+.ho-goes small { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.ho-planned { margin: 0 0 var(--ss-20); }
+.ho-planned .ant-btn { height: auto; padding: 0; }
+.mt-new .mt-days button { white-space: nowrap; }
+@media (max-width: 600px) { .mt-new .mt-days { gap: var(--ss-8); } .mt-new .mt-days button { flex: 1 0 auto; } }
+/* The finishing button takes the room that is left, the others are gray pills. */
+:root:root:root .mt-foot .ant-btn.ant-btn-primary { flex: 1; }
+:root:root:root .mt-foot .ant-btn.ant-btn-default:not(.ant-btn-icon-only) { background: var(--ss-surface-sunken); }
+/* On the phone's sheet the finishing button stands at the right, as drawn. */
+:root:root:root .mt-sheet .mt-foot .ant-btn.ant-btn-primary { order: 1; }
+.ho-goes .ant-checkbox-wrapper .ant-checkbox { align-self: flex-start; margin-top: var(--ss-4); }

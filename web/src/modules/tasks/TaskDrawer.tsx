@@ -234,7 +234,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
 
   const go = (to: string) => { onClose(); void navigate(to); };
   const others = t ? (
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key.startsWith('part:')) begin(key.slice(5)); else if (key === 'snooze' || key === 'extend') setWait(key); else if (key === 'backup') void toBackup(t.id); else if (key === 'signing') setSigning(true); else if (key === 'step') setStepOpen(true); else if (key === 'link') void copyLink(); else if (key === 'print') { if (pane) onOpenTask(t.id); window.setTimeout(() => window.print(), pane ? 300 : 0); } else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'complete') void save({ status: 'done' }, 'Completed'); else if (key.startsWith('part:')) begin(key.slice(5)); else if (key === 'snooze' || key === 'extend') setWait(key); else if (key === 'backup') void toBackup(t.id); else if (key === 'signing') setSigning(true); else if (key === 'step') setStepOpen(true); else if (key === 'link') void copyLink(); else if (key === 'print') { if (pane) onOpenTask(t.id); window.setTimeout(() => window.print(), pane ? 300 : 0); } else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
   ) : null;
@@ -255,7 +255,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           ) : null;
   const needed = needs && needs.facts.length > 0 && <TaskNeeds of={needs} />;
   const place = item ?? openAt?.to ?? null;
-  const forward = asking && !item && !fromWorkflow && !done ? null : place ? <>{tick}<Button type="primary" autoFocus={Boolean(inRun)} onClick={() => go(place)}>{itemName}</Button></> : tick;
+  // On a member's page one button finishes: the page of the work where there is one, and marking it complete then waits under "…".
+  const tickMoves = Boolean(drawn && place && tick && !done);
+  if (tickMoves) menu.unshift({ key: 'complete', icon: <Icon name="check" />, label: 'Mark complete' });
+  const forward = asking && !item && !fromWorkflow && !done ? null : place ? <>{tickMoves ? null : tick}<Button type="primary" autoFocus={Boolean(inRun)} onClick={() => go(place)}>{itemName}</Button></> : tick;
   const extra = t ? <Space>{others}{forward}</Space> : null;
   const late = t?.due_date && !done && t.status !== 'cancelled' ? dayjs(agencyToday()).diff(dayjs(String(t.due_date).slice(0, 10)), 'day') : 0;
   const statusName = t ? (t.status_detail ? setup.data?.statuses.find((x) => x.key === t.status_detail)?.label : null) ?? picklist('task_status')?.options.find((o) => o.value === t.status)?.label : null;
@@ -288,7 +291,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted, 
           </dl>}
           {/* The steps a person can tell apart; every change field by field stays under History. */}
           {drawn && Boolean(history.data?.entries.length) && <section className="mt-happened"><h3>What happened</h3><ul>{[...history.data!.entries].reverse().filter((h) => h.action !== 'update' || h.summary).map((h) => (
-            <li key={h.id}><Icon name={h.action === 'create' ? 'plus' : 'history'} size={20} /><span>{h.user_name ?? 'System'} {h.summary ?? (h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : 'created the task')}<small>{when(h.at)}</small></span></li>
+            <li key={h.id}><Icon name={h.action === 'create' ? 'plus' : 'history'} size={20} /><span>{(h.user_name ?? 'System') === 'System' && !h.summary ? 'The task was ' : `${h.user_name ?? 'System'} `}{h.summary ?? (h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : 'created the task').replace((h.user_name ?? 'System') === 'System' ? ' the task' : '', '')}<small>{when(h.at)}</small></span></li>
           ))}</ul></section>}
           {!safety && editable && has('description') && <section className="tk-part">
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>

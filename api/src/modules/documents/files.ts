@@ -240,7 +240,8 @@ async function listNow(ctx: Ctx, input: ListQuery) {
   }
   const page = Math.max(1, Math.floor(input.page ?? 1));
   const pageSize = Math.min(Math.max(1, Math.floor(input.pageSize ?? 50)), 500);
-  const order = `${SORTS[input.sort ?? ''] ?? (input.trash ? 'd.deleted_at' : 'd.updated_at')} ${input.dir === 'asc' ? 'asc' : 'desc'} nulls last, d.id`;
+  // A member’s files go by the day each row shows: the day on the paper, else the day it last changed; the latest first within a day.
+  const order = input.sort === 'day' ? `coalesce(d.document_date, agency_day(d.agency_id, d.updated_at)) ${input.dir === 'asc' ? 'asc' : 'desc'}, d.updated_at desc, d.id` : `${SORTS[input.sort ?? ''] ?? (input.trash ? 'd.deleted_at' : 'd.updated_at')} ${input.dir === 'asc' ? 'asc' : 'desc'} nulls last, d.id`;
   const member = getObject('member');
   const memberName = member ? `(select ${nameExpr(member, 'm')} from ${tableOf(member)} m where m.id = d.member_id)` : 'null';
   const from = `from o_document d left join doc_text x on x.document_id = d.id where ${where.join(' and ')}`;
@@ -251,6 +252,8 @@ async function listNow(ctx: Ctx, input: ListQuery) {
       `select d.*, ${memberName} as member_name, ${snippet} as snippet, (select count(*)::int from doc_link l where l.document_id = d.id) as link_count,
           ${ctx.can('plan_form.view') ? `(select nullif(p.form_number, '') from o_plan_form p where p.agency_id = d.agency_id and p.final_document_id = d.id and p.deleted_at is null limit 1)` : 'null::text'} as edition,
           (select string_agg(s.name, ', ' order by s.position) from o_signature_request r join sig_signer s on s.request_id = r.id and s.signed_at is not null where r.agency_id = d.agency_id and r.signed_document_id = d.id) as signers,
+          ${ctx.can('referral_out.view') ? `(select jsonb_build_object('service', r.service, 'to', coalesce((select o.name from o_organization o where o.agency_id = d.agency_id and o.id = r.organization_id), r.organization_name)) from record_copy c join o_referral_out r on r.agency_id = c.agency_id and r.id::text = c.record_id where c.agency_id = d.agency_id and c.document_id = d.id and c.object = 'referral_out' limit 1)` : 'null::jsonb'} as referral,
+          ${ctx.can('note.view') ? `(select jsonb_build_object('type', n.type, 'at', n.start_time) from record_copy c join o_note n on n.agency_id = c.agency_id and n.id::text = c.record_id where c.agency_id = d.agency_id and c.document_id = d.id and c.object = 'note' limit 1)` : 'null::jsonb'} as note,
           (select k.user_id from doc_lock k where k.document_id = d.id and (k.until is null or k.until > ${params.p(now())})) as locked_by,
           (select b.mismatch_at is not null from doc_blob b where b.agency_id = d.agency_id and b.sha256 = d.sha256) as mismatch ${from} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params.values),
     query<{ count: number; size: number }>(`select count(*)::int as count, coalesce(sum(d.size), 0)::bigint as size ${from}`, params.values.slice(0, countParams)),

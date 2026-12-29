@@ -624,6 +624,8 @@ defineObject({
     date('exclusion_screened_on', 'Exclusion screening date'), date('initiating_visit_on', 'Initiating visit', { help: 'For Medicare care management: the visit at which the practitioner discussed the service.' }), user('enrollment_decided_by', 'Enrollment decided by', { readOnly: true }), date('enrollment_decided_on', 'Enrollment decided on', { readOnly: true }), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'), text('dual_confirmation', 'Confirmed that ECM applies', { maxLength: 200, help: 'For a member with both Medicare and Medi-Cal: who at the plan confirmed it, and when.' }),
     text('consent_status', 'ASCMI consent', { readOnly: true }), date('consent_recorded_on', 'ASCMI consent recorded on', { readOnly: true }),
     bool('ab133_managed_care', 'AB 133 managed care enrollment'), bool('ab133_bh_services', 'AB 133 behavioral health services'), bool('ab133_ji_prerelease', 'AB 133 pre-release benefits'),
+    // A change of care manager that starts on a later day: the day, and what was chosen for it (casework/assignment.ts).
+    date('handover_on', 'Hand over on', { readOnly: true }), json('handover_plan', 'Planned handover', { readOnly: true }),
     ...caseloadFields, episodeCoverField,
   ],
   sections: [

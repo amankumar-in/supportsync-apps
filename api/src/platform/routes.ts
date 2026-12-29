@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { plainHistory } from '../modules/tasks/history-words.js';
 import { isSalesWorkspace } from '../modules/platform-console/outside.js';
 import { emailArrives } from '../modules/messaging/channel.js';
 import { releasedFor } from '../modules/platform-console/switches.js';
@@ -351,7 +352,8 @@ export async function platformRoutes(app: FastifyInstance) {
     const hidden = new Set(ownScreenFields(ctx, request.params.object));
     const entries = (await recordHistory(ctx, request.params.object, request.params.id)).map((e) => (hidden.size && e.changes ? { ...e, changes: Object.fromEntries(Object.entries(e.changes).filter(([k]) => !hidden.has(k))) } : e));
     const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, record_id: request.params.id, changes: e.changes })));
-    return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })) };
+    const shown = entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! }));
+    return { entries: request.params.object === 'task' ? shown.map((e) => plainHistory(e as typeof e & { summary?: string; user_name?: string })) : shown };
   });
 
   /** Counts of related records, for the tabs on a record page. */

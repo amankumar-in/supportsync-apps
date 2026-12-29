@@ -20,7 +20,7 @@ import { useCase, type Overview } from './case';
 import { CaseChoice } from './CaseChoice';
 import { OpenCase } from './OpenCase';
 import { FactList } from './Reach';
-import { ICON, plain, said, TOLD, type Entry } from './TimelineTab';
+import { ICON, said, turn, type Entry } from './TimelineTab';
 import '../../styles/story-member.css';
 
 const thisYear = () => agencyToday().slice(0, 4);
@@ -68,13 +68,14 @@ function CaseCard({ member, d }: { member: RecordRow; d: Overview }) {
 /** What happened, by month: what matters, or every change. */
 function History({ member }: { member: RecordRow }) {
   const phone = useSize() === 'phone'; const [all, setAll] = useState(false); const [shown, setShown] = useState(8); const full = useParts().find((p) => p.key === 'timeline');
+  const referral = useReferral(String(member.id));
   const q = useInfiniteQuery({
     queryKey: ['member-timeline', member.id, 'story', all], initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => api<{ entries: Entry[]; more: boolean }>(`/api/members/${member.id}/timeline?${new URLSearchParams({ ...(all ? {} : { objects: TOLD }), ...(pageParam ? { before: pageParam } : {}) })}`),
+    queryFn: ({ pageParam }) => api<{ entries: Entry[]; more: boolean }>(`/api/members/${member.id}/timeline?${new URLSearchParams({ ...(all ? {} : { told: '1' }), ...(pageParam ? { before: pageParam } : {}) })}`),
     getNextPageParam: (last) => (last.more ? last.entries.filter((e) => e.object !== 'message').at(-1)?.at ?? null : null),
   });
   const seen = new Set<string>();
-  const told = (q.data?.pages ?? []).flatMap((p) => p.entries).map((e) => ({ e, words: all ? said(e) : plain(e) })).filter((x) => { if (!x.words) return false; if (all) return true; const key = `${x.e.recordId}${x.words}`; if (seen.has(key)) return false; seen.add(key); return true; });
+  const told = (q.data?.pages ?? []).flatMap((p) => p.entries).map((e) => ({ e, words: all ? said(e) : turn(e, e.recordId === referral.ref?.id ? referral.from : undefined) })).filter((x) => { if (!x.words) return false; if (all) return true; const key = `${x.e.recordId}${x.words}`; if (seen.has(key)) return false; seen.add(key); return true; });
   const months = told.slice(0, shown).reduce<Array<{ title: string; of: typeof told }>>((list, x) => { const at = zoned(x.e.at); const title = at.format(at.format('YYYY') === thisYear() ? 'MMMM' : 'MMMM YYYY'); const last = list.at(-1); if (last?.title === title) last.of.push(x); else list.push({ title, of: [x] }); return list; }, []);
   const views = [{ key: 'important', label: 'Important' }, { key: 'everything', label: 'Everything' }]; const picked = all ? 'everything' : 'important';
   return (
@@ -85,7 +86,7 @@ function History({ member }: { member: RecordRow }) {
           ? <Dropdown trigger={['click']} placement="bottomRight" menu={{ selectable: true, selectedKeys: [picked], items: [...views, ...(full ? [{ type: 'divider' as const }, { key: 'find', label: <Link to={full.to}>Search and filter</Link> }] : [])], onClick: ({ key }) => { if (key !== 'find') { setAll(key === 'everything'); setShown(8); } } }}><Button type="text" className="sm-view">{all ? 'Everything' : 'Important'}<Icon name="down" /></Button></Dropdown>
           : <div className="sm-views" role="group" aria-label="What the history shows">{views.map((v) => <button key={v.key} type="button" aria-pressed={picked === v.key} onClick={() => { setAll(v.key === 'everything'); setShown(8); }}>{v.label}</button>)}</div>}
       </div>
-      {q.isPending ? <Skeleton active paragraph={{ rows: 5 }} /> : q.error ? <Nothing title="The history could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : !told.length ? <p className="sm-none">Nothing happened yet.</p> : months.map((m) => (
+      {q.isPending ? <Skeleton active paragraph={{ rows: 5 }} /> : q.error ? <Nothing title="The history could not be loaded." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : !told.length ? <p className="sm-none">{all ? 'Nothing happened yet.' : 'Nothing important yet.'}</p> : months.map((m) => (
         <section key={m.title}>
           <h3>{m.title}</h3>
           <ol className="sm-line">{m.of.map(({ e, words }) => {
