@@ -18,7 +18,7 @@ import { useSize } from '../../ui/size';
 import { useCase, type Overview } from './case';
 import { ContactDialog, UnableToReach } from './ContactDialog';
 import { isOutreach, NOT_REACHED, pairNotes, REACHED, useContactContext, useNoteFrom, WAY_ICON, type Attempt } from './contact';
-import { caseWithin, ListCase, useListCase } from './ListCase';
+import { caseWithin, inCase, ListCase, useListCase } from './ListCase';
 import '../../styles/member-contact.css';
 
 type Kind = 'all' | 'reached' | 'missed' | 'notes'; const FIRST = 40; /** From here on a list is worth narrowing. */ const FEW = 7;
@@ -82,7 +82,9 @@ export function MemberCalls({ member }: { member: RecordRow }) {
   const within = caseWithin(chosen); const mine = { field: 'member_id', op: 'eq' as const, value: id };
   const attempts = useRecords('outreach_attempt', { filters: [mine], within, sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 200 }, can('outreach_attempt.view'));
   const notes = useRecords('note', { filters: [mine, { field: 'status', op: 'in', value: ['draft', 'signed', 'amended', 'pending_cosign'] }, { field: 'type', op: 'not_in', value: NOT_A_CONTACT }], within, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 200 }, can('note.view'));
-  const tried = useMemo(() => (attempts.data?.records ?? []) as unknown as Attempt[], [attempts.data]); const written = useMemo(() => notes.data?.records ?? [], [notes.data]);
+  // A call from the member that was answered is a contact like ours. It is kept in its conversation, and opens there.
+  const calls = useMemo(() => new Map((d?.answered_calls ?? []).filter((c) => inCase(chosen, c)).map((c) => [c.id, c])), [d?.answered_calls, chosen]);
+  const tried = useMemo(() => [...((attempts.data?.records ?? []) as unknown as Attempt[]), ...[...calls.values()].map((c): Attempt => ({ ...c, method: 'phone', comment: null, next_attempt_on: null, contact_used: null, source: 'conversation', consent_exception: null, corrects_id: null }))], [attempts.data, calls]); const written = useMemo(() => notes.data?.records ?? [], [notes.data]);
   // An entry that a later one put right stays in view and counts for nothing.
   const fixed = useMemo(() => new Set(tried.map((a) => a.corrects_id).filter(Boolean)), [tried]); const pairs = useMemo(() => pairNotes(tried.filter((a) => !fixed.has(a.id)), written), [tried, written, fixed]);
   const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : ''); const log = can('outreach_attempt.create'); const mayWrite = can('note.create');
@@ -90,14 +92,14 @@ export function MemberCalls({ member }: { member: RecordRow }) {
 
   const lines: Line[] = [
     ...tried.map((a): Line => {
-      const at = zoned(a.attempted_at); const note = pairs.get(a.id); const reached = REACHED.includes(a.outcome); const off = fixed.has(a.id); const wants = reached && !note && !off && mayWrite;
+      const at = zoned(a.attempted_at); const note = pairs.get(a.id); const reached = REACHED.includes(a.outcome); const off = fixed.has(a.id); const wants = reached && !note && !off && mayWrite; const call = calls.get(a.id); const talk = call?.thread_id ? `/inbox?c=${call.thread_id}` : undefined; const way = call ? 'Incoming call' : label('outreach_method', a.method);
       return { key: a.id, at: a.attempted_at, day: at.format('YYYY-MM-DD'), reached: reached && !off, missed: !off && (NOT_REACHED.includes(a.outcome) || a.outcome === 'wrong_number'), by: a.staff_id, note: Boolean(note), row: {
-        key: a.id, icon: WAY_ICON[a.method] ?? 'phone', tone: off ? 'none' : reached ? 'good' : ['declined', 'refused_contact', 'do_not_call'].includes(a.outcome) ? 'warn' : 'none', title: <span className={off ? 'mc-off' : undefined}>{label('outreach_method', a.method)}, {label('outreach_outcome', a.outcome_own ?? a.outcome).toLowerCase()}</span>,
+        key: a.id, icon: WAY_ICON[a.method] ?? 'phone', tone: off ? 'none' : reached ? 'good' : ['declined', 'refused_contact', 'do_not_call'].includes(a.outcome) ? 'warn' : 'none', title: <span className={off ? 'mc-off' : undefined}>{way}, {label('outreach_outcome', a.outcome_own ?? a.outcome).toLowerCase()}</span>,
         note: <span>{at.format('MMM D')}, {formatClock(a.attempted_at)}{a.duration_minutes && !phone ? `, ${a.duration_minutes} min` : ''}{a.staff_id ? `, ${a.staff_id === meta.user.id ? 'you' : personName(a.staff_id)}` : ''}{off ? ', corrected by a later entry' : a.corrects_id ? ', correction' : ''}</span>,
-        onClick: () => show(a.id), end: note ? <Status tone={note.status === 'draft' ? 'warn' : 'good'}>{note.status === 'draft' ? 'Note is a draft' : 'Has a note'}</Status> : undefined,
-        actions: <>{wants && <Button size="small" loading={write.busy === a.id} onClick={() => void write.start(a, d?.episode ?? null)}>Write note</Button>}<MoreActions label={`More for ${label('outreach_method', a.method).toLowerCase()} on ${at.format('MMM D')}`} items={[
-          { key: 'o', label: 'Open', onClick: () => show(a.id) }, ...(note ? [{ key: 'n', label: 'Open the note', onClick: () => void navigate(`/notes/${note.id}`) }] : mayWrite && !wants && !off ? [{ key: 'w', label: 'Write note', onClick: () => void write.start(a, d?.episode ?? null) }] : []),
-          ...(log && !off ? [{ key: 'c', label: 'Correct', onClick: () => setCorrect(a.id) }] : []),
+        ...(call ? { to: talk } : { onClick: () => show(a.id) }), end: note ? <Status tone={note.status === 'draft' ? 'warn' : 'good'}>{note.status === 'draft' ? 'Note is a draft' : 'Has a note'}</Status> : undefined,
+        actions: <>{wants && <Button size="small" loading={write.busy === a.id} onClick={() => void write.start(a, d?.episode ?? null)}>Write note</Button>}<MoreActions label={`More for ${way.toLowerCase()} on ${at.format('MMM D')}`} items={[
+          ...(!call ? [{ key: 'o', label: 'Open', onClick: () => show(a.id) }] : talk ? [{ key: 'o', label: 'Open the conversation', onClick: () => void navigate(talk) }] : []), ...(note ? [{ key: 'n', label: 'Open the note', onClick: () => void navigate(`/notes/${note.id}`) }] : mayWrite && !wants && !off ? [{ key: 'w', label: 'Write note', onClick: () => void write.start(a, d?.episode ?? null) }] : []),
+          ...(log && !off && !call ? [{ key: 'c', label: 'Correct', onClick: () => setCorrect(a.id) }] : []),
         ]} /></>,
       } };
     }),

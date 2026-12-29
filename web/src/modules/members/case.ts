@@ -22,7 +22,9 @@ export interface Overview {
   consent: { ascmi: { id: string; status: string; signed_on: string | null; expires_on: string | null; type: string } | null; releases: number };
   authorizations: { service: null | { id: string; number: string; status: string; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; plan_reference: string | null }; outreach: null | { id: string; number: string; status: string; start_date: string | null; end_date: string | null; plan_reference: string | null } };
   coverage: { active: boolean | null; run_at: string; payer: string | null } | null;
-  contacts: Array<{ kind: 'attempt' | 'note'; id: string; date: string; method: string | null; outcome: string | null; by: string | null; number?: string }>;
+  /** Calls from the member, or from who speaks for them, that were answered; what was said is in the conversation. */
+  answered_calls?: Array<{ id: string; attempted_at: string; outcome: string; outcome_own: string; duration_minutes: number | null; staff_id: string | null; episode_id: string; thread_id: string | null }>;
+  contacts: Array<{ kind: 'attempt' | 'note' | 'call'; id: string; date: string; method: string | null; outcome: string | null; by: string | null; number?: string }>;
   team: Array<{ id: string; name: string | null; user_id: string | null; role: string | null; organization: string | null; phone: string | null }>;
   holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null; /** The listed task that asks for the same thing. */ task_id?: string | null; /** That task's day. */ due?: string | null }>;
   today: string;

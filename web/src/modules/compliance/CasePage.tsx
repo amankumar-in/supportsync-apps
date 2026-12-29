@@ -125,6 +125,9 @@ export function CasePage() {
   const link = { grievance: 'grievance_id', incident_report: 'incident_report_id', privacy_incident: 'privacy_incident_id', corrective_plan: 'plan_id', chart_audit: 'chart_audit_id' }[object as string]; const planLink = object === 'corrective_plan' ? undefined : link;
   const memberId = r.member_id ? String(r.member_id) : null; const setTab = (k: string) => setParams(k === 'details' ? {} : { tab: k }, { replace: true });
 
+  // A limit on sharing: whom it is about, in force or not. That is what everybody who opens it wants to know.
+  const limit = object === 'records_request' && r.kind === 'limit'; const limited = limit ? r._labels?.limit_organization_id ?? r._labels?.limit_contact_id ?? r._labels?.limit_payer_id ?? (r.limit_name ? String(r.limit_name) : null) : null; const holds = limit && r.limit_decision === 'agreed' && !r.limit_ended_on; const aside = holds && r.limit_lifted_until && String(r.limit_lifted_until) > now;
+  const kinds = ((r.limit_kinds as string[] | null) ?? []).map((k) => option('disclosure_category', k)?.label ?? k); const care = [r.limit_care_from && `from ${formatDate(r.limit_care_from)}`, r.limit_care_to && `to ${formatDate(r.limit_care_to)}`].filter(Boolean).join(' ');
   // What is in the way, said once: late notices by name, everything else by its deadline.
   const overdue = privacy && !closed ? (d.outside ?? []).filter((n) => !n.sent_on && n.required && n.due && (n.at ? n.at < now : n.due < today)) : [];
   const membersLate = privacy && r.decision === 'breach' && !closed && Boolean(r.notice_due) && String(r.notice_due).slice(0, 10) < today && (d.affected ?? []).some((a) => !a.sent_on); const pausedUntil = d.clocks?.find((c) => c.paused_until)?.paused_until;
@@ -137,6 +140,8 @@ export function CasePage() {
     ...(object === 'records_request' ? late.slice(-1) : late).filter((x) => !(d.problem && ['appeal_by', 'resolution_due'].includes(x.f.key))).map((x): Situation => ({ tone: 'bad', title: LATE[x.f.key] ?? `${x.f.label.replace(/ due$| date$/i, '')} is late`, why: `It was due ${x.f.type === 'datetime' ? formatDateTime(x.on) : formatDate(x.on)}.` })),
     d.license?.problem && (d.items ?? []).some((i) => i.asked_by && !i.decided_at && i.reviewer_id === meta.user.id) ? { tone: 'bad', title: 'You cannot decide on these records now', why: d.license.problem } : null,
     d.problem ? { tone: 'warn', title: d.problem } : null,
+    holds ? { tone: 'info', title: `Do not share with ${limited ?? 'this recipient'}`, why: `${r.limit_who === 'health_plan' ? (care ? `Care ${care}` : 'All care') : kinds.length ? kinds.join(', ') : 'Everything'}. Since ${formatDate(r.limit_since)}.` } : null,
+    aside ? { tone: 'warn', title: `Allowed for an emergency until ${formatDateTime(r.limit_lifted_until)}`, why: String(r.limit_lifted_reason ?? '') } : null,
     r.status === 'returned' && r.return_reason ? { tone: 'warn', title: 'Returned for changes', why: String(r.return_reason) } : null,
     pausedUntil ? { tone: 'info', title: `Notices are paused until ${formatDate(pausedUntil)}`, why: 'Law enforcement asked for a delay.' } : null,
   ];
@@ -154,17 +159,18 @@ export function CasePage() {
       { title: 'Plan', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Person in charge', dataIndex: 'assignee' }, { title: 'Due date', dataIndex: 'due_on', render: (v: string | null, a) => <Due on={v} done={a.status !== 'open'} /> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusOf list="corrective_plan_status" value={v} /> },
     ]} /></Section>
   );
-  const of = { def, record: r };
+  const of = { def, record: r }; const part = (p: { label: string; fields: string[] }) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />;
   const details = (
     <>
+      {limit && part(PARTS.records_request![0]!)}
       {privacy ? <PrivacyFacts detail={d} def={def} step={step} toMembers={() => setTab('affected')} /> : <>
-        {object === 'records_request' ? <FactSection title="Request" {...of} fields={['kind', 'received_on', 'requester', ...def.sections.flatMap((s) => s.fields)].filter((k, i, all) => all.indexOf(k) === i && k !== 'member_id' && !(k === 'format' && r.kind !== 'copies'))} /> : def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
+        {object === 'records_request' ? <FactSection title="Request" {...of} fields={['kind', 'received_on', 'requester', ...def.sections.flatMap((s) => s.fields)].filter((k, i, all) => all.indexOf(k) === i && k !== 'member_id' && !(k === 'format' && r.kind !== 'copies') && !(k === 'limit_who' && limited))} /> : def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
         {object === 'records_request' && <RequestPapers record={r} />}
         {levels.length > 1 && <Section title="Appeal levels"><DataTable rowKey={(l) => `${l.level}${l.filed_on}`} pagination={false} dataSource={levels} opens={null} cards={['Asked for', 'Decided', 'Outcome']} columns={[
           { title: 'Level', dataIndex: 'level', render: (v: string) => <strong>{option('appeal_level', v)?.label ?? v}</strong> }, { title: 'Asked for', dataIndex: 'filed_on', render: formatDate }, { title: 'Reference', dataIndex: 'reference' },
           { title: 'Decided', dataIndex: 'decided_on', render: (v: string | null) => (v ? formatDate(v) : 'Not yet') }, { title: 'Outcome', dataIndex: 'outcome', render: (v: string | null) => <StatusOf list="grievance_outcome" value={v} /> },
         ]} /></Section>}
-        {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && ['amendment', 'limit'].includes(String(r.kind)))).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
+        {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && ['amendment', 'limit'].includes(String(r.kind))) && !(limit && p.label === 'Answer')).map(part)}
       </>}
       {object === 'incident_report' && <OutsideReports detail={d} step={step} />}
       {(object === 'legal_hold' || object === 'retention_rule') && <ProgramParts object={object} detail={d} />}
@@ -189,11 +195,11 @@ export function CasePage() {
     ...(editable ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(true) }] : []), ...(planLink && d.manages && r.status !== 'draft' ? [{ key: 'plan', label: 'Start corrective action plan', onClick: () => setPlanning(true) }] : []), ...others.filter((s) => !s.danger).map((s) => ({ key: s.key, label: s.label, onClick: () => start(s) })),
     ...(others.some((s) => s.danger) ? [{ type: 'divider' as const }, ...others.filter((s) => s.danger).map((s) => ({ key: s.key, label: s.label, danger: true, onClick: () => start(s) }))] : []),
   ];
-  const kind = object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label; const title = object === 'retention_rule' ? String(r.record_kind) : object === 'legal_hold' ? String(r.matter) : object === 'corrective_plan' || object === 'chart_audit' ? String(r.name) : `${kind} ${number}`;
+  const kind = object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : limit ? 'Limit on sharing' : def.label; const title = object === 'retention_rule' ? String(r.record_kind) : object === 'legal_hold' ? String(r.matter) : object === 'corrective_plan' || object === 'chart_audit' ? String(r.name) : `${kind} ${number}`;
   return (
     <Page cards sheet>
       <Head title={title} back={belongsTo(r, can) ?? { to: listOf(slug), label: def.plural }}
-        status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>} <AfterOutage object={object} record={r} /> <TestData /></>}
+        status={<>{limit && r.limit_decision ? (r.limit_ended_on ? <Status tone="none">Ended</Status> : <StatusOf list="limit_decision" value={r.limit_decision} />) : <StatusOf list={list} value={r[stageKey]} />}{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>} <AfterOutage object={object} record={r} /> <TestData /></>}
         about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : ['legal_hold', 'corrective_plan'].includes(object) ? <span>{number}</span> : object === 'chart_audit' ? <span>{[number, `${r.reviewed ?? 0} of ${r.charts ?? 0} charts reviewed`, r.score !== null && r.score !== undefined && `${r.score}% met`].filter(Boolean).join(', ')}</span> : object === 'retention_rule' ? <span>{String(r.includes ?? '')}</span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" loading={busy === main.key} onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Record member notices</Button>}</>} />
       <Notice of={situations} />
