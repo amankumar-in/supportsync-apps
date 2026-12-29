@@ -9,7 +9,7 @@ import { addDays, agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { count, usDays } from '../../lib/words.js';
 import { ifMissing } from '../../lib/errors.js';
-import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
+import { answersForSql, finishedSql, currentSql } from '../eligibility/latest.js';
 import { caseDocuments } from './case-documents.js';
 import { assessmentWork, lastContact, planWork } from './next-step.js';
 import { asksCoverage, rulesFor } from './program-rules.js';
@@ -38,7 +38,7 @@ export async function memberPlaces(ctx: Ctx, memberId: string, episodeId?: strin
     list('referral_out', [{ field: 'closed_on', op: 'is_empty' }, { field: 'status', op: 'in', value: ['draft', 'sent', 'needs_action', 'in_review', 'accepted'] }]),
     list('clinical_order', [{ field: 'status', op: 'in', value: ['unsigned', 'ordered', 'collected', 'in_process', 'partial'] }]), list('lab_result', [{ field: 'review', op: 'eq', value: 'needed' }]),
     list('authorization', [], { field: 'start_date', dir: 'desc' }, 30).then((r) => r && { ...r, rows: r.rows.filter((a) => String(a.type ?? 'initial') !== 'outreach') }),
-    ctx.can('coverage.view') ? safe(async () => (await query<{ active: boolean | null }>(`select c.active from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${answersForSql('c', '$3::uuid')} desc, ${newestSql('c')} limit 1`, [ctx.agency.id, memberId, episode?.payer_id ?? null]))[0] ?? null, null) : undefined,
+    ctx.can('coverage.view') ? safe(async () => (await query<{ active: boolean | null }>(`select c.active from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${answersForSql('c', '$3::uuid')} desc, ${currentSql('c')} limit 1`, [ctx.agency.id, memberId, episode?.payer_id ?? null]))[0] ?? null, null) : undefined,
     list('claim', [{ field: 'status', op: 'eq', value: 'rejected' }]),
     episode ? caseDocuments(ctx, episode) : [], list('allergy', []), list('medication', [{ field: 'status', op: 'eq', value: 'active' }]),
   ]);

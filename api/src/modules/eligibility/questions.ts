@@ -1,5 +1,5 @@
 // Questions about eligibility that the stored checks answer: was a member covered on a day, how many messages went to payers, and who follows up on a run.
-import { answersForSql, finishedSql, mainPayerSql, newestSql } from './latest.js';
+import { answersForSql, finishedSql, mainPayerSql, newestSql, currentSql } from './latest.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -34,7 +34,7 @@ export async function coverageStandings(ctx: Ctx, memberId: string): Promise<Arr
          select x.id, to_char(agency_day(x.agency_id, x.run_at), 'YYYY-MM-DD') as on_day,
                 x.status not in ('active', 'inactive', 'not_found') and agency_day(x.agency_id, x.run_at) >= greatest(${verifiedSinceSql('c.agency_id', '$3::date')}, coalesce(c.last_verified_on, '-infinity'::date)) as failed
            from o_eligibility_check x where x.agency_id = c.agency_id and x.member_id = c.member_id and x.payer_id = c.payer_id and ${finishedSql('x')}
-          order by ${newestSql('x')} limit 1) k on true
+          order by ${currentSql('x')} limit 1) k on true
       where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $3::date) and (c.effective_date is null or c.effective_date <= $3::date)
       order by c.rank nulls last, c.effective_date desc nulls last`, [ctx.agency.id, memberId, todayOf(ctx)]);
 }

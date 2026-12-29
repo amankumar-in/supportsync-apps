@@ -1182,6 +1182,12 @@ textarea[data-least='2'] { min-height: 2lh !important; } textarea[data-least='3'
 .pg-choose.is-noted .ant-radio-wrapper { align-items: flex-start; }
 .pg-choose.is-noted .ant-radio { align-self: flex-start; margin-top: var(--ss-2); }
 .pg-choose.is-noted .ant-radio-label > span { display: block; color: var(--ant-color-text-secondary); }
+/* Four choices do not fit across a phone: two and two, each its own box, as the choices of a side panel. */
+@media (max-width: 600px) {
+  :root .pg-choose.ant-radio-group:not(.ss-states, .is-noted):has(> :nth-child(4)) { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-8); width: 100%; }
+  :root .pg-choose.ant-radio-group:not(.ss-states, .is-noted):has(> :nth-child(4)) > .ant-radio-button-wrapper { display: flex; align-items: center; justify-content: center; height: auto; min-height: var(--ss-choice); padding-block: var(--ss-4); border: var(--ss-edge-chosen) solid var(--ant-color-border); border-radius: var(--ss-radius); text-align: center; }
+  :root .pg-choose.ant-radio-group:not(.ss-states, .is-noted):has(> :nth-child(4)) > .ant-radio-button-wrapper::before { display: none; }
+}
 
 /* Under the stages: what to do in this one, for how long, and the way to another on a phone */
 .sp { margin-bottom: var(--ss-24); }

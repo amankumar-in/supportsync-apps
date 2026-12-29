@@ -1,6 +1,6 @@
 // Turning a lead into a member with a referral, or into an organization, contact and opportunity (precedent: Salesforce lead conversion).
 // Nothing is typed twice, what the person agreed to goes along, and a person or organization that is already on file is used again.
-import { finishedSql, newestSql } from '../eligibility/latest.js';
+import { finishedSql, currentSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
@@ -85,7 +85,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   }
   const member = await getRecord(ctx, 'member', memberId);
   // Coverage with the chosen plan, so eligibility can be checked straight away (the answer fills in the dates).
-  const [checked] = await query<{ payer_id: string }>(`select payer_id from o_eligibility_check c where agency_id = $1 and lead_id = $2 and status = 'active' and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [ctx.agency.id, lead.id]);
+  const [checked] = await query<{ payer_id: string }>(`select payer_id from o_eligibility_check c where agency_id = $1 and lead_id = $2 and status = 'active' and ${finishedSql('c')} order by ${currentSql('c')} limit 1`, [ctx.agency.id, lead.id]);
   // A member who is covered already brings the plan along (R-273).
   const [covered] = checked || body.payerId ? [] : await query<{ payer_id: string }>(`select payer_id from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and (end_date is null or end_date >= $3::date) order by rank nulls last, effective_date desc nulls last limit 1`, [ctx.agency.id, memberId, agencyToday(ctx)]);
   body = { ...body, payerId: body.payerId ?? checked?.payer_id ?? covered?.payer_id };

@@ -27,7 +27,9 @@ export async function applyAnswer(ctx: Ctx, member: Row, coverage: Row | null, p
   if (coverage && definitive) {
     const patch: Row = {};
     // The state's word on Medi-Cal and the plan's word on enrollment are two facts with their own dates (ELIG-010).
-    if (a.status === 'active') { patch.imported_unverified = false; if (type === 'medi_cal_ffs') patch.state_verified_on = today; if (type === 'medi_cal_mcp') patch.plan_verified_on = today; }
+    if (a.status === 'active') patch.imported_unverified = false;
+    // Only an answer about this month says that the member is enrolled today.
+    if (a.status === 'active' && a.serviceDate.slice(0, 7) === today.slice(0, 7)) { if (type === 'medi_cal_ffs') patch.state_verified_on = today; if (type === 'medi_cal_mcp') patch.plan_verified_on = today; }
     if (a.status === 'active' && s) {
       const facts = { ...((coverage.payer_facts as Record<string, Fact> | null) ?? {}) };
       const take = (field: string, label: string, value: unknown, now_: unknown = coverage[field], isDate = false) => {

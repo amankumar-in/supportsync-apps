@@ -536,12 +536,17 @@ export async function carryLeadChecks(ctx: Ctx, leadId: string, memberId: string
   const { setTags } = await import('../security/sensitive-records.js');
   for (const c of await openTags('inherit', () => query<{ id: string }>(`select id from o_eligibility_check where agency_id = $1 and lead_id = $2 and member_id is null and sensitive_tags is not null`, [ctx.agency.id, leadId]))) { await setTags(ctx, 'eligibility_check', c.id, []); await query(`update o_eligibility_check set member_id = $3, lead_id = null where agency_id = $1 and id = $2`, [ctx.agency.id, c.id, memberId]); closed.push(c.id); }
   const checks = await query<Row>(`update o_eligibility_check set member_id = $3 where agency_id = $1 and (lead_id = $2 and member_id is null or id = any($4::uuid[])) and deleted_at is null returning *`, [ctx.agency.id, leadId, memberId, closed]);
-  const last = checks.filter((c) => DEFINITIVE.includes(str(c.status)) && c.test_check !== true).sort((a, b) => new Date(String(b.run_at)).getTime() - new Date(String(a.run_at)).getTime())[0]; if (!last) return;
+  const last = checks.filter((c) => DEFINITIVE.includes(str(c.status)) && c.test_check !== true).sort(currentFirst(agencyToday(ctx)))[0]; if (!last) return;
   const [member, payer] = await Promise.all([rawRecord('o_member', ctx.agency.id, memberId), rawRecord('o_payer', ctx.agency.id, String(last.payer_id))]);
   const coverage = await openCoverage(ctx, memberId, String(last.payer_id), dateOnly(last.service_date) ?? agencyToday(ctx));
   if (!member || !payer) return;
   await applyAnswer(ctx, member, coverage ?? null, payer, { check: last as unknown as RecordRow, status: str(last.status), summary: last.summary as never, changes: [], differences: [], source: 'payer', serviceDate: dateOnly(last.service_date), fallbackAssigneeId: eligibilitySettings(ctx).fallbackAssigneeId });
 }
+/** The order of `currentSql` for checks already read: a day still to come last, then the newest date of service, then the newest run. */
+const currentFirst = (today: string) => (a: Row, b: Row): number => {
+  const day = (c: Row): string => dateOnly(c.service_date) || today; const at = (c: Row): string => (day(c) > today ? day(c) : [dateOnly(c.service_date_to) || day(c), today].sort()[0]!);
+  return Number(day(a) > today) - Number(day(b) > today) || at(b).localeCompare(at(a)) || new Date(String(b.run_at)).getTime() - new Date(String(a.run_at)).getTime();
+};
 const alertAfter = (payer: Row): number => Number(payer.eligibility_alert_after) || 5;
 /** The last checks of this payer, up to its limit, all went unanswered. */
 async function routeDown(agencyId: string, payer: Row, exceptId: string): Promise<boolean> {

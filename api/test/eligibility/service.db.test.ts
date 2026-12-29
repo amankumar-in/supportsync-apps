@@ -168,6 +168,23 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(later.taskId).toBeTruthy();
   });
 
+  it('takes what is true today from the check with the newest date of service, not from the newest run', async () => {
+    const { agencyToday, addDays } = await import('../../src/lib/agency-date.js'); const { coverageStandings } = await import('../../src/modules/eligibility/questions.js'); const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/eligibility/coverage.js');
+    const today = agencyToday(ctx); const m = await member('05', { payerId: manualPayer.id });
+    const say = async (result: 'active' | 'inactive', serviceDate: string) => (await service.recordManualCheck(ctx, { memberId: m.member.id, result, serviceDate, evidenceNote: 'ZZTEST portal' })).check;
+    const standing = async () => (await coverageStandings(ctx, m.member.id))[0];
+    const now = await say('active', today);
+    // Run afterwards, about a month long past and about a month still to come: neither speaks for today.
+    await say('inactive', addDays(today, -60));
+    await say('inactive', addDays(today, 45));
+    expect(await coverageNow(m.coverage.id)).toMatchObject({ last_check_id: now.id, last_verified_result: 'Active (manual)' });
+    expect(await standing()).toMatchObject({ state: 'eligible', check_id: now.id });
+    await runAction(ctx, 'mark_coverage_verified', { coverage_id: m.coverage.id, check_id: now.id });
+    const lost = await say('inactive', today);
+    expect(await coverageNow(m.coverage.id)).toMatchObject({ last_check_id: lost.id, last_verified_result: 'Inactive (manual)' });
+    await expect(runAction(ctx, 'mark_coverage_verified', { coverage_id: m.coverage.id, check_id: now.id })).rejects.toThrow('says that this coverage is not active');
+  });
+
   it('keeps every check, and corrects a wrong one beside it with a reason', async () => {
     const m = await member('05', { payerId: manualPayer.id }); const wrong = (await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'active', evidenceNote: 'ZZTEST wrong person looked up' })).check;
     await expect(engine.updateRecord(ctx, 'eligibility_check', wrong.id, { service_date: '2026-01-01' })).rejects.toThrow('cannot be changed'); await expect(engine.deleteRecord(ctx, 'eligibility_check', wrong.id)).rejects.toThrow('cannot be deleted');

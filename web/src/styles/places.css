@@ -148,7 +148,8 @@
 .plc-more:hover { background: var(--ss-selected); color: var(--ss-ink); text-decoration: none; }
 /* The head of a page that stands in the frame of a person (ui/Page.tsx, Head). */
 .pp-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--ss-8) var(--ss-16); }
-.pp-head > div:first-child { flex: 1 1 var(--ss-card); min-width: 0; }
+/* Never narrower than the longest word of the title: the buttons go to the next line, they never lie over it. */
+.pp-head > div:first-child { flex: 1 1 var(--ss-card); min-width: min-content; }
 .pp-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); margin: 0; color: var(--ss-ink); font-family: var(--ss-font-display); font-size: var(--ss-text-place, var(--ss-text-lead)); line-height: var(--ss-line-lead); font-weight: var(--ss-weight-bold); letter-spacing: var(--ss-tight-title, -0.02em); }
 .pp-head .pg-status { margin: 0; }
 .pp-head .pg-tag:not(.is-bad) { background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }

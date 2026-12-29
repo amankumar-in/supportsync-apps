@@ -6,7 +6,7 @@ import { CALL_CARE_TEAM } from '../../platform/alarm.js';
 import { blockers, held, taskOf, type Blocker } from '../billing/blockers.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
-import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
+import { answersForSql, finishedSql, currentSql } from '../eligibility/latest.js';
 import { clockSources } from './due-dates.js';
 import { contactSource } from './engine.js';
 import { ifMissing } from '../../lib/errors.js';
@@ -116,7 +116,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
   const outreach = current((a) => String(a.type) === 'outreach');
 
   const coverage = await safe(async () => (await query<{ active: boolean | null; payer_id: string | null; run_at: string; payer: string | null }>(
-    `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${answersForSql('c', '$3::uuid')} desc, ${newestSql('c')} limit 1`, [ctx.agency.id, memberId, episode?.payer_id ?? null]))[0] ?? null, null);
+    `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${answersForSql('c', '$3::uuid')} desc, ${currentSql('c')} limit 1`, [ctx.agency.id, memberId, episode?.payer_id ?? null]))[0] ?? null, null);
 
   // Last contacts: outreach attempts, signed notes and answered calls together, newest first.
   const attempts = await safe(async () => (await listRecords(ctx, 'outreach_attempt', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);

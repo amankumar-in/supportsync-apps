@@ -119,12 +119,17 @@ function standing(member: RecordRow, h: MemberHistory, today: string) {
   const notActive = current.filter((c) => !deciding.has(c.id) && c.last_verified_result && !resultIsActive(c.last_verified_result)); /* Nothing is left to verify once the member has died. */ const stale = member.status === 'deceased' ? [] : current.filter((c) => !notActive.includes(c) && h.unverified.includes(c.id));
   // The last try after the last answer brought none: the old answer no longer speaks alone (as the eligibility mark and the menu of the member say it).
   const unsure = current.filter((c) => !deciding.has(c.id) && !notActive.includes(c)).flatMap((c) => {
-    const k = h.checks.filter((x) => !x.replaced_by_id && (x.coverage_id ? x.coverage_id === c.id : x.payer_id === c.payer_id)).sort((a, b) => String(b.run_at ?? b.created_at).localeCompare(String(a.run_at ?? a.created_at)))[0];
+    const k = h.checks.filter((x) => !x.replaced_by_id && (x.coverage_id ? x.coverage_id === c.id : x.payer_id === c.payer_id)).sort(currentFirst(today))[0];
     return k && UNSURE.includes(k.status) && (!c.last_verified_on || tried(k) >= c.last_verified_on.slice(0, 10)) ? [{ c, k }] : [];
   });
   return { current, notActive, stale, unsure };
 }
 const UNSURE: CheckStatus[] = ['not_found', 'rejected', 'payer_unavailable', 'error', 'unknown'];
+/** What is true today first: the newest date of service, a day still to come last, then the newest run (as the server orders them). */
+const currentFirst = (today: string) => (a: MemberHistory['checks'][number], b: MemberHistory['checks'][number]): number => {
+  const run = (k: MemberHistory['checks'][number]) => String(k.run_at ?? k.created_at); const day = (k: MemberHistory['checks'][number]) => String(k.service_date ?? run(k)).slice(0, 10);
+  return Number(day(a) > today) - Number(day(b) > today) || day(b).localeCompare(day(a)) || run(b).localeCompare(run(a));
+};
 /** The day a check was run. */
 const tried = (k: MemberHistory['checks'][number]) => String(k.run_at ?? k.created_at).slice(0, 10);
 
@@ -276,8 +281,8 @@ function Checks({ h, today, onOpen }: { h: MemberHistory; today: string; onOpen:
   const live = h.checks.filter((k) => !k.replaced_by_id); const dayOf = (k: (typeof h.checks)[number]) => String(k.service_date ?? k.run_at ?? k.created_at).slice(0, 10);
   const years = [...new Set([today.slice(0, 4), ...live.map((k) => dayOf(k).slice(0, 4))])].sort().reverse();
   const [year, setYear] = useState(today.slice(0, 4));
-  // Of one payer only the newest try counts: an older "active" never stands for a later one that brought no answer.
-  const newest = (list: typeof live) => [...list].sort((a, b) => String(b.run_at ?? b.created_at).localeCompare(String(a.run_at ?? a.created_at))).filter((k, i, all) => all.findIndex((x) => x.payer_id === k.payer_id) === i);
+  // Of one payer only the answer for the newest date of service counts, and of one date the newest try: an older "active" never stands for a later one that brought none.
+  const newest = (list: typeof live) => [...list].sort(currentFirst(today)).filter((k, i, all) => all.findIndex((x) => x.payer_id === k.payer_id) === i);
   const month = (i: number) => { const of = newest(live.filter((k) => dayOf(k).startsWith(`${year}-${String(i + 1).padStart(2, '0')}`))); return of.some((k) => UNSURE.includes(k.status)) ? 'unsure' : of.some((k) => k.status === 'active') ? 'on' : of.some((k) => k.status === 'inactive') ? 'off' : null; };
   const upTo = year === today.slice(0, 4) ? Number(today.slice(5, 7)) : 12;
   const every = Array.from({ length: upTo }, (_, i) => month(i)).every((m) => m === 'on');

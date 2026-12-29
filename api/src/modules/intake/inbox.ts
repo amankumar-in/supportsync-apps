@@ -29,7 +29,7 @@ import { openCoverage, resolveCoverage } from '../billing/lines.js';
 import { notify } from '../messaging/notify.js';
 import { supervisorsOn } from '../workforce/supervision.js';
 import { memberCandidates } from '../../routes/crm.js';
-import { answersForSql, mainPayerSql, finishedSql, newestSql } from '../eligibility/latest.js';
+import { answersForSql, mainPayerSql, finishedSql, currentSql } from '../eligibility/latest.js';
 import { assertAssignable } from '../workforce/checks.js';
 import { ecmAsked, isMinor, missingElements, programTypes, referralType } from './elements.js';
 import { approvedStaff } from '../../platform/sensitive.js';
@@ -246,7 +246,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
 async function latestCheck(ctx: Ctx, memberId: string, payerId: unknown) {
   const [c] = await query<{ id: string; active: boolean | null; checked_on: string; payer: string | null }>(
     `select c.id, c.active, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as checked_on, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id
-      where c.agency_id = $1 and c.member_id = $2 and c.active is not null and ${finishedSql('c')} order by ${answersForSql('c', `coalesce($3::uuid, ${mainPayerSql('$1', '$2::uuid')})`)} desc, ${newestSql('c')} limit 1`, [ctx.agency.id, memberId, payerId ?? null]);
+      where c.agency_id = $1 and c.member_id = $2 and c.active is not null and ${finishedSql('c')} order by ${answersForSql('c', `coalesce($3::uuid, ${mainPayerSql('$1', '$2::uuid')})`)} desc, ${currentSql('c')} limit 1`, [ctx.agency.id, memberId, payerId ?? null]);
   return c ?? null;
 }
 
