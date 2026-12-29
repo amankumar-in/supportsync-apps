@@ -1,11 +1,12 @@
 // Admin › Security › Policy: two-step verification, passwords, lockout, sessions and the hours staff may sign in.
 // Precedent: the Okta and Salesforce password policy and login hours pages.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Checkbox, Form, InputNumber, Radio, Select, Skeleton, Typography } from 'antd';
+import { App, Button, Checkbox, Form, InputNumber, Radio, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { TimeInput, UserInput } from '../../platform/FieldInput';
+import { Section } from '../../ui/Page';
 import { zoneName } from '../calendar/time';
 
 type Range = { from: string; to: string } | null;
@@ -34,9 +35,9 @@ export function PolicyTab() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(null); }
   };
   return (
-    <div className="l-grid l-g16">
-      <Card className="sec-policy" title="Sign-in and passwords">
-        <Form layout="vertical" disabled={!data.canEdit} initialValues={{ ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 }}
+    <>
+      <Section title="Sign-in and passwords">
+        <Form layout="vertical" className="pg-asks" disabled={!data.canEdit} initialValues={{ ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 }}
           onFinish={({ expires, passwordExpiryDays, ...v }) => void save('sign-in', { ...v, passwordExpiryDays: expires ? passwordExpiryDays : null })}>
           <Form.Item name="requireTwoStep" label="Require a passkey or two-step verification" extra={`${data.always ? 'Always on at agencies with real records. ' : ''}${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} one.${data.always || data.policy.requireTwoStep !== 'off' ? ' Users without one can only open the setup screen.' : ''}`}>
             <Radio.Group disabled={data.always || !data.canEdit} optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
@@ -56,11 +57,11 @@ export function PolicyTab() {
           <Form.Item name="maxHours" label="Maximum session length" rules={[{ required: true, message: 'Maximum session length is required.' }]}><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
           <Form.Item name="signingCheck" label="Password or PIN when signing"><Radio.Group options={[{ value: 'each', label: 'Every signature' }, { value: 'minutes', label: 'Once per time window' }, { value: 'off', label: 'Not asked' }]} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? <Form.Item name="signingMinutes" label="Ask again after" rules={[{ required: true, message: 'Ask again after is required.' }]}><InputNumber min={5} max={60} precision={0} className="sec-number" suffix="minutes" /></Form.Item> : null)}</Form.Item>
-          {data.canEdit && <Button type="primary" htmlType="submit" loading={saving === 'sign-in'}>Save</Button>}
+          {data.canEdit && <div className="pg-asks-end"><Button type="primary" htmlType="submit" loading={saving === 'sign-in'}>Save</Button></div>}
         </Form>
-      </Card>
+      </Section>
       <HoursCard key={JSON.stringify(data.policy.accessHours)} hours={data.policy.accessHours} roles={data.roles} canEdit={data.canEdit} saving={saving === 'hours'} save={(accessHours) => void save('hours', { accessHours })} />
-    </div>
+    </>
   );
 }
 
@@ -72,8 +73,8 @@ function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours
   const set = (i: number, value: Range) => setDays(days.map((d, n) => (n === i ? value : d)));
   const wrong = mode !== 'off' && days.some((d) => d && (!d.from || !d.to || d.from === d.to));
   return (
-    <Card className="sec-policy" title="Access hours">
-      <Form layout="vertical" disabled={!canEdit} onFinish={() => save(mode === 'off' ? null : { mode, days, exemptRoles, exemptUsers })}>
+    <Section title="Access hours">
+      <Form layout="vertical" className="pg-asks" disabled={!canEdit} onFinish={() => save(mode === 'off' ? null : { mode, days, exemptRoles, exemptUsers })}>
         <Form.Item label="Outside these hours"><Radio.Group optionType="button" buttonStyle="solid" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: 'off', label: 'No limit' }, { value: 'reason', label: 'Ask for a reason' }, { value: 'block', label: 'No access' }]} /></Form.Item>
         {mode !== 'off' && <>
           <div className="l-grid l-g8 l-mb8">
@@ -88,8 +89,8 @@ function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours
           <Form.Item label="Roles with no limit" extra="Administrators never have a limit."><Select mode="multiple" value={exemptRoles} onChange={setRoles} showSearch={{ optionFilterProp: 'label' }} options={roles.filter((r) => !r.admin).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
           <Form.Item label="Users with no limit"><UserInput multiple value={exemptUsers} onChange={(v) => setUsers((v as string[] | null) ?? [])} /></Form.Item>
         </>}
-        {canEdit && <Button type="primary" htmlType="submit" loading={saving} disabled={wrong}>Save</Button>}
+        {canEdit && <div className="pg-asks-end"><Button type="primary" htmlType="submit" loading={saving} disabled={wrong}>Save</Button></div>}
       </Form>
-    </Card>
+    </Section>
   );
 }

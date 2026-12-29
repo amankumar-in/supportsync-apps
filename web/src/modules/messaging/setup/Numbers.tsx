@@ -6,7 +6,7 @@ import { ApiError } from '../../../lib/api';
 import { formatPhone } from '../../../lib/format';
 import { DataTable } from '../../../platform/DataTable';
 import { Choose, searchBox } from '../../../ui/Choose';
-import { Notice, Status } from '../../../ui/Page';
+import { Nothing, Notice, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { errorText, useBootstrap } from '../data';
 import type { SettingsData, TextNumber } from './data';
@@ -42,13 +42,13 @@ function NumberForm({ number: n, data, onSaved, said, onClose }: Shared & { numb
   );
 }
 
-export function Numbers({ data, adding, onAdded, onSaved, said }: Shared & { adding: boolean; onAdded: () => void }) {
+export function Numbers({ data, adding, onAdded, onAdd, onSaved, said }: Shared & { adding: boolean; onAdded: () => void; onAdd?: () => void }) {
   const { data: boot } = useBootstrap(); const [open, setOpen] = useState<TextNumber | null>(null); const inbox = (id: string | null) => (id ? boot?.queues.find((q) => q.id === id)?.name ?? 'Not in use' : 'By the assignment rules');
   const costs = data.numbers.filter((n) => n.free_to_member !== 'yes'); const waits = data.numbers.filter((n) => n.registration !== 'approved');
   return (
     <>
       <Notice of={[data.numbers.length > 0 && waits.length > 0 && { tone: 'warn', title: 'Carriers may refuse texts from an unregistered number', why: `Not approved: ${waits.map((n) => n.label).join(', ')}.` }, costs.length > 0 && { tone: 'info', title: 'Members without a written agreement get no texts from a number that may cost them', why: `Not free to the member: ${costs.map((n) => n.label).join(', ')}.` }]} />
-      <DataTable<TextNumber> opens={data.canManage ? { run: setOpen } : null} rowKey="id" pagination={false} dataSource={data.numbers} scroll={{ x: 'max-content' }} cards={['Phone number', 'Team inbox', 'Registration', 'Free to the member']} locale={{ emptyText: 'No texting numbers' }} columns={[
+      <DataTable<TextNumber> className="pg-rows" opens={data.canManage ? { run: setOpen } : null} rowKey="id" pagination={false} dataSource={data.numbers} scroll={{ x: 'max-content' }} cards={['Phone number', 'Team inbox', 'Registration', 'Free to the member']} locale={{ emptyText: <Nothing sign="phone" title="No texting numbers" action={onAdd && <Button type="primary" onClick={onAdd}>Add number</Button>}>Members get texts from the numbers added here.</Nothing> }} columns={[
         { title: 'Name', dataIndex: 'label', render: (v: string, n) => <span className="msg-inline"><strong>{v}</strong>{n.is_main && <Status tone="none">Main</Status>}</span> },
         { title: 'Phone number', dataIndex: 'address', render: (v: string, n) => <span>{formatPhone(v)}{n.toll_free ? ', toll-free' : ''}</span> },
         { title: 'Team inbox', dataIndex: 'queue_id', render: inbox },

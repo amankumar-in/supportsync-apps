@@ -1,7 +1,7 @@
 // One page for one kind of work. What were pages of their own until 2026-12-26 (Claims, Batches, Payer files; the six lists of Payments) are views of one page:
 // one head, the views as tabs under it (`?view=`), and the states of a view (Drafts, Rejected, To post) as a choice in the line above its list (`?tab=`).
 import { App, Button, Popover, Radio, Select, Tabs } from 'antd';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { Activity, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useMeta } from '../lib/meta';
 import { Count, Head, Page } from '../ui/Page';
@@ -50,13 +50,20 @@ export function Narrow<V extends string>({ label, value, onChange, options }: { 
   return <Select<V> className="ss-narrow" variant="borderless" popupMatchSelectWidth={false} aria-label={label} value={value} onChange={onChange} options={options} />;
 }
 
-export function States<V extends string>({ options, value, onChange, go, keeps }: { options: Array<{ value: V; label: string; count?: number; late?: boolean } | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void; /** What was typed stays when the state changes, so nothing is asked. */ keeps?: boolean }) {
+export function States<V extends string>({ options, value, onChange, go, keeps }: { options: Array<{ value: V; label: ReactNode; count?: number; late?: boolean } | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void; /** What was typed stays when the state changes, so nothing is asked. */ keeps?: boolean }) {
   const [, setParams] = useSearchParams(); const ask = useLeave(); const leave = keeps ? (run: () => void) => run() : ask; const shown = options.filter((o): o is Exclude<typeof o, false> => Boolean(o));
   // A row that is wider than the phone opens with the chosen one in sight.
   const row = useRef<HTMLDivElement>(null); const sizes = shown.map((o) => o.count).join();
   useEffect(() => { const box = row.current; const on = box?.querySelector<HTMLElement>('.ant-radio-button-wrapper-checked'); if (box && on && on.offsetLeft + on.offsetWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [value, sizes]);
   return <Radio.Group ref={row} className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
     onChange={(e) => leave(() => { const v = e.target.value as V; if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); })} />;
+}
+
+/** The parts of one page (the tabs of a setup page), asked for like Ant's Tabs: their names are the states over the cards, and a part that was opened keeps what was typed in it, unless `destroyOnHidden`. */
+export function PartTabs({ activeKey, onChange, items, destroyOnHidden }: { activeKey: string; onChange: (key: string) => void; items: Array<{ key: string; label: ReactNode; children?: ReactNode }>; destroyOnHidden?: boolean }) {
+  const [seen, setSeen] = useState<string[]>([activeKey]); useEffect(() => { setSeen((all) => (all.includes(activeKey) ? all : [...all, activeKey])); }, [activeKey]);
+  const now = items.find((i) => i.key === activeKey); const kept = destroyOnHidden ? [] : items.filter((i) => i.key !== activeKey && seen.includes(i.key));
+  return <>{items.length > 1 && <States value={activeKey} go={onChange} keeps={!destroyOnHidden} options={items.map((i) => ({ value: i.key, label: i.label }))} />}{[...(now ? [now] : []), ...kept].map((i) => <Activity key={i.key} mode={i === now ? 'visible' : 'hidden'}>{i.children}</Activity>)}</>;
 }
 
 /** The filters that do not stand in the row, behind one word that says how many are set. */

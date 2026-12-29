@@ -32,7 +32,7 @@ export function Mailboxes() {
   if (list.error) return <Nothing title="The mailboxes could not load" action={<Button onClick={() => void list.refetch()}>Try again</Button>} />;
   return (
     <Section title="Mailboxes and phone lines" extra={<Button onClick={() => { setProblem(null); setAdding(true); }}>Add mailbox or phone line</Button>}>
-      <DataTable<Mailbox> opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.mailboxes ?? []} cards={['Used for', 'Status']} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No mailboxes or phone lines' }} columns={[
+      <DataTable<Mailbox> className="pg-rows" opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.mailboxes ?? []} cards={['Used for', 'Status']} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No mailboxes or phone lines' }} columns={[
         { title: 'Address', dataIndex: 'address', render: (v: string) => <strong>{v}</strong> },
         { title: 'Used for', render: (_, b) => used(b) },
         { title: 'Provider', dataIndex: 'provider', render: (v: string) => PROVIDERS.find((p) => p.value === v)?.label ?? v },

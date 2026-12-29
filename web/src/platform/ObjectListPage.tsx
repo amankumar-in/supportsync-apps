@@ -573,7 +573,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
           footer={whole.some((x) => x.value) && total > 1 ? () => <SumLine sums={whole} count={total} plural={def.plural} /> : undefined}
           rowClassName={(record) => (beside && picked === record.id ? 'is-picked' : '')}
           rowSelection={embedded || !mayChoose ? undefined : { selectedRowKeys: selected, onChange: (keys) => { setSelected(keys as string[]); setEveryone(null); }, preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${look?.who?.(record).name || record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
-          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${formatNumber(total)}`, hideOnSinglePage: embedded || phone }}
+          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${formatNumber(total)}`, hideOnSinglePage: embedded || phone || (data?.total ?? 0) <= 10 }}
           opens={{ to: (record) => look?.opens?.(record) ?? recordPath(object, record.id), ...(beside ? { run: (record: RecordRow) => setPicked(record.id) } : {}) }}
           locale={{
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (

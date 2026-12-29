@@ -2,7 +2,7 @@
 // below, and the facts, deliveries and proof in the side column.
 import { historyItem } from '../../platform/FieldValue';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, Select } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, download } from '../../lib/api';
@@ -17,9 +17,9 @@ import { act } from '../cards/data';
 import { FileField, type ProofFile } from '../planforms/ProofFields';
 import { step, useExchangeRefresh, useFile, useOptions } from './data';
 import { FileSends } from './Deliveries';
-import { AddProof, Answers, BillingCompare, Grid, LastFile, ListedCoverage, PROOF_KINDS, ProofList, ValidationReport } from './FileParts';
+import { AddProof, Answers, BillingCompare, FileIssues, Grid, LastFile, ListedCoverage, PROOF_KINDS, ProofList, ValidationReport } from './FileParts';
 import { RowsSection } from './Rows';
-import { bytes, FILE_ROUTES, FileName, FileStatus, Fingerprint, heldForReview, isLastFor, paths, period, routeWord } from './shared';
+import { bytes, FILE_ROUTES, FileName, FileStatus, Fingerprint, isLastFor, paths, period, routeWord } from './shared';
 import { SentHow } from './start';
 import type { FileRow, FileView, Options, SendRoute } from './types';
 
@@ -28,7 +28,7 @@ export function FilePage() {
   if (!can('exchange_file.view')) return <Page cards parts><NoAccess what="see health plan files" /></Page>;
   const error = file.error ?? options.error;
   if (error) return <Page cards parts><Head title="Health plan file" back={{ to: paths.list, label: 'Health plan files' }} /><LoadError error={error} onRetry={() => { void file.refetch(); void options.refetch(); }} title="Could not load the file" /></Page>;
-  if (!file.data || !options.data) return <Page cards parts><Head title="Health plan file" back={{ to: paths.list, label: 'Health plan files' }} /></Page>;
+  if (!file.data || !options.data) return <Page cards parts><Head title="Health plan file" back={{ to: paths.list, label: 'Health plan files' }} /><section className="pg-sheet"><Skeleton active paragraph={{ rows: 8 }} aria-label="Loading" /></section></Page>;
   return <Opened key={file.data.file.id} view={file.data} options={options.data} />;
 }
 
@@ -36,19 +36,20 @@ type Ask = 'submit' | 'return' | 'send' | 'hand' | 'confirm' | 'answer' | 'cance
 const OPEN_OUT = ['draft', 'awaiting_approval', 'approved', 'generated']; const GONE = ['sent', 'acknowledged', 'accepted', 'rejected', 'recorded'];
 
 function Opened({ view, options }: { view: FileView; options: Options }) {
-  const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useExchangeRefresh(); const [ask, setAsk] = useState<Ask>(null); const [busy, setBusy] = useState<string | null>(null); const [error, setError] = useState<string | null>(null);
+  const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useExchangeRefresh(); const [ask, setAsk] = useState<Ask>(null); const [fixing, setFixing] = useState(0); const [busy, setBusy] = useState<string | null>(null); const [error, setError] = useState<string | null>(null);
   const f = view.file; const out = f.direction === 'outbound'; const may = options.can; const s = view.summary; const send = may.send && out; const work = may.work && !out; const removed = Boolean(f.deleted_at);
   const run = async (key: string, fn: () => Promise<unknown>, done?: string) => { setBusy(key); setError(null); try { await fn(); if (done) message.success(done); refresh(!out); } catch (e) { setError(errorText(e)); } finally { setBusy(null); } };
   const save = (path: string, name: string) => run(name, () => download(path)); const close = () => setAsk(null);
   const correct = () => run('correct', async () => { const v = await api<FileView>('/api/exchange/outbound', { json: { kind: f.kind, payerId: f.payer_id, periodStart: f.period_start, periodEnd: f.period_end, correctsFileId: f.id } }); void navigate(paths.file(v.file.id)); });
   const make = () => run('generate', () => step(f.id, 'generate'), 'File generated'); const approve = () => run('approve', () => step(f.id, 'approve'), 'Approved'); const real = !f.practice; const latest = !view.versions.some((v) => v.version > (f.version ?? 1));
-  const own = view.rules.requireSecondApprover && view.rules.youPrepared; const ready = (s.errors ?? 0) === 0 && (s.included ?? 0) > 0; const usable = (s.matched ?? 0) + (s.new ?? 0); const left = usable - (s.applied ?? 0);
+  const own = view.rules.requireSecondApprover && view.rules.youPrepared; const ready = (s.errors ?? 0) === 0 && (s.included ?? 0) > 0; const usable = (s.matched ?? 0) + (s.new ?? 0); const left = usable - (s.applied ?? 0); const waits = !out && ['checked', 'applied'].includes(f.status) ? (s.review ?? 0) + (s.invalid ?? 0) : 0;
 
   // One solid button: the next step of the file's state.
   const next = (() => {
     if (removed) return null;
-    if (!out) return work && ['checked', 'applied'].includes(f.status) && left > 0 ? <Button type="primary" onClick={() => setAsk('apply')}>Apply {count(left, 'row')}</Button> : null;
+    if (!out) return work && waits > 0 && may.rows ? <Button type="primary" onClick={() => navigate(paths.tab('rows'))}>Review rows</Button> : work && ['checked', 'applied'].includes(f.status) && left > 0 ? <Button type="primary" onClick={() => setAsk('apply')}>Apply {count(left, 'row')}</Button> : null;
     if (!send) return null;
+    if (f.status === 'draft' && (s.errors ?? 0) > 0) return may.rows ? <Button type="primary" onClick={() => setFixing((n) => n + 1)}>Fix rows</Button> : null;
     if (f.status === 'draft') return ready && <Button type="primary" onClick={() => setAsk('submit')}>Submit for approval</Button>;
     if (f.status === 'awaiting_approval') return <Button type="primary" disabled={own} loading={busy === 'approve'} onClick={() => void approve()}>Approve</Button>;
     if (f.status === 'approved') return <Button type="primary" loading={busy === 'generate'} onClick={() => void make()}>Generate file</Button>;
@@ -75,35 +76,36 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
     work && !out && ['received', 'checked', 'blocked'].includes(f.status) && !s.applied && { key: 'cancel', label: 'Cancel file', danger: true, onClick: () => setAsk('cancel') },
   ].filter(Boolean) as Array<{ key: string; label: string; onClick: () => void }>;
 
-  const at = out ? { draft: 0, awaiting_approval: 1, approved: 2, generated: 3, sent: 4, recorded: 4, acknowledged: 5, accepted: 5, rejected: 5 }[f.status] : { received: 1, blocked: 1, checked: 2, applied: 3 }[f.status];
-  const practice = Boolean(f.practice) && ['generated', 'checked'].includes(f.status);
+  const at = out ? { draft: 0, awaiting_approval: 1, approved: 2, generated: 3, sent: 4, recorded: 4, acknowledged: 5, accepted: 5, rejected: 5 }[f.status] : { received: 1, blocked: 1, checked: waits > 0 ? 2 : 3, applied: waits > 0 ? 2 : 4 }[f.status];
+  
   // A step still to do is named by what is to be done, a step behind it by what happened.
   const word = (i: number, todo: string, done: string) => ((at ?? 0) > i ? done : todo);
-  const failed = (f.header_problems ?? []).filter((p) => p.level === 'error'); const pending = (s.review ?? 0) + (s.invalid ?? 0);
+  const failed = (f.header_problems ?? []).filter((p) => p.level === 'error');
   return (
     <Page cards parts>
-      <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={{ ...f, practice: practice ? null : f.practice, counts: s as FileRow['counts'] }} />} about={<span className="pg-who">{[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).map((x) => <span key={x} className="ss-keep">{x}</span>)}</span>}
+      <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={{ ...f, counts: s as FileRow['counts'] }} />} about={<span className="pg-who">{[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).map((x) => <span key={x} className="ss-keep">{x}</span>)}</span>}
         actions={<><MoreActions items={[...items, historyItem('exchange_file', f.id)]}>{send && f.status === 'awaiting_approval' && <Button onClick={() => setAsk('return')}>Return</Button>}</MoreActions>{next}</>} />
       {at !== undefined && <Stages label="File progress" at={at} items={out ? [
         { key: 'p', label: word(0, 'Prepare', 'Prepared'), note: f.prepared_by_name }, { key: 'a', label: word(1, 'Approve', 'Approved'), note: f.approved_at && formatDate(f.approved_at) }, { key: 'm', label: word(2, 'Generate file', 'File generated'), note: f.generated_at && formatDate(f.generated_at) }, { key: 's', label: word(3, 'Send', 'Sent'), note: f.delivered_at && formatDate(f.delivered_at) }, { key: 'c', label: f.status === 'rejected' ? 'Rejected by plan' : f.status === 'accepted' ? 'Accepted by plan' : word(4, 'Plan response', 'Received by plan'), note: f.ack_on && formatDate(f.ack_on) },
-      ] : [{ key: 'r', label: 'Received', note: formatDate(f.created_at) }, { key: 'c', label: word(1, 'Check', 'Checked'), note: null }, { key: 'a', label: heldForReview({ status: f.status, counts: s as FileRow['counts'] }) ? 'Held for review' : word(2, 'Apply', 'Applied'), note: f.applied_at && formatDate(f.applied_at) }]} />}
+      ] : [{ key: 'r', label: 'Received', note: formatDate(f.created_at) }, { key: 'c', label: word(1, 'Check', 'Checked'), note: null }, { key: 'v', label: word(2, 'Review rows', 'Reviewed'), note: waits > 0 ? `${waits} waiting` : null }, { key: 'a', label: word(3, 'Apply', 'Applied'), note: f.applied_at && formatDate(f.applied_at) }]} />}
       <Notice of={[
         error && { tone: 'bad', title: error },
         removed && { tone: 'info', title: 'This file was removed' },
         failed.length > 0 && { tone: 'bad', title: 'The file could not be read', details: <ul>{failed.map((p) => <li key={p.message}>{p.message}</li>)}</ul> },
-        out && f.status === 'draft' && (s.errors ?? 0) > 0 && { tone: 'warn', title: `${count(s.rowsWithErrors ?? 0, 'row')} to fix`, why: 'The file can be submitted once they are fixed or excluded.' },
         view.outOfDate && f.status !== 'cancelled' && { tone: 'warn', title: 'Records changed after this file was prepared', why: view.outOfDate, action: send && f.status === 'draft' && <Button size="small" loading={busy === 'refresh'} onClick={() => void run('refresh', () => step(f.id, 'refresh'), 'Updated from records')}>Update from records</Button> },
         send && f.status === 'awaiting_approval' && own && { tone: 'info', title: 'Another person approves this file' },
         out && f.status === 'draft' && !(s.included ?? 0) && { tone: 'info', title: 'No members to report for this period' },
-        practice && { tone: 'warn', title: 'Practice file', why: view.warning },
-        !out && pending > 0 && may.rows && { tone: 'warn', title: `${count(pending, 'row')} to review`, action: <Button onClick={() => navigate(paths.tab('rows'))}>Match or accept rows</Button> },
+        // The step of the page leads to the rows that wait; what is ready besides them can go ahead.
+        !out && waits > 0 && left > 0 && work && { tone: 'info', title: `${count(left, 'row')} can be applied now`, why: `${count(waits, 'other row')} ${waits === 1 ? 'waits' : 'wait'} for review.`, action: <Button onClick={() => setAsk('apply')}>Apply {count(left, 'row')}</Button> },
         (f.header_problems ?? []).length > failed.length && { tone: 'info', title: 'The header differs from the setup', details: <ul>{f.header_problems!.filter((p) => p.level !== 'error').map((p) => <li key={p.message}>{p.message}</li>)}</ul> },
       ]} />
       <Columns side={<Aside view={view} options={options} />}>
         {f.entered_by_hand ? <Section title="Recorded manually"><Facts items={[['Details', f.notes], ['Submission method', routeWord(f.delivery_route)], ['Confirmation number', f.delivery_reference], ['Rows', f.row_count]]} /></Section> : <>
           {!out && Boolean(s.applied) && <Section title="Results"><Facts items={([['Rows applied', s.applied], ['Members added', s.membersCreated], ['Members updated', s.membersUpdated], ['Referrals added', s.referralsCreated], ['Authorizations added', s.authorizationsCreated], ['Authorizations updated', s.authorizationsUpdated], ['Tasks added', s.tasksCreated], ['Differs from the record', s.rowsWithDifferences], ['Failed', s.failed], ['Skipped', s.skipped]] as Array<[string, number | undefined]>).filter(([, n]) => n).map(([l, n]) => [l, n])} /></Section>}
           {!out && <ListedCoverage fileId={f.id} />}
-          <RowsSection view={view} options={options} />
+          {may.rows && !out && waits > 0 && <FileIssues fileId={f.id} rows={f.row_count ?? 0} title="Why rows wait" todo="Accept the rows without these values, or ask the plan for a corrected file." />}
+          {may.rows && out && f.status === 'draft' && (s.errors ?? 0) > 0 && <FileIssues fileId={f.id} rows={s.included ?? 0} title="To fix before submitting" todo="Add what is missing to the member’s record, or exclude the row. Then update the file from the records." />}
+          <RowsSection view={view} options={options} fixing={fixing} />
           {may.rows && f.kind !== 'CUSTOM' && <Folds>
             {!out && f.changes && <Fold title="Changes since the last file" summary={`${f.changes.new} new, ${f.changes.changed} changed, ${f.changes.dropped.length} no longer listed`}><Facts items={[['Compared with', <Link key="c" to={paths.file(f.changes.comparedWith.id)}>{f.changes.comparedWith.number}</Link>], ['Unchanged', f.changes.same], ['No longer listed', f.changes.dropped.length ? f.changes.dropped.map((d) => d.name).join('; ') : 'None']]} /></Fold>}
             {out && <Fold title="Changes since the last file"><LastFile fileId={f.id} /></Fold>}
@@ -125,6 +127,7 @@ function Aside({ view, options }: { view: FileView; options: Options }) {
   return <>
     <Side title="Details"><Facts items={([
       ['Health plan', f.payer_name], ['File setup', f.profile_id && options.can.setup ? <Link to={paths.plan(f.profile_id)}>{f.profile_name}{f.profile_version ? `, version ${f.profile_version}` : ''}</Link> : f.profile_name], Boolean(f.file_name) && ['File name', <FileName key="n" of={f.file_name!} />], Boolean(f.size_bytes) && ['Size', bytes(f.size_bytes)], Boolean(f.sha256) && ['File hash', <Fingerprint key="h" value={f.sha256} />],
+      Boolean(f.practice) && ['Practice file', <span key="p" className="l-small">{view.warning}</span>],
       ['Rows', out ? `${s.included ?? 0}${s.excluded ? `, ${s.excluded} excluded` : ''}` : f.row_count], !out && ['Lists', f.scope === 'full' ? 'All assigned members' : f.scope === 'additions' ? 'New members only' : null],
       out ? ['Prepared by', f.prepared_by_name] : ['Received by', f.received_by_name ?? (f.source === 'sftp' ? 'Collected automatically' : null)], out && ['Approved by', f.approved_by_name], out && ['Submission method', routeWord(f.delivery_route ?? view.route)], !out && ['Applied by', f.applied_by_name], out && ['Confirmation number', f.ack_reference ?? f.delivery_reference],
     ] as Array<[string, React.ReactNode] | false>).filter((x): x is [string, React.ReactNode] => Boolean(x && x[1]))} /></Side>

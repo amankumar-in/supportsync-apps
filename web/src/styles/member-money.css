@@ -14,6 +14,7 @@
 .mm-stack .pg-panel-body > * + .pg-fold + .pg-fold { margin-top: 0; border-top: 0; }
 .mm-cover .cd-rows { margin-top: var(--ss-12); }
 @media (max-width: 900px) { .mm-stack { gap: var(--ss-16); } }
+@media (max-width: 600px) { .mm-sum.has-acts .pg-facts dd { padding-inline-end: var(--ss-56); } }
 /* The answer of a payer: one sentence with its next step, and the dots beside it. */
 .mm-verdict { display: grid; grid-template-columns: var(--ss-cols-text-end); gap: var(--ss-8); align-items: start; }
 .mm-verdict > :last-child:not(.cd-band) { margin-top: var(--ss-4); }
@@ -22,6 +23,10 @@
 .mm-link { padding: 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; cursor: pointer; }
 .mm-link:hover { text-decoration: underline; }
 .mm-after { margin-top: var(--ss-12); }
+/* What is added and taken off stands in the column of the amounts above it, so that the sum is read from top to bottom. */
+.mm-sum .pg-facts > div { grid-template-columns: var(--ss-cols-text-end); }
+.mm-sum .pg-facts dd { text-align: end; font-variant-numeric: tabular-nums; }
+.mm-sum.has-acts .pg-facts dd { padding-inline-end: var(--ss-40); }
 /* How much of the approved units is used: used, booked, the rest. */
 .mm-units { display: grid; gap: var(--ss-8); margin: var(--ss-16) 0 var(--ss-8); }
 .mm-units svg { display: block; width: 100%; height: var(--ss-8); border-radius: var(--ss-radius-pill); }
@@ -35,3 +40,5 @@
 /* A plan form: how many questions are answered, over the pages that have open ones. */
 .mm-count { display: flex; align-items: center; gap: var(--ss-12); padding-block: var(--ss-8); }
 .mm-count p { margin: 0; font-weight: var(--ss-weight-strong); }
+/* The amounts of an account are read as one sum: one size, one color, one edge, on the line of the row's own menu. */
+.mm-stack .has-acts .cd-row-end { align-self: center; color: var(--ss-ink); font-size: var(--ss-text-body); }

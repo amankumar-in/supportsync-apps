@@ -26,7 +26,7 @@ export function PrivateInboxes() {
   return (
     <Section title="Access to private inboxes" extra={list.data.may_ask && <Button onClick={() => { setProblem(null); setAsking(true); }}>Request access</Button>}>
       <p className="msg-quiet">Email to a person’s own address is private to them until it is linked to a member or moved to a team inbox.</p>
-      <DataTable<Entry> opens={null} rowKey="id" pagination={false} dataSource={list.data.entries} cards={['Who asked', 'Reason', 'Status']} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requests' }} columns={[
+      <DataTable<Entry> className="pg-rows" opens={null} rowKey="id" pagination={false} dataSource={list.data.entries} cards={['Who asked', 'Reason', 'Status']} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requests' }} columns={[
         { title: 'Inbox of', dataIndex: 'owner_name', render: (v: string) => <strong>{v}</strong> }, { title: 'Who asked', dataIndex: 'user_name' }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Requested', dataIndex: 'asked_at', render: (v: string) => formatDateTime(v) },
         { title: 'Status', render: (_, e) => (e.open ? <Status tone="warn">Open until {formatDateTime(e.ends_at!)}</Status> : !e.decided_at ? <Status tone="info">Waiting for a decision</Status> : <Status tone="none">{e.approved ? 'Ended' : 'Refused'}</Status>) },
         { title: 'Decided by', dataIndex: 'decided_by_name', render: (v: string | null) => v ?? '' },

@@ -1,8 +1,9 @@
 // One automation rule: when it starts, only if, what it does, limits and access, then a trial on a record, its runs and its versions.
 // Precedent: the flow builder of the leading CRM (trigger, entry conditions, actions, debug run, versions) on one page that is read from top to bottom.
 import { recordPath } from '../../../platform/FieldValue';
-import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
+import { PartTabs } from '../../../platform/Views';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { count, formatDateTime, formatNumber } from '../../../lib/format';
@@ -10,6 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput, LookupInput, UserInput } from '../../../platform/FieldInput';
 import { Choose, searchBox } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
 import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { Ask } from '../../programs/Ask';
@@ -96,7 +98,7 @@ function Versions({ rule, versions }: { rule: Rule; versions: RuleVersion[] }) {
   const again = (v: RuleVersion) => modal.confirm({ title: `Use version ${v.version} again?`, content: rule.enabled ? 'It becomes the newest version and is in use at once.' : 'It becomes the newest version.', okText: 'Use this version', onOk: async () => { try { await api(`/api/automation/rules/${rule.id}/restore`, { json: { version: v.version } }); message.success(`Version ${v.version} is the newest again`); await refresh(); setOpen(null); } catch (e) { message.error(said(e)); } } });
   return (
     <>
-      <DataTable<RuleVersion> opens={{ run: setOpen }} rowKey="version" pagination={false} dataSource={versions} cards={['state', 'note', 'by', 'at']} locale={{ emptyText: <Nothing title="No versions" /> }} columns={[
+      <DataTable<RuleVersion> className="pg-rows" opens={{ run: setOpen }} rowKey="version" pagination={false} dataSource={versions} cards={['state', 'note', 'by', 'at']} locale={{ emptyText: <Nothing title="No versions" /> }} columns={[
         { title: 'Version', key: 'version', width: 110, render: (_, v) => <b>Version {v.version}</b> }, { title: 'State', key: 'state', render: (_, v) => stateOf(v) }, { title: 'Note', key: 'note', width: '36%', render: (_, v) => v.note }, { title: 'Saved by', key: 'by', render: (_, v) => v.created_by ?? 'SupportSync' }, { title: 'Saved', key: 'at', render: (_, v) => formatDateTime(v.created_at) },
       ]} />
       {open && <Drawer open size={640} title={`Version ${open.version}`} onClose={() => setOpen(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setOpen(null)}>Close</Button>{open.version !== rule.version && open.version !== rule.next_version && <Button type="primary" onClick={() => again(open)}>Use this version</Button>}</div>}>
@@ -113,8 +115,8 @@ const CHANGES = ['record_created', 'record_updated', 'field_changed', 'stage_cha
 const EMPTY: Draft = { name: '', description: '', object: '', category: 'automation', body: { trigger: { type: 'record_created' }, actions: [] } };
 export function RulePage() {
   const { id } = useParams(); const { data, isLoading, error, refetch } = useRule(id);
-  if (id && isLoading) return <Page><Skeleton active /></Page>;
-  if (id && (error || !data)) return <Page><Nothing title="The rule could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{said(error, '')}</Nothing></Page>;
+  if (id && isLoading) return <Page cards parts><Skeleton active /></Page>;
+  if (id && (error || !data)) return <Page cards parts><Nothing title="The rule could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{said(error, '')}</Nothing></Page>;
   // A saved change comes back as a newer version: the form starts from it again.
   return <Editor key={data ? `${data.rule.id}:${data.rule.updated_at}` : 'new'} rule={data?.rule} versions={data?.versions ?? []} />;
 }
@@ -139,15 +141,15 @@ function Editor({ rule, versions }: { rule?: Rule; versions: RuleVersion[] }) {
   const changedLimits = [s?.entry === 'once' && 'Once for each record', s?.entry === 'not_waiting' && 'Not while a run waits', s?.runAs && 'Limited access', s?.runsPerHour && `${formatNumber(s.runsPerHour)} runs in one hour`].filter(Boolean).join(', ') || 'Usual limits';
   const editor = (
     <Columns side={def && options.data ? <Trial draft={draft} ruleId={rule?.id} problem={problem} /> : null}>
-      <Form layout="vertical" component="div">
-        <Form.Item label="Name" required validateStatus={check && draft.name.trim().length < 2 ? 'error' : undefined} help={check && draft.name.trim().length < 2 ? 'Name is required.' : undefined}><Input maxLength={160} value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Form.Item>
+      <Section title="Name"><Form layout="vertical" component="div">
+        <Form.Item required validateStatus={check && draft.name.trim().length < 2 ? 'error' : undefined} help={check && draft.name.trim().length < 2 ? 'Name is required.' : undefined}><Input.TextArea aria-label="Name" autoSize={{ minRows: 1, maxRows: 3 }} maxLength={160} value={draft.name} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} onChange={(e) => set({ name: e.target.value })} /></Form.Item>
         {!rule && <Form.Item label="Record type" required validateStatus={check && !draft.object ? 'error' : undefined} help={check && !draft.object ? 'Record type is required.' : undefined}><Select aria-label="Record type" placeholder="Record type" value={draft.object || undefined} options={objects} showSearch={{ optionFilterProp: 'label' }} onChange={(object: string) => set({ object, body: { trigger: { type: 'record_created' }, actions: [] } })} /></Form.Item>}
-      </Form>
+      </Form></Section>
       {def && options.data && <>
         <Section title="When"><TriggerForm def={def} value={draft.body.trigger} options={options.data} check={check} conditions={Boolean(cleanConditions(draft.body.conditions))} onChange={(trigger) => put({ trigger })} />
           {CHANGES.includes(draft.body.trigger.type) && <>
             {(draft.body.more ?? []).map((t, i) => <div key={i} className="au-gap"><TriggerForm def={def} value={t} only={CHANGES} options={options.data!} check={check} conditions={false} onChange={(one) => put({ more: draft.body.more!.map((x, j) => (j === i ? one : x)) })} /><Button type="link" onClick={() => put({ more: draft.body.more!.filter((_, j) => j !== i) })}>Remove trigger</Button></div>)}
-            {(draft.body.more?.length ?? 0) < 4 && <Button className="ss-gap-top" onClick={() => put({ more: [...(draft.body.more ?? []), { type: 'record_updated' }] })}>Add trigger</Button>}
+            {(draft.body.more?.length ?? 0) < 4 && <Button icon={<Icon name="plus" />} onClick={() => put({ more: [...(draft.body.more ?? []), { type: 'record_updated' }] })}>Add trigger</Button>}
           </>}
         </Section>
         {rule && !dirty && <CallAddress rule={rule} />}
@@ -163,7 +165,7 @@ function Editor({ rule, versions }: { rule?: Rule; versions: RuleVersion[] }) {
   );
   const waits = rule?.next_version ? `Version ${rule.next_version}` : 'This rule';
   return (
-    <Page>
+    <Page cards parts>
       <Head back={{ label: 'Automation rules', onBack: leave }} title={rule ? rule.name : 'New rule'} status={rule && <Status tone={rule.enabled ? 'good' : 'none'}>{rule.enabled ? 'On' : 'Off'}</Status>} about={rule?.objectLabel} actions={<>
         {rule && <MoreActions items={[...(mayTurnOn && !dirty && (!rule.enabled || rule.next_version) ? [{ key: 'plan', label: 'Plan the start', onClick: () => setAsk('plan') }] : []), { key: 'copy', label: 'Copy', onClick: () => void copy() }, { key: 'history', label: <Link to={`/setup/history?kind=automation&item=${rule.id}`}>Setup history</Link> }, { type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: remove }]} />}
         {rule && mayTurnOn && !dirty && (rule.enabled ? <Button loading={switcher.busy === rule.id} onClick={() => void switcher.turn(rule, false)}>Turn off</Button> : <Button type="primary" loading={switcher.busy === rule.id} onClick={() => void switcher.turn(rule, true)}>Turn on</Button>)}
@@ -174,7 +176,7 @@ function Editor({ rule, versions }: { rule?: Rule; versions: RuleVersion[] }) {
         rule?.activate_at && { tone: 'info', title: `${waits} starts ${formatDateTime(rule.activate_at)}`, action: <Button onClick={() => void run(() => act('drop_waiting_version', { rule_id: rule.id }), 'Planned start taken back')}>Take back</Button> },
         rule && !rule.enabled && !rule.activate_at && rule.waiting > 0 && { tone: 'info', title: `${count(rule.waiting, 'run')} ${rule.waiting === 1 ? 'waits' : 'wait'}`, action: mayTurnOn ? <Button onClick={() => modal.confirm({ title: 'Cancel the waiting runs?', content: 'What they already did stays.', okText: 'Cancel runs', cancelText: 'Keep them', onOk: () => run(() => act('cancel_waiting_runs', { rule_id: rule.id }), 'Waiting runs canceled') })}>Cancel them</Button> : undefined },
       ]} />
-      {rule ? <Tabs className="ss-view-tabs" activeKey={tab} onChange={(key) => setParams(key === 'rule' ? {} : { tab: key }, { replace: true })} items={[{ key: 'rule', label: 'Rule', children: editor }, { key: 'runs', label: 'Run history', children: <Runs ruleId={rule.id} /> }, { key: 'versions', label: <>Versions<Count n={versions.length} /></>, children: <Versions rule={rule} versions={versions} /> }]} /> : editor}
+      {rule ? <PartTabs activeKey={tab} onChange={(key) => setParams(key === 'rule' ? {} : { tab: key }, { replace: true })} items={[{ key: 'rule', label: 'Rule', children: editor }, { key: 'runs', label: 'Run history', children: <Runs ruleId={rule.id} /> }, { key: 'versions', label: <>Versions<Count n={versions.length} /></>, children: <Versions rule={rule} versions={versions} /> }]} /> : editor}
       {ask === 'save' && rule && <Ask title="Save rule" ok="Save rule" done="Rule saved" onClose={() => setAsk(null)} initial={{ when: 'now' }} run={(v) => send({ note: (v.note as string | undefined) ?? null, activateAt: v.when === 'later' ? (v.at as string) : null }).then(refresh)}>
         <p className="wfb-say">{words.trigger(draft.object, draft.body.trigger)}, {count(draft.body.actions.length, 'action')}.{mayTurnOn ? '' : ' The version in use goes on until somebody who may turn rules on puts this one in use.'}</p>
         {mayTurnOn && <Form.Item name="when" label="Starts" required><Choose options={[{ value: 'now', label: 'At once' }, { value: 'later', label: 'At a planned time' }]} /></Form.Item>}

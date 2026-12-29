@@ -12,9 +12,11 @@ import { UserInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Fold, Folds, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
-import { useUnsavedView } from '../../platform/Views';
+import { useLeave, useUnsavedView } from '../../platform/Views';
 import { States } from '../billing/PaymentsFrame';
+import { useSize } from '../../ui/size';
 import { ExchangeFrame } from './Frame';
+import '../../styles/intake.css';
 import '../../styles/exchange.css';
 import { count, errorText, FormDialog, FormError, Loaded, NoAccess, required } from '../billing/shared';
 import { useExchangeRefresh, useOptions, useSchemas, useSettings } from './data';
@@ -24,13 +26,15 @@ import type { ConnectionOption, FileKind, Options, ProfileOption, SchemaColumn, 
 const TABS = ['plans', 'rules', 'connections', 'layout'];
 /** The view File setup of Health plan files. */
 export function FileSetup() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const options = useOptions(); const o = options.data; const newFor = params.get('newFor'); const [adding, setAdding] = useState<'setup' | 'connection' | null>(newFor ? 'setup' : null); const navigate = useNavigate(); const refresh = useExchangeRefresh();
+  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const options = useOptions(); const o = options.data; const newFor = params.get('newFor'); const [adding, setAdding] = useState<'setup' | 'connection' | null>(newFor ? 'setup' : null); const navigate = useNavigate(); const refresh = useExchangeRefresh(); const wide = useSize() !== 'phone'; const leave = useLeave();
   if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
   const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'plans'; const close = () => { setAdding(null); if (newFor) setParams((now) => { const next = new URLSearchParams(now); next.delete('newFor'); return next; }, { replace: true }); };
+  const parts = [{ value: 'plans', label: 'Plans' }, { value: 'rules', label: 'Rules' }, ...(o?.can.seeConnections ? [{ value: 'connections', label: 'Connections' }] : []), { value: 'layout', label: 'State layout' }];
+  const shown = <Loaded query={options} rows={6} title="Could not load the setup">{(d) => <>{tab === 'plans' && <Plans options={d} />}{tab === 'rules' && <Rules options={d} />}{tab === 'connections' && d.can.seeConnections && <Connections options={d} />}{tab === 'layout' && <StateLayout />}</>}</Loaded>;
   return (
-    <ExchangeFrame bare={tab === 'rules'} actions={tab === 'plans' && o?.can.createSetup ? <Button type="primary" onClick={() => setAdding('setup')}>Add plan setup</Button> : tab === 'connections' && can('exchange_connection.create') ? <Button type="primary" onClick={() => setAdding('connection')}>Add connection</Button> : undefined}>
-      <States value={tab} options={[{ value: 'plans', label: 'Plans' }, { value: 'rules', label: 'Rules' }, Boolean(o?.can.seeConnections) && { value: 'connections', label: 'Connections' }, { value: 'layout', label: 'State layout' }]} />
-      <Loaded query={options} rows={6} title="Could not load the setup">{(d) => <>{tab === 'plans' && <Plans options={d} />}{tab === 'rules' && <Rules options={d} />}{tab === 'connections' && d.can.seeConnections && <Connections options={d} />}{tab === 'layout' && <StateLayout />}</>}</Loaded>
+    <ExchangeFrame bare={wide || tab === 'rules'} actions={tab === 'plans' && o?.can.createSetup ? <Button type="primary" onClick={() => setAdding('setup')}>Add plan setup</Button> : tab === 'connections' && can('exchange_connection.create') ? <Button type="primary" onClick={() => setAdding('connection')}>Add connection</Button> : undefined}>
+      {wide ? <div className="ri-layout"><nav className="ri-views" aria-label="File setup">{parts.map((x) => <button key={x.value} type="button" className={x.value === tab ? 'ri-view is-on' : 'ri-view'} aria-current={x.value === tab ? 'page' : undefined} onClick={() => leave(() => setParams((now) => { const next = new URLSearchParams(now); if (x.value === 'plans') next.delete('tab'); else next.set('tab', x.value); return next; }))}>{x.label}</button>)}</nav><section className={tab === 'rules' ? 'exch-parts' : 'ri-main'} aria-label={parts.find((x) => x.value === tab)?.label}>{shown}</section></div>
+        : <><States value={tab} options={parts} />{shown}</>}
       {o && adding === 'setup' && <AddSetup options={o} payer={newFor} onClose={close} />}
       {adding === 'connection' && <RecordForm object="exchange_connection" open defaults={{ route: 'sftp', usage: 'T' }} title="Add connection" onClose={close} onSaved={(r: { id: string }) => { refresh(); void navigate(paths.connection(r.id)); }} />}
     </ExchangeFrame>

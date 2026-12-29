@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { w } from '../../../lib/own-words';
 import { buildAdmin } from '../../../shell/nav';
+import { Rows } from '../../../ui/Cards';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Section } from '../../../ui/Page';
 import INDEX from './settings-index.json';
@@ -20,11 +21,11 @@ export function findSettings(find: string, pages: Array<{ path: string; label: s
 export function AllSettings() {
   const { meta, can } = useMeta(); const [find, setFind] = useState(''); const groups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]); const pages = groups.flatMap((g) => g.pages.map((p) => ({ ...p, group: g.label }))); const typed = find.trim(); const found = typed ? findSettings(typed, pages) : [];
   return <>
-    <Input allowClear autoFocus size="large" className="st-find" prefix={<Icon name="search" />} placeholder="Search settings" aria-label="Search settings" value={find} onChange={(e) => setFind(e.target.value)} />
+    <Input allowClear autoFocus size="large" className="ss-list-search ss-gap-bottom" prefix={<Icon name="search" />} placeholder="Find a setting by any word on its page" aria-label="Search settings" value={find} onChange={(e) => setFind(e.target.value)} />
     {typed ? <>
       <p className="ss-sr-only" role="status">{found.length ? `${count(found.length, 'page')} found` : 'No settings found'}</p>
-      {found.length ? <ul className="st-found">{found.map((p) => <li key={p.path}><Link to={p.path}><strong>{p.label}</strong><small>{p.group}</small></Link>{p.settings.length > 0 && <span>{p.settings.slice(0, 6).join(', ')}{p.settings.length > 6 && ` and ${p.settings.length - 6} more`}</span>}</li>)}</ul>
+      {found.length ? <Section title={count(found.length, 'page')}><Rows label="Settings found" items={found.map((p) => ({ key: p.path, title: p.label, to: p.path, end: p.group, note: p.settings.length > 0 && <>{p.settings.slice(0, 6).join(', ')}{p.settings.length > 6 && ` and ${p.settings.length - 6} more`}</> }))} /></Section>
         : <Nothing title={`No settings match “${typed}”`}><Link to="/admin?tab=requests&ask=missing">Ask SupportSync</Link></Nothing>}
-    </> : <div className="st-areas">{groups.map((g) => <Section key={g.key} title={g.label}><ul>{g.pages.map((p) => <li key={p.key}><Link to={p.path}>{p.label}</Link></li>)}</ul></Section>)}</div>}
+    </> : <div className="st-areas">{groups.map((g) => <Section key={g.key} title={g.label}><Rows label={g.label} items={g.pages.map((p) => ({ key: p.key, title: p.label, to: p.path }))} /></Section>)}</div>}
   </>;
 }

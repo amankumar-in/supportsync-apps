@@ -68,7 +68,7 @@ function RowLine({ r }: { r: RowItem }) {
   const opens = r.to || r.onClick; const arrow = opens && <Icon name="right" size={16} className="cd-go" />;
   return (
     <li className={[r.next && 'is-next', r.actions && 'has-acts'].filter(Boolean).join(' ') || undefined}>
-      {r.to ? <Link to={r.to} state={r.state} className="cd-row">{inside}{!r.actions && arrow}</Link> : r.onClick ? <button type="button" className="cd-row" onClick={r.onClick}>{inside}{!r.actions && arrow}</button> : <span className="cd-row">{inside}</span>}
+      {r.to ? <Link to={r.to} state={r.state} onClick={r.onClick} className="cd-row">{inside}{!r.actions && arrow}</Link> : r.onClick ? <button type="button" className="cd-row" onClick={r.onClick}>{inside}{!r.actions && arrow}</button> : <span className="cd-row">{inside}</span>}
       {r.actions && <span className="cd-row-acts">{r.actions}</span>}
     </li>
   );

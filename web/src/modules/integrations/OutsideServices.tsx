@@ -11,7 +11,7 @@ const where = (s: Service) => (s.in_california ? [s.region, 'California only'] :
 export function ServicesTable({ services, attached, loading, empty }: { services: Service[]; attached: string | null; loading: boolean; empty: string }) {
   return (
     <>
-      <DataTable<Service> rowKey="id" opens={null} loading={loading} dataSource={services} pagination={false} cards={['Status', 'Data', 'Agreement', 'Region']} scroll={{ x: 'max-content' }} locale={{ emptyText: empty }} columns={[
+      <DataTable<Service> className="pg-rows" rowKey="id" opens={null} loading={loading} dataSource={services} pagination={false} cards={['Status', 'Data', 'Agreement', 'Region']} scroll={{ x: 'max-content' }} locale={{ emptyText: empty }} columns={[
         { title: 'Name', render: (_, s) => <><b>{s.name}</b><div className="l-quiet l-small l-any">{s.purpose}</div></> }, { title: 'Service', dataIndex: 'service' }, { title: 'Data', render: (_, s) => s.data.join(', ') }, { title: 'Region', render: (_, s) => where(s) },
         { title: 'Agreement', render: (_, s) => (s.agreement ? `Signed ${formatDate(s.agreement)}` : 'Not on file') }, { title: 'Status', render: (_, s) => <Status tone={s.approved ? 'good' : 'warn'}>{s.approved ? 'Approved' : 'Not approved'}</Status> }, { title: 'Added', render: (_, s) => formatDate(s.added) },
       ]} />

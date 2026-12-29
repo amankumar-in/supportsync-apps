@@ -22,7 +22,7 @@ const empty = (v: unknown) => v === null || v === undefined || v === '' || (Arra
 const isRow = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** "aidCode" and "aid_code" read "Aid code". */
-export const wordsOf = (key: string): string => { const t = key.replace(/_id$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const wordsOf = (key: string): string => { const t = key.replace(/_id$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase(); return (t.charAt(0).toUpperCase() + t.slice(1)).replace(/\b(edi|npi|ein|dea|sftp|api|url)\b/gi, (w) => w.toUpperCase()); };
 const code = (t: string) => (/^[a-z]+(_[a-z0-9]+)+$/.test(t) ? wordsOf(t) : t);
 const short = (t: string, most = 160) => (t.length > most ? `${t.slice(0, most - 1).trimEnd()}…` : t);
 /** What an entry of a list is called. */

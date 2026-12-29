@@ -11,7 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { withOwnWords, type Noun, type NounKey, type OwnWords } from '../../lib/nouns';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/setup.css';
-import { Columns, Head, Notice, Page, Section, Side } from '../../ui/Page';
+import { Columns, Head, MoreActions, Notice, Page, Section, Side } from '../../ui/Page';
 
 interface Row { key: NounKey; standard: Noun; now: Noun }
 interface Data { names: Row[]; others: Array<{ key: string; standard: string; now: string }> }
@@ -26,8 +26,8 @@ const up = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 export function NamesSetup() {
   const q = useQuery({ queryKey: ['agency-names'], queryFn: () => act<Data>('get_names', {}), gcTime: 0 });
-  if (q.error) return <Page><Head title="Names" tab="Names" /><Notice of={[{ tone: 'bad', title: (q.error as Error).message }]} /></Page>;
-  if (!q.data) return <Page><Head title="Names" tab="Names" /><Skeleton active /></Page>;
+  if (q.error) return <Page cards parts><Head title="Names" tab="Names" /><Notice of={[{ tone: 'bad', title: (q.error as Error).message }]} /></Page>;
+  if (!q.data) return <Page cards parts><Head title="Names" tab="Names" /><Skeleton active /></Page>;
   return <Names data={q.data} />;
 }
 
@@ -41,12 +41,12 @@ function Names({ data }: { data: Data }) {
     try { await act('save_names', { names, seen: Object.fromEntries(data.names.map((n) => [n.key, n.now.one])) }); await refresh(); window.location.reload(); }
     catch (e) { const at = e instanceof ApiError ? e.fields.filter((f) => f.path.startsWith('names.')) : []; if (at.length) form.setFields(at.map((f) => ({ name: f.path.split('.').slice(1) as never, errors: [f.message] }))); else setProblem(e instanceof Error ? e.message : 'Could not save.'); setBusy(false); }
   };
-  return <Page className="ap">
-    <Head title="Names" tab="Names" actions={<><Link to="/setup/history?q=name"><Button>History</Button></Link>{own && !dirty && <Button onClick={() => modal.confirm({ title: 'Reset to the standard names?', okText: 'Reset names', onOk: () => save(Object.fromEntries(data.names.map((n) => [n.key, n.standard])) as Values) })}>Reset to standard</Button>}{dirty && <Button onClick={() => { form.resetFields(); setProblem(null); }}>Discard changes</Button>}<Button type="primary" disabled={!dirty} loading={busy} onClick={() => form.submit()}>Save names</Button></>} />
+  return <Page cards parts className="ap">
+    <Head title="Names" tab="Names" actions={<><MoreActions items={[]}><Link to="/setup/history?q=name"><Button>History</Button></Link></MoreActions>{own && !dirty && <Button onClick={() => modal.confirm({ title: 'Reset to the standard names?', okText: 'Reset names', onOk: () => save(Object.fromEntries(data.names.map((n) => [n.key, n.standard])) as Values) })}>Reset to standard</Button>}{dirty && <Button onClick={() => { form.resetFields(); setProblem(null); }}>Discard changes</Button>}{dirty && <Button type="primary" loading={busy} onClick={() => form.submit()}>Save names</Button>}</>} />
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Columns side={<Samples names={data.names} values={values} />}>
       <Form form={form} layout="vertical" initialValues={now} onFinish={(v) => void save(v)} scrollToFirstError={{ block: 'center' }}>
-        {data.names.map((n) => <Section key={n.key} title={n.standard.one}><div className="fs-two">
+        {data.names.map((n) => <Section key={n.key} title={n.standard.one}><div className="fs-two is-short">
           {(['one', 'many'] as const).map((f) => <Form.Item key={f} name={[n.key, f]} label={f === 'one' ? 'Singular' : 'Plural'} normalize={(v: string) => v?.trimStart()} rules={[{ required: true, whitespace: true, message: `${f === 'one' ? 'Singular' : 'Plural'} name is required.` }]}>
             <AutoComplete maxLength={40} options={f === 'one' ? [[n.standard.one, n.standard.many] as [string, string], ...OFFERED[n.key]].map(([one, many]) => ({ value: one, many })) : []} onSelect={(_, o) => { if ('many' in o) form.setFieldValue([n.key, 'many'], (o as { many: string }).many); }}
               // A singular typed by hand brings its plural along until the plural was typed itself.
@@ -55,7 +55,7 @@ function Names({ data }: { data: Data }) {
         </div></Section>)}
       </Form>
       <Section title="Other record types" extra={<Link to="/setup/objects">Object manager</Link>}>
-        <DataTable<Data['others'][number]> opens={{ to: (o) => `/setup/objects/${o.key}?tab=names` }} rowKey="key" size="small" pagination={false} dataSource={data.others} locale={{ emptyText: 'No renamed record types' }} columns={[{ title: 'Name', key: 'now', render: (_, o) => <b>{o.now}</b> }, { title: 'Standard name', key: 'standard', render: (_, o) => o.standard }]} />
+        <DataTable<Data['others'][number]> className="pg-rows" opens={{ to: (o) => `/setup/objects/${o.key}?tab=names` }} rowKey="key" size="small" pagination={false} dataSource={data.others} locale={{ emptyText: 'No renamed record types' }} columns={[{ title: 'Name', key: 'now', render: (_, o) => <b>{o.now}</b> }, { title: 'Standard name', key: 'standard', render: (_, o) => o.standard }]} />
       </Section>
     </Columns>
   </Page>;
