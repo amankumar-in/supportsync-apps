@@ -89,7 +89,7 @@ export function AddChargePanel({ memberId, onClose }: { memberId: string; onClos
 }
 
 export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClose: () => void }) {
-  const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const phone = useSize() === 'phone'; const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ number: string; reason: string; member?: string }>();
+  const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const phone = useSize() === 'phone'; const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ number: string; reason: string; member?: string; payerNumber?: string }>();
   const q = useBilling<ClaimDetail>(['claim', claimId], `/claims/${claimId}`); const d = q.data;
   const work = d?.workItems.find((w) => w.status !== 'closed') ?? d?.workItems[0]; const official = (work?.payer_reason_text ?? d?.rejection[0]?.text ?? '').replace(/\bId\b/g, 'ID').replace(/^[A-Z]{2}-?\w+\s+/, '').replace(/\.$/, '');
   const reason = plainReason(work?.payer_reason_codes) ?? official; const [wording, setWording] = useState(false); const { can } = useMeta();
@@ -100,12 +100,13 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
     try {
       // The member ID comes from the coverage, so it is put right there first and the new claim takes it from it.
       const memberId = v.member?.trim();
-      if (memberId && memberId !== (d?.document.subscriber.memberId ?? '') && claim.coverage_id) await api(`/api/o/coverage/${claim.coverage_id}`, { method: 'PATCH', json: { member_number_text: memberId } });
-      const { results } = await billingPost<{ results: Array<{ ok: boolean; message: string | null; newClaimId?: string | null }> }>('/claims/rebill', { reason: v.reason.trim(), rows: [{ claimId, type: 'corrected', payerClaimNumber: claim.payer_claim_number ?? null }] });
+      if (memberId && memberId !== memberNow && claim.coverage_id) await api(`/api/o/coverage/${claim.coverage_id}`, { method: 'PATCH', json: { member_number_text: memberId } });
+      // A rejected claim was never taken in by the plan, so the same claim goes back to draft. Any other one is replaced by a new claim that names the plan’s number.
+      const { results } = await billingPost<{ results: Array<{ ok: boolean; message: string | null; newClaimId?: string | null }> }>('/claims/rebill', { reason: v.reason.trim(), rows: [{ claimId, type: claim.status === 'rejected' ? 'resend' : 'corrected', payerClaimNumber: claim.payer_claim_number ?? (v.payerNumber?.trim() || null) }] });
       const made = results[0]; if (!made?.ok || !made.newClaimId) throw new Error(made?.message ?? 'The corrected claim was not made.');
       // A number is changed on the new draft: the claim that went out stays as it was.
       const number = v.number?.trim() ?? ''; if (v.number !== undefined && number !== (claim.authorization_number ?? '')) { try { await api(`/api/o/claim/${made.newClaimId}`, { method: 'PATCH', json: { authorization_number: number || null } }); } catch (e) { void message.error(`${said(e)} Enter the authorization number on the new claim.`); } }
-      void message.success('Corrected claim made. Check it and send it.'); refresh(); onClose(); navigate(paths.claim(made.newClaimId));
+      void message.success(claim.status === 'rejected' ? `${claim.number} is a draft again. Check it and send it.` : 'Corrected claim made. Check it and send it.'); refresh(); onClose(); navigate(paths.claim(made.newClaimId));
     } catch (e) { void message.error(said(e)); setBusy(false); }
   };
   const dayOf = (v: string) => formatDate(v).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '');
@@ -118,6 +119,10 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
   const given = auth && known ? String(auth.decision_on ?? auth.start_date ?? '').slice(0, 10) : '';
   const from = given ? `From the authorization of ${formatDate(given).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '')}` : undefined;
   const short = missing && /authorization number/i.test(official) ? 'Authorization number missing' : reason; const payer = claim?._labels?.payer_id ?? d?.document.payer.name;
+  // The claim's lines carry no names, so the name is read from the service itself; several people are read on the claim.
+  const staff = [...new Set((d?.lines ?? []).map((l) => String(l.rendering_user_id ?? '')).filter(Boolean))];
+  const one = useRecord('service_line', staff.length === 1 ? d?.lines.find((l) => l.rendering_user_id)?.id : undefined);
+  const did = staff.length > 1 ? `${staff.length} people` : one.data?._labels?.rendering_user_id ?? '';
   // Which part of the claim the answer is about, read from its codes and words. When it names none, every part is shown.
   const answer = `${work?.payer_reason_codes ?? d?.rejection[0]?.text ?? ''} ${official}`.toUpperCase();
   const codes = String(work?.payer_reason_codes ?? '').toUpperCase().split(/[\s|,;]+/).map((c) => c.replace(/^(CO|PR|OA|PI|CR)-?/, ''));
@@ -130,11 +135,13 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
   };
   const none = !Object.values(named).some(Boolean); const show = (k: keyof typeof named) => none || named[k];
   const lines = d?.lines ?? []; const each = (of: (l: (typeof lines)[number]) => string) => [...new Set(lines.map(of).filter(Boolean))].join(', ');
-  const facts = ([['date', 'Date of service', each((l) => formatDate(l.service_date))], ['service', 'Service', each((l) => [l.service_code, l.modifier_1].filter(Boolean).join(' '))], ['minutes', 'Minutes', each((l) => (l.minutes ? `${l.minutes}` : ''))], ['person', 'Who did it', each((l) => String(l._labels?.rendering_user_id ?? ''))]] as const).filter(([k]) => show(k));
-  const memberNow = d?.document.subscriber.memberId ?? ''; const mayMember = Boolean(claim?.coverage_id) && can('coverage.edit');
+  const facts = ([['date', 'Date of service', each((l) => formatDate(l.service_date))], ['service', 'Service', each((l) => [l.service_code, l.modifier_1].filter(Boolean).join(' '))], ['minutes', 'Minutes', each((l) => (l.minutes ? `${l.minutes}` : ''))], ['person', 'Who did it', did]] as const).filter(([k]) => show(k));
+  // The number on the coverage now: the claim keeps the one it went out with, which may have been put right since.
+  const mayMember = Boolean(claim?.coverage_id) && can('coverage.edit'); const cover = useRecord('coverage', mayMember ? claim?.coverage_id ?? undefined : undefined);
+  const memberNow = String(cover.data?.member_number_text ?? d?.document.subscriber.memberId ?? '');
   return (
-    <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={onClose} title="Correct claim" footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={!d} loading={busy} onClick={() => void save()}>Make corrected claim</Button></div>}>
-      {!d || !claim || authQ.isLoading ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
+    <Drawer open rootClassName="sec-panel" placement={phone ? 'bottom' : 'right'} size={phone ? '86%' : 500} onClose={onClose} title="Correct claim" footer={<div className="sec-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={!d || authQ.isLoading || cover.isLoading} loading={busy} onClick={() => void save()}>Make corrected claim</Button></div>}>
+      {!d || !claim || authQ.isLoading || cover.isLoading || one.isLoading ? (q.error ? <Notice of={[{ tone: 'bad', title: said(q.error), action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} /> : <Skeleton active />) : <>
         {(reason || work) && <section className="ch-why" role="status">
           <h3><Icon name="warning" size={20} />{short || 'The plan did not pay'}</h3>
           <p>{wholeDates([work?.received_on && `${payer ?? 'The plan'} answered on ${dayOf(work.received_on)}.`, work?.deadline && `Correct it by ${dayOf(work.deadline)}.`].filter(Boolean).join(' '))}</p>
@@ -146,6 +153,7 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
           {show('member') && mayMember && <Form.Item name="member" label="Member ID" extra="Saved on the coverage"><Input autoComplete="off" spellCheck={false} /></Form.Item>}
           {show('member') && !mayMember && <p className="ch-total"><b>Member ID</b><b>{memberNow || 'Not recorded'}</b></p>}
           {show('authorization') && <Form.Item name="number" label="Authorization number" extra={from && wholeDates(from)}><Input autoComplete="off" spellCheck={false} /></Form.Item>}
+          {claim.status !== 'rejected' && !claim.payer_claim_number && <Form.Item name="payerNumber" label="Plan’s claim number" rules={[{ required: true, whitespace: true, message: 'Plan’s claim number is required.' }]}><Input autoComplete="off" spellCheck={false} maxLength={50} /></Form.Item>}
           {facts.map(([k, label, value]) => <p key={k} className="ch-total"><b>{label}</b><b>{wholeDates(value || 'Not recorded')}</b></p>)}
           {facts.length > 0 && !none && <p>Change it on the new claim before you send it.</p>}
           <Form.Item name="reason" label="Why it is corrected" rules={[{ required: true, whitespace: true, message: 'Why it is corrected is required.' }]}><Input.TextArea placeholder="What you changed" autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>

@@ -118,10 +118,10 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const held = rows.find((x) => x.r.status === 'held');
   const problem = bad ? {
     title: bad.status === 'rejected' ? `${label(bad, 'payer_id', 'The plan')} did not take in the claim for ${short(bad.service_from)}` : `${label(bad, 'payer_id', 'The plan')} did not pay for ${badWhat} ${short(bad.service_from)}`,
-    why: [reason && reason.replace(/\.?$/, '.'), work?.deadline && `It can be corrected until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || 'Open the claim to see why.', amount: seeMoney ? sum$(bad.balance ?? bad.total_charge) : null,
+    why: [reason && reason.replace(/\.?$/, '.'), work?.deadline && `It can be corrected until ${formatDate(work.deadline)}.`].filter(Boolean).join(' ') || 'Open the claim to see why.', amount: seeMoney && (bad.balance ?? bad.total_charge) !== null ? sum$(bad.balance ?? bad.total_charge) : null,
     act: can('billing.correct') ? <Button type="primary" onClick={() => setCorrecting(bad.id)}>Correct claim</Button> : <Link to={paths.claim(bad.id)}><Button type="primary">Open the claim</Button></Link>,
   } : held ? {
-    title: `${serviceWords(held.r)} on ${short(held.r.service_date)} is on hold`, why: [held.s.why?.replace(/\.?$/, '.'), 'It can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney ? sum$(held.r.charge) : null,
+    title: `${serviceWords(held.r)} on ${short(held.r.service_date)} is on hold`, why: [held.s.why?.replace(/\.?$/, '.'), 'It can’t be billed until this is put right.'].filter(Boolean).join(' '), amount: seeMoney && held.r.charge !== null ? sum$(held.r.charge) : null,
     act: <Link to={`${paths.charges}?tab=all&charge=${held.r.id}`}><Button type="primary">Open the charge</Button></Link>,
   } : null;
 

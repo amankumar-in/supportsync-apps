@@ -13,11 +13,13 @@ export function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { ki
   const { picklist, can } = useMeta(); const { message, modal } = App.useApp();
   const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const asOpened = useOpened(record);
   const opts = (k: string) => (picklist(k)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  // A social history entry may stand in the person's own words ("Lives alone", added on the health record) without a topic: those words stay, and no topic is asked for afterwards.
+  const ownWords = kind === 'social' && Boolean(record?.name) && record!.name !== opts('social_history_topic').find((o) => o.value === record!.topic)?.label;
   const initial = record ? { ...record, happened_on: record.happened_on ? String(record.happened_on).slice(0, 10) : undefined, deceased: record.deceased === true ? 'yes' : record.deceased === false ? 'no' : undefined } : {};
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return;
     setBusy(true);
-    const values = { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === undefined || x === '' ? null : x])), ...(kind === 'family' ? { deceased: v.deceased === 'yes' ? true : v.deceased === 'no' ? false : null } : {}), ...(kind === 'social' ? { name: opts('social_history_topic').find((o) => o.value === v.topic)?.label ?? v.topic } : {}), sensitive: v.sensitive === true };
+    const values = { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === undefined || x === '' ? null : x])), ...(kind === 'family' ? { deceased: v.deceased === 'yes' ? true : v.deceased === 'no' ? false : null } : {}), ...(kind === 'social' && !ownWords ? { name: opts('social_history_topic').find((o) => o.value === v.topic)?.label ?? v.topic } : {}), sensitive: v.sensitive === true };
     try { await api(`/api/o/health_history${record ? `/${record.id}` : ''}`, { method: record ? 'PATCH' : 'POST', json: record ? asOpened(values) : { member_id: memberId, kind, ...values } }); onSaved(); }
     catch (e) { void message.error(errorText(e)); setBusy(false); }
   };
@@ -37,7 +39,8 @@ export function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { ki
           <div className="cl-two"><Form.Item name="relationship" label="Relative" rules={required('Relative')}><Select showSearch={{ optionFilterProp: 'label' }} options={opts('family_relationship')} /></Form.Item><Form.Item name="age_at_onset" label="Age at onset"><InputNumber min={0} max={120} precision={0} className="ss-full" /></Form.Item></div>
           <Form.Item name="deceased" label="Relative status"><Select allowClear options={[{ value: 'no', label: 'Living' }, { value: 'yes', label: 'Deceased' }]} /></Form.Item>
         </>}
-        {kind === 'social' && <div className="cl-two"><Form.Item name="topic" label="Topic" rules={required('Topic')}><Select options={opts('social_history_topic')} /></Form.Item><Form.Item name="status" label="Status"><Select allowClear options={opts('social_history_status')} /></Form.Item></div>}
+        {ownWords && <Form.Item name="name" label="Name" rules={required('Name')}><Input maxLength={200} /></Form.Item>}
+        {kind === 'social' && <div className="cl-two"><Form.Item name="topic" label="Topic" rules={ownWords ? [] : required('Topic')}><Select allowClear={ownWords} options={opts('social_history_topic')} /></Form.Item><Form.Item name="status" label="Status"><Select allowClear options={opts('social_history_status')} /></Form.Item></div>}
         <Form.Item name="detail" label={kind === 'social' ? 'Details' : 'Comments'}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
         {kind === 'social' && <Form.Item name="happened_on" label="As of"><DateInput /></Form.Item>}
         <div className="cl-two"><Form.Item name="source" label="Source"><Select allowClear options={opts('med_source')} /></Form.Item></div>

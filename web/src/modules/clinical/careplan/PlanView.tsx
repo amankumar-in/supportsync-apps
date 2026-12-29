@@ -248,17 +248,18 @@ function PlanBody({ view, inPlace, onOpenPlan, onDone, reload }: { view: PlanVie
           : shape === 'steps' ? <PlanSteps view={view} blockers={blockers} topics={topics} at={topic} go={go} onAddGoal={edit ? () => setGoalEdit({}) : undefined} suggest={<SuggestButton row after={() => go('suggested')}>Suggest the whole plan</SuggestButton>} saved={state} notice={above} allRef={sureRef} onAll={setUseAllWords}
             opening={view.goals.map((g) => `goal:${g.id}` === topic && g.member_words && <div key={g.id} className="iv-open"><TopicArt name="goals" /><blockquote>{g.member_words}</blockquote></div>)}
             submit={<Button size="large" type="primary" disabled={!edit || blockers.length > 0} onClick={() => void openSubmit()}>Submit for approval</Button>}>
-            <div className="l-flex l-mid l-between l-wrap l-g8">{/* A phone says “Goal 1” over the steps already: there it is only read out. */}<h2 className={narrow && topic.startsWith('goal:') ? 'ss-sr-only' : undefined}>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
+            <div className="l-flex l-mid l-between l-wrap l-g8 cpw-title">{/* A phone says where one is in its head already: there the heading is only read out. */}<h2 className={narrow && topic !== 'suggested' && topic !== 'goals' ? 'ss-sr-only' : undefined}>{topics.find((t) => t.key === topic)!.title}</h2>{topic.startsWith('goal:') && <SuggestButton goal={topic.slice(5)}>Suggest for this goal</SuggestButton>}</div>
             {topic.startsWith('goal:') ? (() => { const goal = view.goals.find((g) => `goal:${g.id}` === topic)!; return <GoalWrite key={goal.id} goal={goal} words={words} fresh={fresh} />; })()
               : topic === 'about' ? <AboutWrite words={words} />
               : topic === 'suggested' ? <SuggestedPlan open={openAreas} />
-              : <>
+              : <div className="cpw-write">
                 {topic === 'goals' && <p className="l-quiet">No goals yet.</p>}
                 {topic === 'goals' && edit && <div className="l-flex l-wrap l-g8"><SuggestButton after={() => go('suggested')}>Suggest the whole plan</SuggestButton><Button onClick={() => setGoalEdit({})}>Add goal</Button><Button type="text" onClick={() => setLibraryOpen(true)}>Add from library</Button></div>}
                 {topic === 'finish' && <StillOpen open={openAreas} />}
-                {topic === 'finish' && (blockers.length ? <ul className="pl-todo ss-gap-bottom">{gathered(blockers).map((b) => <li key={b.words}><button type="button" onClick={() => go(topicOf(view, b.first))}>{short(b.words)}<Icon name="right" /></button></li>)}</ul> : <p className="l-quiet">Everything needed is there.</p>)}
+                {/* What member participation lacks is said once, by its own part below. */}
+                {topic === 'finish' && (blockers.length ? blockers.some((x) => !/^Member participation/i.test(x)) && <ul className="pl-todo">{gathered(blockers).filter((b) => !/^Member participation/i.test(b.first)).map((b) => <li key={b.words}><button type="button" onClick={() => go(topicOf(view, b.first))}>{short(b.words)}<Icon name="right" /></button></li>)}</ul> : <p className="l-quiet">Everything needed is there.</p>)}
                 {(topic === 'finish' || topic === 'team') && foot(topic)}
-              </>}
+              </div>}
             {(view.words.comments.length > 0 || view.words.suggestions.length > 0 || proposals.changes.length > 0) && <p className="ss-gap-top"><Button onClick={() => asShape('document')}>Comments and suggestions</Button></p>}
           </PlanSteps>
             : null}

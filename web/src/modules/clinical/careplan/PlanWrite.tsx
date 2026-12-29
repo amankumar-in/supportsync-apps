@@ -181,5 +181,5 @@ export function GoalWrite({ goal, words, fresh }: { goal: GoalRow; words: Words;
 const ABOUT: Array<[keyof PlanRow & string, string]> = [['member_words', 'Member’s words'], ['summary', 'Summary'], ['preferences', 'Preferences'], ['culture', 'Culture, language and beliefs'], ['strengths', 'Strengths'], ['barriers', 'Barriers'], ['graduation', 'Graduation criteria']];
 export function AboutWrite({ words }: { words: Words }) {
   const t = useTools();
-  return <div className="pl-write">{ABOUT.map(([field, label]) => <Ask key={field} label={label}><Text words={words} at={keyOf('care_plan', t.view.plan.id, field)} value={String(t.view.plan[field] ?? '')} label={label} rows={2} disabled={!t.edit} /></Ask>)}</div>;
+  return <div className="cpw-write">{ABOUT.map(([field, label]) => <Ask key={field} label={label}><Text words={words} at={keyOf('care_plan', t.view.plan.id, field)} value={String(t.view.plan[field] ?? '')} label={label} rows={2} disabled={!t.edit} /></Ask>)}</div>;
 }

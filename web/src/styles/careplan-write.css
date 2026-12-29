@@ -286,3 +286,25 @@ button.cpw-day { cursor: pointer; }
   .cpw-check > .ant-btn { grid-column: 2; justify-self: start; margin-inline-start: 0; }
 }
 @media (max-width: 600px) { .cpw > .pg-notice { margin-bottom: calc(-1 * var(--ss-16)); } }
+
+/* About the member, Care team and Sign are written like the goals: the same heading, names in bold, lists as cards, white buttons with an edge. */
+.cpw-title:not(:has(> .ss-sr-only)) + .cpw-write { margin-top: var(--ss-24); }
+.cpw-write .pl-foot { display: grid; gap: var(--ss-32); }
+.cpw-write .pl-foot h2 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-section); }
+:root:root:root .cpw-write .pl-todo, .cpw-write :is(.pl-missing, .pl-team, .pl-funds, .pl-signatures > div) { display: grid; grid-template-columns: var(--ss-cols-one); gap: 0; margin-block: var(--ss-8) 0; padding: 0 var(--ss-20); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-panel); list-style: none; }
+.cpw-write .pl-team:empty { display: none; }
+.cpw-write :is(.pl-todo, .pl-missing, .pl-team, .pl-funds) > li, .cpw-write .pl-signatures > div > div { padding-block: var(--ss-12); border: 0; border-bottom: 1px solid var(--ss-line); }
+.cpw-write :is(.pl-todo, .pl-missing, .pl-team, .pl-funds) > li:last-child, .cpw-write .pl-signatures > div > div:last-child { border-bottom: 0; }
+.cpw-write .pl-todo > li { padding-block: 0; }
+:root:root:root:root .cpw-write .pl-todo > li > button { min-height: 52px; padding: var(--ss-8) 0; border: 0; border-radius: 0; background: none; text-align: start; }
+.cpw-write .pl-missing li { flex-wrap: wrap; }
+.cpw-write .pl-signatures span { font-size: var(--ss-text-body); }
+.cpw-write .pl-signatures .ant-btn span { font-size: inherit; }
+:root:root:root:root .cpw-write .pl-foot .ant-btn:not(:disabled):not(.pl-more) { border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
+.cpw-write .pl-foot p > .ant-btn { margin-inline-start: var(--ss-12); }
+.cpw-write .pl-add .ant-btn .ss-icon { color: var(--ss-ink); }
+.cpw-write > .cpw-open { margin: 0; padding: 0; }
+@media (max-width: 600px) { .cpw-write .pl-team li > div:empty { display: none; } }
+.cpw-write .pl-add .ant-btn { margin: 0; }
+.cpw-write .pl-foot .pl-chip:not(:disabled) { min-height: var(--ss-32); padding-inline: var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: var(--ss-weight-strong); }
+.cpw-write .pl-foot .pl-chip > .ss-icon:last-child { position: static; color: inherit; opacity: 1; }
