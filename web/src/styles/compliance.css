@@ -130,3 +130,5 @@ table.cp-figures { width: 100%; border-collapse: collapse; }
 .cp-figures :is(th, td):first-child { padding-inline-start: 0; text-align: left; }
 .cp-figures tbody th { font-weight: var(--ss-weight-plain); }
 .cp-figures tbody tr:first-child :is(th, td) { font-weight: var(--ss-weight-strong); }
+/* What is in the way stands apart from the work under it. */
+.pg-notice:has(+ .pg-columns .cp-case) { margin-bottom: var(--ss-16); }

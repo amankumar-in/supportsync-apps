@@ -29,6 +29,8 @@ export async function limitedName(ctx: Ctx, r: Record<string, unknown>): Promise
   const [table, id] = r.limit_who === 'organization' ? ['o_organization', r.limit_organization_id] : r.limit_who === 'health_plan' ? ['o_payer', r.limit_payer_id] : ['o_member_contact', r.limit_contact_id];
   const [row] = await query<{ name: string }>(`select ${table === 'o_member_contact' ? `concat_ws(' ', first_name, last_name)` : 'name'} as name from ${table} where agency_id = $1 and id = $2`, [ctx.agency.id, id]); return row?.name ?? '';
 }
+/** The member's own words, over each step: whoever decides does not look for them. */
+const said = (r: RecordRow, more?: string | null) => [r.request_note && `The member said: “${String(r.request_note).trim()}”`, more].filter(Boolean).join(' ') || null;
 const only = (value: LimitWho) => ({ visibleWhen: { field: 'limit_who', in: [value] } });
 
 async function letters(ctx: Ctx, r: RecordRow): Promise<Record<string, string>> {
@@ -45,7 +47,7 @@ async function letters(ctx: Ctx, r: RecordRow): Promise<Record<string, string>> 
 
 export const limitSteps: Step[] = [
   {
-    key: 'limit_who', label: 'Enter limit details', primary: (r) => !known(r), intro: (r) => (r.request_note ? `The member said: “${String(r.request_note).trim()}”` : null), open: (r, ctx) => limit(r) && open(r) && works(r, ctx),
+    key: 'limit_who', label: 'Enter limit details', primary: (r) => !known(r), intro: (r) => said(r), open: (r, ctx) => limit(r) && open(r) && works(r, ctx),
     asks: (r) => [
       { ...pick('limit_who', 'Do not share with', 'limit_who', { required: true }), initial: r.limit_who }, { ...ref('limit_organization_id', 'Organization', 'organization', { required: true, ...only('organization') }), initial: r.limit_organization_id },
       { ...ref('limit_contact_id', 'Family or helper', 'member_contact', { required: true, ...only('contact') }), initial: r.limit_contact_id }, { ...text('limit_name', 'Name', { required: true, ...only('person') }), initial: r.limit_name }, { ...ref('limit_payer_id', 'Health plan', 'payer', { required: true, ...only('health_plan') }), initial: r.limit_payer_id },
@@ -61,7 +63,7 @@ export const limitSteps: Step[] = [
   },
   {
     key: 'limit_answer', label: 'Answer request', primary: true, open: (r, ctx) => limit(r) && open(r) && works(r, ctx) && known(r),
-    intro: (r) => (must(r) ? 'The member paid for this care in full, so we must agree unless a law requires us to tell the plan (45 CFR 164.522(a)(1)(vi)).' : null),
+    intro: (r) => said(r, must(r) ? 'The member paid for this care in full, so we must agree unless a law requires us to tell the plan (45 CFR 164.522(a)(1)(vi)).' : null),
     asks: async (r, ctx) => {
       const drafts = await letters(ctx, r);
       return [
