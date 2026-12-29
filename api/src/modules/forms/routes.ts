@@ -32,7 +32,7 @@ import { ACCENTS, BACKGROUNDS, CHART_PLACES, reviewRecord, saveFormSettings, set
 import { exportDictionary, listBlocks, proposeFromPdf, readDictionary, removeBlock, saveBlock } from './library.js';
 import { checkMap, samplePdf } from './own-pdf.js';
 import { blankPdf, printSample, responsePdf } from './pdf.js';
-import { addComment, comments, correctResponse, deleteResponse, exportResults, formResults, formSummary } from './results.js';
+import { addComment, comments, correctResponse, deleteResponse, putAwayDraft, exportResults, formResults, formSummary } from './results.js';
 import { rulesInput, rulesOf } from './rules.js';
 import { scheduleGrid } from './schedule.js';
 
@@ -59,6 +59,7 @@ defineAction({ name: 'create_assignment_link', title: 'Create a link to assigned
 defineAction({ name: 'cancel_form_assignment', title: 'Cancel assigned forms', effect: 'change', permission: ['forms.assign'], description: 'Withdraws forms asked of a member. Its link stops working.', input: z.object({ assignment_id: uuid.describe('The assignment.') }), run: (ctx, i) => cancelAssignment(ctx, i.assignment_id) });
 defineAction({ name: 'add_form_comment', title: 'Comment on a completed form', effect: 'change', permission: ['form_response.view'], description: 'Adds a staff comment to a completed form.', input: z.object({ response_id: responseId, body: z.string().max(4000).describe('Comment.') }), run: (ctx, i) => addComment(ctx, i.response_id, i.body) });
 defineAction({ name: 'correct_form_response', title: 'Correct a completed form', effect: 'change', permission: ['form_response.edit'], description: 'Changes answers of a completed, unsigned form where its form allows it. The earlier answers stay as a version.', input: z.object({ response_id: responseId, answers: answersInput.describe('All answers, keyed by question.'), reason: z.string().max(500).describe('Reason.') }), run: (ctx, i) => correctResponse(ctx, i.response_id, i.answers, i.reason) });
+defineAction({ name: 'put_away_form', title: 'Put an unfinished form away', effect: 'change', permission: ['form_response.edit'], description: 'Puts an unfinished form away, so that a new one can start, or takes it up again. It stays in the member’s record and nothing is deleted.', input: z.object({ response_id: responseId, away: z.boolean().default(true).describe('True puts it away, false takes it up again.'), reason: z.string().max(500).nullish().describe('Reason.') }), run: (ctx, i) => putAwayDraft(ctx, i.response_id, i.away, i.reason) });
 defineAction({ name: 'delete_form_response', title: 'Delete a completed form', effect: 'final', permission: ['form_response.delete'], description: 'Deletes an unsigned form response with a reason.', input: z.object({ response_id: responseId, reason: z.string().max(500).describe('Reason.') }), run: (ctx, i) => deleteResponse(ctx, i.response_id, i.reason) });
 defineAction({
   name: 'sign_form_in_person', title: 'Hand the device over to sign a form', effect: 'final', permission: ['form_response.edit'], description: 'Opens the signing page of a completed form for the member or helper who is present. The person signs; nobody signs for them.',

@@ -247,6 +247,8 @@ defineObject({
     text('link_token_hash', 'Member link', { readOnly: true, sensitive: true }), datetime('link_expires_at', 'Link expiration', { readOnly: true }), datetime('link_used_at', 'Member submitted date', { readOnly: true }),
     // An assessment that a licensed clinician signs last (own-assessment.ts), and a screening that was opened inside one.
     bool('clinician_signs', 'Needs a clinician’s signature', { readOnly: true }), text('clinician_name', 'Clinician', { readOnly: true }), text('clinician_license', 'Clinician license', { readOnly: true }), ref('asked_in_id', 'Asked in assessment', 'form_response', { readOnly: true }), text('asked_in_field', 'Question in the assessment', { readOnly: true }),
+    // An unfinished form that nobody goes on with: it stays in the record to read, and no longer counts as the open one (forms/results.ts, putAwayDraft).
+    datetime('put_away_at', 'Put away on', { readOnly: true }), user('put_away_by', 'Put away by', { readOnly: true }), text('put_away_reason', 'Reason it was put away', { readOnly: true, maxLength: 500 }),
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],
   sections: [

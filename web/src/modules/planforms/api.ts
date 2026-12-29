@@ -51,6 +51,8 @@ export interface Subject { memberId?: string | null; referralId?: string | null;
 
 const qs = (values: Record<string, string | null | undefined>) => Object.entries(values).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
 
+export interface StartedForm extends VersionRow { kind: string; /** The payer it is for. */ plan: string | null; byHand: boolean; episodeId: string | null; signedBy: string | null; answer?: string | null }
+export const getStarted = (memberId: string) => api<{ forms: StartedForm[] }>(`/api/plan-forms/started?${qs({ memberId })}`);
 export const getOptions = (subject: Subject, kind?: string) => api<Options>(`/api/plan-forms/options?${qs({ ...subject, kind })}`);
 export const startForm = (subject: Subject, formId: string, reason?: string) => api<{ id: string; created: boolean }>('/api/plan-forms', { json: { ...subject, formId, reason } });
 export const getForm = (id: string) => api<PlanFormView>(`/api/plan-forms/${id}`);

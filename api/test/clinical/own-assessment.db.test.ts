@@ -220,7 +220,8 @@ describe.skipIf(!url)('our own assessment at an agency', () => {
 
   it('changes nothing while the switch is off', async () => {
     const member = await person(); const episode = await enrol(member.id); expect(await source(admin.agency.id, { episodeId: episode.id })).toMatchObject({ source: 'plan' });
-    await expect(forms.startResponse(cm, { formKey: 'ecm_comprehensive_assessment', memberId: member.id, episodeId: episode.id })).rejects.toThrow(/its own assessment form/);
+    // Ours can be started beside the plan's form; the plan's stays the one that counts.
+    expect((await forms.startResponse(cm, { formKey: 'ecm_comprehensive_assessment', memberId: member.id, episodeId: episode.id })).response.id).toBeTruthy(); expect(await source(admin.agency.id, { episodeId: episode.id })).toMatchObject({ source: 'plan' });
     await expect(act(admin, 'show_assessment_setup', {})).rejects.toThrow(/not available/);
   });
 

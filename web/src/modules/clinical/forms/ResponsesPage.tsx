@@ -77,7 +77,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
               { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.member_id} name={(r._labels as Record<string, string> | undefined)?.member_id} /> },
               { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on) },
               ...(rows.some((r) => scoreWords(r.total_score, r.score_band, String(r.outcome ?? ''))) ? [{ title: 'Result', key: 's', render: (_: unknown, r: ResponseRow) => scoreWords(r.total_score, r.score_band, String(r.outcome ?? '')) }] : []),
-              { title: 'Status', key: 'st', render: (_, r) => <><Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Status tone="warn">Member-reported</Status>}</> },
+              { title: 'Status', key: 'st', render: (_, r) => <>{r.put_away_at ? <Status tone="none">Put away</Status> : <Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>}{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Status tone="warn">Member-reported</Status>}</> },
             ]} />
         ); }}
       </Loadable>
@@ -85,7 +85,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
   );
 }
 
-interface Result { id: string; number: string; member_id: string; member: string; status: string; administered_on: string | null; total_score: number | null; score_band: string | null; comments: number; values: Record<string, string> }
+interface Result { id: string; number: string; member_id: string; member: string; status: string; put_away?: boolean; administered_on: string | null; total_score: number | null; score_band: string | null; comments: number; values: Record<string, string> }
 interface Results { total: number; columns: Array<{ key: string; label: string; type: string }>; rows: Result[] }
 interface Summary { total: number; questions: Array<{ key: string; label: string; answered: number; kind: 'counts' | 'number' | 'text'; counts?: Array<{ label: string; n: number }>; average?: number; min?: number; max?: number }> }
 
@@ -147,7 +147,7 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
                 ...shown.map((c) => ({ title: c.label, key: c.key, ellipsis: true, render: (_: unknown, r: Result) => r.values[c.key], sorter: (a: Result, b: Result) => (a.values[c.key] ?? '').localeCompare(b.values[c.key] ?? '', undefined, { numeric: true }) })),
                 ...(rows.some((r) => r.total_score != null) ? [{ title: 'Score', key: 'score', render: (_: unknown, r: Result) => r.total_score, sorter: (a: Result, b: Result) => (a.total_score ?? 0) - (b.total_score ?? 0) }] : []),
                 ...(rows.some((r) => r.comments) ? [{ title: 'Comments', key: 'c', render: (_: unknown, r: Result) => r.comments || '' }] : []),
-                { title: 'Status', key: 'st', render: (_, r) => <Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status> },
+                { title: 'Status', key: 'st', render: (_, r) => (r.put_away ? <Status tone="none">Put away</Status> : <Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>) },
               ]} />
           )}
         </Loadable>

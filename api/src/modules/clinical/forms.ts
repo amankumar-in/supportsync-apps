@@ -296,6 +296,8 @@ export async function previewForm(ctx: Ctx, id: string, answers: Answers, option
 }
 
 // ----- Responses -----
+/** An unfinished form that was put away is read only until somebody takes it up again. */
+function refusePutAway(response: RecordRow) { if (response.put_away_at) throw conflict('This form was put away. Take it up again before you change it.'); }
 async function loadResponse(ctx: Ctx, id: string): Promise<{ response: RecordRow; def: FormDefinition; facts: Record<string, unknown> }> {
   const response = await getRecord(ctx, 'form_response', id, { audit: true });
   assertMaySee(ctx, response, 'form');
@@ -418,19 +420,12 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
   };
 }
 
-/** The product's own comprehensive assessment. Where a plan's form is the assessment, this one is not offered. */
+/** The product's own comprehensive assessment. It can be started beside a plan's form; which one counts is decided in planforms/assessment.ts. */
 const COMPREHENSIVE_KEYS = new Set(['ecm_comprehensive_assessment']);
 export interface StartResponseInput { answerSource?: string | null; formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean; /** The question of an open assessment that this screening was opened from. */ askedIn?: { id: string; field: string } }
 /** The published form that may be started for this member: license, language and age are asked here, for a start now and for a form that goes along without a connection. */
 export async function formToStart(ctx: Ctx, input: Pick<StartResponseInput, 'formId' | 'formKey' | 'episodeId' | 'memberId' | 'language'>) {
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
-  if (formRecord.category === 'assessment' && COMPREHENSIVE_KEYS.has(String(formRecord.key))) {
-    const { assessmentSource } = await import('../planforms/assessment.js');
-    const where = await assessmentSource(ctx.agency.id, { episodeId: input.episodeId, memberId: input.memberId });
-    // Where our own assessment is on, staff may start either one (planforms/assessment-choice.ts).
-    // Assessed on the plan's form before the payer was switched to the agency's own: that one stays valid, and the next is the agency's.
-    if (where.source === 'plan' && !where.choice && !where.carried) throw badRequest(`${where.planName} has its own assessment form, which serves as this member’s assessment. Open it from the member’s assessments so questions aren’t asked twice.`);
-  }
   const published = await publishedForm(ctx, formRecord.id, COMPREHENSIVE_KEYS.has(String(formRecord.key)) ? await ownWork.formVersionToUse(ctx, formRecord.id) : undefined);
   if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw needs('Before this form is used with members, an administrator must confirm its license terms (Setup, Forms).', { to: `/setup/forms?license=${formRecord.id}`, label: 'Confirm license', may: 'forms.publish' });
   const def = published.definition;
@@ -553,6 +548,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   assertCan(ctx, 'form_response.edit');
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
+  refusePutAway(response);
   const current = (response.answers ?? {}) as Answers;
   const next = await checkLookups(ctx, def, current, keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers)));
   if (def.key === toc.TOOL_KEY) toc.checkAnswers(current, next, ((facts.member as Record<string, unknown>).cin as string | null) ?? null);
@@ -724,6 +720,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   if (answers) await saveResponse(ctx, id, answers);
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
+  refusePutAway(response);
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   assertComplete(evaluation);
   if (String(response.form_key).startsWith('dhcs_8765_') && (!response.answer_source || response.answer_source === 'paper') && response.fill_source !== 'member') throw badRequest('Select how the answers were collected: in person, phone, or video.');
@@ -872,7 +869,7 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.due_date, 'in_progress', r.id
        from o_form_response r join o_member m on m.id = r.member_id left join o_episode e on e.id = r.episode_id
-      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status = 'draft' and r.due_date is not null and r.due_date <= $2::date ${mine} and ${openAnswers}
+      where r.agency_id = $1 and r.deleted_at is null and r.category = 'assessment' and r.status = 'draft' and r.put_away_at is null and r.due_date is not null and r.due_date <= $2::date ${mine} and ${openAnswers}
      order by due_date asc limit 500`,
     params,
   );
@@ -981,6 +978,7 @@ export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
   assertCan(ctx, 'forms.assign');
   const { response, def } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
+  refusePutAway(response);
   if (!def.settings?.whoMayFill?.includes('member')) throw badRequest('This form is filled in by staff. It cannot be sent to a member.');
   const token = randomBytes(32).toString('base64url');
   const expires = new Date(now().getTime() + Math.min(Math.max(days, 1), 30) * 86_400_000);

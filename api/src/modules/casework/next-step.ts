@@ -31,7 +31,7 @@ export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work
   }
   const [r] = await query<{ id: string; status: string; review_status: string | null; needs: boolean; on: string | null; clinician: boolean }>(
     `select id, status, review_status, ${needsReviewSql('o_form_response')} as needs, clinician_signs is true as clinician, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
-      and status in ('draft', 'completed', 'signed', 'amended') order by (status in ('signed', 'amended')) desc, created_at desc limit 1`, [A, episode.member_id, episode.id]);
+      and status in ('draft', 'completed', 'signed', 'amended') and put_away_at is null order by (status in ('signed', 'amended')) desc, created_at desc limit 1`, [A, episode.member_id, episode.id]);
   if (!r) return { state: 'none', on: null, link: null, planName, ...chosen };
   const link = `/forms/responses/${r.id}`; if (!['signed', 'amended'].includes(r.status)) return { state: r.review_status === 'returned' && r.clinician ? 'returned' : 'draft', on: null, link, planName, clinician: r.clinician, toSign: r.status === 'completed' };
   return { state: r.review_status === 'approved' || !r.needs ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName, clinician: r.clinician };

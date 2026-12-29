@@ -12,7 +12,7 @@ import type { ResponseRow } from '../api';
 
 /** The built-in comprehensive assessment of the agency. */
 export const OWN_FORM = 'ecm_comprehensive_assessment';
-export type Assessed = ResponseRow & { clinician_signs?: boolean | null; clinician_name?: string | null; created_by?: string | null; reviewed_by?: string | null; signed_by?: string | null };
+export type Assessed = ResponseRow & { clinician_signs?: boolean | null; clinician_name?: string | null; created_by?: string | null; reviewed_by?: string | null; signed_by?: string | null; put_away_at?: string | null; put_away_by?: string | null; put_away_reason?: string | null };
 
 /** "Dec 26", with the year when it is another one. A moment is the day it had where the person works. */
 export const shortDay = (d: string | null | undefined): string => (d ? formatDate(String(d).length > 10 ? zoned(String(d)).format('YYYY-MM-DD') : String(d)).replace(new RegExp(`, ${agencyToday().slice(0, 4)}$`), '') : '');
@@ -20,7 +20,7 @@ export const shortDay = (d: string | null | undefined): string => (d ? formatDat
 /** The response that is the member's comprehensive assessment now: the open draft, else the newest finished one. The built-in form counts first; an agency may use another form of the kind “assessment” in its place. */
 export function assessmentOf(rows: ResponseRow[], source: AssessmentSource | undefined): Assessed | null {
   if (!source || (source.source === 'plan' && !source.choice)) return null;
-  const here = rows.filter((r) => !r.practice_mode && (!r.episode_id || !source.episodeId || r.episode_id === source.episodeId)); const own = here.filter((r) => r.form_key === OWN_FORM); const all = own.length ? own : here.filter((r) => r.category === 'assessment');
+  const here = rows.filter((r) => !r.practice_mode && !(r as Assessed).put_away_at && (!r.episode_id || !source.episodeId || r.episode_id === source.episodeId)); const own = here.filter((r) => r.form_key === OWN_FORM); const all = own.length ? own : here.filter((r) => r.category === 'assessment');
   return (all.find((r) => r.status === 'draft') ?? all[0] ?? null) as Assessed | null;
 }
 
@@ -28,15 +28,25 @@ export function assessmentOf(rows: ResponseRow[], source: AssessmentSource | und
 export const useAnswered = (memberId: string | undefined, chosen: string | null, on = true) => useQuery({ queryKey: ['records', 'form_response', 'member', memberId, chosen], enabled: on && Boolean(memberId), queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], within: caseWithin(chosen), sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }) });
 export const useAssessmentSource = (memberId: string | undefined, chosen: string | null, on = true) => useQuery({ queryKey: ['assessment-source', chosen ?? memberId], enabled: on && Boolean(memberId), queryFn: () => getAssessmentSource(chosen ? { episodeId: chosen } : { memberId }) });
 
-/** The comprehensive assessment as the window that starts a form offers it: the same rules as the band (interview/StartCard.tsx). What was started is opened and never started twice; where the plan has a form of its own and staff may choose, both stand here. */
-export interface MainRow { key: 'own' | 'plan'; name: string; note: string; /** Opens what is there, or the page that starts it. Without it our own form is started here. */ to?: string; verb?: string }
-export function mainRows(source: AssessmentSource | undefined, rows: ResponseRow[], enrolled: boolean): MainRow[] {
-  if (!source) return []; const lead = assessmentOf(rows, source); const choice = source.choice; const plan = choice ? choice.plan?.name ?? (source.source === 'plan' ? source.planName : null) : source.source === 'plan' ? source.planName : null; const early = enrolled ? '' : '. Usually done after enrollment';
-  const theirs = (note: string, to: string, verb: string): MainRow => ({ key: 'plan', name: `${plan ?? 'The health plan'}’s assessment form`, note, to, verb }); const page = `/plan-forms/for?episode=${source.episodeId}&kind=assessment`;
-  if (source.source === 'plan' && source.done) return [theirs('Done', `/plan-forms/${source.done.id}`, 'Read it')]; if (source.source === 'plan' && source.begun) return [theirs('Started', page, 'Continue')];
-  if (lead) return [{ key: 'own', name: 'Comprehensive assessment', to: `/forms/responses/${lead.id}`, ...(lead.status === 'draft' ? { note: `Started${lead.created_at ? ` ${shortDay(String(lead.created_at))}` : ''}`, verb: 'Continue' } : lead.status === 'completed' ? { note: 'Waits for a signature', verb: 'Open it' } : { note: `Signed ${shortDay(lead.signed_at)}`, verb: 'Read it' }) }];
-  const own: MainRow = { key: 'own', name: plan && choice?.says !== 'required' ? 'Our assessment' : 'Comprehensive assessment', note: `${plan ? 'Our own questions' : 'The whole picture: health, home, needs and goals'}${early}` }; const other = plan && source.episodeId ? theirs(`${choice?.says === 'preferred' ? 'The plan prefers it' : choice && choice.says !== 'required' ? 'The plan’s own questions' : 'The plan asks for its own form'}${early}`, page, 'Open the form') : null;
-  if (!other) return [own]; if (!choice || choice.says === 'required') return [other]; return choice.use === 'plan' ? [other, own] : [own, other];
+/** The comprehensive assessment as the window that starts a form offers it: our own and the health plan's form, always both where the plan has one, whatever is started or filled in already.
+ * What was started comes first and is opened; beside a filled one of ours a new one can be started, and the old one stays. */
+export interface MainRow { key: 'own' | 'plan' | 'new'; name: string; note: string; /** Opens what is there, or the page that starts it. Without it our own form is started here. */ to?: string; verb?: string }
+export function mainRows(source: AssessmentSource | undefined, rows: ResponseRow[], enrolled: boolean, /** The plan's assessment form of this case, once somebody started it. */ form: { id: string; status: string; finalizedAt: string | null } | undefined): MainRow[] {
+  if (!source) return []; const choice = source.choice; const plan = choice ? choice.plan?.name ?? (source.source === 'plan' ? source.planName : null) : source.source === 'plan' ? source.planName : null; const early = enrolled ? '' : '. Usually done after enrollment';
+  const mine = rows.filter((r) => r.form_key === OWN_FORM && !r.practice_mode && !(r as Assessed).put_away_at && (!r.episode_id || !source.episodeId || r.episode_id === source.episodeId)) as Assessed[]; const lead = mine.find((r) => r.status === 'draft') ?? mine[0];
+  // Where the plan accepts only its own form, that is said beside ours.
+  const only = plan && (choice ? choice.says === 'required' : true) ? `${plan} accepts only its own form` : null; const ourName = plan ? 'Our comprehensive assessment' : 'Comprehensive assessment'; const say = (...words: Array<string | null | false>) => words.filter(Boolean).join('. ');
+  const own: MainRow[] = !lead ? [{ key: 'own', name: ourName, note: `${only ?? (plan ? 'Our own questions' : 'The whole picture: health, home, needs and goals')}${early}` }]
+    : lead.status === 'draft' ? [{ key: 'own', name: ourName, note: say(`Started${lead.created_at ? ` ${shortDay(String(lead.created_at))}` : ''}, not finished`, only), to: `/forms/responses/${lead.id}`, verb: 'Continue' }]
+      : [{ key: 'own', name: ourName, note: say(`Filled in on ${shortDay(lead.signed_at ?? lead.completed_at ?? String(lead.created_at ?? ''))}${lead.status === 'completed' ? ', not signed' : ''}`, only), to: `/forms/responses/${lead.id}`, verb: 'Open' },
+        { key: 'new', name: `Start a new ${plan ? 'one of ours' : 'comprehensive assessment'}`, note: 'The earlier one stays on file' }];
+  if (!plan || !source.episodeId) return own;
+  const done = form && form.status !== 'draft';
+  const theirs: MainRow = { key: 'plan', name: `${plan}’s assessment form`, to: form ? `/plan-forms/${form.id}` : `/plan-forms/for?episode=${source.episodeId}&kind=assessment`, verb: done ? 'Open' : form ? 'Continue' : 'Open the form',
+    note: done ? `Filled in${form.finalizedAt ? ` on ${shortDay(form.finalizedAt)}` : ''}` : form ? 'Started, not finished' : `${choice?.says === 'preferred' ? 'The plan prefers it' : choice && choice.says !== 'required' ? 'The plan’s own questions' : 'The plan asks for its own form'}${early}` };
+  // What is unfinished is continued first; else what the plan or the agency asks for.
+  const planFirst = (form && !done) || (lead?.status !== 'draft' && (!choice || choice.says === 'required' || choice.use === 'plan'));
+  return planFirst ? [theirs, ...own] : [...own, theirs];
 }
 
 /** Who can sign when this person may not: the care manager and the supervisor of the case, else others who sign for the team. At most two names. */

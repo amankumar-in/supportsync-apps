@@ -8,7 +8,7 @@ import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { deleteRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
@@ -26,7 +26,7 @@ import { rulesOf } from './rules.js';
 
 export interface ResultsQuery { from?: string; to?: string; programId?: string; status?: string }
 export interface Column { key: string; label: string; type: string; sensitive: boolean }
-export interface ResultRow { id: string; number: string; member_id: string; member: string; status: string; completed_at: string | null; administered_on: string | null; version: number; total_score: number | null; score_band: string | null; comments: number; values: Record<string, string> }
+export interface ResultRow { id: string; number: string; member_id: string; member: string; status: string; put_away: boolean; completed_at: string | null; administered_on: string | null; version: number; total_score: number | null; score_band: string | null; comments: number; values: Record<string, string> }
 
 /** The questions of a form across its published versions, newest wording first. */
 async function fieldsOf(ctx: Ctx, formId: string): Promise<Map<string, FormField>> {
@@ -66,7 +66,7 @@ export async function formResults(ctx: Ctx, formId: string, q: ResultsQuery = {}
     total: rows.length,
     columns: [...fields.values()].filter((f) => f.type !== 'hidden' || sensitive).map((f) => ({ key: f.key, label: tr(f.label, 'en') || f.key, type: f.type, sensitive: Boolean(f.sensitive) })),
     rows: rows.map((r) => ({
-      id: r.id, number: String(r.number), member_id: String(r.member_id), member: String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), status: String(r.status), completed_at: (r.completed_at as string | null) ?? null, administered_on: r.administered_on ? String(r.administered_on).slice(0, 10) : null,
+      id: r.id, number: String(r.number), member_id: String(r.member_id), member: String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), status: String(r.status), put_away: Boolean(r.put_away_at), completed_at: (r.completed_at as string | null) ?? null, administered_on: r.administered_on ? String(r.administered_on).slice(0, 10) : null,
       version: Number(r.version), total_score: (r.total_score as number | null) ?? null, score_band: (r.score_band as string | null) ?? null, comments: counts.get(r.id) ?? 0,
       values: Object.fromEntries([...fields.values()].map((f) => { const v = answers.get(r.id)?.[f.key]; return [f.key, isEmpty(v) ? '' : f.sensitive && !sensitive ? 'Restricted' : displayValue(f, v)]; })),
     })),
@@ -202,3 +202,18 @@ export async function deleteResponse(ctx: Ctx, id: string, reason: string) {
   return { deleted: true };
 }
 
+
+/** An unfinished form that nobody goes on with is put away: it stays in the record to read, a new one can start, and it can be taken up again. Whoever may write on it may do this; it deletes nothing. */
+export async function putAwayDraft(ctx: Ctx, id: string, away: boolean, reason?: string | null) {
+  assertCan(ctx, 'form_response.edit');
+  const response = await getRecord(ctx, 'form_response', id); const isAway = Boolean(response.put_away_at);
+  if (response.status !== 'draft') throw badRequest('Only an unfinished form can be put away.');
+  if (response.fill_source === 'member') throw badRequest('The member was asked to fill in this form. Cancel it where it was sent instead.');
+  if (isAway === away) return { put_away: isAway };
+  if (!away && response.category === 'assessment') {
+    const [other] = await query(`select 1 from o_form_response where agency_id = $1 and member_id = $2 and form_id = $3 and id <> $4 and status = 'draft' and deleted_at is null and put_away_at is null and practice_mode is not true and (episode_id is not distinct from $5 or episode_id is null or $5::uuid is null) limit 1`, [ctx.agency.id, response.member_id, response.form_id, id, response.episode_id ?? null]);
+    if (other) throw conflict('Another assessment is open for this member. Finish it or put it away first.');
+  }
+  await updateRecord(ctx, 'form_response', id, sys(away ? { put_away_at: now().toISOString(), put_away_by: ctx.user.id, put_away_reason: reason?.trim() || null } : { put_away_at: null, put_away_by: null, put_away_reason: null }), { system: true });
+  return { put_away: away };
+}

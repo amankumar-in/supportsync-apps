@@ -40,7 +40,7 @@ function useMine(object: string, memberId: string, more: Array<{ field: string; 
 }
 const points = (n: number) => `${n} ${n === 1 ? 'point' : 'points'}`;
 
-export function Shown({ member }: { member: { id: string; name: string; called: string; episodeId: string | null } }) {
+export function Shown({ member, signed }: { member: { id: string; name: string; called: string; episodeId: string | null }; /** An assessment is signed: nothing then says that there is nothing. */ signed: boolean }) {
   const { can, option } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const invalidate = useInvalidateRecords(); const memberId = member.id; const [open, setOpen] = useState<Open>(null); const [old, setOld] = useState(false); const close = () => setOpen(null);
   const needsQ = useMine('identified_need', memberId); const assignedQ = useMine('measure_assignment', memberId, [{ field: 'active', op: 'eq', value: true }]); const decisionsQ = useMine('transition_decision', memberId, [], 20); const offersQ = useMine('reassessment_offer', memberId, [{ field: 'status', op: 'eq', value: 'offered' }], 20);
   const trends = useClinical<Trends>(['measures', memberId], `/members/${memberId}/measures`).data; const risk = useClinical<Risk>(['risk', memberId], can('risk_level.view') ? `/members/${memberId}/risk` : null).data;
@@ -81,10 +81,11 @@ export function Shown({ member }: { member: { id: string; name: string; called: 
     ...(can('notes.sign') && can('transition_decision.view') && !decisions.some((d) => !d.response_id) ? [{ key: 'decision', label: 'Record a transition decision', onClick: () => setOpen({ kind: 'decision' }) }] : []),
   ];
   const chart = open?.kind === 'chart' ? measures.find((m) => m.formKey === open.formKey) : undefined; const of = chart && assigned.find((a) => named(a) === chart.name); const need = open && 'need' in open ? open.need : null;
+  if (signed && !rows.length && !dropped.length && !add.length && !open) return null;
   return (
     <Panel className="ma-list" title="What they show" extra={add.length > 0 && <MoreActions items={add} label="Measures and changes" />}>
       {measures.length > 0 && <LeftOut />}
-      {rows.length ? <Rows label="What the forms show" items={rows} /> : <p className="mb-none">Nothing yet. Scores, needs and the risk level appear here when an answered form gives them.</p>}
+      {rows.length ? <Rows label="What the forms show" items={rows} /> : <p className="mb-none">{signed ? 'Measures and changes in needs' : 'Nothing yet. Scores, needs and the risk level appear here when an answered form gives them.'}</p>}
       {dropped.length > 0 && <Button type="link" className="ma-all" onClick={() => setOld(!old)}>{old ? 'Hide dismissed needs' : `Dismissed needs (${dropped.length})`}</Button>}
 
       <Modal open={open?.kind === 'risk'} title={current ? `Risk level: ${current.level}` : ''} footer={<Button onClick={close}>Close</Button>} onCancel={close} destroyOnHidden>{current && <><Facts items={[...current.inputs.map((i): [ReactNode, ReactNode] => [`${i.label}: ${i.value}`, points(i.points)]), ['Together', points(current.total)]]} /><p className="l-quiet">{current.formula}</p>{(risk?.history.length ?? 0) > 1 && <><h3 className="ma-sub">Before</h3><Facts items={risk!.history.slice(0, 8).map((h) => [shortDay(h.computed_on), `${h.level}, ${points(h.total)}`])} /></>}</>}</Modal>

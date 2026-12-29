@@ -286,6 +286,15 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   };
 }
 
+/** Every form of a health plan that was started for a member and still counts, whichever case or plan it was for, with who finished it: what a list needs so that a form can always be found again. */
+export async function startedFor(ctx: Ctx, ref: { memberId: string }) {
+  need(ctx, 'view'); await getRecord(ctx, 'member', ref.memberId);
+  const rows = (await chainFor(ctx, { memberId: ref.memberId })).filter((r) => !['superseded', 'cancelled'].includes(String(r.status)));
+  const plans = new Map((await query<{ id: string; name: string }>('select id, name from o_payer where agency_id = $1 and id = any($2::uuid[])', [ctx.agency.id, [...new Set(rows.map((r) => r.payer_id).filter(Boolean))]])).map((p) => [String(p.id), p.name]));
+  const staff = new Map((await query<{ id: string; name: string }>('select id, name from "user" where id = any($1::text[])', [rows.map((r) => r.finalized_by).filter(Boolean)])).map((u) => [u.id, u.name]));
+  return { forms: rows.map((r) => ({ ...summary(r), kind: String(r.form_kind), plan: plans.get(String(r.payer_id)) ?? null, byHand: r.form_set === BY_HAND, episodeId: r.episode_id ?? null, answer: r.answer ?? null, signedBy: (r.signer_name as string | null) ?? staff.get(String(r.finalized_by)) ?? null })) };
+}
+
 /** Whether the form is needed, by when and where that is written: what was approved with its map, else the plan's selection rule. */
 const neededOf = (form: FormDef, rule: CaseRule | null) => ({
   requirement: form.requirement ?? rule?.requirement ?? null, requirementSource: form.requirementSource ?? rule?.source ?? null, rule: rule?.code ?? null, ruleProposed: rule?.proposed ?? false, ruleNote: rule?.note ?? null, due: rule?.due ?? null, dueWords: rule?.dueWords ?? null,

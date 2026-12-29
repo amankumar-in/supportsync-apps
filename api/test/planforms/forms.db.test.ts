@@ -654,10 +654,10 @@ describe.skipIf(!filesFor('plan forms', [path.join(blanks, 'REF-ADULT.pdf'), pat
     const where = await assessment.assessmentSource(intake.agency.id, { episodeId: episode.id });
     expect(where).toMatchObject({ source: 'plan', planName: 'CenCal Health' });
     expect(where.forms.map((f) => f.id)).toEqual(expect.arrayContaining(['FORM-C-EN', 'FORM-H-EN']));
-    // The product's own comprehensive assessment is not a second copy for this member, found by episode or by member.
+    // The agency's own comprehensive assessment can be started beside the plan's form; the plan's stays the one that counts.
     await clinicalForms.listForms(manager);
-    await expect(clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id, episodeId: episode.id })).rejects.toThrow(/CenCal Health has its own assessment form/);
-    await expect(clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id })).rejects.toThrow(/aren’t asked twice/);
+    expect((await clinicalForms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: member.id, episodeId: episode.id })).response.id).toBeTruthy();
+    expect(await assessment.assessmentSource(intake.agency.id, { episodeId: episode.id })).toMatchObject({ source: 'plan' });
     // A screening tool is not the assessment and still starts.
     expect((await clinicalForms.startResponse(manager, { formKey: 'phq9', memberId: member.id, episodeId: episode.id })).response.id).toBeTruthy();
     // The care plan waits for the plan's form, final.

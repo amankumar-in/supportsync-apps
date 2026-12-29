@@ -45,7 +45,7 @@ export function StartCard({ memberId, source, rows, topics, called }: { memberId
     </>
   );
   const planBand = byPlan ?? (source.source === 'plan');
-  if (planBand && source.episodeId && !(choice && lead?.status === 'draft')) return (
+  if (planBand && source.episodeId && !(choice && lead?.status === 'draft' && !source.done)) return (
     <>
       <PlanBand memberId={memberId} episodeId={source.episodeId} name={source.planName ?? plan?.name ?? 'The health plan'} done={Boolean(source.done)} way={way} chosen={Boolean(byPlan)} />
       {choice && !required && !started && may && <p className="iv-else">You may ask our questions instead of the form of {plan?.name ?? 'the health plan'}. {byPlan ? <Button type="link" onClick={() => setByPlan(null)}>Use our assessment</Button> : ours('Use our assessment', 'link')}</p>}
@@ -119,7 +119,7 @@ function PlanBand({ memberId, episodeId, name, done, way, chosen }: { memberId: 
   let band: ReactNode;
   if (now?.status === 'draft') band = <Band mark={pages.length ? <Ring on="band" done={pages.filter((p) => p.answered >= p.questions).length} total={pages.length} label="Pages done" /> : icon('assessment')} title="Continue the comprehensive assessment" actions={go('Continue')}>It is written on the form of {name}. {way.due}</Band>;
   else if (now?.status === 'rejected') band = <Band mark={icon('undo')} title={`${name} sent the assessment back`} actions={go('Open the form')}>Correct it and send it again. {way.due}</Band>;
-  else if (now?.status === 'finalized') band = <Band mark={icon('next')} title={`Send the assessment to ${name}`} actions={<>{way.toPlan}{go('Open and send')}</>}>It is signed{now.finalizedAt ? ` since ${shortDay(now.finalizedAt)}` : ''}. {way.due}</Band>;
+  else if (now?.status === 'finalized') band = <Band mark={icon('next')} title={`Send the assessment to ${name}`} actions={<>{way.toPlan}{go(`Send to ${name}`)}</>}>It is signed{now.finalizedAt ? ` since ${shortDay(now.finalizedAt)}` : ''}. {way.due}</Band>;
   else if (now || done) band = <Band calm mark={icon('ok')} title="The comprehensive assessment is done" actions={<>{now && go('Read it', 'default')}{way.toPlan}</>}>On the form of {name}{now?.sentAt ? `, sent ${shortDay(now.sentAt)}` : ''}.{now?.status === 'sent' && now.acknowledgeBy ? ` ${name} confirms it by ${shortDay(now.acknowledgeBy)}.` : ''}</Band>;
   else if (!first && !byHand) band = <Band calm mark={icon(waits ? 'seal' : 'assessment')} title="The comprehensive assessment cannot start yet" actions={waits ? <Link to={memberAddress(memberId, 'authorization')}><Button>Open authorization</Button></Link> : <Button onClick={() => setAll(true)}>See the forms</Button>}>{refused ?? `No form of ${name} fits this member.`}</Band>;
   else if (!d.canEdit) band = <Band calm mark={icon('assessment')} title="The comprehensive assessment is not started">A care manager starts it. {way.due}</Band>;

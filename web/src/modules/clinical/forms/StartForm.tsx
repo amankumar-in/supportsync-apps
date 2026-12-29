@@ -15,10 +15,11 @@ import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Fold, Nothing } from '../../../ui/Page';
 import { RecordSelect } from '../../calendar/shared';
+import { useStarted } from '../../planforms/started';
 import { cPost, errorText, useClinical, useMemberEpisodes, useOnlyCase, useRefreshClinical, type FormRow, type ResponseRow, type ResponseView } from '../api';
 import { langFor, languageName, type Lang } from '../forms-eval';
 import { TraineeWords } from '../supervision/TraineeAccess';
-import { mainRows, OWN_FORM, twoNames, useAnswered, useAssessmentSource, type MainRow } from './assessment-data';
+import { mainRows, OWN_FORM, shortDay, twoNames, useAnswered, useAssessmentSource, type MainRow } from './assessment-data';
 import { usePackets, type Packet } from './Assign';
 import { LinkBox, withQr, type Made } from './ResponseParts';
 import '../../../styles/member-assessments.css';
@@ -44,12 +45,13 @@ function Window({ onClose, memberId, memberName, formId, formKey, episodeId, who
   const all = useMemo(() => (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template'), [forms.data]);
   // The comprehensive assessment stands first, by the rules of the band on the member's page: what was started is opened, never started twice. Staff ask it.
   const inCase = Form.useWatch('episodeId', form) as string | undefined ?? episodeId ?? null; const several = (episodes.data?.length ?? 0) > 1; const source = useAssessmentSource(chosenMember, several ? inCase : null, mayAsk && Boolean(episodes.data)); const answered = useAnswered(chosenMember, several ? inCase : null, mayAsk && can('form_response.view') && Boolean(episodes.data)); const ownForm = all.find((f) => f.key === OWN_FORM);
-  const main = !chosenMember || !source.data || answered.isLoading ? [] : mainRows(source.data, (answered.data?.records ?? []) as unknown as ResponseRow[], Boolean((episodes.data ?? []).find((e) => e.id === source.data!.episodeId)?.enrolled_on)).filter((r) => r.to || (ownForm && !blocked(ownForm))); const keyOf = (r: MainRow) => (r.to ? `main:${r.key}` : `form:${ownForm!.id}`); const held = main.find((r) => r.to && r.key === 'own'); const picked = held && ownForm && pressed === `form:${ownForm.id}` ? keyOf(held) : pressed; const opens = who === 'staff' ? main.find((r) => r.to && picked === keyOf(r)) : undefined;
+  const planForm = useStarted(chosenMember, shortDay).forms.find((f) => f.kind === 'assessment' && f.episodeId === source.data?.episodeId);
+  const main = !chosenMember || !source.data || answered.isLoading ? [] : mainRows(source.data, (answered.data?.records ?? []) as unknown as ResponseRow[], Boolean((episodes.data ?? []).find((e) => e.id === source.data!.episodeId)?.enrolled_on), planForm).filter((r) => r.to || (ownForm && !blocked(ownForm))); const keyOf = (r: MainRow) => (r.to ? `main:${r.key}` : `${r.key === 'new' ? 'new' : 'form'}:${ownForm!.id}`); const held = main.find((r) => r.to && r.key === 'own'); const unfinished = who === 'staff' && !formId && !formKey ? main.find((r) => r.verb === 'Continue') : undefined; const picked = held && ownForm && pressed === `form:${ownForm.id}` ? keyOf(held) : pressed ?? (unfinished ? keyOf(unfinished) : null); const opens = who === 'staff' ? main.find((r) => r.to && picked === keyOf(r)) : undefined;
   const byKey = formKey ? all.find((f) => f.key === formKey)?.id : undefined; useEffect(() => { if (byKey) setPicked((was) => was ?? `form:${byKey}`); }, [byKey]);
   // A packet kept for one program is offered to the members of that program.
   const bundles = (packets.data?.packets ?? []).filter((p) => p.status === 'active' && (!p.program_id || !chosenMember || !episodes.data || episodes.data.some((e) => e.program_id === p.program_id)));
   const theirs = (f: FormRow) => (f.who_may_fill ?? ['staff', 'member']).includes('member'); const offered = all.filter((f) => (f.key !== OWN_FORM || !chosenMember || !mayAsk || source.isError) && (who === 'staff' || theirs(f) || send === 'none'));
-  const chosen = all.find((f) => picked === `form:${f.id}`); const packet = bundles.find((p) => picked === `packet:${p.id}`); const fits = Boolean(opens || (packet ? who === 'member' : chosen && (offered.includes(chosen) || (who === 'staff' && main.some((r) => picked === keyOf(r)))) && !blocked(chosen)));
+  const chosen = all.find((f) => picked === `form:${f.id}` || picked === `new:${f.id}`); const packet = bundles.find((p) => picked === `packet:${p.id}`); const fits = Boolean(opens || (packet ? who === 'member' : chosen && (offered.includes(chosen) || (who === 'staff' && main.some((r) => picked === keyOf(r)))) && !blocked(chosen)));
   const find = q.trim().toLowerCase(); const match = (words: string) => find.split(/\s+/).every((w) => words.toLowerCase().includes(w));
   const first = [...new Set([...had, ...USUAL])].map((k) => offered.find((f) => f.key === k && !blocked(f))).filter((f) => f !== undefined).slice(0, 4); const others = offered.filter((f) => !first.includes(f));
   const groups: Array<{ title: string; packets?: Packet[]; forms: FormRow[] }> = find ? [{ title: 'Found', packets: who === 'member' ? bundles.filter((p) => match(p.name)) : [], forms: offered.filter((f) => match(`${f.name} ${option('form_category', f.category)?.label ?? ''} ${f.description ?? ''}`)) }]

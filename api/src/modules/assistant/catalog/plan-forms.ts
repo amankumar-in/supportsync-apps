@@ -3,6 +3,7 @@ import { finalStatement } from '../../planforms/forms.js';
 import { FILE, YES, card, route, skip, takes } from '../catalog.js';
 
 route('GET /api/plan-forms/options', 'list_plan_form_options', 'List plan forms for a case', 'read', 'Lists the health plan\'s forms that apply to a member, referral or case and versions already started.', { fields: { memberId: 'id of the member', referralId: 'id of the referral', episodeId: 'id of the episode', kind: 'comma-separated form kinds' } });
+route('GET /api/plan-forms/started', 'list_started_plan_forms', 'List a member’s started plan forms', 'read', 'Lists every health plan form that was started for a member and still counts, with its status, plan and case.', { fields: { memberId: 'id of the member' } });
 route('POST /api/plan-forms', 'start_plan_form', 'Start a plan form', 'draft', 'Starts a health plan form filled from the records, or returns the open one.', { fields: { formId: 'form id from list_plan_form_options', memberId: 'id of the member', referralId: 'id of the referral', episodeId: 'id of the episode' } });
 route('GET /api/plan-forms/statement', 'get_plan_form_statement', 'Get the finalizing statement', 'read', 'Returns the statement a person confirms when finalizing a plan form.');
 route('PUT /api/plan-forms/:id/entries', 'save_plan_form_entries', 'Fill in a plan form', 'draft', 'Saves typed text and checkboxes on a draft plan form. id: the plan form.', { fields: { text: 'box name from get_plan_form_boxes to text', checks: 'box name to the value of the choice' } });
