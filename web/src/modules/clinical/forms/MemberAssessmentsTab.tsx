@@ -16,7 +16,7 @@ import { OpenCase } from '../../members/OpenCase';
 import type { ResponseRow } from '../api';
 import { StartCard } from '../interview/StartCard';
 import { LoadError } from '../shared';
-import { OWN_FORM, assessmentOf, shortDay, useAnswered, useAssessmentSource } from './assessment-data';
+import { OWN_FORM, assessmentOf, useAnswered, useAssessmentSource } from './assessment-data';
 import { MemberForms, SetTimes } from './MemberForms';
 import { Shown } from './Shown';
 import { StartFormModal } from './StartForm';

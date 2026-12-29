@@ -2050,7 +2050,7 @@ body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-
 .mc-more-rows.ant-btn { margin-top: var(--ss-8); padding-inline: 0; }
 .mhl-quiet.ant-btn { height: auto; min-height: var(--ss-32); padding-inline: 0; font-weight: var(--ss-weight-medium); white-space: normal; text-align: start; }
 .mm-ways .ant-btn-link { padding-inline: 0; }
-.iv-else .ant-btn { height: auto; min-height: var(--ss-touch, 0); padding: 0; white-space: normal; text-align: start; }
+.iv-else .ant-btn { height: auto; min-height: var(--ss-touch, 0); margin-block: calc(var(--ss-12) * -1); padding: 0; white-space: normal; text-align: start; }
 .ma-all.ant-btn { padding-inline: 0; }
 .mpn-more.ant-btn { justify-self: start; margin-top: var(--ss-8); padding-inline: 0; }
 /* The answers of an interview (modules/clinical/interview): one answer of a few is a row of tiles, the chosen one is coral. */
