@@ -47,7 +47,7 @@ export function SharedFilePage() {
   const code = (info.error as { code?: string } | null)?.code;
   const agency = { name: info.data?.agency ?? '' };
   return (
-    <PublicFrame agency={agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setLang} />{info.data?.can_download && file.data && <Button onClick={() => saveBytes(file.data!.slice(0), info.data!.mime, info.data!.name)}>{t.download}</Button>}</>}>
+    <PublicFrame sheet agency={agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setLang} />{info.data?.can_download && file.data && <Button onClick={() => saveBytes(file.data!.slice(0), info.data!.mime, info.data!.name)}>{t.download}</Button>}</>}>
       <div className={`dx-public${info.data && !info.data.can_download ? ' is-kept' : ''}`} {...(info.data && !info.data.can_download ? KEPT : {})}>
         {info.isLoading ? <Skeleton active /> : code === 'email_needed' ? <Confirm t={t} lang={lang} token={token!} onDone={(key) => { sessionStorage.setItem(`ss.shared.${token}`, key); setGuest(key); }} /> : code === 'password_needed' || code === 'wrong_password' ? (
           <form className="dx-public-ask" onSubmit={(e) => { e.preventDefault(); setPassword(typed); }}>

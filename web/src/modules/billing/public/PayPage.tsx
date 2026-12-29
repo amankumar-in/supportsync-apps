@@ -1,7 +1,7 @@
 // The page a payment link opens. A link that was sent asks for the date of birth before it says an amount; no page names a person or a service.
 // The test processor has its buttons here; a real processor shows its own page. Precedent: text-to-pay with a second check in patient payment products.
 import { useQuery } from '@tanstack/react-query';
-import { Button, ConfigProvider, Result, Skeleton } from 'antd';
+import { Button, ConfigProvider, Skeleton } from 'antd';
 import esES from 'antd/locale/es_ES';
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
@@ -9,7 +9,7 @@ import { api, ApiError } from '../../../lib/api';
 import { useDark } from '../../../lib/appearance';
 import { BirthDate } from '../../../platform/BirthDate';
 import { buildTheme } from '../../../theme';
-import { Notice } from '../../../ui/Page';
+import { Nothing, Notice } from '../../../ui/Page';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
 import '../../../styles/pay.css';
 import { useSpanish } from '../../../lib/spanish';
@@ -33,7 +33,7 @@ function Payment({ token }: { token: string }) {
   const check = () => (born ? run('check', async () => { const r = await api<{ key?: string; left?: number; closed?: boolean }>(`${base}/check`, { json: { date_of_birth: born }, headers }); if (r.key) { keep(token, r.key); setKey(r.key); } else if (r.closed) await q.refetch(); else setProblem(t.left(r.left ?? 1)); }) : setProblem(t.need));
   const test = (outcome: 'approved' | 'declined') => run(outcome, async () => { await api(`${base}/test`, { json: { outcome, key }, headers }); await q.refetch(); });
   const again = () => run('again', async () => { const r = await api<{ url: string; key: string | null }>(`${base}/again`, { json: { key }, headers }); const next = new URL(r.url); if (r.key) keep(next.pathname.split('/').at(-1)!, r.key); if (next.origin === window.location.origin) navigate(next.pathname); else window.location.assign(r.url); });
-  const say = (status: 'success' | 'error' | 'warning' | 'info', title: string, sub: string, extra?: ReactNode) => <Result status={status} title={title} subTitle={sub} extra={extra} />;
+  const say = (status: 'success' | 'error' | 'warning' | 'info', title: string, sub: string, extra?: ReactNode) => <Nothing sign={status === 'success' ? 'ok' : status === 'info' ? 'info' : 'warning'} title={title} action={extra}>{sub}</Nothing>;
   const wrong = <Notice of={[problem && { tone: 'bad', title: problem }]} />;
   const body = !p ? null : p.status === 'locked' ? say('warning', t.locked, t.lockedWhy) : p.status === 'expired' ? say('warning', t.expired, t.call) : p.needs_check ? (
     <form className="calb-checkin calb-intro" onSubmit={(e) => { e.preventDefault(); void check(); }}><h1>{t.prove}</h1><p>{t.why}</p>{wrong}<div className="pay-form"><BirthDate lang={lang} value={born} onChange={setBorn} shared /><Button type="primary" size="large" block htmlType="submit" loading={busy === 'check'}>{t.next}</Button></div></form>
@@ -43,7 +43,7 @@ function Payment({ token }: { token: string }) {
   ) : say('info', t.back, t.close);
   return (
     <ConfigProvider theme={buildTheme(undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={{ name: p?.agency ?? '' }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>{q.isPending ? <Skeleton active /> : q.error && !p ? say('warning', t.gone, t.call) : body}</PublicFrame>
+      <PublicFrame sheet="narrow" agency={{ name: p?.agency ?? '' }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>{q.isPending ? <Skeleton active /> : q.error && !p ? say('warning', t.gone, t.call) : body}</PublicFrame>
     </ConfigProvider>
   );
 }

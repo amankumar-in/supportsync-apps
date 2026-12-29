@@ -1,9 +1,10 @@
 // Appointment requests from booking pages and the member website, in one queue: accept, propose another time, or decline.
 // Precedent: the appointment request inbox in Epic MyChart and athenaOne's patient self-scheduling requests.
+import { Nothing } from '../../ui/Page';
 import { formatPhone } from '../../lib/format';
 import { MoreOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Select, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Dropdown, Form, Input, Modal, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useMeta } from '../../lib/meta';
 import { phoneCells } from '../../lib/phoneTable';
@@ -46,7 +47,7 @@ export function AppointmentRequests() {
 
   if (list.isPending) return <Skeleton active />;
   if (list.error) return <Alert type="error" showIcon title={errorText(list.error)} />;
-  if (!list.data.requests.length) return <Empty description="No appointment requests" />;
+  if (!list.data.requests.length) return <Nothing sign="calendar" title="No appointment requests">A time somebody asks for on your booking pages waits here until you accept it.</Nothing>;
   const open = (r: AppointmentRequest) => (r.event ? host.showEvent(r.event) : mayAnswer ? setTiming(r) : undefined);
   return (
     <>

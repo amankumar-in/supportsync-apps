@@ -44,7 +44,7 @@ export function UploadRequestPage() {
     finally { setBusy(false); }
   };
   return (
-    <PublicFrame agency={{ name: info.data?.agency ?? '' }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
+    <PublicFrame agency={{ name: info.data?.agency ?? '' }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />} sheet="narrow">
       <div className="dx-public">
         {info.isLoading ? <Skeleton active /> : info.error || !info.data ? <LinkStopped title={said(info.error) || !info.error ? t.ended : t.notLoaded} why={said(info.error)} /> : (
           <>
@@ -54,11 +54,11 @@ export function UploadRequestPage() {
             {problem && <p className="dx-problem" role="alert">{problem}</p>}
             <div className="dx-public-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); setFiles([...e.dataTransfer.files]); }}>
               <input ref={input} type="file" multiple hidden onChange={(e) => { setFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
-              <Button onClick={() => input.current?.click()}>{t.choose}</Button>
+              <Button type={files.length ? 'default' : 'primary'} onClick={() => input.current?.click()}>{t.choose}</Button>
               {files.map((f) => <span key={f.name}>{f.name}</span>)}
               <small>{t.upTo.replace('{size}', String(Math.round(info.data.max_bytes / 1024 / 1024)))}</small>
             </div>
-            <Button type="primary" size="large" disabled={!files.length} loading={busy} onClick={() => void send()}>{t.send}</Button>
+            {files.length > 0 && <Button type="primary" size="large" loading={busy} onClick={() => void send()}>{t.send}</Button>}
           </>
         )}
       </div>

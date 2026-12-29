@@ -719,3 +719,7 @@ button.cal-banner.cal-k-task { border: 0; font: inherit; font-size: var(--ss-tex
   .cal-block-row .cal-time-select.ant-select { width: auto; flex: 1 1 96px; }
   .cal-block-row > span[aria-hidden] { flex: none; }
 }
+
+/* The requests under Tasks stand on one white sheet. */
+.cal-requests { padding: var(--ss-8) var(--ss-20) var(--ss-20); }
+@media (max-width: 600px) { .cal-requests { border: 0; border-radius: 0; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); min-height: 60dvh; } }

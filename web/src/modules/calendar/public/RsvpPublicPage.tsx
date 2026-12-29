@@ -1,6 +1,6 @@
 // An outside guest answers an invitation, from the link in its email: Yes, No or Maybe, a note, another time. No sign-in.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, ConfigProvider, Form, Input, Radio, Result, Skeleton, Tag } from 'antd';
+import { Alert, Button, ConfigProvider, Form, Input, Radio, Skeleton, Tag } from 'antd';
 import esES from 'antd/locale/es_ES';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -12,6 +12,8 @@ import { longDay, slotWords } from '../../../platform/slot-words';
 import { buildTheme } from '../../../theme';
 import { browserZone, dayOf, zoneName } from '../time';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { Icon } from '../../../ui/Icon';
+import { Nothing } from '../../../ui/Page';
 import { useSpanish } from '../../../lib/spanish';
 
 const W = {
@@ -32,7 +34,7 @@ export function RsvpPublicPage() {
   const [busy, setBusy] = useState(false);
   if (page.isPending) return <div className="calb"><Skeleton active /></div>;
   const a = sent ?? page.data;
-  if (page.error || !a) return <div className="calb"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></div>;
+  if (page.error || !a) return <PublicFrame agency={{ name: 'SupportSync' }} own lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />} sheet="narrow"><Nothing sign="link" title={t.gone}>{t.goneSub}</Nothing></PublicFrame>;
   const send = async (v: { response: string; note?: string; proposed?: Dayjs | null }) => {
     setBusy(true); setProblem(null);
     try { setSent(await call<Invitation>(path, { json: { response: v.response, note: v.note?.trim() || null, proposed_start: v.proposed ? v.proposed.toDate().toISOString() : null }, headers: { 'x-language': lang } })); }
@@ -41,10 +43,10 @@ export function RsvpPublicPage() {
   const when = a.all_day ? longDay(dayOf(a.start, tz), lang) : `${longDay(dayOf(a.start, tz), lang)} · ${slotWords(a, tz, lang, '12h').time}`;
   return (
     <ConfigProvider theme={buildTheme(a.agency.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={a.agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setLang} />{!a.all_day && <span className="calb-zone-text l-cut">{zoneName(tz, lang)}</span>}</>}>
+      <PublicFrame sheet="narrow" agency={a.agency} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
         <div className="calb-checkin">
           <h1>{a.title}</h1>
-          <p className="calb-when l-cut l-tiny"><strong>{when}</strong>{a.repeats && <span>{t.repeats}</span>}</p>
+          <ul className="calp-facts l-list ss-gap-bottom"><li><Icon name="calendar" size={20} /><span><strong>{when}</strong>{!a.all_day && <small>{zoneName(tz, lang)}</small>}{a.repeats && <small>{t.repeats}</small>}</span></li></ul>
           {a.cancelled ? <Tag color="red">{t.cancelled}</Tag> : a.over ? <Alert type="info" title={t.over} /> : (
             <Form layout="vertical" size="large" requiredMark={false} initialValues={{ response: a.response ?? undefined, note: a.note ?? undefined }} onFinish={(v) => void send(v)}>
               {sent && <Alert type="success" showIcon title={t.sent} className="ss-gap-bottom" />}

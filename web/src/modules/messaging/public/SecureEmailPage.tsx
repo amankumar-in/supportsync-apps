@@ -48,7 +48,7 @@ export function SecureEmailPage() {
   const kind = (mime: string | null, name: string) => (mime === 'application/pdf' ? 'PDF' : (name.includes('.') ? name.split('.').pop()!.toUpperCase() : ''));
   return (
     <ConfigProvider theme={buildTheme(undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={{ name: p?.agency ?? ended.agency ?? '', branding: p?.branding ?? null }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
+      <PublicFrame sheet="narrow" agency={{ name: p?.agency ?? ended.agency ?? '', branding: p?.branding ?? null }} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
         {q.isPending ? <Skeleton active /> : !p && q.error instanceof ApiError && q.error.status === 429 ? <Result status="warning" title={t.busy} extra={<Button onClick={() => void q.refetch()}>{t.again}</Button>} /> : failed === 404 || !p ? <Result status="warning" title={t.gone} subTitle={ended.agency && ended.phone ? tappable(t.callAt(ended.agency, ended.phone), ended.phone) : t.call} /> : p.locked ? (
           <div className="calb-checkin calb-intro se-ask">
             <h1>{t.title}</h1><p>{t.why(p.agency)}</p>

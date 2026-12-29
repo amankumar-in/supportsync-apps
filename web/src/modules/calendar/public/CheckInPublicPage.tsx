@@ -1,7 +1,7 @@
 // Self check-in on a tablet at the front desk, or on the member's own phone from the QR code there. Big targets, no names on
 // screen, and back to the start by itself so the next person sees nothing. Precedent: Phreesia and airport check-in kiosks.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, ConfigProvider, Form, Input, Result, Skeleton } from 'antd';
+import { Alert, Button, ConfigProvider, Form, Input, Skeleton } from 'antd';
 import esES from 'antd/locale/es_ES';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
@@ -10,6 +10,7 @@ import { useDark } from '../../../lib/appearance';
 import { BirthDate } from '../../../platform/BirthDate';
 import { buildTheme } from '../../../theme';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
+import { Nothing } from '../../../ui/Page';
 import { useSpanish } from '../../../lib/spanish';
 
 const W = {
@@ -39,7 +40,7 @@ export function CheckInPublicPage() {
     return () => window.clearTimeout(timer);
   }, [answer, typed, tablet, form]);
   if (page.isPending) return <div className="calb"><Skeleton active /></div>;
-  if (page.error || !page.data) return <div className="calb"><Result status="warning" title={t.gone} subTitle={t.goneSub} /></div>;
+  if (page.error || !page.data) return <PublicFrame agency={{ name: 'SupportSync' }} own lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />} sheet="narrow"><Nothing sign="link" title={t.gone}>{t.goneSub}</Nothing></PublicFrame>;
   const send = async (v: { last_name: string; date_of_birth: string }) => {
     setBusy(true); setProblem(null);
     try { setAnswer(await call<Answer>(`/api/public/check-in/${token}`, { json: v, headers: { 'x-language': lang } })); }
@@ -48,16 +49,16 @@ export function CheckInPublicPage() {
   const agency = page.data.agency;
   return (
     <ConfigProvider theme={buildTheme(agency.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={agency} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
+      <PublicFrame sheet="narrow" agency={agency} lang={lang} tools={<LanguageSwitch lang={lang} setLang={setLang} />}>
         <div className="calb-checkin">
           {answer ? (
             answer.found
-              ? <Result status="success" title={t.done} subTitle={<>{t.at(answer.time ?? '')}{answer.own?.forms_path || answer.own?.sign_path ? <><br />{t.yours}</> : null}{answer.paperwork && (answer.own?.desk ?? true) ? <><br />{t.paper}</> : null}{!answer.paperwork && answer.early ? <><br />{t.early}</> : null}</>} extra={[
-                answer.own?.forms_path && <Button key="forms" type="primary" size="large" href={answer.own.forms_path}>{t.fill}</Button>,
-                answer.own?.sign_path && <Button key="sign" type={answer.own.forms_path ? 'default' : 'primary'} size="large" href={answer.own.sign_path}>{t.sign}</Button>,
-                <Button key="done" type={answer.own?.forms_path || answer.own?.sign_path ? 'text' : 'primary'} size="large" onClick={restart}>{t.again}</Button>,
-              ]} />
-              : <Result status="info" title={t.none} subTitle={t.noneSub} extra={<Button type="primary" size="large" onClick={restart}>{t.retry}</Button>} />
+              ? <Nothing sign="ok" title={t.done} action={<div className="calp-actions">
+                  {answer.own?.forms_path && <Button type="primary" size="large" block href={answer.own.forms_path}>{t.fill}</Button>}
+                  {answer.own?.sign_path && <Button type={answer.own.forms_path ? 'default' : 'primary'} size="large" block href={answer.own.sign_path}>{t.sign}</Button>}
+                  <Button type={answer.own?.forms_path || answer.own?.sign_path ? 'text' : 'primary'} size="large" block onClick={restart}>{t.again}</Button>
+                </div>}>{t.at(answer.time ?? '')}{answer.own?.forms_path || answer.own?.sign_path ? <><br />{t.yours}</> : null}{answer.paperwork && (answer.own?.desk ?? true) ? <><br />{t.paper}</> : null}{!answer.paperwork && answer.early ? <><br />{t.early}</> : null}</Nothing>
+              : <Nothing sign="info" title={t.none} action={<div className="calp-actions"><Button type="primary" size="large" block onClick={restart}>{t.retry}</Button></div>}>{t.noneSub}</Nothing>
           ) : (
             <>
               <h1>{t.title}</h1>

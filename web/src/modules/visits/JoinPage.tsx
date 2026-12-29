@@ -37,7 +37,7 @@ function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
     </div>
   );
 }
-function Card({ icon, title, children, actions }: { icon?: IconName; title: string; children?: ReactNode; actions?: ReactNode }) { return <section className="vv-card">{icon && <Icon name={icon} size={24} />}<h1>{title}</h1>{children}{actions && <div className="vv-row">{actions}</div>}</section>; }
+function Card({ icon, title, children, actions }: { icon?: IconName; title: string; children?: ReactNode; actions?: ReactNode }) { return <section className={icon ? 'vv-card is-plain' : 'vv-card'}>{icon && <span className="pg-nothing-sign"><Icon name={icon} size={24} /></span>}<h1>{title}</h1>{children}{actions && <div className="vv-row">{actions}</div>}</section>; }
 
 export function VisitJoinPage() {
   const { room = '' } = useParams(); const [params] = useSearchParams(); const guest = params.get('g'); const [wanted, setLang] = useState<Lang>(firstLang); const lang = useSpanish('video', wanted); const t = visitStrings(lang);

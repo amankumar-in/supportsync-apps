@@ -58,7 +58,7 @@ export function OpenFormPage() {
   const assets = useMemo(() => { const file = (field: string) => `${API_URL}/api/public/open-forms/${token}/pdf/${field}`; return { pdf: file, captions: (field: string) => `${file(field)}?part=captions` }; }, [token]);
   const status = q.error instanceof ApiError ? q.error.status : 0;
   return (
-    <PublicFrame agency={{ name: view?.agency ?? '', branding: view?.theme?.logo ? { logoUrl: view.theme.logo } : null }} embedded={embedded} lang={lang === 'es' ? 'es' : 'en'} tools={langs.length > 1 && step !== 'sent' && <LanguageChoice langs={langs} value={lang} onChange={setChosen} label={t.language} />}>
+    <PublicFrame sheet agency={{ name: view?.agency ?? '', branding: view?.theme?.logo ? { logoUrl: view.theme.logo } : null }} embedded={embedded} lang={lang === 'es' ? 'es' : 'en'} tools={langs.length > 1 && step !== 'sent' && <LanguageChoice langs={langs} value={lang} onChange={setChosen} label={t.language} />}>
       <div className={`cl-public ${themeClass(view?.theme)}`}>
         {q.isPending ? <Skeleton active />
           : !view ? <LinkStopped title={status === 410 ? t.gone : status === 404 ? t.wrong : t.failed} action={status === 410 || status === 404 ? undefined : <Button onClick={() => void q.refetch()}>{t.retry}</Button>} />

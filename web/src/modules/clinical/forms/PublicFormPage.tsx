@@ -77,7 +77,7 @@ export function PublicFormPage() {
     catch (e) { if (e instanceof ApiError && e.code === 'link_locked') void q.refetch(); fail(e instanceof Error ? e.message : t.gone); }
   };
   return (
-    <PublicFrame agency={{ name: list?.agency ?? form?.agency ?? '', branding: theme?.logo ? { logoUrl: theme.logo } : null }} lang={lang === 'es' ? 'es' : 'en'} tools={<>{languages.some((l) => l !== 'en' && l !== 'es') ? <LanguageChoice langs={languages} value={lang} onChange={setChosen} label={lang === 'es' ? 'Idioma' : 'Language'} /> : languages.length > 1 && <LanguageSwitch lang={lang === 'es' ? 'es' : 'en'} setLang={(next) => { setChosen(next); if (!data) window.setTimeout(() => void q.refetch(), 0); }} />}{kiosk && <ReturnToStaff lang={lang} />}</>}>
+    <PublicFrame sheet agency={{ name: list?.agency ?? form?.agency ?? '', branding: theme?.logo ? { logoUrl: theme.logo } : null }} lang={lang === 'es' ? 'es' : 'en'} tools={<>{languages.some((l) => l !== 'en' && l !== 'es') ? <LanguageChoice langs={languages} value={lang} onChange={setChosen} label={lang === 'es' ? 'Idioma' : 'Language'} /> : languages.length > 1 && <LanguageSwitch lang={lang === 'es' ? 'es' : 'en'} setLang={(next) => { setChosen(next); if (!data) window.setTimeout(() => void q.refetch(), 0); }} />}{kiosk && <ReturnToStaff lang={lang} />}</>}>
       <div className={`cl-public ${themeClass(theme)}`}>
         {over ? <Nothing title={t.handBack} />
           : q.isPending ? <Skeleton active />

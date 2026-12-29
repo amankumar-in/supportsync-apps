@@ -225,14 +225,15 @@ p.vv-late { margin: 0; }
 
 /* The page a member opens */
 .vv-public { display: grid; grid-template-columns: var(--ss-cols-one); grid-template-rows: auto minmax(0, 1fr); min-height: 100dvh; background: var(--ss-page); color: var(--ss-ink); }
-.vv-public > header { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-12); min-height: 56px; padding: 0 var(--ss-16); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
+.vv-public > header { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-12); min-height: 56px; padding: 0 var(--ss-16); }
 .vv-public > header .vv-row { flex: none; flex-wrap: nowrap; }
 .vv-public > header img { max-width: 40vw; max-height: var(--ss-32); object-fit: contain; }
 .vv-public > main { display: grid; justify-items: center; align-content: start; grid-template-columns: var(--ss-cols-one); min-width: 0; min-height: 0; padding: var(--ss-32) var(--ss-16); }
 .vv-public.is-wide > main { padding: var(--ss-16); }
 .vv-public > main:has(.vv-public-room) { padding: 0; align-content: stretch; }
 .vv-public-room { width: 100%; height: calc(100dvh - 57px); }
-.vv-card { display: grid; gap: var(--ss-12); width: 100%; max-width: calc(var(--ss-panel) * 0.75); min-width: 0; padding: var(--ss-24); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface); font-size: var(--ss-text-section); } /* own: the one card of the dark waiting room */
+.vv-card { display: grid; gap: var(--ss-12); width: 100%; max-width: var(--ss-w-520); min-width: 0; padding: var(--ss-32); border-radius: var(--ss-radius-tray); background: var(--ss-surface); box-shadow: var(--ss-shadow-lift); font-size: var(--ss-text-section); } /* own: the one card of the waiting room, lifted like the public sheet */
+.vv-card.is-plain { justify-items: center; padding-block: var(--ss-48); text-align: center; }
 .vv-card.is-wide { max-width: var(--ss-panel-wide); }
 .vv-card h1 { margin: 0; font-size: var(--ss-text-title); }
 .vv-card h2 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-lead); }
@@ -250,7 +251,7 @@ p.vv-late { margin: 0; }
 }
 @media (max-width: 900px) {
   .vv-public .vv-precall, .vv-waiting { grid-template-columns: var(--ss-cols-one); }
-  .vv-card { padding: var(--ss-16); }
+  .vv-card { padding: var(--ss-20) var(--ss-16); }
   .vv-public > main { padding: var(--ss-16) var(--ss-12); }
   .vv-room.vv-with-panel { grid-template-columns: var(--ss-cols-one); }
   .vv-with-panel .vv-main { grid-area: 1 / 1; }
