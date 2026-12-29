@@ -73,6 +73,8 @@ const COMPANY_CLOSED = new Set(['care', 'clinical', 'billing', 'foster', 'exchan
 /** Parts of the product that our own sales has no use for. They are not named to its screens, so no menu or button offers one. */
 export const NO_SALES_MODULE = new Set(['clinical', 'billing', 'eligibility', 'exchange', 'foster', 'compliance', 'workforce', 'portal', 'health_exchange']);
 export const isCompanyAgency = (agency: { settings?: Record<string, unknown> | null }) => (agency.settings?.platform as { company?: boolean } | undefined)?.company === true;
+/** The address of a page for the people of an agency, in an email. A page of our own sales stands in the console: at the agency app it would open in whatever agency the person also works at. */
+export const staffPath = (ours: boolean, path: string): string => (ours && !/^\/console(\/|$)/.test(path) ? `/console/sales${path}` : path);
 export function closedInCompany(key: string): boolean { const def = getObject(key); return Boolean(def && (COMPANY_CLOSED.has(def.group) || def.fields.some((f) => f.key === 'member_id' && f.required))); }
 /** Whether a record of this type would be about a member, which the sales workspace never stores. Libraries of those areas hold nobody and may be seeded. */
 export const holdsMember = (key: string): boolean => key === 'member' || key === 'referral' || Boolean(getObject(key)?.fields.some((f) => f.key === 'member_id' && f.required));

@@ -17,6 +17,7 @@ import { type EmailPref, type EventPref, type NoticePhone, type NotifyPrefs, sav
 import { normalizePhone } from '../../platform/engine.js';
 import { fieldError } from '../../platform/actions.js';
 import { queueOutbox } from '../scheduling/tables.js';
+import { staffPath } from '../platform-console/holdings.js';
 import { badRequest } from '../../lib/errors.js';
 import type { Ctx } from '../../lib/context.js';
 
@@ -119,10 +120,10 @@ export async function notify(agencyId: string, userId: string | null | undefined
     }
     if (pref.email === 'instant' && !dnd) {
       // Words that only count, such as the end of an import, may stand in the email. Everything else may name a person, so it is left out.
-      if (catalog.get(event)?.always) await queueStaffEmail(agencyId, userId, member[0].email, `Urgent: open SupportSync now (${member[0].agency})`, mailIn('en', 'Act now', `Someone who wrote to ${member[0].agency} may be in danger. You have an urgent task.`, button('Open the task', `${appUrl()}${input.link ?? '/tasks'}`)), 'notification');
+      if (catalog.get(event)?.always) await queueStaffEmail(agencyId, userId, member[0].email, `Urgent: open SupportSync now (${member[0].agency})`, mailIn('en', 'Act now', `Someone who wrote to ${member[0].agency} may be in danger. You have an urgent task.`, button('Open the task', `${appUrl()}${staffPath(member[0].ours, input.link ?? '/tasks')}`)), 'notification');
       else await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `${member[0].agency}: you have a new notification`, input.countsOnly
-        ? mailIn('en', input.title, input.body, button('Open', `${appUrl()}${input.link ?? '/notifications'}`), { kind: 'link', before: '', label: 'Choose which emails you get', url: `${appUrl()}/notifications` })
-        : mailIn('en', 'You have a new notification', `There is something new for you at ${member[0].agency}.`, button('View notification', `${appUrl()}${input.link ?? '/notifications'}`), privately()), 'notification');
+        ? mailIn('en', input.title, input.body, button('Open', `${appUrl()}${staffPath(member[0].ours, input.link ?? '/notifications')}`), { kind: 'link', before: '', label: 'Choose which emails you get', url: `${appUrl()}${staffPath(member[0].ours, '/notifications')}` })
+        : mailIn('en', 'You have a new notification', `There is something new for you at ${member[0].agency}.`, button('View notification', `${appUrl()}${staffPath(member[0].ours, input.link ?? '/notifications')}`), privately(member[0].ours)), 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;
@@ -138,7 +139,7 @@ export const notifyMany = (agencyId: string, userIds: Array<string | null | unde
   Promise.all([...new Set(userIds.filter((id): id is string => Boolean(id)))].map((id) => notify(agencyId, id, input)));
 
 /** Why the email says so little, and where to choose which emails come. */
-const privately = (): MailBlock => ({ kind: 'link', before: 'To protect privacy, our emails leave out the details.', label: 'Choose which emails you get', url: `${appUrl()}/notifications` });
+const privately = (ours: boolean): MailBlock => ({ kind: 'link', before: 'To protect privacy, our emails leave out the details.', label: 'Choose which emails you get', url: `${appUrl()}${staffPath(ours, '/notifications')}` });
 async function queueStaffEmail(agencyId: string, userId: string, to: string, subject: string, mail: Mail, kind: string): Promise<void> {
   await query(
     `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, user_id, kind, meta, created_at) values ($1,'email',$2,$2,$3,$4,'queued',$5,$6,$7,$8)`,
@@ -163,10 +164,11 @@ type Period = 'hourly' | 'daily' | 'weekly';
  */
 export async function sendDigests(): Promise<number> {
   const at = now(); let sent = 0;
-  const rows = await query<{ agency_id: string; user_id: string; notify: Partial<NotifyPrefs> | null; digest_sent_at: Date | null; hourly_sent_at: Date | null; email: string; timezone: string; agency: string }>(
-    `select m.agency_id, m.user_id, s.notify, s.digest_sent_at, s.hourly_sent_at, u.email, a.timezone, a.name as agency
+  const rows = await query<{ agency_id: string; user_id: string; notify: Partial<NotifyPrefs> | null; digest_sent_at: Date | null; hourly_sent_at: Date | null; email: string; timezone: string; agency: string; ours: boolean }>(
+    `select m.agency_id, m.user_id, coalesce(a.settings->'platform'->>'company' = 'true', false) as ours, s.notify, s.digest_sent_at, s.hourly_sent_at, u.email, a.timezone, a.name as agency
        from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id left join msg_user_setting s on s.agency_id = m.agency_id and s.user_id = m.user_id where m.status = 'active'`);
   for (const row of rows) await inAgency(row.agency_id, async () => {
+    if (row.ours && !(await (await import('../platform-console/sales/door.js')).onlySales([{ id: row.user_id }])).length) return;
     const local = localParts(at, row.timezone); const own = row.notify?.events ?? {}; const kinds = notificationEvents();
     const daily = local.hour >= (row.notify?.digestHour ?? 8) && !(row.digest_sent_at && at.getTime() - new Date(row.digest_sent_at).getTime() < 20 * 3600_000);
     const quiet = quietHours(at, row.timezone, row.notify?.quietStart ?? null, row.notify?.quietEnd ?? null).quiet || Boolean(row.notify?.pausedUntil && new Date(row.notify.pausedUntil) > at);
@@ -185,7 +187,7 @@ export async function sendDigests(): Promise<number> {
     if (texts && await textStaff(row.agency_id, row.user_id, row.notify!.phone, row.agency)) sent += 1;
     if (!lines.length) return;
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: lines.map((l) => ({ side: String(l.count), text: summaryWords(l.key, l.count, l.label) })) }, button('Open your notifications', `${appUrl()}/notifications`), privately()), 'digest');
+      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: lines.map((l) => ({ side: String(l.count), text: summaryWords(l.key, l.count, l.label) })) }, button('Open your notifications', `${appUrl()}${staffPath(row.ours, '/notifications')}`), privately(row.ours)), 'digest');
     sent += 1;
   });
   return sent;
