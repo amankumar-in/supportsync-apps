@@ -1,7 +1,7 @@
 // Suggestions for a care plan that is being written: one field, one goal, or the whole plan, planned from everything on file about the member
 // (member-picture.ts) and never only reworded. A suggestion waits beside the field until the person uses it, changes it or dismisses it; nothing
-// is written into the plan by this file. The buttons on the writing page and “Ask” both come here. Precedents: Lightfield's suggested update
-// (the field, the proposed value, why, the source, Apply or Dismiss), Abridge's and Epic's drafted sections with their evidence.
+// is written into the plan by this file. The buttons on the writing page and “Ask” both come here. Precedent: Databricks'
+// AI suggested description (Mobbin), with the source added beside it.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';

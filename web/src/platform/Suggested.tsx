@@ -1,5 +1,5 @@
 // A value the AI proposes for a field: what, why, from where, and Use or Dismiss. The words can be changed before they are used, and nothing is
-// written until Use is pressed. Any form can show it beside its field. Precedent: Lightfield's suggested update (proposed value, why, source).
+// written until Use is pressed. Any form can show it beside its field. Precedent: Databricks' AI suggested description (Mobbin): the proposed words under their field, with Accept and Edit.
 import { Button, Input } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
