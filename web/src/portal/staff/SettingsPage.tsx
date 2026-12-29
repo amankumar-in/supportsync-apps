@@ -33,7 +33,8 @@ export function MemberAppSettingsPage() {
     <PartsFrame title="Member website" by="tab" bare actions={saves}
       views={[{ key: 'see', label: 'What members see' }, { key: 'notes', label: 'Notes and scores' }, { key: 'todo', label: 'To-dos and check-in' }, { key: 'words', label: 'Messages and notices' }, { key: 'sign', label: 'Sign-in and safety' }, { key: 'helpers', label: 'Family and helpers' }]}
       notice={<Notice of={data.spanish.waiting ? [{ tone: 'warn' as const, title: 'Spanish text pending approval', why: `Members who read Spanish see the standard text until a second person approves yours${data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.`, action: data.spanish.mine ? undefined : <Button data-saves loading={busy} onClick={() => void approve()}>Approve Spanish text</Button> }] : []} />}>
-      <Form form={form} layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
+      {/* A div of its own: a form that stands on the page by itself is drawn as one card, and each part here has its own. */}
+      <div><Form form={form} layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
         {([
           { key: 'see', children: <>
           <Section title="Sections">
@@ -146,8 +147,8 @@ export function MemberAppSettingsPage() {
           </div>
           </Section>
           </> },
-        ]).map((part) => <div key={part.key} hidden={part.key !== tab}><div className="pg-main">{part.children}</div></div>)}
-      </Form>
+        ]).map((part) => <div key={part.key} hidden={part.key !== tab} className={part.key === tab ? 'pg-main' : undefined}>{part.children}</div>)}
+      </Form></div>
     </PartsFrame>
   );
 }
