@@ -49,9 +49,9 @@ function PaperHead({ title, status, about, actions, reach }: { title: ReactNode;
   const phone = useSize() === 'phone'; useEffect(() => { if (typeof title === 'string') setPageTitle(w(title)); }, [title]);
   return <header className="pp-head"><div><h2>{typeof title === 'string' ? w(title) : title}{status && <span className="pg-status">{status}</span>}</h2>{about && <div className="pp-about">{about}</div>}</div>{(actions || (phone && reach)) && <div className="pp-do">{actions}{phone && reach}</div>}</header>;
 }
-function WholeHead({ title: given, status, about, actions, back, photo, tab, reach, stay }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }; photo?: ReactNode; tab?: string; reach?: ReactNode; /** The actions belong to the head itself (a person's: call, message, add) and stand in it at every width. */ stay?: boolean }) {
+function WholeHead({ title: given, status, about, actions: does, save, back, photo, tab, reach: near, stay }: { /** Saves the settings on the page: with the other actions on a desk, and small in the top bar on a phone, where it is there after the last field too. */ save?: ReactNode; title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void; above?: Crumb[] }; photo?: ReactNode; tab?: string; reach?: ReactNode; /** The actions belong to the head itself (a person's: call, message, add) and stand in it at every width. */ stay?: boolean }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
-  const mark = useContext(TitleMark);
+  const mark = useContext(TitleMark); const phone = useSize() === 'phone'; const actions = save && !phone ? <>{does}{save}</> : does; const reach = near ?? (phone ? save : undefined);
   const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
   useLayoutEffect(() => { setOwn(Boolean(self.current?.closest('.ant-drawer, .ant-modal'))); }, []);
   useEffect(() => { setTight(0); }, [bar.width]);

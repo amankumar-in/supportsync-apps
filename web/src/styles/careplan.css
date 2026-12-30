@@ -273,6 +273,7 @@
 .pr-title { min-width: 0; font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); line-height: 1.4; overflow-wrap: anywhere; }
 .pr-goal.is-open .pr-title { font-size: var(--ss-text-document); }
 .pr-next { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
+.pr-next.is-late > b { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .pr-due { font-weight: var(--ss-weight-medium); white-space: nowrap; }
 .pr-due.is-late, .pr-by.is-late { color: var(--ss-bad); font-weight: var(--ss-weight-strong); }
 .pr-due.is-soon { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
@@ -288,7 +289,7 @@
 .pr-body :is(.pr-why, .pr-more) p { margin: 0 0 var(--ss-16); white-space: pre-line; }
 .pr-body ol, .pr-actions { margin: 0; padding: 0; list-style: none; }
 .pr-steps ol > li { display: grid; grid-template-columns: var(--ss-cols-sign-text-end); align-items: start; column-gap: var(--ss-12); padding-block: var(--ss-12); border-top: 1px solid var(--ss-line); }
-.pr-steps ol > li:last-child { padding-bottom: 0; }
+.pr-steps ol:last-child > li:last-child { padding-bottom: 0; }
 .pr-mark { display: grid; place-items: center; width: var(--ss-20); height: var(--ss-20); margin: var(--ss-2) 0 0; padding: 0; border: var(--ss-edge-chosen) solid var(--ss-edge); border-radius: 50%; background: none; color: var(--ss-surface); }
 button.pr-mark { cursor: pointer; }
 .pr-mark.is-met { border-color: var(--ss-good); background: var(--ss-good); }
@@ -327,7 +328,7 @@ button.pr-mark { cursor: pointer; }
   .pr-due { grid-area: 2 / 1; color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
   .pr-goal h3 > button > .ss-icon { grid-area: 1 / 2 / span 2; align-self: center; }
   .pr-goal.is-open h3 > button > .ss-icon { align-self: start; }
-  .pr-next { display: none; }
+  .pr-next:not(.is-late), .pr-next.is-late > span { display: none; }
   .pr-body { font-size: var(--ss-text-section); line-height: 1.4; margin-top: var(--ss-8); }
   .pr-body .pr-why p { line-height: 1.45; }
   .pr-actions li { column-gap: var(--ss-8); }

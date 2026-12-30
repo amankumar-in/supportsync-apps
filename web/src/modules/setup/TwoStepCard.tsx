@@ -3,14 +3,15 @@
 import { CopyOutlined, DownloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Form, Input, Modal, QRCode, Space, Tag, Typography } from 'antd';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
+import type { RowItem } from '../../ui/Cards';
 import '../../styles/security.css';
 
 type Step = { kind: 'password'; purpose: 'enable' | 'disable' | 'codes' } | { kind: 'scan'; uri: string; codes: string[] } | { kind: 'codes'; codes: string[] } | null;
 
-export function TwoStepCard() {
+function useSteps() {
   const { message } = App.useApp();
   const client = useQueryClient();
   const [params] = useSearchParams();
@@ -55,16 +56,8 @@ export function TwoStepCard() {
     const a = document.createElement('a'); a.href = url; a.download = 'supportsync-backup-codes.txt'; a.click(); URL.revokeObjectURL(url);
   };
 
-  return (
-    <Card title="Two-step verification" extra={enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>On</Tag> : <Tag>Off</Tag>}>
-      {params.get('required') && !enabled && <Alert type="warning" showIcon className="ss-gap-bottom" title="Two-step verification is required" description="Set it up to keep using SupportSync." />}
-      {enabled ? (
-        <Space wrap>
-          <Button onClick={() => setStep({ kind: 'password', purpose: 'codes' })}>Generate backup codes</Button>
-          <Button danger onClick={() => setStep({ kind: 'password', purpose: 'disable' })}>Turn off</Button>
-        </Space>
-      ) : <Button icon={<SafetyCertificateOutlined />} onClick={() => setStep({ kind: 'password', purpose: 'enable' })} loading={session.isPending}>Set up two-step verification</Button>}
-
+  const dialogs = (
+    <>
       <Modal open={step?.kind === 'password'} title={step?.kind === 'password' ? (step.purpose === 'enable' ? 'Set up two-step verification' : step.purpose === 'disable' ? 'Turn off two-step verification' : 'Generate backup codes') : ''} okText="Continue" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setStep(null)} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void withPassword(v)} requiredMark={false}>
           <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Password is required.' }]} extra={step?.kind === 'password' && step.purpose === 'codes' ? 'Your old backup codes stop working.' : undefined}><Input.Password autoComplete="current-password" autoFocus /></Form.Item>
@@ -96,6 +89,32 @@ export function TwoStepCard() {
         <div className="sec-codes">{step?.kind === 'codes' && step.codes.map((c) => <span key={c}>{c}</span>)}</div>
         <Space><Button icon={<CopyOutlined />} onClick={() => { void navigator.clipboard.writeText(codesText); void message.success('Copied'); }}>Copy</Button><Button icon={<DownloadOutlined />} onClick={downloadCodes}>Download</Button></Space>
       </Modal>
+    </>
+  );
+  return { params, session, enabled, setStep, dialogs };
+}
+
+/** On the page that asks for the second step at sign-in, and in the console. */
+export function TwoStepCard() {
+  const { params, session, enabled, setStep, dialogs } = useSteps();
+  return (
+    <Card title="Two-step verification" extra={enabled ? <Tag color="green" icon={<SafetyCertificateOutlined />}>On</Tag> : <Tag>Off</Tag>}>
+      {params.get('required') && !enabled && <Alert type="warning" showIcon className="ss-gap-bottom" title="Two-step verification is required" description="Set it up to keep using SupportSync." />}
+      {enabled ? (
+        <Space wrap>
+          <Button onClick={() => setStep({ kind: 'password', purpose: 'codes' })}>Generate backup codes</Button>
+          <Button danger onClick={() => setStep({ kind: 'password', purpose: 'disable' })}>Turn off</Button>
+        </Space>
+      ) : <Button icon={<SafetyCertificateOutlined />} onClick={() => setStep({ kind: 'password', purpose: 'enable' })} loading={session.isPending}>Set up two-step verification</Button>}
+
+      {dialogs}
     </Card>
   );
+}
+
+/** On a person's own settings: one row among the ways to sign in. */
+export function useTwoStep(): { on: boolean; row: RowItem; setUp: ReactNode; dialogs: ReactNode } {
+  const { session, enabled, setStep, dialogs } = useSteps(); const begin = () => setStep({ kind: 'password', purpose: 'enable' });
+  return { on: enabled || session.isPending, dialogs, setUp: <Button type="primary" onClick={begin}>Set up two-step verification</Button>, row: { key: 'two-step', icon: 'shield', tone: enabled ? 'good' : 'none', title: 'Two-step verification', note: enabled ? 'On. A code from your authenticator app is asked after the password.' : 'Off. With it, a code from an app is asked after the password.',
+    end: enabled ? <span className="l-flex l-wrap l-g16 l-end"><Button type="link" className="st-link" onClick={() => setStep({ kind: 'password', purpose: 'codes' })}>New backup codes</Button><Button type="link" danger className="st-link" onClick={() => setStep({ kind: 'password', purpose: 'disable' })}>Turn off</Button></span> : <Button type="link" className="st-link" loading={session.isPending} aria-label="Set up two-step verification" onClick={begin}>Set up</Button> } };
 }

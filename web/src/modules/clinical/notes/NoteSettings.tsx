@@ -1,7 +1,7 @@
 // The agency's own rules for notes: when they are due and frozen, what each note type starts with and requires, which templates
 // staff may use and who approved them, and who co-signs for whom. Precedent: the documentation setup of behavioral health records.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, InputNumber, Modal, Select, Skeleton, Space, Switch, Tabs } from 'antd';
+import { App, Button, Drawer, Form, InputNumber, Modal, Select, Skeleton, Space, Switch } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -11,11 +11,13 @@ import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { RecordForm } from '../../../platform/RecordForm';
+import { PartTabs } from '../../../platform/Views';
 import { Choose, searchBox } from '../../../ui/Choose';
-import { Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
+import { Head, MoreActions, Nothing, Page, Section, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { cPatch, errorText, useClinicalSettings, useRefreshClinical } from '../api';
 import { usePickLabel } from '../shared';
+import { Icon } from '../../../ui/Icon';
 import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/notes.css';
 
@@ -35,30 +37,32 @@ function General({ values, form, onSaved }: { values: Values; form: ReturnType<t
   const types = (picklist('note_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const onOff = (name: keyof Values, label: string, extra?: string) => <Form.Item name={name} label={label} valuePropName="checked" required extra={extra}><Switch aria-label={label} /></Form.Item>;
   return (
-    <Form form={form} layout="vertical" className="nt-form" initialValues={{ ...values, cosignRoles: values.cosignRoles.filter((r) => r !== 'trainee'), riskTaskLevel: values.riskTaskLevel ?? '' }} onFinish={(v) => void save(v)} scrollToFirstError>
-      <h2 className="nt-h">Signing</h2>
-      <div className="nt-pair">
+    <Form form={form} layout="vertical" className="pg-asks" initialValues={{ ...values, cosignRoles: values.cosignRoles.filter((r) => r !== 'trainee'), riskTaskLevel: values.riskTaskLevel ?? '' }} onFinish={(v) => void save(v)} scrollToFirstError>
+      <Section title="Signing">
         <Form.Item name="noteSignDueHours" label="Sign notes within" rules={[{ required: true, message: 'Sign notes within is required.' }]}><InputNumber min={1} max={2160} precision={0} suffix="hours" className="ss-full" /></Form.Item>
         <Form.Item name="noteLateEntryHours" label="Late entry after" rules={[{ required: true, message: 'Late entry after is required.' }]}><InputNumber min={1} max={720} precision={0} suffix="hours" className="ss-full" /></Form.Item>
-        <Form.Item name="noteFreezeDays" label="Freeze unsigned notes after" extra="Not confirmed. Leave blank to never freeze."><InputNumber min={1} max={365} precision={0} suffix="days" className="ss-full" /></Form.Item>
+        <Form.Item name="noteFreezeDays" label="Freeze unsigned notes after" extra="Leave blank to never freeze."><InputNumber min={1} max={365} precision={0} suffix="days" className="ss-full" /></Form.Item>
         <Form.Item name="signWithoutPlan" label="Signing without an active care plan" rules={[{ required: true }]}><Choose options={[{ value: 'warn', label: 'Warn' }, { value: 'block', label: 'Not allowed' }, { value: 'off', label: 'Allowed' }]} /></Form.Item>
-      </div>
-      <h2 className="nt-h">Time and start</h2>
+      </Section>
+      <Section title="Time and start">
       {onOff('logNoteTimes', 'Log start and end time')}
-      {logs && onOff('requireNoteTimes', 'Require start and end time to sign', 'Not confirmed with the plan.')}
+      {logs && onOff('requireNoteTimes', 'Require start and end time to sign', 'Ask your health plan whether it requires this.')}
       {onOff('skipNoteStartScreen', 'Skip the start screen when the member and note type are known')}
       {onOff('templatesNeedApproval', 'Note templates need approval before staff use them', 'An administrator approves each version under Templates.')}
-      <h2 className="nt-h">Risk</h2>
-      <Form.Item name="riskTaskLevel" label="Risk level that opens an urgent task" extra="Not confirmed."><Select options={[{ value: '', label: 'Not set' }, { value: 'low', label: 'Low' }, { value: 'moderate', label: 'Moderate' }, { value: 'high', label: 'High' }, { value: 'imminent', label: 'Imminent' }]} /></Form.Item>
-      <h2 className="nt-h">Co-signature</h2>
+      </Section>
+      <Section title="Risk">
+      <Form.Item name="riskTaskLevel" label="Risk level that opens an urgent task" extra="Your clinical lead decides this level."><Select options={[{ value: '', label: 'Not set' }, { value: 'low', label: 'Low' }, { value: 'moderate', label: 'Moderate' }, { value: 'high', label: 'High' }, { value: 'imminent', label: 'Imminent' }]} /></Form.Item>
+      </Section>
+      <Section title="Co-signature">
       <Form.Item name="cosignRoles" label="Roles that need a co-signature" extra="Trainees always need one."><Select mode="multiple" showSearch={searchBox(roles.length)} options={roles} /></Form.Item>
       <Form.Item name="cosignNoteTypes" label="Note types that need a co-signature"><Select mode="multiple" showSearch={searchBox(types.length)} options={types} /></Form.Item>
       <Form.Item name="cosignDays" label="Remind the co-signer after" extra="An administrator is notified after twice as long. Leave blank for no reminders."><InputNumber min={1} max={90} precision={0} suffix="days" className="ss-full" /></Form.Item>
+      </Section>
     </Form>
   );
 }
 
-function NoteTypes({ adding, onClose }: { adding: boolean; onClose: () => void }) {
+function NoteTypes({ adding, onAdd, onClose }: { adding: boolean; onAdd: () => void; onClose: () => void }) {
   const label = usePickLabel(); const [editing, setEditing] = useState<RecordRow | null>(null);
   const rules = useRecords('note_type_rule', { pageSize: 200, sort: [{ field: 'note_type', dir: 'asc' }] });
   const rows = rules.data?.records ?? [];
@@ -66,7 +70,7 @@ function NoteTypes({ adding, onClose }: { adding: boolean; onClose: () => void }
   if (rules.error) return failed(() => void rules.refetch());
   return (
     <>
-      {!rules.isLoading && !rows.length ? <Nothing title="No note type rules">A rule sets the template, codes, billing, and required items of a note type.</Nothing> : (
+      {!rules.isLoading && !rows.length ? <Nothing sign="note" title="No note type rules" action={<Button type="primary" icon={<Icon name="plus" />} onClick={onAdd}>New rule</Button>}>A rule sets the template, codes, billing, and required items of a note type.</Nothing> : (
         <DataTable<RecordRow> opens={{ run: setEditing }} rowKey="id" size="middle" loading={rules.isLoading} pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Template', 'Billable']}
           columns={[
             { title: 'Note type', key: 'type', render: (_, r) => <div className="nt-name"><strong>{r.note_type ? label('note_type', r.note_type) : 'Every type'}</strong><span>{[r._labels?.program_id, r._labels?.payer_id].filter(Boolean).join(' · ')}</span></div> },
@@ -91,13 +95,17 @@ function Templates() {
   if (q.error) return failed(() => void q.refetch());
   return (
     <>
-      <DataTable<RecordRow> opens={{ run: setOpen }} rowKey="id" size="middle" loading={q.isLoading} pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Status']}
+      <section className="pg-sheet" aria-label="Templates">
+      {rows.some((r) => !approved(r)) && <p className="l-quiet ss-gap-bottom">Staff can use a template after it is approved.</p>}
+      <DataTable<RecordRow> once opens={{ run: setOpen }} rowKey="id" size="middle" loading={q.isLoading} pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Status']}
         columns={[
-          { title: 'Template', key: 'name', render: (_, r) => <div className="nt-name"><strong>{String(r.name)}</strong><span>{r.standard ? 'Built in' : 'Your agency’s own'}</span></div> },
-          { title: 'Approved by', key: 'by', render: (_, r) => (approved(r) ? `${r._labels?.approved_by ?? ''}, ${formatDate(r.approved_at)}` : '—') },
+          { title: 'Template', key: 'name', render: (_, r) => <strong>{String(r.name)}</strong> },
+          ...(rows.some((r) => !r.standard) ? [{ title: 'Made by', key: 'made', render: (_: unknown, r: RecordRow) => (r.standard ? 'Built in' : 'Your agency') }] : []),
+          { title: 'Approved by', key: 'by', render: (_, r) => (approved(r) ? `${r._labels?.approved_by ?? ''}, ${formatDate(r.approved_at)}` : '') },
           { title: 'Status', key: 'status', render: (_, r) => (approved(r) ? <Status tone="good">Approved</Status> : <Status tone="warn">Not approved</Status>) },
-          { title: '', key: 'actions', width: 64, align: 'right', render: (_, r) => <MoreActions items={[...(approved(r) ? [] : [{ key: 'approve', label: 'Approve', onClick: () => void approve(r) }]), { key: 'assign', label: 'Assign', onClick: () => setOpen(r) }]} /> },
+          { title: '', key: 'actions', width: 160, align: 'right', render: (_, r) => <span className="l-flex l-mid l-g8 nt-acts">{!approved(r) && <Button size="small" onClick={() => void approve(r)}>Approve</Button>}<MoreActions items={[{ key: 'assign', label: 'Assign', onClick: () => setOpen(r) }]} /></span> },
         ]} />
+      </section>
       {open && <Assign template={open} onClose={() => setOpen(null)} onSaved={refresh} />}
     </>
   );
@@ -138,10 +146,11 @@ function StaffCosign() {
   if (settings.error) return failed(() => void settings.refetch());
   return (
     <>
-      <DataTable<{ id: string; name: string }> opens={{ run: setOpen }} rowKey="id" size="middle" loading={settings.isLoading} pagination={{ pageSize: 50, hideOnSinglePage: true }} dataSource={people}
+      <p className="l-quiet">Choose whose notes need a second signature, and who signs them. Without a named co-signer, the supervisor signs.</p>
+      <DataTable<{ id: string; name: string }> once opens={{ run: setOpen }} rowKey="id" size="middle" loading={settings.isLoading} pagination={{ pageSize: 50, hideOnSinglePage: true }} dataSource={people} cards={['Co-signature']}
         columns={[
           { title: 'Staff member', key: 'name', render: (_, p) => <strong>{p.name}</strong> },
-          { title: 'Co-signature', key: 'required', render: (_, p) => (all[p.id]?.required ? 'Always' : 'Optional') },
+          { title: 'Co-signature', key: 'required', render: (_, p) => <>{all[p.id]?.required ? 'Always' : 'Optional'}{nameOf(all[p.id]?.cosignerId) && <span className="on-phone">, by {nameOf(all[p.id]?.cosignerId)}</span>}</> },
           { title: 'Co-signer', key: 'who', render: (_, p) => nameOf(all[p.id]?.cosignerId) ?? 'Supervisor' },
         ]} />
       {open && (
@@ -162,7 +171,7 @@ export function NoteSettings() {
   const [form] = Form.useForm<Values>(); const [adding, setAdding] = useState(false);
   const tab = params.get('tab') ?? 'general';
   const back = { to: '/notes', label: 'Notes' };
-  if (!can('setup.customize')) return <Page><Head title="Note settings" back={back} /><Nothing title="Access denied">Only someone who sets up the agency changes these. <AskAdmin /></Nothing></Page>;
+  if (!can('setup.customize')) return <Page cards parts className="is-setup"><Head title="Note settings" back={back} /><Nothing title="Access denied">Only someone who sets up the agency changes these. <AskAdmin /></Nothing></Page>;
   const all = q.data?.settings as unknown as Record<string, unknown> | undefined;
   const values = all ? Object.fromEntries(KEYS.map((k) => [k, all[k] ?? null])) as unknown as Values : null;
   const approveAll = async () => {
@@ -170,16 +179,15 @@ export function NoteSettings() {
   };
   const tabs = [
     { key: 'general', label: 'General', children: q.error ? failed(() => void q.refetch()) : values ? <General values={values} form={form} onSaved={refresh} /> : <Skeleton active /> },
-    { key: 'types', label: 'Note types', children: <NoteTypes adding={adding} onClose={() => setAdding(false)} /> },
+    { key: 'types', label: 'Note types', children: <NoteTypes adding={adding} onAdd={() => setAdding(true)} onClose={() => setAdding(false)} /> },
     { key: 'templates', label: 'Templates', children: <Templates /> },
     ...(can('setup.users') ? [{ key: 'cosign', label: 'Staff co-signature', children: <StaffCosign /> }] : []),
   ];
   return (
-    <Page>
-      <Head title="Note settings" back={back} actions={tab === 'general' ? <Button type="primary" disabled={!values} onClick={() => form.submit()}>Save settings</Button>
-        : tab === 'types' ? <><MoreActions items={[{ key: 'types', label: 'Edit note types', onClick: () => void navigate('/setup/lists/note_type') }]} /><Button type="primary" onClick={() => setAdding(true)}>New rule</Button></>
-        : tab === 'templates' ? <><MoreActions items={[{ key: 'all', label: 'Approve all shipped templates', onClick: () => void approveAll() }]} /><Button type="primary" onClick={() => void navigate('/setup/forms')}>New template</Button></> : null} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'general' ? {} : { tab: key }, { replace: true })} className="ss-view-tabs" destroyOnHidden items={tabs} />
+    <Page cards parts className="is-setup">
+      <Head title="Note settings" back={back} save={tab === 'general' && <Button type="primary" disabled={!values} onClick={() => form.submit()}>Save</Button>} actions={tab === 'types' ? <><MoreActions items={[{ key: 'types', label: 'Edit note types', onClick: () => void navigate('/setup/lists/note_type') }]} /><Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New rule</Button></>
+        : tab === 'templates' ? <><MoreActions items={[{ key: 'all', label: 'Approve all shipped templates', onClick: () => void approveAll() }]} /><Button type="primary" icon={<Icon name="plus" />} onClick={() => void navigate('/setup/forms')}>New template</Button></> : null} />
+      <PartTabs activeKey={tab} onChange={(key) => setParams(key === 'general' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={tabs} />
     </Page>
   );
 }

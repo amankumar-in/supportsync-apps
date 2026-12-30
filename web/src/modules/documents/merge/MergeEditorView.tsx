@@ -2,6 +2,7 @@
 // and an end that are put in, and taken out, together.
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type NodeViewProps } from '@tiptap/react';
 import { Button, Dropdown, Form, Input, Modal, Select, Tooltip } from 'antd';
@@ -54,9 +55,17 @@ const Pairs = Extension.create({
     const loose = unpaired(parts.map((p) => p.code)); if (!loose.length) return null; const tr = state.tr; for (const i of loose.reverse()) tr.delete(parts[i]!.pos, parts[i]!.pos + 1); return tr;
   } })],
 });
+/** What somebody still has to write in their own words ("[DATE OF THE NOTICE]") is marked in the text. */
+const Blanks = Extension.create({
+  name: 'blanks',
+  addProseMirrorPlugins: () => [new Plugin({ props: { decorations: (state) => {
+    const found: Decoration[] = []; state.doc.descendants((n, pos) => { if (n.isText) for (const hit of (n.text ?? '').matchAll(/\[[^\]\n]{8,}\]/g)) found.push(Decoration.inline(pos + hit.index, pos + hit.index + hit[0].length, { class: 'dm-blank' })); });
+    return DecorationSet.create(state.doc, found);
+  } } })],
+});
 /** Only what the printed page can show: no bold inside a line. A table is one chip on a line of its own. */
 const BARE = StarterKit.configure({ document: false, paragraph: false, heading: false, blockquote: false, bulletList: false, orderedList: false, listItem: false, listKeymap: false, bold: false, italic: false, strike: false, underline: false, link: false, code: false, codeBlock: false, hardBreak: false, horizontalRule: false, trailingNode: false });
-const EXTENSIONS = [Node.create({ name: 'doc', topNode: true, content: 'line+' }), Line, BARE, chip('field'), chip('part'), Pairs];
+const EXTENSIONS = [Node.create({ name: 'doc', topNode: true, content: 'line+' }), Line, BARE, chip('field'), chip('part'), Pairs, Blanks];
 const STYLES: Array<[LineKind, string]> = [['text', 'Text'], ['h1', 'Heading'], ['h2', 'Small heading'], ['strong', 'Bold line'], ['bullet', 'Bullet']];
 const TESTS: Array<{ value: Test; label: string }> = [{ value: 'filled', label: 'is filled' }, { value: 'empty', label: 'is empty' }, { value: 'is', label: 'is' }, { value: 'not', label: 'is not' }];
 type Asking = { at: number | null; kind: 'field'; path: string; filters: string; fallback: string } | { at: number | null; kind: 'if'; condition: Condition } | { at: number; kind: 'raw'; code: string } | { at: number | null; kind: 'table'; table: TableCode };

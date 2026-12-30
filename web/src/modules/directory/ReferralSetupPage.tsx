@@ -1,5 +1,5 @@
 // Setup of outgoing referrals: the needs they and the directory are sorted by, and the agency's rules for partners. Precedent: Salesforce Setup (an ordered list, a panel per item).
-import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { PicklistInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
+import { PartTabs } from '../../platform/Views';
 import { Head, Page, Section, Status } from '../../ui/Page';
 import { FormError, placeError, required } from '../billing/shared';
 import { act } from '../cards/data';
@@ -24,10 +25,10 @@ interface NeedForm { name: string; name_es?: string; services: string[]; require
 export function ReferralSetupPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const [edit, setEdit] = useState<RecordRow | 'new' | null>(null); const manage = can('resources.manage'); const tab = params.get('tab') === 'settings' || !manage ? 'settings' : 'needs';
   return (
-    <Page>
+    <Page cards parts className="is-setup">
       <Head title="Referral setup" back={{ to: '/setup', label: 'Admin' }} actions={tab === 'needs' && manage && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>New need</Button>} />
-      <Tabs activeKey={tab} onChange={(k) => setParams(k === 'needs' ? {} : { tab: k }, { replace: true })} items={[...(manage ? [{ key: 'needs', label: 'Needs' }] : []), { key: 'settings', label: 'Partners and directory' }]} />
-      {tab === 'needs' ? <Needs onOpen={setEdit} /> : <Settings />}
+      <PartTabs activeKey={tab} onChange={(k) => setParams(k === 'needs' ? {} : { tab: k }, { replace: true })} items={[...(manage ? [{ key: 'needs', label: 'Needs' }] : []), { key: 'settings', label: 'Partners and directory' }]} />
+      {tab === 'needs' ? <section className="pg-sheet"><Needs onOpen={setEdit} /></section> : <Settings />}
       {edit && <NeedPanel key={edit === 'new' ? 'new' : edit.id} need={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
     </Page>
   );
@@ -71,14 +72,14 @@ function Settings() {
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />; if (!q.data) return <Skeleton active />; const r = q.data;
   const save = async () => { const v = await form.validateFields().catch(() => null) as { link_days: number; verify_days?: number | null; answer: Rules['without_agreement']['answer']; source?: string; networks?: Record<string, string>; programs?: string[] } | null; if (!v) return; setBusy(true); setError(null); try { await act('save_referral_settings', { link_days: v.link_days, verify_days: v.verify_days ?? null, without_agreement: { answer: v.answer, source: v.source ?? null }, networks: v.networks ?? {}, programs: v.programs ?? [] }); message.success('Settings saved'); } catch (e) { setError(placeError(form, e)); } finally { setBusy(false); } };
   return (
-    <Form form={form} layout="vertical" disabled={!edit} className="rd-settings rd-form" initialValues={{ link_days: r.link_days, verify_days: r.verify_days, answer: r.without_agreement.answer, source: r.without_agreement.source, programs: r.programs, networks: Object.fromEntries(networks.map((n) => [n.value, r.networks[n.value] ?? 'not_offered'])) }}>
-      <Section title="Directory"><Form.Item name="verify_days" label="Verify listings again after (days)"><InputNumber min={1} max={1095} precision={0} /></Form.Item></Section>
-      <Section title="Partner page"><Form.Item name="programs" label="Programs partners can refer to"><ProgramsInput disabled={!edit} /></Form.Item></Section>
-      <Section title="Secure links"><Form.Item name="link_days" label="A link stays open for (days)" rules={[required('Number of days')]}><InputNumber min={1} max={90} precision={0} /></Form.Item>
-        <Form.Item name="answer" label="Secure links without an agreement (member consent only)" extra={r.without_agreement.by ? `Answered by ${r.without_agreement.by}` : undefined} rules={[required('Answer')]}><Choose options={[{ value: 'not_confirmed', label: 'Not confirmed' }, { value: 'allowed', label: 'Allowed' }, { value: 'not_allowed', label: 'Not allowed' }]} /></Form.Item>
+    <Form form={form} layout="vertical" disabled={!edit} className="pg-asks" initialValues={{ link_days: r.link_days, verify_days: r.verify_days, answer: r.without_agreement.answer, source: r.without_agreement.source, programs: r.programs, networks: Object.fromEntries(networks.map((n) => [n.value, r.networks[n.value] ?? 'not_offered'])) }}>
+      <Section title="Directory and partner page"><Form.Item name="verify_days" label="Verify listings again after" extra="Leave blank to never ask."><InputNumber min={1} max={1095} precision={0} suffix="days" /></Form.Item>
+        <Form.Item name="programs" label="Programs partners can refer to"><ProgramsInput disabled={!edit} /></Form.Item></Section>
+      <Section title="Secure links"><Form.Item name="link_days" label="A link stays open for" rules={[required('Number of days')]}><InputNumber min={1} max={90} precision={0} suffix="days" /></Form.Item>
+        <Form.Item name="answer" label="Send links to a partner without an agreement" extra={r.without_agreement.by ? `Answered by ${r.without_agreement.by}. The member’s consent is always needed.` : 'The member’s consent is always needed.'} rules={[required('Answer')]}><Choose options={[{ value: 'not_confirmed', label: 'Not decided yet' }, { value: 'allowed', label: 'Allowed' }, { value: 'not_allowed', label: 'Not allowed' }]} /></Form.Item>
         <Form.Item noStyle dependencies={['answer']}>{() => form.getFieldValue('answer') !== 'not_confirmed' && <Form.Item name="source" label="Confirmed by and source" rules={[required('Source')]}><Input maxLength={300} /></Form.Item>}</Form.Item></Section>
       <Section title="Referral networks">{networks.map((n) => <Form.Item key={n.value} name={['networks', n.value]} label={n.label} required><Choose options={STATES} /></Form.Item>)}</Section>
-      <FormError>{error}</FormError>{edit && <Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button>}
+      <FormError>{error}</FormError>{edit && <div className="pg-asks-end"><Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button></div>}
     </Form>
   );
 }

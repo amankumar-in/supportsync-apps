@@ -9,7 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { LeftOut } from '../../platform/LeftOut';
-import { searchBox } from '../../ui/Choose';
+import { Choose, searchBox } from '../../ui/Choose';
 import { useSize } from '../../ui/size';
 import { Head, Notice, Page, Section, Status } from '../../ui/Page';
 import { useAiSettings } from '../ai/WriteWithAi';
@@ -29,7 +29,7 @@ const STEP: Record<string, { label: string; color?: string }> = { done: { label:
 export function AssistantAdminPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const setup = can('setup.agency'); const log = can('audit.view'); const tab = params.get('tab') === 'activity' && log ? 'activity' : setup ? 'settings' : 'activity';
   const items = [...(setup ? [{ key: 'settings', label: 'Settings', children: <SettingsTab /> }] : []), ...(log ? [{ key: 'activity', label: 'Activity', children: <ActivityTab /> }] : [])];
-  return <Page cards parts><Head title="Assistant" /><PartTabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></Page>;
+  return <Page cards parts className="is-setup"><Head title="Assistant" save={tab === 'settings' && <Button type="primary" htmlType="submit" form="assistant-settings">Save</Button>} /><PartTabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></Page>;
 }
 
 function SettingsTab() {
@@ -37,16 +37,15 @@ function SettingsTab() {
   const { data, error, refetch } = useQuery({ queryKey: ['assistant', 'settings'], queryFn: () => act<Setup>('get_assistant_settings', {}) });
   if (error) return <LoadError error={error} onRetry={() => void refetch()} />; if (!data) return <div aria-busy="true" />;
   const s = data.settings; const share = Math.min(100, Math.round((data.used / s.monthly_tokens) * 100)); const cell = (c: string) => data.cells.find((x) => x.value === c)?.label ?? c;
-  const save = async (v: { on: boolean; roles: string[]; millions: number }) => { setBusy(true); try { await act('save_assistant_settings', { on: v.on, roles_off: data.roles.map((r) => r.key).filter((k) => !v.roles.includes(k)), monthly_tokens: Math.round(v.millions * 1_000_000) }); await client.invalidateQueries({ queryKey: ['assistant'] }); message.success('Assistant settings saved'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
+  const save = async (v: { on: boolean; roles: string[]; millions: number }) => { if (busy) return; setBusy(true); try { await act('save_assistant_settings', { on: v.on, roles_off: data.roles.map((r) => r.key).filter((k) => !v.roles.includes(k)), monthly_tokens: Math.round(v.millions * 1_000_000) }); await client.invalidateQueries({ queryKey: ['assistant'] }); message.success('Assistant settings saved'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   return (
     <>
       {data.problem && s.on && <Notice of={[{ tone: 'warn', title: data.problem }]} />}
       <Section title="Use">
-        <Form form={form} layout="vertical" className="pg-asks" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: s.on, roles: data.roles.map((r) => r.key).filter((k) => !s.roles_off.includes(k)), millions: s.monthly_tokens / 1_000_000 }}>
-          <Form.Item name="on" label="All AI features" valuePropName="checked" extra="When off, messages from members are checked for danger by their words only. Hints without clear words are not found. Such a message says “Not read for danger by AI” in the inbox until someone opens it."><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
-          <Form.Item name="roles" label="Roles that can use them"><Checkbox.Group className="as-roles" options={data.roles.map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>
+        <Form form={form} name="assistant-settings" layout="vertical" className="pg-asks" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: s.on, roles: data.roles.map((r) => r.key).filter((k) => !s.roles_off.includes(k)), millions: s.monthly_tokens / 1_000_000 }}>
+          <Form.Item name="on" label="All AI features" valuePropName="checked" extra="When this is off, AI no longer checks member messages for signs of danger. Clear words of danger still raise an alarm. Every other message shows “Not read for danger by AI” in the inbox until someone opens it."><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
+          <Form.Item name="roles" label="Roles that can use AI features" required><RolesChoice roles={data.roles} /></Form.Item>
           <Form.Item name="millions" label="Monthly limit" rules={[{ required: true, message: 'Monthly limit is required.' }]} extra={<>Prepared drafts stop at 90% of the limit, writing with AI at 95%, everything else at 100%.<span className="as-used">{millions(data.used)} tokens used this month<Progress percent={share} status={share >= 80 ? 'exception' : 'normal'} size="small" aria-label="Share of the monthly limit used" /></span></>}><InputNumber min={1} max={5000} precision={0} suffix="million tokens" className="as-limit" /></Form.Item>
-          <div className="pg-asks-end"><Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
         </Form>
       </Section>
       <Section title="AI features">
@@ -63,6 +62,15 @@ function SettingsTab() {
       {data.people.length > 0 && <Section title="Use this month by staff"><DataTable className="pg-rows" opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Section>}
     </>
   );
+}
+
+/** Every role, or the ones that are ticked. */
+function RolesChoice({ roles, value = [], onChange }: { roles: Array<{ key: string; name: string }>; value?: string[]; onChange?: (v: string[]) => void }) {
+  const [some, setSome] = useState(value.length < roles.length);
+  return <>
+    <Choose value={some ? 'some' : 'all'} onChange={(v) => { setSome(v === 'some'); if (v === 'all') onChange?.(roles.map((r) => r.key)); }} options={[{ value: 'all', label: 'All roles' }, { value: 'some', label: 'Only some roles' }]} />
+    {some && <Checkbox.Group className="as-roles ss-gap-top" value={value} onChange={(v) => onChange?.(v as string[])} options={roles.map((r) => ({ value: r.key, label: r.name }))} />}
+  </>;
 }
 
 /** One feature: on or off, for which health plans and programs not, and for prepared drafts which kinds. */

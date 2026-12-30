@@ -1,5 +1,6 @@
 // Shapes of the consent actions (api/src/modules/consents), and the reads the screens share.
 import type { Group } from '../documents/merge/model';
+import type { Tone } from '../../ui/Page';
 import { useQuery } from '@tanstack/react-query';
 import { act } from '../cards/data';
 
@@ -28,7 +29,7 @@ export const useConsentOptions = (memberId: string | undefined, enabled = true) 
 export interface SentConsents { requests: Array<{ id: string; number: string; form: string; language: FormLanguage }>; sign_path: string | null; link: string | null; delivered: boolean; /** Why nothing was sent, with the other ways to sign. */ refused?: string | null }
 
 export const LANGUAGE_NAME: Record<FormLanguage, string> = { english: 'English', spanish: 'Spanish' };
-export const STATUS_TAG: Record<WordingStatus, { label: string; color: string }> = { missing: { label: 'No translation', color: 'default' }, draft: { label: 'Not approved', color: 'gold' }, changed: { label: 'Changed since approval', color: 'orange' }, approved: { label: 'Approved', color: 'green' } };
+export const STATUS_TAG: Record<WordingStatus, { label: string; tone: Tone }> = { missing: { label: 'No translation', tone: 'none' }, draft: { label: 'Not approved', tone: 'warn' }, changed: { label: 'Changed since approval', tone: 'warn' }, approved: { label: 'Approved', tone: 'good' } };
 /** The fields a consent form may print. */
 export const CONSENT_FIELDS: Group[] = [
   { key: 'agency', label: 'Your agency', fields: [{ path: 'agency.name', label: 'Name' }, { path: 'agency.phone', label: 'Phone' }, { path: 'agency.address', label: 'Full address' }, { path: 'agency.mailing_address', label: 'Mailing address' }, { path: 'agency.fax', label: 'Fax' }, { path: 'agency.website', label: 'Website' }] },

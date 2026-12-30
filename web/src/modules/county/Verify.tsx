@@ -24,8 +24,8 @@ export function Verify({ d, member, services }: { d: Detail; member: string | nu
     } catch (e) { setProblem(e instanceof Error ? e.message : 'The referral could not be verified. Try again.'); } finally { setBusy(false); }
   };
   return (
-    <div className="cy-verify">
-      <Section title="County’s document">{r.document_id ? <DocumentView id={String(r.document_id)} /> : <DocumentField onChange={(id) => void attach(id)} />}</Section>
+    <div className="cy-verify pg-main">
+      <Section title="County’s document">{r.document_id ? <DocumentView id={String(r.document_id)} /> : <DocumentField lead="Add it to start comparing." onChange={(id) => void attach(id)} />}</Section>
       <Section title="Compare">
         <Form form={form} layout="vertical" requiredMark={false} disabled={!d.can_edit} initialValues={initial} onValuesChange={(c) => { const p = PARTS.find((x) => x.fields.some((f) => f in c)); if (p) setOk(ok.filter((k) => k !== p.key)); }}>
           {!r.member_id && <Notice of={[{ tone: 'warn', title: 'No member yet', why: 'Select the member named by the county. If they aren’t on file, add them under Members first.' }]} />}

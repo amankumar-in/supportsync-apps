@@ -208,9 +208,12 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   /* The last part goes on to the bottom of the screen: no band of gray under a short page. */
   .pg-cards.is-parts > :is(.pg-section, .pg-sheet, .ant-table-wrapper, .dt-empty, .pg-nothing):last-child { box-shadow: 0 0 0 100vmax var(--ss-surface-raised); clip-path: inset(0 0 -100vmax 0); /* own: the white of the last part goes on to the bottom of the phone */ }
   /* The dots of a page stand on the line of its title, not of the button beside it. */
-  .pg-cards.is-parts > .pg-head > .pg-actions:not(:has(> .ant-btn:not([aria-label='More actions'], .ant-btn-icon-only))) { margin-block-start: calc(-1 * var(--ss-8)); }
+  .pg-cards.is-parts > .pg-head > .pg-actions:not(:has(> .ant-btn:not([aria-label='More actions'], .ant-btn-icon-only))) { margin-block-start: calc(-1 * var(--ss-2)); }
   .pg-cards.is-parts > .pg-head:has(> .pg-actions > .ant-btn-icon-only:only-child) { flex-wrap: nowrap; align-items: flex-start; }
   .pg-cards.is-parts > .pg-head .pg-title > h1 { flex: 0 1 auto; }
+  .pg-cards.is-parts > .pg-head > .pg-actions > .ant-btn[aria-label^='More actions'] { order: 1; }
+  /* A tag stands under the title: the round button keeps to the line of the title. */
+  .pg-cards.is-setup > .pg-head:has(.pg-title .pg-status):has(> .pg-actions > .ant-btn-primary) { align-items: flex-start; } .pg-cards.is-setup > .pg-head:has(> .pg-actions > .ant-btn-primary) .pg-title:has(.pg-status) { margin-block-start: var(--ss-8); }
   /* A row that is named by its member: the name leads, what it is about stands under it in plain words. */
   .pg-cards.is-parts .pg-rows .ss-card-title { margin: 0; font-size: var(--ss-text-body); } .pg-cards.is-parts .pg-rows .ss-has-card-title .ss-row-link { color: var(--ant-color-text-secondary); font-weight: var(--ss-weight-plain); }
   /* The name of the stage stands under its own part of the bar. */
@@ -219,7 +222,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards.is-parts .ss-short tbody > tr > td:is([data-place='first'], [data-place='right']) { align-self: start; }
   /* A figure with lines of its own under it stands beside the whole row and pushes nothing apart; the dots stand on its first line. */
   .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='right'] { grid-row: 1 / 3; } .pg-cards.is-parts .ss-short tbody > tr:has(> td[data-place='right'] .bl-under) > td[data-place='under'] { grid-column: 1 / 2; }
-  .pg-cards.is-parts > .pg-sheet:has(> .dt-empty) { min-height: 70dvh; }
+  .pg-cards.is-parts > .pg-sheet:has(> .dt-empty), .pg-cards.is-setup > .dt-empty { min-height: 70dvh; }
   .pg-cards.is-parts > .pg-notice > .pg-notice-fold:not(.is-others) { padding-inline-start: calc(var(--ss-face) + var(--ss-12)); }
   .pg-sums > dl { display: grid; grid-template-columns: var(--ss-cols-three); gap: var(--ss-12); } .pg-sums > dl:has(> :nth-child(4):last-child) { grid-template-columns: var(--ss-cols-two); } .pg-sums dd { font-size: var(--ss-text-title); line-height: var(--ss-line-title); }
   .pg-cards .pg-panel .pg-panel, .pg-cards.is-sheet > .pg-columns .pg-panel { margin-inline: 0; }
@@ -237,6 +240,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .pg-cards .cd-band .cd-ring circle { stroke: var(--ss-coral-soft); }
   .pg-cards .cd-band .cd-ring .is-done { stroke: var(--ss-coral-fill); }
   .pg-cards .cd-band .cd-band-do { flex: 1 1 100%; box-sizing: border-box; flex-direction: row-reverse; justify-content: flex-end; padding-inline-start: calc(var(--ss-face) + var(--ss-12)); }
+  .pg-cards .cd-band:has(.cd-ring) .cd-band-do { padding-inline-start: calc(var(--ss-48) + var(--ss-12)); }
   .pg-cards .cd-band .cd-band-do > * { flex: none; }
   /* One short step stands beside the words, at the right. */
 .pg-cards .cd-band :is(a, button):focus-visible { outline-color: var(--ss-focus); }
@@ -296,6 +300,7 @@ a.cd-row:hover, button.cd-row:hover { background: var(--ss-hover); color: var(--
   .cd-rows > li.has-acts:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon)) > .cd-row-acts { padding-inline: var(--ss-12) var(--ss-4); }
   /* The dots of a row stand at its right edge: on the line of its name, or at the end of the line of its button. */
   .cd-rows > li.has-acts:not(:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon))) { align-items: flex-start; }
+  .cd-rows:not(.plc *) > li.has-acts:has(> .cd-row > .cd-mark):not(:has(> .cd-row-acts .ant-btn > span:not(.ant-btn-icon))) { align-items: center; }
   .cd-rows > li.has-acts > .cd-row-acts > .ant-btn-icon-only:last-child:not(:only-child) { margin-inline-start: auto; }
   /* On a line of their own they begin where the words begin: this grows only when the line is theirs alone. */
   .cd-rows > li.has-acts:has(> .cd-row > .cd-sign):not(:is(.mo, .mpn-left) *) > .cd-row-acts::before { content: ''; flex: 1 1 0; max-width: calc(var(--ss-20) + var(--ss-16)); margin-inline-end: calc(var(--ss-4) * -1); }
@@ -345,3 +350,5 @@ button.pg-views { display: flex; align-items: center; gap: var(--ss-8); min-heig
 .pg-cards:not(.mc-page, .is-parts) > :is(.cd-band, .pg-notice):has(+ :is(.pg-columns, .md-line, .pg-notice, .pg-panel, .cd-band)) { margin-bottom: var(--ss-16); }
 @media (max-width: 600px) { .pg-cards:not(.mc-page, .is-parts) > :is(.cd-band, .pg-notice):has(+ :is(.pg-columns, .md-line, .pg-notice, .pg-panel, .cd-band)) { margin-bottom: var(--ss-12); } .pg-cards:not(.mc-page, .is-parts) > .md-line { margin-inline: var(--ss-16); } }
 .cd-row-words > b > .cd-go { margin-inline-start: var(--ss-8); vertical-align: middle; }
+/* Several groups on one sheet stand apart, or the name of the next reads as the last row of the one before. */
+.is-setup .pg-sheet > .pg-section + .pg-section { margin-block-start: var(--ss-24); }

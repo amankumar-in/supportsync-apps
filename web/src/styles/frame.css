@@ -25,6 +25,10 @@
 .fr-rest { margin-top: var(--ss-2); color: var(--ant-color-text-secondary); }
 .fr-rest + ul { margin-top: var(--ss-2); }
 /* The foot of the menu: help, setup, and the person's own account by name. */
+/* A menu longer than the window fades where it goes on, so that no page of it stands cut in half. */
+.fr-menu .fr-nav [aria-current='page'] { scroll-margin-block: var(--ss-48); }
+@keyframes ss-more-below { from, 96% { mask-image: linear-gradient(to bottom, black calc(100% - var(--ss-48)), transparent); } to { mask-image: none; } }
+@supports (animation-timeline: scroll()) { .fr-menu .fr-nav { animation: ss-more-below linear both; animation-timeline: scroll(self block); } }
 .fr-foot { flex: none; display: grid; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12) var(--ss-12); }
 .fr-me { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; min-height: 52px; padding: var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; } /* own: fitted to the height and icon of its row, between the shared steps */
 .fr-me:hover, .fr-me[aria-expanded='true'], .fr-me.ant-dropdown-open { background: var(--ss-selected); }
@@ -108,7 +112,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-tools .ant-btn-text.fr-named { gap: 6px; } /* own: fitted to the height and icon of its row, between the shared steps */
 .fr-tools .ant-btn-text .anticon, .fr-tools .ant-btn-text > svg { font-size: 18px; width: auto; } /* own: fitted to the height and icon of its row, between the shared steps */
 .fr-fold { margin-inline-start: 0; }
-.fr-top-mark { display: none; height: 25px; }
+.fr-top-mark { display: none; align-items: center; height: 25px; } .fr-top-mark > .ss-own-logo { height: 100%; }
 .fr-top-mark img { height: 100%; }
 .fr-slot { display: contents; }
 .fr-back, .fr-where { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-weight: var(--ss-weight-medium); white-space: nowrap; cursor: pointer; } /* own: fitted to the height and icon of its row, between the shared steps */
@@ -196,6 +200,8 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-body > .ss-content, .has-assistant .fr-body > .ss-content { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
   .fr-top { gap: var(--ss-8); padding-inline: var(--ss-pad) var(--ss-4); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
   .fr-top-mark { display: flex; flex: none; }
+  /* One left edge from the band over the bar to the page: a page of cards has the smaller margin. */
+  .fr-body:has(> .ss-content > .pg-cards) { --ss-pad: var(--ss-16); } /* own: the bar takes the margin of the page under it */
   .fr-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-back) .fr-top-mark { display: none; }
   .fr-back { flex-shrink: 1; max-width: 48vw; }
   .fr-where, .is-rail .fr-where { display: inline-flex; color: var(--ss-ink); font-weight: var(--ss-weight-strong); max-width: 44vw; }
@@ -275,7 +281,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-acts:empty { display: none; }
 .fr-acts > .pg-actions { flex: none; flex-wrap: nowrap; align-items: center; }
 .fr-acts:not(:empty) + .fr-tools { margin-inline-start: var(--ss-4); padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-line); }
-.fr-top:has(.fr-acts:not(:empty)) .fr-search { flex-shrink: 1000; }
+.fr-top:is(:has(.fr-acts:not(:empty)), :has(.fr-crumbs)) .fr-search { flex-shrink: 1000; }
 @media (min-width: 601px) {
   .fr-kept-place { position: static; display: flex; flex: 0 1000 auto; min-width: 0; height: auto; }
   .fr-kept-place:empty { display: none; }
@@ -291,6 +297,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 }
 @media (max-width: 600px) { .fr-kept-place { position: absolute; inset: 100% 0 auto 0; top: 100%; } .fr-kept { inset: 0 0 auto 0; }
   .fr-body:has(.pg-cards) .fr-top:has(.fr-top-mark):not(:has(.fr-back)) .fr-kept.is-auto { display: none; }
+  /* Beside Save on a page of settings the name of the place needs the room of our mark, and a long one takes two lines before it is cut. */
+  .fr-body:has(.is-setup) .fr-top:has(.is-reach) .fr-top-mark { display: none; }
+  .fr-body:has(.is-setup) .fr-top:has(.is-reach) .fr-where.is-long.is-long { font-size: var(--ss-text-body); line-height: 1.2; text-align: start; white-space: normal; }
   /* The person's name is said once: in the line, no longer beside the arrow. */
   .fr-body:has(.pg-cards) .fr-top:has(.fr-kept:not(.is-auto)) .fr-back[title*='Back to'] > span { visibility: hidden; } 
 }

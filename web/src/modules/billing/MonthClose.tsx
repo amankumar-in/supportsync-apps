@@ -16,7 +16,7 @@ import { MoreActions, Notice, Nothing, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
 import { useSecondPerson } from './SecondPerson';
-import { count, errorText, FormDialog, LoadError, Money, ReasonModal, required, useExportMenu } from './shared';
+import { count, errorText, FormDialog, LoadError, Money, ReasonModal, required, useExportMenu, usePhone } from './shared';
 
 interface Month { period: string; /** The fiscal year it belongs to, and its period in it. */ year: string; number: number; status: 'open' | 'closed' | 'current'; closed_by: string | null; closed_at: string | null; reopen_reason: string | null }
 interface Months { months: Month[]; financial_year_start: number; late_entries: 'refuse' | 'move'; next_to_close: string | null; last_closed: string | null }
@@ -49,6 +49,7 @@ export function MonthClosePage() {
   const check = useQuery({ queryKey: ['billing', 'month-check', period], queryFn: () => act<Checklist>('check_month_close', { period }), enabled: allowed && Boolean(period) });
   const figures = useQuery({ queryKey: ['billing', 'month-figures', period], queryFn: () => act<Figures>('get_month_figures', { period }), enabled: allowed && amounts && Boolean(period), placeholderData: keepPreviousData });
   const own = check.data?.status === 'closed' && check.data.closedBy === meta.user.id && !alone; const nobody = useSecondPerson('month', mayClose && own && period === months.data?.last_closed);
+  const phone = usePhone();
   if (!allowed) return null;
   const c = check.data; const f = figures.data; const tab: Tab = amounts && TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'checklist'; const closed = c?.status === 'closed'; const over = closed || Boolean(c?.closed_with); const left = over ? 0 : c?.items.filter((i) => !i.done).length ?? 0; const older = !months.data?.last_closed && list.some((m) => m.period < (period ?? '')); const name = period ? monthName(period) : '';
   const set = (changes: Record<string, string | null>) => setParams((now) => { const n = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
@@ -59,15 +60,18 @@ export function MonthClosePage() {
     ...(mayExport ? [{ key: 'packet', label: closed ? 'Month-end packet' : 'Draft of the packet', onClick: () => save({ kind: 'packet' }) }] : []), ...(mayExport && f && !f.lists_hidden ? (files(`/api/billing/months/${period}/file`, () => ({ kind: 'unbilled' })).map((m) => ({ ...m, key: 'unbilled', label: 'Export unbilled services' }))) : []),
     ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }, { key: 'year', label: 'Fiscal year', onClick: () => setAsking({ kind: 'year' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else reopens it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
   ];
+  const monthBox = period && <Select className={phone ? 'ss-full' : undefined} aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />;
   return (
     <HomeFrame bare={!c || tab !== 'unbilled'} status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of fiscal year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
-        {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
+        {!phone && monthBox}
         {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>}>
+      {phone && <div className="bl-month">{monthBox}</div>}
       {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
         <Notice of={[
           nobody,
           outOfOrder && { tone: 'info', title: `Close ${monthName(outOfOrder)} first`, action: <Button type="link" onClick={() => set({ month: outOfOrder })}>Go to {monthName(outOfOrder)}</Button> },
           canClose && left > 0 && { tone: 'warn', title: `Resolve or accept ${count(left, 'item')} before ${name} can close` },
+          !over && left === 0 && { tone: 'info', title: `${name} is ready to close`, why: canClose ? 'Every item is done or accepted.' : 'Every item is done or accepted. Someone with the right to close months closes it.' },
           closed && { tone: 'info', title: `Closed by ${personName(c.closedBy) || 'someone'}${c.closedAt ? ` on ${formatDateTime(c.closedAt)}` : ''}`, why: c.acceptedExceptions ?? undefined },
           c.closed_with && { tone: 'info', title: `Closed with ${monthName(c.closed_with)}`, action: <Button type="link" onClick={() => set({ month: c.closed_with })}>Go to {monthName(c.closed_with)}</Button> },
           !over && picked?.reopen_reason && { tone: 'info', title: 'This month was reopened', why: picked.reopen_reason },
@@ -98,9 +102,9 @@ function Items({ items, closed, period, may, onAccept, onBack }: { items: Item[]
   const phone = useSize() === 'phone'; const state = (i: Item) => (i.state === 'clear' ? <Status tone="good">Done</Status> : i.state === 'accepted' ? <Status tone="none">Accepted</Status> : i.state === 'carried' ? <Status tone="none">Previously accepted</Status> : <Status tone="warn">{phone && i.count ? `${i.count} open` : 'Open'}</Status>);
   return <DataTable<Item> rowKey="key" pagination={false} dataSource={items} opens={{ to: (i) => (i.count && !closed ? WHERE[i.key] ?? null : null) }} scroll={{ x: 'max-content' }} cards={['Status', ...(phone ? [] : ['Open']), 'From earlier months', 'Note', '']} columns={[
     { title: 'Item', key: 'l', width: 420, render: (_, i) => <div className="bl-month-item"><b>{i.label}</b>{i.parts && i.parts.length > 0 && (phone ? <span className="bl-parts">{i.parts.map((p) => <span key={p.label}>{p.label}<b>{p.count}</b></span>)}</span> : <span className="ss-quiet">{i.parts.map((p) => `${p.label} ${p.count}`).join(', ')}</span>)}</div> },
-    { title: 'Status', key: 's', width: 150, render: (_, i) => (closed && i.state === 'open' ? null : state(i)) }, { title: 'Open', key: 'n', align: 'right', width: 80, render: (_, i) => i.count || '' }, { title: 'From earlier months', key: 'e', align: 'right', width: 160, render: (_, i) => i.earlier || '' },
-    { title: 'Note', key: 'w', width: 320, render: (_, i) => i.note && i.state !== 'clear' && <div className="bl-month-item"><span>{i.note.note}</span><span className="ss-quiet">{i.note.by}, {formatDate(i.note.at)}{i.note.period === period ? '' : `, for ${monthName(i.note.period)}`}</span></div> },
-    ...(may ? [{ title: '', key: 'a', width: 110, align: 'right' as const, render: (_: unknown, i: Item) => (i.state === 'open' ? <Button size="small" onClick={() => onAccept(i)}>Accept</Button> : i.state === 'accepted' ? <Button size="small" type="text" onClick={() => onBack(i)}>Take back</Button> : null) }] : []),
+    { title: 'Status', key: 's', width: 150, render: (_, i) => (closed && i.state === 'open' ? null : state(i)) }, ...(items.some((i) => i.count) ? [{ title: 'Open', key: 'n', align: 'right' as const, width: 80, render: (_: unknown, i: Item) => i.count || '' }] : []), ...(items.some((i) => i.earlier) ? [{ title: 'From earlier months', key: 'e', align: 'right' as const, width: 160, render: (_: unknown, i: Item) => i.earlier || '' }] : []),
+    ...(items.some((i) => i.note && i.state !== 'clear') ? [{ title: 'Note', key: 'w', width: 320, render: (_: unknown, i: Item) => i.note && i.state !== 'clear' && <div className="bl-month-item"><span>{i.note.note}</span><span className="ss-quiet">{i.note.by}, {formatDate(i.note.at)}{i.note.period === period ? '' : `, for ${monthName(i.note.period)}`}</span></div> }] : []),
+    ...(may && items.some((i) => i.state === 'open' || i.state === 'accepted') ? [{ title: '', key: 'a', width: 110, align: 'right' as const, render: (_: unknown, i: Item) => (i.state === 'open' ? <Button size="small" onClick={() => onAccept(i)}>Accept</Button> : i.state === 'accepted' ? <Button size="small" type="text" onClick={() => onBack(i)}>Take back</Button> : null) }] : []),
   ]} />;
 }
 

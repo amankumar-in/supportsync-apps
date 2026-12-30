@@ -130,7 +130,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'CRM settings', path: '/admin/crm', also: ['/crm/lead-forms'], keywords: 'lead response time overdue BAA MOU reminder retention closed leads distribution round robin pipelines stages lead scoring lead conversion' },
   ] },
   { key: 'billing', label: 'Billing', icon: 'billing', description: 'Billing setup, payer contracts', pages: [
-    { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', keywords: 'rates fee schedule contracts reimbursement' }, { label: 'Payers', object: 'payer', keywords: 'health plans insurance' }, { label: 'Service codes', object: 'service_code', keywords: 'HCPCS CPT procedure codes modifiers' }, { label: 'Posting rules', path: '/billing/remittances?view=rules', permission: ['claim.view', 'setup.agency'], keywords: 'reason code CARC automatic posting' },
+    { label: 'Billing setup', path: '/billing/setup', keywords: 'claim scrubber clearinghouse billing rules EDI 837 submitter' }, { label: 'Payer contracts', object: 'payer_contract', also: ['/billing/setup/contracts'], keywords: 'rates fee schedule contracts reimbursement' }, { label: 'Payers', object: 'payer', keywords: 'health plans insurance' }, { label: 'Service codes', object: 'service_code', also: ['/billing/setup/codes'], keywords: 'HCPCS CPT procedure codes modifiers' }, { label: 'Posting rules', path: '/billing/remittances?view=rules', permission: ['claim.view', 'setup.agency'], keywords: 'reason code CARC automatic posting' },
   ] },
   { key: 'documents', label: 'Documents', icon: 'documents', description: 'Document templates, consent forms, required documents', pages: [{ label: 'Document settings', path: '/admin/documents', permission: 'setup.customize', keywords: 'storage quota sharing links trash retention file types categories folders tags outside sharing' }, { label: 'Document templates', object: 'document_template', keywords: 'letters forms consent templates' }, { label: 'Consent forms', path: '/admin/consent-forms', permission: 'consent.view', keywords: 'consent wording Spanish translation approval telehealth ASCMI electronic records' }, { label: 'Required documents', object: 'document_requirement', keywords: 'checklist compliance documents' }] },
   { key: 'communication', label: 'Communication', icon: 'chat', description: 'Message templates, texting and email', pages: [{ label: 'Message templates', path: '/messages/templates', keywords: 'SMS text email templates' }, { label: 'Texting and email', path: '/setup/messaging', keywords: 'SMS and email providers texting SMTP sender office hours team inbox assignment opt-out phone numbers email provider' }] },
@@ -158,14 +158,12 @@ export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: IconNa
   { key: 'calendar', label: 'Calendar', icon: 'calendar' },
   { key: 'signature', label: 'Signature', icon: 'signature' },
   { key: 'phrases', label: 'Text phrases', icon: 'note' },
-  { key: 'spelling', label: 'Spelling', icon: 'check' },
-  { key: 'region', label: 'Language and region', icon: 'globe' },
-  { key: 'appearance', label: 'Appearance', icon: 'appearance' },
+  { key: 'preferences', label: 'Preferences', icon: 'settings' },
   { key: 'accounts', label: 'Connected accounts', icon: 'plugs' },
 ];
 
 /** An outside auditor reads and does nothing else, so the settings for calendars, messages and writing are not theirs: the server refuses them. */
-export const settingsFor = (meta: { auditor?: boolean }) => SETTINGS_SECTIONS.filter((s) => !meta.auditor || ['profile', 'security', 'spelling', 'region', 'appearance'].includes(s.key));
+export const settingsFor = (meta: { auditor?: boolean }) => SETTINGS_SECTIONS.filter((s) => !meta.auditor || ['profile', 'security', 'preferences'].includes(s.key));
 
 /** Kinds of records that no page of the menu names, by the page they belong to: their lists and records mark its area. A kind about a member needs no line, it stands under Members (`whereIs`).
  *  test/web-areas.test.ts goes through every address and every kind, and fails for one without an area. */

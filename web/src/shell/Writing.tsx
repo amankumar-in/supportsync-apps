@@ -38,7 +38,7 @@ export function Writing() {
     ...(menu.words.length ? menu.words.map((w) => ({ key: `w:${w}`, label: <strong>{w}</strong> })) : [{ key: 'none', label: 'No suggestions', disabled: true }]), { type: 'divider' as const }, { key: 'add', label: 'Add to dictionary' },
   ] : [];
   const pick = (key: string) => {
-    const m = menu!; setMenu(null); if (key === 'add') { const word = plain(m.mark.word); if (own.length >= MOST_WORDS) { void message.error('Your dictionary is full. Remove words in Settings, Spelling.'); return; } if (!own.includes(word)) setOwn([...own, word]); m.box.focus(); return; }
+    const m = menu!; setMenu(null); if (key === 'add') { const word = plain(m.mark.word); if (own.length >= MOST_WORDS) { void message.error('Your dictionary is full. Remove words in Settings, Preferences.'); return; } if (!own.includes(word)) setOwn([...own, word]); m.box.focus(); return; }
     correct(m.box, m.mark, key.slice(2));
   };
   return <>

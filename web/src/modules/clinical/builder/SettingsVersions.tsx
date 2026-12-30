@@ -33,7 +33,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
   const spanish = hasSpanish(def);
   const settings = def.settings ?? {};
   const [record, setRecord] = useState({ category: form.category, note_types: form.note_types ?? [], ...offeredTo(form), min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(false); const [listWords, setListWords] = useState(false);
   const recordDirty = JSON.stringify(record) !== JSON.stringify({ category: form.category, note_types: form.note_types ?? [], ...offeredTo(form), min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
   const saveRecord = async () => {
     setSaving(true);
@@ -46,25 +46,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
   const setClosings = (change: (list: NonNullable<FormDefinition['closings']>) => NonNullable<FormDefinition['closings']>) => mutate((draft) => { const next = change(draft.closings ?? []); if (next.length) draft.closings = next; else delete draft.closings; });
   return (
     <div className="clb-settings">
-      <Section title="Display">
-        <div className="clb-props">
-          <TextField id="clb-set-title" label="Form title" value={def.title} spanish={spanish} disabled={disabled} onChange={(v) => mutate((draft) => { draft.title = v ?? ''; })} />
-          <TextField id="clb-set-desc" label="Description" value={def.description} spanish={spanish} multiline disabled={disabled} onChange={(v) => mutate((draft) => { draft.description = v; })} />
-          <TextField id="clb-set-inst" label="Instructions" value={def.instructions} spanish={spanish} multiline disabled={disabled} onChange={(v) => mutate((draft) => { draft.instructions = v; })} />
-          <TextField id="clb-set-result" label="Result note" value={settings.resultNote} spanish={spanish} multiline disabled={disabled} onChange={(v) => setSettings({ resultNote: v })} />
-          <Row label="Member sees"><Choose label="Member sees" disabled={disabled} value={settings.layout ?? 'pages'} onChange={(layout) => setSettings({ layout: layout === 'pages' ? undefined : layout })} options={[{ value: 'pages', label: 'A page at a time' }, { value: 'one_at_a_time', label: 'One question at a time' }]} /></Row>
-          <Checkbox disabled={disabled} checked={Boolean(settings.keepHidden)} onChange={(e) => setSettings({ keepHidden: e.target.checked || undefined })}>Keep answers of questions that become hidden</Checkbox>
-        </div>
-      </Section>
-      {!(disabled && closings.length === 0) && <Section title="Closing messages" count={closings.length} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={() => setClosings((list) => [...list, { key: uniqueKey('closing', list.map((c) => c.key)), when: { all: [] }, message: 'Thank you.' }])}>Add message</Button>}>
-        {closings.map((c, i) => (
-          <div key={c.key} className="clb-rule-box">
-            <header><b>Message {i + 1}</b>{!disabled && <Button type="text" icon={<Icon name="trash" />} aria-label={`Remove message ${i + 1}`} onClick={() => setClosings((list) => list.filter((x) => x.key !== c.key))} />}</header>
-            <Row label="Shown when"><ConditionEditor def={def} value={c.when} disabled={disabled} emptyText="Always. The first message that applies is shown." onChange={(when) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, when: when ?? { all: [] } } : x)))} /></Row>
-            <TextField id={`clb-close-${c.key}`} label="Message" value={c.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, message: v ?? '' } : x)))} />
-          </div>
-        ))}
-      </Section>}
+      <div className="cl-stack">
       <Section title="Respondents">
         <div className="clb-props">
           <Row label="Completed by">
@@ -74,6 +56,28 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
           <Checkbox disabled={disabled} checked={Boolean(settings.levelOfCare)} onChange={(e) => setSettings({ levelOfCare: e.target.checked || undefined })}>Level-of-care tool</Checkbox>
         </div>
       </Section>
+      <Section title="Display">
+        <div className="clb-props">
+          <TextField id="clb-set-title" label="Form title" value={def.title} spanish={spanish} disabled={disabled} onChange={(v) => mutate((draft) => { draft.title = v ?? ''; })} />
+          <TextField id="clb-set-desc" label="Description" value={def.description} spanish={spanish} multiline disabled={disabled} onChange={(v) => mutate((draft) => { draft.description = v; })} />
+          <TextField id="clb-set-inst" label="Instructions" value={def.instructions} spanish={spanish} multiline disabled={disabled} onChange={(v) => mutate((draft) => { draft.instructions = v; })} />
+          <TextField id="clb-set-result" label="Result note" value={settings.resultNote} spanish={spanish} multiline disabled={disabled} onChange={(v) => setSettings({ resultNote: v })} />
+          {(settings.whoMayFill ?? ['staff']).includes('member') && <Row label="Member sees"><Choose label="Member sees" disabled={disabled} value={settings.layout ?? 'pages'} onChange={(layout) => setSettings({ layout: layout === 'pages' ? undefined : layout })} options={[{ value: 'pages', label: 'A page at a time' }, { value: 'one_at_a_time', label: 'One question at a time' }]} /></Row>}
+          <Checkbox disabled={disabled} checked={Boolean(settings.keepHidden)} onChange={(e) => setSettings({ keepHidden: e.target.checked || undefined })}>Keep answers of questions that become hidden</Checkbox>
+        </div>
+      </Section>
+      {!(disabled && closings.length === 0) && <Section title="Closing messages" count={closings.length} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={() => setClosings((list) => [...list, { key: uniqueKey('closing', list.map((c) => c.key)), when: { all: [] }, message: 'Thank you.' }])}>Add message</Button>}>
+        {!closings.length && <p className="l-quiet">None. A closing message is shown after the form is sent.</p>}
+        {closings.map((c, i) => (
+          <div key={c.key} className="clb-rule-box">
+            <header><b>Message {i + 1}</b>{!disabled && <Button type="text" icon={<Icon name="trash" />} aria-label={`Remove message ${i + 1}`} onClick={() => setClosings((list) => list.filter((x) => x.key !== c.key))} />}</header>
+            <Row label="Shown when"><ConditionEditor def={def} value={c.when} disabled={disabled} emptyText="Always. The first message that applies is shown." onChange={(when) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, when: when ?? { all: [] } } : x)))} /></Row>
+            <TextField id={`clb-close-${c.key}`} label="Message" value={c.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, message: v ?? '' } : x)))} />
+          </div>
+        ))}
+      </Section>}
+      </div>
+      <div className="cl-stack">
       <Section title="Availability" extra={canManage && recordDirty ? <Button data-saves loading={saving} onClick={() => void saveRecord()}>Save</Button> : undefined}>
         <div className="clb-props">
           <Row label="Category" htmlFor="clb-set-cat"><Select id="clb-set-cat" disabled={!canManage} value={record.category} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} onChange={(category) => setRecord({ ...record, category })} /></Row>
@@ -84,15 +88,14 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
             <Row label="Minimum age" htmlFor="clb-set-min"><InputNumber id="clb-set-min" disabled={!canManage} className="clb-points" min={0} max={120} placeholder="Any" value={record.min_age} onChange={(min_age) => setRecord({ ...record, min_age })} /></Row>
             <Row label="Maximum age" htmlFor="clb-set-max"><InputNumber id="clb-set-max" disabled={!canManage} className="clb-points" min={0} max={120} placeholder="Any" value={record.max_age} onChange={(max_age) => setRecord({ ...record, max_age })} /></Row>
           </div>
-          <Row label="Description in the form list" htmlFor="clb-set-rd"><Input.TextArea id="clb-set-rd" disabled={!canManage} autoSize={{ minRows: 2, maxRows: 4 }} value={record.description} onChange={(e) => setRecord({ ...record, description: e.target.value })} /></Row>
+          {record.description === (text(def.description) || '') && !listWords && record.description ? <div><Button type="link" className="cl-flush" onClick={() => setListWords(true)} disabled={!canManage}>Use other words in the form list</Button></div> : <Row label="Description in the form list" htmlFor="clb-set-rd"><Input.TextArea id="clb-set-rd" disabled={!canManage} autoSize={{ minRows: 2, maxRows: 4 }} value={record.description} onChange={(e) => setRecord({ ...record, description: e.target.value })} /></Row>}
         </div>
       </Section>
       <Section title="Source and license">
         <div className="clb-props">
-          <div className="clb-grid2">
-            <Row label="Source" htmlFor="clb-set-src"><Input id="clb-set-src" disabled={disabled} value={def.source?.name ?? ''} onChange={(e) => mutate((draft) => { draft.source = e.target.value || draft.source?.edition ? { ...(draft.source ?? { name: '' }), name: e.target.value } : undefined; })} /></Row>
+          <Row label="Source" htmlFor="clb-set-src"><Input id="clb-set-src" disabled={disabled} value={def.source?.name ?? ''} onChange={(e) => mutate((draft) => { draft.source = e.target.value || draft.source?.edition ? { ...(draft.source ?? { name: '' }), name: e.target.value } : undefined; })} /></Row>
             <Row label="Edition" htmlFor="clb-set-ed"><Input id="clb-set-ed" disabled={disabled} value={def.source?.edition ?? ''} onChange={(e) => mutate((draft) => { draft.source = { ...(draft.source ?? { name: '' }), edition: e.target.value || undefined }; })} /></Row>
-          </div>
+
           <div className="clb-grid2">
             <Row label="License" htmlFor="clb-set-lic"><Select id="clb-set-lic" disabled={disabled} value={def.license?.status ?? 'agency_owned'} options={LICENSES} onChange={(status) => mutate((draft) => { draft.license = { ...(draft.license ?? {}), status }; })} /></Row>
             <Row label="Owner" htmlFor="clb-set-holder"><Input id="clb-set-holder" disabled={disabled} value={def.license?.holder ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), holder: e.target.value || undefined }; })} /></Row>
@@ -103,6 +106,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
           {form.license_confirmed_at && <Facts items={[['Confirmed', `${formatDateTime(form.license_confirmed_at)}${form._labels?.license_confirmed_by ? ` by ${form._labels.license_confirmed_by}` : ''}`], ['Reference', form.license_reference]]} />}
         </div>
       </Section>
+      </div>
     </div>
   );
 }
@@ -178,32 +182,27 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
     title: `Restore version ${version.version}?`, content: 'The draft is replaced with that version.', okText: 'Add to draft',
     onOk: async () => { try { onRestore(await fetchVersion(version.id)); message.success(`Version ${version.version} is now the working copy.`); } catch (e) { message.error(errorText(e)); } },
   });
+  // Saving as part of publishing is no change of its own.
+  const changedSince = !detail.form.published_at || Date.parse(detail.form.updated_at) - Date.parse(detail.form.published_at) > 60_000;
   const options = versions.map((v) => ({ value: v.version, label: `Version ${v.version} (${formatDateTime(v.published_at)})` }));
   return (
     <div className="cl-stack">
-      <Section title="Status">
-        <Facts items={[
-          ['Status', detail.form.status === 'published' ? 'Published' : detail.form.status === 'retired' ? 'Retired' : 'Draft, never published'],
-          ['Published version', detail.form.published_version ? `Version ${detail.form.published_version}` : 'None'],
-          ['Published', detail.form.published_at ? formatDateTime(detail.form.published_at) : 'Never'],
-          ['Draft last saved', formatDateTime(detail.form.updated_at)],
-        ]} />
-      </Section>
-      {uses.data && <Section title="Where it is used" count={uses.data.length}>{uses.data.length ? <ul className="l-list l-grid l-g8">{uses.data.map((u, i) => <li key={i}><span className="l-tiny">{u.kind}</span> <Link to={u.to}>{u.name}</Link></li>)}</ul> : <p className="l-tiny">No packet, rule or workflow uses it.</p>}</Section>}
-      <Section title="Published versions" count={versions.length}>
+      <Section title="Published versions">
+        {changedSince && <p className="l-quiet">{detail.form.published_at ? 'Changed since it was published' : 'Not published yet'}. Draft saved {formatDateTime(detail.form.updated_at)}.</p>}
         <DataTable<FormVersionRow> opens={{ run: (row) => setViewing(row) }} rowKey="id" pagination={false} dataSource={versions} locale={{ emptyText: 'No published versions' }} cards={['Published']}
           columns={[
-            { title: 'Version', dataIndex: 'version', render: (v: number) => <b>Version {v}{v === detail.form.published_version && detail.form.status === 'published' ? <> <Status tone="good">In use</Status></> : null}</b> },
+            { title: 'Version', dataIndex: 'version', render: (v: number) => <b>Version {v}{v === detail.form.published_version && detail.form.status === 'published' ? <> <Status tone="good">Current</Status></> : null}</b> },
             { title: 'Published', dataIndex: 'published_at', render: (v: string, row) => `${formatDateTime(v)}${row.published_by ? ` · ${personName(row.published_by)}` : ''}` },
-            { title: 'Effective', dataIndex: 'effective_on', render: (v: string | null) => formatDate(v) },
+            ...(versions.some((v) => v.effective_on) ? [{ title: 'Effective', dataIndex: 'effective_on', render: (v: string | null) => formatDate(v) }] : []),
             { title: 'Change note', dataIndex: 'change_note', render: (v: string | null) => v || '' },
             { title: '', key: 'actions', align: 'right', render: (_: unknown, row) => <MoreActions items={[{ key: 'view', label: 'View', onClick: () => setViewing(row) }, { key: 'compare', label: 'Compare with draft', onClick: () => { setFrom(row.version); setTo('draft'); } }, ...(!disabled ? [{ key: 'restore', label: 'Restore as draft', onClick: () => restore(row) }] : [])]} /> },
           ]}
         />
       </Section>
-      {versions.length > 0 && (
+      {uses.data && <Section title="Where it is used">{uses.data.length ? <ul className="l-list l-grid l-g8">{uses.data.map((u, i) => <li key={i}><span className="l-tiny">{u.kind}</span> <Link to={u.to}>{u.name}</Link></li>)}</ul> : <p className="l-tiny">No packet, rule or workflow uses it.</p>}</Section>}
+      {(versions.length > 1 || (versions.length === 1 && changedSince)) && (
         <Section title="Compare">
-          <div className="clb-filters">
+          <div className="clb-compare">
             <Select aria-label="Compare from" value={from} onChange={setFrom} options={options} popupMatchSelectWidth={false} />
             <Select aria-label="Compare with" value={to} onChange={setTo} options={[{ value: 'draft', label: 'Draft' }, ...options]} popupMatchSelectWidth={false} />
             <Button loading={compare.isFetching} disabled={from === undefined || from === to} onClick={() => void runCompare()}>Compare</Button>

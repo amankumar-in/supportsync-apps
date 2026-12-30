@@ -56,11 +56,13 @@ export function OptionsEditor({ options, onChange, spanish, exclusive, disabled,
       {options.map((option, index) => (
         <div key={index} className={`clb-option${scores ? '' : ' clb-option-noscore'}`}>
           <div className="clb-option-label">
+            <span className="clb-option-name" aria-hidden>Choice shown</span>
             <Input disabled={disabled} aria-label={`Choice ${index + 1} label`} placeholder="Choice" value={text(option.label)} onChange={(e) => set(index, { label: spanish && typeof option.label === 'object' ? { ...option.label, en: e.target.value } : e.target.value })} />
             {spanish && <Input disabled={disabled} lang="es" aria-label={`Choice ${index + 1} in Spanish`} placeholder="Spanish text" value={typeof option.label === 'object' ? option.label.es ?? '' : ''} onChange={(e) => set(index, { label: e.target.value ? { en: text(option.label), es: e.target.value } : text(option.label) })} />}
             {exclusive && <Checkbox disabled={disabled} checked={Boolean(option.exclusive)} onChange={(e) => set(index, { exclusive: e.target.checked || undefined })}>Exclusive (clears other choices)</Checkbox>}
             {others && <Checkbox disabled={disabled} checked={Boolean(option.other)} onChange={(e) => set(index, { other: e.target.checked || undefined })}>Asks “Please specify”</Checkbox>}
           </div>
+          <span className="clb-option-name is-value" aria-hidden>Export value</span>{scores && <span className="clb-option-name is-points" aria-hidden>Points</span>}
           <Input disabled={disabled} aria-label={`Choice ${index + 1} value`} value={String(option.value)} onChange={(e) => { const v = e.target.value; set(index, { value: v !== '' && !Number.isNaN(Number(v)) && typeof option.value === 'number' ? Number(v) : v !== '' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v }); }} />
           {scores && <InputNumber disabled={disabled} aria-label={`Choice ${index + 1} points`} className="clb-points" placeholder="—" value={option.score ?? null} onChange={(v) => set(index, { score: v ?? undefined })} />}
           <span className="clb-option-tools">
@@ -242,16 +244,11 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
           <TextField id={id('label')} label={field.type === 'instructions' ? 'Text the person reads' : field.type === 'heading' ? 'Heading' : 'Question wording'} value={field.label} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((f) => { f.label = v ?? ''; })} />
           {!isStatic && <TextField id={id('help')} label="Help text" value={field.help} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((f) => { f.help = v; })} />}
           {TEXT_TYPES.includes(field.type) && <TextField id={id('placeholder')} label="Placeholder" value={field.placeholder} spanish={spanish} disabled={disabled} onChange={(v) => set((f) => { f.placeholder = v; })} />}
-          {!isStatic && <TextField id={id('note')} label="Staff note" value={field.note} spanish={false} multiline disabled={disabled} onChange={(v) => set((f) => { f.note = v; })} />}
           <div className="clb-grid2">
             <Row label="Field type" htmlFor={id('type')}>
               <Select id={id('type')} disabled={disabled} value={field.type} onChange={changeType} showSearch={{ optionFilterProp: 'label' }} options={FIELD_TYPES.map((t) => ({ value: t.type, label: t.label }))} />
             </Row>
-            {!isStatic && <Row label="Question number" help="For example 10a" htmlFor={id('number')}><Input id={id('number')} disabled={disabled} maxLength={8} value={field.number ?? ''} onChange={(e) => set((f) => { f.number = e.target.value || undefined; })} /></Row>}
           </div>
-          <Row label="Export key" htmlFor={id('key')} help={published ? 'Used in rules, scores, and reports. Changing it on a published form starts a new answer history.' : 'Used in rules, scores, formulas and exports. Lowercase letters, numbers and underscores.'}>
-            <ShortName id={id('key')} disabled={disabled} value={field.key} taken={allFields(def).map((f) => f.key)} onCommit={(next) => { mutate((draft) => renameFieldKey(draft, field.key, next)); onRenamed(next); }} />
-          </Row>
           {(field.type === 'signature' || field.type === 'initials') && <Row label="Signed by" htmlFor={id('signer')}><Select id={id('signer')} disabled={disabled} value={field.signer ?? 'member'} onChange={(v) => set((f) => { f.signer = v === 'member' ? undefined : v; })} options={[{ value: 'member', label: 'Member' }, { value: 'helper', label: 'Helper signing for the member' }, { value: 'staff', label: 'Staff' }]} /></Row>}
           {field.type === 'date' && <Checkbox disabled={disabled} checked={Boolean(field.showAge)} onChange={(e) => set((f) => { f.showAge = e.target.checked || undefined; })}>Show the age beside it (a date of birth)</Checkbox>}
           {field.type === 'pdf' && <PdfChoice field={field} disabled={disabled} set={set} />}
@@ -384,10 +381,21 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
         </div>
       ),
     }] : []),
+    {
+      key: 'more', label: 'More',
+      children: (
+        <div className="clb-props">
+          {!isStatic && <TextField id={id('note')} label="Staff note" value={field.note} spanish={false} multiline disabled={disabled} onChange={(v) => set((f) => { f.note = v; })} />}
+            {!isStatic && <Row label="Question number" help="For example 10a" htmlFor={id('number')}><Input id={id('number')} disabled={disabled} maxLength={8} value={field.number ?? ''} onChange={(e) => set((f) => { f.number = e.target.value || undefined; })} /></Row>}
+          <Row label="Export key" htmlFor={id('key')} help={published ? 'Used in rules, scores, and reports. Changing it on a published form starts a new answer history.' : 'Used in rules, scores, formulas and exports. Lowercase letters, numbers and underscores.'}>
+            <ShortName id={id('key')} disabled={disabled} value={field.key} taken={allFields(def).map((f) => f.key)} onCommit={(next) => { mutate((draft) => renameFieldKey(draft, field.key, next)); onRenamed(next); }} />
+          </Row>
+        </div>
+      ),
+    },
   ];
   return (
     <div className="clb-panel">
-      <div className="clb-panel-head"><Tag variant="outlined">{typeLabel(field.type)}</Tag><Typography.Text strong ellipsis>{text(field.label) || field.key}</Typography.Text></div>
       {field.wordingPending && <Alert type="warning" showIcon className="clb-gap-bottom" title="Wording not loaded" />}
       <Collapse key={field.key} size="small" ghost defaultActiveKey={['question', 'choices', 'formula', 'score', 'columns', 'scale']} items={items} className="clb-collapse" />
     </div>

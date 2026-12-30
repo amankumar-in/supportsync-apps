@@ -8,7 +8,7 @@ import { contentPath, errorText, fetchBytes } from '../documents/api';
 import { PdfPages } from '../documents/PdfPages';
 import { storeCountyDocument } from './types';
 
-export function DocumentField({ value, name, onChange }: { value?: string | null; name?: string | null; onChange?: (id: string | null, name?: string) => void }) {
+export function DocumentField({ value, name, onChange, lead }: { /** On a page that waits for it: what the document is for, in a field as tall as the document will be. */ lead?: string;  value?: string | null; name?: string | null; onChange?: (id: string | null, name?: string) => void }) {
   const [busy, setBusy] = useState<number | null>(null); const [problem, setProblem] = useState<string | null>(null); const [stored, setStored] = useState(false);
   const send = async (file: File) => { setBusy(0); setProblem(null); try { const d = await storeCountyDocument(file, setBusy); onChange?.(d.id, d.name); } catch (e) { setProblem(errorText(e)); } finally { setBusy(null); } };
   if (value) return <div className="cy-file"><Icon name="file" /><span>{name ?? 'Document attached'}</span><Button type="text" size="small" icon={<Icon name="close" />} aria-label="Remove document" onClick={() => onChange?.(null)} /></div>;
@@ -16,7 +16,7 @@ export function DocumentField({ value, name, onChange }: { value?: string | null
     <>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       {stored ? <LookupInput object="document" value={undefined} onChange={(id) => onChange?.(id)} placeholder="Search documents" />
-        : <Upload.Dragger className="cy-drop" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt" multiple={false} showUploadList={false} disabled={busy !== null} beforeUpload={(f) => { void send(f as unknown as File); return false; }}><p>{busy === null ? 'Choose or drop the county’s document' : `Uploading, ${busy}%`}</p></Upload.Dragger>}
+        : <Upload.Dragger className={lead ? 'cy-drop is-tall' : 'cy-drop'} accept=".pdf,.png,.jpg,.jpeg,.webp,.txt" multiple={false} showUploadList={false} disabled={busy !== null} beforeUpload={(f) => { void send(f as unknown as File); return false; }}>{lead && <Icon name="file" />}<p>{busy === null ? 'Choose or drop the county’s document' : `Uploading, ${busy}%`}</p>{lead && <p className="l-quiet">{lead}</p>}</Upload.Dragger>}
       <Button type="link" size="small" className="cy-other" onClick={() => setStored(!stored)}>{stored ? 'Upload a file' : 'Choose a stored document'}</Button>
     </>
   );

@@ -267,7 +267,7 @@ export function logicLines(def: FormDefinition): LogicLine[] {
         const name = text(field.label) || field.key;
         if (field.showIf) lines.push({ kind: 'Show a question', where: name, sentence: `Show “${name}” when ${describeCondition(def, field.showIf)}.`, uses: names(field.showIf), select: { kind: 'field', key: field.key } });
         if (field.requiredIf) lines.push({ kind: 'Require an answer', where: name, sentence: `“${name}” must be answered when ${describeCondition(def, field.requiredIf)}.`, uses: names(field.requiredIf), select: { kind: 'field', key: field.key } });
-        if (field.type === 'calculated' && field.formula) lines.push({ kind: 'Calculation', where: name, sentence: `“${name}” is calculated as: ${field.formula}`, uses: [], select: { kind: 'field', key: field.key } });
+        if (field.type === 'calculated' && field.formula) lines.push({ kind: 'Calculation', where: name, sentence: `“${name}” is worked out from other answers.`, uses: [], select: { kind: 'field', key: field.key } });
       }
     }
   }

@@ -23,7 +23,7 @@ import { UploadProvider } from './uploads';
 const CHARTED = ['member', 'organization', 'staff_profile', 'claim'];
 interface Chart { folders: Array<{ name: string; categories: string[]; count: number }> }
 
-export function RecordFiles({ object, id, label, category, emptyText, drawn, full }: { object: string; id: string; label: string; category?: string; emptyText?: ReactNode; /** The member's Documents page holds this itself and draws the files as its card. */ drawn?: boolean; /** The whole browser with folders and filters, opened from that page. */ full?: boolean }) {
+export function RecordFiles({ object, id, label, category, emptyText, about, drawn, full }: { object: string; id: string; label: string; category?: string; emptyText?: ReactNode; about?: string; /** The member's Documents page holds this itself and draws the files as its card. */ drawn?: boolean; /** The whole browser with folders and filters, opened from that page. */ full?: boolean }) {
   const { can } = useMeta();
   const record = { object, id, label };
   const checklist = useChecklist(record);
@@ -85,7 +85,7 @@ export function RecordFiles({ object, id, label, category, emptyText, drawn, ful
           {chart.data!.folders.map((f) => <button key={f.name} type="button" aria-pressed={folder === f.name} onClick={() => setFolder(f.name)}><Icon name="documents" />{f.name} <small>{f.count}</small></button>)}
         </div>
       )}
-      <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact emptyText={emptyText} toolbarExtra={mayAsk ? <Button onClick={() => setAsking('')}>Request a document</Button> : undefined} />
+      <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact about={about} emptyText={emptyText} toolbarExtra={mayAsk ? <Button onClick={() => setAsking('')}>Request a document</Button> : undefined} />
       <RemovedFiles object={object} id={id} />
       {asking !== null && <AskMember member={id} wanted={asking || undefined} onClose={() => setAsking(null)} />}
     </UploadProvider>

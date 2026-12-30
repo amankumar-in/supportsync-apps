@@ -1,18 +1,18 @@
 /* A member's Documents (design/member-pages, documents and upload; classes start "dm"): what to sign and the files in one column, the consents beside them. */
 .plc.is-one .plc-part:has(.dm-elsewhere) { display: none; }
-.dm { display: grid; grid-template-columns: var(--ss-cols-main-member); gap: var(--ss-16); align-items: start; }
+.dm-record { display: grid; grid-template-columns: var(--ss-cols-main-member); gap: var(--ss-16); align-items: start; }
 .dm-main, .dm-side { display: grid; grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); min-width: 0; }
-@container place (max-width: 52rem) { .dm { grid-template-columns: var(--ss-cols-one); } }
+@container place (max-width: 52rem) { .dm-record { grid-template-columns: var(--ss-cols-one); } }
 .dm-due { color: var(--ss-ink); font-weight: var(--ss-weight-strong); }
 .dm-due.is-now { color: var(--ss-warn); }
 .dm-card h2 { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: var(--ss-weight-title); }
-.dm ul { margin: 0; padding: 0; list-style: none; }
+.dm-record ul { margin: 0; padding: 0; list-style: none; }
 .dm-none { margin: var(--ss-12) 0 0; color: var(--ant-color-text-secondary); }
-.dm-words { display: grid; min-width: 0; text-align: start; }
-.dm-words > b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
-.dm-words > b > a { color: inherit; }
-.dm-words > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: var(--ss-member-line); }
-.dm-words > small.is-warn { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
+.dm-said { display: grid; min-width: 0; text-align: start; }
+.dm-said > b { color: var(--ss-ink); font-weight: var(--ss-weight-strong); overflow-wrap: anywhere; }
+.dm-said > b > a { color: inherit; }
+.dm-said > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: var(--ss-member-line); }
+.dm-said > small.is-warn { color: var(--ss-warn); font-weight: var(--ss-weight-strong); }
 .dm-marks { display: flex; flex-wrap: wrap; gap: var(--ss-4); }
 
 /* A sheet of paper, or a photo. */
@@ -23,7 +23,7 @@
 
 .dm-sign > li { display: flex; align-items: center; gap: var(--ss-16); padding-block: var(--ss-12); }
 .dm-sign > li + li, .dm-list > li + li, .dm-consents > li + li { border-top: 1px solid var(--ss-line); }
-.dm-sign .dm-words { flex: 1; }
+.dm-sign .dm-said { flex: 1; }
 .plc.is-one .dm-sign .ant-btn:not(.ant-btn-icon-only) { flex: none; height: var(--ss-member-button); padding-inline: var(--ss-member-button-pad); border: 0; border-radius: var(--ss-radius-pill); font-weight: var(--ss-weight-strong); box-shadow: none; } /* own: the sign buttons in a row are flat pills of the member page height */
 .plc.is-one .dm-sign .ant-btn-default:not(.ant-btn-icon-only) { background: var(--ss-selected); color: var(--ss-ink); } /* own: the second sign button is a gray fill beside the solid one */
 
@@ -38,7 +38,7 @@
 
 .dm-consents > li > button { display: flex; align-items: center; gap: var(--ss-12); width: 100%; padding: var(--ss-12) 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .dm-consents > li > button:disabled { cursor: default; }
-.dm-consents .dm-words { flex: 1; }
+.dm-consents .dm-said { flex: 1; }
 .dm-mark { flex: none; display: grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: var(--ss-radius-pill); font-size: var(--ss-text-small); font-weight: var(--ss-weight-bold); }
 .dm-mark.is-good { background: var(--ss-good-bg); color: var(--ss-good); }
 .dm-mark.is-warn { background: var(--ss-warn); color: var(--ss-surface-raised); }
@@ -50,13 +50,13 @@
 .dm-drop > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .dm-drop.is-over { background: var(--ss-selected); }
 .dm-chosen { display: flex; align-items: center; gap: var(--ss-12); margin-bottom: var(--ss-20); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius-card); }
-.dm-chosen .dm-words { flex: 1; }
+.dm-chosen .dm-said { flex: 1; }
 .dm-two { display: grid; grid-template-columns: var(--ss-cols-halves); gap: var(--ss-12); }
 .dm-two .ant-picker, .dm-two .ant-select { width: 100%; }
 .dm-problem { margin: 0 0 var(--ss-16); color: var(--ss-bad); }
 
 @media (max-width: 600px) {
-  .dm, .dm-main, .dm-side { gap: var(--ss-8); }
+  .dm-record, .dm-main, .dm-side { gap: var(--ss-8); }
   .dm-open { grid-template-columns: var(--ss-cols-sign-text); gap: var(--ss-12); }
   .dm-sign > li { gap: var(--ss-12); }
   .dm-sign > li > .ant-btn-icon-only { display: none; }

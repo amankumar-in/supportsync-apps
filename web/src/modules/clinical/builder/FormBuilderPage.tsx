@@ -2,7 +2,7 @@
 // The working copy saves itself; people only ever fill in a published version.
 import { historyItem } from '../../../platform/FieldValue';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Skeleton, Tabs, Tooltip } from 'antd';
+import { App, Button, Dropdown, Skeleton, Tabs, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../../lib/api';
@@ -18,12 +18,12 @@ import { useSize } from '../../../ui/size';
 import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 import { OpenToAll } from './OpenToAll';
 import { PdfPanel } from './PdfPanel';
-import { act as runAction, FormRulesPanel, LibraryDrawer, LogicMap, PublishModal } from './Extras';
+import { act as runAction, FormRulesPanel, LibraryDrawer, PublishModal } from './Extras';
 import { ImportModal } from './Import';
 import { checkDefinition, pendingWording, type FormDefinition } from '../forms-eval';
 import { LoadError } from '../shared';
 import { BuildView, type Selection } from './BuildView';
-import { downloadJson, findField, text } from './defs';
+import { logicLines, downloadJson, findField, text } from './defs';
 import type { Mutate } from './FieldProperties';
 import { LicenseModal, LoadWordingModal, NewFormModal } from './FormDialogs';
 import { PreviewPanel } from './PreviewPanel';
@@ -208,11 +208,22 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
     ...(mayPublish && form.status === 'published' ? [{ type: 'divider' as const }, { key: 'retire', danger: true, label: 'Retire', onClick: () => modal.confirm({ title: 'Retire form?', content: 'Staff can no longer start this form. Completed forms are kept.', okText: 'Retire', okButtonProps: { danger: true }, onOk: () => act('Retired', () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: true })) }) }] : []),
     ...(mayPublish && form.status === 'retired' ? [{ key: 'unretire', label: 'Reactivate', onClick: () => void act('Reactivated', () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: false })) }] : []),
   ];
-  const ruleCount = (def.skips?.length ?? 0) + (def.stops?.length ?? 0) + (def.validations?.length ?? 0) + def.pages.reduce((n, p) => n + (p.showIf ? 1 : 0) + p.sections.reduce((m, s) => m + (s.showIf ? 1 : 0) + s.fields.filter((f) => f.showIf || f.requiredIf).length, 0), 0);
+  const ruleCount = logicLines(def).length;
+
+  const views = [
+    { key: 'build', label: `Questions (${fieldCount})`, children: <BuildView def={def} mutate={mutate} selection={selection} setSelection={setSelection} disabled={readOnly} published={Boolean(form.published_version)} /> },
+    { key: 'logic', label: `Logic${ruleCount ? ` (${ruleCount})` : ''}`, children: <div className="ss-box clb-sheet"><LogicPanel def={def} mutate={mutate} disabled={readOnly} onSelect={(s) => { setTab('build'); setSelection(s); }} /></div> },
+    { key: 'scoring', label: `Scoring and alerts${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0) ? ` (${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0)})` : ''}`, children: <div className="ss-box clb-sheet"><ScoringPanel def={def} mutate={mutate} disabled={readOnly} /></div> },
+    { key: 'preview', label: 'Preview', children: <div className="ss-box clb-sheet"><PreviewPanel def={def} formId={formId} canUseServer={manage} /></div> },
+    { key: 'translations', label: `Translations${def.languages.length > 1 ? ` (${def.languages.length - 1})` : ''}`, children: <div className="ss-box clb-sheet"><TranslationsPanel detail={detail} def={def} mutate={mutate} disabled={readOnly} mayReview={mayPublish && !writer.reading} saveNow={save} onDone={accept} /></div> },
+    { key: 'pdf', label: 'PDF', children: <div className="ss-box clb-sheet"><PdfPanel form={form} def={def} disabled={!manage || writer.reading} onSaved={accept} /></div> },
+    { key: 'settings', label: 'Settings', children: <div className="ss-box clb-sheet"><SettingsPanel def={def} mutate={mutate} form={form} disabled={readOnly} canManage={manage && !writer.reading} onRecordSaved={() => void reload()} /><FormRulesPanel form={form} def={def} disabled={!manage} onSaved={accept} /><OpenToAll form={form} disabled={!mayPublish} /></div> },
+    { key: 'versions', label: `Versions (${detail.versions.length})`, children: <div className="ss-box clb-sheet"><VersionsPanel detail={detail} def={def} saveNow={save} disabled={readOnly} onRestore={(definition) => mutate((draft) => { for (const k of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[k]; Object.assign(draft, { ...definition, key: form.key }); })} /></div> },
+  ];
 
   return (
     <DocumentPage pen={writer} me={meta.user.id} inside>
-    <Page className="clb-page-root">
+    <Page cards parts className="clb-page-root is-setup">
       <Head
         back={{ to: '/setup/forms', label: 'Forms' }} title={text(def.title) || form.name}
         status={<Status tone={form.status === 'published' ? 'good' : 'none'}>{form.status === 'published' ? `Version ${form.published_version}` : form.status === 'retired' ? 'Retired' : 'Draft'}</Status>}
@@ -223,7 +234,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
               {!readOnly && !phone && <><Tooltip title="Undo (Ctrl or ⌘ + Z)"><Button icon={<Icon name="undo" />} aria-label="Undo" disabled={!past.length} onClick={undo} /></Tooltip>
                 <Tooltip title="Redo (Ctrl or ⌘ + Shift + Z)"><Button icon={<Icon name="refresh" />} aria-label="Redo" disabled={!future.length} onClick={redo} /></Tooltip></>}
             </MoreActions>
-            {mayPublish && !(locked && form.published_version) && <Button type={writer.reading || !canPublish || (!unpublished && form.status === 'published') ? 'default' : 'primary'} loading={busy} disabled={writer.reading || !canPublish || (!unpublished && form.status === 'published')} onClick={() => void publish()}>{approving ? 'Approve and publish' : form.published_version ? 'Publish changes' : 'Publish'}</Button>}
+            {mayPublish && !(locked && form.published_version) && !(!unpublished && form.status === 'published') && !(phone && !canPublish) && <Button type={writer.reading || !canPublish ? 'default' : 'primary'} loading={busy} disabled={writer.reading || !canPublish} onClick={() => void publish()}>{approving ? 'Approve and publish' : form.published_version ? 'Publish changes' : 'Publish'}</Button>}
           </>
         )}
       />
@@ -235,19 +246,13 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
         Boolean(asked) && { tone: 'info', title: `Pending approval. Submitted by ${asked!.byName}.` },
         locked && manage && { tone: 'info', title: 'The wording and scoring of this standard form can’t be changed', action: <Button onClick={() => setCopyOpen(true)}>Clone form</Button> },
       ]} />
-      <Tabs
-        activeKey={tab} onChange={setTab} className="clb-tabs" destroyOnHidden
-        items={[
-          { key: 'build', label: `Questions (${fieldCount})`, children: <BuildView def={def} mutate={mutate} selection={selection} setSelection={setSelection} disabled={readOnly} published={Boolean(form.published_version)} /> },
-          { key: 'logic', label: `Logic${ruleCount ? ` (${ruleCount})` : ''}`, children: <><LogicMap def={def} onSelect={(key) => { setTab('build'); setSelection({ kind: 'field', key }); }} /><LogicPanel def={def} mutate={mutate} disabled={readOnly} onSelect={(s) => { setTab('build'); setSelection(s); }} /></> },
-          { key: 'scoring', label: `Scoring and alerts${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0) ? ` (${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0)})` : ''}`, children: <ScoringPanel def={def} mutate={mutate} disabled={readOnly} /> },
-          { key: 'preview', label: 'Preview', children: <PreviewPanel def={def} formId={formId} canUseServer={manage} /> },
-          { key: 'translations', label: `Translations${def.languages.length > 1 ? ` (${def.languages.length - 1})` : ''}`, children: <TranslationsPanel detail={detail} def={def} mutate={mutate} disabled={readOnly} mayReview={mayPublish && !writer.reading} saveNow={save} onDone={accept} /> },
-          { key: 'pdf', label: 'PDF', children: <PdfPanel form={form} def={def} disabled={!manage || writer.reading} onSaved={accept} /> },
-          { key: 'settings', label: 'Settings', children: <><SettingsPanel def={def} mutate={mutate} form={form} disabled={readOnly} canManage={manage && !writer.reading} onRecordSaved={() => void reload()} /><FormRulesPanel form={form} def={def} disabled={!manage} onSaved={accept} /><OpenToAll form={form} disabled={!mayPublish} /></> },
-          { key: 'versions', label: `Versions (${detail.versions.length})`, children: <VersionsPanel detail={detail} def={def} saveNow={save} disabled={readOnly} onRestore={(definition) => mutate((draft) => { for (const k of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[k]; Object.assign(draft, { ...definition, key: form.key }); })} /> },
-        ]}
-      />
+      {/* A phone shows one part at a time, chosen by its name; a computer has them as tabs. */}
+      {phone ? (
+        <>
+          <Dropdown trigger={['click']} menu={{ selectedKeys: [tab], onClick: ({ key }) => setTab(key), items: views.map((v) => ({ key: v.key, label: v.label })) }}><button type="button" className="pg-views clb-view"><b>{views.find((v) => v.key === tab)?.label}</b><Icon name="down" size={16} /></button></Dropdown>
+          {views.find((v) => v.key === tab)?.children}
+        </>
+      ) : <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={views} />}
       <NewFormModal open={copyOpen} copyFrom={form} onClose={() => setCopyOpen(false)} onCreated={(created) => { setCopyOpen(false); navigate(`/setup/forms/${created.form.id}`); }} />
       <LicenseModal form={licenseOpen ? form : null} onClose={() => setLicenseOpen(false)} onDone={(next) => { setLicenseOpen(false); accept(next); }} />
       <PublishModal open={publishOpen} version={(form.published_version ?? 0) + 1} needsApproval={Boolean(settings.data?.requireApproval) && !approving} onClose={() => setPublishOpen(false)} onPublish={doPublish} />

@@ -1,7 +1,7 @@
 // The agency's library of goal and action templates for care plans (/care-plans/library).
 import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Dropdown, Empty, Form, Input, Radio, Segmented, Select, Tabs } from 'antd';
+import { App, Button, Drawer, Dropdown, Empty, Form, Input, Radio, Select } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
@@ -11,6 +11,7 @@ import { GoalFields } from './GoalFields';
 import { PlanSets } from './PlanSets';
 import { queryRows, removeRow, saveRow, type TemplateRow } from './data';
 import { DataTable } from '../../../platform/DataTable';
+import { FilterFold, PartTabs } from '../../../platform/Views';
 import { useOrigin } from '../../../platform/origin';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Page, Status } from '../../../ui/Page';
@@ -75,23 +76,22 @@ export function GoalLibraryPage() {
 
   if (!can('care_plan_template.view')) return <LoadError page error={new Error('You don’t have access to the goal library.')} />;
   return (
-    <Page>
+    <Page cards parts className="is-setup">
       <Head title="Care plan library" actions={<>{can('setup.customize') && <MoreActions items={[{ key: 'settings', label: 'Care plan settings', onClick: () => setSettings(true) }]} />}{canCreate && plans ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => void navigate('/care-plans/templates/new')}>Add plan template</Button> : canCreate ? (
         <Dropdown trigger={['click']} menu={{ items: [{ key: 'goal', label: 'Goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}><Button type="primary" icon={<Icon name="plus" />}>Add template</Button></Dropdown>
       ) : null}</>} />
       {settings && <PlanSettings onClose={() => setSettings(false)} />}
-      <Tabs activeKey={plans ? 'plans' : 'goals'} onChange={(k) => setParams(k === 'plans' ? { tab: 'plans' } : {}, { replace: true })} items={[{ key: 'goals', label: 'Goals and actions' }, { key: 'plans', label: 'Plan templates' }]} />
-      {plans ? <PlanSets /> : <>
-      <div className="cl-toolbar">
-        <Input className="cl-toolbar-search" allowClear prefix={<SearchOutlined />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: 'All' }, { value: 'goal', label: `Goals (${all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length})` }, { value: 'intervention', label: `Actions (${all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length})` }]} />
+      <PartTabs activeKey={plans ? 'plans' : 'goals'} onChange={(k) => setParams(k === 'plans' ? { tab: 'plans' } : {}, { replace: true })} items={[{ key: 'goals', label: 'Goals and actions' }, { key: 'plans', label: 'Plan templates' }]} />
+      {plans ? <PlanSets /> : <section className="pg-sheet">
+      <div className="ss-list-toolbar">
+        <Input className="ss-list-search" allowClear prefix={<SearchOutlined />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} />
+        <FilterFold active={(kind === 'all' ? 0 : 1) + (domain ? 1 : 0) + (status === 'active' ? 0 : 1)}><Select aria-label="Type" value={kind} onChange={setKind} options={[{ value: 'all', label: 'Every type' }, { value: 'goal', label: `Goals (${all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length})` }, { value: 'intervention', label: `Actions (${all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length})` }]} />
         <Select className="clp-compare-select" allowClear placeholder="Care domain" aria-label="Care domain" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Retired' }, { value: 'all', label: 'All' }]} />
+        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Retired' }, { value: 'all', label: 'Active and retired' }]} /></FilterFold>
       </div>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} /> : (
-        <div className="cl-table">
           <DataTable<TemplateRow> opens={{ run: (t) => setEditing({ template: t, kind: t.kind }), when: () => canEdit }}
-            rowKey="id" loading={query.isLoading} dataSource={shown} size="middle" scroll={{ x: 720 }} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false}
+            cards={['Type', 'Care domain', 'Status']} rowKey="id" loading={query.isLoading} dataSource={shown} scroll={{ x: 720 }} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false}
             locale={{ emptyText: all.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates" /> : (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates">
                 {can('setup.customize') ? <Button type="primary" loading={seeding} onClick={() => void seed()}>Add starter library</Button> : canCreate ? <Button type="primary" onClick={() => setEditing({ template: null, kind: 'goal' })}>Add template</Button> : null}
@@ -115,9 +115,8 @@ export function GoalLibraryPage() {
               }] : []),
             ]}
           />
-        </div>
       )}
-      </>}
+      </section>}
       <TemplateDrawer open={Boolean(editing)} template={editing?.template ?? null} kind={editing?.kind ?? 'goal'} onClose={() => setEditing(null)} onSaved={reload} />
     </Page>
   );

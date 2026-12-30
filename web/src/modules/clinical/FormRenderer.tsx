@@ -25,7 +25,7 @@ import '../../styles/clinical.css';
 const FormPdf = lazy(() => import('./FormPdf')); const RichAnswer = lazy(() => import('./RichAnswer'));
 
 
-const PREFILL_SOURCE: Array<[string, string]> = [['member.', 'the member’s record'], ['episode.', 'the episode'], ['staff.', 'your profile'], ['agency.', 'the agency’s settings'], ['today', 'today’s date']];
+const PREFILL_SOURCE: Array<[string, string]> = [['member.', 'the member’s record'], ['episode.', 'the episode'], ['staff.', 'your profile'], ['agency.', 'the agency’s settings'], ['today', 'the day the form was started']];
 export const prefillSourceLabel = (source: string) => PREFILL_SOURCE.find(([prefix]) => source.startsWith(prefix))?.[1] ?? 'the record';
 
 export interface FormRendererProps {

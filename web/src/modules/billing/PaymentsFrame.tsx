@@ -63,7 +63,7 @@ export function ChargesFrame(props: { about?: ReactNode; actions?: ReactNode; ch
 export type HomeView = 'home' | 'balances' | 'close';
 export const HOME_VIEWS: Array<ViewDef<HomeView>> = [{ key: 'home', label: 'Overview', may: ['claim.view', 'service_line.view', 'reports.view'] }, { key: 'balances', label: 'Open balances', may: ['service_line.view', 'billing.request_write_off', 'billing.write_off'] }, { key: 'close', label: 'Month close', may: 'reports.view' }];
 export const homeView = (view: HomeView, query = '') => viewPath('/billing', 'home', view, query);
-export function HomeFrame(props: { bare?: boolean; status?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <BillFrame title="Billing" views={HOME_VIEWS} {...props} />; }
+export function HomeFrame(props: { bare?: boolean; status?: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <BillFrame title="Billing" named views={HOME_VIEWS} {...props} />; }
 
 /** The old address of a page that is a view now, with what it was asked for. */
 export function ToPayments({ view }: { view: PaymentsView }) { const { search } = useLocation(); return <Navigate replace to={payments(view, search.slice(1))} />; }

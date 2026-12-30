@@ -198,7 +198,8 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .msg-email-words.dc-words { min-height: 72px; max-height: 40vh; overflow-y: auto; padding: var(--ss-8) var(--ss-12); font-size: var(--ss-text-body); line-height: 1.5; }
 .msg-email-words p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--ant-color-text-placeholder); pointer-events: none; }
 .msg-email-words blockquote { font-size: inherit; }
-.msg-email-bar { display: flex; gap: var(--ss-2); padding: var(--ss-2) var(--ss-4); border-top: 1px solid var(--ss-line); overflow-x: auto; scrollbar-width: none; }
+.msg-email-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-2); padding: var(--ss-2) var(--ss-4); border-top: 1px solid var(--ss-line); overflow-x: auto; scrollbar-width: none; }
+@media (max-width: 600px) { .msg-email-bar { flex-wrap: nowrap; } .msg-email-bar > * { flex: none; } }
 .msg-email-bar .dc-letter.is-underline { text-decoration: underline; font-weight: var(--ss-weight-medium); }
 .msg-compose-text .msg-email { border: 0; }
 .msg-compose-text .msg-email-words.dc-words { min-height: 140px; max-height: none; padding-inline: 0; }
@@ -438,9 +439,9 @@ ul.msg-channel-why { list-style: none; display: grid; gap: var(--ss-4); }
 .msg-people .msg-quiet { white-space: nowrap; }
 .msg-why p { margin: 0; }
 .notice-phone { max-width: var(--ss-card); }
-.notice-more summary { min-height: 24px; cursor: pointer; }
+.notice-more { margin-top: var(--ss-4); } .notice-more summary { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: 24px; list-style: none; cursor: pointer; } .notice-more summary::-webkit-details-marker { display: none; } .notice-more[open] summary svg { transform: rotate(180deg); }
 .msg-uses { display: grid; gap: var(--ant-margin-xxs); margin: 0; padding: 0; list-style: none; }
-.notice-group { display: block; padding-block-start: var(--ss-12); font-family: var(--ss-font-display); }
+.notice-hours > .ant-picker { flex: 1 1 0; min-width: 0; max-width: var(--ss-w-140); }
 
 /* The access of each role to a team inbox: one line a role. */
 .msg-role-access .ant-form-item { margin-bottom: var(--ss-8); }

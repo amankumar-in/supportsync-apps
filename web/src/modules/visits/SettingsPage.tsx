@@ -2,16 +2,18 @@
 // drafted by AI. Each change is saved as it is made, as in Admin, Scheduling rules. Precedent: Doxy.me's clinic settings (waiting room, link, features) and
 // Google Calendar's settings for the way it saves. Requirements: TELE-002, 017, 248 and, for recording and drafts, CaptureSettings.tsx.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Select, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select } from 'antd';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { PartTabs } from '../../platform/Views';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, UserInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
+import { WhileEditing } from '../../ui/reading';
 import { Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import '../calendar/_parts/settings.css';
@@ -37,13 +39,13 @@ function Settings() {
   const { can } = useMeta(); const track = useTrack(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'visits'; const edit = can('setup.customize'); const rulesToo = edit || can('compliance.manage') || can('privacy.grant_sensitive');
   const q = useQuery({ queryKey: ['visit-settings'], queryFn: () => api<Answer>('/api/visits/settings') }); const rules = useQuery({ queryKey: ['recording-rules'], enabled: rulesToo, queryFn: () => act<Rules>('get_recording_rules', {}) });
   const save = (patch: Partial<Settings>) => track(api('/api/visits/settings', { method: 'PATCH', json: patch })).then(() => Promise.all([q.refetch(), rules.refetch()])); const head = <Head title="Video visits" status={<SavedBadge />} />;
-  if (!rulesToo) return <Page>{head}<Nothing title="Your role does not include these settings" /></Page>;
-  const failed = q.error ?? rules.error; if (failed) return <Page>{head}<Nothing title="The settings could not be loaded" action={<Button onClick={() => { void q.refetch(); void rules.refetch(); }}>Try again</Button>}>{errorText(failed)}</Nothing></Page>;
-  if (!q.data || !rules.data) return <Page>{head}<Loading /></Page>;
+  if (!rulesToo) return <Page cards parts className="is-setup">{head}<Nothing title="Your role does not include these settings" /></Page>;
+  const failed = q.error ?? rules.error; if (failed) return <Page cards parts className="is-setup">{head}<Nothing title="The settings could not be loaded" action={<Button onClick={() => { void q.refetch(); void rules.refetch(); }}>Try again</Button>}>{errorText(failed)}</Nothing></Page>;
+  if (!q.data || !rules.data) return <Page cards parts className="is-setup">{head}<Loading /></Page>;
   const a = q.data; const p: PartProps = { a, save }; const r = { rules: rules.data, reload: () => void rules.refetch() };
   // Somebody who may only stop recording or decide about sensitive records sees that part.
   const tabs = [...(edit ? [{ key: 'visits', label: 'Visits', children: <Visits {...p} /> }, { key: 'members', label: 'Member experience', children: <ForMembers {...p} /> }, { key: 'checks', label: 'Identity and consent', children: <Checks {...p} /> }] : []), { key: 'recording', label: 'Recording', children: <RecordingRules {...r} {...p} /> }, { key: 'services', label: 'Services', children: <Services {...r} {...p} /> }];
-  return <Page cards sheet>{head}<Tabs activeKey={tabs.some((t) => t.key === tab) ? tab : tabs[0]!.key} destroyOnHidden onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} /></Page>;
+  return <Page cards parts className="is-setup">{head}<PartTabs activeKey={tabs.some((t) => t.key === tab) ? tab : tabs[0]!.key} destroyOnHidden onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} /></Page>;
 }
 
 function Visits({ a, save }: PartProps) {
@@ -111,7 +113,7 @@ function ForMembers({ a, save }: PartProps) {
           { title: 'For', render: (_, w) => <strong>{nameOf(w)}</strong> }, { title: 'Message', render: (_, w) => w.en || 'Default message' }, { title: 'Media', render: (_, w) => (w.mediaId ? w.alt || 'Image or video' : '') },
         ]} />
       </Section>
-      <Section title="Waiting room quick replies"><Row label="Enter one per line" htmlFor="vs-quick" top><SaveOnBlurInput id="vs-quick" area rows={4} maxLength={2000} value={s.quickReplies.join('\n')} onSave={(t) => void save({ quickReplies: lines(t) })} /></Row></Section>
+      <Section title="Waiting room quick replies"><Row label="Replies" help={<WhileEditing>One per line.</WhileEditing>} htmlFor="vs-quick" top><SaveOnBlurInput id="vs-quick" area rows={4} maxLength={2000} value={s.quickReplies.join('\n')} onSave={(t) => void save({ quickReplies: lines(t) })} /></Row></Section>
       {edit !== null && <WaitingFor all={s.waiting} at={edit === 'new' ? null : edit} programs={programs} onClose={() => setEdit(null)} onSave={(waiting) => api('/api/visits/settings', { method: 'PATCH', json: { waiting } }).then(() => save({}))} />}
     </>
   );
@@ -138,25 +140,25 @@ function MediaInput({ value, onChange }: { value?: string | null; onChange?: (v:
 }
 
 function Checks({ a, save }: PartProps) {
-  const s = a.settings; const [lang, setLang] = useState<'en' | 'es'>('en'); const [add, setAdd] = useState(false); const amount = [{ value: 0, label: 'Not required' }, ...s.identifiers.map((_, i) => ({ value: i + 1, label: String(i + 1) }))]; const by = Object.entries(s.identifiersByProgram); const approved = Boolean(s.consentText.en.trim() && s.consentApprovedBy && s.consentApprovedOn);
+  const s = a.settings; const [lang, setLang] = useState<'en' | 'es'>('en'); const [add, setAdd] = useState(false); const amount = [{ value: 0, label: 'None' }, ...s.identifiers.map((_, i) => ({ value: i + 1, label: String(i + 1) }))]; const by = Object.entries(s.identifiersByProgram); const approved = Boolean(s.consentText.en.trim() && s.consentApprovedBy && s.consentApprovedOn);
   const programs = useQuery({ queryKey: ['recording-rules'], queryFn: () => act<Rules>('get_recording_rules', {}) }).data?.programs ?? [];
   return (
     <>
       <Section title="Identity verification">
-        <Row label="Identifiers" help="Enter one per line." htmlFor="vs-ids" top><SaveOnBlurInput id="vs-ids" area rows={5} maxLength={2000} value={s.identifiers.join('\n')} onSave={(t) => { const next = lines(t); void save({ identifiers: next, identifiersRequired: Math.min(s.identifiersRequired, next.length) }); }} /></Row>
-        <Row label="Required identifiers" htmlFor="vs-idn"><Select id="vs-idn" value={s.identifiersRequired} onChange={(v) => void save({ identifiersRequired: v })} options={amount} /></Row>
+        <Row label="Identifiers" help={<WhileEditing>One per line.</WhileEditing>} htmlFor="vs-ids" top><SaveOnBlurInput id="vs-ids" area rows={5} maxLength={2000} value={s.identifiers.join('\n')} onSave={(t) => { const next = lines(t); void save({ identifiers: next, identifiersRequired: Math.min(s.identifiersRequired, next.length) }); }} /></Row>
+        <Row label="Required identifiers" htmlFor="vs-idn" shown={s.identifiersRequired || 'None'}><Select id="vs-idn" value={s.identifiersRequired} onChange={(v) => void save({ identifiersRequired: v })} options={amount} /></Row>
       </Section>
       <Section title="Program requirements" extra={<Button type="text" icon={<Icon name="plus" />} onClick={() => setAdd(true)}>Add program</Button>}>
         <DataTable<[string, number]> opens={null} rowKey={([id]) => id} dataSource={by} pagination={false} cards={['Required identifiers']} locale={{ emptyText: 'No program requirements' }} columns={[
-          { title: 'Program', render: (_, [id]) => <strong>{programs.find((p) => p.id === id)?.name ?? 'Program'}</strong> }, { title: 'Required identifiers', render: (_, [, n]) => (n ? String(n) : 'Not required') },
+          { title: 'Program', render: (_, [id]) => <strong>{programs.find((p) => p.id === id)?.name ?? 'Program'}</strong> }, { title: 'Required identifiers', render: (_, [, n]) => (n ? String(n) : 'None') },
           { title: '', align: 'right', render: (_, [id]) => <MoreActions items={[{ key: 'remove', label: 'Remove', icon: <Icon name="trash" />, onClick: () => void save({ identifiersByProgram: Object.fromEntries(by.filter(([x]) => x !== id)) }) }]} /> },
         ]} />
       </Section>
-      <Section title="Telehealth consent" extra={<Choose view label="Language" options={LANGS} value={lang} onChange={setLang} />}>
+      <Section title="Consent" extra={<Choose view label="Language" options={LANGS} value={lang} onChange={setLang} />}>
         <Notice of={[!approved && { tone: 'info', title: 'Online consent is off', why: 'To let members consent when they join, enter the consent text and its approval. Until then, staff record consent.' }]} />
-        <Row label="Consent text" help="Changes clear the approval." htmlFor="vs-consent" top stack><SaveOnBlurInput id="vs-consent" key={`k-${lang}`} area rows={6} maxLength={4000} value={s.consentText[lang]} onSave={(t) => void save({ consentText: { ...s.consentText, [lang]: t } })} /></Row>
+        <Row label="Consent text" help="Changes clear the approval." htmlFor="vs-consent" top stack={Boolean(s.consentText[lang])}><SaveOnBlurInput id="vs-consent" key={`k-${lang}`} area rows={6} maxLength={4000} value={s.consentText[lang]} onSave={(t) => void save({ consentText: { ...s.consentText, [lang]: t } })} /></Row>
         <Row label="Approved by" htmlFor="vs-by"><SaveOnBlurInput id="vs-by" maxLength={200} value={s.consentApprovedBy} onSave={(t) => void save({ consentApprovedBy: t.trim() || null })} /></Row>
-        <Row label="Approved on" htmlFor="vs-on"><DateInput id="vs-on" value={s.consentApprovedOn ?? undefined} onChange={(d) => void save({ consentApprovedOn: (d as string | null) ?? null })} /></Row>
+        <Row label="Approved on" htmlFor="vs-on" shown={s.consentApprovedOn ? formatDate(s.consentApprovedOn) : 'Not set'}><DateInput id="vs-on" value={s.consentApprovedOn ?? undefined} onChange={(d) => void save({ consentApprovedOn: (d as string | null) ?? null })} /></Row>
         {approved && <p><Status tone="good">Active</Status> since {formatDate(s.consentApprovedOn)}</p>}
       </Section>
       {add && <Ask title="Add program" ok="Add program" onClose={() => setAdd(false)} onOk={async (v: { program?: string; n?: number }) => { await save({ identifiersByProgram: { ...s.identifiersByProgram, [v.program!]: v.n! } }); }}><Form.Item name="program" label="Program" rules={needed('Program')}><LookupInput object="program" /></Form.Item><Form.Item name="n" label="Required identifiers" rules={needed('Number')}><InputNumber min={0} max={s.identifiers.length} precision={0} /></Form.Item></Ask>}

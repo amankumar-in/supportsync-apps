@@ -152,7 +152,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
       <>
         <PlaceActions>{canAdd && (phone ? <Button shape="circle" icon={<Icon name="plus" />} aria-label="Add charge" onClick={add} /> : <Button icon={<Icon name="plus" />} onClick={add}>Add charge</Button>)}<MoreActions items={menu} /></PlaceActions>
         {failed ? <LoadError error={failed} onRetry={() => { void lines.refetch(); void claims.refetch(); }} title="Could not load billing" /> : null}
-        <div className={unsigned.length || account.nothingOwed || shareOfCost ? 'ch' : 'ch is-one'}>
+        <div className={unsigned.length || account.nothingOwed || shareOfCost ? 'ch-record' : 'ch-record is-one'}>
           <div className="ch-col ch-main">
             {problem && <section className="pg-panel ch-problem" aria-label={problem.title}><div><h2>{whole(problem.title)}</h2>{problem.each && <ul>{problem.each.map((x) => <li key={x.id}><b>{x.what}</b><span>{whole(x.reasons)}</span></li>)}</ul>}<p>{whole(problem.why)}</p></div>{problem.amount && <b>{problem.amount}</b>}{problem.act}</section>}
             {seeMoney && total > 0 && <section className="pg-panel ch-sum" aria-label="Billed">

@@ -150,6 +150,8 @@ function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo
   const [more, setMore] = useState(false); const panel = useRef<HTMLDivElement>(null); const button = useRef<HTMLButtonElement>(null);
   const shut = () => { setMore(false); button.current?.focus(); };
   useEffect(() => { setMore(false); }, [pathname]);
+  // The page a person is on is always seen whole in the menu, also when it stands far down.
+  const list = useRef<HTMLUListElement>(null); useEffect(() => { const at = window.setTimeout(() => list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }), 0); return () => window.clearTimeout(at); }, [menu.area, menu.page, menu.label, pathname]);
   useEffect(() => {
     if (!more) return undefined;
     const out = (e: Event) => { const at = e.target as Node; if (!panel.current?.contains(at) && !button.current?.contains(at)) setMore(false); };
@@ -163,7 +165,7 @@ function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo
     <>
       {menu.back && <Go to={menu.back.to} title={menu.back.label} className="fr-area fr-return" onClick={onGo}><Icon name="back" size={20} /><span>{menu.back.label}</span></Go>}
       {menu.find}
-      <ul className="fr-areas">
+      <ul className="fr-areas" ref={list}>
         {front.map(item)}
         {away && item(away)}
         {menu.front && <li><button ref={button} type="button" className={`fr-area fr-rest${more ? ' is-open' : ''}`} title="More" aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="more" size={20} /><span>More</span></button></li>}
@@ -213,6 +215,8 @@ function PlaceTabs({ menu }: { menu: Menu }) {
 function Whereabouts({ menu }: { menu: Menu }) {
   const area = menu.areas.find((a) => a.key === menu.area);
   if (!area) return null;
+  // The pages of Settings carry their own name right under the bar, so the bar says where they belong.
+  if (menu.label === 'Settings') return <span className="fr-where"><span>Settings</span></span>;
   return <span className={`fr-where${area.label.length > 18 ? ' is-long' : ''}`}><span>{area.label}</span></span>;
 }
 

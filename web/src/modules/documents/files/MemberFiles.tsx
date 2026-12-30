@@ -63,7 +63,7 @@ export function FilesCard({ files }: { files: DrawnFiles }) {
                 <li key={d.id}>
                   <button type="button" className="dm-open" onClick={() => files.open(d)}>
                     <Sheet photo={isPhoto(d)} />
-                    <span className="dm-words"><b>{title}</b>{(phone || about(d)) && <small>{phone ? [kind(d), day].filter(Boolean).join(', ') : about(d)}</small>}{(waits || d.mismatch || d.sensitive) && <span className="dm-marks">{waits && <Status tone="info">{waits}</Status>}{d.sensitive && <Status tone="warn">Sensitive</Status>}{d.mismatch && <Status tone="bad">Failed integrity check</Status>}</span>}</span>
+                    <span className="dm-said"><b>{title}</b>{(phone || about(d)) && <small>{phone ? [kind(d), day].filter(Boolean).join(', ') : about(d)}</small>}{(waits || d.mismatch || d.sensitive) && <span className="dm-marks">{waits && <Status tone="info">{waits}</Status>}{d.sensitive && <Status tone="warn">Sensitive</Status>}{d.mismatch && <Status tone="bad">Failed integrity check</Status>}</span>}</span>
                     {!phone && <><span className="dm-kind">{kind(d)}</span><time>{day}</time></>}
                   </button>
                   {!phone && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: files.menu(d) }}><Button type="text" shape="circle" className="dm-dots" icon={<Icon name="more" />} aria-label={`More for ${title}`} /></Dropdown>}
@@ -111,7 +111,7 @@ export function UploadPanel({ memberId, others, onClose }: { memberId: string; o
         <span><Icon name="upload" size={20} /><b>Choose files</b></span><small>{limits ? `PDF, photo or Word, up to ${formatBytes(limits.maxBytes)} each` : 'PDF, photo or Word'}</small>
       </button>
       <input ref={input} type="file" multiple hidden aria-label="Files" tabIndex={-1} onChange={(e) => take(e.target.files)} />
-      {files.map((f) => <div key={`${f.name}${f.size}`} className="dm-chosen"><Sheet photo={f.type.startsWith('image/')} /><span className="dm-words"><b>{f.name}</b><small>{[f.type.startsWith('image/') ? 'Photo' : null, formatBytes(f.size)].filter(Boolean).join(', ')}</small></span><Button type="text" shape="circle" icon={<Icon name="close" />} aria-label={`Do not add ${f.name}`} onClick={() => setFiles((all) => all.filter((x) => x !== f))} /></div>)}
+      {files.map((f) => <div key={`${f.name}${f.size}`} className="dm-chosen"><Sheet photo={f.type.startsWith('image/')} /><span className="dm-said"><b>{f.name}</b><small>{[f.type.startsWith('image/') ? 'Photo' : null, formatBytes(f.size)].filter(Boolean).join(', ')}</small></span><Button type="text" shape="circle" icon={<Icon name="close" />} aria-label={`Do not add ${f.name}`} onClick={() => setFiles((all) => all.filter((x) => x !== f))} /></div>)}
       {problem && <p className="dm-problem" role="alert">{problem}</p>}
       {files.length > 0 && (
         <Form layout="vertical" component="div">

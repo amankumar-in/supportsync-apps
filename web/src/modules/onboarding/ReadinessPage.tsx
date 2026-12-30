@@ -1,6 +1,6 @@
 // Health plans and go-live: each plan and program the agency works with, what the plan has not confirmed yet, what stays locked by it and the next step, and the drafts
 // its lawyer approves. Precedent: the implementation checklist of an EHR, where each payer has its own line, status and next step.
-import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -13,6 +13,7 @@ import type { CellRequest, LegalTemplate, Option, SetupCell } from '../../onboar
 import { DataTable } from '../../platform/DataTable';
 import { FormDialog } from '../billing/shared';
 import '../../styles/onboarding.css';
+import { PartTabs } from '../../platform/Views';
 import { Head, Nothing, Page, Section, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 
@@ -27,15 +28,15 @@ export function ReadinessPage() {
   const save = async () => { setBusy(true); try { await download('/api/readiness/export'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const add = async (v: { planId: string; program: string; note?: string }) => { await api('/api/readiness/requests', { json: v }); await refresh(); void message.success('Health plan added'); };
   return (
-    <Page>
+    <Page cards parts className="is-setup">
       <Head title="Health plans and go-live" actions={<>{Boolean(d?.cells.length) && <Button loading={busy} onClick={() => void save()}>Export</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add health plan</Button></>} />
       {query.isLoading && <Skeleton active />}
       {query.error && <Nothing title="Health plans could not be loaded" action={<Button onClick={() => void query.refetch()}>Try again</Button>} />}
       {d && (
-        <Tabs items={[
+        <PartTabs activeKey={params.get('tab') ?? 'plans'} onChange={(tab) => setParams(tab === 'plans' ? {} : { tab }, { replace: true })} items={[
           { key: 'plans', label: 'Health plans', children: (
             <>
-              <DataTable<SetupCell> rowKey="id" pagination={false} dataSource={d.cells} opens={{ run: (c) => show(c.id) }} cards={['Program', 'Readiness', 'Next step']} locale={{ emptyText: <Nothing title="No health plans" /> }} columns={[
+              <DataTable<SetupCell> rowKey="id" pagination={false} dataSource={d.cells} opens={{ run: (c) => show(c.id) }} cards={['Program', 'Readiness', 'Next step']} locale={{ emptyText: <Nothing sign="shield" title="No health plans yet" action={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add health plan</Button>}>Add the first plan your agency works with.</Nothing> }} columns={[
                 { title: 'Health plan', key: 'plan', render: (_, c) => <b>{c.planName}</b> }, { title: 'Program', dataIndex: 'programName' },
                 { title: 'Readiness', key: 'level', render: (_, c) => <LevelTag cell={c} /> }, { title: 'Plan forms', key: 'research', responsive: ['xl'], render: (_, c) => c.researchLabel },
                 { title: 'Not confirmed', key: 'open', render: (_, c) => (c.open.length ? `${c.open.length} ${c.open.length === 1 ? 'item' : 'items'}` : '') },

@@ -29,7 +29,7 @@ export interface RowOpens<T> {
   /** False for a row that opens nothing. */
   when?: (record: T) => boolean;
 }
-export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** On a phone, a date at the end of the line under the name, so that two rows of one person can be told apart. It is never cut. */ when?: (record: T) => ReactNode; /** The titles of the columns that do not fit now, for a list's own column panel. */ onAway?: (titles: string[]) => void; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
+export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** On a phone, a date at the end of the line under the name, so that two rows of one person can be told apart. It is never cut. */ when?: (record: T) => ReactNode; /** The titles of the columns that do not fit now, for a list's own column panel. */ onAway?: (titles: string[]) => void; /** A list of settings, where many rows say the same: a column without a word in any row goes, thin lines part the rows, and an arrow at the end says that a row opens. */ once?: boolean; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
 
 /** Things inside a row that act for themselves. A click on one of these is never a click on the row. */
 const OWN_ACTION = 'a, button, input, textarea, select, label, summary, [role="button"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .ant-select, .ant-picker, .ant-dropdown-trigger, .ant-table-selection-column, .ant-table-row-expand-icon-cell, [data-own-action]';
@@ -133,7 +133,21 @@ function SortWay({ title, columns }: { title: string; columns?: ReadonlyArray<ob
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, ...props }: DataTableProps<T>) {
+export function DataTable<T = any>({ once, ...props }: DataTableProps<T>) {
+  if (!once || !props.columns) return <Lines<T> {...props} />; const rows = props.dataSource ?? [];
+  const full = props.columns.filter((c, i) => i === 0 || typeof c.title !== 'string' || !c.title || c.title === 'Actions' || 'children' in c || !rows.length || rows.some((r, at) => { const words = plain(shown(c, r, at) as ReactNode); return words === null || !NOTHING.test(words.trim()); }));
+  const opens = props.opens; const ends = full.some((c, i) => i > 0 && (c.title === '' || c.title === 'Actions'));
+  const columns = opens && !ends ? [...full, { title: '', key: 'go', width: 40, align: 'right' as const, className: 'ls-go', render: (_: unknown, r: T) => (opens.when?.(r) === false ? null : <Icon name="right" />) }] : full;
+  return <Lines<T> {...props} columns={columns} className={['pg-rows ls-lined', props.className].filter(Boolean).join(' ')} />;
+}
+
+/** The words of a cell, whatever draws them; null when something in it cannot be read as words (a menu, a sign). */
+const plain = (node: ReactNode, deep = 0): string | null => { if (node === null || node === undefined || typeof node === 'boolean') return ''; if (typeof node === 'string' || typeof node === 'number') return String(node); if (deep > 6) return null;
+  if (Array.isArray(node)) { const all = node.map((n) => plain(n as ReactNode, deep + 1)); return all.includes(null) ? null : all.join(''); }
+  return isValidElement<{ children?: ReactNode }>(node) && node.props.children !== undefined ? plain(node.props.children, deep + 1) : null; };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
+function Lines<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, ...props }: Omit<DataTableProps<T>, 'once'>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone' || Boolean(aside);
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
@@ -159,7 +173,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   useEffect(() => { const found = stack ? table.current?.nativeElement.closest('.ss-page, .pg')?.querySelector('.ls-sort-slot') ?? null : null; if (found !== slot) setSlot(found); });
   const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
   const across = set ? (props.columns ?? []).reduce((n, c) => n + (set[String(c.key)] ?? (typeof c.width === 'number' ? c.width : 160)), 0) : 0;
-  const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
+  const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef(''); const [close, setClose] = useState(false); const lined = Boolean(props.className?.includes('ls-lined')); const [, again] = useState(0);
   const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? [], short, when) : props.columns);
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
@@ -175,9 +189,11 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
     // A cell being changed is wider for a moment: no column goes away under the hand.
     if (box.querySelector('.rd-edit')) return;
     const changed = Math.abs(box.clientWidth - width.current) > 24 || titles !== drawnAs.current;
-    if (changed) { width.current = box.clientWidth; drawnAs.current = titles; if (away.length) { setAway([]); return; } }
+    if (changed) { width.current = box.clientWidth; drawnAs.current = titles; if (away.length || close) { setAway([]); setClose(false); return; } }
     const over = box.scrollWidth - box.clientWidth; const left = foldable.filter((i) => !put.has(i));
     if (over <= 2 || !left.length) return;
+    // Columns stand closer together before one of them goes.
+    if (lined && !close) { setClose(true); return; }
     // The least needed first, from the right, until it fits, then back in whatever still fits: one long text goes before three short columns do.
     const heads = [...box.querySelectorAll<HTMLElement>('thead th')]; const lead = heads.length - (columns?.length ?? 0);
     const wide = new Map(left.map((i) => [i, heads[lead + i - [...put].filter((p) => p < i).length]?.offsetWidth ?? 0]));
@@ -188,6 +204,8 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
     for (const i of [...go].reverse()) { const w = wide.get(i)!; const rank = foldRank(drawn![i]!, i); if (rank > stuck) continue; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } else stuck = rank; }
     setAway([...away, ...go]);
   });
+  // A page that grew wider or narrower without being drawn again is measured again: no column stays away while there is room for it.
+  useEffect(() => { const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || !fits || !lined) return undefined; const watch = new ResizeObserver(() => { if (Math.abs(box.clientWidth - width.current) > 24) again((n) => n + 1); }); watch.observe(box); return () => watch.disconnect(); }, [fits, lined, !props.dataSource?.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // The head stays in sight. A table that fits its page scrolls with the page, its head under the top bar; one that is wider scrolls inside a box as high as the window, and the box takes the arrow keys.
   useLayoutEffect(() => {
     const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || phone) return undefined;
@@ -240,7 +258,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: <SortWay title={t} columns={props.columns} />, onClick: () => sortBy(t) })), selectedKeys: now ? [now] : [] }}><Button type="text" icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined}>{sorted ? <b>1</b> : null}</Button></Dropdown>, slot)
         : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: <SortWay title={t} columns={props.columns} />, onClick: () => sortBy(t) })), selectedKeys: now ? [now] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
       <Table<T>
-        showSorterTooltip={false} {...props} onChange={changed} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        showSorterTooltip={false} {...props} onChange={changed} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', fits && close && 'ss-close', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}

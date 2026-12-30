@@ -26,7 +26,7 @@ export function ChartSearchPage() {
   const { id = '' } = useParams(); const [params] = useSearchParams(); const member = useRecord('member', id);
   if (member.data) return <Navigate to={`/o/member/${id}?find=${encodeURIComponent(params.get('q') ?? '') || '1'}`} replace />;
   if (member.error) return <Stopped error={member.error} onRetry={() => void member.refetch()} />;
-  return <Page><Head title="Search chart" /><Skeleton active /></Page>;
+  return <Page cards parts className="is-setup"><Head title="Search chart" /><Skeleton active /></Page>;
 }
 
 export function ChartSearchDrawer({ id, first, onClose }: { id: string; first: string; onClose: () => void }) {
@@ -43,7 +43,7 @@ function ChartSearch({ id, first }: { id: string; first: string }) {
       {q.trim().length < 2 ? <p className="l-quiet">Searches the words of {kinds.map(([, l]) => l.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1')}. Type at least two letters.</p> : found.error ? <Nothing title="The search did not run" action={<Button onClick={() => void found.refetch()}>Try again</Button>}>{errorText(found.error)}</Nothing> : !found.data ? <Skeleton active /> : (
         <>
           {hits.length > 0 && <Chips label="Where to look" items={[{ key: 'all', label: 'All', count: hits.length, on: tab === 'all', onPick: () => setTab('all') }, ...kinds.map(([key, label]) => ({ key, label, count: hits.filter((h) => h.kind === key).length, on: tab === key, onPick: () => setTab(key) }))]} />}
-          {shown.length === 0 ? <Nothing title={`Nothing found for “${q}”`}>Try another word or fewer letters.</Nothing> : <Rows label="Found" items={shown.map((h) => ({ key: `${h.kind}${h.id}`, icon: h.kind === 'note' ? 'note' : h.kind === 'form' ? 'assessment' : 'file', to: `${TO[h.kind]}${h.id}`, title: h.title, note: <>{[h.on && formatDate(h.on), h.by].filter(Boolean).join(', ')}{h.snippet && <span className="mpp-line mpp-hit"><Marked text={h.snippet} /></span>}</> }))} />}
+          {shown.length === 0 ? <Nothing title={`Nothing found for “${q}”`}>Try another word or fewer letters.</Nothing> : <Rows label="Found" items={shown.map((h) => ({ key: `${h.kind}${h.id}`, icon: h.kind === 'note' ? 'note' : h.kind === 'form' ? 'assessment' : 'file', to: `${TO[h.kind]}${h.id}`, title: h.title, note: <>{[h.on && formatDate(h.on), h.by].filter(Boolean).join(', ')}{h.snippet && <span className="mpp-line mpp-hit"><Marked text={/[.!?…]$/.test(h.snippet.trim()) ? h.snippet : `${h.snippet.trim()}…`} /></span>}</> }))} />}
           {found.data.more && <p className="l-quiet">These are the newest 200 results. Add a word to narrow them.</p>}
           <LeftOut what="Restricted records are not searched here." />
         </>

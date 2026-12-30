@@ -8,7 +8,7 @@ import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
-import { Status } from '../../../ui/Page';
+import { Nothing, Status } from '../../../ui/Page';
 import { errorText, useClinical, type FormRow } from '../api';
 import { Loadable } from '../shared';
 import { usePackets, type Packet } from './Assign';
@@ -17,7 +17,7 @@ import '../../../styles/clinical.css';
 type Item = Packet['items'][number];
 
 /** The packets, as a tab of Forms (`builder/FormLibraryPage.tsx`), which holds the button for a new one. It was a page of its own until 2026-12-26. */
-export function Packets({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
+export function Packets({ adding, onAdded, onNew }: { adding: boolean; onAdded: () => void; /** The first packet is started from the middle of the empty list. */ onNew?: () => void }) {
   const { can } = useMeta();
   const q = usePackets();
   const [chosen, setOpen] = useState<Packet | null>(null); const open = adding ? 'new' as const : chosen; const close = () => { setOpen(null); onAdded(); };
@@ -26,7 +26,7 @@ export function Packets({ adding, onAdded }: { adding: boolean; onAdded: () => v
   return (
     <>
       <Loadable query={q}>
-        {(d) => <DataTable<Packet> opens={build ? { run: (p) => setOpen(p) } : null} rowKey="id" dataSource={d.packets} pagination={false} locale={{ emptyText: 'No packets' }} cards={['Status', 'Assigned']}
+        {(d) => d.packets.length === 0 ? <Nothing title="No packets" action={onNew && <Button type="primary" onClick={onNew}>New packet</Button>}>A packet gives several forms and consents together, in order.</Nothing> : <DataTable<Packet> opens={build ? { run: (p) => setOpen(p) } : null} rowKey="id" dataSource={d.packets} pagination={false} locale={{ emptyText: 'No packets' }} cards={['Status', 'Assigned']}
           columns={[
             { title: 'Packet', key: 'name', render: (_, p) => <b>{p.name}</b> },
             { title: 'Forms and consents', key: 'items', render: (_, p) => p.names.join(', ') },
@@ -88,13 +88,14 @@ function PacketForm({ packet, onDone, onClose }: { packet: Packet | null; onDone
           options={[{ label: 'Forms', options: (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && !has.has(f.id)).map((f) => ({ value: `form:${f.id}`, label: f.name })) }, { label: 'Consents', options: (consents.data?.forms ?? []).filter((c) => c.active && !has.has(c.key)).map((c) => ({ value: `consent:${c.key}`, label: c.name })) }]} />
       </Form.Item>
       <Form.Item name="program_id" label="Program"><Select allowClear placeholder="All programs" options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} /></Form.Item>
-      <div className="cl-pair">
-        <Form.Item name="due_days" label="Due after (days)"><InputNumber min={0} max={365} className="cl-days" placeholder="No date" /></Form.Item>
-        <Form.Item name="reminder_days" label="Remind every (days)"><InputNumber min={1} max={90} className="cl-days" placeholder="No reminders" /></Form.Item>
+      <h3 className="clb-subhead">When it is assigned</h3>
+      <div className="clb-days">
+        <Form.Item name="due_days" label="Due after (days)"><InputNumber min={0} max={365} className="cl-days" placeholder="None" /></Form.Item>
+        <Form.Item name="reminder_days" label="Remind every (days)"><InputNumber min={1} max={90} className="cl-days" placeholder="None" /></Form.Item>
       </div>
       <Form.Item name="case_opened" valuePropName="checked"><Checkbox>Assign when a case opens</Checkbox></Form.Item>
       <Form.Item name="every_days" label="Assign again every (days)"><InputNumber min={7} max={730} className="cl-days" placeholder="Never" /></Form.Item>
-      <Form.Item label="Assign at months from the start of the case">
+      <Form.Item label="Repeat at these months">
         {points.map((p, i) => (
           <div key={i} className="cl-pair">
             <Input aria-label={`Time point ${i + 1} name`} value={p.label} maxLength={60} onChange={(e) => setPoints(points.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
@@ -102,7 +103,7 @@ function PacketForm({ packet, onDone, onClose }: { packet: Packet | null; onDone
             <Button type="text" icon={<Icon name="trash" />} aria-label="Remove time point" onClick={() => setPoints(points.filter((_, j) => j !== i))} />
           </div>
         ))}
-        <Button icon={<Icon name="plus" />} onClick={() => setPoints([...points, { label: points.length ? `${points.at(-1)!.months + 3} months` : 'Intake', months: points.length ? points.at(-1)!.months + 3 : 0 }])}>Add time point</Button>
+        <Button className="cl-flush" type="link" icon={<Icon name="plus" />} onClick={() => setPoints([...points, { label: points.length ? `${points.at(-1)!.months + 3} months` : 'Intake', months: points.length ? points.at(-1)!.months + 3 : 0 }])}>Add time point</Button>
       </Form.Item>
     </Form>
     </Drawer>

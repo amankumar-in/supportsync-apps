@@ -1,6 +1,7 @@
 // Payer rules: how each payer wants services reported, who confirmed it and since when. A question without an answer is shown as open, never guessed (BILL-005, 007, 020, 041).
 // Precedent: payer-specific claim rules of the leading practice billing products, each with its source and dates.
-import { App, Button, Form, Input, InputNumber, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber } from 'antd';
+import { PartTabs } from '../../platform/Views';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -10,6 +11,7 @@ import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput, DateSince } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
 import { Count, Fold, Nothing, Section, Status, type Tone } from '../../ui/Page';
 import { useAll, useBillingRefresh } from './data';
 import { count, errorText, label, LoadError, required, usePickLabel } from './shared';
@@ -24,7 +26,7 @@ const KINDS: Record<string, { fields: string[]; allowed?: string[]; help?: strin
   no_npi: { fields: ['report_as', 'service_code'], allowed: ['billing_only', 'supervisor', 'hold'], help: 'What is reported when the staff member has no NPI.' },
   incident_to: { fields: ['report_as', 'applies_to', 'service_code'], allowed: ['person', 'supervisor', 'person_and_supervisor'], help: 'Who is reported when a practitioner without a full license gives the service.' },
   taxonomy: { fields: ['report_as'], allowed: ['both', 'billing', 'rendering', 'none'], help: 'Taxonomy codes reported on the claim.' },
-  telehealth_video: { fields: ['place_of_service', 'modifiers', 'service_code'] }, telehealth_audio: { fields: ['place_of_service', 'modifiers', 'service_code'] },
+  telehealth_video: { fields: ['place_of_service', 'modifiers', 'service_code'], help: 'Place of service and modifiers of a visit by video.' }, telehealth_audio: { fields: ['place_of_service', 'modifiers', 'service_code'], help: 'Place of service and modifiers of a visit by phone.' },
   place_of_service: { fields: ['contact_method', 'place_of_service', 'service_code'], help: 'The place of service for one contact method.' },
   required_modifier: { fields: ['modifiers', 'service_code'], help: 'Modifiers that are added to every line, or to one code.' },
   code_choice: { fields: ['report_as'], allowed: ['per_15', 'per_day_code'], help: 'Code to use when the state allows two.' }, abn: { fields: ['service_code'], help: 'An advance notice must be on file before the service is billed.' },
@@ -73,16 +75,21 @@ function useRuleWords() {
   return (r: Rule) => [pick('outreach_method', r.contact_method), pick('payer_rule_report', r.report_as), pick('place_of_service', r.place_of_service), r.modifiers && `modifiers ${r.modifiers}`, r.applies_to && r.applies_to !== 'all' && pick('payer_rule_staff', r.applies_to).toLowerCase(), r.days && count(r.days, 'day'), r.service_code && `for ${r.service_code}`].filter(Boolean).join(', ') || (['abn', 'referring_provider'].includes(r.kind) ? 'Needed before billing' : '');
 }
 type Line = { key: string; kind: string; rule: Rule | null };
+/** Rules nobody answered yet: what each decides, and a press records the answer. */
+function OpenRules({ lines, edit, onOpen }: { lines: Line[]; edit: boolean; onOpen: (l: Line) => void }) {
+  const pick = usePickLabel();
+  return <DataTable<Line> once opens={edit ? { run: onOpen } : null} rowKey="key" dataSource={lines} scroll={{ x: 'max-content' }} cards={['What it decides']} pagination={false} columns={[{ title: 'Rule', key: 'k', render: (_, l) => <b className="bl-nowrap">{pick('payer_rule_kind', l.kind)}</b> }, { title: 'What it decides', key: 'h', className: 'bl-long', render: (_, l) => <span className="bl-needs">{KINDS[l.kind]?.help ?? ''}</span> }]} />;
+}
 function RuleTable({ lines, loading, withPayer, edit, onOpen, empty }: { lines: Line[]; loading: boolean; withPayer: boolean; edit: boolean; onOpen: (l: Line) => void; empty: string }) {
   const pick = usePickLabel(); const words = useRuleWords(); const state = (l: Line) => l.rule?.status ?? 'not_configured';
   return (
-    <DataTable<Line> opens={{ run: onOpen, when: () => edit }} rowKey="key" loading={loading} dataSource={lines} scroll={{ x: 'max-content' }} cards={[...(withPayer ? ['Payer'] : []), 'Report as', 'Status', 'Source']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rule') }} locale={{ emptyText: <Nothing title={empty} /> }}
+    <DataTable<Line> once opens={{ run: onOpen, when: () => edit }} rowKey="key" loading={loading} dataSource={lines} scroll={{ x: 'max-content' }} cards={[...(withPayer ? ['Payer'] : []), 'Report as', 'Answered by', 'Document']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rule') }} locale={{ emptyText: <Nothing title={empty} /> }}
       columns={[
         { title: 'Rule', key: 'k', render: (_, l) => <span className="bl-needs"><b>{pick('payer_rule_kind', l.kind)}</b>{l.rule?.contract_id && <span className="bl-under">Only for {label(l.rule, 'contract_id')}</span>}</span> },
         ...(withPayer ? [{ title: 'Payer', key: 'p', render: (_: unknown, l: Line) => (l.rule ? label(l.rule, 'payer_id') : '') }] : []),
-        { title: 'Report as', key: 'w', render: (_, l) => (l.rule && state(l) !== 'not_configured' ? <span className="bl-needs">{words(l.rule)}</span> : <None>No answer yet</None>) },
-        { title: 'Status', key: 's', render: (_, l) => <Status tone={TONE[state(l)] ?? 'none'}>{pick('payer_rule_status', state(l))}</Status> },
-        { title: 'Source', key: 'o', render: (_, l) => (l.rule?.source ? <span className="bl-needs">{l.rule.source}{l.rule.confirmed_by_name && <span className="bl-under">{l.rule.confirmed_by_name}{l.rule.confirmed_on ? `, ${formatDate(l.rule.confirmed_on)}` : ''}</span>}</span> : <None />) },
+        { title: 'Report as', key: 'w', render: (_, l) => (l.rule && state(l) !== 'not_configured' ? <span className="bl-needs bl-answer">{words(l.rule)}</span> : <None>No answer yet</None>) },
+        { title: 'Answered by', key: 's', render: (_, l) => <Status tone={TONE[state(l)] ?? 'none'}>{pick('payer_rule_status', state(l))}</Status> },
+        { title: 'Document', key: 'o', render: (_, l) => (l.rule?.source ? <span className="bl-needs">{l.rule.source}{l.rule.confirmed_by_name && <span className="bl-under">{l.rule.confirmed_by_name}{l.rule.confirmed_on ? `, ${formatDate(l.rule.confirmed_on)}` : ''}</span>}</span> : <None />) },
         { title: 'In effect', key: 'd', render: (_, l) => (l.rule ? <span className="bl-nowrap">{datesOf(l.rule)}</span> : '') },
       ]} />
   );
@@ -94,9 +101,11 @@ export function PayerRules({ payerId, payerName, contractId }: { payerId: string
   const q = useAll<Rule>('payer_coding_rule', { filters: [{ field: 'payer_id', op: 'eq', value: payerId }], sort: [{ field: 'effective_from', dir: 'desc' }] }); const mine = (q.data ?? []).filter((r) => !contractId || !r.contract_id || r.contract_id === contractId); const live = mine.filter((r) => periodOf(r) !== 'ended'); const ended = mine.filter((r) => periodOf(r) === 'ended');
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load payer rules" />;
   const lines = (picklist('payer_rule_kind')?.options ?? []).flatMap(({ value: kind }): Line[] => { const own = live.filter((r) => r.kind === kind); return own.length ? own.map((rule) => ({ key: rule.id, kind, rule })) : [{ key: kind, kind, rule: null }]; });
+  const answered = lines.filter((l) => l.rule && l.rule.status !== 'not_configured'); const asked = lines.filter((l) => !answered.includes(l));
   return (
     <Section title={contractId ? 'Payer rules' : payerName || 'Payer rules'} extra={add && contractId ? <Button size="small" onClick={() => setOpen({ rule: null })}>Add rule</Button> : undefined}>
-      <RuleTable lines={lines} loading={q.isLoading} withPayer={false} edit={edit || add} empty="No payer rules" onOpen={(l) => setOpen({ rule: l.rule, kind: l.kind })} />
+      {(q.isLoading || answered.length > 0) && <RuleTable lines={answered} loading={q.isLoading} withPayer={false} edit={edit || add} empty="No payer rules" onOpen={(l) => setOpen({ rule: l.rule, kind: l.kind })} />}
+      {!q.isLoading && asked.length > 0 && <><h3 className="pg-waiting">{count(asked.length, 'rule')} without an answer</h3><p className="ss-quiet">Ask the payer{edit || add ? ', then open the rule and record what it said' : ''}.</p><OpenRules lines={asked} edit={edit || add} onOpen={(l) => setOpen({ rule: l.rule, kind: l.kind })} /></>}
       {ended.length > 0 && <Fold title="Ended rules" summary={`${ended.length}`}><RuleTable lines={ended.map((rule) => ({ key: rule.id, kind: rule.kind, rule }))} loading={false} withPayer={false} edit={edit} empty="" onOpen={(l) => setOpen({ rule: l.rule })} /></Fold>}
       {open && <RulePanel key={open.rule?.id ?? open.kind ?? 'new'} rule={open.rule} payerId={payerId} kind={open.kind} onClose={() => setOpen(null)} />}
     </Section>
@@ -107,12 +116,12 @@ const TABS: Array<[Period, string, string]> = [['current', 'In effect', 'No paye
 export function SetupRules() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const payer = params.get('payer'); const [open, setOpen] = useState<Rule | 'new' | null>(null); const q = useAll<Rule>('payer_coding_rule', { sort: [{ field: 'effective_from', dir: 'desc' }] }); const all = q.data ?? []; const show = (TABS.some(([k]) => k === params.get('show')) ? params.get('show') : 'current') as Period; const of = (p: Period) => all.filter((r) => periodOf(r) === p);
   const put = (key: string, value: string | null) => setParams((now) => { const next = new URLSearchParams(now); if (value) next.set(key, value); else next.delete(key); return next; }, { replace: true });
+  const bar = <div className="ss-list-toolbar"><div className="bl-filter-wide"><LookupInput object="payer" placeholder="Payer" value={payer ?? undefined} onChange={(v) => put('payer', v)} /></div></div>;
   return (
-    <SetupPage title="Payer rules" actions={can('payer_coding_rule.create') && <Button type="primary" onClick={() => setOpen('new')}>Add rule</Button>}>
-      <div className="ss-list-toolbar"><div className="bl-filter-wide"><LookupInput object="payer" placeholder="Payer" value={payer ?? undefined} onChange={(v) => put('payer', v)} /></div></div>
-      {payer ? <PayerRules payerId={payer} /> : <>
-        <Tabs className="ss-view-tabs" activeKey={show} onChange={(k) => put('show', k === 'current' ? null : k)} items={TABS.map(([key, name]) => ({ key, label: <>{name}{of(key).length ? <Count n={of(key).length} /> : null}</> }))} />
-        {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load payer rules" /> : <RuleTable lines={of(show).map((rule) => ({ key: rule.id, kind: rule.kind, rule }))} loading={q.isLoading} withPayer edit={can('payer_coding_rule.edit')} empty={TABS.find(([k]) => k === show)![2]} onOpen={(l) => setOpen(l.rule)} />}
+    <SetupPage title="Payer rules" actions={can('payer_coding_rule.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add rule</Button>}>
+      {payer ? <>{bar}<PayerRules payerId={payer} /></> : <>
+        <PartTabs activeKey={show} onChange={(k) => put('show', k === 'current' ? null : k)} items={TABS.map(([key, name]) => ({ key, label: <>{name}{of(key).length ? <Count n={of(key).length} /> : null}</> }))} />
+        {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load payer rules" /> : <section className="pg-sheet">{bar}<RuleTable lines={of(show).map((rule) => ({ key: rule.id, kind: rule.kind, rule }))} loading={q.isLoading} withPayer edit={can('payer_coding_rule.edit')} empty={TABS.find(([k]) => k === show)![2]} onOpen={(l) => setOpen(l.rule)} /></section>}
       </>}
       {open && <RulePanel key={open === 'new' ? 'new' : open.id} rule={open === 'new' ? null : open} payerId={open === 'new' ? payer ?? undefined : open.payer_id} onClose={() => setOpen(null)} />}
     </SetupPage>

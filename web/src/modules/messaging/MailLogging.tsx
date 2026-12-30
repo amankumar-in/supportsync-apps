@@ -1,7 +1,7 @@
 // A person's own Google or Microsoft 365 mailbox, connected so that mail with known contacts is logged on their records
 // (HubSpot's connected inbox), and the administrator's rules for it.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Dropdown, Empty, Form, Select, Switch } from 'antd';
+import { App, Button, Dropdown, Form, Select, Switch } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDateTime } from '../../lib/format';
@@ -37,8 +37,8 @@ export function MailLogging() {
   };
   const providers = list.data?.providers ?? [];
   return (
-    <Card title="Email logging" flush extra={<Dropdown trigger={['click']} menu={{ onClick: ({ key }) => void connect(key), items: providers.map((p) => ({ key: p.provider, disabled: !p.available, label: p.available ? p.name : `${p.name} (not connected)` })) }}><Button>Connect mailbox</Button></Dropdown>}>
-      {!list.isPending && !list.data?.connections.length ? <div className="cals-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No connected mailboxes" /></div> : (
+    <Card title="Email logging" flush extra={<Dropdown trigger={['click']} menu={{ onClick: ({ key }) => void connect(key), items: providers.map((p) => ({ key: p.provider, disabled: !p.available, label: p.available ? p.name : `${p.name} (not connected)` })) }}><Button type="link">Connect mailbox</Button></Dropdown>}>
+      {!list.isPending && !list.data?.connections.length ? <p className="l-quiet">No mailbox yet. Once you connect one, email with known contacts appears on their records.</p> : (
       <DataTable<Own['connections'][number]> opens={null} rowKey="id" pagination={false} loading={list.isPending} dataSource={list.data?.connections ?? []} cards={['Status', 'Last read']} columns={[
         { title: 'Mailbox', render: (_, c) => <><strong>{c.address}</strong><br />{c.provider_name}</> },
         { title: 'Status', render: (_, c) => <Status tone={c.needs_sign_in || c.last_error ? 'warn' : 'good'}>{c.needs_sign_in ? 'Sign in again' : c.last_error ?? 'Connected'}</Status> },

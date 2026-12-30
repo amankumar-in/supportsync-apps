@@ -30,15 +30,17 @@ export function DeletedRecordsPage() {
   };
   const period = async (days: number) => { try { await act('set_restore_period', { days: days || null }); message.success('Saved'); await refetch(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   const kept = data?.restore_days ?? 0;
+  const within = can('setup.customize') && data && <label className="l-mid l-flex l-wrap l-g12"><span>Deleted records can be restored for</span><Select value={kept} options={PERIODS.some((p) => p.value === kept) ? PERIODS : [...PERIODS, { value: kept, label: `${kept} days` }]} onChange={(v) => void period(v)} popupMatchSelectWidth={false} aria-label="Can be restored for" /></label>;
   return (
-    <Page>
-      <Head title="Deleted records" actions={can('setup.customize') && data && <label className="l-mid l-iflex l-g8"><span>Restore within</span><Select value={kept} options={PERIODS.some((p) => p.value === kept) ? PERIODS : [...PERIODS, { value: kept, label: `${kept} days` }]} onChange={(v) => void period(v)} popupMatchSelectWidth={false} aria-label="Restore within" /></label>} />
+    <Page cards parts className="is-setup">
+      <Head title="Deleted records" />
+      <section className="pg-sheet" aria-label="Deleted records">
       {(data?.total || text || object) ? <div className="ss-list-toolbar">
-        <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search deleted records" aria-label="Search deleted records" value={text} onChange={(e) => setText(e.target.value)} />
+        <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search" aria-label="Search deleted records" value={text} onChange={(e) => setText(e.target.value)} />
         <Select allowClear placeholder="All record types" aria-label="Record type" value={object} onChange={(v) => { setObject(v); setPage(1); }} options={data?.types.map((t) => ({ value: t.key, label: t.label }))} popupMatchSelectWidth={false} />
       </div> : null}
       {!data && !isLoading ? <Nothing title="Deleted records could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} />
-        : data && !data.total && !isFetching ? <Nothing title={q || object ? 'No matches' : 'No deleted records'} action={(q || object) && <Button onClick={() => { setText(''); setObject(undefined); }}>Clear filters</Button>} /> : (
+        : data && !data.total && !isFetching ? <Nothing sign={q || object ? 'search' : 'trash'} title={q || object ? 'No matches' : 'No deleted records'} action={(q || object) && <Button onClick={() => { setText(''); setObject(undefined); }}>Clear filters</Button>} /> : (
           <DataTable<Row> rowKey="id" opens={null} loading={isLoading} dataSource={data?.records ?? []} cards={['Record type', 'Deleted']}
             pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }}
             columns={[
@@ -48,6 +50,8 @@ export function DeletedRecordsPage() {
               { title: '', key: 'restore', align: 'right' as const, render: (_: unknown, r: Row) => <Button size="small" loading={busy === r.id} onClick={() => void restore(r)}>Restore</Button> },
             ]} />
         )}
+      </section>
+      {within && <section className="pg-sheet" aria-label="How long">{within}</section>}
     </Page>
   );
 }

@@ -129,6 +129,5 @@
   .st-defaults > li { grid-template-columns: var(--ss-cols-one); gap: var(--ss-8); }
 }
 .st-quiet { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.st-link { padding: 0; height: auto; display: block; }
 @media (min-width: 601px) { .st-origin-cell { min-width: 9em; } }
 :root .st-origin-cell .ant-btn.st-link { display: block; }

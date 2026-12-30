@@ -1,7 +1,6 @@
 // One consent form: its English text, and its Spanish translation line by line beside the English. Precedent: Phrase and
 // Crowdin (source on the left, translation on the right, approval per language). The software never translates.
-import { EditOutlined, MoreOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Dropdown, Form, Input, Modal, Radio, Skeleton, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, Modal, Radio, Skeleton, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
@@ -15,7 +14,8 @@ import { LoadError } from '../clinical/shared';
 import { CONSENT_FIELDS, LANGUAGE_NAME, STATUS_TAG, useForm1, type FormLanguage, type FormView } from './data';
 import { FillBlanks } from './FillBlanks';
 import { FormEditor } from './FormEditor';
-import { Back } from '../../ui/Page';
+import { PartTabs } from '../../platform/Views';
+import { Head, MoreActions, Page, Status } from '../../ui/Page';
 
 function ApproveDialog({ view, language, onClose }: { view: FormView; language: FormLanguage | null; onClose: () => void }) {
   const { message } = App.useApp();
@@ -45,7 +45,7 @@ function StatusLine({ view, language, onApprove, onFill }: { view: FormView; lan
   return (
     <>
       <div className="cn-status">
-        {state && w.status === 'approved' ? <Tag color="blue" variant="outlined">State wording</Tag> : state ? <Tag color="gold" variant="outlined">New edition</Tag> : <Tag color={STATUS_TAG[w.status].color} variant="outlined">{STATUS_TAG[w.status].label}</Tag>}
+        {state && w.status === 'approved' ? <Status tone="info">State wording</Status> : state ? <Status tone="warn">New edition</Status> : <Status tone={STATUS_TAG[w.status].tone}>{STATUS_TAG[w.status].label}</Status>}
         {w.status === 'approved' && w.approved_by && <span>{w.approved_by}, {formatDate(w.approved_on)}</span>}
         {w.publication && <Typography.Text type="secondary">Source: {w.publication}</Typography.Text>}
         {w.translator_name && <Typography.Text type="secondary">Translator: {[w.translator_name, w.translator_qualification].filter(Boolean).join(', ')}</Typography.Text>}
@@ -124,10 +124,10 @@ export function FormPage() {
   const q = useForm1(key);
   const [editing, setEditing] = useState(false);
   const [approving, setApproving] = useState<FormLanguage | null>(null);
-  if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 8 }} /></div>;
-  if (q.error || !q.data) return <div className="ss-page"><LoadError page error={q.error} onRetry={() => void q.refetch()} /></div>;
+  if (q.isLoading) return <Page cards parts className="is-setup"><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  if (q.error || !q.data) return <LoadError page error={q.error} onRetry={() => void q.refetch()} />;
   const view = q.data; const { form } = view;
-  const edit = can('setup.customize');
+  const edit = can('setup.customize'); const type = option('consent_type', form.consent_type)?.label;
   const wanted = params.get('fill') as FormLanguage | null; const filling = edit && wanted && view.blanks[wanted]?.length ? wanted : null; const tab = params.get('tab') ?? 'english';
   const fill = (language: FormLanguage | null) => setParams({ tab, ...(language ? { fill: language } : {}) }, { replace: true });
   const retire = () => modal.confirm({
@@ -135,31 +135,17 @@ export function FormPage() {
     onOk: async () => { try { await act('retire_consent_form', { form_key: form.key }); void message.success('Form retired'); void navigate('/admin/consent-forms'); } catch (e) { void message.error(errorText(e)); } },
   });
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div className="l-top l-flex l-g8 l-min0">
-          <Back to="/admin/consent-forms" label="Consent forms" />
-          <div>
-            <Typography.Title level={1} className="ss-page-title">{form.name} {!form.active && <Tag>Not in use</Tag>}</Typography.Title>
-            <Typography.Text type="secondary">{[form.number && `${form.number} · ${form.edition}`, option('consent_type', form.consent_type)?.label, form.version ? `Version ${form.version}` : null].filter(Boolean).join(' · ')}</Typography.Text>
-          </div>
-        </div>
-        {edit && !form.state && (
-          <div className="ss-record-actions">
-            <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>Edit</Button>
-            <Dropdown trigger={['click']} menu={{ items: [{ key: 'retire', label: 'Retire form', danger: true, onClick: retire }] }}><Button icon={<MoreOutlined />} aria-label="More actions" /></Dropdown>
-          </div>
-        )}
-      </header>
-      <Card>
-        <Tabs activeKey={tab} onChange={(tab) => setParams({ tab }, { replace: true })} items={[
-          { key: 'english', label: 'English', children: <><StatusLine view={view} language="english" onApprove={edit ? () => setApproving('english') : undefined} onFill={edit ? () => fill('english') : undefined} /><English view={view} /></> },
-          { key: 'spanish', label: 'Spanish', children: <><StatusLine view={view} language="spanish" onApprove={edit ? () => setApproving('spanish') : undefined} onFill={edit ? () => fill('spanish') : undefined} /><Translation key={JSON.stringify(view.form.wording.spanish.texts)} view={view} edit={edit} /></> },
-        ]} />
-      </Card>
+    <Page cards parts className="is-setup">
+      <Head title={form.name} back={{ to: '/admin/consent-forms', label: 'Consent forms' }} status={!form.active && <Status tone="none">Not in use</Status>}
+        about={[form.number && `${form.number} · ${form.edition}`, type === form.name || (form.number && type?.includes(form.number)) ? null : type, form.version ? `Version ${form.version}` : null].filter(Boolean).join(' · ')}
+        actions={edit && !form.state && <><MoreActions items={[{ key: 'retire', label: 'Retire form', danger: true, onClick: retire }]} /><Button onClick={() => setEditing(true)}>Edit</Button></>} />
+      <PartTabs activeKey={tab} onChange={(tab) => setParams({ tab }, { replace: true })} items={[
+        { key: 'english', label: 'English', children: <section className="pg-sheet"><StatusLine view={view} language="english" onApprove={edit ? () => setApproving('english') : undefined} onFill={edit ? () => fill('english') : undefined} /><English view={view} /></section> },
+        { key: 'spanish', label: 'Spanish', children: <section className="pg-sheet"><StatusLine view={view} language="spanish" onApprove={edit ? () => setApproving('spanish') : undefined} onFill={edit ? () => fill('spanish') : undefined} /><Translation key={JSON.stringify(view.form.wording.spanish.texts)} view={view} edit={edit} /></section> },
+      ]} />
       <FormEditor key={form.version} open={editing} view={view} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />
       <FillBlanks view={view} language={filling} onClose={() => fill(null)} />
       <ApproveDialog view={view} language={approving} onClose={() => setApproving(null)} />
-    </div>
+    </Page>
   );
 }

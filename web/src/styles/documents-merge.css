@@ -8,6 +8,8 @@
 .dm-words > p[data-kind='bullet']::before { content: '•'; position: absolute; inset-inline-start: 6px; }
 .dm-words > p[data-kind='break'] { min-height: 0; height: 0; margin: var(--ss-16) 0; border-top: 1px dashed var(--ss-line); }
 .dm-chip { display: inline; padding: var(--ss-1) var(--ss-8); border-radius: var(--ss-radius-mark); background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-body); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Words that are still to be written. */
+.dm-blank { padding-block: var(--ss-1); border-radius: var(--ss-radius-mark); background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: var(--ss-weight-medium); }
 .dm-chip.is-part { background: var(--ss-warn-bg); white-space: nowrap; }
 /* A field that does not exist: the letter would print a hole there. */
 .dm-chip.is-wrong { background: var(--ss-bad-bg); color: var(--ss-bad); text-decoration: underline wavy; }

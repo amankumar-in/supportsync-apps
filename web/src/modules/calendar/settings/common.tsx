@@ -128,7 +128,7 @@ export function SaveOnBlurInput({ value, onSave, id, maxLength, placeholder, dis
     if (required && !next) { setText(value ?? ''); return; }
     if (next !== (value ?? '')) onSave(next);
   };
-  if (reading) return <Shown empty={!value} fixed={disabled}>{value ? value : 'Not set'}</Shown>;
+  if (reading) return <Shown empty={!value} fixed={disabled}>{value ? (area ? <span className="l-preline">{value}</span> : value) : 'Not set'}</Shown>;
   if (area) return <Input.TextArea id={id} aria-label={label} className={className} value={text} disabled={disabled} maxLength={maxLength} placeholder={placeholder} autoSize={{ minRows: rows, maxRows: 10 }} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
   return <Input id={id} aria-label={label} className={className} value={text} disabled={disabled} maxLength={maxLength} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={commit} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />;
 }

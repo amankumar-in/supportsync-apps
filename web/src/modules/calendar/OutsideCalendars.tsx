@@ -2,7 +2,7 @@
 // Precedent: Calendly's Calendar connections page (accounts, which calendar entries are added to, which are checked for conflicts).
 import { AppleOutlined, DownOutlined, GoogleOutlined, WindowsOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Dropdown, Empty, Form, Input, Modal, Radio, Select, Skeleton, Switch, Tag } from 'antd';
+import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Modal, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { fromNow } from '../../lib/format';
@@ -70,12 +70,12 @@ export function OutsideCalendars() {
   const allowed = data.providers.filter((p) => p.allowed);
   const add = allowed.length > 0 && (
     <Dropdown trigger={['click']} menu={{ onClick: ({ key }) => void start(key), items: allowed.map((p) => ({ key: p.provider, icon: ICONS[p.provider], disabled: !p.available, label: p.available ? p.name : `${p.name} (not set up)` })) }}>
-      <Button type="primary">Connect calendar <DownOutlined /></Button>
+      <Button type="link">Connect calendar <DownOutlined /></Button>
     </Dropdown>
   );
   return (
     <Section title="Outside calendars" extra={add || undefined} flush>
-      {!data.connections.length ? <div className="cals-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={allowed.length ? 'No outside calendars' : 'Your agency does not allow outside calendars'} /></div> : (
+      {!data.connections.length ? <p className="l-quiet">{allowed.length ? 'None. A connected Google, Microsoft or Apple calendar shows when you are busy there.' : 'Your agency does not allow outside calendars.'}</p> : (
         <ul className="cals-list">
           {data.connections.map((c) => (
             <li key={c.id} className="cals-item cals-item-wrap">

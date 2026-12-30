@@ -91,7 +91,7 @@ export function AddChargePanel({ memberId, onClose }: { memberId: string; onClos
         ]} /></Form.Item>}
       </Form>
       {p?.duplicates.length ? <Notice of={[{ tone: 'warn', title: 'A charge for this service and day is already on file' }]} /> : null}
-      {p && p.charge !== null && can('rate.view') && <p className="ch-total"><b>Charge</b><b>{formatMoney(p.charge)}</b></p>}
+      {p && p.charge !== null && can('rate.view') && <p className="ch-totals"><b>Charge</b><b>{formatMoney(p.charge)}</b></p>}
       <Ways items={[{ key: 'all', label: 'All fields', run: () => setFull(true) }]} />
     </Drawer>
   );
@@ -160,15 +160,15 @@ export function CorrectClaimPanel({ claimId, onClose }: { claimId: string; onClo
         <Form form={form} layout="vertical" requiredMark={false} initialValues={{ number: claim.authorization_number || known || '', reason: '', member: memberNow }} onFinish={() => void save()}>
           {none && work && <p>The plan’s answer names no part of the claim. Check each one.</p>}
           {show('member') && mayMember && <Form.Item name="member" label="Member ID" extra="Saved on the coverage"><Input autoComplete="off" spellCheck={false} /></Form.Item>}
-          {show('member') && !mayMember && <p className="ch-total"><b>Member ID</b><b>{memberNow || 'Not recorded'}</b></p>}
+          {show('member') && !mayMember && <p className="ch-totals"><b>Member ID</b><b>{memberNow || 'Not recorded'}</b></p>}
           {show('authorization') && <Form.Item name="number" label="Authorization number" extra={from && wholeDates(from)}><Input autoComplete="off" spellCheck={false} /></Form.Item>}
           {claim.status !== 'rejected' && !claim.payer_claim_number && <Form.Item name="payerNumber" label="Plan’s claim number" rules={[{ required: true, whitespace: true, message: 'Plan’s claim number is required.' }]}><Input autoComplete="off" spellCheck={false} maxLength={50} /></Form.Item>}
-          {facts.map(([k, label, value]) => <p key={k} className="ch-total"><b>{label}</b><b>{wholeDates(value || 'Not recorded')}</b></p>)}
+          {facts.map(([k, label, value]) => <p key={k} className="ch-totals"><b>{label}</b><b>{wholeDates(value || 'Not recorded')}</b></p>)}
           {facts.length > 0 && !none && <p>Change it on the new claim before you send it.</p>}
           <Form.Item name="reason" label="Why it is corrected" rules={[{ required: true, whitespace: true, message: 'Why it is corrected is required.' }]}><Input.TextArea placeholder="What you changed" autoSize={{ minRows: 2, maxRows: 4 }} maxLength={500} /></Form.Item>
         </Form>
         {lines.length > 1 && lines.map((l) => <p key={l.id} className="ch-visit"><span>{wholeDates([formatDate(l.service_date), l.minutes ? `${l.minutes} min` : '', `${Number(l.units)} ${Number(l.units) === 1 ? 'unit' : 'units'}`].filter(Boolean).join(', '))}</span><span>{formatMoney(l.charge)}</span></p>)}
-        <p className="ch-total"><b>{lines.length > 1 ? `${lines.length} visits` : wholeDates(formatDate(claim.service_from))}{units ? `, ${units} ${units === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>
+        <p className="ch-totals"><b>{lines.length > 1 ? `${lines.length} visits` : wholeDates(formatDate(claim.service_from))}{units ? `, ${units} ${units === 1 ? 'unit' : 'units'}` : ''}</b><b>{formatMoney(claim.total_charge)}</b></p>
       </>}
     </Drawer>
   );

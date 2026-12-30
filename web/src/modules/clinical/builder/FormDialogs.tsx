@@ -59,7 +59,7 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
     finally { setSaving(false); }
   };
   return (
-    <Modal title={copyFrom ? `Clone ${copyFrom.name}` : importing ? 'Import form' : 'New form'} open={open} onCancel={onClose} okText={copyFrom ? 'Clone' : importing ? 'Import' : 'Create'} confirmLoading={saving} okButtonProps={{ disabled: importing && (!read.definition || read.problems.length > 0) }} onOk={() => form.submit()} destroyOnHidden>
+    <Modal title={copyFrom ? `Clone ${copyFrom.name}` : importing ? 'Import form' : 'New form'} open={open} onCancel={onClose} okText={copyFrom ? 'Clone' : importing ? 'Import' : 'Create'} confirmLoading={saving} okButtonProps={{ disabled: importing && (!read.definition || read.problems.length > 0) }} onOk={() => form.submit()} destroyOnHidden className="clb-new">
       {copyFrom?.locked_content && <Alert type="info" showIcon className="clb-gap-bottom" title="The clone is an agency form, not the published standard tool. Its scores are reported separately." />}
       <Form form={form} layout="vertical" requiredMark="optional" onFinish={(values) => void submit(values)}>
         {importing && (

@@ -1,8 +1,10 @@
 // Settings, Spelling: the check itself, and the person's own words. Precedent: "Personal dictionary" of Google Docs.
-import { App, Button, Card, Form, Input, Switch, Tag } from 'antd';
+import { App, Button, Input, Tag } from 'antd';
 import { useState } from 'react';
 import { usePreference } from '../../lib/preference';
 import { plain } from '../../lib/spelling/words';
+import { Section } from '../../ui/Page';
+import { SwitchRow } from '../calendar/settings/common';
 import { MOST_WORDS, OWN_WORDS, SPELLING_OFF } from '../../shell/Writing';
 
 export function SpellingSettings() {
@@ -12,14 +14,13 @@ export function SpellingSettings() {
     if (!words.includes(w)) setWords([...words, w]); setWord('');
   };
   return (
-    <Card>
-      <Form layout="vertical" className="ss-settings-form" requiredMark={false} onFinish={add}>
-        <Form.Item label="Check spelling as you type" htmlFor="spelling-on"><Switch id="spelling-on" checked={!off} onChange={(on) => setOff(!on)} checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
-        <Form.Item label="Your dictionary" htmlFor="spelling-word">
-          <div className="l-flex l-g8"><Input id="spelling-word" value={word} maxLength={60} placeholder="Add a word" onChange={(e) => setWord(e.target.value)} /><Button htmlType="submit" disabled={!word.trim()}>Add</Button></div>
-        </Form.Item>
-        {words.length > 0 && <div className="wr-own l-flex l-wrap l-g8">{[...words].sort().map((w) => <Tag key={w} closable onClose={(e) => { e.preventDefault(); setWords(words.filter((x) => x !== w)); }}>{w}</Tag>)}</div>}
-      </Form>
-    </Card>
+    <>
+      <Section title="Spelling check"><SwitchRow label="Check spelling as you type" help="A red line stands under a word that may be wrong." checked={!off} onChange={(on) => setOff(!on)} /></Section>
+      <Section title="Your dictionary" count={words.length || undefined}>
+        <p className="l-quiet">Words that are right, such as names and short forms you use.</p>
+        <form className="wr-add l-flex l-g8" onSubmit={(e) => { e.preventDefault(); add(); }}><Input id="spelling-word" aria-label="Add a word" value={word} maxLength={60} placeholder="Add a word" onChange={(e) => setWord(e.target.value)} /><Button htmlType="submit" disabled={!word.trim()}>Add</Button></form>
+        {words.length > 0 && <div className="wr-own l-flex l-wrap l-g8 ss-gap-top">{[...words].sort().map((w) => <Tag key={w} closable onClose={(e) => { e.preventDefault(); setWords(words.filter((x) => x !== w)); }}>{w}</Tag>)}</div>}
+      </Section>
+    </>
   );
 }

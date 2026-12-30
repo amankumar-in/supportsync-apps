@@ -1,12 +1,14 @@
 // The route register: for each payer and kind of transaction, how it travels, who owns it and (for an electronic route) the onboarding proof. A real claim cannot
 // go out without an approved route. Above it stands what each payer and program still needs before billing. No password is asked for anywhere on these pages.
-import { App, Button, Checkbox, Form, Input, Steps, Tabs } from 'antd';
+import { App, Button, Checkbox, Form, Input, Skeleton, Steps } from 'antd';
+import { PartTabs } from '../../platform/Views';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { useSize } from '../../ui/size';
 import { Choose } from '../../ui/Choose';
 import { Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Status, type Tone } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
@@ -34,27 +36,28 @@ const TONE: Record<string, Tone> = { approved: 'good', draft: 'warn', suspended:
 const place = (where: string, contract: string) => (where === 'Routes' ? paths.setupAt('routes') : where === 'Service codes' ? paths.setupAt('codes') : where === 'Billing providers' ? paths.setupAt('providers') : `${paths.setupAt('contracts', contract)}?tab=terms`);
 
 export function SetupRoutes() {
-  const { personName } = useMeta(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const q = useRegister(); const ready = useBilling<Readiness>(['readiness'], '/readiness'); const d = q.data; const payer = params.get('payer'); const tab = params.get('show') === 'ready' ? 'ready' : 'routes';
+  const phone = useSize() === 'phone'; const { personName } = useMeta(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const q = useRegister(); const ready = useBilling<Readiness>(['readiness'], '/readiness'); const d = q.data; const payer = params.get('payer'); const tab = params.get('show') === 'ready' ? 'ready' : 'routes';
   const name = (id: string) => d?.payers.find((p) => p.id === id)?.name ?? ''; const wanted = usePayers().ids(payer); const rows = (d?.routes ?? []).filter((r) => !wanted || wanted.includes(r.payer_id)); const contracts = ready.data?.contracts ?? []; const open = contracts.filter((c) => !c.ready).length;
   const put = (key: string, v: string | null) => setParams((now) => { const next = new URLSearchParams(now); if (v) next.set(key, v); else next.delete(key); return next; }, { replace: true });
   return (
     <SetupPage title="Routes">
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => put('show', k === 'ready' ? k : null)} items={[{ key: 'routes', label: 'Routes' }, { key: 'ready', label: <>Ready to bill{open ? <Count n={open} /> : null}</> }]} />
+      <PartTabs activeKey={tab} onChange={(k) => put('show', k === 'ready' ? k : null)} items={[{ key: 'routes', label: 'Routes' }, { key: 'ready', label: <>Ready to bill{open ? <Count n={open} /> : null}</> }]} />
       {tab === 'ready' ? (ready.error ? <LoadError error={ready.error} onRetry={() => void ready.refetch()} title="Could not load what is missing" /> : (
         <DataTable<Readiness['contracts'][number]> opens={{ to: (c) => paths.setupAt('contracts', c.contract_id) }} rowKey="contract_id" loading={ready.isLoading} dataSource={contracts} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Payer', 'Program', 'Still missing']} locale={{ emptyText: <Nothing title="No active payer contracts" /> }}
           columns={[
             { title: 'Contract', key: 'n', render: (_, c) => <span className="bl-needs"><b>{c.name}</b></span> }, { title: 'Payer', key: 'p', render: (_, c) => c.payer }, { title: 'Program', key: 'g', render: (_, c) => c.program ?? 'All programs' },
             { title: 'Still missing', key: 'm', render: (_, c) => (c.ready ? <Status tone="good">Ready for a test claim</Status> : <ul className="bl-missing">{c.missing.map((m) => <li key={m.item}><Link to={place(m.where, c.contract_id)}>{m.item}</Link><span className="bl-under">{m.why}</span></li>)}</ul>) },
           ]} />
-      )) : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load routes" /> : <>
+      )) : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load routes" /> : <section className="pg-sheet">
         <div className="ss-list-toolbar"><PayerFilter value={payer} className="bl-filter-wide" only={d?.payers.map((p) => p.id)} onChange={(v) => put('payer', v ?? null)} /></div>
-        <DataTable<Route> opens={{ to: (r) => paths.setupAt('routes', r.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'route') }} scroll={{ x: 'max-content' }} cards={['What', 'Submission method', 'Status', 'Owner']} locale={{ emptyText: <Nothing title="No routes" /> }}
+        {!rows.length ? (q.isLoading ? <Skeleton active /> : <Nothing title="No routes" />) : [...new Set(rows.map((r) => r.payer_id))].map((id) => { const own = rows.filter((r) => r.payer_id === id).sort((a, b) => Number(b.status === 'approved') - Number(a.status === 'approved')); const good = own.filter((r) => r.status === 'approved').length; return <Section key={id} title={<span className="bl-payer-name">{name(id)}<small>{good ? `${good} of ${own.length} approved` : 'None approved yet'}</small></span>}>
+        <DataTable<Route> once className="bl-routes" opens={{ to: (r) => paths.setupAt('routes', r.id) }} rowKey="id" dataSource={own} pagination={false} scroll={{ x: 'max-content' }} cards={['Standing', 'Submission method', 'Owner']}
           columns={[
-            { title: 'Payer', key: 'p', render: (_, r) => <b>{name(r.payer_id)}</b> }, { title: 'What', key: 't', render: (_, r) => pick('route_transaction', r.transaction) }, { title: 'Submission method', key: 'w', render: (_, r) => pick('route_type', r.route_type) },
-            { title: 'Status', key: 's', render: (_, r) => <span className="bl-row"><Status tone={r.status === 'draft' ? 'info' : TONE[r.status] ?? 'none'}>{r.status === 'draft' ? pick('route_stage', r.stage) : pick('route_status', r.status)}</Status>{r.status === 'draft' && <span className="bl-under">{r.gaps.length ? `${count(r.gaps.length, 'item')} missing` : 'Ready to approve'}</span>}</span> },
+            { title: 'What is sent', key: 't', render: (_, r) => <b>{pick('route_transaction', r.transaction)}</b> }, { title: 'Submission method', key: 'w', render: (_, r) => pick('route_type', r.route_type) },
+            { title: phone ? 'Standing' : 'Status', key: 's', render: (_, r) => <span className="bl-row"><Status tone={r.status === 'draft' ? 'info' : TONE[r.status] ?? 'none'}>{r.status === 'draft' ? pick('route_stage', r.stage) : pick('route_status', r.status)}</Status>{r.status === 'draft' && <span className="bl-under">{r.gaps.length ? `${count(r.gaps.length, 'item')} missing` : 'Ready to approve'}</span>}</span> },
             { title: 'Owner', key: 'o', render: (_, r) => (r.owner_user_id ? personName(r.owner_user_id) : <None>No one</None>) }, { title: 'Last used', key: 'l', render: (_, r) => (r.last_used_at ? formatDateTime(r.last_used_at) : <None>Never</None>) },
-          ]} />
-      </>}
+          ]} /></Section>; })}
+      </section>}
     </SetupPage>
   );
 }

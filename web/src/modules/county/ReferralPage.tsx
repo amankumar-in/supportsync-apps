@@ -32,8 +32,8 @@ export function ReferralPage() {
   const q = useQuery({ queryKey: ['county', 'referral', id], queryFn: () => act<Detail>('show_county_referral', { id }) }); const d = q.data; const r = d?.record; const live = r?.status === 'active';
   useSeen('county_authorization', r?.id); const safety = useSafety(id, Boolean(d?.dv && r?.member_id && r.status !== 'superseded')).data; const services = useQuery({ queryKey: ['county', 'services'], queryFn: () => act<Queue>('list_county_referrals', { tab: 'verify' }), enabled: r?.status === 'received' }).data?.services ?? [];
   const back = belongsTo(r as RecordRow | undefined, can) ?? { to: '/county-referrals', label: 'County referrals' };
-  if (q.isLoading) return <Page><Head title="County referral" back={back} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
-  if (!d || !r) return <Page><Head title="County referral" back={back} /><Nothing title="This county referral could not be opened." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
+  if (q.isLoading) return <Page cards parts className="is-setup"><Head title="County referral" back={back} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (!d || !r) return <Page cards parts className="is-setup"><Head title="County referral" back={back} /><Nothing title="This county referral could not be opened." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const names = (r._labels ?? {}) as Record<string, string>; const member = names.member_id ?? null; const [tone, word] = STATUS[String(r.status)] ?? ['none', String(r.status)]; const newer = d.versions.find((v) => v.status === 'active' && v.version > Number(r.version));
   const set = async (s: Session, values: Partial<{ units: number; invoice: boolean }>) => { try { await act('set_county_session', { id, event_id: s.event_id, ...values }); } catch (e) { void message.error(e instanceof Error ? e.message : 'This could not be saved.'); } finally { await client.invalidateQueries({ queryKey: ['county'] }); } };
   // Accepting what the rules suggest is one click with the result in words; each line can still be set by hand.
@@ -63,9 +63,9 @@ export function ReferralPage() {
     </Section>
   );
   return (
-    <Page>
+    <Page cards parts className="is-setup">
       <Head title={member ? `County referral for ${member}` : `County referral ${String(r.number)}, no member yet`} tab={`County referral ${String(r.number)}`} back={back} status={<Status tone={tone}>{word}</Status>} actions={<MoreActions items={menu} />}
-        about={<>{Boolean(r.member_id) && <MemberFacts id={String(r.member_id)} />}<span>{d.service_label}</span><span>{String(r.referral_number)}{Number(r.version) > 1 || d.versions.length > 1 ? `, version ${Number(r.version)}` : ''}</span></>} />
+        about={<>{Boolean(r.member_id) && <MemberFacts id={String(r.member_id)} />}<span className="pg-piece">Service <b>{d.service_label}</b></span><span className="pg-piece">Referral number <b>{String(r.referral_number)}</b>{Number(r.version) > 1 || d.versions.length > 1 ? `, version ${Number(r.version)}` : ''}</span></>} />
       <Notice of={[newer && { tone: 'info', title: `Version ${newer.version} is in use`, why: 'This is what the county authorized earlier.', action: <Button onClick={() => navigate(`/county-referrals/${newer.id}`)}>Open version {newer.version}</Button> }]} />
       {s && !open && <Lead icon={s.late ? 'late' : ICON[s.key]} tone={s.late ? 'bad' : ['safety', 'extend', 'close'].includes(s.key) ? 'warn' : 'here'} title={s.title} actions={step}>{[s.detail, s.due && `${s.late ? 'Was due' : 'Due'} ${formatDate(s.due)}.`].filter(Boolean).join(' ')}</Lead>}
       {open ? <Verify key={String(r.updated_at)} d={d} member={member} services={services} /> : (

@@ -10,7 +10,7 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
-import { Facts, Nothing, Section, Status } from '../../ui/Page';
+import { Nothing, Section, Status } from '../../ui/Page';
 
 type Row = Record<string, string | number | null>;
 interface Data {
@@ -32,25 +32,32 @@ export function Reports() {
   const logColumns = [col('Family', 'name'), col('Number', 'number'), col('Address', 'address'), col('Change', 'event'), col('Date', 'on')];
   const month = d ? new Date(`${d.log_month}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
   const record = () => modal.confirm({ title: `Record the ${month} family log as sent?`, content: 'This says that you sent it to the Department.', okText: 'Record as sent', onOk: async () => { try { await act('record_family_log_sent', { month: d!.log_month }); void message.success('Family log recorded as sent'); await q.refetch(); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } } });
-  // Where the month's log stands comes first, with the one thing to do about it.
-  const stands = d && d.log_month.slice(0, 7) < d.today.slice(0, 7) && <div className="l-flex l-mid l-wrap l-g12 ss-gap-bottom">
-    {d.log_sent ? <Status tone="good">{month} log sent {formatDate(d.log_sent)}</Status> : d.today > d.log_due ? <Status tone="bad">{month} log overdue since {formatDate(d.log_due)}</Status> : <Status tone="warn">{month} log due {formatDate(d.log_due)}</Status>}
-    {!d.log_sent && d.may_record && <Button type="primary" onClick={record}>Record as sent</Button>}
-    <span className="l-quiet">State system: Not connected</span>
+  // Where the month's log stands comes first, with the one thing to do about it. The regulation (CCR Title 22, 88061(h)) asks for a log of the homes approved and ended in a month and
+  // says nothing about a month without any, so such a month is not called due or overdue: the line says what staff can do.
+  const changed = d ? d.log.some((r) => String(r.on).startsWith(d.log_month.slice(0, 7))) : false;
+  const stands = d && d.log_month.slice(0, 7) < d.today.slice(0, 7) && <div className="ss-gap-bottom"><div className="l-flex l-mid l-wrap l-g12">
+    {d.log_sent ? <Status tone="good">{month} log sent {formatDate(d.log_sent)}</Status> : !changed ? <span>No changes in {month}.</span> : d.today > d.log_due ? <Status tone="bad">{month} log overdue since {formatDate(d.log_due)}</Status> : <Status tone="warn">{month} log due {formatDate(d.log_due)}</Status>}
+    {!d.log_sent && !changed && save && <Button icon={<DownloadOutlined />} onClick={() => save(`Family log ${month}`, logColumns.map((c) => c.title), [])}>Download log</Button>}
+    {!d.log_sent && d.may_record && (changed ? <Button type="primary" onClick={record}>Record as sent</Button> : <span className="pg-line-do"><Button onClick={record}>Record as sent</Button></span>)}
+  </div>
+    <div className="l-quiet l-small ss-gap-top">{!d.log_sent && !changed ? `Send an empty log only if your licensing office wants one${d.today > d.log_due ? '' : `, by ${formatDate(d.log_due)}`}. ` : ''}Not connected to the state system: you send it yourself.</div>
   </div>;
   const during: Array<[string, number]> = d ? [['Children in placement', d.placements.children], ['Placements started', d.placements.started], ['Placements ended', d.placements.ended], ['Moves to another home', d.placements.moved]] : [];
   const current: Array<[string, number]> = d ? [['Placements', d.placements.now], ['Approved homes', d.capacity.homes], ['Approved capacity', d.capacity.capacity], ['Open beds', d.capacity.open], ['Siblings placed together', d.siblings.yes], ['Siblings placed apart', d.siblings.no]] : [];
-  const figures = (title: string, rows: Array<[string, number]>) => <Section title={title} extra={exported(title, ['Measure', 'Total'], rows)}><Facts items={rows} /></Section>;
+  const figures = (title: string, rows: Array<[string, number]>) => <Section title={title} extra={exported(title, ['Measure', 'Total'], rows)}><div className="l-list cp-figures">{rows.map(([name, n]) => <div key={name} className="l-flex l-between l-g12"><span>{name}</span><b>{n}</b></div>)}</div></Section>;
   return (
     <>
-      <div className="cp-range l-flex l-wrap l-g16 ss-gap-bottom"><label className="cp-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="cp-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></div>
-      {!d ? <Skeleton active /> : <>
+      {d && <>
         <Section title="Family log" extra={exported('Family log', logColumns.map((c) => c.title), values(d.log, logColumns))}>
           {stands}
-          {table(d.log, logColumns, 'No changes to report in this period')}
+          {/* The line above has said it where the month has no changes. */}
+          {(d.log.length > 0 || !stands) && table(d.log, logColumns, 'No homes approved or ended in this period')}
         </Section>
-        {figures('During this period', during)}
         {figures('Today', current)}
+      </>}
+      <div className="cp-range l-flex l-wrap l-g16 ss-gap-bottom"><label className="cp-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="cp-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></div>
+      {!d ? <Skeleton active /> : <>
+        {figures('During this period', during)}
         {block('Caseloads', d.workers as unknown as Row[], [col('Social worker', 'name'), num('Children', 'child_count', (r) => <>{r.child_count} {Number(r.child_count) >= d.limit && <Status tone="warn">At the limit of {d.limit}</Status>}</>), num('Homes', 'homes')])}
         {block('Placement requests', d.requests as unknown as Row[], [{ title: 'Urgency', read: (r) => option('foster_urgency', r.urgency)?.label ?? r.urgency! }, num('Received', 'received'), num('Placed', 'placed'), num('Not placed', 'not_placed'), num('Average days to placement', 'days')])}
         {block('Reasons placements ended', d.ends as unknown as Row[], [{ title: 'Reason', read: (r) => option('foster_end_reason', r.reason)?.label ?? r.reason! }, num('Placements', 'n')])}

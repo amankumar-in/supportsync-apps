@@ -128,7 +128,12 @@ export async function runFosterDay(agencyId: string): Promise<number> {
     const next = addDays(h.last, s.home_visit_days); if (next <= addDays(today, 7)) await give(`foster_home:${h.id}:visit:${next}`, `Visit home ${h.number}`, h.worker_id, next);
   }
   // The monthly log of families is due by the 10th.
-  const last = monthOf(addDays(`${today.slice(0, 7)}-01`, -1)); if (Number(today.slice(8)) <= 20 && !(await logTask(agencyId, last.from))) await give(`foster_log:${last.from}:send`, `Send the family log for ${last.from.slice(5, 7)}/${last.from.slice(0, 4)} to the Department`, boss, `${today.slice(0, 7)}-${LAW.monthly_log_day}`);
+  const last = monthOf(addDays(`${today.slice(0, 7)}-01`, -1)); if (Number(today.slice(8)) <= 20 && !(await logTask(agencyId, last.from))) {
+    // The regulation says nothing about a month without changes, so the task of such a month says so in what there is to do.
+    const changed = (await query(`select 1 from o_foster_home h, jsonb_array_elements(coalesce(h.status_log, '[]'::jsonb)) e where h.agency_id = $1 and h.deleted_at is null and e->>'on' between $2 and $3 and e->>'to' = any($4) limit 1`, [agencyId, last.from, last.to, ['approved', 'inactive', 'rescinded', 'surrendered']])).length > 0;
+    const by = `${today.slice(0, 7)}-${LAW.monthly_log_day}`;
+    await give(`foster_log:${last.from}:send`, `Send the family log for ${last.from.slice(5, 7)}/${last.from.slice(0, 4)} to the Department`, boss, by, changed ? {} : { lines: [['No changes', `No homes were approved or ended. If your licensing office wants an empty log, send it by ${by.slice(5, 7)}/${by.slice(8)}/${by.slice(0, 4)}.`]] });
+  }
   await query(`insert into foster_run (agency_id, ran_on) values ($1, $2::date) on conflict (agency_id) do update set ran_on = excluded.ran_on`, [agencyId, today]);
   return made;
 }

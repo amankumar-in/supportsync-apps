@@ -11,8 +11,8 @@ import { FormError, paths, placeError, required } from './shared';
 import { createRecord, patchRecord, pendingOf, periodOf } from './setupData';
 import type { RecordRow } from '../../lib/types';
 
-export function SetupPage({ title, status, about, actions, tab, back, children }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; tab?: string; back?: { to: string; label: string }; children: ReactNode }) {
-  return <Page className="ss-list bl-setup"><Head title={title} status={status} about={about} tab={tab} back={back ?? { to: paths.setup, label: 'Billing setup' }} actions={actions} />{children}</Page>;
+export function SetupPage({ title, status, about, actions, save, tab, back, children }: { save?: ReactNode; title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; tab?: string; back?: { to: string; label: string }; children: ReactNode }) {
+  return <Page cards parts className="bl-setup is-setup"><Head title={title} status={status} about={about} tab={tab} back={back ?? { to: paths.setup, label: 'Billing setup' }} actions={actions} save={save} />{children}</Page>;
 }
 
 /** A panel that creates or changes something. It stays open with the words in it when the server refuses, and asks before typed words are lost. */
@@ -55,7 +55,7 @@ export function EditableFacts({ title, items, status, onEdit, editLabel = 'Edit'
 }
 
 /** From and to of a dated row, in words. */
-export const datesOf = (row: object): string => { const r = row as { effective_from?: unknown; effective_to?: unknown }; const from = formatDate(r.effective_from as string | null); const to = formatDate(r.effective_to as string | null); return from && to ? `${from} to ${to}` : from ? `From ${from}` : to ? `Until ${to}` : 'Always'; };
+export const datesOf = (row: object): string => { const r = row as { effective_from?: unknown; effective_to?: unknown }; const whole = (d: unknown) => formatDate(d as string | null)?.replace(/ /g, '\u00a0'); const from = whole(r.effective_from); const to = whole(r.effective_to); return from && to ? `${from} to ${to}` : from ? `From ${from}` : to ? `Until ${to}` : 'Always'; };
 /** Says only what is not in effect today. */
 export const PeriodStatus = ({ of }: { of: object }) => { const p = periodOf(of as { effective_from?: string | null; effective_to?: string | null }); return p === 'current' ? null : <Status tone={p === 'future' ? 'info' : 'none'}>{p === 'future' ? 'Starts later' : 'Ended'}</Status>; };
 export const None = ({ children = 'None' }: { children?: ReactNode }) => <span className="ss-quiet">{children}</span>;

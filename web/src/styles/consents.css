@@ -3,7 +3,8 @@
 .cn-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
 .cn-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); margin-bottom: var(--ss-16); }
 .cn-question { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: var(--ss-8); padding: var(--ss-12); margin-bottom: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); } /* own: a question and its cross */
-.cn-paper { max-width: var(--ss-w-760); font-size: var(--ss-text-section); line-height: 1.6; }
+.cn-paper > :not(.cn-paper-question), .cn-paper-question > * { max-width: var(--ss-w-760); }
+.cn-paper { font-size: var(--ss-text-section); line-height: 1.6; }
 .cn-paper-question { border-top: 1px solid var(--ant-color-border-secondary); padding-top: var(--ss-12); margin-top: var(--ss-12); }
 .cn-paper ul { margin: 0 0 var(--ss-8); padding-inline-start: var(--ss-24); }
 .cn-pair { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
@@ -28,7 +29,6 @@
 .cn-problems { margin: 0 0 var(--ss-4); padding-inline-start: var(--ss-20); }
 
 /* Who is asked for what: one line for each program, plan or county. */
-.cn-narrow { max-width: 40rem; }
 .cn-rules > div { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(0, 1.6fr) auto; gap: 0 var(--ss-16); align-items: end; } /* own: the four fields of one rule in one line */
 .cn-rules > div > .ant-btn { margin-bottom: var(--ss-24); justify-self: start; }
 @media (max-width: 900px) { .cn-rules > div { grid-template-columns: var(--ss-cols-one); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .cn-rules > div > .ant-btn { margin-bottom: var(--ss-8); } }

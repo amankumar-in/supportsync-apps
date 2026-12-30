@@ -20,7 +20,7 @@ export function StaffPageFrame({ title, about, actions, children, tag }: { title
 export type PeopleView = 'directory' | 'files' | 'onboarding' | 'productivity';
 export const PEOPLE_VIEWS: Array<ViewDef<PeopleView>> = [{ key: 'directory', label: 'Directory' }, { key: 'files', label: 'Staff files' }, { key: 'onboarding', label: 'Onboarding', may: ['workforce.manage', 'workforce.hr'] }, { key: 'productivity', label: 'Productivity' }];
 export const peopleView = (view: PeopleView, query = '') => viewPath('/workforce/staff', 'directory', view, query);
-export function PeopleFrame({ actions, bare, children }: { actions?: ReactNode; bare?: boolean; children: ReactNode }) { return <PartsFrame className="wf-page" title="Staff" views={PEOPLE_VIEWS} bare={bare} actions={actions}>{children}</PartsFrame>; }
+export function PeopleFrame({ actions, bare, children }: { actions?: ReactNode; bare?: boolean; children: ReactNode }) { return <PartsFrame className="wf-page" title="Staff" named views={PEOPLE_VIEWS} bare={bare} actions={actions}>{children}</PartsFrame>; }
 
 export const useWorkforce = <T,>(path: string, enabled = true) => useQuery({ queryKey: ['workforce', path], queryFn: () => api<T>(`/api/workforce/${path}`), enabled });
 export function useWorkforceRefresh() {

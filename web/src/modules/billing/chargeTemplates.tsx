@@ -32,7 +32,7 @@ export function SetupChargeTemplates() {
   return (
     <SetupPage title="Charge templates" actions={<Button type="primary" onClick={() => setEditing('new')}>Add template</Button>}>
       {error ? <LoadError error={error} onRetry={() => void refetch()} title="Could not load charge templates" /> : <>
-        {all.length > 5 && <div className="ss-list-toolbar"><Input allowClear className="bl-search" placeholder="Name, code or program" aria-label="Find a template" value={find} onChange={(e) => setFind(e.target.value)} /></div>}
+        {all.length > 5 && <div className="ss-list-toolbar"><Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Name, code or program" aria-label="Find a template" value={find} onChange={(e) => setFind(e.target.value)} /></div>}
         <DataTable<ChargeTemplate> rowKey="id" loading={isLoading} dataSource={shown} opens={{ run: (t) => setEditing(t) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Program', 'Used by']} locale={{ emptyText: wanted ? <Nothing title="No templates match" /> : <Nothing title="No charge templates">A template adds services that are often charged together.</Nothing> }} columns={[
           { title: 'Template', key: 'n', render: (_, t) => <span className="bl-row"><b>{t.name}</b>{!t.active && <Status tone="none">Off</Status>}</span> }, { title: 'Services', key: 's', render: (_, t) => <span className="bl-needs bl-code">{t.lines.map(lineWords).join(', ')}</span> }, { title: 'Program', key: 'p', render: (_, t) => t.program ?? <None>Any</None> }, { title: 'Used by', key: 'u', render: (_, t) => (t.shared ? 'All staff' : 'Only you') },
         ]} />

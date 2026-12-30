@@ -17,8 +17,11 @@ export function ResponsePrintPage() {
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (q.error || !q.data) return <Page><LoadError page error={q.error} onRetry={() => void q.refetch()} /></Page>;
   const p = q.data;
+  // What the head of the paper says already is not said again as an answer.
+  const inHead = (row: { label: string; value?: string | null }) => p.header.some((h) => h.value && row.value === h.value && (h.label === row.label || /date/i.test(row.label)));
+  const numbered = p.pages.some((page) => page.sections.some((s) => s.rows.some((row) => row.number)));
   return (
-    <PrintPage title={p.title} sub={p.version ? `v${p.version}` : undefined} back={`/forms/responses/${id}`} watermark={p.watermark}>
+    <PrintPage title={p.title} sub={p.version ? `Version ${p.version}` : undefined} back={`/forms/responses/${id}`} watermark={p.watermark}>
       <dl className="cl-print-header">{p.header.map((h) => <div key={h.label}><dt>{h.label}</dt><dd>{h.value ? words(h.value) : 'Not recorded'}</dd></div>)}</dl>
       {p.stop && <p className="cl-print-stop"><strong>Stopped early:</strong> {p.stop}</p>}
       {p.instructions && <p>{p.instructions}</p>}
@@ -31,9 +34,9 @@ export function ResponsePrintPage() {
               {s.description && <p className="l-faint">{s.description}</p>}
               <table className="cl-print-table">
                 <tbody>
-                  {s.rows.map((row) => (row.kind === 'heading' || row.kind === 'instructions'
-                    ? <tr key={row.key}><td colSpan={3} className="cl-print-subhead">{row.label}</td></tr>
-                    : <tr key={row.key}><td className="cl-print-num">{row.number}</td><td className="cl-print-q">{row.label}{row.note && <div className="l-faint">{row.note}</div>}</td><td className="cl-print-a">{row.value ? words(row.value) : 'Not answered'}</td></tr>))}
+                  {s.rows.filter((row) => !inHead(row)).map((row) => (row.kind === 'heading' || row.kind === 'instructions'
+                    ? <tr key={row.key}><td colSpan={numbered ? 3 : 2} className="cl-print-subhead">{row.label}</td></tr>
+                    : <tr key={row.key}>{numbered && <td className="cl-print-num">{row.number}</td>}<td className="cl-print-q">{row.label}{row.note && <div className="l-faint">{row.note}</div>}</td><td className={!row.value || row.value.startsWith('Not asked') ? 'cl-print-a is-none' : 'cl-print-a'}>{row.value ? words(row.value) : 'Not answered'}</td></tr>))}
                 </tbody>
               </table>
             </div>

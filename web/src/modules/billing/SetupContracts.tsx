@@ -1,6 +1,7 @@
 // Payer contracts: the list, and one contract on a page of its own with its rates, its terms and the payer's rules.
 // Precedent: the fee schedule and contract pages of the leading practice billing products, where terms and rates stand together with their dates.
-import { Button, Skeleton, Tabs } from 'antd';
+import { Button, Skeleton } from 'antd';
+import { PartTabs } from '../../platform/Views';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { isMissing } from '../../lib/api';
@@ -9,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { RecordForm } from '../../platform/RecordForm';
+import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { count, label, LoadError, paths, usePickLabel } from './shared';
@@ -36,9 +38,9 @@ export function ContractPage({ id }: { id: string }) {
   const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
   return (
     <SetupPage title={c.name} tab="Payer contract" back={back} status={<><Confirmed c={c} /><Standing c={c} /></>} about={`${label(c, 'payer_id', 'No payer')}, ${label(c, 'program_id', 'all programs')}. ${datesOf(c)}.`}>
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} />
+      <PartTabs activeKey={tab} onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} />
       {can('billing_change.view') && tab !== 'documents' && <Waiting contract={c.id} />}
-      {tab === 'rates' ? <SetupRates contract={c} /> : tab === 'rules' ? <PayerRules payerId={c.payer_id} payerName={label(c, 'payer_id')} contractId={c.id} /> : tab === 'documents' ? <RecordFiles object="payer_contract" id={c.id} label={c.name} emptyText="No documents" /> : <SetupContractTerms contract={c} canEdit={can('payer_contract.edit')} />}
+      {tab === 'rates' ? <SetupRates contract={c} /> : tab === 'rules' ? <PayerRules payerId={c.payer_id} payerName={label(c, 'payer_id')} contractId={c.id} /> : tab === 'documents' ? <section className="pg-sheet" aria-label="Documents"><RecordFiles object="payer_contract" id={c.id} label={c.name} emptyText="No documents" about="Keep the signed contract, its rate sheets and amendments here." /></section> : <SetupContractTerms contract={c} canEdit={can('payer_contract.edit')} />}
     </SetupPage>
   );
 }
@@ -47,7 +49,7 @@ export function SetupContracts() {
   const { can } = useMeta(); const pick = usePickLabel(); const navigate = useNavigate(); const [adding, setAdding] = useState(false); const canAdd = can('payer_contract.create');
   const query = useRecords('payer_contract', { pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] }); const rows = (query.data?.records ?? []) as Contract[];
   return (
-    <SetupPage title="Payer contracts and rates" actions={canAdd && <Button type="primary" onClick={() => setAdding(true)}>Add contract</Button>}>
+    <SetupPage title="Payer contracts and rates" actions={canAdd && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add contract</Button>}>
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load payer contracts" /> : (
         <DataTable<Contract> opens={{ to: (c) => paths.setupAt('contracts', c.id) }} rowKey="id" loading={query.isLoading} dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Payer', 'Program', 'In effect', 'Terms']}
           locale={{ emptyText: <Nothing title="No payer contracts">{canAdd ? 'Charges need a contract with rates before they can be claimed.' : undefined}</Nothing> }}

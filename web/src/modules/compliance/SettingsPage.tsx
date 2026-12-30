@@ -1,7 +1,7 @@
 // Compliance settings: who runs it, the periods the agency works to, and fees. A legal limit can be shortened here and
 // never lengthened; a working value nobody has confirmed says so.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Switch, Tabs, Typography, type FormInstance } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Switch, type FormInstance } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
@@ -9,8 +9,9 @@ import { FieldInput, UserInput } from '../../platform/FieldInput';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { ObjectListPage } from '../../platform/ObjectListPage';
+import { PartTabs } from '../../platform/Views';
 import { Icon } from '../../ui/Icon';
-import { Head, Page } from '../../ui/Page';
+import { Head, Notice, Page, Section } from '../../ui/Page';
 import { need } from '../programs/FormPanel';
 import { IncidentTypes } from './IncidentTypes';
 import '../../styles/compliance.css';
@@ -26,13 +27,19 @@ const NUMBERS: Array<{ title: string; rows: Array<[key: string, label: string, u
 ];
 
 const TABS = [{ key: 'settings', label: 'Settings' }, { key: 'incidents', label: 'Incident types' }, { key: 'plans', label: 'Health plan requirements' }];
-export function SettingsPage() {
-  const [params, setParams] = useSearchParams(); const tab = TABS.find((t) => t.key === params.get('tab'))?.key ?? 'settings'; const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const { can } = useMeta();
+/** Fills the list of health plan requirements with what the plans publish. */
+export function PublishedTerms() {
+  const { message } = App.useApp(); const client = useQueryClient(); const { can } = useMeta(); const [busy, setBusy] = useState(false); if (!can('compliance.manage')) return null;
   const published = async () => { setBusy(true); try { const r = await api<{ added: number }>('/api/compliance/plan-requirements/published', { json: {} }); await client.invalidateQueries({ queryKey: ['records'] }); void message.success(r.added ? `${r.added} added. Enter the contract reference to confirm them.` : 'Nothing to add. Published terms are on file, or none are known for your health plans.'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Could not add them. Try again.'); } finally { setBusy(false); } };
+  return <Button type="primary" loading={busy} onClick={() => void published()}>Add published terms</Button>;
+}
+
+export function SettingsPage() {
+  const [params, setParams] = useSearchParams(); const tab = TABS.find((t) => t.key === params.get('tab'))?.key ?? 'settings'; const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const { can } = useMeta();
   return (
-    <Page>
-      <Head title="Compliance settings" tab="Compliance settings" actions={!can('compliance.manage') ? undefined : tab === 'settings' ? <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button> : tab === 'plans' ? <Button loading={busy} onClick={() => void published()}>Add published terms</Button> : undefined} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'settings' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={TABS.map((t) => ({ ...t, children: t.key === 'incidents' ? <IncidentTypes /> : t.key === 'plans' ? <ObjectListPage object="plan_requirement" embedded /> : <General form={form} setBusy={setBusy} /> }))} />
+    <Page cards parts className="is-setup">
+      <Head title="Compliance settings" tab="Compliance settings" save={can('compliance.manage') && tab === 'settings' && <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>} />
+      <PartTabs activeKey={tab} onChange={(key) => setParams(key === 'settings' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={TABS.map((t) => ({ ...t, children: t.key === 'incidents' ? <IncidentTypes /> : t.key === 'plans' ? <section className="pg-sheet"><ObjectListPage object="plan_requirement" embedded empty={{ sign: 'shield', says: 'What each health plan asks for in incidents, grievances and quality. Add the published terms, or write your own.' }} /></section> : <General form={form} setBusy={setBusy} /> }))} />
     </Page>
   );
 }
@@ -49,43 +56,38 @@ function General({ form, setBusy }: { form: FormInstance; setBusy: (v: boolean) 
     catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not save. Please try again.'); } finally { setBusy(false); }
   };
   return (
-      <Form form={form} layout="vertical" initialValues={d.settings} disabled={!d.can_edit} onFinish={(v) => void save(v as Record<string, unknown>)} className="cp-settings">
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-        <Typography.Title level={5} aria-level={2}>People</Typography.Title>
-        <div className="cp-two"><Form.Item name="privacy_officer_id" label="Privacy officer"><UserInput /></Form.Item><Form.Item name="backup_officer_id" label="Backup" extra="Handles items about the privacy officer."><UserInput /></Form.Item></div>
-        <Typography.Title level={5} aria-level={2}>Incident contacts</Typography.Title>
+      <Form form={form} layout="vertical" initialValues={d.settings} disabled={!d.can_edit} onFinish={(v) => void save(v as Record<string, unknown>)} className="pg-asks">
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        <Section title="People"><Form.Item name="privacy_officer_id" label="Privacy officer"><UserInput /></Form.Item><Form.Item name="backup_officer_id" label="Backup" extra="Handles items about the privacy officer."><UserInput /></Form.Item></Section>
+        <Section title="Incident contacts">
         <Form.List name="incident_contacts">{(rows, { add, remove }) => (<>
           {rows.map((row) => <div key={row.key} className="cp-contact-row">
             <Form.Item name={[row.name, 'role']} label="Role" rules={need('Role')}><Input maxLength={80} placeholder="Security contact" /></Form.Item><Form.Item name={[row.name, 'name']} label="Name" rules={need('Name')}><Input maxLength={120} /></Form.Item>
             <Form.Item name={[row.name, 'phone']} label="Phone" rules={need('Phone')}><FieldInput field={{ key: 'phone', label: 'Phone', type: 'phone' }} /></Form.Item><Form.Item name={[row.name, 'email']} label="Email" rules={[{ type: 'email', message: 'Enter a valid email.' }]}><Input maxLength={200} /></Form.Item>
             <Button onClick={() => remove(row.name)} aria-label="Remove contact" icon={<Icon name="close" />} />
           </div>)}
-          <Button className="ss-gap-bottom" icon={<Icon name="plus" />} onClick={() => add({})}>Add contact</Button>
-        </>)}</Form.List>
-        <Form.Item name="confirmed" noStyle><Checkbox.Group className="cp-hidden" /></Form.Item>
-        <Typography.Title level={5} aria-level={2}>Substance use treatment records</Typography.Title>
+          <Button type="link" className="st-link" onClick={() => add({})}>Add contact</Button>
+        </>)}</Form.List></Section>
+        <Section title="Substance use treatment records"><Form.Item name="confirmed" noStyle><Checkbox.Group className="cp-hidden" /></Form.Item>
         <Form.Item name="part2_mode" label="Part 2 mode" valuePropName="checked" extra={<>For agencies with a treatment program under 42 CFR Part 2. Turns on the Substance use treatment (Part 2) tag. Notifications never name such treatment, and texts and emails to members say only that there is a new notification. To send texts, set the <Link to="/setup/messaging">name used in discreet notifications</Link>.
           <div>Service organization clause with SupportSync: {d.part2_clause.reference ? `${d.part2_clause.reference}, signed ${formatDate(d.part2_clause.signed_on)}` : `not on file${d.part2_clause.needed ? '. Ask SupportSync to record it before you turn the mode on' : ''}`}</div></>}><Switch disabled={!d.can_edit || (d.part2_clause.needed && !d.part2_clause.reference && d.settings.part2_mode !== true)} /></Form.Item>
         <Form.Item name="part2_notice" label="Notice sent with Part 2 records" extra="Paste the wording from your attorney. If this is empty, the short statement of 42 CFR 2.32 is sent."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>
-        <Form.Item name="part2_notice_by" label="Wording supplied by"><Input maxLength={200} /></Form.Item>
+        <Form.Item name="part2_notice_by" label="Wording supplied by"><Input maxLength={200} /></Form.Item></Section>
         {NUMBERS.map((g) => (
-          <section key={g.title}>
-            <Typography.Title level={5} aria-level={2}>{g.title}</Typography.Title>
-            <div className="cp-two">
+          <Section key={g.title} title={g.title}>
               {g.rows.map(([key, label, unit, source]) => (
-                <Form.Item key={key} name={key} label={label} extra={<>{source}{d.confirmable.includes(key) && <div><Checkbox checked={confirmed.includes(key)} onChange={(e) => form.setFieldValue('confirmed', e.target.checked ? [...confirmed, key] : confirmed.filter((k) => k !== key))}>{confirmed.includes(key) ? 'Confirmed' : 'Not confirmed'}</Checkbox></div>}</>}>
+                <Form.Item key={key} name={key} label={label} extra={<>{source}{d.confirmable.includes(key) && <div><Checkbox checked={confirmed.includes(key)} onChange={(e) => form.setFieldValue('confirmed', e.target.checked ? [...confirmed, key] : confirmed.filter((k) => k !== key))}>We checked this number against the contract or law</Checkbox></div>}</>}>
                   <InputNumber min={1} max={key === 'signal_rows' ? 100_000 : 1000} suffix={unit} className="ss-full" />
                 </Form.Item>
               ))}
-            </div>
             {g.title === 'Grievances and appeals' && <Form.Item name="plan_escalation_text" label="How to reach the health plan" extra="Added to grievance letters."><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>}
             {g.title === 'Records requests' && <>
               <Form.Item name="accounting_leaves_out_tpo" label="List only the disclosures that the law requires" extra="Leaves out treatment, payment and health care operations, what went to the member, and what the member authorized (45 CFR 164.528(a)(1))." valuePropName="checked"><Switch /></Form.Item>
-              <div className="cp-two"><Form.Item name="fee_per_page" label="Copy fee per page"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item><Form.Item name="fee_cap" label="Highest fee per request"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item></div>
+              <Form.Item name="fee_per_page" label="Copy fee per page"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item><Form.Item name="fee_cap" label="Highest fee per request"><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item>
               <Form.Item name="fee_source" label="Fee source" extra="The law or policy that allows the fee."><Input maxLength={300} /></Form.Item>
               <Form.Item name="info_blocking_applies" label="Information-blocking rules apply to the agency" extra="Then a reviewer can name the exception when a record is withheld (45 CFR part 171)." valuePropName="checked"><Switch /></Form.Item>
             </>}
-          </section>
+          </Section>
         ))}
       </Form>
   );

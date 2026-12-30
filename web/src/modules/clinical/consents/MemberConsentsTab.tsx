@@ -145,7 +145,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
     <li key={l.key}>
       <button type="button" disabled={!l.open} onClick={l.open}>
         <span className={`dm-mark is-${l.tone}`} aria-hidden>{l.tone === 'good' ? <Icon name="check" size={12} /> : l.tone === 'warn' ? '!' : <Icon name="lock" size={12} />}</span>
-        <span className="dm-words"><b>{l.name}</b><small className={l.tone === 'warn' ? 'is-warn' : undefined}>{l.words}</small></span>
+        <span className="dm-said"><b>{l.name}</b><small className={l.tone === 'warn' ? 'is-warn' : undefined}>{l.words}</small></span>
         {l.open && <Icon name="right" size={16} />}
       </button>
     </li>
@@ -158,7 +158,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
     return (
       <li key={s.id}>
         <Sheet />
-        <span className="dm-words"><b><Link to={`/documents/signing/${s.id}`}>{kind ? short({ type: kind }) : fileName(s.title)}</Link></b><small>{need.by && <strong className={due.look ? 'dm-due is-now' : due.words === 'Tomorrow' ? 'dm-due is-now' : 'dm-due'}>{due.look === 'is-late' ? due.words : `Due ${due.words === 'Today' || due.words === 'Tomorrow' ? due.words.toLowerCase() : due.words}`}</strong>}{need.by && rest ? ' · ' : ''}{rest}{why && <strong className="mpp-warn"> {why}</strong>}</small></span>
+        <span className="dm-said"><b><Link to={`/documents/signing/${s.id}`}>{kind ? short({ type: kind }) : fileName(s.title)}</Link></b><small>{need.by && <strong className={due.look ? 'dm-due is-now' : due.words === 'Tomorrow' ? 'dm-due is-now' : 'dm-due'}>{due.look === 'is-late' ? due.words : `Due ${due.words === 'Today' || due.words === 'Tomorrow' ? due.words.toLowerCase() : due.words}`}</strong>}{need.by && rest ? ' · ' : ''}{rest}{why && <strong className="mpp-warn"> {why}</strong>}</small></span>
         {manage && (wants && s.w ? <Button data-saves onClick={() => setPaper(s.w)}>{phone ? 'Record' : 'Record paper signature'}</Button> : <Button data-saves type={s.id === first ? 'primary' : 'default'} loading={busy === s.id} onClick={() => here(s.id)}>{phone ? 'Sign' : 'Sign on this device'}</Button>)}
         {manage && <MoreActions label={`More for ${s.title}`} items={[
           ...(wants ? [{ key: 'screen', label: 'Sign on this device', onClick: () => here(s.id) }] : [{ key: 'remind', label: 'Send reminder', onClick: () => void run(s.id, () => api(`/api/esign/requests/${s.id}/remind`, { json: {} }), 'Reminder sent') }, ...(s.w ? [{ key: 'paper', label: 'Record paper signature', onClick: () => setPaper(s.w) }] : [])]),
@@ -175,7 +175,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
     return (
       <li key={i.type}>
         <Sheet />
-        <span className="dm-words"><b>{name}</b><small>{words}</small></span>
+        <span className="dm-said"><b>{name}</b><small>{words}</small></span>
         {ask && <Button data-saves onClick={() => ask(i.type)}>{sendsIt(i.type) ? (phone ? 'Send' : 'Send link') : 'Record'}</Button>}
         {canCreate && <MoreActions label={`More for ${name}`} items={[{ key: 'paper', label: 'Record a signed paper', onClick: () => setWizard({ type: i.type }) }]} />}
       </li>
@@ -183,7 +183,7 @@ function Papers({ panel, upload, called }: { panel: ConsentPanel; upload: () => 
   };
 
   return (
-    <div className="dm">
+    <div className="dm-record">
       <PlaceActions>
         {can('document.create') && <Button icon={<Icon name={phone ? 'plus' : 'upload'} />} onClick={upload}>Upload</Button>}
         <MoreActions label="More actions for documents" items={[

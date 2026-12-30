@@ -60,7 +60,6 @@
 .rd-answer { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); align-items: center; border-bottom: 1px solid var(--ss-line); margin-bottom: var(--ss-12); }
 .rd-answer > * { flex: 1 1 0; min-width: 0; }
 .rd-answer > :last-child { flex: none; }
-.rd-settings { max-width: 40rem; }
 @media (max-width: 900px) {
   .rd-find { grid-template-columns: var(--ss-cols-one); } .rd-map-side { position: static; }
   .rd-answer > * { flex-basis: 100%; }

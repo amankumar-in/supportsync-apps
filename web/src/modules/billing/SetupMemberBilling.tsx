@@ -12,7 +12,7 @@ import { SlidingScales } from './SlidingFee';
 
 export function SetupMemberBilling() {
   const query = useBilling<SettingsView>(['member-billing-settings'], '/member-billing/settings');
-  return <SetupPage title="Member billing"><Loaded query={query} rows={8} title="Could not load member billing setup">{(data) => <SettingsForm data={data} readOnly={!data.can_edit} />}</Loaded></SetupPage>;
+  return query.data ? <SettingsForm data={query.data} readOnly={!query.data.can_edit} /> : <SetupPage title="Member billing"><Loaded query={query} rows={8} title="Could not load member billing setup">{() => null}</Loaded></SetupPage>;
 }
 function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolean }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const { refresh: refreshMeta } = useMeta(); const [form] = Form.useForm<MemberBillingSettings>(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -24,11 +24,12 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
   const flip = (name: keyof MemberBillingSettings, words: string, off = !on, extra?: string) => <div className="bl-switch"><Form.Item name={name} valuePropName="checked" noStyle><Switch id={`mb-${name}`} disabled={disabled || off} /></Form.Item><label htmlFor={`mb-${name}`}>{words}{extra && <span className="bl-under">{extra}</span>}</label></div>;
   const amount = (name: keyof MemberBillingSettings, label: string, min = 0) => <Form.Item name={name} label={label} rules={[{ required: true, message: `${label} is required.` }]}><InputNumber className="ss-full" prefix="$" min={min} precision={2} /></Form.Item>;
   return (
-    <div className="bl-setup-form">
+    <SetupPage title="Member billing" save={!disabled && <Button type="primary" loading={busy} onClick={() => void save()}>Save</Button>}>
       {readOnly && <p className="bl-dialog-about">{data.settings.on ? 'An administrator changes these settings.' : 'Member billing is off. An administrator turns it on here.'}</p>}
+      <FormError>{error}</FormError>
       <Form form={form} layout="vertical" disabled={disabled} initialValues={data.settings}>
         <Section title="Bill members">
-          {flip('on', 'Member billing', false, 'Members are never billed for covered Medi-Cal services, regardless of these settings.')}
+          {flip('on', 'Member billing', false, 'Members are never billed for covered Medi\u2011Cal services, regardless of these settings.')}
           {on && <Form.Item name="classes" label="What may be billed" rules={[{ required: true, type: 'array', min: 1, message: 'Choose at least one.' }]}><Checkbox.Group className="bl-check-col" options={data.classes.map((c) => ({ value: c, label: CLASS_LABEL[c] ?? c }))} /></Form.Item>}
         </Section>
         {on && <>
@@ -46,8 +47,7 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
           </Section>
         </>}
       </Form>
-      <FormError>{error}</FormError>{!disabled && <Button type="primary" className="ss-gap-top" loading={busy} onClick={() => void save()}>Save</Button>}
       {data.settings.on && data.settings.classes.includes('sliding_fee') && <SlidingScales readOnly={readOnly} />}
-    </div>
+    </SetupPage>
   );
 }

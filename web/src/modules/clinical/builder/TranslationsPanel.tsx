@@ -27,7 +27,7 @@ export function TranslationsPanel({ detail, def, mutate, disabled, mayReview, sa
   const add = (l: Lang) => { mutate((draft) => { draft.languages = [...draft.languages, l]; }); setPicked(l); };
   const free = languages.filter((l) => !def.languages.includes(l.code)).map((l) => ({ value: l.code, label: `${l.name} · ${l.own}` }));
   const adder = !disabled && <Select aria-label="Add a language" placeholder="Add a language" className="clb-lang-add" showSearch={{ optionFilterProp: 'label' }} value={null} options={free} onChange={(l: Lang | null) => { if (l) add(l); }} />;
-  if (!lang) return <Section title="Translations"><Nothing title="English only" action={adder || undefined} /></Section>;
+  if (!lang) return <Nothing title="English only" action={adder || undefined}>Add a language to translate these questions.</Nothing>;
 
   const missing = missingTranslations(def, lang).length; const name = languageName(lang);
   const review = detail.reviews?.[lang];

@@ -388,8 +388,8 @@ function ResponseScreen({ initial, pen, after, setAfter }: { initial: ResponseVi
       <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
       {crisisButton}
       {correcting && <b>Correcting answers</b>}
-      {drafting && needed.length > 0 && (early ? <button type="button" className="rs-next" onClick={nextMissing}>{needed.length} missing</button> : <b>{missing === needed.length ? `${count(needed.length, 'required answer')} missing` : `${answers_(needed.length)} to correct or add`}</b>)}
-      <span className="rs-count">{done} of {total}{narrow ? <span className="ss-sr-only"> answered</span> : ' answered'}</span>
+      <span className="rs-what">{drafting && needed.length > 0 && (early ? <button type="button" className="rs-next" onClick={nextMissing}>{count(needed.length, 'answer')} missing</button> : <b>{missing === needed.length ? `${count(needed.length, 'required answer')} missing` : `${answers_(needed.length)} to correct or add`}</b>)}
+      <span className="rs-count">{done} of {total} answered</span></span>
       <span className="rs-bar-end">
         {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small" type="text" icon={<Icon name="list" />}>Sections</Button></Dropdown>}
         {drafting && saveWords}

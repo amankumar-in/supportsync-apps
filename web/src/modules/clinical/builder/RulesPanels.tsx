@@ -1,13 +1,14 @@
+import { useState } from 'react';
 // Scoring, alerts, stop rules, skip rules, checks across answers, and the overview of every rule in plain sentences.
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Section as Part, Status } from '../../../ui/Page';
 import { Button, Checkbox, Dropdown, Input, InputNumber, Select } from 'antd';
 import type { ReactNode } from 'react';
 import { allFields, conditionFields, itemPoints, type AlertRule, type FormDefinition, type ScoreBand, type ScoreDef, type Severity, type TaskTemplate } from '../forms-eval';
+import { logicReport } from '../forms-eval';
 import { hasSpanish, logicLines, text, uniqueKey, type LogicLine } from './defs';
 import { FormulaInput, type Mutate } from './FieldProperties';
 import { ConditionEditor, Row, TextField } from './pieces';
-import { DataTable } from '../../../platform/DataTable';
 
 const SEVERITIES: Array<{ value: Severity; label: string }> = [{ value: 'none', label: 'No concern (green)' }, { value: 'low', label: 'Low (blue)' }, { value: 'moderate', label: 'Moderate (yellow)' }, { value: 'high', label: 'High (orange)' }, { value: 'critical', label: 'Urgent (red)' }];
 const PRIORITIES = [{ value: 'low', label: 'Low' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' }];
@@ -32,7 +33,7 @@ function TaskEditor({ task, onChange, spanish, disabled, id }: { task: TaskTempl
           <div className="clb-grid3">
             <Row label="Priority" htmlFor={`${id}-pr`}><Select id={`${id}-pr`} disabled={disabled} value={task.priority ?? 'normal'} options={PRIORITIES} onChange={(priority) => onChange({ ...task, priority })} /></Row>
             <Row label="Assignee" htmlFor={`${id}-as`}><Select id={`${id}-as`} disabled={disabled} value={task.assignTo ?? 'author'} options={ASSIGN} onChange={(assignTo) => onChange({ ...task, assignTo })} /></Row>
-            <Row label="Due in (hours)" htmlFor={`${id}-due`}><InputNumber id={`${id}-due`} disabled={disabled} className="clb-points" min={0} placeholder="No due time" value={task.dueInHours ?? null} onChange={(v) => onChange({ ...task, dueInHours: v ?? undefined })} /></Row>
+            <Row label="Due in (hours)" htmlFor={`${id}-due`}><InputNumber id={`${id}-due`} disabled={disabled} className="ss-full" min={0} placeholder="No due time" value={task.dueInHours ?? null} onChange={(v) => onChange({ ...task, dueInHours: v ?? undefined })} /></Row>
           </div>
         </div>
       )}
@@ -72,12 +73,23 @@ function BandsEditor({ score, def, set, disabled, spanish }: { score: ScoreDef; 
 }
 
 function scorableItems(def: FormDefinition) {
-  const out: Array<{ value: string; label: string; scored: boolean }> = [];
+  const out: Array<{ value: string; label: string; scored: boolean; group?: string; short?: string }> = [];
   for (const field of allFields(def)) {
     const label = `${field.number ? `${field.number}. ` : ''}${text(field.label) || field.key}`;
     const scored = field.type === 'yes_no' || field.type === 'number' || field.type === 'scale' || field.type === 'calculated' || (field.options ?? []).some((o) => o.score !== undefined || typeof o.value === 'number');
-    if (field.type === 'matrix') for (const row of field.rows ?? []) out.push({ value: `${field.key}.${row.key}`, label: `${label}: ${text(row.label)}`, scored });
+    if (field.type === 'matrix') for (const row of field.rows ?? []) out.push({ value: `${field.key}.${row.key}`, label: `${text(row.label)} · ${label}`, short: text(row.label), group: label, scored });
     else if (['single_choice', 'dropdown', 'multi_choice', 'yes_no', 'number', 'scale', 'calculated'].includes(field.type)) out.push({ value: field.key, label, scored });
+  }
+  return out;
+}
+/** Lines of one grid stand under its name once, so that each choice reads by its own word. */
+function grouped(list: ReturnType<typeof scorableItems>, words: (i: ReturnType<typeof scorableItems>[number]) => string) {
+  const out: Array<{ value?: string; label: string; options?: Array<{ value: string; label: string }> }> = [];
+  for (const i of list) {
+    if (!i.group) { out.push({ value: i.value, label: words(i) }); continue; }
+    let g = out.find((o) => o.options && o.label === i.group);
+    if (!g) out.push(g = { label: i.group, options: [] });
+    g.options!.push({ value: i.value, label: words(i) });
   }
   return out;
 }
@@ -107,11 +119,11 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
     <div className="cl-stack">
       <Section title="Scores" addLabel="Add a score" disabled={disabled} count={scores.length}
         onAdd={() => mutate((draft) => { const key = uniqueKey(draft.scoring?.length ? 'score' : 'total', (draft.scoring ?? []).map((s) => s.key)); draft.scoring = [...(draft.scoring ?? []), { key, label: draft.scoring?.length ? 'Score' : 'Total score', method: 'sum', items: scorableItems(draft).filter((i) => i.scored).map((i) => i.value), bands: [] }]; })}>
-        {scores.map((score) => {
+        {scores.map((score, at) => {
           const set = setScore(score.key);
           const suggested = possibleMax(def, score);
           return (
-            <RuleCard key={score.key} disabled={disabled} title={text(score.label) || 'Score'} onRemove={() => mutate((draft) => { draft.scoring = draft.scoring!.filter((s) => s.key !== score.key); if (!draft.scoring.length) delete draft.scoring; })}>
+            <RuleCard key={score.key} disabled={disabled} title={`Score ${at + 1}`} onRemove={() => mutate((draft) => { draft.scoring = draft.scoring!.filter((s) => s.key !== score.key); if (!draft.scoring.length) delete draft.scoring; })}>
               <div className="clb-props">
                 <div className="clb-grid2">
                   <TextField id={`clb-sc-${score.key}-label`} label="Score name" value={score.label} spanish={spanish} disabled={disabled} onChange={(v) => set((s) => { s.label = v ?? ''; })} />
@@ -124,11 +136,11 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
                   : (
                     <>
                       <Row label="Questions" htmlFor={`clb-sc-${score.key}-items`} help={!items.length ? 'Add choice, yes/no, number or scale questions first.' : undefined}>
-                        <Select id={`clb-sc-${score.key}-items`} disabled={disabled} mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="Select questions" value={score.items ?? []} options={items.map((i) => ({ value: i.value, label: i.scored || score.method === 'count' ? i.label : `${i.label} (no points set)` }))} onChange={(next) => set((s) => { s.items = next; s.reverse = s.reverse?.filter((r) => next.includes(r)); })} />
+                        <Select id={`clb-sc-${score.key}-items`} disabled={disabled} mode="multiple" showSearch={{ optionFilterProp: 'label' }} placeholder="Select questions" value={score.items ?? []} options={grouped(items, (i) => `${i.short ?? i.label}${i.scored || score.method === 'count' ? '' : ' (no points set)'}`)} onChange={(next) => set((s) => { s.items = next; s.reverse = s.reverse?.filter((r) => next.includes(r)); })} />
                       </Row>
                       {score.method === 'count'
                         ? <Row label="Counted answers" help="Type each answer value and press Enter. Leave empty to count “yes”." htmlFor={`clb-sc-${score.key}-cv`}><Select id={`clb-sc-${score.key}-cv`} disabled={disabled} mode="tags" value={(score.countValues ?? []).map(String)} onChange={(v) => set((s) => { s.countValues = v.length ? v : undefined; })} /></Row>
-                        : <Row label="Reverse-scored questions" help="The highest choice gives the fewest points." htmlFor={`clb-sc-${score.key}-rev`}><Select id={`clb-sc-${score.key}-rev`} disabled={disabled} mode="multiple" placeholder="None" value={score.reverse ?? []} options={items.filter((i) => score.items?.includes(i.value)).map((i) => ({ value: i.value, label: i.label }))} onChange={(v) => set((s) => { s.reverse = v.length ? v : undefined; })} /></Row>}
+                        : <Row label="Reverse-scored questions" help="The highest choice gives the fewest points." htmlFor={`clb-sc-${score.key}-rev`}><Select id={`clb-sc-${score.key}-rev`} disabled={disabled} mode="multiple" placeholder="None" value={score.reverse ?? []} options={grouped(items.filter((i) => score.items?.includes(i.value)), (i) => i.short ?? i.label)} onChange={(v) => set((s) => { s.reverse = v.length ? v : undefined; })} /></Row>}
                       <details className="clb-details">
                         <summary>Weights{score.weights && Object.keys(score.weights).length ? ' (set)' : ''}</summary>
                         <div className="clb-weights clb-gap-top">
@@ -149,10 +161,10 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
 
       <Section title="Alerts" addLabel="Add an alert" disabled={disabled} count={alerts.length}
         onAdd={() => mutate((draft) => { draft.alerts = [...(draft.alerts ?? []), { key: uniqueKey('alert', (draft.alerts ?? []).map((a) => a.key)), when: { all: [] }, severity: 'high', message: '' }]; })}>
-        {alerts.map((alert) => {
+        {alerts.map((alert, at) => {
           const set = setAlert(alert.key);
           return (
-            <RuleCard key={alert.key} disabled={disabled} title={<span><Status tone={alert.severity === 'critical' || alert.severity === 'high' ? 'bad' : alert.severity === 'moderate' ? 'warn' : 'info'}>{SEVERITIES.find((s) => s.value === alert.severity)?.label.split(' (')[0]}</Status> {text(alert.message) || 'New alert'}</span>} onRemove={() => mutate((draft) => { draft.alerts = draft.alerts!.filter((a) => a.key !== alert.key); if (!draft.alerts.length) delete draft.alerts; })}>
+            <RuleCard key={alert.key} disabled={disabled} title={<span><Status tone={alert.severity === 'critical' || alert.severity === 'high' ? 'bad' : alert.severity === 'moderate' ? 'warn' : 'info'}>{SEVERITIES.find((s) => s.value === alert.severity)?.label.split(' (')[0]}</Status> Alert {at + 1}</span>} onRemove={() => mutate((draft) => { draft.alerts = draft.alerts!.filter((a) => a.key !== alert.key); if (!draft.alerts.length) delete draft.alerts; })}>
               <div className="clb-props">
                 <Row label="Alert when"><ConditionEditor def={def} value={alert.when} disabled={disabled} emptyText="Add a condition. Without one the alert is raised every time." onChange={(when) => set((a) => { a.when = when ?? { all: [] }; })} /></Row>
                 <TextField id={`clb-al-${alert.key}-m`} label="Alert message" value={alert.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((a) => { a.message = v ?? ''; })} />
@@ -180,16 +192,21 @@ function unreachable(def: FormDefinition): string[] {
     for (const path of conditionFields(field.showIf)) {
       const other = order.indexOf(path.split('.')[0]!);
       if (other > position) notes.push(`“${text(field.label) || field.key}” is shown by an answer that comes after it (“${text(allFields(def)[other]!.label)}”). The person will not see it until they answer the later question.`);
-      if (path === field.key) notes.push(`“${text(field.label) || field.key}” depends on its own answer, so it can never appear.`);
+      if (path === field.key) notes.push(`“${text(field.label) || field.key}” is shown by its own answer, which nobody can give before it appears.`);
     }
   }
-  return notes;
+  return [...new Set(notes)];
 }
 
 export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefinition; mutate: Mutate; disabled?: boolean; onSelect: (select: NonNullable<LogicLine['select']>) => void }) {
   const spanish = hasSpanish(def);
   const lines = logicLines(def);
-  const warnings = unreachable(def);
+  const [find, setFind] = useState('');
+  // Two questions may carry the same words, so each rule names the part of the form it is in.
+  const partOf = (line: LogicLine) => { const key = line.select?.kind === 'field' ? line.select.key : null; if (!key) return null; for (const p of def.pages) for (const s of p.sections) if (s.fields.some((f) => f.key === key)) return text(s.title) || text(p.title); return null; };
+  const grouped = new Map<string, LogicLine[]>();
+  for (const line of lines.filter((l) => l.sentence.toLowerCase().includes(find.trim().toLowerCase()))) { const part = partOf(line) ?? 'Whole form'; grouped.set(part, [...(grouped.get(part) ?? []), line]); }
+  const warnings = [...unreachable(def), ...logicReport(def).loops.filter((loop) => new Set(loop).size > 1).map((loop) => `These depend on each other in a circle: ${loop.map((key) => `“${text(allFields(def).find((f) => f.key === key)?.label) || key}”`).join(' → ')}`)];
   const skips = def.skips ?? []; const stops = def.stops ?? []; const checks = def.validations ?? [];
   const pageOptions = def.pages.map((p, i) => ({ value: p.key, label: text(p.title) || `Page ${i + 1}` }));
   const addSkip = () => mutate((draft) => { draft.skips = [...(draft.skips ?? []), { key: uniqueKey('skip', (draft.skips ?? []).map((s) => s.key)), when: { all: [] }, action: draft.pages.length > 1 ? 'goto_page' : 'end', target: draft.pages[draft.pages.length - 1]?.key }]; });
@@ -200,15 +217,20 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
   );
   return (
     <div className="cl-stack">
-      {(lines.length > 0 || warnings.length > 0) && <Part title="All rules" count={lines.length}>
+      {(lines.length > 0 || warnings.length > 0) && <Part title="Rules">
         {warnings.map((w) => <div key={w} className="clb-map-bad"><Icon name="warning" />{w}</div>)}
-        <DataTable<LogicLine> opens={{ run: (line) => { if (line.select) onSelect(line.select); }, when: (line) => Boolean(line.select) }} pagination={false} rowKey={(line) => `${line.kind}-${line.sentence}`} dataSource={lines} locale={{ emptyText: 'No rules' }}
-          columns={[
-            { title: 'What happens', dataIndex: 'sentence' },
-            { title: 'Kind', dataIndex: 'kind' },
-            { title: 'Depends on', dataIndex: 'uses', render: (uses: string[]) => uses.join(', ') },
-          ]}
-        />
+        <Input className="ss-full" allowClear prefix={<Icon name="search" />} placeholder="Find a rule" aria-label="Find a rule" value={find} onChange={(e) => setFind(e.target.value)} />
+        {[...grouped].map(([part, list]) => (
+          <div key={part} className="clb-rules">
+            <h4>{part}</h4>
+            <ul>{list.map((line) => <li key={`${line.kind}-${line.sentence}`}>
+              <button type="button" disabled={!line.select} onClick={() => { if (line.select) onSelect(line.select); }}>
+                <span>{line.sentence.split(/(“[^”]+”)/).map((words, i) => (i % 2 ? <b key={i}>{words.slice(1, -1)}</b> : words))}</span><small className="l-quiet">{line.kind}</small>
+              </button>
+            </li>)}</ul>
+          </div>
+        ))}
+        {!grouped.size && <p className="l-quiet">No rules match</p>}
       </Part>}
 
       <Section title="Skip rules" addLabel="Add a skip rule" disabled={disabled} count={skips.length}

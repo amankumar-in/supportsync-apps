@@ -1,11 +1,11 @@
-// Calendar preferences, laid out like Google Calendar's settings. They live in each person's Settings
-// (Settings › Calendar, Language and region, Connected accounts); the agency's scheduling rules live in
+// Calendar preferences, asked like Google Calendar's settings. They live in each person's Settings
+// (Settings › Calendar, Preferences, Connected accounts); the agency's scheduling rules live in
 // Admin › Scheduling rules. Every change saves as it is made.
 import { PALETTE } from './dyncss';
 import { MailLogging } from '../messaging/MailLogging';
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Form, Input, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { ImportExport } from './settings/ImportExport';
@@ -14,6 +14,11 @@ import { StatusRules } from './settings/StatusRules';
 import { act } from '../../lib/act';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { PartTabs } from '../../platform/Views';
+import { Rows } from '../../ui/Cards';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Status } from '../../ui/Page';
 import { cal, useBootstrap, useCalContext, useSaveSettings } from './api';
 import { ColorSwatches, RemindersEditor, StaffSelect, ZoneSelect, CalPage, ColorDot } from './shared';
 import { AGENCY_ACCESS_OPTIONS, CALENDAR_TYPE_LABELS, Failed, LEVEL_LABELS, Loading, Row, SavedBadge, SavedProvider, SaveOnBlurInput, SaveOnBlurNumber, Section, SwitchRow, usePatchCalendarLocally, useReloadBoot, useTrack } from './settings/common';
@@ -21,8 +26,9 @@ import { AgencyOutsideCalendars, OutsideCalendars } from './OutsideCalendars';
 import { VIEW_LABELS, zoneCity } from './time';
 import type { AgencySchedulingSettings, CalendarInfo, Level, ViewKey } from './types';
 import './_parts/settings.css';
+import '../../styles/setup.css';
 
-type Tab = 'general' | 'view' | 'reminders' | 'calendars' | 'add' | 'shortcuts';
+type Tab = 'general' | 'reminders' | 'calendars' | 'add';
 
 /** The old /calendar/settings address: personal parts moved to Settings, the agency's rules to Admin. */
 export function SettingsPage() {
@@ -31,23 +37,23 @@ export function SettingsPage() {
   const tab = params.get('tab');
   if (tab === 'agency') return <Navigate to="/admin/scheduling" replace />;
   if (tab === 'connections') return <Navigate to={`/settings/accounts${search}`} replace />;
-  if (tab === 'zones') return <Navigate to="/settings/region" replace />;
+  if (tab === 'zones') return <Navigate to="/settings/preferences" replace />;
   return <Navigate to={`/settings/calendar${search}`} replace />;
 }
 
-/** Settings › Calendar: the person's calendar preferences and their calendars' sharing, in a left menu like Google Calendar. */
+/** Settings › Calendar: the person's calendar preferences and their calendars' sharing. Every choice stands open and is saved at once. */
 export function CalendarPreferences() {
-  return <SavedProvider><Preferences /></SavedProvider>;
+  return <Preferences />;
 }
 
-/** Settings › Language and region: time zones, time format and the first day of the week. */
+/** Settings › Preferences: time zones, time format and the first day of the week. */
 export function RegionPreferences() {
-  return <SavedProvider><Booted>{() => <><Zones /><DateTimeFormat /></>}</Booted></SavedProvider>;
+  return <Booted>{() => <><Zones /><DateTimeFormat /></>}</Booted>;
 }
 
 /** Settings › Connected accounts. */
 export function ConnectedAccounts() {
-  return <><SavedProvider><Booted>{() => <OutsideCalendars />}</Booted></SavedProvider><div className="ss-gap-top"><MailLogging /></div></>;
+  return <><Booted>{() => <OutsideCalendars />}</Booted><MailLogging /></>;
 }
 
 /** Admin › Scheduling rules. */
@@ -71,35 +77,18 @@ function Preferences() {
   const { data: boot, isPending, error, refetch } = useBootstrap();
   const [params, setParams] = useSearchParams();
   const calendarId = params.get('calendar');
-  const tab = (params.get('tab') as Tab | null) ?? (calendarId ? 'calendars' : 'general');
+  const asked = params.get('tab'); const tab: Tab = (['general', 'reminders', 'calendars', 'add'] as const).find((t) => t === asked) ?? (calendarId ? 'calendars' : 'general');
   const go = (next: Record<string, string | null>) => { const p = new URLSearchParams(params); for (const [k, v] of Object.entries(next)) { if (v === null) p.delete(k); else p.set(k, v); } setParams(p, { replace: true }); };
   if (isPending) return <Loading />;
   if (error || !boot) return <Failed error={error} retry={() => void refetch()} />;
   const mine = boot.calendars.filter((c) => c.is_mine || c.level === 'manage');
-  const items = [
-    { type: 'group' as const, label: 'General', children: [
-      { key: 'general', label: 'Default view' }, { key: 'view', label: 'View options' }, { key: 'reminders', label: 'Reminders and agenda' }, { key: 'shortcuts', label: 'Keyboard shortcuts' },
-    ] },
-    { type: 'group' as const, label: 'My calendars', children: [
-      { key: 'calendars', label: 'Settings and sharing' }, { key: 'add', label: 'Add, subscribe or import' },
-    ] },
-  ];
   return (
-    <div className="cals-layout">
-      <nav className="cals-nav" aria-label="Calendar settings sections">
-        <Menu mode="inline" selectedKeys={[tab]} items={items} onClick={({ key }) => go({ tab: key, calendar: null })} />
-        <Select className="cals-nav-select" value={tab} onChange={(k) => go({ tab: k, calendar: null })} options={items.flatMap((g) => g.children.map((c) => ({ value: c.key, label: c.label })))} aria-label="Calendar settings section" />
-      </nav>
-      <div className="cals-content">
-        <SavedBadge />
-        {tab === 'general' && <General />}
-        {tab === 'view' && <ViewOptions />}
-        {tab === 'reminders' && <RemindersSection />}
-        {tab === 'shortcuts' && <Shortcuts />}
-        {tab === 'calendars' && (calendarId ? <CalendarSettings id={calendarId} onBack={() => go({ calendar: null })} /> : <CalendarList calendars={mine} onOpen={(id) => go({ calendar: id })} />)}
-        {tab === 'add' && <AddCalendars onCreated={(id) => go({ tab: 'calendars', calendar: id })} />}
-      </div>
-    </div>
+    <PartTabs activeKey={tab} onChange={(key) => go({ tab: key === 'general' ? null : key, calendar: null })} destroyOnHidden items={[
+      { key: 'general', label: 'View', children: <><General /><ViewOptions /></> },
+      { key: 'reminders', label: 'Reminders', children: <RemindersSection /> },
+      { key: 'calendars', label: 'My calendars', children: calendarId ? <CalendarSettings id={calendarId} onBack={() => go({ calendar: null })} /> : <CalendarList calendars={mine} onOpen={(id) => go({ tab: 'calendars', calendar: id })} /> },
+      { key: 'add', label: 'Add a calendar', children: <AddCalendars onCreated={(id) => go({ tab: 'calendars', calendar: id })} /> },
+    ]} />
   );
 }
 
@@ -137,7 +126,7 @@ function ViewOptions() {
       <SwitchRow label="Show weekends" checked={s.show_weekends} onChange={(on) => save({ show_weekends: on })} />
       <SwitchRow label="Show declined entries" checked={s.show_declined} onChange={(on) => save({ show_declined: on })} />
       <SwitchRow label="Show week numbers" checked={s.show_week_numbers} onChange={(on) => save({ show_week_numbers: on })} />
-      <Row label="Rows per hour" htmlFor="set-den" shown={String(60 / s.density)}><Radio.Group id="set-den" value={s.density} onChange={(e) => save({ density: e.target.value })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} optionType="button" buttonStyle="solid" /></Row>
+      <Row label="Rows per hour" htmlFor="set-den" shown={String(60 / s.density)}><Choose id="set-den" label="Rows per hour" value={s.density} onChange={(v) => save({ density: v })} options={[{ value: 60, label: '1' }, { value: 30, label: '2' }, { value: 15, label: '4' }]} /></Row>
     </Section>
   );
 }
@@ -167,8 +156,7 @@ function Zones() {
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <Section title="Time zones">
-      <Row label="Show times in" help={s.time_zone ? undefined : `Agency default (${zoneCity(boot!.time_zone)})`} htmlFor="set-tz"><ZoneSelect id="set-tz" value={s.time_zone ?? boot!.time_zone} onChange={(z) => save({ time_zone: z === boot!.time_zone ? null : z })} /></Row>
-      {device !== (s.time_zone ?? boot!.time_zone) && <Row label=""><Button size="small" onClick={() => save({ time_zone: device })}>Use device time zone ({zoneCity(device)})</Button></Row>}
+      <Row label="Show times in" help={s.time_zone ? undefined : `Agency default (${zoneCity(boot!.time_zone)})`} htmlFor="set-tz"><ZoneSelect id="set-tz" value={s.time_zone ?? boot!.time_zone} onChange={(z) => save({ time_zone: z === boot!.time_zone ? null : z })} />{device !== (s.time_zone ?? boot!.time_zone) && <Button type="link" className="st-link" onClick={() => save({ time_zone: device })}>Use this device’s: {zoneCity(device)}</Button>}</Row>
       <Row label="Second time zone" htmlFor="set-tz2"><ZoneSelect id="set-tz2" allowClear placeholder="None" value={s.secondary_time_zone} onChange={(z) => save({ secondary_time_zone: z })} /></Row>
     </Section>
   );
@@ -193,33 +181,16 @@ function DateTimeFormat() {
   return (
     <Section title="Date and time format">
       <Formats />
-      <Row label="Time format" htmlFor="set-fmt" shown={s.time_format === '24h' ? '13:00' : '1:00 PM'}><Radio.Group id="set-fmt" value={s.time_format} onChange={(e) => save({ time_format: e.target.value })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} optionType="button" buttonStyle="solid" /></Row>
-      <Row label="Week starts on" htmlFor="set-ws" shown={s.week_start === 0 ? 'Sunday' : s.week_start === 1 ? 'Monday' : 'Saturday'}><Radio.Group id="set-ws" value={s.week_start} onChange={(e) => save({ week_start: e.target.value })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} optionType="button" buttonStyle="solid" /></Row>
-    </Section>
-  );
-}
-
-function Shortcuts() {
-  const { boot } = useCalContext();
-  const save = useSave();
-  return (
-    <Section title="Keyboard shortcuts">
-      <SwitchRow label="Single-key shortcuts" checked={boot!.settings.keyboard_shortcuts} onChange={(on) => save({ keyboard_shortcuts: on })} />
+      <Row label="Time format" htmlFor="set-fmt" shown={s.time_format === '24h' ? '13:00' : '1:00 PM'}><Choose id="set-fmt" label="Time format" value={s.time_format} onChange={(v) => save({ time_format: v })} options={[{ value: '12h', label: '1:00 PM' }, { value: '24h', label: '13:00' }]} /></Row>
+      <Row label="Week starts on" htmlFor="set-ws" shown={s.week_start === 0 ? 'Sunday' : s.week_start === 1 ? 'Monday' : 'Saturday'}><Choose id="set-ws" label="Week starts on" value={s.week_start} onChange={(v) => save({ week_start: v })} options={[{ value: 0, label: 'Sunday' }, { value: 1, label: 'Monday' }, { value: 6, label: 'Saturday' }]} /></Row>
     </Section>
   );
 }
 
 function CalendarList({ calendars, onOpen }: { calendars: CalendarInfo[]; onOpen: (id: string) => void }) {
   return (
-    <Section title="Settings and sharing" flush>
-      <List
-        dataSource={calendars} locale={{ emptyText: 'No calendars yet' }}
-        renderItem={(c) => (
-          <List.Item className="cals-item" actions={[<Button key="o" onClick={() => onOpen(c.id)}>Open</Button>]}>
-            <List.Item.Meta avatar={<ColorDot color={c.color} />} title={<a onClick={() => onOpen(c.id)}>{c.name}</a>} description={<><div>{CALENDAR_TYPE_LABELS[c.type]}</div><div>{LEVEL_LABELS[c.level]}</div>{c.external_error && <Tag color="red">Could not refresh</Tag>}</>} />
-          </List.Item>
-        )}
-      />
+    <Section title="Calendars you manage" flush>
+      {calendars.length ? <Rows label="Calendars" items={calendars.map((c) => ({ key: c.id, title: <span className="l-flex l-mid l-g8"><ColorDot color={c.color} />{c.name}</span>, note: `${CALENDAR_TYPE_LABELS[c.type]}. ${LEVEL_LABELS[c.level]}`, end: c.external_error ? <Status tone="bad">Could not refresh</Status> : undefined, onClick: () => onOpen(c.id) }))} /> : <p className="l-quiet">No calendars</p>}
     </Section>
   );
 }
@@ -241,8 +212,8 @@ function CalendarSettings({ id, onBack }: { id: string; onBack: () => void }) {
   const staffName = (uid?: string) => boot!.staff.find((s) => s.id === uid)?.name ?? 'Someone';
   return (
     <>
-      <Button type="link" className="cal-link-button" onClick={onBack}>‹ All calendars</Button>
-      <Section title={c.name} extra={<Tag>{CALENDAR_TYPE_LABELS[c.type]}</Tag>}>
+      <p><Button type="link" className="st-link" icon={<Icon name="left" />} onClick={onBack}>All calendars</Button></p>
+      <Section title={c.name} extra={<Status tone="none">{CALENDAR_TYPE_LABELS[c.type]}</Status>}>
         {c.type !== 'personal' && <Row label="Name" htmlFor="cal-name"><SaveOnBlurInput id="cal-name" value={c.name} required maxLength={120} disabled={!manage} onSave={(name) => void patch({ name })} /></Row>}
         <Row label="Description" htmlFor="cal-desc"><SaveOnBlurInput id="cal-desc" area value={c.description} maxLength={500} disabled={!manage} onSave={(description) => void patch({ description: description || null })} /></Row>
         <Row label="Color"><ColorSwatches value={c.color} onChange={(color) => manage && void patch({ color })} /></Row>
@@ -257,22 +228,13 @@ function CalendarSettings({ id, onBack }: { id: string; onBack: () => void }) {
             <Button icon={<PlusOutlined />} disabled={!shareWho} onClick={() => { if (shareWho) { void patch({ shares: [...shares, { user_id: shareWho, level: shareLevel }] }); setShareWho(null); } }}>Share</Button>
           </div>
           {shares.length > 0 && (
-            <List size="small" dataSource={shares} renderItem={(s, i) => (
-              <List.Item className="cals-share-row" actions={[
-                <Select key="l" size="small" value={s.level} onChange={(level: Level) => void patch({ shares: shares.map((x, j) => (j === i ? { ...x, level } : x)) })} options={(Object.keys(LEVEL_LABELS) as Level[]).map((l) => ({ value: l, label: LEVEL_LABELS[l] }))} aria-label="Permission" />,
-                <Button key="r" size="small" type="text" danger icon={<DeleteOutlined />} aria-label="Stop sharing" onClick={() => void patch({ shares: shares.filter((_, j) => j !== i) })} />,
-              ]}>
-                <span className="cals-share-who">{s.user_id ? staffName(s.user_id) : `Team ${s.team_id}`}</span>
-              </List.Item>
-            )} />
+            <Rows label="Shared with" items={shares.map((s, i) => ({ key: String(s.user_id ?? s.team_id ?? i), title: s.user_id ? staffName(s.user_id) : `Team ${s.team_id}`, actions: <><Select variant="borderless" popupMatchSelectWidth={false} value={s.level} onChange={(level: Level) => void patch({ shares: shares.map((x, j) => (j === i ? { ...x, level } : x)) })} options={(Object.keys(LEVEL_LABELS) as Level[]).map((l) => ({ value: l, label: LEVEL_LABELS[l] }))} aria-label="Permission" /><Button type="text" icon={<Icon name="close" />} aria-label="Stop sharing" onClick={() => void patch({ shares: shares.filter((_, j) => j !== i) })} /></> }))} />
           )}
         </Section>
       )}
       <Section title="Default reminders">
-        <Typography.Text strong>Timed entries</Typography.Text>
-        <RemindersEditor value={c.default_reminders} onChange={(default_reminders) => manage && void patch({ default_reminders })} channels={['in_app', 'email']} />
-        <Typography.Text strong className="ss-gap-top">All-day entries</Typography.Text>
-        <RemindersEditor value={c.default_all_day_reminders} onChange={(default_all_day_reminders) => manage && void patch({ default_all_day_reminders })} channels={['in_app', 'email']} />
+        <Row label="Timed entries" stack><RemindersEditor value={c.default_reminders} onChange={(default_reminders) => manage && void patch({ default_reminders })} channels={['in_app', 'email']} /></Row>
+        <Row label="All-day entries" stack><RemindersEditor value={c.default_all_day_reminders} onChange={(default_all_day_reminders) => manage && void patch({ default_all_day_reminders })} channels={['in_app', 'email']} /></Row>
       </Section>
       {manage && (
         <Section title="Private address" description="Anyone with this address can read the calendar. Reset it if it was shared by mistake.">
@@ -345,21 +307,21 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
     <>
       {boot!.permissions.calendar.create && (
         <Section title="Create a calendar">
-          <Form form={form} layout="vertical" className="cals-form" initialValues={{ type: 'team', color: PALETTE[3]!.value }} requiredMark="optional">
+          <Form form={form} layout="vertical" className="pg-asks" initialValues={{ type: 'team', color: PALETTE[3]!.value }} requiredMark="optional">
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
-            <Form.Item name="type" required label="Type"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" buttonStyle="solid" /></Form.Item>
+            <Form.Item name="type" required label="Type"><Select options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} /></Form.Item>
             <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
             <Form.Item name="color" required label="Color"><ColorSwatches /></Form.Item>
             <Form.Item name="agency_access" label="Agency access"><Select options={AGENCY_ACCESS_OPTIONS} placeholder="View all details" /></Form.Item>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => void create()}>Create calendar</Button>
+            <div className="pg-asks-end"><Button type="primary" onClick={() => void create()}>Create calendar</Button></div>
           </Form>
         </Section>
       )}
       <Section title="Subscribe to a calendar" description="Subscribed calendars refresh every 30 minutes and can’t be edited here.">
-        <Form form={sub} layout="vertical" className="cals-form" requiredMark="optional">
+        <Form form={sub} layout="vertical" className="pg-asks" requiredMark="optional">
           <Form.Item name="url" label="Address" rules={[{ required: true, message: 'Address is required.' }, { pattern: /^(https|webcal):\/\//i, message: 'Enter an address that starts with https:// or webcal://.' }]}><Input placeholder="https://… .ics" /></Form.Item>
           <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
-          <Button onClick={() => void subscribe()}>Subscribe</Button>
+          <div className="pg-asks-end"><Button onClick={() => void subscribe()}>Subscribe</Button></div>
         </Form>
       </Section>
       {can('setup.customize') && <Section title="Rooms, appointment types and holidays" description={<span>Set these up in <Link to="/o/schedule_resource">Rooms and resources</Link>, <Link to="/o/appointment_type">Appointment types</Link> and <Link to="/o/agency_holiday">Holidays</Link>.</span>} />}

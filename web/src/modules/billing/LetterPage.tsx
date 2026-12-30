@@ -37,9 +37,9 @@ export function useLetterFacts(item: WorkItem, detail: ClaimDetail | undefined):
 export function LetterPage() {
   const { id } = useParams(); const { can } = useMeta(); const allowed = can('work_item.view') && can('claim.view'); const query = useRecord('work_item', allowed ? id : undefined); const item = query.data as WorkItem | undefined; const claim = useClaim(item?.claim_id ?? undefined); const work = useFollowUpWork(allowed ? id : null);
   const back = { to: id ? paths.followUpItem(id) : paths.followUp, label: item ? String(item.number) : 'Follow-up' }; const error = query.error ?? claim.error ?? work.error;
-  if (!allowed) return <Page><NoAccess what="write letters to payers" /></Page>;
-  if (error) return <Page><Head title="Appeal letter and packet" back={back} /><LoadError error={error} onRetry={() => { void query.refetch(); void claim.refetch(); void work.refetch(); }} title="Could not load the letter" /></Page>;
-  if (!item || !work.data || claim.isLoading) return <Page><Head title="Appeal letter and packet" back={back} /><Skeleton active paragraph={{ rows: 12 }} /></Page>;
+  if (!allowed) return <Page cards parts className="is-setup"><NoAccess what="write letters to payers" /></Page>;
+  if (error) return <Page cards parts className="is-setup"><Head title="Appeal letter and packet" back={back} /><LoadError error={error} onRetry={() => { void query.refetch(); void claim.refetch(); void work.refetch(); }} title="Could not load the letter" /></Page>;
+  if (!item || !work.data || claim.isLoading) return <Page cards parts className="is-setup"><Head title="Appeal letter and packet" back={back} /><Skeleton active paragraph={{ rows: 12 }} /></Page>;
   return <Letter key={item.id} item={item} detail={claim.data} work={work.data} back={back} />;
 }
 
@@ -59,18 +59,19 @@ function Letter({ item, detail, work, back }: { item: WorkItem; detail: ClaimDet
   const scope = useMemo(() => ({ view: 'all' as const, record: { object: 'work_item', id: item.id } }), [item.id]); const files = useDocumentList(scope, NO_FILTERS, SORT, 1, 100); const docs = (files.data?.documents ?? []) as Array<{ id: string; name: string; pages: number | null; document_date: string | null }>; const included = docs.filter((d) => !left.includes(d.id));
   const letter = mergeLetter(text, facts); const gaps = lettersGaps(text, facts); const claim = detail?.claim; const lines = (detail?.lines ?? []).filter((l) => !item.service_line_id || l.id === item.service_line_id);
   const remit = (detail?.remittanceLines ?? []).filter((l) => !item.service_line_id || l.service_line_id === item.service_line_id || l.id === item.remittance_line_id); const parts = ['Letter', 'Claim as billed', ...(remit.length ? ['Remittance'] : []), ...(work.steps.length ? ['Earlier appeals and decisions'] : []), ...(included.length ? ['Supporting documents'] : [])]; const no = (part: string) => parts.indexOf(part) + 1;
+  const next = () => { const box = document.querySelector<HTMLElement>('.bl-letter .dm-words'); if (!box) return; const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); for (let n = walk.nextNode(); n; n = walk.nextNode()) { const hit = /\[[^\]\n]{8,}\]/.exec(n.textContent ?? ''); if (!hit) continue; box.focus(); const range = document.createRange(); range.setStart(n, hit.index); range.setEnd(n, hit.index + hit[0].length); const chosen = window.getSelection(); chosen?.removeAllRanges(); chosen?.addRange(range); n.parentElement?.scrollIntoView({ block: 'center' }); return; } };
   const print = async () => { if (state === 'changed' && canEdit && !(await save())) return; window.print(); };
   return (
-    <Page className="bl-letter">
-      <Head tab="Appeal letter and packet" title="Appeal letter and packet" back={back} status={state === 'same' ? undefined : <span className="ss-quiet">{state === 'saved' ? 'Saved' : state === 'failed' ? 'Not saved' : 'Saving'}</span>} about={`${KIND[kind]} to ${facts.payerName || 'the payer'}, claim ${facts.claimNumber}, ${facts.amount}`}
-        actions={<><MoreActions items={[{ key: 'copy', label: 'Copy the letter', onClick: () => void copyText(letter).then((ok) => (ok ? message.success('Letter copied') : message.error('Could not copy'))) }, ...(canEdit ? [{ key: 'reset', label: 'Start again', onClick: () => modal.confirm({ title: 'Start the letter again?', content: 'Your text will be replaced with the default text.', okText: 'Start again', okButtonProps: { danger: true }, onOk: () => fresh(kind) }) }] : [])]}>{canEdit && !work.open && <Button data-saves onClick={() => setSent(true)}>Record as sent</Button>}</MoreActions><Button type="primary" onClick={() => void print()}>Print or save as PDF</Button></>} />
+    <Page cards parts className="bl-letter is-setup">
+      <Head tab="Appeal letter and packet" title="Appeal letter and packet" back={back} status={state === 'same' ? undefined : <span className="ss-quiet">{state === 'saved' ? 'Saved' : state === 'failed' ? 'Not saved' : 'Saving'}</span>} about={`${KIND[kind]} to ${facts.payerName || 'the payer'}, claim ${facts.claimNumber.replaceAll('-', '\u2011')},\u00a0${facts.amount}`}
+        actions={<><MoreActions items={[{ key: 'copy', label: 'Copy the letter', onClick: () => void copyText(letter).then((ok) => (ok ? message.success('Letter copied') : message.error('Could not copy'))) }, ...(canEdit ? [{ key: 'reset', label: 'Start again', onClick: () => modal.confirm({ title: 'Start the letter again?', content: 'Your text will be replaced with the default text.', okText: 'Start again', okButtonProps: { danger: true }, onOk: () => fresh(kind) }) }] : [])]}>{canEdit && !work.open && <Button data-saves onClick={() => setSent(true)}>Record as sent</Button>}{gaps.open > 0 && <Button onClick={() => void print()}>Print or save as PDF</Button>}</MoreActions>{!gaps.open && <Button type="primary" onClick={() => void print()}>Print or save as PDF</Button>}</>} />
       <Notice of={[
-        gaps.open > 0 && { tone: 'warn', title: `${count(gaps.open, 'passage')} placeholders left to fill in`, why: 'Replace each one in your own words.' },
+        gaps.open > 0 && { tone: 'warn', title: `${count(gaps.open, 'placeholder')} left to fill in`, why: 'Replace each one in your own words.', action: canEdit && <Button onClick={next}>Go to the next one</Button> },
         gaps.empty.length > 0 && { tone: 'warn', title: `Not on file: ${gaps.empty.join(', ')}`, why: 'Enter it in the letter or add it to the record.' },
         work.open && { tone: 'info', title: `${KIND[work.open.kind]} sent ${formatDate(work.open.sent_on)}`, why: 'Record its decision before another one is recorded as sent.' },
       ]} />
       <Section title="Letter" className="bl-no-print">
-        <Form layout="vertical" component="div">
+        <Form layout="vertical" component="div" className="bl-letter-form">
           <Form.Item label="Type"><Choose label="Type" options={LETTER_KINDS} value={kind} onChange={change} disabled={!canEdit} /></Form.Item>
           <MergeEditor key={round} value={text} groups={LETTER_FIELDS} label="Letter" disabled={!canEdit} onChange={(v) => { setText(v); setState('changed'); }} />
         </Form>

@@ -211,7 +211,7 @@ export async function platformRoutes(app: FastifyInstance) {
   });
 
   // Pickers. The words can be a member's name, so the web app sends them in the body, never in the address (which servers log).
-  const lookupSchema = z.object({ q: z.string().max(200).default(''), limit: z.coerce.number().int().min(1).max(50).default(20), filters: z.array(filterSchema).default([]), ids: z.array(z.string()).max(100).optional(), purpose: z.enum(PURPOSE_KEYS).optional() });
+  const lookupSchema = z.object({ q: z.string().max(200).default(''), limit: z.coerce.number().int().min(1).max(100).default(20), filters: z.array(filterSchema).default([]), ids: z.array(z.string()).max(100).optional(), purpose: z.enum(PURPOSE_KEYS).optional() });
   const lookup = async (ctx: Ctx, object: string, i: z.infer<typeof lookupSchema>) => {
     if (i.ids) return { options: await lookupNamed(ctx, object, i.ids) };
     const options = await lookupSearch(ctx, object, i.q, i.limit, i.filters as ListOptions['filters']);

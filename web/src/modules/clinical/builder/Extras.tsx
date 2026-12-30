@@ -9,11 +9,11 @@ import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Facts, Section } from '../../../ui/Page';
+import { Section } from '../../../ui/Page';
 import { errorText, type FormDetail, type FormRow } from '../api';
-import { allFields, logicReport, type Condition, type FormDefinition, type FormField, type FormSection } from '../forms-eval';
+import { allFields, type Condition, type FormDefinition, type FormField, type FormSection } from '../forms-eval';
 import { ConditionEditor } from './pieces';
-import { findField, text, typeLabel, uniqueKey } from './defs';
+import { findField, typeLabel, uniqueKey } from './defs';
 import type { Mutate } from './FieldProperties';
 
 export const act = <T,>(name: string, input: unknown) => api<T>(`/api/actions/${name}`, { json: input });
@@ -80,26 +80,6 @@ export function FormRulesPanel({ form, def, disabled, onSaved }: { form: FormRow
           <Button icon={<Icon name="plus" />} onClick={() => setPoints([...points, { label: points.length ? `${(points.at(-1)!.months ?? 0) + 3} months` : 'Intake', months: points.length ? points.at(-1)!.months + 3 : 0 }])}>Add time point</Button>
         </Form.Item>
       </Form>
-    </Section>
-  );
-}
-
-/** Every branch, questions nobody can reach, and rules that go round in a circle. */
-export function LogicMap({ def, onSelect }: { def: FormDefinition; onSelect: (key: string) => void }) {
-  const report = logicReport(def);
-  const fields = new Map(allFields(def).map((f) => [f.key, f]));
-  const name = (key: string) => (key === 'end' ? 'End of form' : text(fields.get(key)?.label) || text(def.pages.find((p) => p.key === key)?.title) || key);
-  const go = (key: string) => (fields.has(key) ? <button type="button" className="clb-map-name" onClick={() => onSelect(key)}>{name(key)}</button> : <span>{name(key)}</span>);
-  const WORD = { shows: 'shows', requires: 'requires', locks: 'locks or sets', choices: 'filters choices of', skips: 'jumps to', ends: 'ends at' };
-  const keep = def.settings?.keepHidden;
-  // With no rules at all the tab says so once, below.
-  if (!report.links.length && !report.unreachable.length && !report.loops.length) return null;
-  return (
-    <Section title="Logic map" count={report.links.length}>
-      {report.unreachable.map((u) => <div key={u.key} className="clb-map-bad"><Icon name="warning" />{go(u.key)} is never shown: {u.why}.</div>)}
-      {report.loops.map((loop, i) => <div key={i} className="clb-map-bad"><Icon name="warning" />These depend on each other in a circle: {loop.map((k) => name(k)).join(' → ')}</div>)}
-      {report.links.length ? <ul className="clb-map">{report.links.map((l, i) => <li key={i}>{go(l.from)} <span className="clb-map-kind">{WORD[l.kind]}</span> {go(l.to)}</li>)}</ul> : null}
-      <Facts items={[['Hidden answers', keep ? 'Kept' : 'Cleared when sent']]} />
     </Section>
   );
 }

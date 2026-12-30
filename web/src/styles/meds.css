@@ -26,7 +26,6 @@
 .md-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); width: 100%; }
 .md-foot > .md-left { margin-inline-end: auto; }
 .md-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
-.md-three { display: grid; grid-template-columns: var(--ss-cols-three); gap: 0 var(--ss-16); }
 .md-part { font-size: var(--ss-text-section); font-weight: var(--ss-weight-strong); margin: var(--ss-16) 0 var(--ss-8); }
 .md-preview { margin: 0 0 var(--ss-16); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); font-weight: var(--ss-weight-strong); }
 .md-preview.is-bad { color: var(--ss-warn); }
@@ -37,7 +36,6 @@
 .md-result > .md-remove { margin-top: var(--ss-32); }
 .md-about small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .md-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0 var(--ss-16); } /* own: as many readings beside each other as have room */
-.md-settings { max-width: 54rem; }
 
 /* The medication pass */
 .md-pass .md-people { margin-inline: calc(var(--ss-12) * -1); }
@@ -89,7 +87,6 @@ button.md-cell { cursor: pointer; }
   .md-done { justify-content: flex-start; padding-inline: 0; }
 }
 @media (max-width: 900px) {
-  .md-three { grid-template-columns: var(--ss-cols-one); }
 }
 @media (max-width: 600px) {
   .md-two { grid-template-columns: var(--ss-cols-one); }

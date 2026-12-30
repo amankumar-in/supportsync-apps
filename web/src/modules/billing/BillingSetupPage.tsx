@@ -6,7 +6,8 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Page, Section, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { Head, MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
 import { ChangePage, SetupChanges } from './SetupChanges';
 import { SetupChargeTemplates } from './chargeTemplates';
 import { SetupClaimSettings } from './SetupClaimSettings';
@@ -54,15 +55,15 @@ const GROUPS: Array<{ title: string; areas: Area[] }> = [
 const AREAS = GROUPS.flatMap((g) => g.areas);
 
 export function BillingSetupPage() {
-  const { can } = useMeta(); const [params] = useSearchParams(); const [lookup, setLookup] = useState(false);
+  const { can } = useMeta(); const phone = useSize() === 'phone'; const [params] = useSearchParams(); const [lookup, setLookup] = useState(false);
   const tab = params.get('tab'); const contract = params.get('contract');
   if (contract) return <Navigate replace to={paths.setupAt('contracts', contract)} />;
   if (tab && AREAS.some((a) => a.key === tab)) return <Navigate replace to={paths.setupAt(tab)} />;
   const groups = GROUPS.map((g) => ({ ...g, areas: g.areas.filter((a) => a.may(can)) })).filter((g) => g.areas.length);
-  if (!groups.length) return <Page><Head title="Billing setup" /><NoAccess what="see billing setup" /></Page>;
+  if (!groups.length) return <Page cards parts className="is-setup"><Head title="Billing setup" /><NoAccess what="see billing setup" /></Page>;
   return (
-    <Page className="bl-setup">
-      <Head title="Billing setup" actions={settings(can) && <Button onClick={() => setLookup(true)}>Code lookup</Button>} />
+    <Page cards parts className="bl-setup is-setup">
+      <Head title="Billing setup" actions={settings(can) && (phone ? <MoreActions items={[{ key: 'lookup', label: 'Code lookup', onClick: () => setLookup(true) }]} /> : <Button type="text" icon={<Icon name="search" />} onClick={() => setLookup(true)}>Code lookup</Button>)} />
       {groups.map((g) => (
         <Section key={g.title} title={g.title}>
           <ul className="bl-index l-list">{g.areas.map((a) => <li key={a.key}><Link to={paths.setupAt(a.key)}><b>{a.label}</b><span>{a.what}</span><em><Open area={a.key} /></em><Icon name="right" /></Link></li>)}</ul>
@@ -90,7 +91,7 @@ function NoProvider() { const q = useRecords('billing_provider', { pageSize: 1 }
 export function BillingSetupAreaPage() {
   const { can } = useMeta(); const { area: key, id } = useParams(); const area = AREAS.find((a) => a.key === key);
   const back = { to: paths.setup, label: 'Billing setup' };
-  if (!area || (id && !area.one)) return <Page><Head title="Page not found" back={back} /><Nothing title="Page not found in Billing setup" action={<Link to={paths.setup}>Billing setup</Link>} /></Page>;
-  if (!area.may(can)) return <Page><Head title={area.label} back={back} /><NoAccess what={`see ${area.label.toLowerCase()}`} /></Page>;
+  if (!area || (id && !area.one)) return <Page cards parts className="is-setup"><Head title="Page not found" back={back} /><Nothing title="Page not found in Billing setup" action={<Link to={paths.setup}>Billing setup</Link>} /></Page>;
+  if (!area.may(can)) return <Page cards parts className="is-setup"><Head title={area.label} back={back} /><NoAccess what={`see ${area.label.toLowerCase()}`} /></Page>;
   return <>{id ? area.one!(id) : area.page()}</>;
 }

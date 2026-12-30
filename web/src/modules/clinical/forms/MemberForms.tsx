@@ -188,13 +188,13 @@ export function MemberForms({ memberId, called, rows, chosen, places, first, pla
   const dots = (l: Line) => (l.menu.length > 0 ? <MoreActions items={l.menu} label={`More for ${l.title}`} /> : <span />);
   const title = (l: Line) => (phone && l.short ? l.short : l.title);
   const press = (l: Line) => { const p = l.press; if (!p) return null; const button = <Button type={l.key === solid ? 'primary' : 'default'} onClick={p.onClick}>{p.label}</Button>; return p.to ? <Link to={p.to}>{button}</Link> : button; };
-  const words = (l: Line, inner: ReactNode) => (l.to ? <Link to={l.to} className="as-words">{inner}</Link> : <span className="as-words">{inner}</span>);
+  const words = (l: Line, inner: ReactNode) => (l.to ? <Link to={l.to} className="as-line-words">{inner}</Link> : <span className="as-line-words">{inner}</span>);
   const sign = (l: Line) => <span className="as-sign"><Icon name={l.icon === 'file' ? 'file' : 'assessment'} size={20} /></span>;
 
   return (
     <>
       {(todo.length > 0 || first || q.isError) && <Panel title="To finish" className={solid ? 'as-finish has-solid' : 'as-finish'}>
-        {q.isError && <p className="as-said">What was sent to {called} could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
+        {q.isError && <p className="as-line-words">What was sent to {called} could not be loaded. <Button type="link" onClick={() => void q.refetch()}>Try again</Button></p>}
         {todo.length > 0 && <ul className="as-todo" aria-label="To finish">{todo.map((l) => <li key={l.key}>
           {sign(l)}{words(l, <><b>{title(l)}</b><small>{phone ? l.subShort ?? l.sub : l.sub}</small></>)}
           {!phone && l.progress && <span className="as-far"><span><b className={l.progress.late ? 'is-late' : undefined}>{l.progress.due}</b><em>{Math.round((l.progress.done / l.progress.total) * 100)}%</em></span><progress value={l.progress.done} max={l.progress.total} aria-label={`${l.title}: answered`} /></span>}
@@ -204,7 +204,7 @@ export function MemberForms({ memberId, called, rows, chosen, places, first, pla
       </Panel>}
       {(done.length > 0 || (old && gone.length > 0)) && <Panel title="Completed" className="as-done" extra={theirsCount > 0 && <div className="as-tabs" role="group" aria-label="Show">{[['all', `All ${done.length}`], ['ours', `Ours ${done.length - theirsCount}`], ['plan', `${plan} ${theirsCount}`]].map(([key, label]) => <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key!)}>{label}</button>)}</div>}>
         {!phone && list.length > 0 && <div className="as-cols" aria-hidden="true"><span>Assessment</span><span>Result</span><span>Completed</span><span>By</span><span /></div>}
-        <ul className="as-table" aria-label="Completed">{list.map((l) => <li key={l.key} className={l.group === 'gone' ? 'is-gone' : undefined}>
+        <ul className="as-ended" aria-label="Completed">{list.map((l) => <li key={l.key} className={l.group === 'gone' ? 'is-gone' : undefined}>
           {sign(l)}
           {phone
             ? <>{words(l, <><span className="as-top"><b>{title(l)}</b><time>{l.date ? shortDay(l.date) : ''}</time></span><span>{l.result}{l.more && <>. <small>{l.more}</small></>}</span>{l.warn && <em className="as-warn">{l.warn}</em>}</>)}{l.menu.length > 0 && dots(l)}</>

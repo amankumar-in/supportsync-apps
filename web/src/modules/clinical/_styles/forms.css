@@ -77,6 +77,7 @@
 .cl-inline dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cl-inline dd { margin: 0; white-space: pre-wrap; }
 .cl-print-h { font-size: var(--ss-text-section); margin: var(--ss-12) 0 var(--ss-8); }
+h2.cl-print-h { font-size: var(--ss-text-lead); margin-top: var(--ss-24); padding-bottom: var(--ss-4); border-bottom: 1px solid var(--ant-color-text); }
 /* On a phone the way back to staff goes under the agency's name instead of off the screen. */
 .calb-head:has(.cl-return) { flex-wrap: wrap; row-gap: var(--ss-8); }
 .cl-filters-pop { display: flex; flex-direction: column; gap: var(--ss-8); width: calc(var(--ss-48) * 5); max-width: 80vw; }

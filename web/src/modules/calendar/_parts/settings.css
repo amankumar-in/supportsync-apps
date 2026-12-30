@@ -1,11 +1,5 @@
 /* Calendar settings and Working hours screens. Colours come from Ant Design tokens so light and dark both work. */
 
-/* ----- Frame: section list on the left, the chosen section on the right ----- */
-.cals-layout { display: grid; grid-template-columns: var(--ss-cols-menu-detail); gap: var(--ss-32); align-items: start; }
-.cals-nav { position: sticky; top: 72px; max-height: calc(100vh - 96px); overflow-y: auto; padding-bottom: var(--ss-8); }
-.cals-nav .ant-menu.ant-menu-root { border-inline-end: 0; background: transparent; }
-.cals-nav .ant-menu-item { height: 36px; line-height: 36px; margin-block: var(--ss-2); border-radius: var(--ss-radius-card); }
-.cals-nav-select { display: none; }
 .cals-content { min-width: 0; max-width: var(--ss-w-960); display: grid; gap: var(--ss-20); }
 .cals-content-wide { max-width: var(--ss-w-960); }
 
@@ -19,6 +13,8 @@
 /* A group of settings is a heading over a line (the shared section): no box around every group. */
 .cals-section { min-width: 0; }
 .cals-section + .cals-section, .cals-section + * > .cals-section { margin-top: var(--ss-24); }
+/* On a page of cards the page keeps them apart. */
+.pg-cards.pg-cards .cals-section { margin-top: 0; }
 .cals-section-desc { margin: var(--ss-2) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 1.5; }
 .cals-section-body { padding: 0 0 var(--ss-8); }
 .cals-section-body > .ant-alert { margin-bottom: var(--ss-12); }
@@ -60,6 +56,7 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 .cals-share-who { display: flex; align-items: center; gap: var(--ss-8); min-width: 0; }
 .cals-share-who > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cals-share-add { display: grid; grid-template-columns: var(--ss-cols-two); gap: var(--ss-8); margin-top: var(--ss-8); }
+.cals-share-add > .ant-btn { justify-self: start; }
 
 /* ----- Connections ----- */
 
@@ -73,16 +70,6 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 .cals-hours-summary { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 @media (max-width: 900px) {
-  /* The list above already names the part that is open. */
-  .cals-content > section:first-of-type { display: flex; flex-direction: column; }
-  .cals-content > section:first-of-type > header { order: 1; justify-content: flex-start; }
-  .cals-content > section:first-of-type > header > h2 { display: none; }
-  .cals-content > section:first-of-type > header button { padding-inline: 0; }
-  .cals-content > section:first-of-type > header:not(:has(button)) { display: none; }
-  .cals-layout { grid-template-columns: var(--ss-cols-one); gap: var(--ss-16); }
-  .cals-nav { display: contents; }
-  .cals-nav .ant-menu { display: none; }
-  .cals-nav-select { display: flex; width: 100%; }
   .cals-content { max-width: none; }
   .cals-schedule-fields { grid-template-columns: var(--ss-cols-two); }
 }
@@ -121,6 +108,4 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
   .pg-group.is-read .cals-row:not(.cals-row-stack) { grid-template-columns: var(--ss-cols-one); gap: var(--ss-4); }
 }
 
-/* The two groups of the settings menu read as headings, and a calendar's "Open" stands by its name. */
-.cals-nav .ant-menu-item-group-title { font-weight: var(--ss-weight-strong); color: var(--ss-ink); }
 .cals-content .cals-item { max-width: var(--ss-w-640); }

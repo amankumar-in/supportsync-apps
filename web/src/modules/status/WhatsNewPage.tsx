@@ -18,10 +18,10 @@ export function WhatsNewPage() {
   if (query.data && fresh === null) setFresh(query.data.notes.filter((n) => n.fresh).map((n) => n.id));
   useEffect(() => { if (!unread) return undefined; const t = setTimeout(() => void api('/api/release-notes/seen', { json: {} }), 1500); return () => clearTimeout(t); }, [unread]);
   return (
-    <Page>
+    <Page cards parts className="is-setup">
       <Head title="What’s new" />
       <AllAnnouncements />
-      <Loadable query={query}>{(d) => (d.notes.length ? <>{d.notes.map((n) => <Section key={n.id}   title={<Space>{n.title}{fresh?.includes(n.id) && <Tag tone="info">New</Tag>}</Space>}>{n.text.split(/\n+/).map((p) => <Typography.Paragraph key={p}>{p}</Typography.Paragraph>)}<Space wrap>{n.modules.map((m) => <Tag tone="none" key={m}>{m}</Tag>)}{n.path && <Link to={n.path}>Open</Link>}<Typography.Text type="secondary">{formatDate(n.published_at)}</Typography.Text></Space></Section>)}</> : !said && <Nothing title="No news yet" />)}</Loadable>
+      <Loadable query={query}>{(d) => (d.notes.length ? <>{d.notes.map((n) => <Section key={n.id} title={<Space>{n.title}{fresh?.includes(n.id) && <Tag tone="info">New</Tag>}</Space>}>{n.text.split(/\n+/).map((p) => <Typography.Paragraph key={p}>{p}</Typography.Paragraph>)}<Space wrap>{n.modules.map((m) => <Tag tone="none" key={m}>{m}</Tag>)}{n.path && <Link to={n.path}>Open</Link>}<Typography.Text type="secondary">{formatDate(n.published_at)}</Typography.Text></Space></Section>)}</> : !said && <Nothing sign="bell" title="No news yet">Product updates appear here.</Nothing>)}</Loadable>
     </Page>
   );
 }

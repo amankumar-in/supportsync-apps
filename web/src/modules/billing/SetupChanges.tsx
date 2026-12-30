@@ -2,7 +2,8 @@
 // asked cannot approve; they can take it back. A change that starts before charges were sent lists those charges, each to be left, corrected or billed again.
 // Precedent: staged fee schedule and rule changes with approval in the leading billing products (BILL-018, 036, 275, 278).
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, Skeleton, Tabs } from 'antd';
+import { App, Button, Form, Input, Skeleton } from 'antd';
+import { PartTabs } from '../../platform/Views';
 import { useState, type Key, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -89,9 +90,9 @@ export function SetupChanges() {
   const q = useRecords('billing_change', { filters: [{ field: 'status', op: decided ? 'ne' : 'eq', value: 'pending' }], sort: [{ field: decided ? 'decided_at' : 'created_at', dir: 'desc' }], page, pageSize: 50 });
   return (
     <SetupPage title="Changes">
-      <Tabs className="ss-view-tabs" activeKey={decided ? 'decided' : 'waiting'} onChange={(k) => { setPage(1); setParams(k === 'decided' ? { show: k } : {}, { replace: true }); }} items={[{ key: 'waiting', label: <>To approve{waiting.data?.total ? <Count n={waiting.data.total} /> : null}</> }, { key: 'decided', label: 'Decided' }]} />
+      <PartTabs activeKey={decided ? 'decided' : 'waiting'} onChange={(k) => { setPage(1); setParams(k === 'decided' ? { show: k } : {}, { replace: true }); }} items={[{ key: 'waiting', label: <>To approve{waiting.data?.total ? <Count n={waiting.data.total} /> : null}</> }, { key: 'decided', label: 'Decided' }]} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load the changes" /> : (
-        <DataTable<RecordRow> opens={{ to: (c) => paths.setupAt('changes', c.id) }} rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} pagination={{ current: page, pageSize: 50, total: q.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} cards={['Effective from', 'Requested by', decided ? 'Status' : 'Affects']} locale={{ emptyText: <Nothing title={decided ? 'No decided changes' : 'No changes to approve'} /> }}
+        <DataTable<RecordRow> opens={{ to: (c) => paths.setupAt('changes', c.id) }} rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} pagination={{ current: page, pageSize: 50, total: q.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} cards={['Effective from', 'Requested by', decided ? 'Status' : 'Affects']} locale={{ emptyText: <Nothing sign="check" title={decided ? 'No decided changes' : 'No changes to approve'} /> }}
           columns={[
             { title: 'Change', key: 'n', render: (_, c) => <span className="bl-needs"><b>{String(c.summary ?? c.number)}</b><span className="bl-under">{String(c.number)}</span></span> }, { title: 'Effective from', key: 'f', render: (_, c) => formatDate(c.effective_date as string) }, { title: 'Requested by', key: 'a', render: (_, c) => <span>{label(c, 'requested_by')}<span className="bl-under">{formatDateTime(c.created_at)}</span></span> },
             { title: 'Source', key: 's', render: (_, c) => <span className="bl-needs">{String(c.source_reference ?? '')}</span> }, ...(decided ? [{ title: 'Status', key: 't', render: (_: unknown, c: RecordRow) => <span className="bl-needs"><ChangeStatus c={c} /><span className="bl-under">{label(c, 'decided_by', '')}{c.decided_at ? `, ${formatDate(c.decided_at as string)}` : ''}</span></span> }] : [{ title: 'Affects', key: 'i', render: (_: unknown, c: RecordRow) => <span className="bl-needs">{impactWords(c)}</span> }]),

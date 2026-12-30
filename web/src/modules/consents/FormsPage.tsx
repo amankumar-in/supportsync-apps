@@ -2,15 +2,16 @@
 // Precedents: Epic's consent form library with its requirements by department, and Phrase's list of texts by language status.
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Select, Skeleton, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { findRecords } from '../../lib/lookup';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { PartTabs } from '../../platform/Views';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, Notice, Page, Section } from '../../ui/Page';
+import { Head, Notice, Page, Section, Status } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { cPatch, errorText, useClinicalSettings, useRefreshClinical, type ClinicalSettings } from '../clinical/api';
@@ -20,9 +21,9 @@ import { FormEditor } from './FormEditor';
 
 function WordingTag({ form, language }: { form: FormRow; language: FormLanguage }) {
   const w = form.wording[language];
-  if (form.state && language === 'english') return w.status === 'approved' ? <Tag variant="outlined" color="blue">State wording</Tag> : <Tag variant="outlined" color="gold">New edition</Tag>;
-  if (w.status !== 'missing' && w.blanks.length) return <Tag variant="outlined" color="gold">{w.blanks.length === 1 ? '1 blank to fill' : `${w.blanks.length} blanks to fill`}</Tag>;
-  return <Tag variant="outlined" color={STATUS_TAG[w.status].color}>{STATUS_TAG[w.status].label}</Tag>;
+  if (form.state && language === 'english') return w.status === 'approved' ? <Status tone="info">State wording</Status> : <Status tone="warn">New edition</Status>;
+  if (w.status !== 'missing' && w.blanks.length) return <Status tone="warn">{w.blanks.length === 1 ? '1 blank to fill' : `${w.blanks.length} blanks to fill`}</Status>;
+  return <Status tone={STATUS_TAG[w.status].tone}>{STATUS_TAG[w.status].label}</Status>;
 }
 
 export function FormsPage() {
@@ -35,12 +36,12 @@ export function FormsPage() {
     catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Page>
-      <Head title="Consent forms" actions={!edit ? undefined : rules ? <Button type="primary" htmlType="submit" form="cn-rules">Save</Button> : <>
+    <Page cards parts className="is-setup">
+      <Head title="Consent forms" save={edit && rules && <Button type="primary" htmlType="submit" form="cn-rules">Save</Button>} actions={!edit || rules ? undefined : <>
         {Boolean(forms.data?.starters.length) && <Button loading={busy} onClick={() => void addStarters()}>Add starter forms</Button>}
         <Button type="primary" icon={<Icon name="plus" />} onClick={() => setCreating(true)}>New consent form</Button>
       </>} />
-      {edit && <Tabs activeKey={rules ? 'rules' : 'forms'} onChange={(tab) => setParams({ tab }, { replace: true })} items={[{ key: 'forms', label: 'Forms' }, { key: 'rules', label: 'Who is asked for what' }]} />}
+      {edit && <PartTabs activeKey={rules ? 'rules' : 'forms'} onChange={(tab) => setParams({ tab }, { replace: true })} items={[{ key: 'forms', label: 'Forms' }, { key: 'rules', label: 'Who is asked for what' }]} />}
       {rules ? <Rules /> : <Forms query={forms} />}
       <FormEditor open={creating} view={null} onClose={() => setCreating(false)} onSaved={(key) => { setCreating(false); void navigate(`/admin/consent-forms/${key}`); }} />
     </Page>
@@ -48,17 +49,16 @@ export function FormsPage() {
 }
 
 function Forms({ query }: { query: ReturnType<typeof useForms> }) {
-  const phone = useSize() === 'phone'; const { option } = useMeta();
+  const phone = useSize() === 'phone'; const { option } = useMeta(); const said = (f: FormRow) => { const type = typeOf(f); return type === f.name || (f.number && type.includes(f.number)) ? null : type; }; const typeOf = (f: FormRow) => option('consent_type', f.consent_type)?.label ?? (f.key === 'ascmi_revocation' ? 'Revocation' : f.consent_type);
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
   return (
     <DataTable<FormRow> opens={{ to: (f) => `/admin/consent-forms/${f.key}` }} rowKey="key" loading={query.isLoading} dataSource={query.data?.forms ?? []} pagination={false} scroll={{ x: 'max-content' }} cards={['English', 'Spanish']} locale={{ emptyText: 'No consent forms' }}
       columns={([
-        { title: 'Form', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, f) => <><strong>{f.name}</strong>{f.number && <Typography.Text type="secondary" className="cn-sub">{f.number} · {f.edition}</Typography.Text>}</> },
-        { title: 'Consent type', key: 'type', render: (_, f) => option('consent_type', f.consent_type)?.label ?? (f.key === 'ascmi_revocation' ? 'Revocation' : f.consent_type) },
+        { title: 'Form', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, f) => <><strong>{f.name}</strong>{(f.number || said(f)) && <Typography.Text type="secondary" className="cn-sub">{[said(f), f.number && `${f.number}, ${f.edition}`].filter(Boolean).join(' · ')}</Typography.Text>}</> },
         { title: 'English', key: 'english', render: (_, f) => <WordingTag form={f} language="english" /> },
         { title: 'Spanish', key: 'spanish', render: (_, f) => <WordingTag form={f} language="spanish" /> },
         { title: 'Consent ends after', key: 'months', render: (_, f) => (f.key === 'ascmi_revocation' ? '' : f.consent_type === 'release_of_information' ? 'Set on each release' : f.valid_months ? (f.valid_months === 12 ? '1 year' : `${f.valid_months} months`) : 'No end date') },
-        { title: 'Status', key: 'active', render: (_, f) => (!f.active ? 'Not in use' : f.ready ? 'In use' : 'Not ready') },
+        { title: 'Status', key: 'active', render: (_, f) => (!f.active ? 'Not in use' : !f.ready ? 'Not ready' : f.wording.english.status === 'approved' ? 'In use' : 'For test members only') },
       ] as ColumnsType<FormRow>).filter((c) => !phone || ['Form', 'English', 'Spanish'].includes(String(c.title)))} />
   );
 }
@@ -94,12 +94,13 @@ function RulesForm({ settings: s }: { settings: ClinicalSettings }) {
     <Form<Values> id="cn-rules" form={form} layout="vertical" initialValues={initial} onFinish={(v) => void save(v)} scrollToFirstError>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Section title="Every member">
-        <div className="cn-narrow">
+        <div className="pg-asks">
           <Form.Item name="consentChecklist" label="Consents and notices" extra="The state’s sharing form (ASCMI) is always offered."><Select mode="multiple" showSearch={searchBox(types.length)} options={types} /></Form.Item>
-          <Form.Item name="consentReminderDays" label="Remind staff before a consent ends" rules={[{ required: true, message: 'Number of days is required.' }]}><InputNumber min={1} max={180} addonAfter="days" /></Form.Item>
+          <Form.Item name="consentReminderDays" label="Remind staff before a consent ends" rules={[{ required: true, message: 'Number of days is required.' }]}><InputNumber min={1} max={180} suffix="days" /></Form.Item>
         </div>
       </Section>
       <Section title="By program, health plan or county">
+        <p className="l-quiet">Members of one program, plan or county can be asked for more than every member.</p>
         <Form.List name="rules">{(fields, { add, remove }) => (
           <div className="cn-rules l-grid l-g8">
             {fields.map((f) => (
@@ -116,7 +117,7 @@ function RulesForm({ settings: s }: { settings: ClinicalSettings }) {
       </Section>
       <Section title="Housing information">
         <p>Does the member have to permit sharing it? The answer is in the privacy notice of the county’s Continuum of Care.</p>
-        <Form.Item name="housingConsentRequired" label="Counties not listed below"><Choose options={YES_NO} /></Form.Item>
+        <div className="pg-asks"><Form.Item name="housingConsentRequired" label="Counties not listed below"><Choose options={YES_NO} /></Form.Item></div>
         <Form.List name="housing">{(fields, { add, remove }) => (
           <div className="cn-rules l-grid l-g8">
             {fields.map((f) => (

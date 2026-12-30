@@ -11,18 +11,18 @@ import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
-import { Notice, Status } from '../../ui/Page';
+import { Nothing, Notice, Status } from '../../ui/Page';
 import { uploadFile } from '../documents/api';
 import { problem, useFile } from './parts';
 
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 const labelOf = (r: RecordRow, k: string) => (r._labels as Record<string, string> | undefined)?.[k] ?? '';
 
-export function Agreements({ onOpen }: { onOpen: ((r: RecordRow) => void) | null }) {
+export function Agreements({ onOpen, onAdd }: { onOpen: ((r: RecordRow) => void) | null; onAdd: () => void }) {
   const file = useFile();
   const q = useQuery({ queryKey: ['meds', 'lab-agreements'], queryFn: () => listRecords('lab_agreement', { pageSize: 200 }) });
   const ended = (r: RecordRow) => Boolean(r.ends_on) && String(r.ends_on).slice(0, 10) < agencyToday();
-  return <DataTable<RecordRow> rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} opens={onOpen ? { run: onOpen } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Electronic connection', 'Date signed']} locale={{ emptyText: q.error ? problem(q.error, 'Agreements could not be loaded.') : 'No lab agreements. Every lab reads Not connected.' }} columns={[
+  return <DataTable<RecordRow> rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} opens={onOpen ? { run: onOpen } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Electronic connection', 'Date signed']} locale={{ emptyText: q.error ? problem(q.error, 'Agreements could not be loaded.') : <Nothing sign="flask" title="No lab agreements" action={onOpen && <Button type="primary" icon={<Icon name="plus" />} onClick={onAdd}>New agreement</Button>}>Orders are sent to the lab and results are filed by hand. Add the signed agreement with a lab before results can arrive electronically.</Nothing> }} columns={[
     { title: 'Lab', render: (_, r) => <strong>{labelOf(r, 'organization_id')}</strong> },
     { title: 'Electronic connection', render: () => <Status tone="none">Not connected</Status> },
     { title: 'Date signed', render: (_, r) => formatDate(r.signed_on) },

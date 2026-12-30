@@ -1,9 +1,4 @@
 {
- "src/modules/clinical/_styles/builder.css": {
-  "weight": 3,
-  "columns": 7,
-  "part": 2
- },
  "src/modules/visits/Whiteboard.tsx": {
   "color": 7
  },
@@ -91,8 +86,5 @@
  },
  "src/styles/why.css": {
   "part": 1
- },
- "src/styles/writing.css": {
-  "part": 3
  }
 }

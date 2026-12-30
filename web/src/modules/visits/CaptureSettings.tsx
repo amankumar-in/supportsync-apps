@@ -171,8 +171,12 @@ export function Services({ rules: r, a, save }: Props & PartProps) {
   return (
     <>
       <Notice of={[a.media.held && { tone: 'bad', title: 'Visits with real members cannot start', why: a.media.held }]} />
-      <Section title="Video"><Facts items={[['Service', a.media.label], ['Participants', `Up to ${a.media.maxParticipants}`], ['Relay for restricted networks', a.media.relay ? 'Connected' : 'Not connected. Video can fail on restricted networks.']]} /></Section>
-      <Section title="Speech to text">
+      <Section title="Video" className="vs-facts">
+        <Row label="Service" open>{a.media.label}</Row>
+        <Row label="Participants" open>Up to {a.media.maxParticipants}</Row>
+        <Row label="Relay for restricted networks" help={!a.media.relay && 'Video can fail on restricted networks.'} open>{a.media.relay ? <Status tone="good">Connected</Status> : <Status tone="warn">Not connected</Status>}</Row>
+      </Section>
+      <Section title="Speech to text" className="vs-facts">
         <Row label="Service" help={s.speechToText === 'none' ? 'Required for captions, transcripts, and AI drafts.' : s.speechToText === 'simulator' ? 'Produces marked test text. Available only for agencies without real members.' : 'Runs on SupportSync’s own server. No outside service receives the audio.'}><Choose label="Service" options={[{ value: 'none', label: 'None' }, { value: 'self_hosted', label: 'SupportSync' }, ...(r.fictional ? [{ value: 'simulator' as const, label: 'Simulator' }] : [])]} value={s.speechToText} onChange={(v) => void save({ speechToText: v })} /></Row>
         {own && <Row label="Spoken language"><Choose label="Spoken language" options={[{ value: 'auto', label: 'Automatic' }, { value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} value={s.speechLanguage} onChange={(v) => void save({ speechLanguage: v })} /></Row>}
         {own && h && <Row label="Status">{!h.configured ? <Status tone="warn">Not connected</Status> : h.ok ? <><Status tone="good">Connected</Status>{h.detail?.waiting && h.detail.waiting.live + h.detail.waiting.final > 0 ? ` ${h.detail.waiting.live + h.detail.waiting.final} waiting` : ''}</> : <><Status tone="bad">Not responding</Status> {h.error}</>}</Row>}

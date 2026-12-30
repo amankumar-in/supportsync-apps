@@ -34,6 +34,7 @@ registerListColumn('disclosure', { title: 'Information and legal basis', last: t
 for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request', 'compliance_duty']) registerListColumn(register, { title: 'Time left', optional: true, useValues: useTimeLeft });
 for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action', 'corrective_plan']) registerListViews(register, [{ id: 'overdue', name: 'Overdue', config: { filters: [{ field: 'overdue', op: 'eq', value: true }], sort: [{ field: 'next_due_on', dir: 'asc' }] } }]);
 registerListAction('privacy_incident', () => <LogAttempts />);
+const PublishedTerms = later(() => import('./SettingsPage'), 'PublishedTerms'); registerListAction('plan_requirement', () => <PublishedTerms />);
 registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: ['records_request', 'grievance', 'incident_report'].some((o) => can(`${o}.view`)) ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
 for (const object of ['compliance_duty', 'policy', 'corrective_action', 'access_review']) {
   registerRecordExtras(object, (record, _def, can) => ({

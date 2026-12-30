@@ -70,7 +70,7 @@ export interface BrowserProps {
   onOpenFolder?: (folderId: string | null) => void;
   /** A record's files: the columns of a case, no folders. */
   compact?: boolean;
-  emptyText?: ReactNode;
+  emptyText?: ReactNode; /** What belongs here: a record without a file says it in the middle, with the way to add one. */ about?: string;
   toolbarExtra?: ReactNode;
   /** The browser is the whole page: its buttons to add stand in the top bar, as on every list. */
   top?: boolean;
@@ -90,7 +90,7 @@ export interface DrawnFiles {
   search: string; setSearch: (v: string) => void; category: string | undefined; setCategory: (v: string | undefined) => void; categories: Array<{ value: string; label: string }>;
 }
 
-export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories, adding, top, drawn, addPanel }: BrowserProps) {
+export function Browser({ scope, target, onOpenFolder, compact, emptyText, about, toolbarExtra, intro, categories, adding, top, drawn, addPanel }: BrowserProps) {
   const acts = useContext(ActsSlot).el;
   const nameSlot = useContext(NameSlot);
   const { message, modal } = App.useApp();
@@ -350,6 +350,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   );
   const empty = list.error ? <Nothing title={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : <Nothing title={emptyText ?? (blind ? 'You can add files here. You can’t see what is in it.' : searching ? 'No documents found' : EMPTY[scope.view])} />;
   const total = list.data?.total ?? 0;
+  // A record without a file has nothing to search, filter or show another way: only its way to add stands.
+  const bare = Boolean(scope.record && list.data && !total && !searching && !search);
   const show = (next: 'list' | 'grid') => { setLayout(next); localStorage.setItem(VIEW_KEY, next); };
   // With no template in use the entry is not there for somebody who cannot add one.
   const mayWrite = Boolean(scope.record && can('document_template.view') && (letters.data?.length || can('document_template.create'))); const mayLink = Boolean(scope.record && canEdit);
@@ -363,10 +365,11 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
 
   // Over the whole page: one way in that shows, the others behind "…", so that the bar has no second "New".
   const upload = <Button type={compact ? 'default' : 'primary'} icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>;
-  const addButtons = canUpload && !adding ? (top
+  const addButtons: ReactNode = canUpload && !adding ? (top
     ? <>{upload}<Dropdown trigger={['click']} menu={{ items: newItems }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown></>
     : <><Dropdown trigger={['click']} menu={{ items: newItems }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>{upload}</>
   ) : null;
+  const none = bare && about ? <Nothing sign="documents" title={emptyText ?? 'No documents'} action={<span className="l-flex l-g8">{addButtons}</span>}>{about}</Nothing> : empty;
   // On a phone one plus in the top bar holds every way to add, as on every list.
   const addPlus = canUpload && !adding ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'upload', label: 'Upload files', onClick: () => fileInput.current?.click() }, ...newItems] }}><Button type="text" className="ls-plus" icon={<Icon name="plus" />} aria-label="Add" /></Dropdown> : null;
 
@@ -378,14 +381,14 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         search, setSearch, category: filters.category, setCategory: (category) => set({ category }), categories: categoryOptions,
       }) : <>
       <div className="dx-toolbar">
-        <Input className="dx-search" allowClear prefix={<Icon name="search" />} placeholder="Search documents" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search documents" />
-        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />} aria-label="Filter">{(!phone || !top) && 'Filter'}</Button></Popover>
+        {!bare && <><Input className="dx-search" allowClear prefix={<Icon name="search" />} placeholder="Search documents" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search documents" />
+        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />} aria-label="Filter">{(!phone || !top) && 'Filter'}</Button></Popover></>}
         <span className="dx-toolbar-end">
           {toolbarExtra}
-          {phone && top
+          {bare ? null : phone && top
             ? <Button type="text" icon={<Icon name={layout === 'list' ? 'board' : 'list'} />} aria-label={layout === 'list' ? 'Show as grid' : 'Show as list'} onClick={() => show(layout === 'list' ? 'grid' : 'list')} />
             : <Segmented aria-label="View" value={layout} onChange={(v) => show(v as 'list' | 'grid')} options={[{ value: 'list', icon: <Icon name="list" />, title: 'List' }, { value: 'grid', icon: <Icon name="board" />, title: 'Grid' }]} />}
-          {!top && addButtons}
+          {!top && !(bare && about) && addButtons}
         </span>
         {top && (nameSlot ? createPortal(addPlus, nameSlot) : acts && createPortal(addButtons, acts))}
         <input ref={fileInput} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
@@ -426,10 +429,10 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
             onChange={onTable} showSorterTooltip={false}
             rowSelection={phone ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), getCheckboxProps: (row) => ({ disabled: row.rowType === 'folder', 'aria-label': `Select ${row.name}` }) }}
             pagination={total > pageSize || page > 1 ? { current: page, pageSize, total, showSizeChanger: !compact, pageSizeOptions: [20, 50, 100, 200], showTotal: (n) => `${count(n, 'document')} · ${formatBytes(list.data?.totalSize)}` } : false}
-            locale={{ emptyText: empty }}
+            locale={{ emptyText: none }}
           />
         </RowMenus.Provider>
-      ) : !rows.length ? (list.isLoading ? <ul className="dx-grid is-loading" aria-hidden><li /><li /><li /></ul> : empty) : (
+      ) : !rows.length ? (list.isLoading ? <ul className="dx-grid is-loading" aria-hidden><li /><li /><li /></ul> : none) : (
         <>
           <ul className="dx-grid">
             {rows.map((row) => (

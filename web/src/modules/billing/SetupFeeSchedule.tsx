@@ -1,7 +1,8 @@
 // The agency's own fee schedule: its standard charge for each code and modifiers, by date of service (BILL-013).
 // Follows the practice fee schedule of the leading billing products: the billed charge comes from here when the agency's charge policy says so,
 // while what each payer is expected to pay stays on the payer contract. Every change waits for a second person.
-import { Button, Form, Input, InputNumber, Tabs } from 'antd';
+import { Button, Form, Input, InputNumber } from 'antd';
+import { PartTabs } from '../../platform/Views';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
@@ -9,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, DateSince } from '../../platform/FieldInput';
+import { Icon } from '../../ui/Icon';
 import { Count, Nothing, Notice } from '../../ui/Page';
 import { useAll, useSettings } from './data';
 import { count, LoadError, Money, paths, required } from './shared';
@@ -30,12 +32,12 @@ export function SetupFeeSchedule() {
   const all = query.data ?? []; const show = (TABS.some(([k]) => k === params.get('show')) ? params.get('show') : 'current') as Period; const of = (p: Period) => all.filter((r) => periodOf(r) === p);
   const rows = of(show).sort((a, b) => `${a.service_code} ${mods(a)}`.localeCompare(`${b.service_code} ${mods(b)}`)); const unused = settings.data && (settings.data.settings.chargePolicy ?? 'contract') !== 'fee_schedule';
   return (
-    <SetupPage title="Fee schedule" actions={canAdd && <Button type="primary" onClick={() => setForm('new')}>Add fee</Button>}>
+    <SetupPage title="Fee schedule" actions={canAdd && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm('new')}>Add fee</Button>}>
       <Notice of={[unused && all.length > 0 && { tone: 'info', title: 'Claims do not use this fee schedule now', why: 'They carry the charge of the payer contract.', action: <Link to={paths.setupAt('claims')}>Claim settings</Link> }]} />
-      <Tabs className="ss-view-tabs" activeKey={show} onChange={(k) => setParams(k === 'current' ? {} : { show: k }, { replace: true })} items={TABS.map(([key, label]) => ({ key, label: <>{label}{of(key).length ? <Count n={of(key).length} /> : null}</> }))} />
+      <PartTabs activeKey={show} onChange={(k) => setParams(k === 'current' ? {} : { show: k }, { replace: true })} items={TABS.map(([key, label]) => ({ key, label: <>{label}{of(key).length ? <Count n={of(key).length} /> : null}</> }))} />
       {query.error ? <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load the fee schedule" /> : (
         <DataTable<FeeRow> opens={{ run: (r) => setForm(r), when: () => canEdit }} rowKey="id" loading={query.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Service', 'Charge', 'From', 'To']}
-          pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'fee') }} locale={{ emptyText: <Nothing title={show === 'current' ? 'No fees in effect' : show === 'future' ? 'No fees that start later' : 'No ended fees'} /> }}
+          pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'fee') }} locale={{ emptyText: <Nothing sign="billing" title={show === 'current' ? 'No fees in effect' : show === 'future' ? 'No fees that start later' : 'No ended fees'} action={canAdd && show !== 'ended' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm('new')}>Add fee</Button>} /> }}
           columns={[
             { title: 'Code', key: 'c', render: (_, r) => <b className="bl-code">{[r.service_code, mods(r)].filter(Boolean).join(' ')}</b> },
             { title: 'Service', key: 's', render: (_, r) => (r.description ? <span className="bl-needs">{r.description}</span> : <None />) },

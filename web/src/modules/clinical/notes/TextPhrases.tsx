@@ -1,10 +1,11 @@
 // Settings > Text phrases: a person's own phrases and the agency's. Precedent: Epic's SmartPhrase manager.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Form, Input, Space, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, Space, Typography } from 'antd';
 import { useRef, useState } from 'react';
 import { ApiError } from '../../../lib/api';
 import { DataTable } from '../../../platform/DataTable';
+import { Head, Nothing, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { BLANK } from './expand';
 import { phrasesKey, type PhraseList, type TextPhrase } from './phrases';
@@ -14,15 +15,15 @@ type Values = { shortcut: string; body: string; shared?: boolean };
 
 export function TextPhrases() {
   const list = useQuery({ queryKey: phrasesKey(), queryFn: () => act<PhraseList>('list_text_phrases', {}) });
-  const [editing, setEditing] = useState<TextPhrase | 'new' | null>(null); const share = list.data?.can_share ?? false;
+  const [editing, setEditing] = useState<TextPhrase | 'new' | null>(null); const share = list.data?.can_share ?? false; const phrases = list.data?.phrases ?? [];
   return (
     <>
-      <div className="ss-gap-bottom"><Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>New text phrase</Button></div>
+      <Head title="Text phrases" tab="Text phrases" actions={phrases.length > 0 && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>New text phrase</Button>} />
       <DataTable<TextPhrase>
-        opens={{ run: (p) => { if (!p.shared || share) setEditing(p); } }} rowKey="id" size="middle" loading={list.isPending} dataSource={list.data?.phrases ?? []} pagination={false} locale={{ emptyText: 'No text phrases' }}
+        opens={{ run: (p) => { if (!p.shared || share) setEditing(p); } }} className="pg-rows" rowKey="id" loading={list.isPending} dataSource={phrases} pagination={false} cards={['Used by', 'Text']} locale={{ emptyText: <Nothing sign="note" title="No text phrases" action={<Button type="primary" onClick={() => setEditing('new')}>New text phrase</Button>}>Type a dot and its shortcut in a note, and the whole text is written.</Nothing> }}
         columns={[
           { title: 'Shortcut', width: 180, render: (_, p) => <strong>.{p.shortcut}</strong> }, { title: 'Text', render: (_, p) => <span className="cln-phrase-text">{p.body}</span> },
-          { title: 'Used by', width: 120, render: (_, p) => (p.shared ? <Tag color="blue" variant="filled">All staff</Tag> : 'Only me') },
+          { title: 'Used by', width: 120, render: (_, p) => (p.shared ? <Status tone="info">All staff</Status> : 'Only me') },
         ]}
       />
       {editing && <Editor phrase={editing === 'new' ? null : editing} canShare={share} fields={list.data?.fields ?? []} onClose={() => setEditing(null)} />}

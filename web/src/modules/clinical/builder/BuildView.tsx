@@ -1,11 +1,12 @@
 // The design surface: the palette of question kinds, the canvas of pages, sections and questions, and the settings panel.
 // On wide screens the three sit side by side; on tablets and phones the palette and settings open as drawers.
+import { useSize } from '../../../ui/size';
 import { Icon, type IconName } from '../../../ui/Icon';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
-import { App, Button, Drawer, Grid, Input, Tag, Typography } from 'antd';
+import { App, Button, Drawer, Grid, Input, Typography } from 'antd';
 import { MoreActions } from '../../../ui/Page';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { allFields, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection } from '../forms-eval';
 import { FIELD_TYPES, NOT_OFFERED, TYPE_GROUPS, esText, findField, findSection, flatSections, forgetField, hasSpanish, moveItem, newField, sectionId, text, typeLabel, uniqueKey } from './defs';
 import { FieldProperties, PageProperties, SectionProperties, type Mutate } from './FieldProperties';
@@ -13,11 +14,11 @@ import { FieldProperties, PageProperties, SectionProperties, type Mutate } from 
 export type Selection = { kind: 'field'; key: string } | { kind: 'section'; page: string; key: string } | { kind: 'page'; key: string } | null;
 
 const TYPE_ICONS: Partial<Record<FormFieldType, IconName>> = {
-  short_text: 'edit', long_text: 'note', number: 'data', phone: 'phone', email: 'mail', address: 'place', person_name: 'person', currency: 'billing', url: 'link',
-  single_choice: 'check', multi_choice: 'list', dropdown: 'down', yes_no: 'swap', scale: 'admin', matrix: 'columns', grid: 'table', rating: 'star', slider: 'admin', ranking: 'sort',
+  short_text: 'edit', long_text: 'note', number: 'numbers', phone: 'phone', email: 'mail', address: 'place', person_name: 'person', currency: 'billing', url: 'link',
+  single_choice: 'check', multi_choice: 'list', dropdown: 'down', yes_no: 'good', scale: 'swap', matrix: 'columns', grid: 'table', rating: 'star', slider: 'admin', ranking: 'sort',
   date: 'calendar', time: 'clock', datetime: 'calendar', date_range: 'calendar', table: 'table', file: 'attach', signature: 'signature', initials: 'signature', terms: 'file',
-  body_map: 'firstAid', barcode: 'tag', unique_id: 'tag', sequence: 'list', timestamp: 'history', hidden: 'hide', lookup: 'search',
-  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', pdf: 'file', video: 'video', rich_text: 'note', calculated: 'data', score: 'reports',
+  body_map: 'firstAid', barcode: 'tag', unique_id: 'tag', sequence: 'sort', timestamp: 'history', hidden: 'hide', lookup: 'search',
+  heading: 'board', instructions: 'info', image: 'view', divider: 'menu', pdf: 'file', video: 'video', rich_text: 'quote', calculated: 'data', score: 'reports',
 };
 
 function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: FormFieldType; label: string; hint: string; onAdd: () => void; disabled?: boolean; draggable: boolean }) {
@@ -49,23 +50,25 @@ function Palette({ onAdd, disabled, draggable }: { onAdd: (type: FormFieldType) 
   );
 }
 
-function badges(def: FormDefinition, field: FormField): ReactNode[] {
-  const out: ReactNode[] = [];
-  if (field.showIf || field.requiredIf) out.push(<Tag key="l" variant="outlined">Has a rule</Tag>);
-  if ((def.scoring ?? []).some((s) => s.items?.some((i) => i === field.key || i.startsWith(`${field.key}.`)))) out.push(<Tag key="s" variant="outlined">Scored</Tag>);
-  if (def.prefill?.some((m) => m.field === field.key)) out.push(<Tag key="p" variant="outlined">Prefilled</Tag>);
-  if (def.writeback?.some((m) => m.field === field.key)) out.push(<Tag key="w" variant="outlined">Saved to record</Tag>);
-  if (field.sensitive) out.push(<Tag key="x" variant="outlined">Restricted</Tag>);
-  if (field.wordingPending) out.push(<Tag key="wp" variant="outlined">Wording not loaded</Tag>);
-  if (hasSpanish(def) && !esText(field.label)) out.push(<Tag key="es" variant="outlined">No Spanish</Tag>);
+function badges(def: FormDefinition, field: FormField): string[] {
+  const out: string[] = [];
+  if (field.showIf || field.requiredIf) out.push('Has a rule');
+  if ((def.scoring ?? []).some((s) => s.items?.some((i) => i === field.key || i.startsWith(`${field.key}.`)))) out.push('Scored');
+  if (def.prefill?.some((m) => m.field === field.key)) out.push('Prefilled');
+  if (def.writeback?.some((m) => m.field === field.key)) out.push('Saved to record');
+  if (field.sensitive) out.push('Restricted');
+  if (field.wordingPending) out.push('Wording not loaded');
+  if (field.layout?.span === 2) out.push('Half width');
+  if (hasSpanish(def) && !esText(field.label)) out.push('No Spanish');
   return out;
 }
 
-function FieldSummary({ field }: { field: FormField }) {
-  if (field.options?.length) return <span className="clb-field-detail">{field.options.slice(0, 5).map((o) => text(o.label) || String(o.value)).join(' · ')}{field.options.length > 5 ? ` · +${field.options.length - 5} more` : ''}</span>;
-  if (field.type === 'scale' && field.scale) return <span className="clb-field-detail">{field.scale.min} to {field.scale.max}</span>;
-  if (field.type === 'table') return <span className="clb-field-detail">Each entry: {(field.columns ?? []).map((c) => text(c.label) || c.key).join(', ')}</span>;
-  return null;
+/** What kind of question it is, its choices and what else is set about it, on one line. */
+function summary(def: FormDefinition, field: FormField): string {
+  const choices = field.options?.length ? `${field.options.slice(0, 4).map((o) => text(o.label) || String(o.value)).join(', ')}${field.options.length > 4 ? ` and ${field.options.length - 4} more` : ''}`
+    : field.type === 'scale' && field.scale ? `${field.scale.min} to ${field.scale.max}`
+      : field.type === 'table' ? `Each entry: ${(field.columns ?? []).map((c) => text(c.label) || c.key).join(', ')}` : '';
+  return [typeLabel(field.type), choices, ...badges(def, field)].filter(Boolean).join(' · ');
 }
 
 interface CardActions { select: (s: Selection) => void; move: (key: string, by: -1 | 1) => void; duplicate: (key: string) => void; remove: (key: string) => void }
@@ -74,13 +77,12 @@ function FieldCard({ def, field, selected, overId, activeId, disabled, actions, 
   const isStatic = ['heading', 'instructions', 'image', 'divider', 'pdf'].includes(field.type);
   const dropHere = overId === field.key && activeId !== null && activeId !== field.key;
   return (
-    <div ref={setSortNode} className={`clb-field${field.layout?.span === 2 ? ' clb-half' : ''}${selected ? ' clb-selected' : ''}${sorting ? ' clb-dragging' : ''}${dropHere ? ' clb-drop-before' : ''}`}>
+    <div ref={setSortNode} className={`clb-field${selected ? ' clb-selected' : ''}${sorting ? ' clb-dragging' : ''}${dropHere ? ' clb-drop-before' : ''}`}>
       {!disabled && <button type="button" ref={setHandle} className="clb-handle" aria-label={`Drag to move: ${text(field.label) || field.key}`} {...sortListeners} {...sortAttributes}><Icon name="sort" /></button>}
+      <span className="clb-field-icon" aria-hidden="true"><Icon name={TYPE_ICONS[field.type] ?? 'edit'} /></span>
       <button type="button" className="clb-field-main" aria-pressed={selected} onClick={() => actions.select({ kind: 'field', key: field.key })}>
-        <span className="clb-field-top">{typeLabel(field.type)}</span>
         <span className={`clb-field-label${field.type === 'heading' ? ' clb-field-heading' : ''}`}>{field.number ? `${field.number}. ` : ''}{text(field.label) || <em>No label</em>}{field.required && !isStatic && <span className="clb-required" title="Required"> *</span>}</span>
-        <FieldSummary field={field} />
-        {badges(def, field).length > 0 && <span className="clb-badges">{badges(def, field)}</span>}
+        <span className="clb-field-detail">{summary(def, field)}</span>
       </button>
       {!disabled && (
         <span className="clb-field-tools">
@@ -113,7 +115,7 @@ function SectionBlock({ def, page, section, selection, overId, activeId, disable
     <section className={`clb-section${selected ? ' clb-selected' : ''}`} aria-label={text(section.title) || 'Section'}>
       <div className="clb-section-head">
         <Input variant="borderless" className="clb-section-title" disabled={disabled} placeholder="Section heading" aria-label="Section heading" value={text(section.title)} onChange={(e) => setSection((s) => { s.title = typeof s.title === 'object' && s.title ? { ...s.title, en: e.target.value } : e.target.value || undefined; })} />
-        {section.showIf && <Tag color="blue" variant="outlined">Has a rule</Tag>}
+        {section.showIf && <span className="clb-field-detail">Has a rule</span>}
         {!disabled && (
           <span className="clb-field-tools">
             <MoreActions label="Section actions" items={[
@@ -137,6 +139,7 @@ function SectionBlock({ def, page, section, selection, overId, activeId, disable
 }
 
 export function BuildView({ def, mutate, selection, setSelection, disabled, published }: { def: FormDefinition; mutate: Mutate; selection: Selection; setSelection: (s: Selection) => void; disabled?: boolean; published: boolean }) {
+  const phone = useSize() === 'phone';
   const screens = Grid.useBreakpoint();
   const { modal, message } = App.useApp();
   const wide = Boolean(screens.xl);
@@ -238,15 +241,16 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={(e) => setActiveId(String(e.active.id))} onDragOver={(e) => setOverId(e.over ? String(e.over.id) : null)} onDragCancel={() => { setActiveId(null); setOverId(null); }} onDragEnd={onDragEnd}>
       <div className={`clb-build${wide ? ' clb-build-wide' : ''}`}>
-        {wide && !disabled && <aside className="clb-pane clb-pane-palette" aria-label="Field types"><Typography.Text strong>Field types</Typography.Text><Palette onAdd={add} draggable /></aside>}
+        {wide && !disabled && <aside className="clb-pane clb-pane-palette ss-box" aria-label="Field types"><Typography.Text strong>Field types</Typography.Text><Palette onAdd={add} draggable /></aside>}
+        <div className="clb-work">
         <div className="clb-canvas" aria-label="Form">
-          {!wide && !disabled && <Button type="primary" icon={<Icon name="plus" />} className="clb-add-floating" onClick={() => setPaletteOpen(true)}>Add question</Button>}
+          {!wide && !disabled && <div className="pg-line-do clb-add-floating"><Button icon={<Icon name="plus" />} onClick={() => setPaletteOpen(true)}>Add question</Button></div>}
           {def.pages.map((page, index) => (
-            <div key={page.key} className={`clb-page${shown?.kind === 'page' && shown.key === page.key ? ' clb-selected' : ''}`}>
+            <div key={page.key} className={`clb-page ss-box${shown?.kind === 'page' && shown.key === page.key ? ' clb-selected' : ''}`}>
               <div className="clb-page-head">
-                <Tag variant="outlined">Page {index + 1} of {def.pages.length}</Tag>
+                {def.pages.length > 1 && <span className="clb-field-detail">Page {index + 1} of {def.pages.length}</span>}
                 <Input variant="borderless" className="clb-page-title" disabled={disabled} placeholder="Page title" aria-label={`Title of page ${index + 1}`} value={text(page.title)} onChange={(e) => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.title = typeof p.title === 'object' && p.title ? { ...p.title, en: e.target.value } : e.target.value || undefined; })} />
-                {page.showIf && <Tag color="blue" variant="outlined">Has a rule</Tag>}
+                {page.showIf && <span className="clb-field-detail">Has a rule</span>}
                 {!disabled && (
                   <span className="clb-field-tools">
                     <MoreActions label={`Page ${index + 1} actions`} items={[
@@ -260,17 +264,18 @@ export function BuildView({ def, mutate, selection, setSelection, disabled, publ
                 )}
               </div>
               {page.sections.map((section) => <SectionBlock key={section.key} def={def} page={page} section={section} selection={shown} overId={overId} activeId={activeId} disabled={disabled} actions={actions} mutate={mutate} firstKey={order[0]} lastKey={order[order.length - 1]} />)}
-              {!disabled && <Button type="dashed" size="small" icon={<Icon name="plus" />} onClick={() => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.sections.push({ key: uniqueKey(`s${p.sections.length + 1}`, p.sections.map((s) => s.key)), fields: [] }); })}>Add section</Button>}
+              {!disabled && <Button type="text" className="clb-add-floating" icon={<Icon name="plus" />} onClick={() => mutate((draft) => { const p = draft.pages.find((x) => x.key === page.key)!; p.sections.push({ key: uniqueKey(`s${p.sections.length + 1}`, p.sections.map((s) => s.key)), fields: [] }); })}>Add section</Button>}
             </div>
           ))}
-          {!disabled && <Button type="dashed" block icon={<Icon name="plus" />} onClick={addPage}>Add a page</Button>}
+          {!disabled && <Button block icon={<Icon name="plus" />} onClick={addPage}>Add a page</Button>}
         </div>
-        {wide && <aside className="clb-pane clb-pane-props" aria-label="Settings">{panel}</aside>}
+        {wide && <aside className="clb-pane ss-box" aria-label="Settings">{panel}</aside>}
+        </div>
       </div>
       <DragOverlay dropAnimation={null}>{activeId ? <div className="clb-drag-ghost">{activeLabel}</div> : null}</DragOverlay>
       {!wide && (
         <>
-          <Drawer title="Add question" placement="left" size={320} open={paletteOpen} onClose={() => setPaletteOpen(false)}><Palette onAdd={add} disabled={disabled} draggable={false} /></Drawer>
+          <Drawer title="Add question" placement="left" size={phone ? '100%' : 320} open={paletteOpen} onClose={() => setPaletteOpen(false)}><Palette onAdd={add} disabled={disabled} draggable={false} /></Drawer>
           <Drawer title="Settings" placement="right" size={screens.md ? 480 : 'large'} className="clb-props-drawer" open={hasSelection} onClose={() => setSelection(null)} mask={!screens.md} destroyOnHidden>{panel}</Drawer>
         </>
       )}

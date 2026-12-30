@@ -3,9 +3,9 @@
 import { App, Button, Form, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
+import { Icon } from '../../ui/Icon';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput, DateSince } from '../../platform/FieldInput';
@@ -17,7 +17,7 @@ import { count, errorText, FormDialog, LoadError, Money, paths, required, usePic
 import { hasAmount, pendingOf, periodOf, type Contract, type Period, type Rate, type ServiceCode } from './setupData';
 import { CODE_RULE, endAfterStart, modifierFields, mods, MODIFIERS_RULE } from './SetupFeeSchedule';
 import { SetupRatesImport } from './SetupRatesImport';
-import { None, PanelForm, useSetupSave } from './setupShared';
+import { datesOf, None, PanelForm, useSetupSave } from './setupShared';
 
 const TABS: Array<[Period, string, string]> = [['current', 'In effect', 'No rates in effect'], ['future', 'Starting later', 'No rates that start later'], ['ended', 'Ended', 'No ended rates']];
 export const rateCode = (r: Rate) => [r.service_code ?? (r.revenue_code ? `Revenue ${r.revenue_code}` : ''), mods(r)].filter(Boolean).join(' ');
@@ -85,9 +85,11 @@ export function SetupRates({ contract }: { contract: Contract }) {
   const [panel, setPanel] = useState<{ row: Rate | null; like?: Rate } | null>(null); const [copying, setCopying] = useState(false); const [importing, setImporting] = useState(false); const [q, setQ] = useState(''); const [group, setGroup] = useState<string>();
   const add = can('rate.create'); const edit = can('rate.edit'); const drop = can('rate.delete'); const show = (TABS.some(([k]) => k === params.get('show')) ? params.get('show') : 'current') as Period;
   const all = useMemo(() => [...(query.data ?? [])].sort((a, b) => rateCode(a).localeCompare(rateCode(b)) || b.effective_from.localeCompare(a.effective_from)), [query.data]); const groups = [...new Set(all.map((r) => r.service_group).filter((g): g is string => Boolean(g)))].sort(); const need = q.trim().toUpperCase();
-  const rows = all.filter((r) => periodOf(r) === show && (!group || r.service_group === group) && (!need || `${rateCode(r)} ${r.description ?? ''} ${r.service_group ?? ''}`.toUpperCase().includes(need))); const noRate = all.filter((r) => periodOf(r) === 'current' && !unpaid(r) && !hasAmount(r.amount)).length;
+  const rows = all.filter((r) => periodOf(r) === show && (!group || r.service_group === group) && (!need || `${rateCode(r)} ${r.description ?? ''} ${r.service_group ?? ''}`.toUpperCase().includes(need))); const samples = rows.length > 0 && rows.every((r) => /^sample rate/i.test(r.contract_clause ?? '')); const noRate = all.filter((r) => periodOf(r) === 'current' && !unpaid(r) && !hasAmount(r.amount)).length;
   // A charge is refused when Service codes do not list its code with these modifiers, so a rate for such a code cannot be used yet.
   const codes = useAll<ServiceCode>('service_code', {}, can('service_code.view')); const listed = new Set((codes.data ?? []).filter((c) => c.status === 'active').map((c) => sameCode(c, c.code)));
+  // A rate that was given only its code is called what Service codes call it.
+  const called = (r: Rate) => { const own = r.description?.trim(); return own && own.toUpperCase() !== rateCode(r).toUpperCase() ? own : (codes.data ?? []).find((c) => sameCode(c, c.code) === sameCode(r, r.service_code ?? ''))?.name ?? ''; };
   const unlisted = codes.data ? [...new Set(all.filter((r) => r.service_code && periodOf(r) !== 'ended' && !listed.has(sameCode(r, r.service_code))).map(rateCode))] : [];
   const remove = (row: Rate) => modal.confirm({ title: `Remove rate ${rateCode(row)}?`, okText: 'Remove', okButtonProps: { danger: true }, content: 'Only for a rate entered by mistake. To end a rate, give it a last day.', onOk: async () => {
     try { const pending = pendingOf(await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed (entered by mistake)${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } })); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); setPanel(null); } catch (e) { message.error(errorText(e)); }
@@ -96,25 +98,25 @@ export function SetupRates({ contract }: { contract: Contract }) {
   return (
     <Section title="Rates" extra={<span className="bl-row"><MoreActions label="More actions for these rates" items={[...(add && edit && all.length ? [{ key: 'copy', label: 'Copy to a new period', onClick: () => setCopying(true) }] : []), ...(add ? [{ key: 'in', label: 'Import CSV', onClick: () => setImporting(true) }] : []), ...(rows.length ? files('rate', { filters: [{ field: 'contract_id', op: 'eq', value: contract.id }, { field: 'id', op: 'in', value: rows.map((r) => r.id) }], sort: [{ field: 'service_code', dir: 'asc' }] }, ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'contract_clause', 'revenue_code', 'service_group'],
       ['service_code', 'modifier_1', 'modifier_2', 'description', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'effective_from', 'effective_to', 'contract_clause']) : [])]} />{add && <Button type="primary" onClick={() => setPanel({ row: null })}>Add rate</Button>}</span>}>
-      <Notice of={[noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one are on hold and left out of totals.' },
+      <Notice of={[samples && { tone: 'warn', title: rows.length === 1 ? 'This is a sample rate' : 'These are sample rates', why: 'Enter the rates from the signed contract before you bill with them.' }, noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one are on hold and left out of totals.' },
         unlisted.length > 0 && { tone: 'warn', title: `${count(unlisted.length, 'rate')} ${unlisted.length === 1 ? 'has a code that is' : 'have codes that are'} not in Service codes`, why: `${unlisted.slice(0, 6).join(', ')}${unlisted.length > 6 ? ` and ${unlisted.length - 6} more` : ''}. No charge can be saved with ${unlisted.length === 1 ? 'it' : 'them'} until ${unlisted.length === 1 ? 'it is' : 'they are'} added there.`, action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('codes')}>Service codes</Link> }]} />
       <div className="ss-list-toolbar">
         <Select className="bl-filter" aria-label="When the rates apply" value={show} onChange={(k: Period) => setParams((now) => { const next = new URLSearchParams(now); if (k === 'current') next.delete('show'); else next.set('show', k); return next; }, { replace: true })} options={TABS.map(([value, name]) => ({ value, label: `${name} (${all.filter((r) => periodOf(r) === value).length})` }))} />
         {groups.length > 0 && <Select allowClear className="bl-filter" placeholder="Service group" aria-label="Service group" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />}
-        {all.length > 7 && <Input allowClear className="bl-search" placeholder="Code or service" aria-label="Find a rate" value={q} onChange={(e) => setQ(e.target.value)} />}
+        {all.length > 7 && <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Code or service" aria-label="Find a rate" value={q} onChange={(e) => setQ(e.target.value)} />}
       </div>
-      <DataTable<Rate> opens={{ run: (r) => setPanel({ row: r }), when: () => edit }} rowKey="id" loading={query.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Service', 'Rate', 'Paid', 'In effect']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rate') }}
+      <DataTable<Rate> once opens={{ run: (r) => setPanel({ row: r }), when: () => edit }} rowKey="id" loading={query.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Service', 'Rate', 'Paid', 'In effect']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rate') }}
         locale={{ emptyText: <Nothing title={need || group ? 'No rates match' : TABS.find(([k]) => k === show)![2]} /> }}
         columns={[
           { title: 'Code', key: 'c', render: (_, r) => <b className="bl-code">{rateCode(r)}</b> },
-          { title: 'Service', key: 's', render: (_, r) => <span className="bl-needs">{r.description || <None>No description</None>}{r.service_group && <span className="bl-under">{r.service_group}</span>}</span> },
+          { title: 'Service', key: 's', className: 'bl-long', render: (_, r) => <span className="bl-needs">{called(r) || <None>No description</None>}{r.service_group && <span className="bl-under">{r.service_group}</span>}</span> },
           { title: 'Rate', key: 'a', align: 'right', render: (_, r) => (unpaid(r) ? <None>Not paid</None> : hasAmount(r.amount) ? <Money value={r.amount} strong /> : <Status tone="warn">No amount</Status>) },
-          { title: 'Charged', key: 'h', align: 'right', render: (_, r) => (hasAmount(r.charge_amount) ? <Money value={r.charge_amount} /> : <None>The rate</None>) },
-          { title: 'Paid', key: 'b', render: (_, r) => <span className="bl-needs">{pick('payment_basis', r.payment_basis)}</span> },
+          ...(rows.some((r) => hasAmount(r.charge_amount)) ? [{ title: 'Charged', key: 'h', align: 'right' as const, render: (_: unknown, r: Rate) => (hasAmount(r.charge_amount) ? <Money value={r.charge_amount} /> : <None>Same as the rate</None>) }] : []),
+          ...(new Set(rows.map((r) => r.payment_basis)).size > 1 ? [{ title: 'Paid', key: 'b', render: (_: unknown, r: Rate) => <span className="bl-needs">{pick('payment_basis', r.payment_basis)}</span> }] : []),
           { title: 'Used for', key: 'w', render: (_, r) => [pick('staff_classification', r.staff_classification) || 'All staff', r.telehealth ? 'telehealth' : 'in person', r.outreach && 'outreach'].filter(Boolean).join(', ') },
-          { title: 'Maximum units', key: 'm', render: (_, r) => [r.max_units_per_day && `${r.max_units_per_day} a day`, r.max_units_per_month && `${r.max_units_per_month} a month`].filter(Boolean).join(', ') || <None>No limit</None> },
-          { title: 'In effect', key: 'd', render: (_, r) => <span className="bl-nowrap">{formatDate(r.effective_from)} to {r.effective_to ? formatDate(r.effective_to) : 'no end'}</span> },
-          { title: 'Contract', key: 'l', render: (_, r) => <span className="bl-needs">{r.contract_clause || <None>Not recorded</None>}</span> },
+          ...(rows.some((r) => r.max_units_per_day || r.max_units_per_month) ? [{ title: 'Maximum units', key: 'm', render: (_: unknown, r: Rate) => [r.max_units_per_day && `${r.max_units_per_day} a day`, r.max_units_per_month && `${r.max_units_per_month} a month`].filter(Boolean).join(', ') || <None>No limit</None> }] : []),
+          { title: 'In effect', key: 'd', render: (_, r) => <span className="bl-nowrap">{datesOf(r)}</span> },
+          ...(rows.some((r) => r.contract_clause) && !samples ? [{ title: 'Contract', key: 'l', render: (_: unknown, r: Rate) => <span className="bl-needs">{r.contract_clause || <None>Not recorded</None>}</span> }] : []),
           ...(add || drop ? [{ title: '', key: 'x', render: (_: unknown, r: Rate) => <MoreActions label={`More actions for ${rateCode(r)}`} items={[...(add ? [{ key: 'like', label: 'Add one like it', onClick: () => setPanel({ row: null, like: r }) }] : []), ...(drop ? [{ key: 'rm', label: 'Remove', danger: true, onClick: () => remove(r) }] : [])]} /> }] : []),
         ]} />
       {panel && <RatePanel key={panel.row?.id ?? panel.like?.id ?? 'new'} contract={contract} row={panel.row} like={panel.like} groups={groups} onRemove={panel.row && drop ? () => remove(panel.row!) : undefined} onClose={() => setPanel(null)} />}

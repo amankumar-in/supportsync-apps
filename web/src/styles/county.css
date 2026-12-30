@@ -7,9 +7,9 @@
 .cy-pair { display: grid; grid-template-columns: var(--ss-cols-pair); gap: 0 var(--ss-16); }
 .cy-file { display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-tight); }
 .cy-file > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.cy-drop p { margin: 0; }
+.cy-drop p { margin: 0; } .cy-drop.is-tall .ant-upload { min-height: var(--ss-w-420); } .cy-drop.is-tall .ss-icon { margin-bottom: var(--ss-12); font-size: var(--ss-32); color: var(--ant-color-text-secondary); } @media (max-width: 900px) { .cy-drop.is-tall .ant-upload { min-height: var(--ss-w-160); } }
 .cy-other { padding-left: 0; }
-.cy-verify { display: grid; grid-template-columns: var(--ss-cols-two-one); gap: var(--ss-32); align-items: start; }
+.pg-cards .pg-main.cy-verify { display: grid; grid-template-columns: var(--ss-cols-two-one); gap: var(--ss-16); align-items: start; }
 .cy-doc-pages { max-height: 74vh; overflow: auto; border: 1px solid var(--ss-line); border-radius: var(--ss-radius-tight); }
 .cy-doc-pages img { display: block; width: 100%; }
 .cy-doc-pages pre { margin: 0; padding: var(--ss-16); white-space: pre-wrap; }
@@ -26,7 +26,7 @@
 .cy-total b { color: var(--ant-color-text); }
 .cy-units { width: 72px; }
 .cy-versions > li { padding: var(--ss-8) 0; }
-@media (max-width: 900px) { .cy-verify { grid-template-columns: var(--ss-cols-one); } .cy-doc-pages { max-height: 50vh; } }
+@media (max-width: 900px) { .pg-cards .pg-main.cy-verify { grid-template-columns: var(--ss-cols-one); } .cy-doc-pages { max-height: 50vh; } }
 @media (max-width: 600px) {
   .cy-bare.cy-bare { min-height: calc(100dvh - 220px); } /* own: an empty list fills the phone, or the white stops half way and looks still loading */
   .cy-pair { grid-template-columns: var(--ss-cols-one); }

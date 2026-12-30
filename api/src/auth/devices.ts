@@ -39,11 +39,11 @@ const agenciesOf = (userId: string) => queryAs<{ agency_id: string; name: string
 export const worksHere = async (userId: string): Promise<boolean> => (await agenciesOf(userId)).length > 0;
 
 /** Something about how a staff member signs in changed: written at each agency, and told to them once, in neutral words. */
-export async function tellStaff(userId: string, summary: string, notice: string | null, from?: From): Promise<void> {
+export async function tellStaff(userId: string, summary: string, notice: string | null, from?: From, which = ''): Promise<void> {
   const { staffNotice } = await import('../modules/portal/recovery.js'); const { notifyUsers } = await import('../modules/scheduling/notify.js'); let told = false;
   for (const m of await agenciesOf(userId)) await inAgency(m.agency_id, async () => {
     await audit({ agencyId: m.agency_id, userId, userName: m.name, action: 'update', object: 'security', recordId: userId, summary, ip: from?.ip ?? null, userAgent: from?.userAgent ?? null });
-    if (notice && !told) { told = true; await staffNotice(m.agency_id, m, notice); await notifyUsers(m.agency_id, [userId], { kind: 'info', title: notice, body: 'If this wasn’t you, contact your administrator now.', link: '/settings/security' }); }
+    if (notice && !told) { told = true; await staffNotice(m.agency_id, m, notice); await notifyUsers(m.agency_id, [userId], { kind: 'info', title: notice, body: `${which && `${which}. `}If this wasn’t you, contact your administrator now.`, link: '/settings/security' }); }
   });
 }
 
@@ -58,7 +58,7 @@ export async function sessionOpened(s: { id: string; userId: string }, method: M
       // A device shared by two people keeps its cookie; one that was taken away gets a new one, so that it is seen as new.
       const taken = cookie ? (await queryAs('sign-in', `select 1 from staff_device where mark = $1 and removed_at is not null`, [markOf(cookie)])).length > 0 : true; value = taken ? randomBytes(32).toString('base64url') : cookie!;
       const [d] = await queryAs<{ id: string }>('sign-in', `insert into staff_device (user_id, mark, name, first_seen_at, last_seen_at, ip, place) values ($1,$2,$3,$4,$4,$5,$6) returning id`, [s.userId, markOf(value), deviceName(from.userAgent), at, from.ip, from.place ?? null]); device = d!.id;
-      if (before) await tellStaff(s.userId, `Signed in on a new device: ${deviceName(from.userAgent)}${from.place ? `, ${from.place}` : ''}`, 'A new device was used to sign in to your account', from).catch(logFailure('A notice about a new device could not be made'));
+      if (before) await tellStaff(s.userId, `Signed in on a new device: ${deviceName(from.userAgent)}${from.place ? `, ${from.place}` : ''}`, 'A new device was used to sign in to your account', from, `${deviceName(from.userAgent)}${from.place ? `, ${from.place}` : ''}`).catch(logFailure('A notice about a new device could not be made'));
     }
   }
   await queryAs('sign-in', `insert into session_fact (session_id, user_id, method, device_id, key_bound, at, sso_provider, second, fresh) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (session_id) do update set method = excluded.method, device_id = excluded.device_id, key_bound = excluded.key_bound, at = excluded.at, sso_provider = excluded.sso_provider, second = excluded.second, fresh = excluded.fresh`, [s.id, s.userId, method, device, keyBound, at, sso?.provider ?? null, sso?.second ?? null, sso?.fresh ?? null]);

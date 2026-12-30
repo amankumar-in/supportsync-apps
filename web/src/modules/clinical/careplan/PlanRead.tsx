@@ -68,7 +68,7 @@ function Goal({ view, goal, open, toggle, onRate, proposals, soon }: Props & { g
     <article className={open ? 'ss-box pr-goal is-open' : 'ss-box pr-goal'} data-part={`care_plan_goal:${goal.id}:goal`}>
       <h3>
         <button type="button" aria-expanded={open} onClick={toggle}>
-          <span className="pr-title">{goal.goal}{!open && next && <small className="pr-next">{whole(next.target_date ? `Next, by ${near(next.target_date, today)}: ` : 'Next: ')}{whole(next.text)}</small>}</span>
+          <span className="pr-title">{goal.goal}{!open && next && (overdue(next.target_date, today) ? <small className="pr-next is-late"><b>{whole(`Late since ${near(next.target_date!, today)}`)}</b><span>: {whole(next.text)}</span></small> : <small className="pr-next">{whole(next.target_date ? `Next, by ${near(next.target_date, today)}: ` : 'Next: ')}{whole(next.text)}</small>)}</span>
           <span className={late ? 'pr-due is-late' : soon ? 'pr-due is-soon' : 'pr-due'}>{goal.target_date ? `Due ${soon ? 'soon, ' : ''}${formatDate(goal.target_date)}` : 'No due date'}</span>
           <Icon name={open ? 'up' : 'down'} size={16} />
         </button>

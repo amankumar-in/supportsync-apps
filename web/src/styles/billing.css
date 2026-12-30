@@ -7,6 +7,8 @@
 .ant-input.bl-mono { min-height: var(--ant-control-height); } /* own: a code box of one line is as high as every other box */
 .bl-row { display: flex; gap: var(--ss-8); flex-wrap: wrap; align-items: center; }
 
+/* On the setup pages a code is a name among names: the letters of the page, its figures under each other. */
+.bl-setup .bl-code { font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
 .bl-code { font-family: var(--ant-font-family-code); font-size: var(--ss-text-tag); }
 .bl-mono { font-family: var(--ant-font-family-code); font-size: var(--ss-text-tag); overflow-wrap: anywhere; }
 .bl-adjustment { display: flex; gap: var(--ss-4) var(--ss-8); flex-wrap: wrap; align-items: baseline; }
@@ -44,7 +46,11 @@
 /* ----- Work queue, charges, claims and batches ----- */
 .bl-plain-list { margin: 0; padding-inline-start: var(--ss-16); display: grid; gap: var(--ss-4); }
 .bl-break { overflow-wrap: anywhere; word-break: break-all; }
-.bl-filter-wide { width: var(--ss-w-300); max-width: 100%; }
+.bl-filter-wide { width: var(--ss-w-300); max-width: 100%; } @media (max-width: 600px) { .bl-filter-wide { width: 100%; } }
+td.bl-long .bl-needs { max-width: var(--ss-w-640); } @media (min-width: 1220px) { td.bl-long .bl-needs.bl-needs.bl-needs { min-width: var(--ss-w-320); } } .is-setup td .bl-code { white-space: nowrap; } .bl-answer { color: var(--ss-ink); font-weight: var(--ss-weight-medium); }
+.bl-month { padding-bottom: var(--ss-16); }
+.bl-payer-name { display: inline-flex; flex-wrap: wrap; gap: 0 var(--ss-12); align-items: baseline; } .bl-payer-name > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: var(--ss-weight-plain); }
+@media (min-width: 901px) { .bl-routes .ant-table table { width: 100% !important; table-layout: fixed !important; } .bl-routes .ant-table-cell { white-space: normal !important; } }
 
 .bl-segments { margin: 0; padding: var(--ss-8) var(--ss-12) var(--ss-8) var(--ss-44); max-height: 480px; overflow: auto; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); font-size: var(--ss-text-tag); }
 .bl-segments li { padding: var(--ss-2) 0; overflow-wrap: anywhere; }
@@ -314,7 +320,6 @@ td .bl-needs { min-width: 16rem; }
 .bl-band { display: grid; grid-template-columns: 1fr 1.4fr 1fr 32px; gap: var(--ss-12); align-items: start; } /* own: income from, to and the discount of one step on one line */
 .bl-band-off.ant-btn { margin-top: 30px; } /* own: lines the button up with the boxes under their labels */
 .bl-switch { display: flex; align-items: flex-start; gap: var(--ss-12); margin-bottom: var(--ss-16); }
-.bl-setup-form { max-width: var(--ss-w-640); }
 @media (max-width: 600px) { .bl-band { grid-template-columns: var(--ss-cols-pair); } .bl-band-off.ant-btn { margin-top: 0; } }
 .bl-index li + li { border-top: 1px solid var(--ant-color-border-secondary); }
 .bl-index a { display: grid; grid-template-columns: 34% minmax(0, 1fr) auto var(--ss-16); gap: var(--ss-4) var(--ss-16); align-items: center; padding: var(--ss-12) var(--ss-8); color: inherit; border-radius: var(--ant-border-radius); } /* own: name, words, state and arrow of a list of settings */

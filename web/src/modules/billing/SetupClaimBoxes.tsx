@@ -1,7 +1,8 @@
 // Which value stands in a box of the claim, by payer, kind of claim and payer order (CUST-183). A box that is not listed holds its usual value.
 // Precedent: the insurance setup of the leading practice systems, where a payer's own numbers are placed box by box for primary and secondary claims.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Form, Input, Select, Tabs } from 'antd';
+import { App, Button, Checkbox, Form, Input, Select } from 'antd';
+import { PartTabs } from '../../platform/Views';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
@@ -9,6 +10,7 @@ import { agencyToday } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, DateSince } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
 import { Count, Nothing } from '../../ui/Page';
 import { useBillingRefresh } from './data';
 import { count, errorText, LoadError, required } from './shared';
@@ -30,10 +32,10 @@ export function SetupClaimBoxes() {
   const kind = (r: Rule) => d?.boxes.find((b) => b.type === r.claim_type && b.box === r.box)?.ids.find((x) => x.value === r.qualifier)?.label;
   const told = (what: string, n: number) => { refresh(); message.success(n ? `${what}. ${count(n, 'draft claim')} checked again` : what); };
   const remove = (r: Rule) => modal.confirm({ title: `Remove the rule for box ${r.box}?`, content: 'The box holds its usual value again. To end the rule on a day, give it a last day.', okText: 'Remove', okButtonProps: { danger: true }, onOk: async () => { try { const x = await act<{ checked: number }>('remove_claim_box', { rule_id: r.id }); told('Removed', x.checked); setForm(null); } catch (e) { message.error(errorText(e)); } } });
-  return <SetupPage title="Claim box rules" actions={canEdit && <Button type="primary" onClick={() => setForm('new')}>Add box rule</Button>}>
-    <Tabs className="ss-view-tabs" activeKey={show} onChange={(k) => setParams(k === 'current' ? {} : { show: k }, { replace: true })} items={TABS.map(([key, name]) => ({ key, label: <>{name}{of(key).length ? <Count n={of(key).length} /> : null}</> }))} />
+  return <SetupPage title="Claim box rules" actions={canEdit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm('new')}>Add box rule</Button>}>
+    <PartTabs activeKey={show} onChange={(k) => setParams(k === 'current' ? {} : { show: k }, { replace: true })} items={TABS.map(([key, name]) => ({ key, label: <>{name}{of(key).length ? <Count n={of(key).length} /> : null}</> }))} />
     {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load the claim boxes" /> : <DataTable<Rule> rowKey="id" loading={q.isLoading} dataSource={of(show)} opens={{ run: (r) => setForm(r), when: () => canEdit }} cards={['Payer', 'Value', 'Claims']} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Nothing title={TABS.find(([k]) => k === show)![2]}>{show === 'current' ? 'Every box holds its usual value.' : undefined}</Nothing> }}
+      locale={{ emptyText: <Nothing sign="file" title={TABS.find(([k]) => k === show)![2]}>{show === 'current' ? 'Every box holds its usual value.' : undefined}</Nothing> }}
       columns={[
         { title: 'Box', key: 'b', render: (_, r) => <span className="bl-needs"><b>{r.box}</b><span className="bl-under">{r.label}</span></span> }, { title: 'Payer', key: 'p', render: (_, r) => r.payer },
         { title: 'Value', key: 'v', render: (_, r) => <span className="bl-needs">{r.source === 'fixed' ? <span className="bl-code">{r.fixed}</span> : r.source_label}{(kind(r) || r.needed) && <span className="bl-under">{[kind(r), r.needed && 'Required'].filter(Boolean).join(', ')}</span>}</span> },

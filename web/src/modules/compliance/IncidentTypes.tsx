@@ -7,6 +7,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
 import { FormPanel, need, type Values } from '../programs/FormPanel';
 
@@ -17,15 +18,19 @@ const within = (r: Rule) => (r.amount ? `within ${r.amount} ${UNIT[r.unit]![r.am
 
 export function IncidentTypes() {
   const q = useQuery({ queryKey: ['compliance', 'incident-types'], queryFn: () => act<{ fields: Array<{ key: string; label: string }>; types: Kind[] }>('list_incident_types', {}) }); const [open, setOpen] = useState<Kind | null>(null);
+  const phone = useSize() === 'phone'; const rows = q.data?.types ?? []; const same = phone && rows.length > 0 && rows.filter((t) => !t.reports.length).length > 1;
   const label = (k: string) => q.data?.fields.find((f) => f.key === k)?.label ?? k;
   return (
     <>
-      <DataTable<Kind> rowKey="type" loading={q.isLoading} dataSource={q.data?.types ?? []} opens={{ run: setOpen }} pagination={false} cards={['Report outside', 'Mandated report']} locale={{ emptyText: 'No incident types' }} columns={[
+      <section className="pg-sheet" aria-label="Incident types">
+      {same && <p className="l-quiet ss-gap-bottom">Compliance decides each time whether to report to an outside agency, unless a type says otherwise.</p>}
+      <DataTable<Kind> once rowKey="type" loading={q.isLoading} dataSource={rows} opens={{ run: setOpen }} pagination={false} cards={['Report outside', 'Mandated report']} locale={{ emptyText: 'No incident types' }} columns={[
         { title: 'Incident type', dataIndex: 'label', render: (v: string) => <strong>{v}</strong> },
-        { title: 'Report outside', render: (_, t) => (t.reports.length ? <div className="cp-stack">{t.reports.map((r) => <span key={r.id}>{r.to}, {within(r)}{r.amount && !r.source ? <> <Status tone="warn">Not confirmed</Status></> : null}</span>)}</div> : 'Compliance decides') },
-        { title: 'Mandated report', render: (_, t) => (t.mandated ? <>Asked{!t.guidance && <> <Status tone="warn">No guidance written</Status></>}</> : '') },
+        { title: 'Report outside', render: (_, t) => (t.reports.length ? <div className="cp-stack">{t.reports.map((r) => <span key={r.id}>{r.to}, {within(r)}{r.amount && !r.source ? <> <Status tone="warn">Add its source</Status></> : null}</span>)}</div> : same ? null : <span className="l-quiet">Compliance decides each time</span>) },
+        { title: 'Mandated report', render: (_, t) => (t.mandated ? <>Asked of the reporter{!t.guidance && <> <Status tone="warn">No guidance written</Status></>}</> : same ? null : <span className="l-quiet">Not asked</span>) },
         { title: 'Also required', render: (_, t) => t.required.map(label).join(', ') }, { title: 'Supervisor review', render: (_, t) => (t.supervisor ? 'Yes' : 'No') },
       ]} />
+      </section>
       {open && <KindPanel kind={open} fields={q.data!.fields} onClose={() => setOpen(null)} />}
     </>
   );
@@ -49,7 +54,7 @@ function KindPanel({ kind, fields, onClose }: { kind: Kind; fields: Array<{ key:
                 <Form.Item name={[row.name, 'unit']} label="Counted in"><Select options={Object.entries(UNIT).map(([value, [, many]]) => ({ value, label: many.replace(/^./, (c) => c.toUpperCase()) }))} /></Form.Item>
               </div>
               <Form.Item name={[row.name, 'from']} label="Counted from"><Choose options={[{ value: 'occurred', label: 'The incident' }, { value: 'submitted', label: 'The report' }]} /></Form.Item>
-              <Form.Item name={[row.name, 'source']} label="Source" extra="The contract section or law. Without it the deadline says Not confirmed."><Input maxLength={300} /></Form.Item>
+              <Form.Item name={[row.name, 'source']} label="Source" extra="The contract section or law. Without it the list asks for the source of this deadline."><Input maxLength={300} /></Form.Item>
               <Form.Item name={[row.name, 'contact']} label="Phone, website or email"><Input maxLength={500} /></Form.Item>
               <Button size="small" onClick={() => remove(row.name)}>Remove report {i + 1}</Button>
             </fieldset>

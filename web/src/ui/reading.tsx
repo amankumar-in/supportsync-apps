@@ -12,4 +12,6 @@ export const useReading = () => useContext(Reading);
 export const GroupsEdit = createContext(false);
 /** A value of a setting as words. */
 /** `empty`: nothing is set, so a row of several empty boxes says it once. `fixed`: this person may not change it, so a group of such values offers no Edit. */
+/** Words that help only while something is typed: they are left out while the group is read. */
+export function WhileEditing({ children }: { children: ReactNode }) { return useReading() ? null : <>{children}</>; }
 export function Shown({ children, empty, fixed }: { children: ReactNode; empty?: boolean; fixed?: boolean }) { return <span className="pg-shown" data-shown data-empty={empty ? '' : undefined} data-fixed={fixed ? '' : undefined}>{children}</span>; }

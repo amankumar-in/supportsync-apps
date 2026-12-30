@@ -1,7 +1,7 @@
 /* Prescribing: the queue, one prescription, and the prescription form. */
 .rx-bar { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-12); }
 
-.rx-plain li + li { margin-top: var(--ss-4); }
+.rx-plain li + li { margin-top: var(--ss-12); }
 .rx-late { color: var(--ant-color-error-text); }
 .rx-sig { margin: 0 0 var(--ss-16); }
 .rxd-two { display: grid; grid-template-columns: var(--ss-cols-two); gap: 0 var(--ss-16); }
@@ -26,3 +26,4 @@
   .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='act'] { margin-top: var(--ss-12); }
   .rx-access.ss-stack .ant-table-tbody > tr.ant-table-row > td[data-place='act'], .rx-access td[data-place='act'] :is(.pg-line-do, .ant-btn:not(.ant-btn-icon-only)) { width: 100%; }
 }
+.rx-open { display: grid; padding-top: var(--ss-8); gap: var(--ss-8); max-width: var(--ss-w-640); } .rx-open p { margin: 0; } .rx-open .rx-plain li + li { margin-top: var(--ss-4); } .rx-open ul + b { margin-top: var(--ss-12); }

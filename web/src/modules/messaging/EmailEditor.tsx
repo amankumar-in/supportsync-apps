@@ -11,6 +11,7 @@ import { SnippetKeys } from '../../platform/snippet-keys';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Tool } from '../../ui/document/Editor';
 import { messageExtensions } from '../../ui/document/schema';
+import { useSize } from '../../ui/size';
 import { fileUrl } from './Bits';
 import type { Attachment } from './data';
 import { docOf, wordsOf } from './rich';
@@ -58,7 +59,7 @@ export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEd
     const pictures = told.current.onPicture ? files.filter(isPicture) : []; const rest = files.filter((f) => !pictures.includes(f)); if (rest.length) told.current.onFiles?.(rest);
     void (async () => { for (const f of pictures) { const kept = await told.current.onPicture!(f); if (kept) { mine.current?.chain().focus().insertContent({ type: 'image', attrs: { file: kept.id, alt: '' } }).run(); setDescribe({ file: kept.id, alt: '' }); } } })();
   };
-  const last = useRef(doc);
+  const phone = useSize() === 'phone'; const last = useRef(doc);
   const [extensions] = useState(() => {
     const base = messageExtensions(placeholder); const has = new Set(base.map((x) => x.name));
     return [...base, SnippetKeys, ...(onPicture ? [Picture] : []), Heading.configure({ levels: [2, 3] }), TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }), ...(has.has('tableKit') ? [] : [TableKit])];
@@ -82,9 +83,16 @@ export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEd
   useImperativeHandle(ref, () => ({ focus: () => { editor.commands.focus('end'); } }), [editor]);
   const s = useEditorState({ editor, selector: ({ editor: e }) => ({ bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), bullet: e.isActive('bulletList'), number: e.isActive('orderedList'), quote: e.isActive('blockquote'), link: e.isActive('link') }) });
   const c = () => editor.chain().focus();
+  /** Plain text: the words stay, all formatting goes. */
+  const plain = () => { c().setContent(docOf(wordsOf(editor.getJSON())), { emitUpdate: true }).run(); };
   const pick = (key: string) => {
     const [what, value] = key.split(':') as [string, string?];
-    if (what === 'text') c().setParagraph().run();
+    if (what === 'strike') c().toggleStrike().run();
+    else if (what === 'numbers') c().toggleOrderedList().run();
+    else if (what === 'quote') c().toggleBlockquote().run();
+    else if (what === 'clear') c().unsetAllMarks().clearNodes().unsetTextAlign().run();
+    else if (what === 'plain') plain();
+    else if (what === 'text') c().setParagraph().run();
     else if (what === 'heading') c().setHeading({ level: 2 }).run();
     else if (what === 'font') { if (value) c().setFontFamily(value).run(); else c().unsetFontFamily().run(); }
     else if (what === 'size') { if (value) c().setFontSize(value).run(); else c().unsetFontSize().run(); }
@@ -98,7 +106,9 @@ export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEd
     else if (what === 'notable') c().deleteTable().run();
   };
   const group = (key: string, label: string, choices: Array<[string, string]>) => ({ key, label, children: choices.map(([k, l]) => ({ key: k, label: l })) });
+  // A phone keeps the tools used most in one line; the others stand in More.
   const more = [
+    ...(phone ? [{ key: 'strike', label: 'Strikethrough' }, { key: 'numbers', label: 'Numbered list' }, { key: 'quote', label: 'Quote' }, { key: 'clear', label: 'Clear formatting' }, { key: 'plain', label: 'Plain text' }] : []),
     { key: 'text', label: 'Normal text' }, { key: 'heading', label: 'Heading' },
     group('font', 'Font', [['font:', 'Default'], ['font:serif', 'Serif'], ['font:monospace', 'Fixed width']]),
     group('size', 'Size', [['size:small', 'Small'], ['size:', 'Normal'], ['size:large', 'Large'], ['size:x-large', 'Huge']]),
@@ -107,19 +117,17 @@ export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEd
     { key: 'indent', label: 'Indent list' }, { key: 'outdent', label: 'Outdent list' },
     ...(editor.isActive('table') ? [{ key: 'row', label: 'Add row' }, { key: 'column', label: 'Add column' }, { key: 'notable', label: 'Remove table' }] : [{ key: 'table', label: 'Insert table' }]),
   ];
-  /** Plain text: the words stay, all formatting goes. */
-  const plain = () => { c().setContent(docOf(wordsOf(editor.getJSON())), { emitUpdate: true }).run(); };
   return (
     <div className="msg-email">
       <EditorContent editor={editor} />
       {!readOnly && (
         <div className="msg-email-bar" role="toolbar" aria-label="Formatting">
           <Tool label="Bold" on={s.bold} run={() => c().toggleBold().run()} /><Tool label="Italic" on={s.italic} run={() => c().toggleItalic().run()} /><Tool label="Underline" on={s.underline} run={() => c().toggleUnderline().run()} />
-          <Tool label="Strikethrough" on={editor.isActive('strike')} run={() => c().toggleStrike().run()} /><Tool icon="list" label="Bullets" on={s.bullet} run={() => c().toggleBulletList().run()} /><Tool icon="numbers" label="Numbered list" on={s.number} run={() => c().toggleOrderedList().run()} /><Tool icon="quote" label="Quote" on={s.quote} run={() => c().toggleBlockquote().run()} /><LinkTool editor={editor} on={s.link} />
+          {!phone && <Tool label="Strikethrough" on={editor.isActive('strike')} run={() => c().toggleStrike().run()} />}<Tool icon="list" label="Bullets" on={s.bullet} run={() => c().toggleBulletList().run()} />{!phone && <><Tool icon="numbers" label="Numbered list" on={s.number} run={() => c().toggleOrderedList().run()} /><Tool icon="quote" label="Quote" on={s.quote} run={() => c().toggleBlockquote().run()} /></>}<LinkTool editor={editor} on={s.link} />
           {onPicture && <><Tool icon="camera" label="Picture" run={() => picker.current?.click()} /><input ref={picker} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Picture" onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = ''; }} /></>}
-          <Button size="small" type="text" onClick={() => c().unsetAllMarks().clearNodes().unsetTextAlign().run()}>Clear</Button>
+          {!phone && <Button size="small" type="text" onClick={() => c().unsetAllMarks().clearNodes().unsetTextAlign().run()}>Clear</Button>}
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => pick(key) }}><Button size="small" type="text">More</Button></Dropdown>
-          <Button size="small" type="text" onClick={plain}>Plain text</Button>
+          {!phone && <Button size="small" type="text" onClick={plain}>Plain text</Button>}
         </div>
       )}
       <Modal open={describe !== null} title="Describe the picture" okText="Save" cancelText="Skip" width={480} onCancel={() => setDescribe(null)} onOk={named} destroyOnHidden>
